@@ -113,7 +113,8 @@ class HWDateVM(
 
     private fun onEstimateClick(yearMonth: YearMonth) =
         estimateLce.guardLoading {
-            if (yearMonth != selection.value || backJob?.isActive == true || finalizationLce.state.value.loading ||
+            if (yearMonth != selection.value) return@guardLoading
+            if (backJob?.isActive == true || finalizationLce.state.value.loading ||
                 createHWWalletAccount.committedBirthday(args.enrollment) != null
             ) {
                 return@guardLoading

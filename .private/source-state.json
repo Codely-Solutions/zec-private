@@ -1875,7 +1875,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/KeystoneEnrollmentSession.kt": "3d2eb117f28acc4c4063f96dc64bd44c51d7f354b326e4650a2859ebacd39368",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateArgs.kt": "8d44514990236cc2bb427b9f9b0b75023a6e086219a016542f276f36db4a9af0",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateScreen.kt": "c35d7f5f652b98b8d51e3595d1a70ea2bee708741a7022322dabb96b2944b584",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt": "5e1cf3f40bfc0006b87f1f5d71aa3021dcab8a30298872d259d30862a5291a2f",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt": "b6954b778419395261af1af974e4e69259f31b5580acf5148ce3536a80b8a1d1",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationArgs.kt": "e1ad0be3d4c5adcc33c39b0ed6a37ac3ce26ba51165ad8ca4b9c03882d3e0278",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationScreen.kt": "8e44777d285a83331e5961e87cedc6d2fdbca1314c290c598104cdc287b4d8c3",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/estimation/HWEstimationVM.kt": "cdc7b145822867587d6808a9ad8fee4db13c9427b2564902c6818d2d65567ed2",

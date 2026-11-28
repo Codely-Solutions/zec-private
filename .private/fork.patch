@@ -64454,7 +64454,7 @@ index 2fbf91395..9d6925699 100644
 +            EnrollmentFinalizationView(committed, it.onBack)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
-index 32493930f..4bca88370 100644
+index 32493930f..5b51f4bc8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.ViewModel
@@ -64504,7 +64504,7 @@ index 32493930f..4bca88370 100644
 +        }.withLce(groupLce(estimateLce, finalizationLce), errorStateMapper::mapToState)
 @@ -83,0 +106 @@ class HWDateVM(
 +                    contentDescription = stringRes(DesignR.string.accessibility_wallet_birthday_help),
-@@ -92,19 +115,27 @@ class HWDateVM(
+@@ -92,19 +115,28 @@ class HWDateVM(
 -        estimateLce.execute {
 -            val instant =
 -                yearMonth
@@ -64525,7 +64525,8 @@ index 32493930f..4bca88370 100644
 -                    blockHeight = bday.value,
 -                )
 +        estimateLce.guardLoading {
-+            if (yearMonth != selection.value || backJob?.isActive == true || finalizationLce.state.value.loading ||
++            if (yearMonth != selection.value) return@guardLoading
++            if (backJob?.isActive == true || finalizationLce.state.value.loading ||
 +                createHWWalletAccount.committedBirthday(args.enrollment) != null
 +            ) {
 +                return@guardLoading
@@ -64551,14 +64552,14 @@ index 32493930f..4bca88370 100644
 +                context = application,
 +                date = instant,
 +                network = VersionInfo.NETWORK,
-@@ -111,0 +143,4 @@ class HWDateVM(
+@@ -111,0 +144,4 @@ class HWDateVM(
 +        currentCoroutineContext().ensureActive()
 +        if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return
 +        navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { selection.value == yearMonth }) {
 +            NavigationCommand.Forward(listOf(HWEstimationArgs(args.enrollment, bday.value)))
-@@ -112,0 +148 @@ class HWDateVM(
+@@ -112,0 +149 @@ class HWDateVM(
 +    }
-@@ -114 +150,6 @@ class HWDateVM(
+@@ -114 +151,6 @@ class HWDateVM(
 -    private fun onEnterBlockHeightClick() = navigationRouter.forward(HWHeightArgs(args.enrollment))
 +    private fun onEnterBlockHeightClick() =
 +        estimateLce.guardLoading {
@@ -64566,7 +64567,7 @@ index 32493930f..4bca88370 100644
 +                navigationRouter.forward(HWHeightArgs(args.enrollment))
 +            }
 +        }
-@@ -116 +157,6 @@ class HWDateVM(
+@@ -116 +158,6 @@ class HWDateVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        if (finalizationLce.state.value.loading || backJob?.isActive == true) return
@@ -64574,12 +64575,12 @@ index 32493930f..4bca88370 100644
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
-@@ -118 +164,3 @@ class HWDateVM(
+@@ -118 +165,3 @@ class HWDateVM(
 -    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
 +    private fun onInfoClick() {
 +        if (createHWWalletAccount.committedBirthday(args.enrollment) == null) navigationRouter.forward(HeightInfoArgs)
 +    }
-@@ -120 +168,7 @@ class HWDateVM(
+@@ -120 +169,7 @@ class HWDateVM(
 -    private fun onYearMonthChange(yearMonth: YearMonth) = selection.update { yearMonth }
 +    private fun onYearMonthChange(yearMonth: YearMonth) {
 +        if (selection.value != yearMonth && createHWWalletAccount.committedBirthday(args.enrollment) == null) {
