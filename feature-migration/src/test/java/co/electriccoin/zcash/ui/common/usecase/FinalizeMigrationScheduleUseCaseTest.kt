@@ -40,7 +40,9 @@ import kotlin.time.Duration.Companion.seconds
 class FinalizeMigrationScheduleUseCaseTest {
     private val noBackup = Files.createTempDirectory("migration-schedule-fixture")
     private val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
-    private val testEngine = mockk<Synchronizer>(relaxed = true)
+    private val testEngine = mockk<Synchronizer>(relaxed = true) {
+        coEvery { restartSyncSession() } returns true
+    }
 
     @AfterTest
     fun removeFixtureDirectory() {
@@ -109,6 +111,21 @@ class FinalizeMigrationScheduleUseCaseTest {
         engine.value = testEngine
         finalize(committed, sdk, "fixture-owner")
         coVerify(exactly = 0) { provider.getSynchronizerOrNull() }
+        coVerify(exactly = 1) { scheduler.scheduleAndAwait("fixture-owner", any()) }
+    }
+
+    @Test
+    fun rejectedRestartKeepsTheCommittedSchedulePending() = runTest {
+        val scheduler = mockk<MigrationScheduler>(relaxed = true)
+        coEvery { testEngine.restartSyncSession() } returnsMany listOf(false, true)
+        val finalize = useCase(scheduler)
+        val committed = schedule()
+
+        assertFailsWith<IllegalStateException> { finalize(committed, sdk, "fixture-owner") }
+        coVerify(exactly = 0) { scheduler.scheduleAndAwait(any(), any()) }
+
+        finalize(committed, sdk, "fixture-owner")
+        coVerify(exactly = 2) { testEngine.restartSyncSession() }
         coVerify(exactly = 1) { scheduler.scheduleAndAwait("fixture-owner", any()) }
     }
 

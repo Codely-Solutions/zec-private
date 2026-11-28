@@ -5,12 +5,14 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import co.electriccoin.zcash.migration.MigrationSyncedHookImpl
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationScheduler
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import com.google.common.util.concurrent.Futures
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -73,6 +75,32 @@ class OnMigrationSyncCompletedUseCaseTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun aRetiredEngineDoesNotReconcileAfterTheDriveBecomesIdle() = runTest {
+        val drive = migrationDrive()
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val release = CompletableDeferred<Unit>()
+        val previousDrive = launch { drive.withIdleDrive { release.await() } }
+        runCurrent()
+
+        var previousEngineIsCurrent = true
+        val reconcile = useCase(sdk, drive = drive)
+        val previousEvent = launch { reconcile("original-account") { previousEngineIsCurrent } }
+        runCurrent()
+
+        previousEngineIsCurrent = false
+        release.complete(Unit)
+        previousDrive.join()
+        previousEvent.join()
+        coVerify(exactly = 0) { sdk.finalizeReadyTransfers() }
+        coVerify(exactly = 0) { sdk.reconcileInvalidations() }
+
+        reconcile("original-account") { true }
+        coVerify(exactly = 1) { sdk.finalizeReadyTransfers() }
+        coVerify(exactly = 1) { sdk.reconcileInvalidations() }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun withdrawnAccountSnapshotDoesNotBlockTheWalletReset() = runTest {
         val accounts = mockk<AccountDataSource> {
             every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
@@ -88,8 +116,16 @@ class OnMigrationSyncCompletedUseCaseTest {
             drive = migrationDrive(),
             walletWriteAccess = access,
         )
+        val hook = MigrationSyncedHookImpl(
+            resolver, reconcile, accounts, mockk<ResetProgressStore> {
+                every { isPending } returns MutableStateFlow(false)
+            },
+        )
 
-        val oldSync = launch { reconcile("original-account") }
+        val oldSync = launch {
+            hook.onSynced { true }
+            reconcile("original-account")
+        }
         runCurrent()
         val reset = launch { access.beginReset() }
         runCurrent()

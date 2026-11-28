@@ -27,7 +27,6 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.CheckMigrationRecoveryUseCase
 import co.electriccoin.zcash.ui.common.usecase.DebugStartMigrationE2EUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.OnMigrationSyncCompletedUseCase
 import co.electriccoin.zcash.ui.common.usecase.RestartMigrationUseCase
 import co.electriccoin.zcash.ui.dialogComposable
@@ -136,19 +135,18 @@ class MigrationGateImpl(
 class MigrationSyncedHookImpl(
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
     private val onMigrationSyncCompleted: OnMigrationSyncCompletedUseCase,
-    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
+    private val accountDataSource: AccountDataSource,
     private val resetProgress: ResetProgressStore,
 ) : MigrationSyncedHook {
-    override suspend fun onSynced() {
-        if (resetProgress.isPending.value) return
-        // Engine state is the only "migration active" signal — no plan cache exists anymore.
-        // getMigrationStateUnreconciled(): this gate never mutates (2026-08-07 read/write-
-        // separation design) — onMigrationSyncCompleted below still runs the real reconcile pass
-        // via the drive loop's own cadence regardless of this gate's staleness.
-        val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-        val state = getOrchardMigrationSdk(accountKeyId)?.getMigrationStateUnreconciled()
-        if (state !is cash.z.ecc.android.sdk.MigrationState.InProgress || resetProgress.isPending.value) return
-        onMigrationSyncCompleted(accountKeyId)
+    override suspend fun onSynced(isCurrentEngine: () -> Boolean) {
+        val isCurrent = { isCurrentEngine() && !resetProgress.isPending.value }
+        val selected = accountDataSource.allAccounts.value?.firstOrNull { it.isSelected }
+            ?.takeIf { isCurrent() } ?: return
+        val accountKeyId = selected.sdkAccount.accountUuid.toStorageKeyId()
+        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)?.takeIf { isCurrent() } ?: return
+        if (sdk.getMigrationStateUnreconciled() is cash.z.ecc.android.sdk.MigrationState.InProgress && isCurrent()) {
+            onMigrationSyncCompleted(accountKeyId, isCurrent)
+        }
     }
 }
 

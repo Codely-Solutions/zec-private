@@ -155,7 +155,9 @@ class SynchronizerProviderImpl(
         scope.launch {
             for (engine in pendingReconciliation) {
                 if (isCurrentEngine(engine)) {
-                    runCatchingRecoverable { migrationSyncedHook.value.onSynced() }.onFailure {
+                    runCatchingRecoverable {
+                        migrationSyncedHook.value.onSynced { isCurrentEngine(engine) }
+                    }.onFailure {
                         Twig.warn { "Migration sync hook failed (${it.javaClass.simpleName})" }
                     }
                 }

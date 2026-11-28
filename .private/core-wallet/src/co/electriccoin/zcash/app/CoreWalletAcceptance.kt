@@ -1480,9 +1480,7 @@ class CoreWalletAcceptance {
         dependency<WalletRepository>().createNewWallet()
         val wallet = dependency<PersistableWalletProvider>().persistableWallet.filterNotNull().first()
         check(wallet.network == ZcashNetwork.Testnet)
-        val sync = dependency<SynchronizerProvider>().getSynchronizer()
-        val account = dependency<AccountDataSource>().getZashiAccount()
-        val address = sync.getUnifiedAddress(account.sdkAccount)
+        val address = getOwnedTestnetAddress(role)
         check(address.startsWith("utest1"))
         val state = fixture().put(role + "Seed", wallet.seedPhrase.joinToString())
             .put(role + "Birthday", checkNotNull(wallet.birthday).value)
@@ -1497,27 +1495,39 @@ class CoreWalletAcceptance {
             var initial: Long? = null
             try {
                 val ready = withTimeout(120_000) {
-                    provider.synchronizer.filterNotNull().flatMapLatest { current ->
-                        combine(current.status, current.networkHeight, current.fullyScannedHeight) { status, tip, scanned ->
-                            Snapshot(current, status, tip, scanned)
+                    val snapshot = provider.synchronizer.flatMapLatest { current ->
+                        if (current == null) {
+                            kotlinx.coroutines.flow.flowOf(null)
+                        } else {
+                            combine(
+                                current.status, current.networkHeight, current.fullyScannedHeight,
+                            ) { status, tip, scanned -> Snapshot(current, status, tip, scanned) }
                         }
                     }.first { snapshot ->
                         last = snapshot
-                        if (observed !== snapshot.sync) {
-                            observed = snapshot.sync
+                        if (observed !== snapshot?.sync) {
+                            observed = snapshot?.sync
+                            initial = snapshot?.scanned?.value
+                        }
+                        if (snapshot == null || provider.synchronizer.value !== snapshot.sync) {
+                            return@first false
+                        }
+                        if (initial == null) {
                             initial = snapshot.scanned?.value
                         }
                         val height = snapshot.scanned?.value
                         val tip = snapshot.tip?.value
-                        if (initial == null && height != null) initial = height
                         height != null && tip != null && height <= tip &&
                             ((snapshot.status == Synchronizer.Status.SYNCED && height >= tip) || height > (initial ?: height))
                     }
+                    checkNotNull(snapshot)
                 }
+                check(provider.getSynchronizer() === ready.sync) { "Sender engine changed before endpoint readiness" }
                 save(fixture().put("preflightScannedHeight",checkNotNull(ready.scanned).value)
                     .put("preflightNetworkHeight",checkNotNull(ready.tip).value)
                     .put("preflightMode",if (ready.status == Synchronizer.Status.SYNCED) "caught-up" else "advancing-scan"))
                 requireEndpointReady(ready.sync, "before_funding")
+                check(provider.getSynchronizer() === ready.sync) { "Sender engine changed after endpoint readiness" }
                 // Fail parser/form mismatches before the host requests scarce faucet coins.
                 openUnfundedSendForm(fixture().getString("recipientAddress"))
                 // A zero-balance wallet must not resolve Review to a clickable background ancestor.
@@ -1544,6 +1554,30 @@ class CoreWalletAcceptance {
                 throw error
             }
         }
+    }
+
+    private suspend fun getOwnedTestnetAddress(role: String): String = withTimeout(45_000) {
+        val provider = dependency<SynchronizerProvider>()
+        val accounts = dependency<AccountDataSource>()
+        repeat(3) {
+            val synchronizer = provider.getSynchronizer()
+            val account = accounts.getZashiAccount()
+            if (provider.getSynchronizer() !== synchronizer) return@repeat
+            try {
+                val address = synchronizer.getUnifiedAddress(account.sdkAccount)
+                if (provider.getSynchronizer() === synchronizer) return@withTimeout address
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                val sameEngine = provider.getSynchronizer() === synchronizer
+                println("CORE_SYNC_DIAGNOSTIC " + JSONObject()
+                    .put("phase", role + "_address")
+                    .put("exception_class", error.javaClass.simpleName)
+                    .put("same_engine", sameEngine))
+                if (sameEngine) throw error
+            }
+        }
+        error("Testnet wallet engine changed during address setup")
     }
 
     private suspend fun checkWallet(role: String) {

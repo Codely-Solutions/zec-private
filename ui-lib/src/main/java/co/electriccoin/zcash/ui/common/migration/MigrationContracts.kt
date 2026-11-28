@@ -49,7 +49,7 @@ interface MigrationGate {
  * every SYNCED transition; the implementation no-ops when no migration plan is active.
  */
 interface MigrationSyncedHook {
-    suspend fun onSynced()
+    suspend fun onSynced(isCurrentEngine: () -> Boolean)
 }
 
 /** App-shell entry points (MainActivity, RootNavGraph, DebugVM). */

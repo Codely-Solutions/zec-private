@@ -66,13 +66,15 @@ class SynchronizerProviderMigrationDiagnosticsTest {
             every { networkHeight } returns tip
             every { fullyScannedHeight } returns MutableStateFlow(null)
         }
+        val current = MutableStateFlow<Synchronizer?>(synchronizer)
         val coordinator = mockk<WalletCoordinator> {
-            every { this@mockk.synchronizer } returns MutableStateFlow<Synchronizer?>(synchronizer)
+            every { this@mockk.synchronizer } returns current
             every { isSeedMismatch } returns MutableStateFlow(false)
         }
         val runningStamp = CompletableDeferred<Unit>()
         val allowStamp = CompletableDeferred<Unit>()
         val handoff = CompletableDeferred<Unit>()
+        val handedOffOwner = CompletableDeferred<() -> Boolean>()
         val finishReconciliation = CompletableDeferred<Unit>()
         val activity = mockk<LastNetworkActivityStorageProvider> {
             coEvery { stampNow() } coAnswers {
@@ -81,7 +83,8 @@ class SynchronizerProviderMigrationDiagnosticsTest {
             }
         }
         val hook = mockk<MigrationSyncedHook> {
-            coEvery { onSynced() } coAnswers {
+            coEvery { onSynced(any()) } coAnswers {
+                handedOffOwner.complete(firstArg())
                 handoff.complete(Unit)
                 finishReconciliation.await()
             }
@@ -97,6 +100,7 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         allowStamp.complete(Unit)
         handoff.await()
         assertTrue(provider.hasRecordedSync(synchronizer))
+        assertTrue(handedOffOwner.await()())
 
         status.value = Synchronizer.Status.SYNCING
         runCurrent()
@@ -111,6 +115,8 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         assertFalse(provider.hasRecordedSync(synchronizer))
         runCurrent()
         assertTrue(provider.hasRecordedSync(synchronizer))
+        current.value = null
+        assertFalse(handedOffOwner.await()())
         finishReconciliation.complete(Unit)
     }
 
@@ -129,7 +135,7 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         }
         val detail = "synthetic wallet database detail"
         val hook = mockk<MigrationSyncedHook> {
-            coEvery { onSynced() } throws IllegalStateException(detail)
+            coEvery { onSynced(any()) } throws IllegalStateException(detail)
         }
         ShadowLog.clear()
         val activity = mockk<LastNetworkActivityStorageProvider>(relaxed = true)
@@ -140,21 +146,21 @@ class SynchronizerProviderMigrationDiagnosticsTest {
 
         status.value = Synchronizer.Status.SYNCED
         runCurrent()
-        coVerify(exactly = 1) { hook.onSynced() }
+        coVerify(exactly = 1) { hook.onSynced(any()) }
         coVerifyOrder {
             activity.stampNow()
-            hook.onSynced()
+            hook.onSynced(any())
         }
         val logs = ShadowLog.getLogs()
         assertTrue(logs.any { "Migration sync hook failed (IllegalStateException)" in it.msg })
         assertTrue(logs.none { detail in it.msg || detail in it.throwable?.stackTraceToString().orEmpty() })
 
-        coEvery { hook.onSynced() } returns Unit
+        coEvery { hook.onSynced(any()) } returns Unit
         status.value = Synchronizer.Status.SYNCING
         runCurrent()
         status.value = Synchronizer.Status.SYNCED
         runCurrent()
-        coVerify(exactly = 2) { hook.onSynced() }
+        coVerify(exactly = 2) { hook.onSynced(any()) }
         coVerify(exactly = 2) { activity.stampNow() }
     }
 }

@@ -67,9 +67,9 @@ class FinalizeMigrationScheduleUseCase(
         val synchronizer = checkNotNull(
             synchronizerProvider.synchronizer.value?.takeIf(synchronizerProvider::isCurrentEngine)
         ) { "Migration synchronizer is unavailable" }
-        val restarted = synchronizer.restartSyncSession()
+        check(synchronizer.restartSyncSession()) { "Migration anchor retention is unavailable" }
         check(synchronizerProvider.isCurrentEngine(synchronizer)) { "Migration synchronizer changed" }
-        migrationLog("FinalizeMigrationSchedule: sync-session restart for anchor retention — restarted=$restarted")
+        migrationLog("FinalizeMigrationSchedule: sync-session restart accepted for anchor retention.")
         // Measured block rate — the 75s constant grossly overestimates on the bursty testnet,
         // scheduling the first worker run far past the real due heights.
         val secondsPerBlock = sdk.estimatedSecondsPerBlock()

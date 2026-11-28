@@ -220,6 +220,7 @@ class MigrationDriveOnce(
     }
 
     /** Syncs and proves after the post-broadcast gap, then schedules any broadcast for a later wake. */
+    @Suppress("ReturnCount") // Defer unavailable or retired engine work before entering proof.
     private suspend fun syncRun(
         sdk: OrchardMigrationSdk,
         accountKeyId: String,
@@ -228,12 +229,15 @@ class MigrationDriveOnce(
             migrationLog("MigrationDriveOnce: sync run blocked by the post-broadcast privacy gate — deferring.")
             return DriveOnceResult.NextWake(nextWakeDelay(sdk, floor = sdk.privacySyncBufferDuration()))
         }
-        val burst = synchronizerProvider.getSynchronizerOrNull()?.let { synchronizer ->
-            try {
-                synchronizer.syncToTip(timeout = SYNC_TIMEOUT)
-            } finally {
-                withContext(NonCancellable) { recordNetworkActivity() }
-            }
+        val synchronizer = synchronizerProvider.synchronizer.value?.takeIf(synchronizerProvider::isCurrentEngine)
+            ?: return DriveOnceResult.NextWake(nextWakeDelay(sdk))
+        val burst = try {
+            synchronizer.syncToTip(timeout = SYNC_TIMEOUT)
+        } finally {
+            withContext(NonCancellable) { recordNetworkActivity() }
+        }
+        if (!synchronizerProvider.isCurrentEngine(synchronizer) || !permitsForeground(accountKeyId)) {
+            return DriveOnceResult.NextWake(nextWakeDelay(sdk))
         }
         migrationLog("MigrationDriveOnce: syncToTip outcome=${burst?.javaClass?.simpleName}")
         val proved = sdk.finalizeReadyTransfers()

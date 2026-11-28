@@ -19,6 +19,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -346,7 +347,10 @@ class MigrationDriveOnceForegroundTest {
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
             pendingMigrationTorFailureStorageProvider = mockk(),
-            synchronizerProvider = mockk { coEvery { getSynchronizerOrNull() } returns sync },
+            synchronizerProvider = mockk {
+                every { synchronizer } returns MutableStateFlow(sync)
+                every { isCurrentEngine(sync) } returns true
+            },
             lastNetworkActivity = activity,
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
@@ -354,6 +358,33 @@ class MigrationDriveOnceForegroundTest {
 
         assertFailsWith<IOException> { drive.run(sdk, "sync-burst-owner") }
         coVerify(exactly = 1) { activity.stampNow() }
+        coVerify(exactly = 0) { sdk.finalizeReadyTransfers() }
+    }
+
+    @Test
+    fun currentEngineWithdrawalDefersTheBurstAndReleasesTheDrive() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Reevaluate, null)
+            coEvery { isSyncBlocked() } returns flowOf(false)
+        }
+        val synchronizer = mockk<co.electriccoin.zcash.ui.common.provider.SynchronizerProvider> {
+            every { this@mockk.synchronizer } returns MutableStateFlow(null)
+            coEvery { getSynchronizerOrNull() } coAnswers { awaitCancellation() }
+        }
+        val drive = MigrationDriveOnce(
+            applicationContext = mockk(),
+            migrationNotifier = mockk(),
+            isMigrationTorEnabledStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = mockk(),
+            synchronizerProvider = synchronizer,
+            lastNetworkActivity = mockk(relaxed = true),
+            migrationUpgradeNotice = mockk(),
+            resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+        )
+
+        assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "cold-sync-burst-owner"))
+        drive.awaitIdle()
+        coVerify(exactly = 0) { synchronizer.getSynchronizerOrNull() }
         coVerify(exactly = 0) { sdk.finalizeReadyTransfers() }
     }
 
