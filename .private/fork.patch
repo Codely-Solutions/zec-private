@@ -69610,7 +69610,7 @@ index de40f6796..ac5522e31 100644
 -    val vm = koinViewModel<PasteGiftCardLinkVM>()
 +    val vm = koinViewModel<PasteGiftCardLinkVM> { parametersOf(sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt
-index e3623fc9a..653d1726a 100644
+index e3623fc9a..96988921c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt
 @@ -3,0 +4,2 @@ import androidx.lifecycle.ViewModel
@@ -69665,8 +69665,8 @@ index e3623fc9a..653d1726a 100644
 -     */
 @@ -70 +82,2 @@ class PasteGiftCardLinkVM(
 -        if (hasContinued) return
-+        if (hasContinued || continueJob?.isActive == true || backJob?.isActive == true) return
-+        if (!navigationRouter.isAtEntry(sourceEntryId)) return
++        val actionPending = continueJob?.isActive == true || backJob?.isActive == true
++        if (hasContinued || actionPending || !navigationRouter.isAtEntry(sourceEntryId)) return
 @@ -72,4 +85,12 @@ class PasteGiftCardLinkVM(
 -        hasContinued = true
 -        navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(link)

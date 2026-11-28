@@ -2097,7 +2097,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVM.kt": "c79b226e22e1eb414414fba7c30a78b285cbf294dc357a33cae2aef8b5fc3755",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreen.kt": "76936bc9f945c8634d31fc1eecd8ccb7b6c4b91a7f91fa1a27c75d03b70582e4",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkState.kt": "81a2634854e1adfeddddc47d16c98dedbaba69ad9ca140e8282cea3c53b7aed2",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt": "e84e885ba86de38be57e19d468e10feacf6e1402ed2d28b44254d6e35e788f5d",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt": "f24b06d2b8c4ee363bf862b80a45a9722c1d9e7754135f0c894ca864aad96ddf",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkView.kt": "fc4ad6ff6fe8f5eb153060763c1aeb7a96e461904320d0778e17a934a1ea3d98",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/RequestArgs.kt": "4524ed0c3d08ff1ad8588c4b3473f973961efaf8a9145dbaa3ca77b5cd5e6676",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/RequestScreen.kt": "e4b7e579a4359bc3320e50426cc147ded2df1242ba565563cad7c1d129c8822e",
