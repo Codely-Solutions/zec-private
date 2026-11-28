@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.MigrationRestartOutcome
 import cash.z.ecc.android.sdk.MigrationState
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.LceState
@@ -181,5 +182,5 @@ class MigrationTransferInvalidVM(
         }
     }
 
-    fun onBack() = navigationRouter.back()
+    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 }

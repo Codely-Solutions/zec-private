@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.guardLoading
@@ -80,7 +81,7 @@ internal class ThemeSettingsVM(
             hasSaveError = hasSaveError,
         )
 
-    fun onBack() = navigationRouter.back()
+    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
     /**
      * [AppearanceMode.LIGHT] never renders dark, so it's selected directly. [AppearanceMode.SYSTEM] and

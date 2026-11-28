@@ -15,6 +15,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.awaitForegroundAtEntry
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
@@ -346,7 +347,7 @@ class MigrationReviewVM(
                 proposal.keystoneRunCount?.takeIf { it > 1 }?.let { MigrationKeystoneRound(current = 1, total = it) },
             isConfirming = isConfirming,
             onConfirm = { proposeLce.guardLoading { onConfirmAutomatic(proposal) } },
-            onBack = ::onBack,
+            onBack = ::navigateBack,
             failureSheet =
                 failureResult?.let {
                     MigrationTransferFailureState(
@@ -385,7 +386,7 @@ class MigrationReviewVM(
             fee = stringRes(fee),
             isConfirming = isConfirming,
             onConfirm = { confirmLce.guardLoading { onConfirmImmediate(proposal) } },
-            onBack = ::onBack,
+            onBack = ::navigateBack,
             // Submit failures now surface on the Sending screen (which owns the broadcast) rather
             // than here — this screen only hands the signed proposal off after biometric auth.
             failureSheet = null,
@@ -730,15 +731,7 @@ class MigrationReviewVM(
 
     private class PrivateNoteSplitUnavailable : IllegalStateException("The SDK cannot submit this preparation over Tor")
 
-    private fun onBack() = proposeLce.guardLoading { navigationRouter.back() }
-
-    // Public, always-reachable fallback for the screen's hoisted BackHandler — unlike onBack()
-    // above, this is NOT gated behind proposeLce.guardLoading. onBack() is only reachable via
-    // state.content (the LCE success case); when propose fails permanently (e.g. NothingToMigrate
-    // once migration is already complete — see the 2026-08-02 stale-banner/dead-end bug) content
-    // stays null forever and there is no in-flight propose operation left to guard, so this must
-    // navigate back unconditionally.
-    fun navigateBack() = navigationRouter.back()
+    fun navigateBack() = navigationRouter.backFrom(sourceEntryId)
 
     private fun scheduledLabel(t: TransferProposal): StringResource {
         val secondsUntil = secondsBetween(t.anchorHeight, t.nextExecutableAfterHeight)

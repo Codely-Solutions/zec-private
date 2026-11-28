@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
@@ -173,7 +174,7 @@ class MigrationSetupVM(
         }
     }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
     private companion object {
         val GATE_RETRY_DELAY = 3.seconds

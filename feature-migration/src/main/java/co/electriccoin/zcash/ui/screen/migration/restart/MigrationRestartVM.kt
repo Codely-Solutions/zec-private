@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.component.destructive
@@ -87,7 +88,7 @@ class MigrationRestartVM(
         summary: Summary,
         dialog: ZashiConfirmationState?,
     ) = MigrationRestartState(
-        onBack = navigationRouter::back,
+        onBack = { navigationRouter.backFrom(sourceEntryId) },
         body = stringRes(DesignR.string.restartMigration_body),
         migratedLabel = stringRes(DesignR.string.restartMigration_summaryMigratedLabel),
         migratedValue =

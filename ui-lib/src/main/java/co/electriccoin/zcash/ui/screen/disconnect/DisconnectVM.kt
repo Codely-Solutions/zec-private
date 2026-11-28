@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
@@ -163,7 +164,7 @@ class DisconnectVM(
     private fun List<WalletAccount>.findByKeyId(keyId: String): WalletAccount? =
         firstOrNull { it.sdkAccount.accountUuid.toStorageKeyId() == keyId }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
     private fun onDisconnectClick(hwAccount: HWWalletAccount) {
         confirmationDialogFlow.value = createConfirmationState(hwAccount)

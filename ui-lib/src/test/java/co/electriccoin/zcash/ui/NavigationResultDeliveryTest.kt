@@ -33,6 +33,7 @@ import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.screen.transactionprogress.BoundTransactionProgressArgs
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -435,6 +436,54 @@ class NavigationResultDeliveryTest {
                 assertEquals(listOf(Color.Green), values)
                 assertTrue(picks.isCompleted)
                 assertEquals(owner, controller.currentBackStackEntry?.id)
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun acceptedBackCannotPopTheDestinationOfAnEarlierOwnedResult() {
+        install()
+        compose.runOnIdle {
+            runTest {
+                val router = NavigationRouterImpl()
+                val keyboard = KeyboardManager(isOpen = false, rootSoftwareKeyboardController = null)
+                val navigator = NavigatorImpl(mockk<Activity>(), controller, keyboard)
+                val stopTracking = controller.trackActiveEntry(router)
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    try {
+                        router.collectPendingForwards(navigator) { true }
+                    } finally {
+                        stopTracking()
+                    }
+                }
+                val accepted = CompletableDeferred<BaseNavigationCommand>()
+                val proceed = CompletableDeferred<Unit>()
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    router.observePipeline().collect { command ->
+                        accepted.complete(command)
+                        proceed.await()
+                        when (command) {
+                            is CustomNavigationCommand -> navigator.executeCommand(command)
+                            is NavigationCommand -> navigator.executeCommand(command)
+                        }
+                    }
+                }
+                controller.navigate(DeliveryOrigin)
+                val origin = checkNotNull(controller.currentBackStackEntry).id
+                router.backFrom(origin)
+                assertTrue(accepted.isCompleted)
+
+                router.stageResultFrom(origin) { NavigationCommand.Forward(listOf(ActivityHistoryArgs)) }
+                runCurrent()
+                proceed.complete(Unit)
+                runCurrent()
+                assertEquals(ActivityHistoryArgs, controller.currentBackStackEntry?.toRoute<ActivityHistoryArgs>())
+
+                assertTrue(controller.popBackStack())
+                router.backFrom(origin)
+                runCurrent()
+                assertEquals(HomeArgs, controller.currentBackStackEntry?.toRoute<HomeArgs>())
             }
         }
     }

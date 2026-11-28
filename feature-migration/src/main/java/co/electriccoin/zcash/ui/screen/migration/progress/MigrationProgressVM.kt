@@ -7,6 +7,7 @@ import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.guardLoading
@@ -157,7 +158,7 @@ class MigrationProgressVM(
         super.onCleared()
     }
 
-    fun navigateBack() = sendLce.guardLoading { navigationRouter.back() }
+    fun navigateBack() = sendLce.guardLoading { navigationRouter.backFrom(sourceEntryId) }
 
     fun retryReadout() {
         retry.value++

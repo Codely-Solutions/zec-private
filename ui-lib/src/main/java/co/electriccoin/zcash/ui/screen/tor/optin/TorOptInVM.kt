@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.tor.optin
 
 import androidx.lifecycle.ViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.mutableLce
@@ -47,5 +48,5 @@ class TorOptInVM(
         save.execute { optInExchangeRateAndTor(optIn, sourceEntryId = sourceEntryId) }
     }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 }

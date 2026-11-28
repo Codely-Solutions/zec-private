@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.model.Pczt
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isForegroundAtEntry
@@ -286,7 +287,7 @@ class MigrationKeystoneScanVM(
         super.onCleared()
     }
 
-    fun onBack() = navigationRouter.back()
+    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
     fun recoverFromHome() = navigationRouter.backToRoot()
 }

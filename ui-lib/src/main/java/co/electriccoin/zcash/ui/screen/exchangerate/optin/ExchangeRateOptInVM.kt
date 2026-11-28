@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.common.model.VersionInfo
@@ -78,7 +79,7 @@ class ExchangeRateOptInVM(
         preference.execute { optInExchangeRate(optIn, currency, sourceEntryId = sourceEntryId) }
     }
 
-    fun onBack() = navigationRouter.back()
+    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
     private fun onSelectCurrencyClick() =
         viewModelScope.launch {

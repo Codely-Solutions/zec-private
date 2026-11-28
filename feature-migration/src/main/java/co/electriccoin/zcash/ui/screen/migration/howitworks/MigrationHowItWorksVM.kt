@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.migration.howitworks
 import androidx.lifecycle.ViewModel
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.LceState
@@ -44,5 +45,5 @@ class MigrationHowItWorksVM(
         }
     }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 }

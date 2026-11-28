@@ -226,6 +226,19 @@ suspend fun NavigationRouter.commitFrom(
 fun NavigationRouter.isAtEntry(sourceEntryId: String?) =
     sourceEntryId == null || activeEntry.value?.id == sourceEntryId
 
+/** A user Back action may close only the entry that offered it. */
+fun NavigationRouter.backFrom(sourceEntryId: String?) {
+    if (sourceEntryId == null) {
+        back()
+    } else {
+        custom {
+            NavigationCommand.ForEntry(
+                sourceEntryId, isStillAllowed = { true }, buildCommand = { NavigationCommand.Back }, acknowledge = {},
+            )
+        }
+    }
+}
+
 internal suspend fun <T> NavigationRouter.whileAtEntry(
     sourceEntryId: String?,
     requireForeground: Boolean = false,

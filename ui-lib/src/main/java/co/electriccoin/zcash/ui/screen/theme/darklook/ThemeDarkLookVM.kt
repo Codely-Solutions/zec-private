@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.common.model.guardLoading
@@ -94,7 +95,7 @@ internal class ThemeDarkLookVM(
 
     private fun onOptionClick(isOledEnabled: Boolean) = selectedOledEnabled.update { isOledEnabled }
 
-    fun onBack() = navigationRouter.back()
+    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
     private fun onSaveClick() = save.guardLoading {
         val oledEnabled = selectedOledEnabled.value ?: return@guardLoading

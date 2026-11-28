@@ -6,6 +6,7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.BuildConfig
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.screen.taxexport.TaxExport
@@ -161,7 +162,7 @@ class AdvancedSettingsVM(
 
     private fun onPrivacyClick() = navigationRouter.forward(TorSettingsArgs)
 
-    fun onBack() = navigationRouter.back()
+    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
     private fun onChooseServerClick() = navigationRouter.forward(ChooseServerArgs)
 

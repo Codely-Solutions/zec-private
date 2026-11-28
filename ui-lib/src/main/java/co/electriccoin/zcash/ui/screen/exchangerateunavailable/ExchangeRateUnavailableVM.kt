@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.exchangerateunavailable
 import androidx.lifecycle.ViewModel
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.common.model.LceState
@@ -69,5 +70,5 @@ class ExchangeRateUnavailableVM(
         }
     }
 
-    private fun onContinueInZec() = navigationRouter.back()
+    private fun onContinueInZec() = navigationRouter.backFrom(sourceEntryId)
 }

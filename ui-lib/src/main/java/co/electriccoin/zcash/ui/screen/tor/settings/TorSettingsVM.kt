@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.tor.settings
 
 import androidx.lifecycle.ViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.common.datasource.GiftWalletRestartRequiredException
@@ -60,7 +61,7 @@ class TorSettingsVM(
                 )
             }.stateIn(this)
 
-    fun onBack() = navigationRouter.back()
+    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
     fun retryRead() {
         if (preference.value == TorPreferenceRead.Unavailable) readAttempts.update { it + 1 }
