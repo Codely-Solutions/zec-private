@@ -481,7 +481,9 @@ class MigrationReviewVM(
         accountKeyId: String,
         authority: ConfirmationAuthority,
     ) {
-        val sdk = checkNotNull(getOrchardMigrationSdk(accountKeyId)) { "Migration account is unavailable" }
+        val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)) {
+            "Migration account is unavailable"
+        }
         if (!authority.canConfirm() || resumeCommittedMigration(sdk, reviewed, accountKeyId, authority.canPresent)) {
             return
         }

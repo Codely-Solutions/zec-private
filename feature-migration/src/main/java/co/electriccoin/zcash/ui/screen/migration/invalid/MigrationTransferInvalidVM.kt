@@ -131,9 +131,12 @@ class MigrationTransferInvalidVM(
                 return@execute
             }
             val outcome = migrationDriveOnce.withExclusiveAccess(owner) {
-                check(selectedOwner() == owner) { "The migration recovery belongs to a different account" }
-                val sdk = checkNotNull(getOrchardMigrationSdk(owner)) { "Migration account is unavailable" }
+                requireCurrentOwner(owner)
+                val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(owner)) {
+                    "Migration account is unavailable"
+                }
                 val state = sdk.getMigrationStateUnreconciled()
+                requireCurrentOwner(owner)
                 if (state is MigrationState.RequiresAttention && state.reason == info.reason) {
                     sdk.restartCurrentMigrationStep()
                 } else {
@@ -170,6 +173,13 @@ class MigrationTransferInvalidVM(
     }
 
     private suspend fun selectedOwner() = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+
+    private fun requireCurrentOwner(owner: String) {
+        val current = getSelectedWalletAccount.current()?.sdkAccount?.accountUuid?.toStorageKeyId()
+        check(current == owner && migrationDriveOnce.permitsForeground(owner)) {
+            "The migration recovery is no longer current"
+        }
+    }
 
     fun onBack() = navigationRouter.back()
 }

@@ -118,7 +118,7 @@ class MigrationScheduledVMTest {
         }
 
     @Test
-    fun pendingKeystoneBatchIsAppliedStoredAndFinalizedThenCleared() =
+    fun pendingKeystoneBatchSurvivesUnavailableAccountAndFinalizesAfterRetry() =
         runTest {
             val pendingSchedule =
                 PendingMigrationScheduleRepositoryImpl()
@@ -143,14 +143,24 @@ class MigrationScheduledVMTest {
                 coEvery { getMigrationTransferStates() } returns sdkStates(sdkStep(11L))
             }
             val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
+            var accountAvailable = false
             val vm =
                 vm(
                     pendingSchedule = pendingSchedule,
                     pendingKeystonePczts = pendingPczts,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk(testAccountKeyId) } returns sdk },
+                    getOrchardMigrationSdk = migrationSdk(sdk),
                     finalizeMigrationSchedule = finalize,
+                    accountAvailable = { accountAvailable },
                 )
 
+            advanceUntilIdle()
+
+            assertNotNull(vm.finalizationError.value)
+            assertNotNull(pendingSchedule.get(testAccountKeyId))
+            assertNotNull(pendingPczts.get(testAccountKeyId))
+            coVerify(exactly = 0) { sdk.storeSignedSchedulePczts(any()) }
+            accountAvailable = true
+            vm.retryFinalization()
             advanceUntilIdle()
 
             assertFalse(vm.isFinalizing.value)
@@ -196,7 +206,7 @@ class MigrationScheduledVMTest {
                 vm(
                     pendingSchedule = pendingSchedule,
                     pendingKeystonePczts = pendingPczts,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk(testAccountKeyId) } returns sdk },
+                    getOrchardMigrationSdk = migrationSdk(sdk),
                     finalizeMigrationSchedule = finalize,
                     // Relaxed mockk can't safely default a generic suspend fun's return type
                     // (throws ClassCastException on unstubbed call) — stub explicitly.
@@ -251,7 +261,7 @@ class MigrationScheduledVMTest {
         }
         val vm = vm(
             pendingSchedule = pendingSchedule, pendingKeystonePczts = pendingPczts,
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(testAccountKeyId) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             isMigrationTorEnabledStorageProvider = route, walletActionAccess = authority,
             navigationRouter = navigation, sourceEntryId = "scheduled",
         )
@@ -302,7 +312,7 @@ class MigrationScheduledVMTest {
                 vm(
                     pendingSchedule = pendingSchedule,
                     pendingKeystonePczts = pendingPczts,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk(testAccountKeyId) } returns sdk },
+                    getOrchardMigrationSdk = migrationSdk(sdk),
                     finalizeMigrationSchedule = finalize,
                 )
 
@@ -386,7 +396,7 @@ class MigrationScheduledVMTest {
         }
         val vm = vm(
             pendingSchedule = schedules, pendingKeystonePczts = pczt,
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(testAccountKeyId) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             finalizeMigrationSchedule = finalize,
             isMigrationTorEnabledStorageProvider = mockk { coEvery { this@mockk.get(testAccountKeyId) } returns true },
         )
@@ -433,7 +443,7 @@ class MigrationScheduledVMTest {
         val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
         val vm = vm(
             pendingSchedule = schedules, pendingKeystonePczts = pczt,
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(testAccountKeyId) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             finalizeMigrationSchedule = finalize,
             isMigrationTorEnabledStorageProvider = mockk { coEvery { this@mockk.get(testAccountKeyId) } returns true },
         )
@@ -473,7 +483,7 @@ class MigrationScheduledVMTest {
         val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
         val vm = vm(
             pendingSchedule = schedules, pendingKeystonePczts = batch,
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(testAccountKeyId) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             finalizeMigrationSchedule = finalize,
         )
         advanceUntilIdle()
@@ -532,6 +542,11 @@ class MigrationScheduledVMTest {
             prepIndex = if (isTransfer) null else 0,
         )
 
+    private fun migrationSdk(sdk: OrchardMigrationSdk): GetOrchardMigrationSdkUseCase = mockk {
+        coEvery { this@mockk(testAccountKeyId) } returns sdk
+        coEvery { fromHydratedAccounts(testAccountKeyId) } returns sdk
+    }
+
     @Suppress("LongParameterList")
     private fun vm(
         getMigrationSnapshot: GetMigrationSnapshotUseCase =
@@ -553,6 +568,7 @@ class MigrationScheduledVMTest {
             coEvery { this@mockk.capture(any<WalletAccount>()) } returns { true }
         },
         sourceEntryId: String? = null,
+        accountAvailable: () -> Boolean = { true },
     ) = MigrationScheduledVM(
         args = MigrationScheduledArgs(testAccountKeyId),
         getMigrationSnapshot = getMigrationSnapshot,
@@ -565,7 +581,8 @@ class MigrationScheduledVMTest {
         finalizeMigrationSchedule = finalizeMigrationSchedule,
         isMigrationTorEnabledStorageProvider = isMigrationTorEnabledStorageProvider,
         selectedAccount = mockk<GetSelectedWalletAccountUseCase> {
-            coEvery { this@mockk() } returns mockk { every { sdkAccount } returns testSdkAccount }
+            val account = mockk<WalletAccount> { every { sdkAccount } returns testSdkAccount }
+            every { current() } answers { account.takeIf { accountAvailable() } }
         },
         drive = mockk<MigrationDriveOnce> {
             every { permitsForeground(any()) } returns true

@@ -18,6 +18,10 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import java.util.UUID
 import kotlin.test.Test
@@ -68,7 +72,7 @@ class RestartMigrationUseCaseTest {
                     accountDataSource = accountDataSource,
                     getOrchardMigrationSdk =
                         mockk<GetOrchardMigrationSdkUseCase> {
-                            coEvery { this@mockk(accountKeyId) } returns fakeSdk
+                            coEvery { fromHydratedAccounts(accountKeyId) } returns fakeSdk
                         },
                     migrationScheduler = scheduler,
                     pendingMigrationTorFailureStorageProvider = torFailure,
@@ -78,6 +82,7 @@ class RestartMigrationUseCaseTest {
                     migrationLiveDriver = liveDriver,
                     migrationTransferStateRepository = transferStateRepository,
                     drive = mockk<MigrationDriveOnce> {
+                        every { permitsForeground(accountKeyId) } returns true
                         coEvery { withExclusiveAccess<Unit>(any(), any()) } coAnswers {
                             secondArg<suspend () -> Unit>().invoke()
                         }
@@ -94,20 +99,14 @@ class RestartMigrationUseCaseTest {
             verify(exactly = 0) { keystonePczt.clear() }
             verify { notifier.cancel(accountKeyId) }
             verify { notifier.cancelStepDue(accountKeyId) }
-            verify { liveDriver.stop(accountKeyId) }
+            coVerify { liveDriver.stopAndJoin(accountKeyId) }
             verify { transferStateRepository.clear(accountKeyId) }
         }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `invoke stops the live driver before clearing the cache`() =
+    fun `invoke waits for the last live read before clearing the cache`() =
         runTest {
-            // Pins the intended call order at the use-case level — NOT a proof that the
-            // publish/clear race is closed (mocks model no coroutine suspension timing, so they
-            // can't). stop() is cooperative cancellation: a loop already inside
-            // publishFreshReadout's synchronous tail (past its last SDK read, before the
-            // repository.publish() call) can still land that publish after both stop() and clear()
-            // return regardless of this order. This ordering only reliably helps the common case —
-            // the loop asleep in delay() — see MigrationLiveDriver.stop()'s own kdoc.
             val selected = account(UUID.fromString("00000000-0000-0000-0000-0000000000a2"))
             val accountKeyId = selected.sdkAccount.accountUuid.toStorageKeyId()
             val fakeSdk = FakeOrchardMigrationSdk()
@@ -119,7 +118,11 @@ class RestartMigrationUseCaseTest {
             val transferStateRepository = mockk<MigrationTransferStateRepository>(relaxed = true)
             val callOrder = mutableListOf<String>()
             var busy = true
-            every { liveDriver.stop(accountKeyId) } answers { callOrder.add("stop") }
+            val drained = CompletableDeferred<Unit>()
+            coEvery { liveDriver.stopAndJoin(accountKeyId) } coAnswers {
+                callOrder.add("stop")
+                drained.await()
+            }
             every { transferStateRepository.clear(accountKeyId) } answers { callOrder.add("clear") }
 
             val useCase =
@@ -127,7 +130,7 @@ class RestartMigrationUseCaseTest {
                     accountDataSource = accountDataSource,
                     getOrchardMigrationSdk =
                         mockk<GetOrchardMigrationSdkUseCase> {
-                            coEvery { this@mockk(accountKeyId) } returns fakeSdk
+                            coEvery { fromHydratedAccounts(accountKeyId) } returns fakeSdk
                         },
                     migrationScheduler = mockk(relaxed = true),
                     pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
@@ -137,6 +140,7 @@ class RestartMigrationUseCaseTest {
                     migrationLiveDriver = liveDriver,
                     migrationTransferStateRepository = transferStateRepository,
                     drive = mockk<MigrationDriveOnce> {
+                        every { permitsForeground(accountKeyId) } returns true
                         coEvery { withExclusiveAccess<Unit>(any(), any()) } coAnswers {
                             if (busy) null else secondArg<suspend () -> Unit>().invoke()
                         }
@@ -149,8 +153,12 @@ class RestartMigrationUseCaseTest {
             kotlin.test.assertEquals(emptyList(), callOrder)
 
             busy = false
-            useCase()
+            val restarting = launch { useCase() }
+            runCurrent()
 
+            kotlin.test.assertEquals(listOf("stop"), callOrder)
+            drained.complete(Unit)
+            restarting.join()
             kotlin.test.assertEquals(listOf("stop", "clear"), callOrder)
         }
 }

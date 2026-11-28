@@ -115,6 +115,7 @@ class MigrationReviewVMTest {
                             coEvery { proposeImmediateMigration() } returns proposal
                         }
                         coEvery { this@mockk(any<String>()) } returns sdk
+                        coEvery { fromHydratedAccounts(any<String>()) } returns sdk
                     },
                     zashiProposalRepository = zashiProposalRepository,
                     submitProposal = submitProposal,
@@ -159,6 +160,7 @@ class MigrationReviewVMTest {
                             coEvery { proposeImmediateMigration() } returns proposal
                         }
                         coEvery { this@mockk(any<String>()) } returns sdk
+                        coEvery { fromHydratedAccounts(any<String>()) } returns sdk
                     },
                     keystoneProposalRepository = keystoneProposalRepository,
                     walletActionAccess = mockk<WalletActionAccess> {
@@ -221,7 +223,7 @@ class MigrationReviewVMTest {
             val vm =
                 vm(
                     router = router,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+                    getOrchardMigrationSdk = migrationSdk(sdk),
                     mode = MigrationMode.AUTOMATIC,
                     restartMigrationScheduleRepository = restartRepo,
                     recoveryId = "retained-origin",
@@ -273,7 +275,7 @@ class MigrationReviewVMTest {
             val vm =
                 vm(
                     router = router,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+                    getOrchardMigrationSdk = migrationSdk(sdk),
                     mode = MigrationMode.AUTOMATIC,
                 )
             val collectJob = launch { vm.state.collect {} }
@@ -336,7 +338,7 @@ class MigrationReviewVMTest {
             val vm =
                 vm(
                     router = router,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+                    getOrchardMigrationSdk = migrationSdk(sdk),
                     zashiSpendingKeyDataSource = mockk { coEvery { getZashiSpendingKey() } returns usk },
                     finalizeMigrationSchedule = finalizeMigrationSchedule,
                     mode = MigrationMode.AUTOMATIC,
@@ -377,7 +379,7 @@ class MigrationReviewVMTest {
         }
         val vm = vm(
             router = FakeNavigationRouter(),
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             mode = MigrationMode.AUTOMATIC,
         )
         val review = vm.currentReview()
@@ -428,7 +430,7 @@ class MigrationReviewVMTest {
         val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
         val vm = vm(
             router = FakeNavigationRouter(),
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             mode = MigrationMode.AUTOMATIC,
             draftTor = false,
             draftOwner = approvedOwner.sdkAccount.accountUuid.toStorageKeyId(),
@@ -471,7 +473,7 @@ class MigrationReviewVMTest {
         val router = FakeNavigationRouter("automatic-review")
         val vm = vm(
             router = router,
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             mode = MigrationMode.AUTOMATIC,
             finalizeMigrationSchedule = finalize,
             sourceEntryId = "automatic-review",
@@ -515,7 +517,7 @@ class MigrationReviewVMTest {
         }
         val vm = vm(
             router = router,
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             zashiSpendingKeyDataSource = spendingKey,
             mode = MigrationMode.AUTOMATIC,
             sourceEntryId = review,
@@ -544,7 +546,7 @@ class MigrationReviewVMTest {
         val router = FakeNavigationRouter()
         val vm = vm(
             router = router,
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             migrationTorEnabled = tor,
             mode = MigrationMode.AUTOMATIC,
         )
@@ -571,7 +573,7 @@ class MigrationReviewVMTest {
         }
         val vm = vm(
             router = FakeNavigationRouter(),
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             migrationTorEnabled = tor,
             mode = MigrationMode.AUTOMATIC,
             draftTor = true,
@@ -605,7 +607,7 @@ class MigrationReviewVMTest {
                 coEvery { this@mockk() } returns account
                 every { observe() } returns flowOf(account)
             },
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             migrationTorEnabled = tor,
             mode = MigrationMode.AUTOMATIC,
             draftTor = true,
@@ -635,6 +637,7 @@ class MigrationReviewVMTest {
                             coEvery { proposeImmediateMigration() } returns proposal
                         }
                         coEvery { this@mockk(any<String>()) } returns sdk
+                        coEvery { fromHydratedAccounts(any<String>()) } returns sdk
                     },
                     zashiProposalRepository = zashiProposalRepository,
                     keystoneProposalRepository = keystoneProposalRepository,
@@ -669,7 +672,7 @@ class MigrationReviewVMTest {
                 vm(
                     router = router,
                     getSelectedWalletAccount = viewOnlySelected(),
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+                    getOrchardMigrationSdk = migrationSdk(sdk),
                     finalizeMigrationSchedule = finalizeMigrationSchedule,
                     mode = MigrationMode.AUTOMATIC,
                 )
@@ -756,7 +759,7 @@ class MigrationReviewAuthorityTest {
         val finalized = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
         val vm = vm(
             router = router,
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             mode = MigrationMode.AUTOMATIC,
             sourceEntryId = owner.id,
             biometricRepository = authentication,
@@ -805,7 +808,7 @@ class MigrationReviewAuthorityTest {
         val sdk = mockk<OrchardMigrationSdk> { coEvery { proposeImmediateMigration() } returns sdkProposal }
         val vm = vm(
             router = router,
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             getSelectedWalletAccount = selectedAccount(spendable<KeystoneAccount>()),
             keystoneProposalRepository = keystone,
             sourceEntryId = "keystone-review",
@@ -859,7 +862,7 @@ class MigrationReviewAuthorityTest {
         val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
         val vm = vm(
             router = router,
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             mode = MigrationMode.AUTOMATIC,
             draftTor = false,
             draftOwner = approvedOwner.sdkAccount.accountUuid.toStorageKeyId(),
@@ -988,4 +991,9 @@ private inline fun <reified T : WalletAccount> spendable(): T =
 private fun selectedAccount(account: WalletAccount): GetSelectedWalletAccountUseCase = mockk {
     coEvery { this@mockk() } returns account
     every { observe() } returns flowOf(account)
+}
+
+private fun migrationSdk(sdk: OrchardMigrationSdk): GetOrchardMigrationSdkUseCase = mockk {
+    coEvery { this@mockk(any<String>()) } returns sdk
+    coEvery { fromHydratedAccounts(any<String>()) } returns sdk
 }

@@ -104,7 +104,7 @@ class MigrationTransferInvalidVMTest {
             val vm =
                 vm(
                     snapshot = snap,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk(any()) } returns sdk },
+                    getOrchardMigrationSdk = migrationSdk(sdk),
                 )
             val collectJob = launch { vm.state.collect {} }
             advanceUntilIdle()
@@ -140,7 +140,7 @@ class MigrationTransferInvalidVMTest {
             val vm =
                 vm(
                     snapshot = snap,
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk(any()) } returns sdk },
+                    getOrchardMigrationSdk = migrationSdk(sdk),
                 )
             val collectJob = launch { vm.state.collect {} }
             advanceUntilIdle()
@@ -185,7 +185,7 @@ class MigrationTransferInvalidVMTest {
             val vm =
                 vm(
                     snapshot = snapshot(emptyList()),
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk(any()) } returns sdk },
+                    getOrchardMigrationSdk = migrationSdk(sdk),
                     restartMigrationScheduleRepository = restartRepo,
                     router = router,
                     isCustomServer = { custom },
@@ -232,7 +232,7 @@ class MigrationTransferInvalidVMTest {
             val vm =
                 vm(
                     snapshot = snapshot(emptyList()),
-                    getOrchardMigrationSdk = mockk { coEvery { this@mockk(any()) } returns sdk },
+                    getOrchardMigrationSdk = migrationSdk(sdk),
                     restartMigrationScheduleRepository = restartRepo,
                     router = router,
                 )
@@ -274,7 +274,7 @@ class MigrationTransferInvalidVMTest {
         val router = FakeNavigationRouter()
         val vm = vm(
             snapshot = null,
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(any()) } returns sdk },
+            getOrchardMigrationSdk = migrationSdk(sdk),
             router = router,
         )
         val collection = launch { vm.state.collect {} }
@@ -309,10 +309,12 @@ class MigrationTransferInvalidVMTest {
         val getSelectedWalletAccount =
             mockk<GetSelectedWalletAccountUseCase> {
                 coEvery { this@mockk() } returns walletAccount
+                every { current() } returns walletAccount
             }
         return MigrationTransferInvalidVM(
             args = args,
             migrationDriveOnce = mockk {
+                every { permitsForeground(args.accountKeyId) } returns true
                 coEvery { withExclusiveAccess<MigrationRestartOutcome?>(args.accountKeyId, any()) } coAnswers {
                     secondArg<suspend () -> MigrationRestartOutcome?>().invoke()
                 }
@@ -360,4 +362,9 @@ class MigrationTransferInvalidVMTest {
 
         override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
     }
+}
+
+private fun migrationSdk(sdk: OrchardMigrationSdk): GetOrchardMigrationSdkUseCase = mockk {
+    coEvery { this@mockk(any()) } returns sdk
+    coEvery { fromHydratedAccounts(any()) } returns sdk
 }

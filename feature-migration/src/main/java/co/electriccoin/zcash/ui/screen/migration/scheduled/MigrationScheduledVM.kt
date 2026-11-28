@@ -122,7 +122,7 @@ class MigrationScheduledVM(
         pending: PendingKeystoneMigrationPczts,
     ) {
         check(pending.isFullySigned) { "Keystone signatures are incomplete" }
-        val account = selectedAccount()
+        val account = checkNotNull(selectedAccount.current()) { "Migration account is unavailable" }
         check(account.sdkAccount.accountUuid.toStorageKeyId() == accountKeyId) {
             "The migration schedule belongs to a different account"
         }
@@ -137,7 +137,11 @@ class MigrationScheduledVM(
                 "The reviewed migration is no longer current"
             }
         }
-        val sdk = checkNotNull(getOrchardMigrationSdk(accountKeyId)) { "Migration account is unavailable" }
+        requireCurrent()
+        val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)) {
+            "Migration account is unavailable"
+        }
+        requireCurrent()
         val migrationState = sdk.getMigrationStateUnreconciled()
         requireCurrent()
         if (migrationState !is MigrationState.InProgress) {

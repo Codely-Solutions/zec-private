@@ -239,7 +239,7 @@ class MigrationDriveOnce(
         if (!synchronizerProvider.isCurrentEngine(synchronizer) || !permitsForeground(accountKeyId)) {
             return DriveOnceResult.NextWake(nextWakeDelay(sdk))
         }
-        migrationLog("MigrationDriveOnce: syncToTip outcome=${burst?.javaClass?.simpleName}")
+        migrationLog("MigrationDriveOnce: syncToTip outcome=${burst.javaClass.simpleName}")
         val proved = sdk.finalizeReadyTransfers()
         migrationLog("MigrationDriveOnce: proved=$proved")
         // Post Pass-3-removal (2026-08-05 migration-engine-delegation work): this can now only report
