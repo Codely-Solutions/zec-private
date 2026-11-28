@@ -1,13 +1,17 @@
 package co.electriccoin.zcash.ui
 
+import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.VKType
 import co.electriccoin.zcash.ui.screen.exportvk.ExportVKArgs
 import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
 import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -22,6 +26,8 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -83,6 +89,40 @@ class NavigationRouterImplTest {
                 commands
             )
         }
+
+    @Test
+    fun scopedBackWaitsForABusyReceiverAndAcknowledgesItsOriginalEntry() = runTest(dispatcher) {
+        val router = NavigationRouterImpl()
+        val oldEntry = mockk<NavBackStackEntry> { every { id } returns "birthday-picker" }
+        val busy = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        backgroundScope.launch {
+            router.observePipeline().collect { command ->
+                when (command) {
+                    is NavigationCommand.Forward -> {
+                        busy.complete(Unit)
+                        release.await()
+                    }
+                    is CustomNavigationCommand -> {
+                        val scoped = assertIs<NavigationCommand.ForEntry>(command.block(oldEntry))
+                        assertTrue(scoped.isStillAllowed())
+                        assertEquals(NavigationCommand.Back, scoped.buildCommand())
+                        scoped.acknowledge(true)
+                    }
+                    else -> error("Unexpected navigation")
+                }
+            }
+        }
+        runCurrent()
+        router.forward(TestMigrationProgress)
+        busy.await()
+        val back = async { router.commitFrom(oldEntry.id) { NavigationCommand.Back } }
+        runCurrent()
+        assertFalse(back.isCompleted)
+
+        release.complete(Unit)
+        assertTrue(back.await())
+    }
 
     @Test
     fun lockedWalletDropsOldCallbacksButRetainsAnExplicitLaunchRequest() =

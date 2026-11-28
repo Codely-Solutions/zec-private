@@ -15945,7 +15945,7 @@ index 20a8edf27..4d8f76fd7 100644
 +            walletActionAccess = mockk(),
 +            migrationDrive = mockk(),
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt
-index d0838db0c..f0af46bed 100644
+index d0838db0c..7102d39f6 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.review
@@ -16083,7 +16083,7 @@ index d0838db0c..f0af46bed 100644
 +            assertEquals(stringRes(Zatoshi(100_000L)), review.totalAmount)
 +            coVerify(exactly = 0) { sdk.submitNoteSplit(any(), any()) }
 +            review.onConfirm()
-@@ -297,0 +363,274 @@ class MigrationReviewVMTest {
+@@ -297,0 +363,151 @@ class MigrationReviewVMTest {
 +            val handoff = router.scopedCommands.single()
 +            assertEquals("scheduled-review", handoff.sourceEntryId)
 +            val route = assertIs<NavigationCommand.Forward>(handoff.buildCommand()).routes.single()
@@ -16123,44 +16123,6 @@ index d0838db0c..f0af46bed 100644
 +        refreshed.onConfirm()
 +        advanceUntilIdle()
 +        coVerify(exactly = 1) { sdk.signAndStoreMigrationSchedule(replacement, any()) }
-+    }
-+
-+    @Test
-+    fun stalePlanRefreshKeepsTheOriginalBackActionAvailable() = runTest {
-+        val owner = "stale-migration-review"
-+        val router = FakeNavigationRouter(owner)
-+        val first = schedule(1L, 100_000L)
-+        val replacement = CompletableDeferred<MigrationSchedule>()
-+        var proposals = 0
-+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
-+            coEvery { proposeMigrationTransfers() } coAnswers {
-+                if (++proposals == 1) first else replacement.await()
-+            }
-+            coEvery { signAndStoreMigrationSchedule(first, any()) } throws IllegalStateException("StalePlan")
-+        }
-+        val vm = vm(
-+            router = router,
-+            getOrchardMigrationSdk = migrationSdk(sdk),
-+            mode = MigrationMode.AUTOMATIC,
-+            sourceEntryId = owner,
-+        )
-+        try {
-+            val review = vm.currentReview()
-+            review.onConfirm()
-+            runCurrent()
-+            assertEquals(2, proposals)
-+            assertTrue(router.scopedCommands.isEmpty())
-+
-+            review.onBack()
-+            val dismissal = router.scopedCommands.single()
-+            assertEquals(owner, dismissal.sourceEntryId)
-+            assertEquals(NavigationCommand.Back, dismissal.buildCommand())
-+            coVerify(exactly = 1) { sdk.signAndStoreMigrationSchedule(any(), any()) }
-+        } finally {
-+            vm.viewModelScope.cancel()
-+            replacement.cancel()
-+        }
 +    }
 +
 +    @Test
@@ -16273,7 +16235,7 @@ index d0838db0c..f0af46bed 100644
 +        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
 +            coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
 +            coEvery { proposeMigrationTransfers() } returns schedule(7L, 90_000L)
-+        }
+@@ -298,0 +515,107 @@ class MigrationReviewVMTest {
 +        val spendingKey = mockk<ZashiSpendingKeyDataSource> {
 +            coEvery { getZashiSpendingKey() } coAnswers { resolvedKey.await() }
 +        }
@@ -16358,7 +16320,7 @@ index d0838db0c..f0af46bed 100644
 +        }
 +        val tor = mockk<IsMigrationTorEnabledStorageProvider>(relaxed = true) {
 +            coEvery { this@mockk.get(any<String>()) } returns false
-@@ -298,0 +638,22 @@ class MigrationReviewVMTest {
++        }
 +        val pending = PendingMigrationScheduleRepositoryImpl().apply {
 +            set(account.sdkAccount.accountUuid.toStorageKeyId(), ReviewedMigrationSchedule(schedule(1L, 200_000L)))
 +        }
@@ -16381,7 +16343,7 @@ index d0838db0c..f0af46bed 100644
 +        coVerify(exactly = 1) { tor.store(any<String>(), true) }
 +        coVerify(exactly = 0) { tor.store(any<String>(), false) }
 +    }
-@@ -311,0 +673,7 @@ class MigrationReviewVMTest {
+@@ -311,0 +635,7 @@ class MigrationReviewVMTest {
 +                    getOrchardMigrationSdk = mockk {
 +                        val sdk = mockk<OrchardMigrationSdk> {
 +                            coEvery { proposeImmediateMigration() } returns proposal
@@ -16389,10 +16351,10 @@ index d0838db0c..f0af46bed 100644
 +                        coEvery { this@mockk(any<String>()) } returns sdk
 +                        coEvery { fromHydratedAccounts(any<String>()) } returns sdk
 +                    },
-@@ -317 +685 @@ class MigrationReviewVMTest {
+@@ -317 +647 @@ class MigrationReviewVMTest {
 -            invokeOnConfirmImmediate(vm, proposal)
 +            vm.currentReview().onConfirm()
-@@ -321,4 +689,4 @@ class MigrationReviewVMTest {
+@@ -321,4 +651,4 @@ class MigrationReviewVMTest {
 -            coVerify(exactly = 0) { zashiProposalRepository.setMigrationSweepProposal(any(), any()) }
 -            coVerify(exactly = 0) { keystoneProposalRepository.setMigrationSweepProposal(any(), any()) }
 -            coVerify(exactly = 0) { keystoneProposalRepository.createPCZTFromProposal() }
@@ -16401,34 +16363,34 @@ index d0838db0c..f0af46bed 100644
 +            coVerify(exactly = 0) { keystoneProposalRepository.setMigrationSweepProposal(any()) }
 +            coVerify(exactly = 0) { keystoneProposalRepository.createPCZTFromProposal(any()) }
 +            coVerify(exactly = 0) { submitProposal(any(), any(), any(), any()) }
-@@ -336 +704,4 @@ class MigrationReviewVMTest {
+@@ -336 +666,4 @@ class MigrationReviewVMTest {
 -            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
 +            val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
 +                coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
 +                coEvery { proposeMigrationTransfers() } returns schedule(1L, 200_000L)
 +            }
-@@ -342 +713 @@ class MigrationReviewVMTest {
+@@ -342 +675 @@ class MigrationReviewVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = migrationSdk(sdk),
-@@ -347,4 +718 @@ class MigrationReviewVMTest {
+@@ -347,4 +680 @@ class MigrationReviewVMTest {
 -            invokeOnConfirmAutomatic(
 -                vm,
 -                MigrationSchedule(transfers = emptyList(), estimatedDurationHours = 1, proposalHandle = 0L)
 -            )
 +            vm.currentReview().onConfirm()
-@@ -354 +722 @@ class MigrationReviewVMTest {
+@@ -354 +684 @@ class MigrationReviewVMTest {
 -            coVerify(exactly = 0) { sdk.isNoteSplitNeeded() }
 +            coVerify(exactly = 1) { sdk.isNoteSplitNeeded() }
-@@ -359 +727 @@ class MigrationReviewVMTest {
+@@ -359 +689 @@ class MigrationReviewVMTest {
 -            coVerify(exactly = 0) { finalizeMigrationSchedule(any(), any(), any()) }
 +            coVerify(exactly = 0) { finalizeMigrationSchedule(any(), any(), any(), any()) }
-@@ -365,4 +733 @@ class MigrationReviewVMTest {
+@@ -365,4 +695 @@ class MigrationReviewVMTest {
 -        return mockk {
 -            coEvery { this@mockk() } returns viewOnly
 -            every { observe() } returns flowOf(viewOnly)
 -        }
 +        return selectedAccount(viewOnly)
-@@ -385,5 +750,22 @@ class MigrationReviewVMTest {
+@@ -385,5 +712,22 @@ class MigrationReviewVMTest {
 -    private fun invokeOnConfirmAutomatic(vm: MigrationReviewVM, sched: MigrationSchedule) {
 -        val method =
 -            MigrationReviewVM::class.java.getDeclaredMethod("onConfirmAutomatic", MigrationSchedule::class.java)
@@ -16456,7 +16418,7 @@ index d0838db0c..f0af46bed 100644
 +    @Test
 +    fun automaticConfirmationRetainsItsResultWhileAnExternalScannerCoversReview() = runTest {
 +        assertCommittedResult { ActiveNavigationEntry("gift-scanner", null) }
-@@ -392,11 +774,8 @@ class MigrationReviewVMTest {
+@@ -392,11 +736,8 @@ class MigrationReviewVMTest {
 -    // MigrationReviewVM's IMMEDIATE-mode `onConfirm` callback only becomes reachable through
 -    // `state.value.content`, which is backed by a `combine(...).stateIn(WhileSubscribed)` chain
 -    // that (by design, same as every other LCE-driven VM in this codebase, e.g.
@@ -16476,7 +16438,7 @@ index d0838db0c..f0af46bed 100644
 +    private suspend fun TestScope.assertCommittedResult(
 +        disposeReview: Boolean = false,
 +        completionEntry: (ActiveNavigationEntry) -> ActiveNavigationEntry?,
-@@ -404,8 +783,47 @@ class MigrationReviewVMTest {
+@@ -404,8 +745,47 @@ class MigrationReviewVMTest {
 -        val method =
 -            MigrationReviewVM::class.java.getDeclaredMethod(
 -                "onConfirmImmediate",
@@ -16532,7 +16494,7 @@ index d0838db0c..f0af46bed 100644
 +            assertTrue(handoff.isStillAllowed())
 +            assertIs<NavigationCommand.Forward>(handoff.buildCommand())
 +        }
-@@ -414,41 +832,23 @@ class MigrationReviewVMTest {
+@@ -414,41 +794,35 @@ class MigrationReviewVMTest {
 -    private fun vm(
 -        router: NavigationRouter,
 -        getSelectedWalletAccount: GetSelectedWalletAccountUseCase =
@@ -16597,9 +16559,7 @@ index d0838db0c..f0af46bed 100644
 +            sourceEntryId = "keystone-review",
 +            biometricRepository = biometric,
 +        )
-@@ -456,2 +856,11 @@ class MigrationReviewVMTest {
--    private class FakeNavigationRouter : NavigationRouter {
--        val forwardedRoutes = mutableListOf<Any>()
++
 +        vm.currentReview().onConfirm()
 +        runCurrent()
 +        assertTrue(router.scopedCommands.isEmpty())
@@ -16611,13 +16571,15 @@ index d0838db0c..f0af46bed 100644
 +        verify(exactly = 0) { keystone.activateReviewedMigration(any(), any()) }
 +        handoff.acknowledge(false)
 +        advanceUntilIdle()
-@@ -459,2 +868,26 @@ class MigrationReviewVMTest {
--        override fun forward(vararg routes: Any) {
--            forwardedRoutes.addAll(routes)
+@@ -456,2 +830,3 @@ class MigrationReviewVMTest {
+-    private class FakeNavigationRouter : NavigationRouter {
+-        val forwardedRoutes = mutableListOf<Any>()
 +        verify(exactly = 1) { keystone.clear(adopted) }
 +        verify(exactly = 0) { keystone.activateReviewedMigration(any(), any()) }
 +    }
-+
+@@ -459,2 +834,26 @@ class MigrationReviewVMTest {
+-        override fun forward(vararg routes: Any) {
+-            forwardedRoutes.addAll(routes)
 +    @Test
 +    fun revokedWalletAuthorityPreservesTheEnteredSplitWithoutNewScheduleSigning() = runTest {
 +        val approvedOwner = spendable<ZodlAccount>()
@@ -16640,11 +16602,11 @@ index d0838db0c..f0af46bed 100644
 +            coEvery { submitNoteSplit(split, any()) } coAnswers { returned.await().also { committed = true } }
 +            coEvery { getMigrationTransferStates() } returns
 +                cash.z.ecc.android.sdk.MigrationTransferStates(listOf(savedTransfer), 100L)
-@@ -461,0 +895,17 @@ class MigrationReviewVMTest {
++        }
 +        var authorityCurrent = true
 +        val authority = mockk<WalletActionAccess> {
 +            coEvery { this@mockk.capture(any<WalletAccount>()) } answers { { authorityCurrent } }
-+        }
+@@ -461,0 +861,13 @@ class MigrationReviewVMTest {
 +        val router = FakeNavigationRouter("automatic-split")
 +        val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
 +        val vm = vm(
@@ -16658,7 +16620,7 @@ index d0838db0c..f0af46bed 100644
 +            walletActionAccess = authority,
 +            finalizeMigrationSchedule = finalize,
 +        )
-@@ -463 +913,6 @@ class MigrationReviewVMTest {
+@@ -463 +875,6 @@ class MigrationReviewVMTest {
 -        override fun replace(vararg routes: Any) = Unit
 +        vm.currentReview().onConfirm()
 +        advanceUntilIdle()
@@ -16666,7 +16628,7 @@ index d0838db0c..f0af46bed 100644
 +        authorityCurrent = false
 +        returned.complete(TransferResult.Success(TransactionId.new("isolated-split".toByteArray())))
 +        advanceUntilIdle()
-@@ -465 +920,6 @@ class MigrationReviewVMTest {
+@@ -465 +882,6 @@ class MigrationReviewVMTest {
 -        override fun replaceAll(vararg routes: Any) = Unit
 +        coVerify(exactly = 1) { sdk.submitNoteSplit(split, any()) }
 +        coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
@@ -16674,14 +16636,63 @@ index d0838db0c..f0af46bed 100644
 +        assertTrue(router.scopedCommands.isEmpty())
 +    }
 +}
-@@ -467 +926,0 @@ class MigrationReviewVMTest {
+@@ -467 +888,0 @@ class MigrationReviewVMTest {
 -        override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
-@@ -469 +928,2 @@ class MigrationReviewVMTest {
+@@ -469 +890,4 @@ class MigrationReviewVMTest {
 -        override fun back() = Unit
++@OptIn(ExperimentalCoroutinesApi::class)
++class MigrationReviewNavigationTest {
++    @BeforeTest
++    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+@@ -471 +895,2 @@ class MigrationReviewVMTest {
+-        override fun backTo(route: KClass<*>) = Unit
++    @AfterTest
++    fun tearDown() = Dispatchers.resetMain()
+@@ -473 +898,26 @@ class MigrationReviewVMTest {
+-        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
++    @Test
++    fun stalePlanRefreshKeepsTheOriginalBackActionAvailable() = runTest {
++        val owner = "stale-migration-review"
++        val router = FakeNavigationRouter(owner)
++        val first = schedule(1L, 100_000L)
++        val replacement = CompletableDeferred<MigrationSchedule>()
++        var proposals = 0
++        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
++            coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
++            coEvery { proposeMigrationTransfers() } coAnswers {
++                if (++proposals == 1) first else replacement.await()
++            }
++            coEvery { signAndStoreMigrationSchedule(first, any()) } throws IllegalStateException("StalePlan")
++        }
++        val vm = vm(
++            router = router,
++            getOrchardMigrationSdk = migrationSdk(sdk),
++            mode = MigrationMode.AUTOMATIC,
++            sourceEntryId = owner,
++        )
++        try {
++            val review = vm.currentReview()
++            review.onConfirm()
++            runCurrent()
++            assertEquals(2, proposals)
++            assertTrue(router.scopedCommands.isEmpty())
+@@ -475 +925,93 @@ class MigrationReviewVMTest {
+-        override fun backToRoot() = Unit
++            review.onBack()
++            val dismissal = router.scopedCommands.single()
++            assertEquals(owner, dismissal.sourceEntryId)
++            assertEquals(NavigationCommand.Back, dismissal.buildCommand())
++            coVerify(exactly = 1) { sdk.signAndStoreMigrationSchedule(any(), any()) }
++        } finally {
++            vm.viewModelScope.cancel()
++            replacement.cancel()
++        }
++    }
++}
++
 +private suspend fun MigrationReviewVM.currentReview() =
 +    requireNotNull(state.first { state -> !state.isLoading && state.content != null }.content)
-@@ -471 +931,8 @@ class MigrationReviewVMTest {
--        override fun backTo(route: KClass<*>) = Unit
++
 +private fun schedule(handle: Long, amount: Long) = MigrationSchedule(
 +    transfers = listOf(TransferProposal(
 +        id = handle, amountZatoshi = amount, anchorHeight = 10L,
@@ -16690,8 +16701,7 @@ index d0838db0c..f0af46bed 100644
 +    estimatedDurationHours = 1,
 +    proposalHandle = handle,
 +)
-@@ -473 +940,56 @@ class MigrationReviewVMTest {
--        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
++
 +private fun vm(
 +    router: NavigationRouter,
 +    getSelectedWalletAccount: GetSelectedWalletAccountUseCase = selectedAccount(spendable<ZodlAccount>()),
@@ -16748,23 +16758,21 @@ index d0838db0c..f0af46bed 100644
 +    walletActionAccess = walletActionAccess,
 +    migrationDrive = migrationDrive,
 +)
-@@ -475 +997,4 @@ class MigrationReviewVMTest {
--        override fun backToRoot() = Unit
++
 +private class FakeNavigationRouter(entryId: String? = null) : NavigationRouter {
 +    override val activeEntry = MutableStateFlow(entryId?.let { ActiveNavigationEntry(it, null) })
 +    val forwardedRoutes = mutableListOf<Any>()
 +    val scopedCommands = mutableListOf<NavigationCommand.ForEntry>()
-@@ -477 +1002,2 @@ class MigrationReviewVMTest {
--        override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
++
 +    override fun forward(vararg routes: Any) {
 +        forwardedRoutes.addAll(routes)
-@@ -480,2 +1006,31 @@ class MigrationReviewVMTest {
--    private inline fun <reified T : WalletAccount> spendable(): T =
--        mockk<T>(relaxed = true) { every { isSpendable } returns true }
++    }
++
 +    override fun replace(vararg routes: Any) = Unit
 +
 +    override fun replaceAll(vararg routes: Any) = Unit
-+
+@@ -477 +1019,9 @@ class MigrationReviewVMTest {
+-        override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
 +    override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
 +
 +    override fun back() = Unit
@@ -16774,8 +16782,9 @@ index d0838db0c..f0af46bed 100644
 +    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        val current = activeEntry.value?.let { entry -> mockk<NavBackStackEntry> { every { id } returns entry.id } }
 +        (block(current) as? NavigationCommand.ForEntry)?.let(scopedCommands::add)
-+    }
-+
+@@ -480,2 +1030,16 @@ class MigrationReviewVMTest {
+-    private inline fun <reified T : WalletAccount> spendable(): T =
+-        mockk<T>(relaxed = true) { every { isSpendable } returns true }
 +    override fun backToRoot() = Unit
 +
 +    override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
@@ -43550,7 +43559,7 @@ index 000000000..bc0502379
 +        }
 +    }.filterNotNull().first()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
-index 67c1e883c..f308d4624 100644
+index 67c1e883c..c83c580a6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 @@ -3,0 +4,3 @@ import androidx.navigation.NavBackStackEntry
@@ -43578,7 +43587,7 @@ index 67c1e883c..f308d4624 100644
 +        override fun close() = Unit
 +    }
 +
-@@ -52,0 +73,54 @@ interface NavigationRouter {
+@@ -52,0 +73,128 @@ interface NavigationRouter {
 +
 +    val pendingNavigation: PendingNavigation? get() = null
 +}
@@ -43633,7 +43642,8 @@ index 67c1e883c..f308d4624 100644
 +    internal fun removeFor(sourceEntryId: String) {
 +        pending.update { it - sourceEntryId }
 +    }
-@@ -54,0 +129,136 @@ interface NavigationRouter {
++}
++
 +internal fun NavigationRouter.forwardFrom(
 +    sourceEntryId: String?,
 +    isStillAllowed: () -> Boolean,
@@ -43706,8 +43716,7 @@ index 67c1e883c..f308d4624 100644
 +    NavigationCommand.Back -> back()
 +    NavigationCommand.BackToRoot -> backToRoot()
 +    is NavigationCommand.ForEntry -> error("A scoped command requires its source entry")
-+}
-+
+@@ -54,0 +203,61 @@ interface NavigationRouter {
 +/** Commits a command while the originating entry still owns navigation. */
 +suspend fun NavigationRouter.commitFrom(
 +    sourceEntryId: String?,
@@ -43719,7 +43728,7 @@ index 67c1e883c..f308d4624 100644
 +} else withTimeoutOrNull(2.seconds) {
 +    val waiter = currentCoroutineContext().job
 +    val receipt = CompletableDeferred<Boolean>()
-+    custom { current ->
++    val command = CustomNavigationCommand { current ->
 +        val canCommit = { waiter.isActive && isStillAllowed() }
 +        if (current?.id == sourceEntryId && canCommit()) {
 +            NavigationCommand.ForEntry(sourceEntryId, canCommit, buildCommand) { receipt.complete(it) }
@@ -43728,6 +43737,7 @@ index 67c1e883c..f308d4624 100644
 +            null
 +        }
 +    }
++    if (this is NavigationRouterImpl) submitOwned(command) else custom(command.block)
 +    receipt.await()
 +} == true
 +
@@ -43736,13 +43746,11 @@ index 67c1e883c..f308d4624 100644
 +
 +/** A user Back action may close only the entry that offered it. */
 +fun NavigationRouter.backFrom(sourceEntryId: String?) {
-+    if (sourceEntryId == null) {
-+        back()
-+    } else {
-+        custom {
-+            NavigationCommand.ForEntry(
-+                sourceEntryId, isStillAllowed = { true }, buildCommand = { NavigationCommand.Back }, acknowledge = {},
-+            )
++    when {
++        sourceEntryId == null -> back()
++        this is NavigationRouterImpl -> launchScopedBack(sourceEntryId)
++        else -> custom {
++            NavigationCommand.ForEntry(sourceEntryId, { true }, { NavigationCommand.Back }, acknowledge = {})
 +        }
 +    }
 +}
@@ -43770,7 +43778,7 @@ index 67c1e883c..f308d4624 100644
 +}
 +
 +@Suppress("TooManyFunctions") // The router implements the individual navigation commands.
-@@ -62,0 +273,22 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -62,0 +272,22 @@ class NavigationRouterImpl : NavigationRouter {
 +    private val entryState = MutableStateFlow<ActiveNavigationEntry?>(null)
 +    private var entryObserver: ActiveNavigationEntryObserver? = null
 +
@@ -43793,7 +43801,15 @@ index 67c1e883c..f308d4624 100644
 +            entryObserver = it
 +            entryState.value = null
 +        }
-@@ -103,0 +336,8 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -83,0 +315,7 @@ class NavigationRouterImpl : NavigationRouter {
++    // commitFrom bounds the wait and revokes the command if its caller leaves.
++    internal suspend fun submitOwned(command: CustomNavigationCommand) = channel.send(command)
++
++    internal fun launchScopedBack(sourceEntryId: String) {
++        scope.launch { commitFrom(sourceEntryId) { NavigationCommand.Back } }
++    }
++
+@@ -103,0 +342,8 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 +    data class ForEntry(
 +        val sourceEntryId: String,
 +        val isStillAllowed: () -> Boolean,
@@ -43802,7 +43818,7 @@ index 67c1e883c..f308d4624 100644
 +        val acknowledge: (Boolean) -> Unit,
 +    ) : NavigationCommand
 +
-@@ -105 +345 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -105 +351 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 -        val routes: List<Any>
 +        val routes: List<Any>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
@@ -85717,44 +85733,84 @@ index 000000000..9b8b8c198
 +@Serializable
 +internal data class DeliveryMigrationWarning(val recoveryId: String)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
-index b983bc0a2..39f5c6586 100644
+index b983bc0a2..80ce70e1f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui
++import androidx.navigation.NavBackStackEntry
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -5,0 +7,2 @@ import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
+@@ -5,0 +8,4 @@ import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
 +import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
++import io.mockk.every
++import io.mockk.mockk
 +import kotlinx.coroutines.CompletableDeferred
-@@ -7,0 +11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -7,0 +14,2 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
 +import kotlinx.coroutines.cancelAndJoin
-@@ -20,0 +25 @@ import kotlin.test.assertEquals
+@@ -20,0 +29,3 @@ import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertIs
 +import kotlin.test.assertTrue
-@@ -46,0 +52 @@ class NavigationRouterImplTest {
+@@ -46,0 +58 @@ class NavigationRouterImplTest {
 +            val detail = VKDetailArgs(VKType.FULL, "full-review")
-@@ -48 +54 @@ class NavigationRouterImplTest {
+@@ -48 +60 @@ class NavigationRouterImplTest {
 -            router.replaceFrom(ExportVKArgs::class, VKDetailArgs(VKType.FULL))
 +            router.replaceFrom(ExportVKArgs::class, detail)
-@@ -52 +58 @@ class NavigationRouterImplTest {
+@@ -52 +64 @@ class NavigationRouterImplTest {
 -                listOf(NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(VKDetailArgs(VKType.FULL)))),
 +                listOf(NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(detail))),
-@@ -61,0 +68,2 @@ class NavigationRouterImplTest {
+@@ -61,0 +74,2 @@ class NavigationRouterImplTest {
 +            val full = VKDetailArgs(VKType.FULL, "full-review")
 +            val incoming = VKDetailArgs(VKType.INCOMING, "incoming-review")
-@@ -63 +71 @@ class NavigationRouterImplTest {
+@@ -63 +77 @@ class NavigationRouterImplTest {
 -            router.replaceFrom(ExportVKArgs::class, VKDetailArgs(VKType.FULL))
 +            router.replaceFrom(ExportVKArgs::class, full)
-@@ -65 +73 @@ class NavigationRouterImplTest {
+@@ -65 +79 @@ class NavigationRouterImplTest {
 -            router.replaceFrom(ExportVKArgs::class, VKDetailArgs(VKType.INCOMING))
 +            router.replaceFrom(ExportVKArgs::class, incoming)
-@@ -67 +75 @@ class NavigationRouterImplTest {
+@@ -67 +81 @@ class NavigationRouterImplTest {
 -            router.replaceFrom(ExportVKArgs::class, VKDetailArgs(VKType.INCOMING))
 +            router.replaceFrom(ExportVKArgs::class, incoming)
-@@ -72,2 +80,2 @@ class NavigationRouterImplTest {
+@@ -72,2 +86,2 @@ class NavigationRouterImplTest {
 -                    NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(VKDetailArgs(VKType.FULL))),
 -                    NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(VKDetailArgs(VKType.INCOMING)))
 +                    NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(full)),
 +                    NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(incoming)),
-@@ -78,0 +87,138 @@ class NavigationRouterImplTest {
+@@ -78,0 +93,172 @@ class NavigationRouterImplTest {
++    @Test
++    fun scopedBackWaitsForABusyReceiverAndAcknowledgesItsOriginalEntry() = runTest(dispatcher) {
++        val router = NavigationRouterImpl()
++        val oldEntry = mockk<NavBackStackEntry> { every { id } returns "birthday-picker" }
++        val busy = CompletableDeferred<Unit>()
++        val release = CompletableDeferred<Unit>()
++        backgroundScope.launch {
++            router.observePipeline().collect { command ->
++                when (command) {
++                    is NavigationCommand.Forward -> {
++                        busy.complete(Unit)
++                        release.await()
++                    }
++                    is CustomNavigationCommand -> {
++                        val scoped = assertIs<NavigationCommand.ForEntry>(command.block(oldEntry))
++                        assertTrue(scoped.isStillAllowed())
++                        assertEquals(NavigationCommand.Back, scoped.buildCommand())
++                        scoped.acknowledge(true)
++                    }
++                    else -> error("Unexpected navigation")
++                }
++            }
++        }
++        runCurrent()
++        router.forward(TestMigrationProgress)
++        busy.await()
++        val back = async { router.commitFrom(oldEntry.id) { NavigationCommand.Back } }
++        runCurrent()
++        assertFalse(back.isCompleted)
++
++        release.complete(Unit)
++        assertTrue(back.await())
++    }
++
 +    @Test
 +    fun lockedWalletDropsOldCallbacksButRetainsAnExplicitLaunchRequest() =
 +        runTest(dispatcher) {
@@ -85893,7 +85949,7 @@ index b983bc0a2..39f5c6586 100644
 +        assertTrue(requests.changes.value.isEmpty())
 +    }
 +
-@@ -84,0 +231,2 @@ class NavigationRouterImplTest {
+@@ -84,0 +271,2 @@ class NavigationRouterImplTest {
 +
 +    private data object TestMigrationProgress
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt

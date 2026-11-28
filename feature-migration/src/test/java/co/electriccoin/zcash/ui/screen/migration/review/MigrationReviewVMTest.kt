@@ -402,44 +402,6 @@ class MigrationReviewVMTest {
     }
 
     @Test
-    fun stalePlanRefreshKeepsTheOriginalBackActionAvailable() = runTest {
-        val owner = "stale-migration-review"
-        val router = FakeNavigationRouter(owner)
-        val first = schedule(1L, 100_000L)
-        val replacement = CompletableDeferred<MigrationSchedule>()
-        var proposals = 0
-        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-            coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
-            coEvery { proposeMigrationTransfers() } coAnswers {
-                if (++proposals == 1) first else replacement.await()
-            }
-            coEvery { signAndStoreMigrationSchedule(first, any()) } throws IllegalStateException("StalePlan")
-        }
-        val vm = vm(
-            router = router,
-            getOrchardMigrationSdk = migrationSdk(sdk),
-            mode = MigrationMode.AUTOMATIC,
-            sourceEntryId = owner,
-        )
-        try {
-            val review = vm.currentReview()
-            review.onConfirm()
-            runCurrent()
-            assertEquals(2, proposals)
-            assertTrue(router.scopedCommands.isEmpty())
-
-            review.onBack()
-            val dismissal = router.scopedCommands.single()
-            assertEquals(owner, dismissal.sourceEntryId)
-            assertEquals(NavigationCommand.Back, dismissal.buildCommand())
-            coVerify(exactly = 1) { sdk.signAndStoreMigrationSchedule(any(), any()) }
-        } finally {
-            vm.viewModelScope.cancel()
-            replacement.cancel()
-        }
-    }
-
-    @Test
     fun uncertainSplitContinuesTheExactCommittedPlanWithoutAnotherBroadcast() = runTest {
         val approvedOwner = spendable<ZodlAccount>()
         val split = NoteSplitProposal(listOf(100_000L), 1_000L, 42L)
@@ -924,6 +886,53 @@ class MigrationReviewAuthorityTest {
     }
 }
 
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MigrationReviewNavigationTest {
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun stalePlanRefreshKeepsTheOriginalBackActionAvailable() = runTest {
+        val owner = "stale-migration-review"
+        val router = FakeNavigationRouter(owner)
+        val first = schedule(1L, 100_000L)
+        val replacement = CompletableDeferred<MigrationSchedule>()
+        var proposals = 0
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
+            coEvery { proposeMigrationTransfers() } coAnswers {
+                if (++proposals == 1) first else replacement.await()
+            }
+            coEvery { signAndStoreMigrationSchedule(first, any()) } throws IllegalStateException("StalePlan")
+        }
+        val vm = vm(
+            router = router,
+            getOrchardMigrationSdk = migrationSdk(sdk),
+            mode = MigrationMode.AUTOMATIC,
+            sourceEntryId = owner,
+        )
+        try {
+            val review = vm.currentReview()
+            review.onConfirm()
+            runCurrent()
+            assertEquals(2, proposals)
+            assertTrue(router.scopedCommands.isEmpty())
+
+            review.onBack()
+            val dismissal = router.scopedCommands.single()
+            assertEquals(owner, dismissal.sourceEntryId)
+            assertEquals(NavigationCommand.Back, dismissal.buildCommand())
+            coVerify(exactly = 1) { sdk.signAndStoreMigrationSchedule(any(), any()) }
+        } finally {
+            vm.viewModelScope.cancel()
+            replacement.cancel()
+        }
+    }
+}
 
 private suspend fun MigrationReviewVM.currentReview() =
     requireNotNull(state.first { state -> !state.isLoading && state.content != null }.content)

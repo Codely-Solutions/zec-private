@@ -211,7 +211,7 @@ suspend fun NavigationRouter.commitFrom(
 } else withTimeoutOrNull(2.seconds) {
     val waiter = currentCoroutineContext().job
     val receipt = CompletableDeferred<Boolean>()
-    custom { current ->
+    val command = CustomNavigationCommand { current ->
         val canCommit = { waiter.isActive && isStillAllowed() }
         if (current?.id == sourceEntryId && canCommit()) {
             NavigationCommand.ForEntry(sourceEntryId, canCommit, buildCommand) { receipt.complete(it) }
@@ -220,6 +220,7 @@ suspend fun NavigationRouter.commitFrom(
             null
         }
     }
+    if (this is NavigationRouterImpl) submitOwned(command) else custom(command.block)
     receipt.await()
 } == true
 
@@ -228,13 +229,11 @@ fun NavigationRouter.isAtEntry(sourceEntryId: String?) =
 
 /** A user Back action may close only the entry that offered it. */
 fun NavigationRouter.backFrom(sourceEntryId: String?) {
-    if (sourceEntryId == null) {
-        back()
-    } else {
-        custom {
-            NavigationCommand.ForEntry(
-                sourceEntryId, isStillAllowed = { true }, buildCommand = { NavigationCommand.Back }, acknowledge = {},
-            )
+    when {
+        sourceEntryId == null -> back()
+        this is NavigationRouterImpl -> launchScopedBack(sourceEntryId)
+        else -> custom {
+            NavigationCommand.ForEntry(sourceEntryId, { true }, { NavigationCommand.Back }, acknowledge = {})
         }
     }
 }
@@ -312,6 +311,13 @@ class NavigationRouterImpl : NavigationRouter {
     override fun backToRoot() = navigateWithBackoff(NavigationCommand.BackToRoot)
 
     override fun observePipeline() = channel.receiveAsFlow()
+
+    // commitFrom bounds the wait and revokes the command if its caller leaves.
+    internal suspend fun submitOwned(command: CustomNavigationCommand) = channel.send(command)
+
+    internal fun launchScopedBack(sourceEntryId: String) {
+        scope.launch { commitFrom(sourceEntryId) { NavigationCommand.Back } }
+    }
 
     private fun navigateWithBackoff(command: BaseNavigationCommand) {
         if (job?.isActive == true && command == lastNavCommand) {
