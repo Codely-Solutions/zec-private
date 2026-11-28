@@ -15,12 +15,14 @@ class RestoreWalletUseCase(
         seedPhrase: SeedPhrase,
         enableTor: Boolean,
         birthday: BlockHeight,
+        canStart: () -> Boolean = { true },
     ) {
         walletRepository.restoreWallet(
             network = ZcashNetwork.fromResources(context),
             seedPhrase = seedPhrase,
             birthday = birthday,
-            enableTor = enableTor
+            enableTor = enableTor,
+            canStart = canStart,
         ).await()
     }
 }

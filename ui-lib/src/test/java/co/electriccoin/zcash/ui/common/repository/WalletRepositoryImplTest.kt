@@ -427,6 +427,36 @@ class WalletRepositoryImplTest {
         }
 
     @Test
+    fun displayedSetupRetryIsBoundToItsGrantAndFailedAttempt() = runTest {
+        val (repository, harness) = newRepository(OnboardingState.NONE, null)
+        repository.useTestScope(testScheduler)
+        coEvery { harness.restoringProvider.store(any()) } throws IOException("Interrupted setup")
+        assertFailsWith<IllegalStateException> { repository.restoreFixture().await() }
+        val access = AppAccessSession()
+        access.unlock()
+        val original = checkNotNull(access.grant.value)
+        val firstRetry = repository.bindWalletInitializationRetry { access.permits(original) }
+        firstRetry()
+        advanceUntilIdle()
+        coVerify(exactly = 2) { harness.restoringProvider.store(WalletRestoringState.RESTORING) }
+
+        val previousGrantRetry = repository.bindWalletInitializationRetry { access.permits(original) }
+        firstRetry()
+        access.lock()
+        access.unlock()
+        previousGrantRetry()
+        advanceUntilIdle()
+        coVerify(exactly = 2) { harness.restoringProvider.store(WalletRestoringState.RESTORING) }
+
+        val current = checkNotNull(access.grant.value)
+        coEvery { harness.restoringProvider.store(any()) } returns Unit
+        repository.bindWalletInitializationRetry { access.permits(current) }()
+        advanceUntilIdle()
+        coVerify(exactly = 3) { harness.restoringProvider.store(WalletRestoringState.RESTORING) }
+        assertEquals("3", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
+    }
+
+    @Test
     fun readyPublishedBeforeFailedCommitDoesNotRouteOrSuppressRestoreRetry() =
         runTest {
             val (repository, harness) = newRepository(OnboardingState.NONE, null)

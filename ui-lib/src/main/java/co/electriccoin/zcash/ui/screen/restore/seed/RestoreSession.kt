@@ -4,7 +4,7 @@ import cash.z.ecc.android.sdk.model.SeedPhrase
 import java.util.UUID
 
 /** Owned by the seed entry's ViewModel. Only the random identifier crosses a navigation boundary. */
-internal class RestoreSession {
+internal class RestoreSession(private val canResolve: () -> Boolean = { true }) {
     private var entry: Entry? = null
 
     fun start(seed: SeedPhrase): String {
@@ -13,7 +13,7 @@ internal class RestoreSession {
         return UUID.randomUUID().toString().also { entry = Entry(it, seed) }
     }
 
-    fun resolve(id: String): SeedPhrase? = entry?.takeIf { it.id == id }?.seed
+    fun resolve(id: String): SeedPhrase? = entry?.takeIf { it.id == id && canResolve() }?.seed
 
     fun clear(id: String? = null) {
         if (id == null || entry?.id == id) entry = null

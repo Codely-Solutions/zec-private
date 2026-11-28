@@ -9,8 +9,10 @@ import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.sdk.type.fromResources
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.WalletInitializationConflictException
 import co.electriccoin.zcash.ui.common.repository.WalletRepository
 import co.electriccoin.zcash.ui.common.usecase.ClipboardTextSample
@@ -92,7 +94,7 @@ class RestoreTorVMTest {
         runCurrent()
 
         verify(exactly = 1) { navigation.backTo(RestoreSeedArgs::class) }
-        verify(exactly = 0) { repository.restoreWallet(any(), any(), any(), any()) }
+        verify(exactly = 0) { repository.restoreWallet(any(), any(), any(), any(), any()) }
         assertNull(vm.state.first { !it.isLoading }.error)
     }
 
@@ -104,7 +106,7 @@ class RestoreTorVMTest {
         val firstAttempt = CompletableDeferred<Unit>()
         val retry = CompletableDeferred<Unit>()
         val network = ZcashNetwork.fromResources(context)
-        every { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true) } returnsMany
+        every { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true, any()) } returnsMany
             listOf(firstAttempt, retry)
         val vm = tor(seed, args)
 
@@ -125,7 +127,7 @@ class RestoreTorVMTest {
         runCurrent()
 
         verify(exactly = 0) { navigation.back() }
-        verify(exactly = 1) { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true) }
+        verify(exactly = 1) { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true, any()) }
         assertTrue(assertNotNull(vm.state.value.content).checkbox.isChecked)
         assertTrue(seed.restoreSession.resolve(args.sessionId) === phrase)
 
@@ -148,7 +150,65 @@ class RestoreTorVMTest {
             state != null && state.seed.values.all { it.innerState.value.isEmpty() }
         })
         assertNull(cleared.nextButton)
-        verify(exactly = 2) { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true) }
+        verify(exactly = 2) { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true, any()) }
+    }
+
+    @Test
+    fun restoreRetryUsesTheGrantThatDisplayedIt() = runVmTest {
+        val seed = enteredSeed()
+        val args = enterBirthday(seed)
+        val failedRestore = CompletableDeferred<Unit>()
+        every { repository.restoreWallet(any(), any(), any(), any(), any()) } returnsMany
+            listOf(failedRestore, CompletableDeferred(Unit))
+        val vm = tor(seed, args)
+        val access = AppAccessSession()
+        access.unlock()
+        val original = assertNotNull(access.grant.value)
+        val displayed = vm.bindSetupOwner(vm.state.value) { access.permits(original) }
+        assertNotNull(displayed.content).primary.onClick()
+        runCurrent()
+        failedRestore.completeExceptionally(WalletInitializationConflictException())
+        val failure = vm.state.first { it.error != null }
+        val previousRetry = assertIs<LceError.BottomSheet>(
+            vm.bindSetupOwner(failure) { access.permits(original) }.error
+        ).state.primaryAction
+
+        access.lock()
+        access.unlock()
+        val current = assertNotNull(access.grant.value)
+        previousRetry.onClick()
+        runCurrent()
+        verify(exactly = 1) { repository.restoreWallet(any(), any(), any(), any(), any()) }
+        assertNotNull(seed.restoreSession.resolve(args.sessionId))
+
+        val currentRetry = assertIs<LceError.BottomSheet>(
+            vm.bindSetupOwner(failure) { access.permits(current) }.error
+        ).state.primaryAction
+        currentRetry.onClick()
+        runCurrent()
+        verify(exactly = 2) { repository.restoreWallet(any(), any(), any(), any(), any()) }
+        assertNull(seed.restoreSession.resolve(args.sessionId))
+    }
+
+    @Test
+    fun resetWithdrawsAnOpenRestoreEntryAndItsSeed() = runVmTest {
+        val writeAccess = WalletWriteAccess()
+        val seed = enteredSeed(writeAccess)
+        val args = enterBirthday(seed)
+        val vm = tor(seed, args)
+        assertNotNull(seed.restoreSession.resolve(args.sessionId))
+
+        writeAccess.beginReset()
+        writeAccess.finishReset()
+        assertNull(seed.restoreSession.resolve(args.sessionId))
+        runCurrent()
+        val cleared = assertNotNull(seed.state.first { current ->
+            current != null && current.seed.values.all { it.innerState.value.isEmpty() }
+        })
+        assertNull(cleared.nextButton)
+        assertNotNull(vm.state.value.content).primary.onClick()
+        runCurrent()
+        verify(exactly = 0) { repository.restoreWallet(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -201,7 +261,7 @@ class RestoreTorVMTest {
 
             val network = ZcashNetwork.fromResources(context)
             val completedRestore = CompletableDeferred(Unit)
-            every { repository.restoreWallet(network, phrase, estimatedHeight, true) } returns completedRestore
+            every { repository.restoreWallet(network, phrase, estimatedHeight, true, any()) } returns completedRestore
             val tor = tor(seed, torRoute)
             val unchecked = assertNotNull(tor.state.value.content)
             assertFalse(unchecked.checkbox.isChecked)
@@ -210,7 +270,7 @@ class RestoreTorVMTest {
             checked.primary.onClick()
             runCurrent()
 
-            verify(exactly = 1) { repository.restoreWallet(network, phrase, estimatedHeight, true) }
+            verify(exactly = 1) { repository.restoreWallet(network, phrase, estimatedHeight, true, any()) }
             assertNull(seed.restoreSession.resolve(seedRoute.sessionId))
             coVerify(exactly = 2) {
                 SdkSynchronizer.estimateBirthdayHeight(context, expectedDate, VersionInfo.NETWORK)
@@ -256,13 +316,14 @@ class RestoreTorVMTest {
         }
     }
 
-    private fun enteredSeed() = RestoreSeedVM(
+    private fun enteredSeed(writeAccess: WalletWriteAccess = WalletWriteAccess()) = RestoreSeedVM(
         navigationRouter = navigation,
         validateSeed = ValidateSeedUseCase(),
         readClipboardText = mockk {
             every { this@mockk() } returns ClipboardTextSample(words.joinToString(" "), ownership = null)
         },
         clearClipboard = mockk(relaxed = true),
+        walletWriteAccess = writeAccess,
     ).also { viewModels += it }
 
     private suspend fun TestScope.enterBirthday(seed: RestoreSeedVM): RestoreTorArgs {

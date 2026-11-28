@@ -25,6 +25,7 @@ import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.ui.common.compose.LocalActivity
 import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.common.viewmodel.SecretState
 import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
@@ -110,6 +111,8 @@ private fun WalletNavHost(
     val navigationRouter = koinInject<NavigationRouter>()
     val migrationAppHooks = koinInject<MigrationAppHooks>()
     val launchNavigation = koinInject<LaunchNavigationRequests>()
+    val writeAccess = koinInject<WalletWriteAccess>()
+    val completedResets by writeAccess.resetCompletions.collectAsStateWithLifecycle()
     val navController = LocalNavController.current
     val activity = LocalActivity.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -165,7 +168,8 @@ private fun WalletNavHost(
         this.onboardingNavGraph(
             activity = activity,
             navigationRouter = navigationRouter,
-            walletViewModel = walletViewModel
+            walletViewModel = walletViewModel,
+            appAccess = currentAccess,
         )
 
         this.walletNavGraph(
@@ -175,9 +179,12 @@ private fun WalletNavHost(
         )
     }
 
-    LaunchedEffect(secretState, navController) {
+    LaunchedEffect(secretState, navController, completedResets) {
         if (!currentAccess.value()) return@LaunchedEffect
-        if (secretState == SecretState.READY &&
+        if (secretState == SecretState.NONE && walletViewModel.consumeResetNavigation(completedResets)) {
+            keyboardManager.close()
+            navController.navigate(OnboardingGraph) { popUpTo(navController.graph.id) }
+        } else if (secretState == SecretState.READY &&
             navController.currentDestination?.parent?.route != MainAppGraph::class.qualifiedName
         ) {
             keyboardManager.close()

@@ -35,6 +35,13 @@ class WalletViewModel(
     val walletInitialization = walletRepository.walletInitialization
     private val walletReadPending = MutableStateFlow(false)
     val isWalletReadPending = walletReadPending.asStateFlow()
+    private var navigatedReset = 0L
+
+    internal fun consumeResetNavigation(completed: Long): Boolean {
+        if (completed <= navigatedReset) return false
+        navigatedReset = completed
+        return true
+    }
 
     /**
      * Emits `true` once — on the first launch that satisfies all Ironwood-announcement conditions:
@@ -76,11 +83,14 @@ class WalletViewModel(
                 initialValue = false
             )
 
-    fun createNewWallet() = walletRepository.createNewWallet()
+    fun createNewWallet(canStart: () -> Boolean = { true }) = walletRepository.createNewWallet(canStart)
 
-    fun continueWalletSetup() = walletRepository.continueWalletSetup()
+    fun continueWalletSetup(canStart: () -> Boolean = { true }) = walletRepository.continueWalletSetup(canStart)
 
     fun retryWalletInitialization() = walletRepository.retryWalletInitialization()
+
+    internal fun bindWalletInitializationRetry(canStart: () -> Boolean) =
+        walletRepository.bindWalletInitializationRetry(canStart)
 
     fun canResetUnavailableWallet() = walletRepository.canResetUnavailableWallet()
 

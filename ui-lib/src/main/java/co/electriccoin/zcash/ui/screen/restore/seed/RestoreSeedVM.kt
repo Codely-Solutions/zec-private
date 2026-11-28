@@ -7,6 +7,7 @@ import cash.z.ecc.android.sdk.model.SeedPhrase
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateSeedUseCase
@@ -41,10 +42,13 @@ class RestoreSeedVM(
     private val navigationRouter: NavigationRouter,
     private val validateSeed: ValidateSeedUseCase,
     private val readClipboardText: ReadClipboardTextUseCase,
-    private val clearClipboard: ClearClipboardUseCase
+    private val clearClipboard: ClearClipboardUseCase,
+    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) : ViewModel() {
     private val pasteError = MutableStateFlow(false)
-    internal val restoreSession = RestoreSession()
+    private val setupGeneration = walletWriteAccess.setupVersion.value
+    private val ownsWalletSetup get() = walletWriteAccess.setupAdmissionVersion == setupGeneration
+    internal val restoreSession = RestoreSession { ownsWalletSetup }
 
     private val suggestions =
         flow {
@@ -66,6 +70,13 @@ class RestoreSeedVM(
         }
 
     private val seedWords = MutableStateFlow(emptySeedWords)
+
+    init {
+        viewModelScope.launch {
+            walletWriteAccess.setupVersion.first { it != setupGeneration }
+            clearSeed()
+        }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val seedValidations =
@@ -170,13 +181,15 @@ class RestoreSeedVM(
 
     private fun clearSeed() {
         restoreSession.clear()
+        pasteError.value = false
         seedWords.value = emptySeedWords
     }
 
     private fun onNextClicked() {
         viewModelScope.launch {
-            if (pasteError.value) return@launch
+            if (pasteError.value || !ownsWalletSetup) return@launch
             val seed = validSeed.first() ?: return@launch
+            if (!ownsWalletSetup) return@launch
             navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
         }
     }
@@ -185,6 +198,7 @@ class RestoreSeedVM(
         index: Int,
         state: SeedWordInnerTextFieldState
     ) {
+        if (!ownsWalletSetup) return
         pasteError.value = false
         if (state.value.trim().any { it.isWhitespace() }) {
             pasteSeed(state.value)
@@ -194,12 +208,13 @@ class RestoreSeedVM(
     }
 
     private fun onPasteClicked() {
+        if (!ownsWalletSetup) return
         val sample = readClipboardText()
         if (sample == null || !pasteSeed(sample.text)) {
             pasteError.value = true
             return
         }
-        sample.ownership?.let { clearClipboard(it) }
+        if (ownsWalletSetup) sample.ownership?.let { clearClipboard(it) }
     }
 
     private fun pasteSeed(text: String): Boolean {

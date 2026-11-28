@@ -10,10 +10,10 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-fun RestoreTorScreen(args: RestoreTorArgs, seedEntry: RestoreSeedVM) {
+fun RestoreTorScreen(args: RestoreTorArgs, seedEntry: RestoreSeedVM, canStart: () -> Boolean) {
     val vm = koinViewModel<RestoreTorVM> { parametersOf(args, seedEntry) }
     val state by vm.state.collectAsStateWithLifecycle()
-    LceRenderer(state) { RestoreTorView(it) }
+    LceRenderer(vm.bindSetupOwner(state, canStart)) { RestoreTorView(it) }
 }
 
 @Serializable

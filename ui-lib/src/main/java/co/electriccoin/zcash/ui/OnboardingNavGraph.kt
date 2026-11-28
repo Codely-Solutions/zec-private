@@ -3,7 +3,9 @@ package co.electriccoin.zcash.ui
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -17,6 +19,7 @@ import cash.z.ecc.android.sdk.model.SeedPhrase
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.sdk.type.fromResources
 import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 import co.electriccoin.zcash.ui.design.util.LocalNavController
 import co.electriccoin.zcash.ui.screen.error.AndroidErrorBottomSheet
@@ -43,22 +46,26 @@ import co.electriccoin.zcash.ui.screen.scan.thirdparty.AndroidThirdPartyScan
 import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 import kotlinx.coroutines.flow.first
 import org.koin.androidx.compose.koinViewModel
+import org.koin.compose.koinInject
 
 fun NavGraphBuilder.onboardingNavGraph(
     activity: ComponentActivity,
     navigationRouter: NavigationRouter,
-    walletViewModel: WalletViewModel
+    walletViewModel: WalletViewModel,
+    appAccess: State<() -> Boolean>,
 ) {
     navigation<OnboardingGraph>(
         startDestination = Onboarding,
     ) {
-        composable<Onboarding> {
+        composable<Onboarding> { entry ->
             val initialization by walletViewModel.walletInitialization.collectAsStateWithLifecycle()
+            val canStart = setupActionAdmission(entry, appAccess.value)
             Onboarding(
                 initialization = initialization,
-                onContinueWallet = walletViewModel::continueWalletSetup,
-                onRetrySetup = walletViewModel::retryWalletInitialization,
-                onImportWallet = {
+                onContinueWallet = { walletViewModel.continueWalletSetup(canStart) },
+                onRetrySetup = walletViewModel.bindWalletInitializationRetry(canStart),
+                onImportWallet = importWallet@{
+                    if (!canStart()) return@importWallet
                     if (VersionInfo.testLabFixturesEnabled(activity)) {
                         persistExistingWalletWithSeedPhrase(
                             activity.applicationContext,
@@ -71,7 +78,8 @@ fun NavGraphBuilder.onboardingNavGraph(
                         navigationRouter.forward(RestoreSeedArgs)
                     }
                 },
-                onCreateWallet = {
+                onCreateWallet = createWallet@{
+                    if (!canStart()) return@createWallet
                     if (VersionInfo.testLabFixturesEnabled(activity)) {
                         persistExistingWalletWithSeedPhrase(
                             activity.applicationContext,
@@ -84,19 +92,19 @@ fun NavGraphBuilder.onboardingNavGraph(
                             )
                         )
                     } else {
-                        walletViewModel.createNewWallet()
+                        walletViewModel.createNewWallet(canStart)
                     }
                 }
             )
         }
-        restoreScreens()
+        restoreScreens(appAccess)
         composable<ThirdPartyScan> { AndroidThirdPartyScan(it.id, walletRoutesAllowed = false) }
         dialogComposable<ErrorDialog> { AndroidErrorDialog(it.toRoute()) }
         dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it.toRoute()) }
     }
 }
 
-private fun NavGraphBuilder.restoreScreens() {
+private fun NavGraphBuilder.restoreScreens(appAccess: State<() -> Boolean>) {
     composable<RestoreSeedArgs> { RestoreSeedScreen() }
     composable<RestoreHeight> { entry ->
         val args = entry.toRoute<RestoreHeight>()
@@ -115,7 +123,22 @@ private fun NavGraphBuilder.restoreScreens() {
     dialogComposable<SeedInfo> { AndroidSeedInfo() }
     dialogComposable<RestoreTorArgs> { entry ->
         val args = entry.toRoute<RestoreTorArgs>()
-        WithRestoreSession(entry, args.sessionId) { seedEntry -> RestoreTorScreen(args, seedEntry) }
+        WithRestoreSession(entry, args.sessionId) { seedEntry ->
+            RestoreTorScreen(args, seedEntry, setupActionAdmission(entry, appAccess.value))
+        }
+    }
+}
+
+@Composable
+private fun setupActionAdmission(entry: NavBackStackEntry, hasOriginalGrant: () -> Boolean): () -> Boolean {
+    val navController = LocalNavController.current
+    val writeAccess = koinInject<WalletWriteAccess>()
+    val generation by writeAccess.setupVersion.collectAsStateWithLifecycle()
+    val originalGeneration = generation
+    return {
+        val activeEntry = navController.currentBackStackEntry == entry &&
+            entry.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        activeEntry && hasOriginalGrant() && writeAccess.setupAdmissionVersion == originalGeneration
     }
 }
 

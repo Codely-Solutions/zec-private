@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
@@ -73,19 +74,41 @@ class RestoreTorVM(
         if (!restoreLce.state.value.loading) navigationRouter.back()
     }
 
-    private fun onRestoreWalletClick(isChecked: Boolean) {
-        if (restoreLce.state.value.loading) return
+    internal fun bindSetupOwner(
+        state: LceState<RestoreTorState>,
+        canStart: () -> Boolean,
+    ): LceState<RestoreTorState> {
+        val content = state.content ?: return state
+        val restore = { onRestoreWalletClick(content.checkbox.isChecked, canStart) }
+        val error = state.error?.let {
+            when (it) {
+                is LceError.BottomSheet ->
+                    it.copy(state = it.state.copy(primaryAction = it.state.primaryAction.copy(onClick = restore)))
+            }
+        }
+        return state.copy(content = content.copy(primary = content.primary.copy(onClick = restore)), error = error)
+    }
+
+    private fun onRestoreWalletClick(isChecked: Boolean, canStart: () -> Boolean = { true }) {
+        if (!canStart() || restoreLce.state.value.loading) return
         restoreLce.execute {
+            if (!canStart()) return@execute
             val seed = seedEntry.restoreSession.resolve(args.sessionId)
             if (seed == null) {
                 navigationRouter.backTo(RestoreSeedArgs::class)
             } else {
-                restoreWallet(
-                    seedPhrase = seed,
-                    enableTor = isChecked,
-                    birthday = BlockHeight.new(args.blockHeight)
-                )
-                seedEntry.completeRestore(args.sessionId)
+                try {
+                    restoreWallet(
+                        seedPhrase = seed,
+                        enableTor = isChecked,
+                        birthday = BlockHeight.new(args.blockHeight),
+                        canStart = canStart,
+                    )
+                    seedEntry.completeRestore(args.sessionId)
+                } catch (e: WalletInitializationConflictException) {
+                    if (!canStart()) return@execute
+                    throw e
+                }
             }
         }
     }

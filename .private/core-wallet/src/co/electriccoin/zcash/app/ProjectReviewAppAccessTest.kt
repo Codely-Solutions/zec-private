@@ -229,6 +229,7 @@ class ProjectReviewAppAccessTest {
             waitFor("completed reset") { !ResetProgressStore.hasPendingMarker(context) && residue.none(File::exists) }
             check(wallet.getPersistableWallet() == null)
             check(onboarding.getValue(preferences) == OnboardingState.NONE.toNumber())
+            waitForFreshOnboarding()
             report("walletless_reset_completed")
         } finally {
             onMain { activity.finish() }
@@ -244,7 +245,21 @@ class ProjectReviewAppAccessTest {
         check(StandardPreferenceKeys.ONBOARDING_STATE.getValue(preferences) == OnboardingState.NONE.toNumber())
         check(!ResetProgressStore.hasPendingMarker(context) && walletlessResetPaths().none(File::exists))
         withTimeout(UI_TIMEOUT_MILLIS) { repository.secretState.first { it == SecretState.NONE } }
-        report("walletless_reset_cold_reopen")
+        val activity = instrumentation.startActivitySync(launchIntent()) as MainActivity
+        try {
+            waitForFreshOnboarding()
+            report("walletless_reset_cold_reopen")
+        } finally {
+            onMain { activity.finish() }
+        }
+    }
+
+    private suspend fun waitForFreshOnboarding() {
+        val create = context.getString(R.string.plainOnboarding_button_createNewWallet)
+        val restore = context.getString(R.string.plainOnboarding_button_restoreWallet)
+        waitForBounds("fresh create", requireClick = true) { matchesLabel(it, create) }
+        waitForBounds("fresh restore", requireClick = true) { matchesLabel(it, restore) }
+        check(!hasLabel(context.getString(R.string.wallet_initialization_continue)))
     }
 
     private fun walletlessResetPaths(): List<File> {

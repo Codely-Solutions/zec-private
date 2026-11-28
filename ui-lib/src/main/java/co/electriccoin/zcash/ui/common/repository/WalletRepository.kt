@@ -81,11 +81,14 @@ interface WalletRepository {
 
     val walletRestoringState: StateFlow<WalletRestoringState>
 
-    fun createNewWallet()
+    fun createNewWallet(canStart: () -> Boolean = { true })
 
-    fun continueWalletSetup()
+    fun continueWalletSetup(canStart: () -> Boolean = { true })
 
     fun retryWalletInitialization()
+
+    fun bindWalletInitializationRetry(canStart: () -> Boolean): () -> Unit =
+        { if (canStart()) retryWalletInitialization() }
 
     suspend fun retryWalletRead(canRetry: () -> Boolean = { true })
 
@@ -97,7 +100,8 @@ interface WalletRepository {
         network: ZcashNetwork,
         seedPhrase: SeedPhrase,
         birthday: BlockHeight,
-        enableTor: Boolean = false
+        enableTor: Boolean = false,
+        canStart: () -> Boolean = { true },
     ): Deferred<Unit>
 
     fun init()
@@ -396,9 +400,9 @@ class WalletRepositoryImpl(
             hasInactiveSdkWalletData(application, ZcashNetwork.fromResources(application))
         }.getOrDefault(true)
 
-    override fun createNewWallet() {
+    override fun createNewWallet(canStart: () -> Boolean) {
         var candidate: PersistableWallet? = null
-        initializeWallet(WalletInitializationRequest.Create) { stored, _ ->
+        initializeWallet(WalletInitializationRequest.Create, canStart) { stored, _ ->
             val accepted = candidate
             if (stored != null && (accepted == null || !stored.hasSameIdentityAs(accepted))) {
                 throw WalletInitializationConflictException()
@@ -424,8 +428,8 @@ class WalletRepositoryImpl(
         }
     }
 
-    override fun continueWalletSetup() {
-        initializeWallet(WalletInitializationRequest.Continue) { stored, version ->
+    override fun continueWalletSetup(canStart: () -> Boolean) {
+        initializeWallet(WalletInitializationRequest.Continue, canStart) { stored, version ->
             if (stored == null) throw WalletInitializationConflictException()
             if (readOnboardingState() == OnboardingState.CLEARING_STALE_DATA) {
                 finishLegacyWalletRecovery(stored, version, setupVersion)
@@ -438,12 +442,26 @@ class WalletRepositoryImpl(
     override fun retryWalletInitialization() {
         synchronized(initializationLock) {
             retirePreviousSetup()
+            retryAcceptedSetup(acceptedInitialization)
+        }
+    }
+
+    override fun bindWalletInitializationRetry(canStart: () -> Boolean): () -> Unit =
+        synchronized(initializationLock) {
             val accepted = acceptedInitialization
-            if (accepted != null && activeInitialization == null &&
-                accepted.setupVersion == walletWriteAccess.setupAdmissionVersion
-            ) {
-                startWalletInitialization(accepted)
+            val failedAttempt = accepted?.attempt
+            fun retry() {
+                synchronized(initializationLock) {
+                    if (accepted?.attempt == failedAttempt && canStart()) retryAcceptedSetup(accepted)
+                }
             }
+            ::retry
+        }
+
+    private fun retryAcceptedSetup(accepted: WalletInitializationOperation?) {
+        if (accepted == null || accepted !== acceptedInitialization) return
+        if (activeInitialization == null && accepted.setupVersion == walletWriteAccess.setupAdmissionVersion) {
+            startWalletInitialization(accepted)
         }
     }
 
@@ -480,11 +498,12 @@ class WalletRepositoryImpl(
         network: ZcashNetwork,
         seedPhrase: SeedPhrase,
         birthday: BlockHeight,
-        enableTor: Boolean
+        enableTor: Boolean,
+        canStart: () -> Boolean,
     ): Deferred<Unit> {
         val request = WalletInitializationRequest.Restore(network, seedPhrase, birthday, enableTor)
         var candidate: PersistableWallet? = null
-        return initializeWallet(request) { stored, _ ->
+        return initializeWallet(request, canStart) { stored, _ ->
             if (stored != null && (candidate == null || !request.matches(stored))) {
                 throw WalletInitializationConflictException()
             }
@@ -559,13 +578,15 @@ class WalletRepositoryImpl(
 
     private fun initializeWallet(
         request: WalletInitializationRequest,
+        canStart: () -> Boolean,
         operation: suspend WalletInitializationOperation.(PersistableWallet?, Long) -> Unit
     ): Deferred<Unit> =
         synchronized(initializationLock) {
             val setupVersion = walletWriteAccess.setupAdmissionVersion
             retirePreviousSetup()
             val accepted = acceptedInitialization
-            if (setupVersion == null || (accepted != null && accepted.request != request)) {
+            val matchesAccepted = accepted == null || accepted.request == request
+            if (setupVersion == null || !canStart() || !matchesAccepted) {
                 CompletableDeferred<Unit>().apply { completeExceptionally(WalletInitializationConflictException()) }
             } else {
                 activeInitialization ?: startWalletInitialization(
@@ -588,6 +609,7 @@ class WalletRepositoryImpl(
     @Suppress("TooGenericExceptionCaught")
     private fun startWalletInitialization(accepted: WalletInitializationOperation): Deferred<Unit> {
         val result = CompletableDeferred<Unit>()
+        accepted.attempt += 1
         acceptedInitialization = accepted
         activeInitialization = result
         initialization.value = WalletInitializationState.RUNNING
@@ -649,6 +671,7 @@ class WalletRepositoryImpl(
         val request: WalletInitializationRequest,
         val operation: suspend WalletInitializationOperation.(PersistableWallet?, Long) -> Unit,
     ) {
+        var attempt = 0
         private var seedWriteAcknowledged = false
 
         suspend fun commitSeed(wallet: PersistableWallet, stored: PersistableWallet?) {

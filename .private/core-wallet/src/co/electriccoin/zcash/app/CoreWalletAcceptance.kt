@@ -12,8 +12,7 @@ import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiArgs
 import co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsArgs
 import co.electriccoin.zcash.ui.screen.updates.AppUpdateRepository
 import co.electriccoin.zcash.ui.screen.send.Send
-import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
-import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
+import co.electriccoin.zcash.ui.screen.send.SendTag
 import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.screen.send.model.AmountState
@@ -37,6 +36,7 @@ import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.internal.Backend
 import cash.z.ecc.android.sdk.internal.model.TorClient
 import cash.z.ecc.android.sdk.internal.model.TorHttp
+import cash.z.ecc.sdk.model.AddressType
 import cash.z.ecc.sdk.type.fromResources
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
@@ -209,9 +209,9 @@ class CoreWalletAcceptance {
                         .put("multiRecipientPayments", requested).put("multiRecipientSubmitted", false))
                     co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy.setIsolatedTestnetRecipient(destination)
                     dependency<NavigationRouter>().forward(co.electriccoin.zcash.ui.screen.donation.DonationArgs("2"))
-                    enterDonationAmount("0.01")
+                    enterEditableText("0.01")
                     clickUi(context.getString(co.electriccoin.zcash.ui.R.string.private_support_add_message), "expand_memo")
-                    enterDonationAmount(reviewedDonationMemo, co.electriccoin.zcash.ui.screen.send.SendTag.SEND_MEMO_FIELD)
+                    enterEditableText(reviewedDonationMemo, SendTag.SEND_MEMO_FIELD)
                     scrollToText(context.getString(co.electriccoin.zcash.ui.R.string.private_support_review))
                     var reviewRetryAvailable = true
                     suspend fun openReview() {
@@ -950,23 +950,16 @@ class CoreWalletAcceptance {
         }
     }
 
-    private suspend fun openPrefilledForm(destination: String) {
-        val renderedAmount = validateSendInput(destination, "form_prefill")
-        dependency<NavigationRouter>().forward(Send())
-        val prefill = dependency<PrefillSendUseCase>().request(
-            PrefillSendData.All(Zatoshi(1_000_000), destination, null, listOf("core-testnet-acceptance"))
-        )
-        try {
-            val delivered = withTimeoutOrNull(60_000) { prefill.join(); true } == true
-            if (!delivered) uiDiagnostic("form_prefill", "handoff_timeout", UiProbe())
-            check(delivered) { "Core UI prefill handoff timed out" }
-        } finally {
-            prefill.cancel()
-        }
-        // Channel handoff precedes address validation and Compose state updates.
+    private suspend fun openUnfundedSendForm(destination: String) {
+        val renderedAmount = validateSendInput(destination, "form_input")
+        dependency<NavigationRouter>().forward(Send(destination, AddressType.UNIFIED))
         waitUi(destination, "form_recipient")
+        enterEditableText("0.01", SendTag.SEND_AMOUNT_FIELD)
         waitUi(renderedAmount, "form_amount")
-        waitUi("core-testnet-acceptance", "form_memo")
+        val memo = "core-testnet-acceptance"
+        scrollToText(context.getString(co.electriccoin.zcash.ui.design.R.string.send_message))
+        enterEditableText(memo, SendTag.SEND_MEMO_FIELD)
+        waitUi(memo, "form_memo")
     }
 
     private class UiProbe {
@@ -1127,7 +1120,7 @@ class CoreWalletAcceptance {
             .put("clipboardLeaseAgeMs",android.os.SystemClock.elapsedRealtime()-state.getLong("clipboardLeaseStartMs")))
     }
 
-    private suspend fun enterDonationAmount(amount: String, tag: String? = null) {
+    private suspend fun enterEditableText(text: String, tag: String? = null) {
         withTimeout(15_000) {
             while (true) {
                 val pending = java.util.ArrayDeque<AccessibilityNodeInfo>()
@@ -1143,7 +1136,7 @@ class CoreWalletAcceptance {
                                     node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
                                 }
                                 val arguments = android.os.Bundle().apply {
-                                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, amount)
+                                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
                                 }
                                 entered = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, arguments)
                             }
@@ -1525,12 +1518,13 @@ class CoreWalletAcceptance {
                     .put("preflightNetworkHeight",checkNotNull(ready.tip).value)
                     .put("preflightMode",if (ready.status == Synchronizer.Status.SYNCED) "caught-up" else "advancing-scan"))
                 requireEndpointReady(ready.sync, "before_funding")
-                // Fail parser/prefill mismatches before the host requests scarce faucet coins.
-                openPrefilledForm(fixture().getString("recipientAddress"))
+                // Fail parser/form mismatches before the host requests scarce faucet coins.
+                openUnfundedSendForm(fixture().getString("recipientAddress"))
                 // A zero-balance wallet must not resolve Review to a clickable background ancestor.
-                val disabledReview = findUi(
-                    context.getString(co.electriccoin.zcash.ui.design.R.string.send_review), true, true, UiProbe()
-                )
+                val reviewText = context.getString(co.electriccoin.zcash.ui.design.R.string.send_review)
+                scrollToText(reviewText)
+                waitUi(reviewText, "unfunded_review")
+                val disabledReview = findUi(reviewText, true, true, UiProbe())
                 disabledReview?.recycle()
                 check(disabledReview == null) { "Core UI selector escaped a disabled Review button" }
                 check(instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))

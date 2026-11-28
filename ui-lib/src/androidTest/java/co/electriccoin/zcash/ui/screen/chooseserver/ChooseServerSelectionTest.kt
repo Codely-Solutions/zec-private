@@ -303,9 +303,9 @@ private class FakeWalletRepository(
     override suspend fun retryWalletRead(canRetry: () -> Boolean) = Unit
     override fun init() = Unit
 
-    override fun createNewWallet() = Unit
+    override fun createNewWallet(canStart: () -> Boolean) = Unit
 
-    override fun continueWalletSetup() = Unit
+    override fun continueWalletSetup(canStart: () -> Boolean) = Unit
 
     override fun retryWalletInitialization() = Unit
 
@@ -313,7 +313,8 @@ private class FakeWalletRepository(
         network: ZcashNetwork,
         seedPhrase: SeedPhrase,
         birthday: BlockHeight,
-        enableTor: Boolean
+        enableTor: Boolean,
+        canStart: () -> Boolean,
     ) = CompletableDeferred(Unit)
 
     override fun refreshFastestServers() {
