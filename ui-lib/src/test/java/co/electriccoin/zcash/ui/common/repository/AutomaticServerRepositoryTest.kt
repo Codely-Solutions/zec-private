@@ -60,9 +60,10 @@ class AutomaticServerRepositoryTest {
     private val serverSelectionProvider = mockk<WalletServerSelectionProvider> {
         every { serverSelection } returns MutableStateFlow(null)
         every { writeVersion } returns 7L
-        coEvery { storeServerSelection(any(), any(), any(), any()) } coAnswers {
-            arg<() -> Unit>(3).invoke()
-            true
+        coEvery { storeServerSelection(any(), any(), any(), any(), any()) } coAnswers {
+            arg<() -> Boolean>(3).invoke().also { allowed ->
+                if (allowed) arg<() -> Unit>(4).invoke()
+            }
         }
     }
     private val persistedWallet = MutableStateFlow<PersistableWallet?>(null)
@@ -73,10 +74,13 @@ class AutomaticServerRepositoryTest {
     private val localBalances = MutableStateFlow<Map<AccountUuid, AccountBalance>?>(null)
     private val synchronizer = mockk<Synchronizer>(relaxed = true) { every { walletBalances } returns localBalances }
     private val activeSynchronizer = MutableStateFlow<Synchronizer?>(synchronizer)
+    private var rawEngine: Synchronizer? = synchronizer
+    private var rebuilding = false
     private val synchronizerProvider =
         mockk<SynchronizerProvider>(relaxed = true).also {
             coEvery { it.getSynchronizerOrNull() } returns synchronizer
             every { it.synchronizer } returns activeSynchronizer
+            every { it.isCurrentEngine(any()) } answers { !rebuilding && rawEngine === firstArg<Synchronizer>() }
         }
 
     /**
@@ -313,7 +317,11 @@ class AutomaticServerRepositoryTest {
 
             coVerify(exactly = 1) {
                 serverSelectionProvider.storeServerSelection(
-                    WalletServerSelection(known.last(), true), 7L, WalletServerSelection(known.first(), true), any()
+                    WalletServerSelection(known.last(), true),
+                    7L,
+                    WalletServerSelection(known.first(), true),
+                    any(),
+                    any(),
                 )
             }
             coVerify(exactly = 1) { synchronizer.confirmServerSwitch(known.last()) }
@@ -336,7 +344,7 @@ class AutomaticServerRepositoryTest {
         runCurrent()
 
         assertEquals(listOf(known.last()), processed)
-        coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
         coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
     }
 
@@ -347,11 +355,52 @@ class AutomaticServerRepositoryTest {
         runCurrent()
         coVerify(exactly = 1) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
 
-        activeSynchronizer.value = mockk(relaxed = true)
+        rawEngine = mockk(relaxed = true)
+        activeSynchronizer.value = rawEngine
         localBalances.value = emptyMap()
         assertEquals(known.last(), transition.await())
 
-        coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
+    }
+
+    @Test
+    fun aWithdrawnRawEngineCannotCommitEvenWhileStillDisplayed() = runTest {
+        stubSwitchDecision(balances = null)
+        val transition = async { repository.observeSwitchCandidates(flowOf(Unit)).first() }
+        runCurrent()
+        coVerify(exactly = 1) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
+
+        rawEngine = null
+        assertSame(synchronizer, activeSynchronizer.value)
+        localBalances.value = emptyMap()
+        assertEquals(known.last(), transition.await())
+
+        coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
+    }
+
+    @Test
+    fun aResetDuringTheStorageWaitRejectsTheConditionalWrite() = runTest {
+        stubSwitchDecision(balances = emptyMap())
+        val admissionReached = CompletableDeferred<Unit>()
+        val allowWrite = CompletableDeferred<Unit>()
+        var wroteEndpoint = false
+        coEvery { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) } coAnswers {
+            val admitted = arg<() -> Boolean>(3)
+            admissionReached.complete(Unit)
+            allowWrite.await()
+            admitted().also { wroteEndpoint = it }
+        }
+        val transition = async { repository.observeSwitchCandidates(flowOf(Unit)).first() }
+        admissionReached.await()
+        rebuilding = true
+        assertSame(synchronizer, activeSynchronizer.value)
+        assertSame(synchronizer, rawEngine)
+        allowWrite.complete(Unit)
+
+        assertEquals(known.last(), transition.await())
+        assertFalse(wroteEndpoint)
         coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
     }
 
@@ -360,10 +409,10 @@ class AutomaticServerRepositoryTest {
         stubSwitchDecision(balances = emptyMap())
         val writing = CompletableDeferred<Unit>()
         val durable = CompletableDeferred<Unit>()
-        coEvery { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) } coAnswers {
+        coEvery { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) } coAnswers {
             writing.complete(Unit)
             durable.await()
-            arg<() -> Unit>(3).invoke()
+            arg<() -> Unit>(4).invoke()
             true
         }
         val transition = async { repository.observeSwitchCandidates(flowOf(Unit)).first() }
@@ -386,7 +435,7 @@ class AutomaticServerRepositoryTest {
     fun aRefusedConditionalWriteIsNotConfirmedToTheSdk() =
         runTest {
             stubSwitchDecision(balances = emptyMap())
-            coEvery { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) } returns false
+            coEvery { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) } returns false
             val foregroundEdges = MutableSharedFlow<Unit>()
             repository.observeSwitchCandidates(foregroundEdges).launchIn(backgroundScope)
             runCurrent()
@@ -396,7 +445,11 @@ class AutomaticServerRepositoryTest {
 
             coVerify(exactly = 1) {
                 serverSelectionProvider.storeServerSelection(
-                    WalletServerSelection(known.last(), true), 7L, WalletServerSelection(known.first(), true), any()
+                    WalletServerSelection(known.last(), true),
+                    7L,
+                    WalletServerSelection(known.first(), true),
+                    any(),
+                    any(),
                 )
             }
             coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
@@ -416,7 +469,7 @@ class AutomaticServerRepositoryTest {
             foregroundEdges.emit(Unit)
             runCurrent()
 
-            coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
             coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
         }
 
@@ -436,7 +489,7 @@ class AutomaticServerRepositoryTest {
             runCurrent()
             lane.cancelAndJoin()
 
-            coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
             coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
         }
 
@@ -473,7 +526,7 @@ class AutomaticServerRepositoryTest {
             foregroundEdges.emit(Unit)
             runCurrent()
 
-            coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
 
             coEvery { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) } returns known.last()
             timeSource += MINIMUM_EVALUATION_INTERVAL
@@ -482,7 +535,11 @@ class AutomaticServerRepositoryTest {
 
             coVerify(exactly = 1) {
                 serverSelectionProvider.storeServerSelection(
-                    WalletServerSelection(known.last(), true), 7L, WalletServerSelection(known.first(), true), any()
+                    WalletServerSelection(known.last(), true),
+                    7L,
+                    WalletServerSelection(known.first(), true),
+                    any(),
+                    any(),
                 )
             }
         }
@@ -492,7 +549,7 @@ class AutomaticServerRepositoryTest {
         runTest {
             stubSwitchDecision(balances = emptyMap())
             coEvery {
-                serverSelectionProvider.storeServerSelection(any(), any(), any(), any())
+                serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any())
             } throws IllegalStateException("prefs failed")
 
             val foregroundEdges = MutableSharedFlow<Unit>()
@@ -504,7 +561,11 @@ class AutomaticServerRepositoryTest {
 
             coVerify(exactly = 1) {
                 serverSelectionProvider.storeServerSelection(
-                    WalletServerSelection(known.last(), true), 7L, WalletServerSelection(known.first(), true), any()
+                    WalletServerSelection(known.last(), true),
+                    7L,
+                    WalletServerSelection(known.first(), true),
+                    any(),
+                    any(),
                 )
             }
         }

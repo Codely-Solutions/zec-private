@@ -250,10 +250,12 @@ private class FakePersistableWalletProvider(
         selection: WalletServerSelection,
         version: Long,
         expected: WalletServerSelection?,
+        isStillAllowed: () -> Boolean,
         onCommitted: () -> Unit,
     ): Boolean {
         endpointUpdateStarted.complete(Unit)
         continueEndpointUpdate?.await()
+        if (!isStillAllowed()) return false
         serverSelection.value = selection
         onCommitted()
         return true

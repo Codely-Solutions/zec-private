@@ -198,18 +198,19 @@ class AutomaticServerRepositoryImpl(
         val endpoint = candidate.endpoint
         if (isAppInTransactionState || endpoint !in lightWalletEndpointProvider.getEndpoints()) return
         val synchronizer = candidate.synchronizer
+        val canApply = {
+            !isAppInTransactionState && synchronizerProvider.isCurrentEngine(synchronizer) &&
+                !walletTransport.awaitingEndpointReplacement(synchronizer)
+        }
         walletTransport.ifIdleSwitch {
-            if (isAppInTransactionState || synchronizerProvider.synchronizer.value !== synchronizer ||
-                walletTransport.awaitingEndpointReplacement(synchronizer)
-            ) {
-                return@ifIdleSwitch
-            }
+            if (!canApply()) return@ifIdleSwitch
             currentCoroutineContext().ensureActive()
             Twig.info { "Automatic server: switching to ${endpoint.host}:${endpoint.port}" }
             val applied = walletServerSelectionProvider.storeServerSelection(
                 WalletServerSelection(endpoint, isAutomatic = true),
                 version = candidate.version,
                 expected = candidate.current,
+                isStillAllowed = canApply,
             ) {
                 walletTransport.retire(synchronizer)
             }

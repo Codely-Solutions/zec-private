@@ -29,11 +29,9 @@ import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.common.appbar.ZashiMainTopAppBarState
 import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarVM
-import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
-import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
@@ -73,7 +71,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.assertEquals
 import kotlin.test.assertNotSame
 import kotlin.time.Clock
-import kotlin.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w360dp-h720dp")
@@ -190,15 +187,10 @@ class ScannedSendRecipientTest {
             prefill.forExistingSend("fixture-send", PrefillSendData.RecipientOnly(scan)) { true }
             assertRecipient(scan, AddressType.Transparent)
 
-            pickedRecipient.onContactPicked(
-                EnhancedABContact(
-                    AddressBookContact("Saved recipient", contact, Instant.fromEpochSeconds(0), chain = null),
-                    blockchain = null,
-                )
-            )
+            prefill.forExistingSend("fixture-send", PrefillSendData.RecipientOnly(contact)) { true }
             assertRecipient(contact, AddressType.Shielded)
 
-            pickedRecipient.onWalletAccountPicked(mockk { every { unifiedAddress } returns wallet })
+            prefill.forExistingSend("fixture-send", PrefillSendData.RecipientOnly(wallet)) { true }
             assertRecipient(wallet, AddressType.Unified)
 
             fun rate(price: Double) = ExchangeRateState.Data(

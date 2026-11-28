@@ -40,8 +40,8 @@ class PersistServerSelectionUseCaseTest {
     private val storage = mockk<WalletServerSelectionProvider> {
         every { writeVersion } returns 12L
         coEvery { getServerSelection() } returns WalletServerSelection(fastest, true)
-        coEvery { storeServerSelection(any(), 12L, null, any()) } coAnswers {
-            arg<() -> Unit>(3).invoke()
+        coEvery { storeServerSelection(any(), 12L, null, any(), any()) } coAnswers {
+            arg<() -> Unit>(4).invoke()
             true
         }
     }
@@ -70,7 +70,7 @@ class PersistServerSelectionUseCaseTest {
             useCase.persistManual(endpoint)
 
             coVerify(exactly = 1) {
-                storage.storeServerSelection(WalletServerSelection(endpoint, false), 12L, null, any())
+                storage.storeServerSelection(WalletServerSelection(endpoint, false), 12L, null, any(), any())
             }
         }
 
@@ -83,7 +83,7 @@ class PersistServerSelectionUseCaseTest {
             val exception = assertFailsWith<PersistEndpointException> { useCase.persistManual(endpoint) }
 
             assertEquals("bad host", exception.message)
-            coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -93,7 +93,7 @@ class PersistServerSelectionUseCaseTest {
 
             assertFailsWith<PersistEndpointException> { useCase.persistManual(endpoint) }
 
-            coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -104,13 +104,13 @@ class PersistServerSelectionUseCaseTest {
             useCase.persistAutomatic()
 
             coVerify(exactly = 1) {
-                storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any())
+                storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any(), any())
             }
         }
     @Test
     fun refusedWalletWriteIsASaveFailure() = runTest {
         coEvery { getAutomaticEndpoint() } returns fastest
-        coEvery { storage.storeServerSelection(any(), 12L, null, any()) } returns false
+        coEvery { storage.storeServerSelection(any(), 12L, null, any(), any()) } returns false
 
         assertFailsWith<IOException> { useCase.persistAutomatic() }
     }
@@ -129,7 +129,7 @@ class PersistServerSelectionUseCaseTest {
         reached.await()
         assertFailsWith<ServerSelectionWalletBusyException> { useCase.persistManual(endpoint) }
         assertFalse(transport.isRetired(synchronizer))
-        coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any(), any()) }
 
         drain.complete(Unit)
         pending.join()
@@ -137,7 +137,7 @@ class PersistServerSelectionUseCaseTest {
 
         assertTrue(transport.isRetired(synchronizer))
         coVerify(exactly = 1) {
-            storage.storeServerSelection(WalletServerSelection(endpoint, false), 12L, null, any())
+            storage.storeServerSelection(WalletServerSelection(endpoint, false), 12L, null, any(), any())
         }
     }
 
@@ -148,7 +148,7 @@ class PersistServerSelectionUseCaseTest {
         useCase.persistManual(fastest)
 
         coVerify(exactly = 1) {
-            storage.storeServerSelection(WalletServerSelection(fastest, false), 12L, null, any())
+            storage.storeServerSelection(WalletServerSelection(fastest, false), 12L, null, any(), any())
         }
         assertFalse(transport.isRetired(synchronizer))
     }
@@ -184,7 +184,7 @@ class PersistServerSelectionUseCaseTest {
         active.value = null
         assertFailsWith<ServerSelectionWalletBusyException> { useCase.persistAutomatic() }
         coVerify(exactly = 0) {
-            storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any())
+            storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any(), any())
         }
 
         val replacement = mockk<Synchronizer>()

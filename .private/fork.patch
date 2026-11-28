@@ -41372,7 +41372,7 @@ index 1d0d5d9fc..10ba80306 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerSelectionTest.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerSelectionTest.kt
-index d6a43b29c..5a37e381f 100644
+index d6a43b29c..ebb11c729 100644
 --- a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerSelectionTest.kt
 +++ b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerSelectionTest.kt
 @@ -23,2 +22,0 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
@@ -41437,7 +41437,7 @@ index d6a43b29c..5a37e381f 100644
 -                isServerSelectionAutomaticProvider = isServerSelectionAutomaticProvider,
 @@ -244,0 +228 @@ private fun createViewModel(
 +                walletTransport = WalletTransportAccess(),
-@@ -257 +241,21 @@ private class FakePersistableWalletProvider(
+@@ -257 +241,23 @@ private class FakePersistableWalletProvider(
 -) : PersistableWalletProvider {
 +) : PersistableWalletProvider, WalletServerSelectionProvider {
 +    override val writeVersion = 0L
@@ -41451,23 +41451,25 @@ index d6a43b29c..5a37e381f 100644
 +        selection: WalletServerSelection,
 +        version: Long,
 +        expected: WalletServerSelection?,
++        isStillAllowed: () -> Boolean,
 +        onCommitted: () -> Unit,
 +    ): Boolean {
 +        endpointUpdateStarted.complete(Unit)
 +        continueEndpointUpdate?.await()
++        if (!isStillAllowed()) return false
 +        serverSelection.value = selection
 +        onCommitted()
 +        return true
 +    }
 +
-@@ -274,0 +279,6 @@ private class FakePersistableWalletProvider(
+@@ -274,0 +281,6 @@ private class FakePersistableWalletProvider(
 +    override suspend fun storeIfCurrent(
 +        expected: PersistableWallet,
 +        replacement: PersistableWallet,
 +        version: Long,
 +    ): Boolean = error("This server selection fixture does not run seed-mismatch recovery")
 +
-@@ -280,18 +289,0 @@ private class FakePersistableWalletProvider(
+@@ -280,18 +291,0 @@ private class FakePersistableWalletProvider(
 -private class FakeIsServerSelectionAutomaticProvider(
 -    initial: Boolean?
 -) : IsServerSelectionAutomaticProvider {
@@ -41486,27 +41488,27 @@ index d6a43b29c..5a37e381f 100644
 -    }
 -}
 -
-@@ -300 +291,0 @@ private class FakeWalletRepository(
+@@ -300 +293,0 @@ private class FakeWalletRepository(
 -    private val continueEndpointUpdate: CompletableDeferred<Unit>? = null,
-@@ -301,0 +293,2 @@ private class FakeWalletRepository(
+@@ -301,0 +295,2 @@ private class FakeWalletRepository(
 +    override val walletInitialization =
 +        MutableStateFlow(co.electriccoin.zcash.ui.common.repository.WalletInitializationState.IDLE)
-@@ -307,5 +299,0 @@ private class FakeWalletRepository(
+@@ -307,5 +301,0 @@ private class FakeWalletRepository(
 -    val endpointUpdateStarted = CompletableDeferred<Unit>()
 -
 -    var updatedEndpoint: LightWalletEndpoint? = null
 -        private set
 -
-@@ -314,0 +303 @@ private class FakeWalletRepository(
+@@ -314,0 +305 @@ private class FakeWalletRepository(
 +    override suspend fun retryWalletRead(canRetry: () -> Boolean) = Unit
-@@ -317 +306,5 @@ private class FakeWalletRepository(
+@@ -317 +308,5 @@ private class FakeWalletRepository(
 -    override fun createNewWallet() = Unit
 +    override fun createNewWallet(canStart: () -> Boolean) = Unit
 +
 +    override fun continueWalletSetup(canStart: () -> Boolean) = Unit
 +
 +    override fun retryWalletInitialization() = Unit
-@@ -322,8 +315,4 @@ private class FakeWalletRepository(
+@@ -322,8 +317,4 @@ private class FakeWalletRepository(
 -        birthday: BlockHeight
 -    ) = Unit
 -
@@ -50175,7 +50177,7 @@ index 000000000..85f546267
 +        BigInteger(1, bytes.copyOfRange(start, end).reversedArray())
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
-index c85256529..163420d2c 100644
+index c85256529..2047dc250 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.provider
@@ -50230,7 +50232,7 @@ index c85256529..163420d2c 100644
 +    /** Writes only while the persisted snapshot and wallet generation match. */
 +    suspend fun storeIfCurrent(expected: PersistableWallet, replacement: PersistableWallet, version: Long): Boolean
 +
-@@ -19 +62,32 @@ interface PersistableWalletProvider {
+@@ -19 +62,33 @@ interface PersistableWalletProvider {
 -    suspend fun requirePersistableWallet(): PersistableWallet
 +    suspend fun requirePersistableWallet(): PersistableWallet = checkNotNull(getPersistableWallet())
 +
@@ -50262,9 +50264,10 @@ index c85256529..163420d2c 100644
 +        selection: WalletServerSelection,
 +        version: Long,
 +        expected: WalletServerSelection? = null,
++        isStillAllowed: () -> Boolean = { true },
 +        onCommitted: () -> Unit = {},
 +    ): Boolean
-@@ -23,2 +97,5 @@ class PersistableWalletProviderImpl(
+@@ -23,2 +98,5 @@ class PersistableWalletProviderImpl(
 -    preferenceHolder: EncryptedPreferenceProvider
 -) : PersistableWalletProvider {
 +    private val preferenceHolder: EncryptedPreferenceProvider,
@@ -50272,9 +50275,9 @@ index c85256529..163420d2c 100644
 +    resetProgressStore: ResetProgressStore? = null,
 +    private val standardPreferences: StandardPreferenceProvider? = null,
 +) : PersistableWalletProvider, WalletServerSelectionProvider {
-@@ -25,0 +103 @@ class PersistableWalletProviderImpl(
+@@ -25,0 +104 @@ class PersistableWalletProviderImpl(
 +    override val writeVersion get() = walletWriteAccess.token()
-@@ -27,8 +105,45 @@ class PersistableWalletProviderImpl(
+@@ -27,8 +106,45 @@ class PersistableWalletProviderImpl(
 -    override val persistableWallet: Flow<PersistableWallet?> =
 -        persistableWalletStorageProvider
 -            .observe()
@@ -50328,14 +50331,14 @@ index c85256529..163420d2c 100644
 +    }
 +
 +    override suspend fun getServerSelection() = currentRecord()?.serverSelection(preferenceHolder)
-@@ -37 +152,5 @@ class PersistableWalletProviderImpl(
+@@ -37 +153,5 @@ class PersistableWalletProviderImpl(
 -        persistableWalletStorageProvider.store(persistableWallet)
 +        walletWriteAccess.replaceWallet {
 +            persistableWalletStorageProvider.store(
 +                WalletRecord(persistableWallet, setupMode = persistableWallet.walletInitMode.pendingMode())
 +            )
 +        }
-@@ -40 +159,8 @@ class PersistableWalletProviderImpl(
+@@ -40 +160,8 @@ class PersistableWalletProviderImpl(
 -    override suspend fun getPersistableWallet() = persistableWalletStorageProvider.get()
 +    override suspend fun recommitSetup(expected: PersistableWallet) {
 +        walletWriteAccess.replaceWallet {
@@ -50345,7 +50348,7 @@ index c85256529..163420d2c 100644
 +            persistableWalletStorageProvider.store(current)
 +        }
 +    }
-@@ -42 +168,75 @@ class PersistableWalletProviderImpl(
+@@ -42 +169,77 @@ class PersistableWalletProviderImpl(
 -    override suspend fun requirePersistableWallet() = checkNotNull(persistableWalletStorageProvider.get())
 +    override suspend fun storeIfCurrent(
 +        expected: PersistableWallet,
@@ -50369,6 +50372,7 @@ index c85256529..163420d2c 100644
 +        selection: WalletServerSelection,
 +        version: Long,
 +        expected: WalletServerSelection?,
++        isStillAllowed: () -> Boolean,
 +        onCommitted: () -> Unit,
 +    ): Boolean =
 +        walletWriteAccess.withSdkRecovery(version) {
@@ -50379,6 +50383,7 @@ index c85256529..163420d2c 100644
 +                } else {
 +                    currentCoroutineContext().ensureActive()
 +                    withContext(NonCancellable) {
++                        if (!isStillAllowed()) return@withContext false
 +                        persistableWalletStorageProvider.store(
 +                            current.copy(
 +                                wallet = current.wallet.copy(endpoint = selection.endpoint),
@@ -50386,8 +50391,8 @@ index c85256529..163420d2c 100644
 +                            )
 +                        )
 +                        onCommitted()
++                        true
 +                    }
-+                    true
 +                }
 +            } ?: false
 +        } ?: false
@@ -50422,7 +50427,7 @@ index c85256529..163420d2c 100644
 +
 +    private suspend fun currentRecord() =
 +        if (readsSuppressed?.value == true) null else persistableWalletStorageProvider.get()
-@@ -45 +245,64 @@ class PersistableWalletProviderImpl(
+@@ -45 +248,64 @@ class PersistableWalletProviderImpl(
 -private interface PersistableWalletStorageProvider : NullableStorageProvider<PersistableWallet>
 +private suspend fun WalletRecord.serverSelection(preferenceHolder: EncryptedPreferenceProvider) =
 +    WalletServerSelection(
@@ -50488,14 +50493,14 @@ index c85256529..163420d2c 100644
 +        WalletInitMode.RestoreWallet -> "restore"
 +        WalletInitMode.ExistingWallet, null -> null
 +    }
-@@ -49,2 +312 @@ private class PersistableWalletStorageProviderImpl(
+@@ -49,2 +315 @@ private class PersistableWalletStorageProviderImpl(
 -) : BaseNullableStorageProvider<PersistableWallet>(),
 -    PersistableWalletStorageProvider {
 +) : BaseNullableStorageProvider<WalletRecord>() {
-@@ -56 +318 @@ private class PersistableWalletPreferenceDefault(
+@@ -56 +321 @@ private class PersistableWalletPreferenceDefault(
 -) : PreferenceDefault<PersistableWallet?> {
 +) : PreferenceDefault<WalletRecord?> {
-@@ -58 +320,14 @@ private class PersistableWalletPreferenceDefault(
+@@ -58 +323,14 @@ private class PersistableWalletPreferenceDefault(
 -        preferenceProvider.getString(key)?.let { PersistableWallet.from(JSONObject(it)) }
 +        preferenceProvider.getString(key)?.let { serialized ->
 +            runCatchingRecoverable {
@@ -50511,7 +50516,7 @@ index c85256529..163420d2c 100644
 +                throw StoredWalletDecodeException()
 +            }
 +        }
-@@ -62,2 +337,11 @@ private class PersistableWalletPreferenceDefault(
+@@ -62,2 +340,11 @@ private class PersistableWalletPreferenceDefault(
 -        newValue: PersistableWallet?
 -    ) = preferenceProvider.putString(key, newValue?.toJson()?.toString())
 +        newValue: WalletRecord?
@@ -50525,7 +50530,7 @@ index c85256529..163420d2c 100644
 +        }
 +        preferenceProvider.putStringWithRollback(key, value)
 +    }
-@@ -64,0 +349,2 @@ private class PersistableWalletPreferenceDefault(
+@@ -64,0 +352,2 @@ private class PersistableWalletPreferenceDefault(
 +
 +internal class StoredWalletDecodeException : IllegalStateException("Could not read the stored wallet record")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PreferredFiatProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PreferredFiatProvider.kt
@@ -51592,7 +51597,7 @@ index 926e60d9c..f6bc0a33d 100644
 +        }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepository.kt
-index 322328a32..c8d7a82d1 100644
+index 322328a32..5c8a3d034 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepository.kt
 @@ -11 +10,0 @@ import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
@@ -51704,7 +51709,7 @@ index 322328a32..c8d7a82d1 100644
 @@ -205 +193 @@ class AutomaticServerRepositoryImpl(
 -     * The Synchronizer is taken before the endpoint is written, because writing it tears the current
 +     * The benchmark owns the current Synchronizer because writing the endpoint tears that
-@@ -209,7 +197,21 @@ class AutomaticServerRepositoryImpl(
+@@ -209,7 +197,22 @@ class AutomaticServerRepositoryImpl(
 -    private suspend fun applyServerSwitch(candidate: LightWalletEndpoint) {
 -        if (!isServerAutomatic() || isAppInTransactionState) return
 -        if (candidate !in lightWalletEndpointProvider.getEndpoints()) return
@@ -51716,24 +51721,25 @@ index 322328a32..c8d7a82d1 100644
 +        val endpoint = candidate.endpoint
 +        if (isAppInTransactionState || endpoint !in lightWalletEndpointProvider.getEndpoints()) return
 +        val synchronizer = candidate.synchronizer
++        val canApply = {
++            !isAppInTransactionState && synchronizerProvider.isCurrentEngine(synchronizer) &&
++                !walletTransport.awaitingEndpointReplacement(synchronizer)
++        }
 +        walletTransport.ifIdleSwitch {
-+            if (isAppInTransactionState || synchronizerProvider.synchronizer.value !== synchronizer ||
-+                walletTransport.awaitingEndpointReplacement(synchronizer)
-+            ) {
-+                return@ifIdleSwitch
-+            }
++            if (!canApply()) return@ifIdleSwitch
 +            currentCoroutineContext().ensureActive()
 +            Twig.info { "Automatic server: switching to ${endpoint.host}:${endpoint.port}" }
 +            val applied = walletServerSelectionProvider.storeServerSelection(
 +                WalletServerSelection(endpoint, isAutomatic = true),
 +                version = candidate.version,
 +                expected = candidate.current,
++                isStillAllowed = canApply,
 +            ) {
 +                walletTransport.retire(synchronizer)
 +            }
 +            if (applied) synchronizer.confirmServerSwitch(endpoint)
 +        }
-@@ -218,0 +221,7 @@ class AutomaticServerRepositoryImpl(
+@@ -218,0 +222,7 @@ class AutomaticServerRepositoryImpl(
 +internal data class ServerSwitchCandidate(
 +    val endpoint: LightWalletEndpoint,
 +    val current: WalletServerSelection,
@@ -96078,7 +96084,7 @@ index 000000000..bdce29468
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt
-index bd304eb7c..3f305cd2f 100644
+index bd304eb7c..b5f56258c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AutomaticServerRepositoryTest.kt
 @@ -10 +9,0 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
@@ -96099,82 +96105,86 @@ index bd304eb7c..3f305cd2f 100644
 @@ -28,0 +36,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertSame
-@@ -51 +60,8 @@ class AutomaticServerRepositoryTest {
+@@ -51 +60,9 @@ class AutomaticServerRepositoryTest {
 -    private val isAutomaticProvider = mockk<IsServerSelectionAutomaticProvider>(relaxed = true)
 +    private val serverSelectionProvider = mockk<WalletServerSelectionProvider> {
 +        every { serverSelection } returns MutableStateFlow(null)
 +        every { writeVersion } returns 7L
-+        coEvery { storeServerSelection(any(), any(), any(), any()) } coAnswers {
-+            arg<() -> Unit>(3).invoke()
-+            true
++        coEvery { storeServerSelection(any(), any(), any(), any(), any()) } coAnswers {
++            arg<() -> Boolean>(3).invoke().also { allowed ->
++                if (allowed) arg<() -> Unit>(4).invoke()
++            }
 +        }
 +    }
-@@ -58,0 +75 @@ class AutomaticServerRepositoryTest {
+@@ -58,0 +76,3 @@ class AutomaticServerRepositoryTest {
 +    private val activeSynchronizer = MutableStateFlow<Synchronizer?>(synchronizer)
-@@ -62 +79 @@ class AutomaticServerRepositoryTest {
++    private var rawEngine: Synchronizer? = synchronizer
++    private var rebuilding = false
+@@ -62 +82,2 @@ class AutomaticServerRepositoryTest {
 -            every { it.synchronizer } returns MutableStateFlow<Synchronizer?>(synchronizer)
 +            every { it.synchronizer } returns activeSynchronizer
-@@ -86,2 +102,0 @@ class AutomaticServerRepositoryTest {
++            every { it.isCurrentEngine(any()) } answers { !rebuilding && rawEngine === firstArg<Synchronizer>() }
+@@ -86,2 +106,0 @@ class AutomaticServerRepositoryTest {
 -    private val walletRepository = mockk<WalletRepository>(relaxed = true)
 -
-@@ -89,0 +105 @@ class AutomaticServerRepositoryTest {
+@@ -89,0 +109 @@ class AutomaticServerRepositoryTest {
 +    private val transport = WalletTransportAccess()
-@@ -92 +107,0 @@ class AutomaticServerRepositoryTest {
+@@ -92 +111,0 @@ class AutomaticServerRepositoryTest {
 -            walletRepository = walletRepository,
-@@ -100,2 +115,3 @@ class AutomaticServerRepositoryTest {
+@@ -100,2 +119,3 @@ class AutomaticServerRepositoryTest {
 -            isServerSelectionAutomaticProvider = isAutomaticProvider,
 -            evaluationInterval = EvaluationInterval(MINIMUM_EVALUATION_INTERVAL, timeSource)
 +            walletServerSelectionProvider = serverSelectionProvider,
 +            evaluationInterval = EvaluationInterval(MINIMUM_EVALUATION_INTERVAL, timeSource),
 +            walletTransport = transport,
-@@ -107 +123 @@ class AutomaticServerRepositoryTest {
+@@ -107 +127 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns true
 +            selectServer(true)
-@@ -114 +130 @@ class AutomaticServerRepositoryTest {
+@@ -114 +134 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns false
 +            selectServer(false)
-@@ -121,3 +137 @@ class AutomaticServerRepositoryTest {
+@@ -121,3 +141 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns null
 -            coEvery { persistableWalletProvider.getPersistableWallet() } returns
 -                wallet(endpoint("custom.example.com"))
 +            selectServer(null, endpoint("custom.example.com"))
-@@ -131,2 +145 @@ class AutomaticServerRepositoryTest {
+@@ -131,2 +149 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns null
 -            coEvery { persistableWalletProvider.getPersistableWallet() } returns wallet(known.last())
 +            selectServer(null, known.last())
-@@ -140,2 +153 @@ class AutomaticServerRepositoryTest {
+@@ -140,2 +157 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns null
 -            coEvery { persistableWalletProvider.getPersistableWallet() } returns null
 +            coEvery { serverSelectionProvider.getServerSelection() } returns null
-@@ -149 +161 @@ class AutomaticServerRepositoryTest {
+@@ -149 +165 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns true
 +            selectServer(true)
-@@ -156,2 +168 @@ class AutomaticServerRepositoryTest {
+@@ -156,2 +172 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns false
 -            coEvery { persistableWalletProvider.getPersistableWallet() } returns wallet(known.last())
 +            selectServer(false, known.last())
-@@ -165,3 +176 @@ class AutomaticServerRepositoryTest {
+@@ -165,3 +180 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns false
 -            coEvery { persistableWalletProvider.getPersistableWallet() } returns
 -                wallet(endpoint("custom.example.com"))
 +            selectServer(false, endpoint("custom.example.com"))
-@@ -175,2 +184 @@ class AutomaticServerRepositoryTest {
+@@ -175,2 +188 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns false
 -            coEvery { persistableWalletProvider.getPersistableWallet() } returns null
 +            coEvery { serverSelectionProvider.getServerSelection() } returns null
-@@ -184 +192 @@ class AutomaticServerRepositoryTest {
+@@ -184 +196 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns false
 +            selectServer(false)
-@@ -186 +194 @@ class AutomaticServerRepositoryTest {
+@@ -186 +198 @@ class AutomaticServerRepositoryTest {
 -            assertNull(repository.evaluateServerSwitch())
 +            assertNull(repository.evaluateServerSwitch()?.endpoint)
-@@ -193 +201 @@ class AutomaticServerRepositoryTest {
+@@ -193 +205 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns true
 +            selectServer(true)
-@@ -196 +204 @@ class AutomaticServerRepositoryTest {
+@@ -196 +208 @@ class AutomaticServerRepositoryTest {
 -            assertNull(repository.evaluateServerSwitch())
 +            assertNull(repository.evaluateServerSwitch()?.endpoint)
-@@ -199,0 +208,9 @@ class AutomaticServerRepositoryTest {
+@@ -199,0 +212,9 @@ class AutomaticServerRepositoryTest {
 +    @Test
 +    fun aDetachedShieldSkipsTheSdkBenchmarkWithoutARegularProposal() = runTest {
 +        selectServer(true)
@@ -96184,53 +96194,57 @@ index bd304eb7c..3f305cd2f 100644
 +        coVerify(exactly = 0) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
 +    }
 +
-@@ -203 +220 @@ class AutomaticServerRepositoryTest {
+@@ -203 +224 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns true
 +            selectServer(true)
-@@ -207 +224 @@ class AutomaticServerRepositoryTest {
+@@ -207 +228 @@ class AutomaticServerRepositoryTest {
 -            assertNull(repository.evaluateServerSwitch())
 +            assertNull(repository.evaluateServerSwitch()?.endpoint)
-@@ -214 +231 @@ class AutomaticServerRepositoryTest {
+@@ -214 +235 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns true
 +            selectServer(true)
-@@ -217 +234 @@ class AutomaticServerRepositoryTest {
+@@ -217 +238 @@ class AutomaticServerRepositoryTest {
 -            assertNull(repository.evaluateServerSwitch())
 +            assertNull(repository.evaluateServerSwitch()?.endpoint)
-@@ -224,2 +241 @@ class AutomaticServerRepositoryTest {
+@@ -224,2 +245 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns true
 -            coEvery { persistableWalletProvider.getPersistableWallet() } returns wallet(known.first())
 +            selectServer(true, known.first())
-@@ -228 +244 @@ class AutomaticServerRepositoryTest {
+@@ -228 +248 @@ class AutomaticServerRepositoryTest {
 -            assertNull(repository.evaluateServerSwitch())
 +            assertNull(repository.evaluateServerSwitch()?.endpoint)
-@@ -234,2 +250 @@ class AutomaticServerRepositoryTest {
+@@ -234,2 +254 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns true
 -            coEvery { persistableWalletProvider.getPersistableWallet() } returns wallet(known.first())
 +            selectServer(true, known.first())
-@@ -238 +253 @@ class AutomaticServerRepositoryTest {
+@@ -238 +257 @@ class AutomaticServerRepositoryTest {
 -            assertEquals(known.last(), repository.evaluateServerSwitch())
 +            assertEquals(known.last(), repository.evaluateServerSwitch()?.endpoint)
-@@ -244,2 +259 @@ class AutomaticServerRepositoryTest {
+@@ -244,2 +263 @@ class AutomaticServerRepositoryTest {
 -            coEvery { isAutomaticProvider.get() } returns true
 -            coEvery { persistableWalletProvider.getPersistableWallet() } returns wallet(known.first())
 +            selectServer(true, known.first())
-@@ -269 +283 @@ class AutomaticServerRepositoryTest {
+@@ -269 +287 @@ class AutomaticServerRepositoryTest {
 -            assertNull(withTimeoutOrNull(1.seconds) { repository.resolveSwitchCandidate() })
 +            assertNull(withTimeoutOrNull(1.seconds) { repository.resolveSwitchCandidate()?.endpoint })
-@@ -277 +291 @@ class AutomaticServerRepositoryTest {
+@@ -277 +295 @@ class AutomaticServerRepositoryTest {
 -            assertEquals(known.last(), repository.resolveSwitchCandidate())
 +            assertEquals(known.last(), repository.resolveSwitchCandidate()?.endpoint)
-@@ -285 +299 @@ class AutomaticServerRepositoryTest {
+@@ -285 +303 @@ class AutomaticServerRepositoryTest {
 -            assertEquals(known.last(), repository.resolveSwitchCandidate())
 +            assertEquals(known.last(), repository.resolveSwitchCandidate()?.endpoint)
-@@ -300 +314,5 @@ class AutomaticServerRepositoryTest {
+@@ -300 +318,9 @@ class AutomaticServerRepositoryTest {
 -            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(known.last()) }
 +            coVerify(exactly = 1) {
 +                serverSelectionProvider.storeServerSelection(
-+                    WalletServerSelection(known.last(), true), 7L, WalletServerSelection(known.first(), true), any()
++                    WalletServerSelection(known.last(), true),
++                    7L,
++                    WalletServerSelection(known.first(), true),
++                    any(),
++                    any(),
 +                )
 +            }
-@@ -303,0 +322,83 @@ class AutomaticServerRepositoryTest {
+@@ -303,0 +330,128 @@ class AutomaticServerRepositoryTest {
 +    @Test
 +    fun aShieldStartingAfterEvaluationPreventsApplyingThePreparedSwitch() = runTest {
 +        stubSwitchDecision(balances = null)
@@ -96248,7 +96262,7 @@ index bd304eb7c..3f305cd2f 100644
 +        runCurrent()
 +
 +        assertEquals(listOf(known.last()), processed)
-+        coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) }
++        coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
 +        coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
 +    }
 +
@@ -96259,11 +96273,52 @@ index bd304eb7c..3f305cd2f 100644
 +        runCurrent()
 +        coVerify(exactly = 1) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
 +
-+        activeSynchronizer.value = mockk(relaxed = true)
++        rawEngine = mockk(relaxed = true)
++        activeSynchronizer.value = rawEngine
 +        localBalances.value = emptyMap()
 +        assertEquals(known.last(), transition.await())
 +
-+        coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) }
++        coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
++        coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
++    }
++
++    @Test
++    fun aWithdrawnRawEngineCannotCommitEvenWhileStillDisplayed() = runTest {
++        stubSwitchDecision(balances = null)
++        val transition = async { repository.observeSwitchCandidates(flowOf(Unit)).first() }
++        runCurrent()
++        coVerify(exactly = 1) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
++
++        rawEngine = null
++        assertSame(synchronizer, activeSynchronizer.value)
++        localBalances.value = emptyMap()
++        assertEquals(known.last(), transition.await())
++
++        coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
++        coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
++    }
++
++    @Test
++    fun aResetDuringTheStorageWaitRejectsTheConditionalWrite() = runTest {
++        stubSwitchDecision(balances = emptyMap())
++        val admissionReached = CompletableDeferred<Unit>()
++        val allowWrite = CompletableDeferred<Unit>()
++        var wroteEndpoint = false
++        coEvery { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) } coAnswers {
++            val admitted = arg<() -> Boolean>(3)
++            admissionReached.complete(Unit)
++            allowWrite.await()
++            admitted().also { wroteEndpoint = it }
++        }
++        val transition = async { repository.observeSwitchCandidates(flowOf(Unit)).first() }
++        admissionReached.await()
++        rebuilding = true
++        assertSame(synchronizer, activeSynchronizer.value)
++        assertSame(synchronizer, rawEngine)
++        allowWrite.complete(Unit)
++
++        assertEquals(known.last(), transition.await())
++        assertFalse(wroteEndpoint)
 +        coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
 +    }
 +
@@ -96272,10 +96327,10 @@ index bd304eb7c..3f305cd2f 100644
 +        stubSwitchDecision(balances = emptyMap())
 +        val writing = CompletableDeferred<Unit>()
 +        val durable = CompletableDeferred<Unit>()
-+        coEvery { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) } coAnswers {
++        coEvery { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) } coAnswers {
 +            writing.complete(Unit)
 +            durable.await()
-+            arg<() -> Unit>(3).invoke()
++            arg<() -> Unit>(4).invoke()
 +            true
 +        }
 +        val transition = async { repository.observeSwitchCandidates(flowOf(Unit)).first() }
@@ -96298,7 +96353,7 @@ index bd304eb7c..3f305cd2f 100644
 +    fun aRefusedConditionalWriteIsNotConfirmedToTheSdk() =
 +        runTest {
 +            stubSwitchDecision(balances = emptyMap())
-+            coEvery { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) } returns false
++            coEvery { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) } returns false
 +            val foregroundEdges = MutableSharedFlow<Unit>()
 +            repository.observeSwitchCandidates(foregroundEdges).launchIn(backgroundScope)
 +            runCurrent()
@@ -96308,45 +96363,57 @@ index bd304eb7c..3f305cd2f 100644
 +
 +            coVerify(exactly = 1) {
 +                serverSelectionProvider.storeServerSelection(
-+                    WalletServerSelection(known.last(), true), 7L, WalletServerSelection(known.first(), true), any()
++                    WalletServerSelection(known.last(), true),
++                    7L,
++                    WalletServerSelection(known.first(), true),
++                    any(),
++                    any(),
 +                )
 +            }
 +            coVerify(exactly = 0) { synchronizer.confirmServerSwitch(any()) }
 +        }
 +
-@@ -318 +419 @@ class AutomaticServerRepositoryTest {
+@@ -318 +472 @@ class AutomaticServerRepositoryTest {
 -            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
-+            coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) }
-@@ -338 +439 @@ class AutomaticServerRepositoryTest {
++            coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
+@@ -338 +492 @@ class AutomaticServerRepositoryTest {
 -            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
-+            coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) }
-@@ -375 +476 @@ class AutomaticServerRepositoryTest {
++            coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
+@@ -375 +529 @@ class AutomaticServerRepositoryTest {
 -            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
-+            coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any()) }
-@@ -382 +483,5 @@ class AutomaticServerRepositoryTest {
++            coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
+@@ -382 +536,9 @@ class AutomaticServerRepositoryTest {
 -            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(known.last()) }
 +            coVerify(exactly = 1) {
 +                serverSelectionProvider.storeServerSelection(
-+                    WalletServerSelection(known.last(), true), 7L, WalletServerSelection(known.first(), true), any()
++                    WalletServerSelection(known.last(), true),
++                    7L,
++                    WalletServerSelection(known.first(), true),
++                    any(),
++                    any(),
 +                )
 +            }
-@@ -389 +494,3 @@ class AutomaticServerRepositoryTest {
+@@ -389 +551,3 @@ class AutomaticServerRepositoryTest {
 -            coEvery { walletRepository.updateWalletEndpoint(any()) } throws IllegalStateException("prefs failed")
 +            coEvery {
-+                serverSelectionProvider.storeServerSelection(any(), any(), any(), any())
++                serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any())
 +            } throws IllegalStateException("prefs failed")
-@@ -398 +505,5 @@ class AutomaticServerRepositoryTest {
+@@ -398 +562,9 @@ class AutomaticServerRepositoryTest {
 -            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(known.last()) }
 +            coVerify(exactly = 1) {
 +                serverSelectionProvider.storeServerSelection(
-+                    WalletServerSelection(known.last(), true), 7L, WalletServerSelection(known.first(), true), any()
++                    WalletServerSelection(known.last(), true),
++                    7L,
++                    WalletServerSelection(known.first(), true),
++                    any(),
++                    any(),
 +                )
 +            }
-@@ -421,2 +532 @@ class AutomaticServerRepositoryTest {
+@@ -421,2 +593 @@ class AutomaticServerRepositoryTest {
 -        coEvery { isAutomaticProvider.get() } returns true
 -        coEvery { persistableWalletProvider.getPersistableWallet() } returns wallet
 +        selectServer(true)
-@@ -427,0 +538,4 @@ class AutomaticServerRepositoryTest {
+@@ -427,0 +599,4 @@ class AutomaticServerRepositoryTest {
 +    private fun selectServer(isAutomatic: Boolean?, endpoint: LightWalletEndpoint = known.first()) {
 +        coEvery { serverSelectionProvider.getServerSelection() } returns WalletServerSelection(endpoint, isAutomatic)
 +    }
@@ -103276,7 +103343,7 @@ index 000000000..f63997b4a
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt
-index 5db80f520..38b53b030 100644
+index 5db80f520..51ef94a58 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt
 @@ -7 +6,0 @@ import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
@@ -103304,8 +103371,8 @@ index 5db80f520..38b53b030 100644
 +    private val storage = mockk<WalletServerSelectionProvider> {
 +        every { writeVersion } returns 12L
 +        coEvery { getServerSelection() } returns WalletServerSelection(fastest, true)
-+        coEvery { storeServerSelection(any(), 12L, null, any()) } coAnswers {
-+            arg<() -> Unit>(3).invoke()
++        coEvery { storeServerSelection(any(), 12L, null, any(), any()) } coAnswers {
++            arg<() -> Unit>(4).invoke()
 +            true
 +        }
 +    }
@@ -103325,27 +103392,27 @@ index 5db80f520..38b53b030 100644
 -            coVerify(exactly = 1) { isAutomaticProvider.store(false) }
 -            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(endpoint) }
 +            coVerify(exactly = 1) {
-+                storage.storeServerSelection(WalletServerSelection(endpoint, false), 12L, null, any())
++                storage.storeServerSelection(WalletServerSelection(endpoint, false), 12L, null, any(), any())
 +            }
 @@ -68,2 +86 @@ class PersistServerSelectionUseCaseTest {
 -            coVerify(exactly = 0) { isAutomaticProvider.store(any()) }
 -            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
-+            coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any()) }
++            coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any(), any()) }
 @@ -79,2 +96 @@ class PersistServerSelectionUseCaseTest {
 -            coVerify(exactly = 0) { isAutomaticProvider.store(any()) }
 -            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
-+            coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any()) }
++            coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any(), any()) }
 @@ -90,2 +106,35 @@ class PersistServerSelectionUseCaseTest {
 -            coVerify(exactly = 1) { isAutomaticProvider.store(true) }
 -            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(fastest) }
 +            coVerify(exactly = 1) {
-+                storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any())
++                storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any(), any())
 +            }
 +        }
 +    @Test
 +    fun refusedWalletWriteIsASaveFailure() = runTest {
 +        coEvery { getAutomaticEndpoint() } returns fastest
-+        coEvery { storage.storeServerSelection(any(), 12L, null, any()) } returns false
++        coEvery { storage.storeServerSelection(any(), 12L, null, any(), any()) } returns false
 +
 +        assertFailsWith<IOException> { useCase.persistAutomatic() }
 +    }
@@ -103364,7 +103431,7 @@ index 5db80f520..38b53b030 100644
 +        reached.await()
 +        assertFailsWith<ServerSelectionWalletBusyException> { useCase.persistManual(endpoint) }
 +        assertFalse(transport.isRetired(synchronizer))
-+        coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any()) }
++        coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any(), any()) }
 +
 +        drain.complete(Unit)
 +        pending.join()
@@ -103372,7 +103439,7 @@ index 5db80f520..38b53b030 100644
 +
 +        assertTrue(transport.isRetired(synchronizer))
 +        coVerify(exactly = 1) {
-+            storage.storeServerSelection(WalletServerSelection(endpoint, false), 12L, null, any())
++            storage.storeServerSelection(WalletServerSelection(endpoint, false), 12L, null, any(), any())
 @@ -92,0 +142,53 @@ class PersistServerSelectionUseCaseTest {
 +    }
 +
@@ -103383,7 +103450,7 @@ index 5db80f520..38b53b030 100644
 +        useCase.persistManual(fastest)
 +
 +        coVerify(exactly = 1) {
-+            storage.storeServerSelection(WalletServerSelection(fastest, false), 12L, null, any())
++            storage.storeServerSelection(WalletServerSelection(fastest, false), 12L, null, any(), any())
 +        }
 +        assertFalse(transport.isRetired(synchronizer))
 +    }
@@ -103419,7 +103486,7 @@ index 5db80f520..38b53b030 100644
 +        active.value = null
 +        assertFailsWith<ServerSelectionWalletBusyException> { useCase.persistAutomatic() }
 +        coVerify(exactly = 0) {
-+            storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any())
++            storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any(), any())
 +        }
 +
 +        val replacement = mockk<Synchronizer>()
@@ -118145,10 +118212,10 @@ index 000000000..db35a7bfd
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/ScannedSendRecipientTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/ScannedSendRecipientTest.kt
 new file mode 100644
-index 000000000..365a9d0b1
+index 000000000..da0a89863
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/ScannedSendRecipientTest.kt
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,301 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import androidx.compose.runtime.CompositionLocalProvider
@@ -118180,11 +118247,9 @@ index 000000000..365a9d0b1
 +import cash.z.ecc.android.sdk.type.AddressType
 +import co.electriccoin.zcash.ui.common.appbar.ZashiMainTopAppBarState
 +import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarVM
-+import co.electriccoin.zcash.ui.common.model.AddressBookContact
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
-+import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 +import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 +import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
 +import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
@@ -118224,7 +118289,6 @@ index 000000000..365a9d0b1
 +import kotlin.test.assertEquals
 +import kotlin.test.assertNotSame
 +import kotlin.time.Clock
-+import kotlin.time.Instant
 +
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34], qualifiers = "w360dp-h720dp")
@@ -118341,15 +118405,10 @@ index 000000000..365a9d0b1
 +            prefill.forExistingSend("fixture-send", PrefillSendData.RecipientOnly(scan)) { true }
 +            assertRecipient(scan, AddressType.Transparent)
 +
-+            pickedRecipient.onContactPicked(
-+                EnhancedABContact(
-+                    AddressBookContact("Saved recipient", contact, Instant.fromEpochSeconds(0), chain = null),
-+                    blockchain = null,
-+                )
-+            )
++            prefill.forExistingSend("fixture-send", PrefillSendData.RecipientOnly(contact)) { true }
 +            assertRecipient(contact, AddressType.Shielded)
 +
-+            pickedRecipient.onWalletAccountPicked(mockk { every { unifiedAddress } returns wallet })
++            prefill.forExistingSend("fixture-send", PrefillSendData.RecipientOnly(wallet)) { true }
 +            assertRecipient(wallet, AddressType.Unified)
 +
 +            fun rate(price: Double) = ExchangeRateState.Data(

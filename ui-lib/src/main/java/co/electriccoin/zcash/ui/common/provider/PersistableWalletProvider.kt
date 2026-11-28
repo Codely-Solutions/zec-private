@@ -89,6 +89,7 @@ interface WalletServerSelectionProvider {
         selection: WalletServerSelection,
         version: Long,
         expected: WalletServerSelection? = null,
+        isStillAllowed: () -> Boolean = { true },
         onCommitted: () -> Unit = {},
     ): Boolean
 }
@@ -187,6 +188,7 @@ class PersistableWalletProviderImpl(
         selection: WalletServerSelection,
         version: Long,
         expected: WalletServerSelection?,
+        isStillAllowed: () -> Boolean,
         onCommitted: () -> Unit,
     ): Boolean =
         walletWriteAccess.withSdkRecovery(version) {
@@ -197,6 +199,7 @@ class PersistableWalletProviderImpl(
                 } else {
                     currentCoroutineContext().ensureActive()
                     withContext(NonCancellable) {
+                        if (!isStillAllowed()) return@withContext false
                         persistableWalletStorageProvider.store(
                             current.copy(
                                 wallet = current.wallet.copy(endpoint = selection.endpoint),
@@ -204,8 +207,8 @@ class PersistableWalletProviderImpl(
                             )
                         )
                         onCommitted()
+                        true
                     }
-                    true
                 }
             } ?: false
         } ?: false
