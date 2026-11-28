@@ -46,7 +46,7 @@ class OnAddressScannedUseCase(
         val owner = review.captureWalletOwner()
         if (sendEntryId == null || owner == null) return false
         return navigationRouter.commitFrom(sourceEntryId, owner) {
-            prefillSend.forExistingSend(sendEntryId, PrefillSendData.FromAddressScan(address), owner)
+            prefillSend.forExistingSend(sendEntryId, PrefillSendData.RecipientOnly(address), owner)
             NavigationCommand.Back
         }
     }

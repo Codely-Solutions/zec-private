@@ -99,7 +99,7 @@ sealed interface PrefillSendData {
         val memos: List<String>?,
     ) : PrefillSendData
 
-    data class FromAddressScan(
+    data class RecipientOnly(
         val address: String
     ) : PrefillSendData
 }

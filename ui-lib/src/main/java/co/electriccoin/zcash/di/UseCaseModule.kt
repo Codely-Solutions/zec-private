@@ -92,7 +92,6 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapRefundWarningUseCas
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToVotingUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToWalletBackupUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveClearSendUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
@@ -184,7 +183,6 @@ val useCaseModule =
         factoryOf(::DeleteABContactUseCase)
         factoryOf(::GetABContactByIdUseCase)
         factoryOf(::ObserveContactByAddressUseCase)
-        singleOf(::ObserveABContactPickedUseCase)
         factoryOf(::CopyToClipboardUseCase)
         singleOf(::CopyRecoveryToClipboardUseCase)
         factoryOf(::ShareImageUseCase)

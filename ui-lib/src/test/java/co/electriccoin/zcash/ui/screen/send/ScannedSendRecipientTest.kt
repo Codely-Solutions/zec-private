@@ -42,7 +42,6 @@ import co.electriccoin.zcash.ui.common.usecase.paymentReviewFixture
 import co.electriccoin.zcash.ui.common.usecase.paymentTestRouter
 import co.electriccoin.zcash.ui.common.usecase.selectedPaymentAccount
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveClearSendUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
@@ -107,7 +106,6 @@ class ScannedSendRecipientTest {
             coEvery { getSynchronizer() } returns synchronizer
         }
         val prefill = PrefillSendUseCase()
-        val pickedRecipient = ObserveABContactPickedUseCase(synchronizerProvider)
         val account = mockk<WalletAccount>(relaxed = true) {
             every { canSpend(any()) } returns true
         }
@@ -140,7 +138,6 @@ class ScannedSendRecipientTest {
                         every { state } returns rates
                     },
                     observeContactByAddress = ObserveContactByAddressUseCase(addressBook),
-                    observeContactPicked = pickedRecipient,
                     createProposal = createProposal,
                     observeWalletAccounts = accounts,
                     navigateToSelectRecipient = mockk(),
@@ -190,7 +187,7 @@ class ScannedSendRecipientTest {
             }
 
             assertRecipient(original, AddressType.Unified)
-            prefill.forExistingSend("fixture-send", PrefillSendData.FromAddressScan(scan)) { true }
+            prefill.forExistingSend("fixture-send", PrefillSendData.RecipientOnly(scan)) { true }
             assertRecipient(scan, AddressType.Transparent)
 
             pickedRecipient.onContactPicked(

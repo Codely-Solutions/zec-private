@@ -276,7 +276,7 @@ fun NavGraphBuilder.walletNavGraph(
             )
         }
         composable<AddressBookArgs> { AddressBookScreen(it.id) }
-        composable<SelectABRecipientArgs> { SelectABRecipientScreen() }
+        composable<SelectABRecipientArgs> { SelectABRecipientScreen(it.toRoute(), it.id) }
         composable<AddZashiABContactArgs> { AddZashiABContactScreen(it.toRoute()) }
         composable(
             route = "${NavigationTargets.QR_CODE}/{${NavigationArgs.ADDRESS_TYPE}}",

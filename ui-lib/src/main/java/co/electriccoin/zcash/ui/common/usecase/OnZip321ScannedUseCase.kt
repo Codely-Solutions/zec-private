@@ -139,7 +139,7 @@ class OnZip321ScannedUseCase(
         if (!canEdit(zip321, sourceEntryId) || sendEntryId == null || walletPermit == null) return false
         return navigationRouter.commitFrom(sourceEntryId, walletPermit) {
             val address = zip321.payment.payments.single().recipientAddress.value
-            prefillSend.forExistingSend(sendEntryId, PrefillSendData.FromAddressScan(address), walletPermit)
+            prefillSend.forExistingSend(sendEntryId, PrefillSendData.RecipientOnly(address), walletPermit)
             NavigationCommand.Back
         }
     }

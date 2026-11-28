@@ -5,14 +5,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.usecase.GetABContactsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
+import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
+import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
+import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.listitem.ContactListItemState
 import co.electriccoin.zcash.ui.design.util.ImageResource
@@ -31,9 +35,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class SelectABRecipientVM(
+    private val args: SelectABRecipientArgs,
+    private val entryId: String,
     getAddressBookContacts: GetABContactsUseCase,
     getWalletAccountsUseCase: GetWalletAccountsUseCase,
-    private val observeContactPicked: ObserveABContactPickedUseCase,
+    private val prefillSend: PrefillSendUseCase,
+    private val preparePaymentReview: PreparePaymentReviewUseCase,
     private val navigationRouter: NavigationRouter,
     private val observeAccountIcon: ObserveAccountIconUseCase,
 ) : ViewModel() {
@@ -77,7 +84,7 @@ class SelectABRecipientVM(
                                     stringResByAddress(
                                         "${account.unifiedAddress.take(ADDRESS_MAX_LENGTH)}..."
                                     ),
-                                onClick = { onWalletAccountClick(account) }
+                                onClick = { selectRecipient(account.unifiedAddress) }
                             )
                         )
                     }.toTypedArray()
@@ -98,7 +105,7 @@ class SelectABRecipientVM(
                                     isShielded = false,
                                     name = stringRes(contact.name),
                                     address = stringResByAddress(contact.address),
-                                    onClick = { onContactClick(contact) }
+                                    onClick = { selectRecipient(contact.address) }
                                 )
                             )
                         }.toTypedArray()
@@ -137,7 +144,7 @@ class SelectABRecipientVM(
                                 isShielded = false,
                                 name = stringRes(contact.name),
                                 address = stringResByAddress(contact.address),
-                                onClick = { onContactClick(contact) },
+                                onClick = { selectRecipient(contact.address) },
                             )
                         )
                     }.orEmpty(),
@@ -156,11 +163,15 @@ class SelectABRecipientVM(
             info = null
         )
 
-    private fun onWalletAccountClick(account: WalletAccount) =
+    private fun selectRecipient(address: String) {
+        val permit = preparePaymentReview.captureWalletOwner() ?: return
         viewModelScope.launch {
-            observeContactPicked.onWalletAccountPicked(account)
-            navigationRouter.back()
+            navigationRouter.commitFrom(entryId, permit) {
+                prefillSend.forExistingSend(args.sendEntryId, PrefillSendData.RecipientOnly(address), permit)
+                NavigationCommand.Back
+            }
         }
+    }
 
     private fun getContactInitials(contact: EnhancedABContact): ImageResource =
         imageRes(
@@ -172,15 +183,15 @@ class SelectABRecipientVM(
                 .joinToString(separator = "")
         )
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = navigate { NavigationCommand.Back }
 
-    private fun onContactClick(contact: EnhancedABContact) =
-        viewModelScope.launch {
-            observeContactPicked.onContactPicked(contact)
-            navigationRouter.back()
-        }
+    private fun onAddContactManuallyClick() =
+        navigate { NavigationCommand.Forward(listOf(AddZashiABContactArgs(null))) }
 
-    private fun onAddContactManuallyClick() = navigationRouter.forward(AddZashiABContactArgs(null))
+    private fun onScanContactClick() =
+        navigate { NavigationCommand.Forward(listOf(ScanArgs(ScanFlow.ADDRESS_BOOK))) }
 
-    private fun onScanContactClick() = navigationRouter.forward(ScanArgs(ScanFlow.ADDRESS_BOOK))
+    private fun navigate(command: () -> NavigationCommand) {
+        viewModelScope.launch { navigationRouter.commitFrom(entryId, buildCommand = command) }
+    }
 }

@@ -79,9 +79,8 @@ class PasteGiftCardLinkVM(
     private fun onClearClick() = onValueChange("")
 
     private fun onContinueClick() {
-        if (hasContinued || continueJob?.isActive == true || backJob?.isActive == true ||
-            !navigationRouter.isAtEntry(sourceEntryId)
-        ) return
+        if (hasContinued || continueJob?.isActive == true || backJob?.isActive == true) return
+        if (!navigationRouter.isAtEntry(sourceEntryId)) return
         val link = linkIn(text.value) ?: return
         val version = editVersion
         val copied = pastedGift

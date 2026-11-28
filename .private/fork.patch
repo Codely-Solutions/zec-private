@@ -42200,7 +42200,7 @@ index 1c2a8787c..53d13e159 100644
 -        singleOf(::TransactionRepositoryImpl) bind TransactionRepository::class
 +        single<TransactionRepository> { TransactionRepositoryImpl(get(), get(), get(), get()) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
-index c9262f680..5c9b8d972 100644
+index c9262f680..d191dec56 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
 @@ -10,0 +11 @@ import co.electriccoin.zcash.ui.common.usecase.ConfirmResyncUseCase
@@ -42226,64 +42226,68 @@ index c9262f680..5c9b8d972 100644
 +import co.electriccoin.zcash.ui.common.usecase.ExportPrivateDataUseCase
 @@ -96 +92,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToTaxExportUseCase
-@@ -117 +112,0 @@ import co.electriccoin.zcash.ui.common.usecase.ParseKeystoneSignInRequestUseCase
+@@ -99 +94,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToWalletBackupUseCase
+-import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
+@@ -117 +111,0 @@ import co.electriccoin.zcash.ui.common.usecase.ParseKeystoneSignInRequestUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ParseKeystoneUrToZashiAccountsUseCase
-@@ -137 +131,0 @@ import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
+@@ -137 +130,0 @@ import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 -import co.electriccoin.zcash.ui.common.usecase.SendSupportEmailUseCase
-@@ -139,0 +134 @@ import co.electriccoin.zcash.ui.common.usecase.SetAppearanceModeUseCase
+@@ -139,0 +133 @@ import co.electriccoin.zcash.ui.common.usecase.SetAppearanceModeUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SetTransactionBookmarkUseCase
-@@ -147,0 +143,3 @@ import co.electriccoin.zcash.ui.common.usecase.SubmitKSProposalUseCase
+@@ -147,0 +142,3 @@ import co.electriccoin.zcash.ui.common.usecase.SubmitKSProposalUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
 +import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 +import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
-@@ -164,0 +163,2 @@ import co.electriccoin.zcash.ui.screen.advancedsettings.debug.db.ExecuteDebugDBQ
+@@ -164,0 +162,2 @@ import co.electriccoin.zcash.ui.screen.advancedsettings.debug.db.ExecuteDebugDBQ
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetWalletSdkDataUseCase
-@@ -188,0 +189 @@ val useCaseModule =
+@@ -187 +185,0 @@ val useCaseModule =
+-        singleOf(::ObserveABContactPickedUseCase)
+@@ -188,0 +187 @@ val useCaseModule =
 +        singleOf(::CopyRecoveryToClipboardUseCase)
-@@ -190,0 +192 @@ val useCaseModule =
+@@ -190,0 +190 @@ val useCaseModule =
 +        singleOf(::DeleteLegacySharedExportsUseCase)
-@@ -201 +202,0 @@ val useCaseModule =
+@@ -201 +200,0 @@ val useCaseModule =
 -        factoryOf(::SendSupportEmailUseCase)
-@@ -214,2 +214,0 @@ val useCaseModule =
+@@ -214,2 +212,0 @@ val useCaseModule =
 -        factoryOf(::ParseKeystoneUrToZashiAccountsUseCase)
 -        factoryOf(::GetExchangeRateUseCase)
-@@ -234,0 +234,3 @@ val useCaseModule =
+@@ -234,0 +232,3 @@ val useCaseModule =
 +        singleOf(::SubmissionProgressStore)
 +        singleOf(::ReviewedPaymentStore)
 +        factoryOf(::PreparePaymentReviewUseCase)
-@@ -246 +247,0 @@ val useCaseModule =
+@@ -246 +245,0 @@ val useCaseModule =
 -        factoryOf(::NavigateToAddressBookUseCase)
-@@ -249 +250 @@ val useCaseModule =
+@@ -249 +248 @@ val useCaseModule =
 -        factoryOf(::FlipTransactionBookmarkUseCase)
 +        factoryOf(::SetTransactionBookmarkUseCase)
-@@ -255,2 +256 @@ val useCaseModule =
+@@ -255,2 +254 @@ val useCaseModule =
 -        factoryOf(::NavigateToTaxExportUseCase)
 -        factoryOf(::CreateFlexaTransactionUseCase)
 +        factoryOf(::WalletReportAccess)
-@@ -261 +260,0 @@ val useCaseModule =
+@@ -261 +258,0 @@ val useCaseModule =
 -        factoryOf(::GetFlexaStatusUseCase)
-@@ -289 +288 @@ val useCaseModule =
+@@ -289 +286 @@ val useCaseModule =
 -        factoryOf(::RequestSwapQuoteUseCase)
 +        singleOf(::RequestSwapQuoteUseCase)
-@@ -304 +303 @@ val useCaseModule =
+@@ -304 +301 @@ val useCaseModule =
 -        factoryOf(::GetReloadableSwapQuoteUseCase)
 +        factory { GetReloadableSwapQuoteUseCase(get(), get(), get()) }
-@@ -306 +305 @@ val useCaseModule =
+@@ -306 +303 @@ val useCaseModule =
 -        factoryOf(::GetVKUseCase)
 +        singleOf(::GetVKUseCase)
-@@ -309 +308 @@ val useCaseModule =
+@@ -309 +306 @@ val useCaseModule =
 -        factoryOf(::NavigateToExportPrivateDataUseCase)
 +        singleOf(::ExportPrivateDataUseCase)
-@@ -312 +311 @@ val useCaseModule =
+@@ -312 +309 @@ val useCaseModule =
 -        singleOf(::UpdateSwapActivityMetadataUseCase)
 +        single { UpdateSwapActivityMetadataUseCase(get(), get(), get()) }
-@@ -320 +319,3 @@ val useCaseModule =
+@@ -320 +317,3 @@ val useCaseModule =
 -        factoryOf(::ResetZashiUseCase)
 +        singleOf(::ResetProgressStore)
 +        singleOf(::ResetWalletSdkDataUseCase)
 +        singleOf(::ResetZashiUseCase)
-@@ -325 +326,6 @@ val useCaseModule =
+@@ -325 +324,6 @@ val useCaseModule =
 -        factoryOf(::GetSwapStatusUseCase)
 +        single {
 +            GetSwapStatusUseCase(
@@ -42291,7 +42295,7 @@ index c9262f680..5c9b8d972 100644
 +                walletWriteAccess = get(), accounts = get(), accountSelection = get(),
 +            )
 +        }
-@@ -330 +335,0 @@ val useCaseModule =
+@@ -330 +333,0 @@ val useCaseModule =
 -        factoryOf(::IsServerAutomaticUseCase)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt
 index 50bcc0da8..72da86ccc 100644
@@ -42985,7 +42989,7 @@ index 000000000..6b91c7bf4
 +    return !migrationHasPriority && any { it === request }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt
-index 048340e48..2a0d6d4c7 100644
+index 048340e48..d8dd2a29d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt
 @@ -44,0 +45 @@ import co.electriccoin.zcash.ui.screen.ScreenTimeoutVM
@@ -43100,7 +43104,7 @@ index 048340e48..2a0d6d4c7 100644
 +        private const val NAVIGATION_STATE_VERSION_KEY = "wallet_navigation_state_version"
 +        private const val PENDING_EXTERNAL_SCANS = "pending_external_scans"
 +        private const val PENDING_MIGRATION_NOTICE = "pending_migration_notice"
-+        private const val NAVIGATION_STATE_VERSION = 18
++        private const val NAVIGATION_STATE_VERSION = 19
 +
 +        internal fun stampNavigationState(state: Bundle) {
 +            state.putInt(NAVIGATION_STATE_VERSION_KEY, NAVIGATION_STATE_VERSION)
@@ -44031,7 +44035,7 @@ index a93926c57..995cc29e5 100644
 +)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..3cdf7df55 100644
+index 4b540bea1..22efb15d5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -47,9 +46,0 @@ import co.electriccoin.zcash.ui.screen.colorpicker.ColorPickerScreen
@@ -44095,9 +44099,11 @@ index 4b540bea1..3cdf7df55 100644
 -        composable<VKDetailArgs> { VKDetailScreen(it.toRoute()) }
 +        dialogComposable<ExportVKConfirmArgs> { ExportVKConfirmScreen(it.toRoute()) }
 +        composable<VKDetailArgs> { VKDetailScreen(it.toRoute(), it.id) }
-@@ -293 +278 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -293,2 +278,2 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<AddressBookArgs> { AddressBookScreen() }
+-        composable<SelectABRecipientArgs> { SelectABRecipientScreen() }
 +        composable<AddressBookArgs> { AddressBookScreen(it.id) }
++        composable<SelectABRecipientArgs> { SelectABRecipientScreen(it.toRoute(), it.id) }
 @@ -302 +287 @@ fun NavGraphBuilder.walletNavGraph(
 -            QrCodeScreen(addressType)
 +            QrCodeScreen(addressType, backStackEntry.id)
@@ -58306,21 +58312,25 @@ index e9d94f210..d93e335b0 100644
 @@ -50,0 +28 @@ class NavigateToSelectABSwapRecipientUseCase(
 +        if (args.network != null && !args.network.equals(contact.blockchain?.chainTicker, ignoreCase = true)) return
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectRecipientUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectRecipientUseCase.kt
-index e18b24ada..84cee4106 100644
+index e18b24ada..04235bb77 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectRecipientUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectRecipientUseCase.kt
-@@ -4,6 +3,0 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -4,6 +5 @@ import co.electriccoin.zcash.ui.NavigationRouter
 -import co.electriccoin.zcash.ui.R
 -import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 -import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 -import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 -import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 -import co.electriccoin.zcash.ui.design.util.stringRes
-@@ -13,2 +7 @@ class NavigateToSelectRecipientUseCase(
++import co.electriccoin.zcash.ui.commitFrom
+@@ -13,2 +9 @@ class NavigateToSelectRecipientUseCase(
 -    private val navigationRouter: NavigationRouter,
 -    private val biometricRepository: BiometricRepository
 +    private val navigationRouter: NavigationRouter
-@@ -17,16 +10 @@ class NavigateToSelectRecipientUseCase(
+@@ -16,16 +11,3 @@ class NavigateToSelectRecipientUseCase(
+-    suspend operator fun invoke() {
 -        try {
 -            biometricRepository.requestBiometrics(
 -                BiometricRequest(
@@ -58336,8 +58346,11 @@ index e18b24ada..84cee4106 100644
 -            // do nothing
 -        } catch (_: BiometricsCancelledException) {
 -            // do nothing
--        }
-+        navigationRouter.forward(SelectABRecipientArgs)
++    suspend operator fun invoke(sendEntryId: String) =
++        navigationRouter.commitFrom(sendEntryId) {
++            NavigationCommand.Forward(listOf(SelectABRecipientArgs(sendEntryId)))
+@@ -33 +14,0 @@ class NavigateToSelectRecipientUseCase(
+-    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCase.kt
 index 80a163cdc..c45553fa7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCase.kt
@@ -58567,6 +58580,54 @@ index d98dbf0ae..000000000
 -        }
 -    }
 -}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveABContactPickedUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveABContactPickedUseCase.kt
+deleted file mode 100644
+index 790d84620..000000000
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveABContactPickedUseCase.kt
++++ /dev/null
+@@ -1,42 +0,0 @@
+-package co.electriccoin.zcash.ui.common.usecase
+-
+-import co.electriccoin.zcash.ui.common.model.WalletAccount
+-import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+-import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+-import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
+-import kotlinx.coroutines.CoroutineScope
+-import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.ExperimentalCoroutinesApi
+-import kotlinx.coroutines.SupervisorJob
+-import kotlinx.coroutines.flow.MutableSharedFlow
+-import kotlinx.coroutines.flow.mapLatest
+-import kotlinx.coroutines.launch
+-
+-class ObserveABContactPickedUseCase(
+-    private val synchronizerProvider: SynchronizerProvider,
+-) {
+-    private val bus = MutableSharedFlow<String>()
+-
+-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+-
+-    @OptIn(ExperimentalCoroutinesApi::class)
+-    operator fun invoke() =
+-        bus.mapLatest {
+-            val synchronizer = synchronizerProvider.getSynchronizer()
+-            val type = synchronizer.validateAddress(it)
+-            RecipientAddressState.new(
+-                address = it,
+-                type = type
+-            )
+-        }
+-
+-    fun onContactPicked(contact: EnhancedABContact) =
+-        scope.launch {
+-            bus.emit(contact.address)
+-        }
+-
+-    fun onWalletAccountPicked(account: WalletAccount) =
+-        scope.launch {
+-            bus.emit(account.unifiedAddress)
+-        }
+-}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveProposalUseCase.kt
 index e9705b8e7..c1f3fdc00 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveProposalUseCase.kt
@@ -58645,7 +58706,7 @@ index 546900ef8..9b0cd9881 100644
 +                launchNavigation.updateSeedRecoveryError(failure, stillApplies)
 +            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnAddressScannedUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnAddressScannedUseCase.kt
-index e9a9371db..a0d217e72 100644
+index e9a9371db..5d1b10eb8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnAddressScannedUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnAddressScannedUseCase.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.type.AddressType
@@ -58698,7 +58759,7 @@ index e9a9371db..a0d217e72 100644
 +        val owner = review.captureWalletOwner()
 +        if (sendEntryId == null || owner == null) return false
 +        return navigationRouter.commitFrom(sourceEntryId, owner) {
-+            prefillSend.forExistingSend(sendEntryId, PrefillSendData.FromAddressScan(address), owner)
++            prefillSend.forExistingSend(sendEntryId, PrefillSendData.RecipientOnly(address), owner)
 +            NavigationCommand.Back
 +        }
 +    }
@@ -58734,7 +58795,7 @@ index 9afb3168c..c008bcf6e 100644
 -        navigationRouter.backToRoot()
 +        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnZip321ScannedUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnZip321ScannedUseCase.kt
-index eab9cf9da..34c3aa1e3 100644
+index eab9cf9da..fb6ee4a2f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnZip321ScannedUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnZip321ScannedUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -59007,7 +59068,7 @@ index eab9cf9da..34c3aa1e3 100644
 +        if (!canEdit(zip321, sourceEntryId) || sendEntryId == null || walletPermit == null) return false
 +        return navigationRouter.commitFrom(sourceEntryId, walletPermit) {
 +            val address = zip321.payment.payments.single().recipientAddress.value
-+            prefillSend.forExistingSend(sendEntryId, PrefillSendData.FromAddressScan(address), walletPermit)
++            prefillSend.forExistingSend(sendEntryId, PrefillSendData.RecipientOnly(address), walletPermit)
 +            NavigationCommand.Back
 @@ -193,9 +147,19 @@ class OnZip321ScannedUseCase(
 -    private fun sendFlowWithDisabledZip321(zip321: Zip321ParseUriValidation.Valid) {
@@ -59325,7 +59386,7 @@ index 9c8b54fdb..88436202d 100644
 +
 +internal class ServerSelectionWalletBusyException : IOException("A wallet operation is still running")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt
-index 37853a3b4..7e720cf30 100644
+index 37853a3b4..c0bc4fdd0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt
 @@ -5,6 +5,4 @@ import cash.z.ecc.android.sdk.model.Zatoshi
@@ -59459,6 +59520,9 @@ index 37853a3b4..7e720cf30 100644
 +        fee = null,
 +        memos = memo?.let(::listOf),
 +    )
+@@ -73 +102 @@ sealed interface PrefillSendData {
+-    data class FromAddressScan(
++    data class RecipientOnly(
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PreparePaymentReviewUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PreparePaymentReviewUseCase.kt
 new file mode 100644
 index 000000000..0556da10a
@@ -62863,6 +62927,83 @@ index 792f6224a..5b1abd356 100644
 +                navigateToScanGenericAddressUseCase.scanFrom(sourceEntryId) { contact ->
 +                    NavigationCommand.Replace(listOf(AddGenericABContactArgs(address = contact.address)))
 +                }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientScreen.kt
+index a7238b4c3..6944b3f14 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientScreen.kt
+@@ -8,0 +9 @@ import org.koin.androidx.compose.koinViewModel
++import org.koin.core.parameter.parametersOf
+@@ -11,2 +12,2 @@ import org.koin.androidx.compose.koinViewModel
+-fun SelectABRecipientScreen() {
+-    val viewModel = koinViewModel<SelectABRecipientVM>()
++fun SelectABRecipientScreen(args: SelectABRecipientArgs, entryId: String) {
++    val viewModel = koinViewModel<SelectABRecipientVM> { parametersOf(args, entryId) }
+@@ -19 +20 @@ fun SelectABRecipientScreen() {
+-data object SelectABRecipientArgs
++data class SelectABRecipientArgs(val sendEntryId: String)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientVM.kt
+index 62bb9482a..e87658076 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientVM.kt
+@@ -7,0 +8 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -9,0 +11 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.commitFrom
+@@ -14 +15,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
+-import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
+@@ -15,0 +17,3 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
++import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
++import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
++import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
+@@ -33,0 +38,2 @@ class SelectABRecipientVM(
++    private val args: SelectABRecipientArgs,
++    private val entryId: String,
+@@ -36 +42,2 @@ class SelectABRecipientVM(
+-    private val observeContactPicked: ObserveABContactPickedUseCase,
++    private val prefillSend: PrefillSendUseCase,
++    private val preparePaymentReview: PreparePaymentReviewUseCase,
+@@ -80 +87 @@ class SelectABRecipientVM(
+-                                onClick = { onWalletAccountClick(account) }
++                                onClick = { selectRecipient(account.unifiedAddress) }
+@@ -101 +108 @@ class SelectABRecipientVM(
+-                                    onClick = { onContactClick(contact) }
++                                    onClick = { selectRecipient(contact.address) }
+@@ -140 +147 @@ class SelectABRecipientVM(
+-                                onClick = { onContactClick(contact) },
++                                onClick = { selectRecipient(contact.address) },
+@@ -159 +166,2 @@ class SelectABRecipientVM(
+-    private fun onWalletAccountClick(account: WalletAccount) =
++    private fun selectRecipient(address: String) {
++        val permit = preparePaymentReview.captureWalletOwner() ?: return
+@@ -161,2 +169,4 @@ class SelectABRecipientVM(
+-            observeContactPicked.onWalletAccountPicked(account)
+-            navigationRouter.back()
++            navigationRouter.commitFrom(entryId, permit) {
++                prefillSend.forExistingSend(args.sendEntryId, PrefillSendData.RecipientOnly(address), permit)
++                NavigationCommand.Back
++            }
+@@ -163,0 +174 @@ class SelectABRecipientVM(
++    }
+@@ -175 +186 @@ class SelectABRecipientVM(
+-    private fun onBack() = navigationRouter.back()
++    private fun onBack() = navigate { NavigationCommand.Back }
+@@ -177,5 +188,2 @@ class SelectABRecipientVM(
+-    private fun onContactClick(contact: EnhancedABContact) =
+-        viewModelScope.launch {
+-            observeContactPicked.onContactPicked(contact)
+-            navigationRouter.back()
+-        }
++    private fun onAddContactManuallyClick() =
++        navigate { NavigationCommand.Forward(listOf(AddZashiABContactArgs(null))) }
+@@ -183 +191,2 @@ class SelectABRecipientVM(
+-    private fun onAddContactManuallyClick() = navigationRouter.forward(AddZashiABContactArgs(null))
++    private fun onScanContactClick() =
++        navigate { NavigationCommand.Forward(listOf(ScanArgs(ScanFlow.ADDRESS_BOOK))) }
+@@ -185 +194,3 @@ class SelectABRecipientVM(
+-    private fun onScanContactClick() = navigationRouter.forward(ScanArgs(ScanFlow.ADDRESS_BOOK))
++    private fun navigate(command: () -> NavigationCommand) {
++        viewModelScope.launch { navigationRouter.commitFrom(entryId, buildCommand = command) }
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancesSettingsScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsArgs.kt
 similarity index 75%
 rename from ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancesSettingsScreen.kt
@@ -69469,7 +69610,7 @@ index de40f6796..ac5522e31 100644
 -    val vm = koinViewModel<PasteGiftCardLinkVM>()
 +    val vm = koinViewModel<PasteGiftCardLinkVM> { parametersOf(sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt
-index e3623fc9a..d8cad5a17 100644
+index e3623fc9a..653d1726a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt
 @@ -3,0 +4,2 @@ import androidx.lifecycle.ViewModel
@@ -69522,12 +69663,11 @@ index e3623fc9a..d8cad5a17 100644
 -     * screen, so that the secret does not stay there even when the pasted text was edited afterwards. The field's text
 -     * is cleared too, so that the link does not linger in this view model's memory.
 -     */
-@@ -70 +82,3 @@ class PasteGiftCardLinkVM(
+@@ -70 +82,2 @@ class PasteGiftCardLinkVM(
 -        if (hasContinued) return
-+        if (hasContinued || continueJob?.isActive == true || backJob?.isActive == true ||
-+            !navigationRouter.isAtEntry(sourceEntryId)
-+        ) return
-@@ -72,4 +86,12 @@ class PasteGiftCardLinkVM(
++        if (hasContinued || continueJob?.isActive == true || backJob?.isActive == true) return
++        if (!navigationRouter.isAtEntry(sourceEntryId)) return
+@@ -72,4 +85,12 @@ class PasteGiftCardLinkVM(
 -        hasContinued = true
 -        navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(link)
 -        clearPasted()
@@ -69544,12 +69684,12 @@ index e3623fc9a..d8cad5a17 100644
 +                onValueChange("")
 +            }
 +        }
-@@ -78,4 +99,0 @@ class PasteGiftCardLinkVM(
+@@ -78,4 +98,0 @@ class PasteGiftCardLinkVM(
 -    /**
 -     * Leaves without redeeming. The clipboard is cleared when anything was pasted from it on this screen, as on
 -     * Continue, so that backing out does not leave the secret there either.
 -     */
-@@ -83,2 +101,11 @@ class PasteGiftCardLinkVM(
+@@ -83,2 +100,11 @@ class PasteGiftCardLinkVM(
 -        if (!hasContinued) clearPasted()
 -        navigationRouter.back()
 +        if (backJob?.isActive == true || !navigationRouter.isAtEntry(sourceEntryId)) return
@@ -69563,7 +69703,7 @@ index e3623fc9a..d8cad5a17 100644
 +                NavigationCommand.Back
 +            }
 +        }
-@@ -87,5 +114,5 @@ class PasteGiftCardLinkVM(
+@@ -87,5 +113,5 @@ class PasteGiftCardLinkVM(
 -    /** Clears the clipboard once, if anything was pasted from it on this screen. */
 -    private fun clearPasted() {
 -        if (!hasPasted) return
@@ -71487,7 +71627,7 @@ index ced2a1fd1..aaa5bfc2d 100644
 -        navigationRouter.forward(HWNewOrActiveArgs(HWWalletEnrollment.Keystone(args.ur)))
 +        navigationRouter.forward(HWNewOrActiveArgs(HWWalletEnrollment.Keystone(args.sessionId)))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
-index ab537808f..21d1c0cc4 100644
+index ab537808f..b03c02775 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/AndroidSend.kt
 @@ -13 +12,0 @@ import androidx.compose.runtime.remember
@@ -71670,7 +71810,7 @@ index ab537808f..21d1c0cc4 100644
 -                    )
 +                        setMemoState(MemoState.new(it.memos?.firstOrNull().orEmpty()))
 +                    }
-+                    is PrefillSendData.FromAddressScan -> viewModel.validateRecipient(it.address)
++                    is PrefillSendData.RecipientOnly -> viewModel.validateRecipient(it.address)
 @@ -270,0 +232 @@ internal fun WrapSend(
 +                viewModel.cancelProposalPreparation()
 @@ -284,2 +245,0 @@ internal fun WrapSend(
@@ -71731,29 +71871,36 @@ index fd16f97b7..4666e264a 100644
 @@ -8,0 +10 @@ object SendTag {
 +    const val SEND_FIAT_AMOUNT_FIELD = "SEND_FIAT_AMOUNT_FIELD"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
-index fb69233f2..414c1f7e9 100644
+index fb69233f2..c7c35bfc6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.send
 +import androidx.lifecycle.SavedStateHandle
 @@ -5,0 +7 @@ import cash.z.ecc.android.sdk.model.ZecSend
 +import cash.z.ecc.android.sdk.type.AddressType
-@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +10 @@ import co.electriccoin.zcash.spackle.Twig
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -8,0 +12,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -14,0 +18 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
+@@ -13 +17,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
+-import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
+@@ -14,0 +19 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ValidateAddressUseCase
-@@ -20,0 +25 @@ import co.electriccoin.zcash.ui.screen.send.model.SendStage
+@@ -20,0 +26 @@ import co.electriccoin.zcash.ui.screen.send.model.SendStage
 +import kotlinx.coroutines.CancellationException
-@@ -23,0 +29 @@ import kotlinx.coroutines.delay
+@@ -23,0 +30 @@ import kotlinx.coroutines.delay
 +import kotlinx.coroutines.ensureActive
-@@ -26,0 +33 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -26,0 +34 @@ import kotlinx.coroutines.flow.WhileSubscribed
 +import kotlinx.coroutines.flow.asStateFlow
-@@ -31 +37,0 @@ import kotlinx.coroutines.flow.stateIn
+@@ -31 +38,0 @@ import kotlinx.coroutines.flow.stateIn
 -import kotlinx.coroutines.flow.update
-@@ -36 +42,2 @@ class SendViewModel(
+@@ -36 +43,2 @@ class SendViewModel(
 -    exchangeRateRepository: ExchangeRateRepository,
 +    private val sendEntryId: String,
 +    private val exchangeRateRepository: ExchangeRateRepository,
+@@ -38 +45,0 @@ class SendViewModel(
+-    private val observeContactPicked: ObserveABContactPickedUseCase,
 @@ -42,0 +50,2 @@ class SendViewModel(
 +    private val savedStateHandle: SavedStateHandle,
 +    private val validateAddress: ValidateAddressUseCase,
@@ -71772,12 +71919,27 @@ index fb69233f2..414c1f7e9 100644
 @@ -46,0 +65,2 @@ class SendViewModel(
 +    private var pendingReview: Any? = null
 +    private var recipientValidationJob: Job? = null
-@@ -109,0 +130,2 @@ class SendViewModel(
+@@ -110,5 +130,2 @@ class SendViewModel(
+-        viewModelScope.launch {
+-            observeContactPicked().collect {
+-                onRecipientAddressChanged(it)
+-            }
+-        }
 +        val draft = recipientState.value
 +        if (draft.type == null && draft.address.isNotEmpty()) validateRecipient(draft.address)
-@@ -118,0 +141 @@ class SendViewModel(
+@@ -118,0 +136 @@ class SendViewModel(
 +        cancelProposalPreparation()
-@@ -129,0 +153,13 @@ class SendViewModel(
+@@ -121 +139 @@ class SendViewModel(
+-                viewModelScope.launch { navigateToSelectRecipient() }
++                viewModelScope.launch { navigateToSelectRecipient(sendEntryId) }
+@@ -125 +143,5 @@ class SendViewModel(
+-                navigationRouter.forward(AddZashiABContactArgs(recipient.address))
++                viewModelScope.launch {
++                    navigationRouter.commitFrom(sendEntryId) {
++                        NavigationCommand.Forward(listOf(AddZashiABContactArgs(recipient.address)))
++                    }
++                }
+@@ -129,0 +152,13 @@ class SendViewModel(
 +    internal fun initializeRecipient(route: Send) {
 +        val address = route.recipientAddress
 +        if (address == null || savedStateHandle.contains(RECIPIENT_STATE_KEY)) return
@@ -71791,7 +71953,7 @@ index fb69233f2..414c1f7e9 100644
 +        onRecipientAddressChanged(RecipientAddressState.new(address, type))
 +    }
 +
-@@ -131 +167,24 @@ class SendViewModel(
+@@ -131 +166,24 @@ class SendViewModel(
 -        recipientAddressState.update { state }
 +        cancelProposalPreparation()
 +        recipientValidationJob?.cancel()
@@ -71817,9 +71979,9 @@ index fb69233f2..414c1f7e9 100644
 +    internal fun cancelProposalPreparation() {
 +        pendingReview = null
 +        onCreateZecSendClickJob?.cancel()
-@@ -137,0 +197 @@ class SendViewModel(
+@@ -137,0 +196 @@ class SendViewModel(
 +        renderedRecipient: RecipientAddressState,
-@@ -140 +200,8 @@ class SendViewModel(
+@@ -140 +199,8 @@ class SendViewModel(
 -        if (onCreateZecSendClickJob?.isActive == true) return
 +        val admittedRecipient = recipientState.value
 +        val matchesRecipient = renderedRecipient.type is AddressType.Valid &&
@@ -71829,7 +71991,7 @@ index fb69233f2..414c1f7e9 100644
 +        val attempt = Any()
 +        pendingReview = attempt
 +        val canReview = { pendingReview === attempt && recipientState.value === admittedRecipient }
-@@ -144 +211,10 @@ class SendViewModel(
+@@ -144 +210,10 @@ class SendViewModel(
 -                    createProposal(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT)
 +                    if (!canReview()) return@launch
 +                    val enteredInFiat = amountState.lastFieldChangedByUser == AmountField.FIAT
@@ -71841,10 +72003,10 @@ index fb69233f2..414c1f7e9 100644
 +                    createProposal(newZecSend, enteredInFiat, sendEntryId, canReview)
 +                } catch (e: CancellationException) {
 +                    throw e
-@@ -146 +222 @@ class SendViewModel(
+@@ -146 +221 @@ class SendViewModel(
 -                    setSendStage(SendStage.SendFailure(e.cause?.message ?: e.message ?: ""))
 +                    if (canReview()) setSendStage(SendStage.SendFailure(e.cause?.message ?: e.message ?: ""))
-@@ -150,0 +227,4 @@ class SendViewModel(
+@@ -150,0 +226,4 @@ class SendViewModel(
 +
 +    private companion object {
 +        const val RECIPIENT_STATE_KEY = "sendRecipient"
@@ -102659,29 +102821,6 @@ index 639d7ef33..bd1619a52 100644
 -            verify(exactly = 0) { router.forward(*anyVararg()) }
 +            assertNull(result.await())
 +            verify(exactly = 1) { router.back() }
-diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectRecipientUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectRecipientUseCaseTest.kt
-new file mode 100644
-index 000000000..7c539b2f2
---- /dev/null
-+++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSelectRecipientUseCaseTest.kt
-@@ -0,0 +1,17 @@
-+package co.electriccoin.zcash.ui.common.usecase
-+
-+import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.screen.addressbook.SelectABRecipientArgs
-+import io.mockk.mockk
-+import io.mockk.verify
-+import kotlinx.coroutines.test.runTest
-+import kotlin.test.Test
-+
-+class NavigateToSelectRecipientUseCaseTest {
-+    @Test
-+    fun unlockedContactSelectionNavigatesDirectly() = runTest {
-+        val router = mockk<NavigationRouter>(relaxed = true)
-+        NavigateToSelectRecipientUseCase(router)()
-+        verify(exactly = 1) { router.forward(SelectABRecipientArgs) }
-+    }
-+}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapQuoteIfAvailableUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapQuoteIfAvailableUseCaseTest.kt
 index c83f01bb7..90c498ae4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapQuoteIfAvailableUseCaseTest.kt
@@ -103290,7 +103429,7 @@ index 5db80f520..38b53b030 100644
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCaseTest.kt
 new file mode 100644
-index 000000000..9239d917e
+index 000000000..1c130db7d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCaseTest.kt
 @@ -0,0 +1,57 @@
@@ -103308,9 +103447,9 @@ index 000000000..9239d917e
 +    @Test
 +    fun anOlderSubmissionCanDiscardItsPrefillWithoutDrainingTheNextReview() = runTest {
 +        val prefill = PrefillSendUseCase()
-+        val abandoned = prefill.forNewSend(PrefillSendData.FromAddressScan("synthetic-old")) { true }
++        val abandoned = prefill.forNewSend(PrefillSendData.RecipientOnly("synthetic-old")) { true }
 +        val beforeSubmission = prefill.pendingThrough()
-+        val successor = PrefillSendData.FromAddressScan("synthetic-successor")
++        val successor = PrefillSendData.RecipientOnly("synthetic-successor")
 +        val next = prefill.forNewSend(successor) { true }
 +
 +        prefill.clearThrough(beforeSubmission)
@@ -103328,7 +103467,7 @@ index 000000000..9239d917e
 +    @Test
 +    fun anAbandonedDraftDoesNotReachAnotherFormAndOnlyItsOwnerCanConsumeIt() = runTest {
 +        val prefill = PrefillSendUseCase()
-+        val draft = PrefillSendData.FromAddressScan("fixture-owned")
++        val draft = PrefillSendData.RecipientOnly("fixture-owned")
 +        val route = prefill.forNewSend(draft) { true }
 +        assertNull(withTimeoutOrNull(50) { prefill.observe("other-entry", null).first() })
 +        assertEquals(draft, withTimeout(500) { prefill.observe("owned-entry", route).first() })
@@ -103339,12 +103478,12 @@ index 000000000..9239d917e
 +    fun aScanReplacesOnlyItsFormAndAccessIsRecheckedOnDelivery() = runTest {
 +        val prefill = PrefillSendUseCase()
 +        var permitted = true
-+        val stale = prefill.forNewSend(PrefillSendData.FromAddressScan("fixture-stale")) { permitted }
++        val stale = prefill.forNewSend(PrefillSendData.RecipientOnly("fixture-stale")) { permitted }
 +        permitted = false
 +        assertNull(withTimeoutOrNull(50) { prefill.observe("restored-entry", stale).first() })
 +
-+        val initial = prefill.forNewSend(PrefillSendData.FromAddressScan("fixture-initial")) { true }
-+        val scan = PrefillSendData.FromAddressScan("fixture-new")
++        val initial = prefill.forNewSend(PrefillSendData.RecipientOnly("fixture-initial")) { true }
++        val scan = PrefillSendData.RecipientOnly("fixture-new")
 +        prefill.forExistingSend("own-entry", scan) { true }
 +        assertNull(withTimeoutOrNull(50) { prefill.observe("other-entry", null).first() })
 +        assertEquals(scan, withTimeout(500) { prefill.observe("own-entry", initial).first() })
@@ -107059,7 +107198,7 @@ index 1d445dd11..2bff5b64f 100644
 +        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt
 new file mode 100644
-index 000000000..396e2701c
+index 000000000..a91354a8e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt
 @@ -0,0 +1,592 @@
@@ -107516,7 +107655,7 @@ index 000000000..396e2701c
 +            verify(exactly = 2) { router.back() }
 +            assertNoDraft()
 +            val draft = withTimeout(5_000) { prefill.observe("owned-form", null).first() }
-+            assertEquals(PrefillSendData.FromAddressScan(fixture.RECIPIENT), draft)
++            assertEquals(PrefillSendData.RecipientOnly(fixture.RECIPIENT), draft)
 +            assertEquals(ScanValidationState.VALID, scanner.state.value)
 +        } finally {
 +            store.clear()
@@ -118006,10 +118145,10 @@ index 000000000..db35a7bfd
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/ScannedSendRecipientTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/ScannedSendRecipientTest.kt
 new file mode 100644
-index 000000000..8fdb28335
+index 000000000..365a9d0b1
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/ScannedSendRecipientTest.kt
-@@ -0,0 +1,312 @@
+@@ -0,0 +1,309 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import androidx.compose.runtime.CompositionLocalProvider
@@ -118054,7 +118193,6 @@ index 000000000..8fdb28335
 +import co.electriccoin.zcash.ui.common.usecase.paymentTestRouter
 +import co.electriccoin.zcash.ui.common.usecase.selectedPaymentAccount
 +import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
-+import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ObserveClearSendUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
 +import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
@@ -118119,7 +118257,6 @@ index 000000000..8fdb28335
 +            coEvery { getSynchronizer() } returns synchronizer
 +        }
 +        val prefill = PrefillSendUseCase()
-+        val pickedRecipient = ObserveABContactPickedUseCase(synchronizerProvider)
 +        val account = mockk<WalletAccount>(relaxed = true) {
 +            every { canSpend(any()) } returns true
 +        }
@@ -118152,7 +118289,6 @@ index 000000000..8fdb28335
 +                        every { state } returns rates
 +                    },
 +                    observeContactByAddress = ObserveContactByAddressUseCase(addressBook),
-+                    observeContactPicked = pickedRecipient,
 +                    createProposal = createProposal,
 +                    observeWalletAccounts = accounts,
 +                    navigateToSelectRecipient = mockk(),
@@ -118202,7 +118338,7 @@ index 000000000..8fdb28335
 +            }
 +
 +            assertRecipient(original, AddressType.Unified)
-+            prefill.forExistingSend("fixture-send", PrefillSendData.FromAddressScan(scan)) { true }
++            prefill.forExistingSend("fixture-send", PrefillSendData.RecipientOnly(scan)) { true }
 +            assertRecipient(scan, AddressType.Transparent)
 +
 +            pickedRecipient.onContactPicked(
@@ -118626,16 +118762,18 @@ index 000000000..209c3d533
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendRecipientSelectionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendRecipientSelectionTest.kt
 new file mode 100644
-index 000000000..0edec1101
+index 000000000..403a6000c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendRecipientSelectionTest.kt
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,214 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import androidx.lifecycle.SavedStateHandle
 +import androidx.lifecycle.viewModelScope
++import androidx.navigation.NavBackStackEntry
 +import cash.z.ecc.android.sdk.Synchronizer
 +import cash.z.ecc.android.sdk.type.AddressType
++import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.AddressBookContact
@@ -118646,9 +118784,11 @@ index 000000000..0edec1101
 +import co.electriccoin.zcash.ui.common.usecase.GetABContactsUseCase
 +import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 +import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
-+import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
++import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
++import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
++import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ValidateAddressUseCase
 +import co.electriccoin.zcash.ui.design.util.imageRes
 +import co.electriccoin.zcash.ui.design.util.stringRes
@@ -118669,6 +118809,8 @@ index 000000000..0edec1101
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.withTimeoutOrNull
++import kotlinx.serialization.json.Json
 +import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runCurrent
@@ -118678,6 +118820,7 @@ index 000000000..0edec1101
 +import kotlin.test.BeforeTest
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
++import kotlin.test.assertNull
 +import kotlin.time.Instant
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
@@ -118689,7 +118832,7 @@ index 000000000..0edec1101
 +    fun tearDown() = Dispatchers.resetMain()
 +
 +    @Test
-+    fun contactAndUpdatedWalletAccountRowsPublishTheirValidatedAddressesToSend() = runTest {
++    fun contactAndWalletRowsReturnOnlyToTheOwningSendForm() = runTest {
 +        val contact = EnhancedABContact(
 +            AddressBookContact("Saved recipient", "synthetic-contact", Instant.fromEpochSeconds(0), chain = null),
 +            blockchain = null,
@@ -118715,14 +118858,18 @@ index 000000000..0edec1101
 +        val synchronizerProvider = mockk<SynchronizerProvider> {
 +            coEvery { getSynchronizer() } returns synchronizer
 +        }
-+        val router = mockk<NavigationRouter>(relaxed = true)
++        val navigator = TestNavigator()
++        val router = navigator.router
 +        val getWalletAccounts = GetWalletAccountsUseCase(accountDataSource)
-+        val selection = ObserveABContactPickedUseCase(synchronizerProvider)
++        val prefill = PrefillSendUseCase()
++        var allowed = true
++        val paymentReview = mockk<PreparePaymentReviewUseCase> {
++            every { captureWalletOwner() } returns { allowed }
++        }
 +        val send = SendViewModel(
 +            sendEntryId = "fixture-send",
 +            exchangeRateRepository = mockk(relaxed = true),
 +            observeContactByAddress = ObserveContactByAddressUseCase(addressBook),
-+            observeContactPicked = selection,
 +            createProposal = mockk(),
 +            observeWalletAccounts = getWalletAccounts,
 +            navigateToSelectRecipient = NavigateToSelectRecipientUseCase(router),
@@ -118730,10 +118877,17 @@ index 000000000..0edec1101
 +            savedStateHandle = SavedStateHandle(),
 +            validateAddress = ValidateAddressUseCase(synchronizerProvider),
 +        )
++        val originalRoute = SelectABRecipientArgs("fixture-send")
++        val restoredRoute = Json.decodeFromString(
++            SelectABRecipientArgs.serializer(), Json.encodeToString(SelectABRecipientArgs.serializer(), originalRoute)
++        )
 +        val picker = SelectABRecipientVM(
++            args = restoredRoute,
++            entryId = "picker",
 +            getAddressBookContacts = GetABContactsUseCase(addressBook),
 +            getWalletAccountsUseCase = getWalletAccounts,
-+            observeContactPicked = selection,
++            prefillSend = prefill,
++            preparePaymentReview = paymentReview,
 +            navigationRouter = router,
 +            observeAccountIcon = mockk<ObserveAccountIconUseCase> {
 +                every { observeAll() } returns flowOf(emptyMap())
@@ -118744,17 +118898,37 @@ index 000000000..0edec1101
 +        try {
 +            send.sendAddressBookState.value.onButtonClick()
 +            runCurrent()
-+            verify(exactly = 1) { router.forward(SelectABRecipientArgs) }
++            assertEquals(listOf(restoredRoute), (navigator.actions.single() as NavigationCommand.Forward).routes)
 +
 +            val initial = picker.state.first { !it.isLoading }.items.filterIsInstance<AddressBookItem.Contact>()
 +            assertEquals(listOf(stringRes("Old wallet"), stringRes(contact.name)), initial.map { it.state.name })
++            navigator.entry = "covered-picker"
 +            initial.last().state.onClick()
++            runCurrent()
++            assertEquals(1, navigator.actions.size)
++            assertNull(withTimeoutOrNull(1) { prefill.observe("fixture-send", null).first() })
 +
-+            val contactRecipient = send.recipientAddressState.first { it.address == contact.address }
++            navigator.entry = "picker"
++            initial.last().state.onClick()
++            allowed = false
++            runCurrent()
++            assertEquals(1, navigator.actions.size)
++            assertNull(withTimeoutOrNull(1) { prefill.observe("fixture-send", null).first() })
++
++            allowed = true
++            initial.last().state.onClick()
++            runCurrent()
++            assertNull(withTimeoutOrNull(1) { prefill.observe("other-send", null).first() })
++            val pickedContact = prefill.observe("fixture-send", null).first() as PrefillSendData.RecipientOnly
++            send.validateRecipient(pickedContact.address)
++            val contactRecipient = send.recipientAddressState.first { it.type != null }
 +            assertEquals(RecipientAddressState.new(contact.address, AddressType.Transparent), contactRecipient)
-+            verify(exactly = 1) { router.back() }
++            assertEquals(NavigationCommand.Back, navigator.actions.last())
 +
++            navigator.entry = "fixture-send"
 +            send.sendAddressBookState.value.onButtonClick()
++            runCurrent()
++            navigator.entry = "picker"
 +            accounts.value = listOf(
 +                account("Old wallet", oldAddress, selected = true),
 +                account("New wallet", newAddress),
@@ -118765,17 +118939,38 @@ index 000000000..0edec1101
 +            assertEquals(listOf(stringRes("New wallet"), stringRes(contact.name)), updated.map { it.state.name })
 +            assertEquals(stringResByAddress(newAddress.take(ADDRESS_MAX_LENGTH) + "..."), updated.first().state.address)
 +            updated.first().state.onClick()
-+
-+            val walletRecipient = send.recipientAddressState.first { it.address == newAddress }
++            runCurrent()
++            assertNull(withTimeoutOrNull(1) { prefill.observe("other-send", null).first() })
++            val pickedWallet = prefill.observe("fixture-send", null).first() as PrefillSendData.RecipientOnly
++            send.validateRecipient(pickedWallet.address)
++            val walletRecipient = send.recipientAddressState.first { it.type != null }
 +            assertEquals(RecipientAddressState.new(newAddress, AddressType.Unified), walletRecipient)
-+            verify(exactly = 2) { router.forward(SelectABRecipientArgs) }
-+            verify(exactly = 2) { router.back() }
++            assertEquals(2, navigator.actions.count { it == NavigationCommand.Back })
++            assertEquals(2, navigator.actions.filterIsInstance<NavigationCommand.Forward>().size)
++            verify(exactly = 0) { router.back() }
 +            coVerify(exactly = 1) { synchronizer.validateAddress(contact.address) }
 +            coVerify(exactly = 1) { synchronizer.validateAddress(newAddress) }
 +            coVerify(exactly = 0) { synchronizer.validateAddress(oldAddress) }
 +        } finally {
 +            picker.viewModelScope.cancel()
 +            send.viewModelScope.cancel()
++        }
++    }
++
++    private class TestNavigator {
++        var entry = "fixture-send"
++        val actions = mutableListOf<NavigationCommand>()
++        val router = mockk<NavigationRouter>(relaxed = true) {
++            every { custom(any()) } answers {
++                val active = mockk<NavBackStackEntry> { every { id } returns entry }
++                val command = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(active)
++                    as? NavigationCommand.ForEntry
++                if (command != null) {
++                    val action = if (command.isStillAllowed()) command.buildCommand() else null
++                    action?.let(actions::add)
++                    command.acknowledge(action != null)
++                }
++            }
 +        }
 +    }
 +
@@ -118786,7 +118981,7 @@ index 000000000..0edec1101
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendViewModelLedgerTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendViewModelLedgerTest.kt
-index 57fcc6f0e..dd71c9e9c 100644
+index 57fcc6f0e..105aa43ea 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendViewModelLedgerTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendViewModelLedgerTest.kt
 @@ -2,0 +3,6 @@ package co.electriccoin.zcash.ui.screen.send
@@ -118985,7 +119180,9 @@ index 57fcc6f0e..dd71c9e9c 100644
 -            exchangeRateRepository = mockk(relaxed = true),
 +            sendEntryId = "fixture-send",
 +            exchangeRateRepository = rates,
-@@ -67 +240,7 @@ class SendViewModelLedgerTest {
+@@ -62 +234,0 @@ class SendViewModelLedgerTest {
+-            observeContactPicked = mockk(relaxed = true),
+@@ -67 +239,7 @@ class SendViewModelLedgerTest {
 -        )
 +            savedStateHandle = SavedStateHandle(),
 +            validateAddress = validateAddress,

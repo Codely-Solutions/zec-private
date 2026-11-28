@@ -7,13 +7,14 @@ import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.type.AddressType
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.spackle.Twig
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateAddressUseCase
 import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
@@ -42,7 +43,6 @@ class SendViewModel(
     private val sendEntryId: String,
     private val exchangeRateRepository: ExchangeRateRepository,
     private val observeContactByAddress: ObserveContactByAddressUseCase,
-    private val observeContactPicked: ObserveABContactPickedUseCase,
     private val createProposal: CreateProposalUseCase,
     private val observeWalletAccounts: GetWalletAccountsUseCase,
     private val navigateToSelectRecipient: NavigateToSelectRecipientUseCase,
@@ -129,11 +129,6 @@ class SendViewModel(
     init {
         val draft = recipientState.value
         if (draft.type == null && draft.address.isNotEmpty()) validateRecipient(draft.address)
-        viewModelScope.launch {
-            observeContactPicked().collect {
-                onRecipientAddressChanged(it)
-            }
-        }
         exchangeRateRepository.refreshExchangeRateUsd()
     }
 
@@ -141,11 +136,15 @@ class SendViewModel(
         cancelProposalPreparation()
         when (mode) {
             SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK -> {
-                viewModelScope.launch { navigateToSelectRecipient() }
+                viewModelScope.launch { navigateToSelectRecipient(sendEntryId) }
             }
 
             SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK -> {
-                navigationRouter.forward(AddZashiABContactArgs(recipient.address))
+                viewModelScope.launch {
+                    navigationRouter.commitFrom(sendEntryId) {
+                        NavigationCommand.Forward(listOf(AddZashiABContactArgs(recipient.address)))
+                    }
+                }
             }
         }
     }

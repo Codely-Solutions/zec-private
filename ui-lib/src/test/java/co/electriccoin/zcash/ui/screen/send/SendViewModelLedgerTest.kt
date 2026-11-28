@@ -232,7 +232,6 @@ class SendViewModelLedgerTest {
             sendEntryId = "fixture-send",
             exchangeRateRepository = rates,
             observeContactByAddress = mockk(relaxed = true),
-            observeContactPicked = mockk(relaxed = true),
             createProposal = createProposal,
             observeWalletAccounts = mockk(relaxed = true),
             navigateToSelectRecipient = mockk(relaxed = true),

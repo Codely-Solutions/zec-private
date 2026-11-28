@@ -451,7 +451,7 @@ class Zip321MemoScanTest {
             verify(exactly = 2) { router.back() }
             assertNoDraft()
             val draft = withTimeout(5_000) { prefill.observe("owned-form", null).first() }
-            assertEquals(PrefillSendData.FromAddressScan(fixture.RECIPIENT), draft)
+            assertEquals(PrefillSendData.RecipientOnly(fixture.RECIPIENT), draft)
             assertEquals(ScanValidationState.VALID, scanner.state.value)
         } finally {
             store.clear()

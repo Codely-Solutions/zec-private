@@ -220,7 +220,7 @@ internal fun WrapSend(
                         )
                         setMemoState(MemoState.new(it.memos?.firstOrNull().orEmpty()))
                     }
-                    is PrefillSendData.FromAddressScan -> viewModel.validateRecipient(it.address)
+                    is PrefillSendData.RecipientOnly -> viewModel.validateRecipient(it.address)
                 }
             }
         }

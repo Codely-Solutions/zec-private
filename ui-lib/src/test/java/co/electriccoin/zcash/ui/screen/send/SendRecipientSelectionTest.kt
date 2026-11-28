@@ -2,8 +2,10 @@ package co.electriccoin.zcash.ui.screen.send
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.AddressType
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
@@ -14,9 +16,11 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.usecase.GetABContactsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
+import co.electriccoin.zcash.ui.common.usecase.PrefillSendData
+import co.electriccoin.zcash.ui.common.usecase.PrefillSendUseCase
+import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateAddressUseCase
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -37,6 +41,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -46,6 +52,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -57,7 +64,7 @@ class SendRecipientSelectionTest {
     fun tearDown() = Dispatchers.resetMain()
 
     @Test
-    fun contactAndUpdatedWalletAccountRowsPublishTheirValidatedAddressesToSend() = runTest {
+    fun contactAndWalletRowsReturnOnlyToTheOwningSendForm() = runTest {
         val contact = EnhancedABContact(
             AddressBookContact("Saved recipient", "synthetic-contact", Instant.fromEpochSeconds(0), chain = null),
             blockchain = null,
@@ -83,14 +90,18 @@ class SendRecipientSelectionTest {
         val synchronizerProvider = mockk<SynchronizerProvider> {
             coEvery { getSynchronizer() } returns synchronizer
         }
-        val router = mockk<NavigationRouter>(relaxed = true)
+        val navigator = TestNavigator()
+        val router = navigator.router
         val getWalletAccounts = GetWalletAccountsUseCase(accountDataSource)
-        val selection = ObserveABContactPickedUseCase(synchronizerProvider)
+        val prefill = PrefillSendUseCase()
+        var allowed = true
+        val paymentReview = mockk<PreparePaymentReviewUseCase> {
+            every { captureWalletOwner() } returns { allowed }
+        }
         val send = SendViewModel(
             sendEntryId = "fixture-send",
             exchangeRateRepository = mockk(relaxed = true),
             observeContactByAddress = ObserveContactByAddressUseCase(addressBook),
-            observeContactPicked = selection,
             createProposal = mockk(),
             observeWalletAccounts = getWalletAccounts,
             navigateToSelectRecipient = NavigateToSelectRecipientUseCase(router),
@@ -98,10 +109,17 @@ class SendRecipientSelectionTest {
             savedStateHandle = SavedStateHandle(),
             validateAddress = ValidateAddressUseCase(synchronizerProvider),
         )
+        val originalRoute = SelectABRecipientArgs("fixture-send")
+        val restoredRoute = Json.decodeFromString(
+            SelectABRecipientArgs.serializer(), Json.encodeToString(SelectABRecipientArgs.serializer(), originalRoute)
+        )
         val picker = SelectABRecipientVM(
+            args = restoredRoute,
+            entryId = "picker",
             getAddressBookContacts = GetABContactsUseCase(addressBook),
             getWalletAccountsUseCase = getWalletAccounts,
-            observeContactPicked = selection,
+            prefillSend = prefill,
+            preparePaymentReview = paymentReview,
             navigationRouter = router,
             observeAccountIcon = mockk<ObserveAccountIconUseCase> {
                 every { observeAll() } returns flowOf(emptyMap())
@@ -112,17 +130,37 @@ class SendRecipientSelectionTest {
         try {
             send.sendAddressBookState.value.onButtonClick()
             runCurrent()
-            verify(exactly = 1) { router.forward(SelectABRecipientArgs) }
+            assertEquals(listOf(restoredRoute), (navigator.actions.single() as NavigationCommand.Forward).routes)
 
             val initial = picker.state.first { !it.isLoading }.items.filterIsInstance<AddressBookItem.Contact>()
             assertEquals(listOf(stringRes("Old wallet"), stringRes(contact.name)), initial.map { it.state.name })
+            navigator.entry = "covered-picker"
             initial.last().state.onClick()
+            runCurrent()
+            assertEquals(1, navigator.actions.size)
+            assertNull(withTimeoutOrNull(1) { prefill.observe("fixture-send", null).first() })
 
-            val contactRecipient = send.recipientAddressState.first { it.address == contact.address }
+            navigator.entry = "picker"
+            initial.last().state.onClick()
+            allowed = false
+            runCurrent()
+            assertEquals(1, navigator.actions.size)
+            assertNull(withTimeoutOrNull(1) { prefill.observe("fixture-send", null).first() })
+
+            allowed = true
+            initial.last().state.onClick()
+            runCurrent()
+            assertNull(withTimeoutOrNull(1) { prefill.observe("other-send", null).first() })
+            val pickedContact = prefill.observe("fixture-send", null).first() as PrefillSendData.RecipientOnly
+            send.validateRecipient(pickedContact.address)
+            val contactRecipient = send.recipientAddressState.first { it.type != null }
             assertEquals(RecipientAddressState.new(contact.address, AddressType.Transparent), contactRecipient)
-            verify(exactly = 1) { router.back() }
+            assertEquals(NavigationCommand.Back, navigator.actions.last())
 
+            navigator.entry = "fixture-send"
             send.sendAddressBookState.value.onButtonClick()
+            runCurrent()
+            navigator.entry = "picker"
             accounts.value = listOf(
                 account("Old wallet", oldAddress, selected = true),
                 account("New wallet", newAddress),
@@ -133,17 +171,38 @@ class SendRecipientSelectionTest {
             assertEquals(listOf(stringRes("New wallet"), stringRes(contact.name)), updated.map { it.state.name })
             assertEquals(stringResByAddress(newAddress.take(ADDRESS_MAX_LENGTH) + "..."), updated.first().state.address)
             updated.first().state.onClick()
-
-            val walletRecipient = send.recipientAddressState.first { it.address == newAddress }
+            runCurrent()
+            assertNull(withTimeoutOrNull(1) { prefill.observe("other-send", null).first() })
+            val pickedWallet = prefill.observe("fixture-send", null).first() as PrefillSendData.RecipientOnly
+            send.validateRecipient(pickedWallet.address)
+            val walletRecipient = send.recipientAddressState.first { it.type != null }
             assertEquals(RecipientAddressState.new(newAddress, AddressType.Unified), walletRecipient)
-            verify(exactly = 2) { router.forward(SelectABRecipientArgs) }
-            verify(exactly = 2) { router.back() }
+            assertEquals(2, navigator.actions.count { it == NavigationCommand.Back })
+            assertEquals(2, navigator.actions.filterIsInstance<NavigationCommand.Forward>().size)
+            verify(exactly = 0) { router.back() }
             coVerify(exactly = 1) { synchronizer.validateAddress(contact.address) }
             coVerify(exactly = 1) { synchronizer.validateAddress(newAddress) }
             coVerify(exactly = 0) { synchronizer.validateAddress(oldAddress) }
         } finally {
             picker.viewModelScope.cancel()
             send.viewModelScope.cancel()
+        }
+    }
+
+    private class TestNavigator {
+        var entry = "fixture-send"
+        val actions = mutableListOf<NavigationCommand>()
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { custom(any()) } answers {
+                val active = mockk<NavBackStackEntry> { every { id } returns entry }
+                val command = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(active)
+                    as? NavigationCommand.ForEntry
+                if (command != null) {
+                    val action = if (command.isStillAllowed()) command.buildCommand() else null
+                    action?.let(actions::add)
+                    command.acknowledge(action != null)
+                }
+            }
         }
     }
 
