@@ -45,7 +45,7 @@ The existing session's `tests` filter can select `*VMTest` and `*MapperTest` for
 
 For catalog identity, units or detail recovery changes, select `*SwapCatalog*Test`, `*SwapDetailVMTest` and `*TransactionDetailVMTest` in that JVM task. These cases cover the full selectable catalog with fixed public metadata, synthetic amounts, real mapping/state code and mocked external I/O. They make no live API requests. Add the existing affected recipient, quote and status classes when changing their shared boundaries.
 
-Run the unit tests or compilation in each feature module that calls a changed shared API. For clipboard ownership, run `*ClipboardPasteOwnershipTest` in UI and `*ImportVKVMTest` in Viewing Key. Verify the original item is handed back for conditional cleanup and that a replacement item survives.
+Run the unit tests or compilation in each feature module that calls a changed shared API. For clipboard ownership, run `*ClipboardPasteOwnershipTest` and `*PasteGiftCardLinkVMTest` in UI and `*ImportVKVMTest` in Viewing Key. Validate the original pasted payload before cleanup. Exercise malformed content, typed edits, newer clipboard items and a deferred gift handoff invalidated by a new paste.
 
 The [frozen catalog fixture](../ui-lib/src/test/resources/swap-catalog.json) contains only public asset IDs, symbols, networks, decimals and contracts. `SwapCatalogContractTest` requires it to match every curated wallet pair and validates each entry against the production market identity map. A changed catalog or identity requires reviewing the fixture against authoritative metadata and the existing live catalog drift check; preserve both the decoder cases and the fixture's independence from the runtime map. The [coverage inventory](core-coverage.md#fast-screen-and-provider-checks) distinguishes the per-asset matrix from representative status and precision cases. Keep live source freshness, routing and settlement acceptance separate.
 
@@ -122,7 +122,7 @@ Run `*BiometricRepositoryTest` for early and stale callbacks, request cancellati
 
 Run `*PayCatalogRecoveryTest`, `*SwapVMMapperGiftCardLinkTest`, `*SwapRecipientValidationTest` and the catalog/quote regressions for price and URI changes. Retain native asset identity while price is unavailable, preserve entered amounts on recovery, and resolve omitted ERC-681 networks against the selected native asset. Explicit chains remain binding.
 
-For view-only clipboard ownership, run the viewing-key module's `*ImportVKVMTest`, `*ImportVKViewTest` and `*ViewingKeyKoinGraphSmokeTest`. Only explicit Paste claims clipboard content; cleanup compares that exact content before clearing. Typed edits, a replacement clip and denied reads must preserve the current clipboard. These tests mock clipboard I/O; they do not establish physical Android clipboard access or SDK import widening.
+For view-only clipboard ownership, run the viewing-key module's `*ImportVKVMTest`, `*ImportVKViewTest` and `*ViewingKeyKoinGraphSmokeTest`. Explicit Paste captures the item. Back or accepted Continue can clear it after a successful viewing-key validation and an exact clipboard match. The tests substitute Android clipboard I/O and the SDK where applicable. Physical clipboard access and SDK import widening require separate checks.
 
 ## Native access, storage and reset probes
 

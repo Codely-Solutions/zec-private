@@ -14,7 +14,6 @@ import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -31,7 +30,10 @@ class PasteGiftCardLinkVM(
     /** The field's text as entered. */
     private val text = MutableStateFlow("")
 
-    private var pastedGift: ClipboardTextIdentity? = null
+    private class PastedGift(val link: String, val owner: ClipboardTextIdentity)
+
+    private var pastedGift: PastedGift? = null
+    private var editVersion = 0L
 
     private var hasContinued = false
     private var isContinuing = false
@@ -58,26 +60,37 @@ class PasteGiftCardLinkVM(
         )
     }
 
-    private fun onValueChange(text: String) = this.text.update { text }
+    private fun onValueChange(text: String) {
+        if (this.text.value != text) {
+            editVersion++
+            this.text.value = text
+        }
+    }
 
     private fun onPasteClick() {
         val pasted = readClipboardText() ?: return
-        pastedGift = pasted.ownership?.takeIf { linkIn(pasted.text) != null }
-        text.update { pasted.text.trim() }
+        pastedGift = pasted.ownership?.let { owner -> linkIn(pasted.text)?.let { PastedGift(it, owner) } }
+        editVersion++
+        text.value = pasted.text.trim()
     }
 
-    private fun onClearClick() = text.update { "" }
+    private fun onClearClick() = onValueChange("")
 
     private fun onContinueClick() {
         viewModelScope.launch {
             if (hasContinued || isContinuing || !navigationRouter.isAtEntry(sourceEntryId)) return@launch
             val link = linkIn(text.value) ?: return@launch
+            val version = editVersion
+            val copied = pastedGift
             isContinuing = true
             try {
-                navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(link, sourceEntryId) {
+                val cleanup = copied?.takeIf { navigateToRedeemGiftCard.hasGiftPayload(it.link) }
+                navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(
+                    link, sourceEntryId, isStillAllowed = { editVersion == version }
+                ) {
                     hasContinued = true
-                    clearPasted()
-                    text.value = ""
+                    clearPasted(cleanup)
+                    onValueChange("")
                 }
             } finally {
                 isContinuing = false
@@ -87,16 +100,20 @@ class PasteGiftCardLinkVM(
 
     private fun onBack() {
         viewModelScope.launch {
-            navigationRouter.commitFrom(sourceEntryId) {
-                if (!hasContinued) clearPasted()
+            val version = editVersion
+            val copied = pastedGift
+            val cleanup = copied?.takeIf { navigateToRedeemGiftCard.hasGiftPayload(it.link) }
+            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { editVersion == version }) {
+                if (!hasContinued) clearPasted(cleanup)
                 NavigationCommand.Back
             }
         }
     }
 
-    private fun clearPasted() {
-        val ownership = pastedGift ?: return
-        pastedGift = null
-        clearClipboard(ownership)
+    private fun clearPasted(copied: PastedGift?) {
+        if (copied != null && pastedGift === copied) {
+            pastedGift = null
+            clearClipboard(copied.owner)
+        }
     }
 }

@@ -4,16 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepository
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
-import co.electriccoin.zcash.ui.common.usecase.ClipboardTextIdentity
+import co.electriccoin.zcash.ui.common.usecase.ClipboardTextSample
 import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyResult
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
+import co.electriccoin.zcash.ui.common.usecase.UfvkValidation
 import co.electriccoin.zcash.ui.common.usecase.ValidateUfvkUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewOnlyKeyCheckException
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
@@ -39,13 +41,14 @@ import kotlin.time.Duration.Companion.milliseconds
  * when the account first transacted, before it is named. The key stays in this view model's memory
  * and in the pending import only: it never goes into a route, the saved instance state or a log.
  *
- * Paste saves the item's ownership. Accepted Continue or Back can clear the same clipboard item.
+ * Accepted Continue or Back can clear the original pasted item after validating it as a viewing key.
  *
  * When the SDK fails to read the key, the general error screen opens instead of the invalid-key
  * sheet, since nothing is known about the key then, and Continue can be tried again.
  */
 internal class ImportVKVM(
     private val submitViewOnlyKey: SubmitViewOnlyKeyUseCase,
+    private val validateUfvk: ValidateUfvkUseCase,
     private val readClipboardText: ReadClipboardTextUseCase,
     private val clearClipboard: ClearClipboardUseCase,
     private val pendingImportRepository: ViewOnlyPendingImportRepository,
@@ -59,7 +62,7 @@ internal class ImportVKVM(
 
     private val isInvalidKeySheetVisible = MutableStateFlow(false)
 
-    private var clipboardOwnership: ClipboardTextIdentity? = null
+    private var clipboardPaste: ClipboardTextSample? = null
 
     private var submitJob: Job? = null
 
@@ -87,7 +90,7 @@ internal class ImportVKVM(
      */
     override fun onCleared() {
         navigationRouter.discardResultFrom(sourceEntryId)
-        clipboardOwnership = null
+        clipboardPaste = null
         pendingImportRepository.clear()
         super.onCleared()
     }
@@ -112,7 +115,7 @@ internal class ImportVKVM(
     private fun onPasteClick() {
         if (isSubmitting.value) return
         val pasted = readClipboardText() ?: return
-        clipboardOwnership = pasted.ownership
+        clipboardPaste = pasted.takeIf { it.ownership != null }
         text.value = pasted.text
     }
 
@@ -123,17 +126,19 @@ internal class ImportVKVM(
         submitJob =
             viewModelScope.launch {
                 isSubmitting.update { true }
+                val input = text.value
+                val pasted = clipboardPaste
                 try {
-                    when (submitViewOnlyKey(text.value)) {
+                    when (submitViewOnlyKey(input)) {
                         SubmitViewOnlyKeyResult.Accepted -> {
-                            clearPasted()
+                            clearPastedIfValid(pasted, acceptedInput = input)
                             navigationRouter.stageResultFrom(sourceEntryId) {
                                 NavigationCommand.Forward(listOf(HWDateArgs(HWWalletEnrollment.ViewOnly)))
                             }
                         }
 
                         SubmitViewOnlyKeyResult.AlreadyImported -> {
-                            clearPasted()
+                            clearPastedIfValid(pasted, acceptedInput = input)
                             navigationRouter.stageResultFrom(sourceEntryId) {
                                 NavigationCommand.Forward(listOf(AlreadyImportedVKArgs))
                             }
@@ -172,14 +177,31 @@ internal class ImportVKVM(
      */
     private fun onBack() {
         submitJob?.cancel()
-        clearPasted()
-        pendingImportRepository.clear()
-        navigationRouter.back()
+        val pasted = clipboardPaste
+        viewModelScope.launch {
+            val valid = pasted?.takeIf { isPastedKey(it.text) }
+            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { clipboardPaste === pasted }) {
+                clearPasted(valid)
+                pendingImportRepository.clear()
+                NavigationCommand.Back
+            }
+        }
     }
 
-    private fun clearPasted() {
-        val ownership = clipboardOwnership ?: return
-        clipboardOwnership = null
-        clearClipboard(ownership)
+    private suspend fun clearPastedIfValid(pasted: ClipboardTextSample?, acceptedInput: String) {
+        if (pasted != null && (pasted.text == acceptedInput || isPastedKey(pasted.text))) clearPasted(pasted)
+    }
+
+    private suspend fun isPastedKey(value: String) = try {
+        validateUfvk(value) is UfvkValidation.Valid
+    } catch (_: ViewOnlyKeyCheckException) {
+        false
+    }
+
+    private fun clearPasted(pasted: ClipboardTextSample?) {
+        if (pasted != null && clipboardPaste === pasted) {
+            clipboardPaste = null
+            pasted.ownership?.let(clearClipboard::invoke)
+        }
     }
 }

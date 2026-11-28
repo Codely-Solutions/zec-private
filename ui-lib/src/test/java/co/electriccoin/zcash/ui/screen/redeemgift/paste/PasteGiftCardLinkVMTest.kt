@@ -1,5 +1,9 @@
 package co.electriccoin.zcash.ui.screen.redeemgift.paste
 
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
@@ -8,12 +12,17 @@ import co.electriccoin.zcash.ui.common.usecase.ClipboardTextSample
 import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.redeemgift.RecordingNavigationRouter
+import co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftArgs
 import co.electriccoin.zcash.ui.screen.redeemgift.navigateToRedeemGiftCard
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -183,17 +192,17 @@ class PasteGiftCardLinkVMTest {
     @Test
     fun aPastedLinkEditedBeforeContinueStillClearsTheClipboard() =
         runTest(dispatcher) {
-            val env = Env(this, clipboard = "$LINK&extra")
+            val env = Env(this, clipboard = LINK)
             env.state.fieldButton.onClick()
             runCurrent()
 
-            env.state.field.onValueChange(LINK)
+            env.state.field.onValueChange(OTHER_LINK)
             runCurrent()
             env.state.continueButton.onClick()
             runCurrent()
 
             val args = env.router.redeemReplacingGiftCardScan().single()
-            assertEquals(LINK, env.store.take(args.linkId))
+            assertEquals(OTHER_LINK, env.store.take(args.linkId))
             verify(exactly = 1) { env.clearClipboard(any()) }
         }
 
@@ -357,9 +366,101 @@ class PasteGiftCardLinkVMTest {
             verify(exactly = 1) { env.clearClipboard(any()) }
         }
 
+    @Test
+    fun aRecognizedPrefixWithoutAValidGiftPayloadRemainsInClipboardOnBack() = runTest(dispatcher) {
+        val invalid = "https://gift.zodl.com/#fixture-with-no-gift"
+        val env = Env(this, clipboard = invalid)
+        env.state.fieldButton.onClick()
+        runCurrent()
+        env.state.onBack()
+        runCurrent()
+        assertEquals(invalid, env.clipboard)
+        verify(exactly = 0) { env.clearClipboard(any()) }
+    }
+
+    @Test
+    fun continuingWithAnEditedGiftDoesNotClearTheMalformedOriginal() = runTest(dispatcher) {
+        val env = Env(this, clipboard = "$LINK&extra")
+        env.state.fieldButton.onClick()
+        runCurrent()
+        env.state.field.onValueChange(LINK)
+        runCurrent()
+        env.state.continueButton.onClick()
+        runCurrent()
+
+        val args = env.router.redeemReplacingGiftCardScan().single()
+        assertEquals(LINK, env.store.take(args.linkId))
+        assertEquals("$LINK&extra", env.clipboard)
+        verify(exactly = 0) { env.clearClipboard(any()) }
+    }
+
+    @Test
+    fun aLaterPasteCancelsThePendingHandoffAndKeepsTheNewClipboardOwner() = runTest(dispatcher) {
+        val parserEntered = CompletableDeferred<Unit>()
+        val finishParser = CompletableDeferred<Boolean>()
+        val env = Env(this, clipboard = LINK, verifyGiftPayload = {
+            parserEntered.complete(Unit)
+            finishParser.await()
+        })
+        env.state.fieldButton.onClick()
+        runCurrent()
+        env.state.continueButton.onClick()
+        parserEntered.await()
+
+        env.state.fieldButton.onClick()
+        runCurrent()
+        val newer = "https://gift.zodl.com/#different-synthetic-link"
+        env.clipboard = newer
+        env.state.fieldButton.onClick()
+        runCurrent()
+
+        finishParser.complete(true)
+        runCurrent()
+        assertEquals(stringRes(newer), env.state.field.value)
+        assertEquals(newer, env.clipboard)
+        assertTrue(env.router.replacedFrom.isEmpty())
+        verify(exactly = 0) { env.clearClipboard(any()) }
+    }
+
+    @Test
+    fun aQueuedSameEntryHandoffCannotUseTheNewPaste() = runTest(dispatcher) {
+        val env = Env(this, clipboard = LINK, scoped = true, verifyGiftPayload = { true })
+        env.state.fieldButton.onClick()
+        runCurrent()
+        env.state.continueButton.onClick()
+        runCurrent()
+        val stale = assertNotNull(env.queued)
+        assertTrue(stale.isStillAllowed())
+
+        env.state.fieldButton.onClick()
+        runCurrent()
+        env.clipboard = OTHER_LINK
+        env.state.fieldButton.onClick()
+        runCurrent()
+
+        assertFalse(stale.isStillAllowed())
+        stale.acknowledge(false)
+        runCurrent()
+        assertEquals(OTHER_LINK, env.clipboard)
+        verify(exactly = 0) { env.clearClipboard(any()) }
+
+        env.state.continueButton.onClick()
+        runCurrent()
+        val current = assertNotNull(env.queued)
+        assertTrue(current.isStillAllowed())
+        val command = current.buildCommand() as NavigationCommand.ReplaceFrom
+        val args = command.routes.single() as RedeemGiftArgs
+        current.acknowledge(true)
+        runCurrent()
+        assertEquals(OTHER_LINK, env.store.take(args.linkId))
+        assertNull(env.clipboard)
+    }
+
     private class Env(
         scope: TestScope,
         clipboard: String? = null,
+        verifyGiftPayload: suspend (String) -> Boolean = { it == LINK },
+        scoped: Boolean = false,
     ) {
         private var clipboardWrite = 1L
         var clipboard = clipboard
@@ -373,19 +474,36 @@ class PasteGiftCardLinkVMTest {
 
         val store = GiftCardLinkStoreImpl()
         val router = RecordingNavigationRouter()
+        var queued: NavigationCommand.ForEntry? = null
+        private val navigation: NavigationRouter = if (scoped) {
+            mockk(relaxed = true) {
+                val entry = mockk<NavBackStackEntry> { every { id } returns "gift-paste" }
+                every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("gift-paste", null))
+                every { custom(any()) } answers {
+                    val buildCommand = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
+                    queued = buildCommand(entry) as? NavigationCommand.ForEntry
+                }
+            }
+        } else {
+            router
+        }
         val clearClipboard = mockk<ClearClipboardUseCase> {
             every { this@mockk.invoke(any()) } answers {
                 val current = sample?.ownership
                 if (current != null && firstArg<ClipboardTextIdentity>().matches(current)) this@Env.clipboard = null
             }
         }
+        private val navigate = spyk(navigateToRedeemGiftCard(store, navigation)) {
+            coEvery { hasGiftPayload(any()) } coAnswers { verifyGiftPayload(firstArg()) }
+        }
         val vm =
             PasteGiftCardLinkVM(
-                navigateToRedeemGiftCard = navigateToRedeemGiftCard(store, router),
+                navigateToRedeemGiftCard = navigate,
                 readClipboardText =
                     mockk<ReadClipboardTextUseCase> { every { this@mockk.invoke() } answers { sample } },
                 clearClipboard = clearClipboard,
-                navigationRouter = router
+                navigationRouter = navigation,
+                sourceEntryId = "gift-paste".takeIf { scoped },
             )
 
         val state: PasteGiftCardLinkState
@@ -400,5 +518,6 @@ class PasteGiftCardLinkVMTest {
     private companion object {
         const val LINK_SECRET = "zgift1test"
         const val LINK = "https://gift.zodl.com/#v=1&key=$LINK_SECRET&height=3100000"
+        const val OTHER_LINK = "https://gift.zodl.com/#v=1&key=zgift1otherfixture&height=3100000"
     }
 }

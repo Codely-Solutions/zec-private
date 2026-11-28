@@ -14,6 +14,7 @@ import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyResult
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewOnlyAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.UfvkDescriber
+import co.electriccoin.zcash.ui.common.usecase.UfvkValidation
 import co.electriccoin.zcash.ui.common.usecase.ValidateUfvkUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewOnlyKeyCheckException
 import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
@@ -76,6 +77,12 @@ class ImportVKVMTest {
 
     private val submit =
         mockk<SubmitViewOnlyKeyUseCase> { coEvery { this@mockk.invoke(any(), any()) } answers { result } }
+
+    private val cleanupValidation = mockk<ValidateUfvkUseCase> {
+        coEvery { this@mockk.invoke(any(), any()) } answers {
+            if (firstArg<String>() == TYPED) UfvkValidation.Valid(TYPED) else UfvkValidation.Invalid
+        }
+    }
 
     @BeforeTest
     fun setUp() {
@@ -279,6 +286,7 @@ class ImportVKVMTest {
             paste(vm)
 
             vm.state.value.onBack()
+            runCurrent()
 
             verify(exactly = 1) { clearClipboard.invoke(pastedOwner) }
         }
@@ -307,6 +315,7 @@ class ImportVKVMTest {
             val replacementOwner = mockk<ClipboardTextIdentity>()
             clipboard = sample(replacementOwner)
             first.state.value.onBack()
+            runCurrent()
 
             val second = vm()
             collect(second)
@@ -320,6 +329,31 @@ class ImportVKVMTest {
             verify(exactly = 2) { readClipboardText.invoke() }
             verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
         }
+
+    @Test
+    fun backKeepsMalformedClipboardText() = runTest {
+        val vm = vm()
+        collect(vm)
+        paste(vm, value = "not a key")
+        vm.state.value.onBack()
+        runCurrent()
+
+        verify(exactly = 0) { clearClipboard.invoke(any()) }
+        verify(exactly = 1) { navigationRouter.back() }
+    }
+
+    @Test
+    fun acceptingATypedReplacementKeepsTheMalformedOriginalClipboardItem() = runTest {
+        val vm = vm()
+        collect(vm)
+        paste(vm, value = "not a key")
+        type(vm, TYPED)
+        vm.state.value.continueButton.onClick()
+        runCurrent()
+
+        verify(exactly = 0) { clearClipboard.invoke(any()) }
+        verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
+    }
 
     @Test
     fun anUnavailableReadKeepsTheFieldAndAnUnownedPasteSkipsCleanup() =
@@ -401,20 +435,21 @@ class ImportVKVMTest {
         runCurrent()
     }
 
-    private fun TestScope.paste(vm: ImportVKVM, owner: ClipboardTextIdentity? = pastedOwner) {
-        clipboard = sample(owner)
+    private fun TestScope.paste(vm: ImportVKVM, owner: ClipboardTextIdentity? = pastedOwner, value: String = TYPED) {
+        clipboard = sample(owner, value)
         vm.state.value.pasteButton.onClick()
         runCurrent()
     }
 
-    private fun sample(owner: ClipboardTextIdentity?): ClipboardTextSample = mockk {
-        every { text } returns TYPED
+    private fun sample(owner: ClipboardTextIdentity?, value: String = TYPED): ClipboardTextSample = mockk {
+        every { text } returns value
         every { ownership } returns owner
     }
 
     private fun vm(submitViewOnlyKey: SubmitViewOnlyKeyUseCase = submit) =
         ImportVKVM(
             submitViewOnlyKey = submitViewOnlyKey,
+            validateUfvk = cleanupValidation,
             readClipboardText = readClipboardText,
             clearClipboard = clearClipboard,
             pendingImportRepository = repository,
