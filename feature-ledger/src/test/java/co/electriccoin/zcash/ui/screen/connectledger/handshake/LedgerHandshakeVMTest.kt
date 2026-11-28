@@ -97,6 +97,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
         assertNotNull(vm.state.value.errorSheet)
         verify(exactly = 0) { router.replace(*anyVararg()) }
         vm.state.value.onBack()
+        runCurrent()
         verify(exactly = 1) { router.back() }
     }
 

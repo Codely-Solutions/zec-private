@@ -4915,7 +4915,7 @@ index 018fa19f5..676e1bd2b 100644
 @@ -136 +133,0 @@ class SubmitLedgerProposalUseCaseTest {
 -                ledgerProposalRepository = ledgerProposalRepository,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVMTest.kt
-index 817fc5154..9cbb3fdbe 100644
+index 817fc5154..8f9b9be37 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVMTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVMTest.kt
 @@ -12,0 +13 @@ import co.electriccoin.zcash.ui.common.repository.LedgerSelectedDeviceRepository
@@ -4947,7 +4947,7 @@ index 817fc5154..9cbb3fdbe 100644
 -    }
 -
 +class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
-@@ -100,0 +81,22 @@ class LedgerHandshakeVMTest {
+@@ -100,0 +81,23 @@ class LedgerHandshakeVMTest {
 +    @Test
 +    fun losingTheOriginatingWalletStopsPairingAndOffersBack() = runTest(dispatcher) {
 +        val pending = CompletableDeferred<PairLedgerDeviceResult>()
@@ -4967,19 +4967,20 @@ index 817fc5154..9cbb3fdbe 100644
 +        assertNotNull(vm.state.value.errorSheet)
 +        verify(exactly = 0) { router.replace(*anyVararg()) }
 +        vm.state.value.onBack()
++        runCurrent()
 +        verify(exactly = 1) { router.back() }
 +    }
 +
-@@ -152,0 +155 @@ class LedgerHandshakeVMTest {
+@@ -152,0 +156 @@ class LedgerHandshakeVMTest {
 +                    walletEnrollment = enrollment.access,
-@@ -497,0 +501 @@ class LedgerHandshakeVMTest {
+@@ -497,0 +502 @@ class LedgerHandshakeVMTest {
 +}
-@@ -498,0 +503,2 @@ class LedgerHandshakeVMTest {
+@@ -498,0 +504,2 @@ class LedgerHandshakeVMTest {
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
-@@ -534,0 +541 @@ class LedgerHandshakeVMTest {
+@@ -534,0 +542 @@ class LedgerHandshakeVMTest {
 +                    walletEnrollment = enrollment.access,
-@@ -672,0 +680,27 @@ class LedgerHandshakeVMTest {
+@@ -672,0 +681,27 @@ class LedgerHandshakeVMTest {
 +    @Test
 +    fun aBindingFailureThatCompletesAfterBackDoesNotShowAnError() = runTest(dispatcher) {
 +        val router = mockk<NavigationRouter>(relaxed = true)
@@ -5007,7 +5008,7 @@ index 817fc5154..9cbb3fdbe 100644
 +        assertNull(vm.state.value.errorSheet)
 +    }
 +
-@@ -696,0 +731,26 @@ class LedgerHandshakeVMTest {
+@@ -696,0 +732,26 @@ class LedgerHandshakeVMTest {
 +}
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
@@ -5034,22 +5035,22 @@ index 817fc5154..9cbb3fdbe 100644
 +    fun tearDown() {
 +        Dispatchers.resetMain()
 +    }
-@@ -698 +758 @@ class LedgerHandshakeVMTest {
+@@ -698 +759 @@ class LedgerHandshakeVMTest {
 -    private fun TestScope.failingWith(
 +    protected fun TestScope.failingWith(
-@@ -712 +772 @@ class LedgerHandshakeVMTest {
+@@ -712 +773 @@ class LedgerHandshakeVMTest {
 -    private fun StringResource.resourceId(): Int = (this as StringResource.ByResource).resource
 +    protected fun StringResource.resourceId(): Int = (this as StringResource.ByResource).resource
-@@ -718 +778 @@ class LedgerHandshakeVMTest {
+@@ -718 +779 @@ class LedgerHandshakeVMTest {
 -    private fun LedgerHandshakeVM.triggerOnCleared() {
 +    protected fun LedgerHandshakeVM.triggerOnCleared() {
-@@ -725 +785 @@ class LedgerHandshakeVMTest {
+@@ -725 +786 @@ class LedgerHandshakeVMTest {
 -    private fun TestScope.collect(vm: LedgerHandshakeVM) {
 +    protected fun TestScope.collect(vm: LedgerHandshakeVM) {
-@@ -729 +789 @@ class LedgerHandshakeVMTest {
+@@ -729 +790 @@ class LedgerHandshakeVMTest {
 -    private fun vm(
 +    protected fun vm(
-@@ -737,0 +798 @@ class LedgerHandshakeVMTest {
+@@ -737,0 +799 @@ class LedgerHandshakeVMTest {
 +        walletEnrollment = enrollment.access,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppVMTest.kt
 index ba4415a4b..9ff6d4004 100644
@@ -5095,6 +5096,12 @@ index 9513b5798..949b12a17 100644
 @@ -482 +483 @@ class LedgerDeviceScanVMAccountIndexTest {
 -            set(AccountUuid.new(ByteArray(16) { it.toByte() }), zip32AccountIndex)
 +            set(AccountUuid.new(ByteArray(16) { it.toByte() }), zip32AccountIndex, LedgerEnrollmentFixture().owner)
+diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMTest.kt
+index 8f0427611..546500019 100644
+--- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMTest.kt
++++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMTest.kt
+@@ -388,0 +389 @@ class LedgerDeviceScanVMTest {
++            runCurrent()
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 index c8b49c833..55697188d 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
@@ -101358,10 +101365,10 @@ index 518ccc2f8..42e60602c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCaseTest.kt
 new file mode 100644
-index 000000000..3c72e2ca5
+index 000000000..cdb999805
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCaseTest.kt
-@@ -0,0 +1,278 @@
+@@ -0,0 +1,279 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Intent
@@ -101370,6 +101377,7 @@ index 000000000..3c72e2ca5
 +import cash.z.ecc.android.sdk.model.Account
 +import cash.z.ecc.android.sdk.model.AccountUuid
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.NavigationRouterImpl
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection

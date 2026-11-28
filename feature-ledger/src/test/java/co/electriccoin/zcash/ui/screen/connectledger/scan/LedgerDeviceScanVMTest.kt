@@ -386,6 +386,7 @@ class LedgerDeviceScanVMTest {
 
             assertEquals(R.string.ledger_error_unavailable_cta, assertNotNull(sheet.primary).text.resourceId())
             assertNotNull(sheet.primary).onClick()
+            runCurrent()
 
             verify(exactly = 1) { navigationRouter.back() }
         }
