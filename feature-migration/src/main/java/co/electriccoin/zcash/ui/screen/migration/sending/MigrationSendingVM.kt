@@ -248,7 +248,6 @@ class MigrationSendingVM(
         val approvalAllowsEntry = { !singleEntry || outcome == null }
         while (outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS && approvalAllowsEntry()) {
             if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
-            if (args.isRecoveryRetry && !canEnterSend()) break
             if (!canRetryTarget(sdk)) break
             if (!args.isRecoveryRetry || migrationDriveOnce.mayBroadcastCrossing(sdk)) {
                 if (!canEnterSend()) return outcome
@@ -279,6 +278,7 @@ class MigrationSendingVM(
 
     private suspend fun canRetryTarget(sdk: OrchardMigrationSdk): Boolean {
         if (!args.isRecoveryRetry) return true
+        if (!canEnterSend()) return false
         val ready =
             sdk.getMigrationTransferStates()?.transfers?.any {
                 it.id == args.retryTransferId && it.isTransfer && !it.isSent &&

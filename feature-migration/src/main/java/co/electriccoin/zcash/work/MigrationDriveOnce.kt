@@ -303,9 +303,13 @@ class MigrationDriveOnce(
         stillOwnsSync: () -> Boolean,
     ): DriveOnceResult {
         val decision = readMigrationDecision(sdk, accountKeyId, stillOwnsSync)
-        if (decision?.step == MigrationAdvanceStep.Replan) return DriveOnceResult.Terminal
-        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-        return when (val nextStep = decision?.step) {
+        val nextStep = decision?.step
+        if (!stillOwnsSync() && nextStep != MigrationAdvanceStep.Replan) {
+            return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
+        }
+        return when (nextStep) {
+            MigrationAdvanceStep.Replan -> DriveOnceResult.Terminal
+
             is MigrationAdvanceStep.Broadcast -> {
                 migrationLog("MigrationDriveOnce: sync done. Broadcast deferred.")
                 DriveOnceResult.NextWake(sdk.privacySyncBufferDuration())
