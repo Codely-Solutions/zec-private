@@ -738,7 +738,7 @@
   "feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/imported/ImportedVKView.kt": "1a83f544d2702933130d951b08918484c25821669bb20af5ffb308b431619172",
   "feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKScreen.kt": "d9330ee24c088648b8c113e3ba67934a9425844450fdb368b395333830766a1f",
   "feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKState.kt": "493b71b3e4ea42c64d9defb20b41345ec08196fe8b09f90c539feec26f7f6537",
-  "feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt": "77f5a154fdfc17748251c2445f6966d05d5281736c4d424f884f9789ef6912ba",
+  "feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt": "7de06637bc8c7a5d74f4eb221ad4d16ba011b0efea079fabb2cd4e72a1f7691a",
   "feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKView.kt": "64ad5c688e39208f49b8272ed41dc4dabf69a136704fa36850fc05474ac05c8f",
   "feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/InvalidVKSheet.kt": "e3eaf1cf3ad7fded5e8ea4a141e81e3ef1234b9dad0378ce54ed3ff89068c5f3",
   "feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKScreen.kt": "f3920159e8ac33c430602f91c1f4a507c4e94b22bbbd51b209dd534b7cbab695",

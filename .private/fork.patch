@@ -19352,7 +19352,7 @@ index 016bc369c..5022cbb87 100644
 @@ -110,0 +121 @@ internal object ImportVKTag {
 +    const val PASTE_BUTTON = "view_only_paste_button"
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
-index 2e49e9a37..aedc7aea0 100644
+index 2e49e9a37..4dd65bacc 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -19400,30 +19400,41 @@ index 2e49e9a37..aedc7aea0 100644
 @@ -111,0 +129,2 @@ internal class ImportVKVM(
 +                val input = text.value
 +                val pasted = clipboardPaste
-@@ -113 +132 @@ internal class ImportVKVM(
+@@ -113,11 +132 @@ internal class ImportVKVM(
 -                    when (submitViewOnlyKey(text.value)) {
-+                    when (submitViewOnlyKey(input)) {
-@@ -115,2 +134,4 @@ internal class ImportVKVM(
+-                        SubmitViewOnlyKeyResult.Accepted -> {
 -                            clearPasted()
 -                            navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly))
-+                            clearPastedIfValid(pasted, acceptedInput = input)
-+                            navigationRouter.stageResultFrom(sourceEntryId) {
-+                                NavigationCommand.Forward(listOf(HWDateArgs(HWWalletEnrollment.ViewOnly)))
-+                            }
-@@ -120,2 +141,4 @@ internal class ImportVKVM(
+-                        }
+-
+-                        SubmitViewOnlyKeyResult.AlreadyImported -> {
 -                            clearPasted()
 -                            navigationRouter.forward(AlreadyImportedVKArgs)
-+                            clearPastedIfValid(pasted, acceptedInput = input)
-+                            navigationRouter.stageResultFrom(sourceEntryId) {
-+                                NavigationCommand.Forward(listOf(AlreadyImportedVKArgs))
+-                        }
+-
++                    when (val result = submitViewOnlyKey(input)) {
+@@ -126,0 +136,14 @@ internal class ImportVKVM(
++
++                        SubmitViewOnlyKeyResult.Accepted, SubmitViewOnlyKeyResult.AlreadyImported -> {
++                            if (pasted != null && (pasted.text == input || isPastedKey(pasted.text))) {
++                                clearPasted(pasted)
 +                            }
++                            val route = if (result == SubmitViewOnlyKeyResult.Accepted) {
++                                HWDateArgs(HWWalletEnrollment.ViewOnly)
++                            } else {
++                                AlreadyImportedVKArgs
++                            }
++                            navigationRouter.stageResultFrom(sourceEntryId) {
++                                NavigationCommand.Forward(listOf(route))
++                            }
++                        }
 @@ -129 +152 @@ internal class ImportVKVM(
 -                    navigateToError(ErrorArgs.General(e))
 +                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
 @@ -147 +170 @@ internal class ImportVKVM(
 -                navigationRouter.forward(ScanVKArgs)
 +                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Forward(listOf(ScanVKArgs)) }
-@@ -157,3 +180,13 @@ internal class ImportVKVM(
+@@ -157,3 +180,9 @@ internal class ImportVKVM(
 -        clearPasted()
 -        pendingImportRepository.clear()
 -        navigationRouter.back()
@@ -19436,11 +19447,7 @@ index 2e49e9a37..aedc7aea0 100644
 +                NavigationCommand.Back
 +            }
 +        }
-+    }
-+
-+    private suspend fun clearPastedIfValid(pasted: ClipboardTextSample?, acceptedInput: String) {
-+        if (pasted != null && (pasted.text == acceptedInput || isPastedKey(pasted.text))) clearPasted(pasted)
-@@ -162,4 +195,4 @@ internal class ImportVKVM(
+@@ -162,4 +191,4 @@ internal class ImportVKVM(
 -    private fun clearPasted() {
 -        if (!hasPasted) return
 -        hasPasted = false
@@ -19449,7 +19456,7 @@ index 2e49e9a37..aedc7aea0 100644
 +        validateUfvk(value) is UfvkValidation.Valid
 +    } catch (_: ViewOnlyKeyCheckException) {
 +        false
-@@ -168,3 +201,5 @@ internal class ImportVKVM(
+@@ -168,3 +197,5 @@ internal class ImportVKVM(
 -    private companion object {
 -        /** An edit that adds at least this many characters at once is taken for a paste. */
 -        const val PASTED_LENGTH = 20

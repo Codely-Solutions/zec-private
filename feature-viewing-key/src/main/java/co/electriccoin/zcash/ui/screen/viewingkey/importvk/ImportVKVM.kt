@@ -129,23 +129,23 @@ internal class ImportVKVM(
                 val input = text.value
                 val pasted = clipboardPaste
                 try {
-                    when (submitViewOnlyKey(input)) {
-                        SubmitViewOnlyKeyResult.Accepted -> {
-                            clearPastedIfValid(pasted, acceptedInput = input)
-                            navigationRouter.stageResultFrom(sourceEntryId) {
-                                NavigationCommand.Forward(listOf(HWDateArgs(HWWalletEnrollment.ViewOnly)))
-                            }
-                        }
-
-                        SubmitViewOnlyKeyResult.AlreadyImported -> {
-                            clearPastedIfValid(pasted, acceptedInput = input)
-                            navigationRouter.stageResultFrom(sourceEntryId) {
-                                NavigationCommand.Forward(listOf(AlreadyImportedVKArgs))
-                            }
-                        }
-
+                    when (val result = submitViewOnlyKey(input)) {
                         SubmitViewOnlyKeyResult.Invalid -> {
                             isInvalidKeySheetVisible.update { true }
+                        }
+
+                        SubmitViewOnlyKeyResult.Accepted, SubmitViewOnlyKeyResult.AlreadyImported -> {
+                            if (pasted != null && (pasted.text == input || isPastedKey(pasted.text))) {
+                                clearPasted(pasted)
+                            }
+                            val route = if (result == SubmitViewOnlyKeyResult.Accepted) {
+                                HWDateArgs(HWWalletEnrollment.ViewOnly)
+                            } else {
+                                AlreadyImportedVKArgs
+                            }
+                            navigationRouter.stageResultFrom(sourceEntryId) {
+                                NavigationCommand.Forward(listOf(route))
+                            }
                         }
                     }
                 } catch (e: ViewOnlyKeyCheckException) {
@@ -186,10 +186,6 @@ internal class ImportVKVM(
                 NavigationCommand.Back
             }
         }
-    }
-
-    private suspend fun clearPastedIfValid(pasted: ClipboardTextSample?, acceptedInput: String) {
-        if (pasted != null && (pasted.text == acceptedInput || isPastedKey(pasted.text))) clearPasted(pasted)
     }
 
     private suspend fun isPastedKey(value: String) = try {
