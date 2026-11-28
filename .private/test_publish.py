@@ -324,6 +324,26 @@ class PublishMetadataTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'digest or size mismatch'):
                 publish.read_attestation(path, digest)
 
+    def test_attestation_envelope_is_checked_before_signing(self):
+        limit = publish.ARCHIVE_LIMITS['release-attestation'][1]
+        proof = dict(apk_sha256='3' * 64, release_notes='Long release notes\n' * 40,
+                     core={'payload': 'a' * limit})
+        with patch.object(publish, 'require_current_controller') as current, \
+                patch.object(publish, 'sign_apk') as sign:
+            with self.assertRaisesRegex(RuntimeError, 'attestation exceeds its size budget'):
+                publish.sign_current_apk(Path('unsigned'), Path('signed'), Path('tools'), 'a' * 40,
+                                         attestation=proof)
+            sign.assert_not_called()
+            current.assert_not_called()
+
+            proof['core']['payload'] = 'a'
+            before = publish.attestation_bytes(proof)
+            publish.sign_current_apk(Path('unsigned'), Path('signed'), Path('tools'), 'a' * 40,
+                                     attestation=proof)
+            proof['apk_sha256'] = 'f' * 64
+            self.assertEqual(len(publish.attestation_bytes(proof)), len(before))
+            sign.assert_called_once()
+
     def test_signing_finds_a_separate_recovery_publisher_even_without_selected_receipts(self):
         import reconcile_release as reconcile
 

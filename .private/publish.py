@@ -32,7 +32,16 @@ def require_current_controller(controller):
     if current_main() != controller:
         raise RuntimeError('Main changed since validation began; resolve a new promotion')
 
-def sign_current_apk(apk, signed, tools, controller):
+def attestation_bytes(attestation):
+    data = (json.dumps(attestation, indent=2) + '\n').encode()
+    if len(data) > ARCHIVE_LIMITS['release-attestation'][1]:
+        raise RuntimeError('Publication attestation exceeds its size budget')
+    return data
+
+
+def sign_current_apk(apk, signed, tools, controller, *, attestation=None):
+    if attestation is not None:
+        attestation_bytes(attestation)
     require_current_controller(controller)
     sign_apk(apk, signed, tools)
     require_current_controller(controller)
@@ -367,9 +376,23 @@ def main():
         info=archive.getinfo('assets/UPSTREAM-LICENSE.txt')
         if info.file_size>8192 or archive.read(info)!=(ROOT/'LICENSE').read_bytes():
             raise RuntimeError('Signing job rejected missing or altered license')
+    attestation = None
+    if not simulation:
+        # The validated unsigned and signed SHA-256 strings have the same encoded width.
+        # Check the complete receipt envelope before opening the production key.
+        attestation = dict(release_tag=tag, versionCode=proof['versionCode'], versionName=proof['versionName'],
+                           upstream=proof['upstream'], source_sha=expected, controller_sha=controller,
+                           publisher={'run': os.environ['GITHUB_RUN_ID'], 'attempt': os.environ['GITHUB_RUN_ATTEMPT']},
+                           artifact_run_id=proof['workflow_run_id'], apk_sha256=proof['apk_sha256'], core=core,
+                           production_quotes=quote, production_arm_executed=False, real_funds_used=False)
+        attestation.update(origin, **archive_binding)
+        if reused_evidence:
+            attestation.update(reused_evidence[0])
+        attestation.update(release_notes=notes_text,
+                           notes_sha256=hashlib.sha256(notes_text.strip().encode('utf-8')).hexdigest())
     dist=ROOT/'dist';dist.mkdir(exist_ok=True)
     signed=dist/'zec-private-latest.apk'
-    sign_current_apk(apk, signed, tools, controller)
+    sign_current_apk(apk, signed, tools, controller, attestation=attestation)
     signed_bytes = signed.read_bytes()
     if not simulation:
         require(0 < len(signed_bytes) <= PUBLIC_APK_LIMIT and payload(signed_bytes) == payload(checked_apk),
@@ -384,19 +407,8 @@ def main():
         return
     (dist/'SHA256SUMS').write_bytes(checksum_bytes(digest))
     (dist/'release-notes.md').write_text(notes_text, encoding='utf-8')
-    attestation = dict(release_tag=tag, versionCode=proof['versionCode'], versionName=proof['versionName'],
-                       upstream=proof['upstream'], source_sha=expected, controller_sha=controller,
-                       publisher={'run': os.environ['GITHUB_RUN_ID'], 'attempt': os.environ['GITHUB_RUN_ATTEMPT']},
-                       artifact_run_id=proof['workflow_run_id'], apk_sha256=digest, core=core,
-                       production_quotes=quote, production_arm_executed=False, real_funds_used=False)
-    attestation.update(origin, **archive_binding)
-    if reused_evidence:
-        attestation.update(reused_evidence[0])
-    attestation['release_notes'] = notes_text
-    attestation['notes_sha256'] = hashlib.sha256(notes_text.strip().encode('utf-8')).hexdigest()
-    data = (json.dumps(attestation, indent=2) + '\n').encode()
-    if len(data) > ARCHIVE_LIMITS['release-attestation'][1]:
-        raise RuntimeError('Publication attestation exceeds its size budget')
+    attestation['apk_sha256'] = digest
+    data = attestation_bytes(attestation)
     (dist/'release-attestation.json').write_bytes(data)
     with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as output:
         output.write(f'release_tag={tag}\nattestation_digest={hashlib.sha256(data).hexdigest()}\n')
