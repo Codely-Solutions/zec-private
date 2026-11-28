@@ -1373,7 +1373,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt": "9b99bcadc48e9560b415c275f1bd635cabdd49b4d8ba7c0a95b833c2bcdb8ee1",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationExt.kt": "10b3361c5060224d651fa2a06a5a77a07c21794c17b8ec03001fd9aa25baefc5",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt": "d9892d1f71023089514a6d1cad46635742f635a2dcd6303734778129c900d6ae",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt": "48f15a5ec990b3de7cc7f0e3e7199491871be1b5b8beb49a67f6e72cc5001a79",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt": "c7d2779900274263b05cb77cd43e6082f57b7c13d732bf38ca9b1982d51db64e",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt": "bc9dbb804d9b9349f0845402bf8ef2d4d14a7a944de8e817e4e3202a9de16081",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt": "65a914f25e619c07ccc63f89e57e0f89e82dc5035cc4dead9f4fab99d8e7f553",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt": "053175e2ad7f185a96279fccf07d9ffb62814829d1121bed860029bfb8a37f03",

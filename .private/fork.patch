@@ -43559,7 +43559,7 @@ index 000000000..bc0502379
 +        }
 +    }.filterNotNull().first()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
-index 67c1e883c..c83c580a6 100644
+index 67c1e883c..80c1b23ed 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 @@ -3,0 +4,3 @@ import androidx.navigation.NavBackStackEntry
@@ -43716,7 +43716,7 @@ index 67c1e883c..c83c580a6 100644
 +    NavigationCommand.Back -> back()
 +    NavigationCommand.BackToRoot -> backToRoot()
 +    is NavigationCommand.ForEntry -> error("A scoped command requires its source entry")
-@@ -54,0 +203,61 @@ interface NavigationRouter {
+@@ -54,0 +203,62 @@ interface NavigationRouter {
 +/** Commits a command while the originating entry still owns navigation. */
 +suspend fun NavigationRouter.commitFrom(
 +    sourceEntryId: String?,
@@ -43737,7 +43737,8 @@ index 67c1e883c..c83c580a6 100644
 +            null
 +        }
 +    }
-+    if (this is NavigationRouterImpl) submitOwned(command) else custom(command.block)
++    val router = this@commitFrom
++    if (router is NavigationRouterImpl) router.submitOwned(command) else custom(command.block)
 +    receipt.await()
 +} == true
 +
@@ -43778,7 +43779,7 @@ index 67c1e883c..c83c580a6 100644
 +}
 +
 +@Suppress("TooManyFunctions") // The router implements the individual navigation commands.
-@@ -62,0 +272,22 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -62,0 +273,22 @@ class NavigationRouterImpl : NavigationRouter {
 +    private val entryState = MutableStateFlow<ActiveNavigationEntry?>(null)
 +    private var entryObserver: ActiveNavigationEntryObserver? = null
 +
@@ -43801,7 +43802,7 @@ index 67c1e883c..c83c580a6 100644
 +            entryObserver = it
 +            entryState.value = null
 +        }
-@@ -83,0 +315,7 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -83,0 +316,7 @@ class NavigationRouterImpl : NavigationRouter {
 +    // commitFrom bounds the wait and revokes the command if its caller leaves.
 +    internal suspend fun submitOwned(command: CustomNavigationCommand) = channel.send(command)
 +
@@ -43809,7 +43810,7 @@ index 67c1e883c..c83c580a6 100644
 +        scope.launch { commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
 +
-@@ -103,0 +342,8 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -103,0 +343,8 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 +    data class ForEntry(
 +        val sourceEntryId: String,
 +        val isStillAllowed: () -> Boolean,
@@ -43818,7 +43819,7 @@ index 67c1e883c..c83c580a6 100644
 +        val acknowledge: (Boolean) -> Unit,
 +    ) : NavigationCommand
 +
-@@ -105 +351 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -105 +352 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 -        val routes: List<Any>
 +        val routes: List<Any>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt

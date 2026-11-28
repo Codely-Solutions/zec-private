@@ -220,7 +220,8 @@ suspend fun NavigationRouter.commitFrom(
             null
         }
     }
-    if (this is NavigationRouterImpl) submitOwned(command) else custom(command.block)
+    val router = this@commitFrom
+    if (router is NavigationRouterImpl) router.submitOwned(command) else custom(command.block)
     receipt.await()
 } == true
 
