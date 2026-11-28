@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.exchangerateunavailable
 
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -109,7 +110,14 @@ class ExchangeRateUnavailableVMTest {
             val view = assertNotNull(vm.state.value.content)
             view.continueInZecButton.onClick()
             view.onBack()
-            verify(exactly = 2) { router.back() }
+            val actions = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+            verify(exactly = 2) { router.custom(capture(actions)) }
+            for (action in actions) {
+                val command = assertIs<NavigationCommand.ForEntry>(action(null))
+                assertEquals("conversion-dialog", command.sourceEntryId)
+                assertEquals(NavigationCommand.Back, command.buildCommand())
+            }
+            verify(exactly = 0) { router.back() }
             coVerify(exactly = 0) { provider.store(any(), any()) }
         } finally {
             vm.viewModelScope.cancel()

@@ -3039,7 +3039,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/ExchangeRatePreferenceScreensTest.kt": "7b9d02d3b2ec652c6dc8b72bdaaae671922e43473a1e499c3a02efded38fa904",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/picker/CurrencyConversionPickerVMTest.kt": "efbfbcf68b78f5c9124e2165481b61c7d4064f91b2e326564faa4d37b8b560e2",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerate/widget/ExchangeRatePresentationTest.kt": "1fea941a0f2699eb2ae15db54d59b0c77c9a76d2c66bb6ab7ef6c2ee65b4d3d5",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerateunavailable/ExchangeRateUnavailableVMTest.kt": "ddedaf07150209bf6265a093f04bfcf505820fd52a443cd6c1c3c71e22c8ccf0",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerateunavailable/ExchangeRateUnavailableVMTest.kt": "dc463cb5c5dba1f2fdc54be7dc58105be5a5f0374d88690069c8dc77f72f3012",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportdata/ExportPrivateDataConsentLayoutTest.kt": "b9435ae21a8553e6a6229a585524823d3c01ff4b52bb26cb2bd19517d0687990",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKVMTest.kt": "cb77cca2e1e3834d562c800dd8d661cc702472ab2833f4fc5da733411478c971",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/confirm/ExportVKConfirmVMTest.kt": "bb0fb24dda38446ea65a4244d3f6e25ab25c88f28892cd9af8d9936adefd2782",

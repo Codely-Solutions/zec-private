@@ -113636,32 +113636,31 @@ index 000000000..29d934ef0
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerateunavailable/ExchangeRateUnavailableVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerateunavailable/ExchangeRateUnavailableVMTest.kt
-index 97f54933d..a740bc6b4 100644
+index 97f54933d..e4da5ff3c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerateunavailable/ExchangeRateUnavailableVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exchangerateunavailable/ExchangeRateUnavailableVMTest.kt
-@@ -3 +3 @@ package co.electriccoin.zcash.ui.screen.exchangerateunavailable
--import androidx.navigation.NavBackStackEntry
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.exchangerateunavailable
 +import androidx.lifecycle.viewModelScope
-@@ -5 +4,0 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
+@@ -5 +5,0 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
 -import co.electriccoin.zcash.ui.BaseNavigationCommand
-@@ -7,0 +7 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.PendingNavigation
-@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.R
+@@ -8,0 +10 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.LceError
-@@ -10 +10,0 @@ import co.electriccoin.zcash.ui.common.provider.IsExchangeRateEnabledStorageProv
+@@ -10 +11,0 @@ import co.electriccoin.zcash.ui.common.provider.IsExchangeRateEnabledStorageProv
 -import co.electriccoin.zcash.ui.common.provider.PreferredFiatProvider
-@@ -11,0 +12 @@ import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
+@@ -11,0 +13 @@ import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 +import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
-@@ -16,0 +18,5 @@ import co.electriccoin.zcash.ui.design.util.stringResByFiatDisplayName
+@@ -16,0 +19,5 @@ import co.electriccoin.zcash.ui.design.util.stringResByFiatDisplayName
 +import io.mockk.coEvery
 +import io.mockk.coVerify
 +import io.mockk.every
 +import io.mockk.mockk
 +import io.mockk.verify
-@@ -19 +25 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -19 +26 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 -import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.cancel
-@@ -21,5 +27,3 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -21,5 +28,3 @@ import kotlinx.coroutines.flow.MutableStateFlow
 -import kotlinx.coroutines.flow.StateFlow
 -import kotlinx.coroutines.flow.asStateFlow
 -import kotlinx.coroutines.flow.emptyFlow
@@ -113670,23 +113669,23 @@ index 97f54933d..a740bc6b4 100644
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.test.TestCoroutineScheduler
 +import kotlinx.coroutines.test.UnconfinedTestDispatcher
-@@ -29 +33,3 @@ import kotlinx.coroutines.test.setMain
+@@ -29 +34,3 @@ import kotlinx.coroutines.test.setMain
 -import kotlin.reflect.KClass
 +import java.io.IOException
 +import kotlin.test.AfterTest
 +import kotlin.test.BeforeTest
-@@ -31,0 +38,2 @@ import kotlin.test.assertEquals
+@@ -31,0 +39,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertIs
 +import kotlin.test.assertNotNull
-@@ -32,0 +41 @@ import kotlin.test.assertNull
+@@ -32,0 +42 @@ import kotlin.test.assertNull
 +import kotlin.test.assertTrue
-@@ -34,5 +42,0 @@ import kotlin.test.assertNull
+@@ -34,5 +43,0 @@ import kotlin.test.assertNull
 -/**
 - * The exchange-rate-unavailable sheet (MOB-1124): its copy names the currency that failed,
 - * "Switch to USD" opts in with USD as the preferred fiat, and "Continue in ZEC"/back simply dismiss
 - * without changing anything.
 - */
-@@ -41,15 +45,4 @@ class ExchangeRateUnavailableVMTest {
+@@ -41,15 +46,4 @@ class ExchangeRateUnavailableVMTest {
 -    @Test
 -    fun titleAndSubtitleNameTheFailedCurrency() {
 -        val vm = vm(expectedCurrency = FiatCurrency("JPY"))
@@ -113706,20 +113705,20 @@ index 97f54933d..a740bc6b4 100644
 +    private val pending = PendingNavigation()
 +    private val router = mockk<NavigationRouter>(relaxed = true) {
 +        every { pendingNavigation } returns pending
-@@ -56,0 +50 @@ class ExchangeRateUnavailableVMTest {
+@@ -56,0 +51 @@ class ExchangeRateUnavailableVMTest {
 +    private val provider = mockk<IsExchangeRateEnabledStorageProvider>(relaxed = true)
-@@ -58,3 +52,2 @@ class ExchangeRateUnavailableVMTest {
+@@ -58,3 +53,2 @@ class ExchangeRateUnavailableVMTest {
 -    @Test
 -    fun fallsBackToUsdCopyWhenStateIsNotData() {
 -        val vm = vm(repositoryState = ExchangeRateState.OptIn)
 +    @BeforeTest
 +    fun setUp() = Dispatchers.setMain(dispatcher)
-@@ -62,2 +55,2 @@ class ExchangeRateUnavailableVMTest {
+@@ -62,2 +56,2 @@ class ExchangeRateUnavailableVMTest {
 -        assertEquals(stringRes(R.string.send_currencyUnavailable_title, "USD"), vm.state.value.title)
 -    }
 +    @AfterTest
 +    fun tearDown() = Dispatchers.resetMain()
-@@ -66,25 +59,17 @@ class ExchangeRateUnavailableVMTest {
+@@ -66,25 +60,17 @@ class ExchangeRateUnavailableVMTest {
 -    fun switchToUsdOptsInWithUsd() =
 -        runTest {
 -            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
@@ -113762,9 +113761,9 @@ index 97f54933d..a740bc6b4 100644
 +        } finally {
 +            failed.viewModelScope.cancel()
 +            fallback.viewModelScope.cancel()
-@@ -91,0 +77 @@ class ExchangeRateUnavailableVMTest {
+@@ -91,0 +78 @@ class ExchangeRateUnavailableVMTest {
 +    }
-@@ -94,12 +80,23 @@ class ExchangeRateUnavailableVMTest {
+@@ -94,12 +81,23 @@ class ExchangeRateUnavailableVMTest {
 -    fun continueInZecDismissesWithoutChangingAnything() {
 -        val router = FakeNavigationRouter()
 -        val optInProvider = FakeIsExchangeRateEnabledStorageProvider()
@@ -113800,7 +113799,7 @@ index 97f54933d..a740bc6b4 100644
 +        } finally {
 +            vm.viewModelScope.cancel()
 +        }
-@@ -109,11 +106,11 @@ class ExchangeRateUnavailableVMTest {
+@@ -109,11 +107,18 @@ class ExchangeRateUnavailableVMTest {
 -    fun backDismissesWithoutChangingAnything() {
 -        val router = FakeNavigationRouter()
 -        val optInProvider = FakeIsExchangeRateEnabledStorageProvider()
@@ -113818,12 +113817,19 @@ index 97f54933d..a740bc6b4 100644
 +            val view = assertNotNull(vm.state.value.content)
 +            view.continueInZecButton.onClick()
 +            view.onBack()
-+            verify(exactly = 2) { router.back() }
++            val actions = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
++            verify(exactly = 2) { router.custom(capture(actions)) }
++            for (action in actions) {
++                val command = assertIs<NavigationCommand.ForEntry>(action(null))
++                assertEquals("conversion-dialog", command.sourceEntryId)
++                assertEquals(NavigationCommand.Back, command.buildCommand())
++            }
++            verify(exactly = 0) { router.back() }
 +            coVerify(exactly = 0) { provider.store(any(), any()) }
 +        } finally {
 +            vm.viewModelScope.cancel()
 +        }
-@@ -122,12 +119,10 @@ class ExchangeRateUnavailableVMTest {
+@@ -122,12 +127,10 @@ class ExchangeRateUnavailableVMTest {
 -    private fun vm(
 -        expectedCurrency: FiatCurrency = FiatCurrency("JPY"),
 -        repositoryState: ExchangeRateState = dataState(expectedCurrency),
@@ -113846,16 +113852,16 @@ index 97f54933d..a740bc6b4 100644
 +            errorMapper = ErrorMapperUseCase(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true)),
 +            sourceEntryId = "conversion-dialog",
 +        )
-@@ -135,2 +130 @@ class ExchangeRateUnavailableVMTest {
+@@ -135,2 +138 @@ class ExchangeRateUnavailableVMTest {
 -private fun dataState(expectedCurrency: FiatCurrency) =
 -    ExchangeRateState.Data(
 +    private fun dataState(currency: FiatCurrency) = ExchangeRateState.Data(
-@@ -138,2 +132,2 @@ private fun dataState(expectedCurrency: FiatCurrency) =
+@@ -138,2 +140,2 @@ private fun dataState(expectedCurrency: FiatCurrency) =
 -        expectedCurrency = expectedCurrency,
 -        onRefresh = {}
 +        expectedCurrency = currency,
 +        onRefresh = {},
-@@ -141,66 +134,0 @@ private fun dataState(expectedCurrency: FiatCurrency) =
+@@ -141,66 +142,0 @@ private fun dataState(expectedCurrency: FiatCurrency) =
 -
 -private class FakeExchangeRateRepository(
 -    state: ExchangeRateState
