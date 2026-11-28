@@ -36,7 +36,9 @@ class MutableLce<T>(
     fun cancel() {
         generation++
         job?.cancel()
-        _state.update { it.copy(loading = false) }
+        _state.update { current ->
+            current.copy(loading = false, content = current.content.takeUnless { it is LceContent.Error })
+        }
     }
 
     @Suppress("TooGenericExceptionCaught")

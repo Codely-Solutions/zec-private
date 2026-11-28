@@ -42,7 +42,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -306,7 +305,7 @@ class RestoreTorVMTest {
             started.await()
 
             state.onBack()
-            date.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+            runCurrent()
 
             assertTrue(cancelled.isCompleted)
             verify(exactly = 1) { navigation.back() }

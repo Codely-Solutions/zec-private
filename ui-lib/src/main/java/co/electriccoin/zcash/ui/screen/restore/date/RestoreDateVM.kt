@@ -2,9 +2,11 @@ package co.electriccoin.zcash.ui.screen.restore.date
 
 import android.app.Application
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.SdkSynchronizer
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
@@ -21,10 +23,13 @@ import co.electriccoin.zcash.ui.fixture.WalletFixture
 import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
 import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
 import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.ZoneId
 import kotlin.time.toKotlinInstant
@@ -45,6 +50,7 @@ class RestoreDateVM(
     @Suppress("MagicNumber")
     private val selection = MutableStateFlow(WalletFixture.SAPLING_ACTIVATION_YEAR_MONTH)
     private val estimateLce = mutableLce<Unit>()
+    private var backJob: Job? = null
 
     val state: StateFlow<LceState<BirthdayPickerState>> =
         combine(selection, estimateLce.state) { yearMonth, estimate ->
@@ -61,7 +67,7 @@ class RestoreDateVM(
                 ButtonState(
                     text = stringRes(R.string.general_next),
                     isLoading = isLoading,
-                    onClick = ::onEstimateClick,
+                    onClick = { onEstimateClick(selection) },
                 ),
             secondaryButton = null,
             dialogButton =
@@ -75,10 +81,12 @@ class RestoreDateVM(
             selection = selection
         )
 
-    private fun onEstimateClick() =
+    private fun onEstimateClick(yearMonth: YearMonth) {
+        if (yearMonth != selection.value || backJob?.isActive == true) return
         estimateLce.execute {
+            if (yearMonth != selection.value || backJob?.isActive == true) return@execute
             val instant =
-                selection.value
+                yearMonth
                     .atDay(1)
                     .atStartOfDay()
                     .atZone(ZoneId.systemDefault())
@@ -90,16 +98,28 @@ class RestoreDateVM(
                     date = instant,
                     network = VersionInfo.NETWORK
                 )
-            navigationRouter.stageResultFrom(sourceEntryId) {
+            currentCoroutineContext().ensureActive()
+            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { selection.value == yearMonth }) {
                 NavigationCommand.Forward(
                     listOf(RestoreEstimationArgs(sessionId = args.sessionId, blockHeight = bday.value))
                 )
             }
         }
+    }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() {
+        if (backJob?.isActive == true) return
+        estimateLce.cancel()
+        navigationRouter.discardResultFrom(sourceEntryId)
+        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
+    }
 
     private fun onInfoButtonClick() = navigationRouter.forward(SeedInfo)
 
-    private fun onYearMonthChange(yearMonth: YearMonth) = selection.update { yearMonth }
+    private fun onYearMonthChange(yearMonth: YearMonth) {
+        if (selection.value == yearMonth) return
+        estimateLce.cancel()
+        navigationRouter.discardResultFrom(sourceEntryId)
+        selection.value = yearMonth
+    }
 }

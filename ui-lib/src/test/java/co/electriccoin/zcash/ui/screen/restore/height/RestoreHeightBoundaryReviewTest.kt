@@ -8,7 +8,9 @@ import cash.z.ecc.android.sdk.SdkSynchronizer
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.BlockHeight
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
 import co.electriccoin.zcash.ui.common.model.VersionInfo
@@ -33,15 +35,22 @@ import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
 import co.electriccoin.zcash.ui.design.component.ZashiNumberTextFieldParser
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.common.BlockHeightState
+import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
 import co.electriccoin.zcash.ui.screen.common.birthdayHeightOrNull
 import co.electriccoin.zcash.ui.screen.connecthw.HWWalletBranding
 import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
 import co.electriccoin.zcash.ui.screen.connecthw.KeystoneEnrollmentSession
+import co.electriccoin.zcash.ui.screen.connecthw.date.HWDateArgs
+import co.electriccoin.zcash.ui.screen.connecthw.date.HWDateVM
+import co.electriccoin.zcash.ui.screen.connecthw.estimation.HWEstimationArgs
 import co.electriccoin.zcash.ui.screen.connecthw.height.HWHeightArgs
 import co.electriccoin.zcash.ui.screen.connecthw.height.HWHeightVM
 import co.electriccoin.zcash.ui.screen.resync.height.ResyncHeightVM
 import co.electriccoin.zcash.ui.screen.resync.height.ResyncHeightArgs
 import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
+import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
+import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateVM
+import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
 import com.keystone.module.ZcashAccounts
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -68,6 +77,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -164,10 +174,84 @@ class RestoreHeightBoundaryReviewTest {
                 estimate.complete(BlockHeight.new(target))
                 runCurrent()
                 verify(exactly = 1) { router.forward(ResyncHeightArgs) }
-                verify(exactly = 0) { router.forward(any<ResyncEstimationArgs>()) }
+                verify(exactly = 1) { router.forward(*anyVararg()) }
             }
         } finally {
             estimate.cancel()
+            unmockkObject(SdkSynchronizer.Companion)
+        }
+    }
+
+    @Test
+    fun allBirthdayPickersRetireEstimatesAndStagedResultsWhenTheMonthChanges() = runTest {
+        val entry = "birthday-test-entry"
+        val queue = PendingNavigation()
+        val scopedRouter = mockk<NavigationRouter> { every { pendingNavigation } returns queue }
+        val application = mockk<Application>()
+        val initial = YearMonth.of(2020, 4)
+        val earlier = initial.minusMonths(1)
+        val nextSelection = earlier.minusMonths(1)
+        val resyncDate = mockk<GetResyncDataFromHeightUseCase> {
+            coEvery { this@mockk(any<BlockHeight>()) } returns initial
+        }
+        val createAccount = mockk<CreateHWWalletAccountUseCase> {
+            every { isReady(any()) } returns true
+            every { committedBirthday(any()) } returns null
+            every { observeCommittedBirthday(any()) } returns flowOf(null)
+        }
+        val enrollment = HWWalletEnrollment.Ledger
+        val restore = RestoreDateVM(RestoreDateArgs("restore-session"), scopedRouter, application, errorMapper, entry)
+        val hardware = HWDateVM(
+            HWDateArgs(enrollment), createAccount, scopedRouter, application, errorMapper, viewOnlyContent(), entry,
+        )
+        val resync = ResyncDateVM(
+            ResyncDateArgs("resync", target), scopedRouter, application, resyncDate,
+            ResyncErrorMapperUseCase(errorMapper), entry,
+        )
+        val earlierHeight = target - 2_000
+        val pickers = listOf(
+            Triple(restore, restore.state, RestoreEstimationArgs("restore-session", earlierHeight)),
+            Triple(hardware, hardware.state, HWEstimationArgs(enrollment, earlierHeight)),
+            Triple(resync, resync.state, ResyncEstimationArgs("resync", earlierHeight)),
+        )
+        mockkObject(SdkSynchronizer.Companion)
+        try {
+            for ((vm, flow, expected) in pickers) {
+                val delayed = CompletableDeferred<BlockHeight>()
+                coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) } coAnswers {
+                    delayed.await()
+                }
+                observe(vm, flow) {
+                    val state: () -> BirthdayPickerState = { assertNotNull(flow.value.content) }
+                    state().onYearMonthChange(initial)
+                    runCurrent()
+                    val original = state()
+                    original.primaryButton.onClick()
+                    runCurrent()
+                    assertTrue(state().primaryButton.isLoading)
+                    original.onYearMonthChange(earlier)
+                    original.primaryButton.onClick()
+                    delayed.complete(BlockHeight.new(target))
+                    runCurrent()
+
+                    assertEquals(earlier, state().selection)
+                    assertFalse(state().primaryButton.isLoading)
+                    assertNull(queue.commands.value[entry])
+
+                    coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) } returns
+                        BlockHeight.new(earlierHeight)
+                    state().primaryButton.onClick()
+                    runCurrent()
+                    val staged = assertNotNull(queue.commands.value[entry])
+                    assertTrue(staged.isStillAllowed())
+                    assertEquals(listOf(expected), assertIs<NavigationCommand.Forward>(staged.buildCommand()).routes)
+                    state().onYearMonthChange(nextSelection)
+                    runCurrent()
+                    assertNull(queue.commands.value[entry])
+                    assertFalse(staged.isStillAllowed())
+                }
+            }
+        } finally {
             unmockkObject(SdkSynchronizer.Companion)
         }
     }

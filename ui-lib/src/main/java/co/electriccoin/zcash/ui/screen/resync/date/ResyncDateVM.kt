@@ -31,7 +31,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.ZoneId
@@ -102,8 +101,9 @@ class ResyncDateVM(
     )
 
     private fun onEstimateClick(yearMonth: YearMonth) {
-        if (navigationJob?.isActive == true) return
+        if (yearMonth != selectedMonth() || navigationJob?.isActive == true) return
         estimateLce.execute {
+            if (yearMonth != selectedMonth() || navigationJob?.isActive == true) return@execute
             val instant =
                 yearMonth
                     .atDay(1)
@@ -118,7 +118,7 @@ class ResyncDateVM(
                     network = VersionInfo.NETWORK
                 )
             currentCoroutineContext().ensureActive()
-            navigationRouter.stageResultFrom(sourceEntryId) {
+            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { selectedMonth() == yearMonth }) {
                 NavigationCommand.Forward(listOf(ResyncEstimationArgs(uuid = args.uuid, blockHeight = height.value)))
             }
         }
@@ -137,5 +137,12 @@ class ResyncDateVM(
 
     private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
 
-    private fun onYearMonthChange(yearMonth: YearMonth) = selectionOverride.update { yearMonth }
+    private fun onYearMonthChange(yearMonth: YearMonth) {
+        if (selectedMonth() == yearMonth) return
+        estimateLce.cancel()
+        navigationRouter.discardResultFrom(sourceEntryId)
+        selectionOverride.value = yearMonth
+    }
+
+    private fun selectedMonth() = selectionOverride.value ?: initLce.state.value.success
 }

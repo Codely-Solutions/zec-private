@@ -36,7 +36,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.ZoneId
@@ -114,7 +113,7 @@ class HWDateVM(
 
     private fun onEstimateClick(yearMonth: YearMonth) =
         estimateLce.guardLoading {
-            if (backJob?.isActive == true || finalizationLce.state.value.loading ||
+            if (yearMonth != selection.value || backJob?.isActive == true || finalizationLce.state.value.loading ||
                 createHWWalletAccount.committedBirthday(args.enrollment) != null
             ) {
                 return@guardLoading
@@ -123,7 +122,11 @@ class HWDateVM(
         }
 
     private suspend fun estimateBirthday(yearMonth: YearMonth) {
-        if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return
+        if (yearMonth != selection.value || backJob?.isActive == true ||
+            createHWWalletAccount.committedBirthday(args.enrollment) != null
+        ) {
+            return
+        }
         val instant =
             yearMonth
                 .atDay(1)
@@ -139,7 +142,7 @@ class HWDateVM(
             )
         currentCoroutineContext().ensureActive()
         if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return
-        navigationRouter.stageResultFrom(sourceEntryId) {
+        navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { selection.value == yearMonth }) {
             NavigationCommand.Forward(listOf(HWEstimationArgs(args.enrollment, bday.value)))
         }
     }
@@ -163,6 +166,10 @@ class HWDateVM(
     }
 
     private fun onYearMonthChange(yearMonth: YearMonth) {
-        if (createHWWalletAccount.committedBirthday(args.enrollment) == null) selection.update { yearMonth }
+        if (selection.value != yearMonth && createHWWalletAccount.committedBirthday(args.enrollment) == null) {
+            estimateLce.cancel()
+            navigationRouter.discardResultFrom(sourceEntryId)
+            selection.value = yearMonth
+        }
     }
 }
