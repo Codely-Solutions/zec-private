@@ -140,7 +140,7 @@ class ChooseServerVM(
             retryButton =
                 ButtonState(
                     text = stringRes(R.string.serverSetup_refresh),
-                    isEnabled = !local.isSaveInProgress,
+                    isEnabled = !local.isSaveInProgress && fastestServers.isAvailable,
                     onClick = ::onRefreshClicked
                 )
         )

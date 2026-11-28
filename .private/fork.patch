@@ -2376,7 +2376,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..b611668c3 100644
+index ec56161b5..1063aea87 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -21999,6 +21999,22 @@ index befe3b652..3c6b6ef3a 100644
 @@ -119 +119 @@ class SwapSupportMapper {
 -                stringResByDynamicCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker)
 +                stringResByCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker, minDecimals = 0)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/FastestServersState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/FastestServersState.kt
+index 556528102..f3dab5fa7 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/FastestServersState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/FastestServersState.kt
+@@ -7,0 +8,2 @@ import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
++ * @property isAvailable indicates whether the SDK can run a benchmark
++ * @property hasCompletedResult distinguishes cached results from interrupted work
+@@ -11,2 +13,6 @@ data class FastestServersState(
+-    val isLoading: Boolean
+-)
++    val isLoading: Boolean,
++    val isAvailable: Boolean = true,
++    val hasCompletedResult: Boolean = !isLoading && isAvailable,
++) {
++    val canRefresh get() = isAvailable && !isLoading
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/IndependentPriceCheck.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/IndependentPriceCheck.kt
 new file mode 100644
 index 000000000..dd46e4268
@@ -24802,7 +24818,7 @@ index 26bf877f4..db3df438d 100644
 +                                                    }
 +                                                }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt
-index fa652b038..aa5c3e71c 100644
+index fa652b038..49bf0d2ed 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt
 @@ -32,0 +33 @@ import kotlinx.coroutines.CoroutineScope
@@ -24823,7 +24839,41 @@ index fa652b038..aa5c3e71c 100644
 +    // Keep the accepted operation across failures, including failures after the wallet was stored.
 +    private var acceptedInitialization: (suspend (PersistableWallet?) -> Unit)? = null
 +
-@@ -333,13 +346,5 @@ class WalletRepositoryImpl(
+@@ -194,11 +207,2 @@ class WalletRepositoryImpl(
+-                        val result =
+-                            if (synchronizer == null || (
+-                                    synchronizerEmitted &&
+-                                        !previousState?.servers.isNullOrEmpty() &&
+-                                        !previousState.isLoading
+-                                )
+-                            ) {
+-                                null
+-                            } else {
+-                                synchronizer
+-                            }
++                        val reuse = synchronizerEmitted && previousState?.hasCompletedResult == true &&
++                            !previousState.servers.isNullOrEmpty()
+@@ -210 +214 @@ class WalletRepositoryImpl(
+-                        result
++                        synchronizer.takeUnless { reuse } to (synchronizer != null)
+@@ -212 +216 @@ class WalletRepositoryImpl(
+-            }.flatMapLatest { synchronizer ->
++            }.flatMapLatest { (synchronizer, isAvailable) ->
+@@ -218,2 +222 @@ class WalletRepositoryImpl(
+-                                previousFastestEndpoints?.copy(isLoading = true)
+-                                    ?: FastestServersState(servers = null, isLoading = true)
++                                FastestServersState(servers = previousFastestEndpoints?.servers, isLoading = true)
+@@ -231,4 +234,2 @@ class WalletRepositoryImpl(
+-                    previousFastestEndpoints ?: FastestServersState(
+-                        servers = emptyList(),
+-                        isLoading = false
+-                    )
++                    previousFastestEndpoints?.copy(isLoading = false, isAvailable = isAvailable)
++                        ?: FastestServersState(servers = null, isLoading = false, isAvailable = isAvailable)
+@@ -241 +242 @@ class WalletRepositoryImpl(
+-                initialValue = FastestServersState(servers = emptyList(), isLoading = true)
++                initialValue = FastestServersState(servers = null, isLoading = true, isAvailable = false)
+@@ -333,13 +334,5 @@ class WalletRepositoryImpl(
 -        scope.launch {
 -            walletMutation.withLock {
 -                val zcashNetwork = ZcashNetwork.fromResources(application)
@@ -24842,7 +24892,7 @@ index fa652b038..aa5c3e71c 100644
 +            if (candidate == null && stored != null) {
 +                finishExistingWalletInitialization(stored)
 +                return@initializeWallet
-@@ -346,0 +352,12 @@ class WalletRepositoryImpl(
+@@ -346,0 +340,12 @@ class WalletRepositoryImpl(
 +            val zcashNetwork = ZcashNetwork.fromResources(application)
 +            val newWallet =
 +                candidate ?: PersistableWallet.new(
@@ -24855,7 +24905,10 @@ index fa652b038..aa5c3e71c 100644
 +            persistWalletInternal(newWallet)
 +            walletRestoringStateProvider.store(WalletRestoringState.INITIATING)
 +            persistOnboardingStateInternal(OnboardingState.READY)
-@@ -373,0 +391,41 @@ class WalletRepositoryImpl(
+@@ -363 +368 @@ class WalletRepositoryImpl(
+-            if (!fastestEndpoints.value.isLoading) {
++            if (fastestEndpoints.value.canRefresh) {
+@@ -373,0 +379,41 @@ class WalletRepositoryImpl(
 +        var candidate: PersistableWallet? = null
 +        initializeWallet { stored ->
 +            if (candidate == null && stored != null) {
@@ -24897,7 +24950,7 @@ index fa652b038..aa5c3e71c 100644
 +
 +        val accepted = acceptedInitialization ?: operation.also { acceptedInitialization = it }
 +        var failed = false
-@@ -375,14 +433,14 @@ class WalletRepositoryImpl(
+@@ -375,14 +421,14 @@ class WalletRepositoryImpl(
 -            walletMutation.withLock {
 -                val restoredWallet =
 -                    PersistableWallet(
@@ -24926,12 +24979,12 @@ index fa652b038..aa5c3e71c 100644
 +                // SDK/storage exceptions can contain sensitive material; expose only a generic failure.
 +                Twig.error { "Wallet initialization failed; the accepted operation can be retried" }
 +                failed = true
-@@ -389,0 +448,4 @@ class WalletRepositoryImpl(
+@@ -389,0 +436,4 @@ class WalletRepositoryImpl(
 +        }.invokeOnCompletion {
 +            // Also releases admission when the scope was cancelled before the coroutine started.
 +            initialization.value =
 +                if (failed || it != null) WalletInitializationState.FAILED else WalletInitializationState.IDLE
-@@ -393,0 +456,6 @@ class WalletRepositoryImpl(
+@@ -393,0 +444,6 @@ class WalletRepositoryImpl(
 +enum class WalletInitializationState {
 +    IDLE,
 +    RUNNING,
@@ -26507,15 +26560,31 @@ index aca66bfef..a29e2ec18 100644
 +    }
 +}
 +
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
+index 4b4eb7ebf..725d7fdba 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
+@@ -143 +143 @@ class ChooseServerVM(
+-                    isEnabled = !local.isSaveInProgress,
++                    isEnabled = !local.isSaveInProgress && fastestServers.isAvailable,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerView.kt
-index cc829b5e8..ae4e149f8 100644
+index cc829b5e8..cf65c6ae1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerView.kt
 @@ -9 +8,0 @@ import androidx.compose.foundation.background
 -import androidx.compose.foundation.isSystemInDarkTheme
-@@ -55 +53,0 @@ import co.electriccoin.zcash.ui.common.component.ZashiEndpointTextField
+@@ -32,0 +32,2 @@ import androidx.compose.material3.TextButton
++import androidx.compose.material3.ButtonDefaults
++import androidx.compose.material3.LocalContentColor
+@@ -55 +55,0 @@ import co.electriccoin.zcash.ui.common.component.ZashiEndpointTextField
 -import co.electriccoin.zcash.ui.design.R.drawable
-@@ -393,18 +390,0 @@ private fun LazyListScope.serverListItems(state: ServerListState) {
+@@ -140,4 +140 @@ fun ChooseServerView(state: ChooseServerState?) {
+-                    if (state.fastest.servers.isNotEmpty()) {
+-                        serverListItems(state.fastest)
+-                    }
+-
++                    serverListItems(state.fastest)
+@@ -393,18 +389,0 @@ private fun LazyListScope.serverListItems(state: ServerListState) {
 -                    checkedContent = {
 -                        if (item.badge == null) {
 -                            RadioButtonCheckedContent(item.radioButtonState)
@@ -26534,7 +26603,23 @@ index cc829b5e8..ae4e149f8 100644
 -                            )
 -                        }
 -                    },
-@@ -501,18 +480,0 @@ private fun CustomServerRadioButton(
+@@ -444,2 +423,6 @@ private fun FastestServersHeader(state: ServerListState.Fastest) {
+-                enabled = state.retryButton.isEnabled,
+-                onClick = state.retryButton.onClick
++                enabled = state.retryButton.isEnabled && !state.isLoading,
++                onClick = state.retryButton.onClick,
++                colors = ButtonDefaults.textButtonColors(
++                    contentColor = ZashiColors.Text.textPrimary,
++                    disabledContentColor = ZashiColors.Text.textDisabled,
++                ),
+@@ -452,2 +435,2 @@ private fun FastestServersHeader(state: ServerListState.Fastest) {
+-                        contentDescription = state.retryButton.text.getValue(),
+-                        colorFilter = ColorFilter.tint(ZashiColors.Text.textPrimary)
++                        contentDescription = null,
++                        colorFilter = ColorFilter.tint(LocalContentColor.current)
+@@ -461 +443,0 @@ private fun FastestServersHeader(state: ServerListState.Fastest) {
+-                    color = ZashiColors.Text.textPrimary
+@@ -501,18 +482,0 @@ private fun CustomServerRadioButton(
 -            checkedContent = {
 -                if (state.badge == null) {
 -                    RadioButtonCheckedContent(state.radioButtonState)
@@ -39463,23 +39548,92 @@ index d55620b20..e5a475e55 100644
 -            coEvery { requestQuote(any(), any(), any(), any(), any(), any(), any(), any()) } returns quote
 +            coEvery { requestQuote(any(), any(), any(), any(), any(), any(), any()) } returns quote
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
-index 0bc7a1124..fd81ee78e 100644
+index 0bc7a1124..788cc74c7 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
-@@ -4,0 +5 @@ import cash.z.ecc.android.sdk.Synchronizer
+@@ -4,0 +5,2 @@ import cash.z.ecc.android.sdk.Synchronizer
 +import cash.z.ecc.android.sdk.WalletInitMode
-@@ -5,0 +7,3 @@ import cash.z.ecc.android.sdk.model.PersistableWallet
++import cash.z.ecc.android.sdk.model.FastestServersResult
+@@ -5,0 +8,3 @@ import cash.z.ecc.android.sdk.model.PersistableWallet
 +import cash.z.ecc.android.sdk.fixture.WalletFixture
 +import cash.z.ecc.android.sdk.model.SeedPhrase
 +import cash.z.ecc.android.sdk.model.ZcashNetwork
-@@ -31,0 +36 @@ import kotlinx.coroutines.CoroutineScope
+@@ -31,0 +37 @@ import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.CompletableDeferred
-@@ -43,0 +49,2 @@ import kotlinx.coroutines.test.runTest
+@@ -36,0 +43 @@ import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.collect
+@@ -39,0 +47 @@ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.launch
+@@ -43,0 +52,3 @@ import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.runCurrent
 +import java.io.IOException
-@@ -47,0 +55 @@ import kotlin.test.assertEquals
++import java.util.concurrent.atomic.AtomicInteger
+@@ -47,0 +59,2 @@ import kotlin.test.assertEquals
++import kotlin.test.assertFalse
 +import kotlin.test.assertTrue
-@@ -131,0 +140,295 @@ class WalletRepositoryImplTest {
+@@ -66,0 +80,61 @@ class WalletRepositoryImplTest {
++    @Test
++    fun emptyBenchmarkCanRetryAndWithdrawsReadinessWhenItsEngineCloses() = runTest {
++        val engines = MutableStateFlow<Synchronizer?>(null)
++        val result = MutableStateFlow<FastestServersResult>(FastestServersResult.Measuring)
++        val empty = mockk<FastestServersResult.Done> { every { servers } returns emptyList() }
++        val starts = AtomicInteger()
++        val engine = mockk<Synchronizer> {
++            coEvery { getFastestServers(any()) } coAnswers {
++                if (starts.getAndIncrement() == 0) result else flowOf(FastestServersResult.Measuring)
++            }
++        }
++        val replacement = mockk<Synchronizer> {
++            coEvery { getFastestServers(any()) } returns flowOf(empty)
++        }
++        val (repository, _) = newRepository(OnboardingState.NONE, null, engines = engines)
++        repository.useTestScope(testScheduler)
++        backgroundScope.launch { repository.fastestEndpoints.collect {} }
++        val unavailable = repository.fastestEndpoints.first { !it.isAvailable && !it.isLoading }
++        assertFalse(unavailable.canRefresh)
++
++        engines.value = engine
++        assertFalse(repository.fastestEndpoints.first { it.isAvailable && it.isLoading }.canRefresh)
++        result.value = empty
++        assertEquals(emptyList(), repository.fastestEndpoints.first { it.canRefresh }.servers)
++        repository.refreshFastestServers()
++        repository.fastestEndpoints.first { it.isAvailable && it.isLoading }
++        assertEquals(2, starts.get())
++
++        engines.value = null
++        assertFalse(repository.fastestEndpoints.first { !it.isAvailable && !it.isLoading }.canRefresh)
++        repository.refreshFastestServers()
++        runCurrent()
++        assertEquals(2, starts.get())
++        engines.value = replacement
++        assertEquals(emptyList(), repository.fastestEndpoints.first { it.canRefresh }.servers)
++        coVerify(exactly = 1) { replacement.getFastestServers(any()) }
++    }
++
++    @Test
++    fun anEngineReplacementKeepsACompletedNonemptyRanking() = runTest {
++        val endpoint = LightWalletEndpoint("benchmark.example.invalid", 443, true)
++        val completed = mockk<FastestServersResult.Done> { every { servers } returns listOf(endpoint) }
++        val engine = mockk<Synchronizer> {
++            coEvery { getFastestServers(any()) } returns flowOf(completed)
++        }
++        val replacement = mockk<Synchronizer>()
++        val engines = MutableStateFlow<Synchronizer?>(engine)
++        val (repository, _) = newRepository(OnboardingState.NONE, null, engines = engines)
++        backgroundScope.launch { repository.fastestEndpoints.collect {} }
++        assertEquals(listOf(endpoint), repository.fastestEndpoints.first { it.canRefresh }.servers)
++
++        engines.value = null
++        val unavailable = repository.fastestEndpoints.first { !it.isAvailable }
++        assertFalse(unavailable.canRefresh)
++        assertEquals(listOf(endpoint), unavailable.servers)
++
++        engines.value = replacement
++        assertEquals(listOf(endpoint), repository.fastestEndpoints.first { it.canRefresh }.servers)
++        coVerify(exactly = 0) { replacement.getFastestServers(any()) }
++    }
++
+@@ -131,0 +206,295 @@ class WalletRepositoryImplTest {
 +    @Test
 +    fun repeatedCreateTriggersKeepTheFirstAcceptedWallet() =
 +        runTest {
@@ -39775,22 +39929,29 @@ index 0bc7a1124..fd81ee78e 100644
 +            WalletFixture.Alice.getBirthday(ZcashNetwork.Testnet)
 +        )
 +
-@@ -303 +606,2 @@ class WalletRepositoryImplTest {
+@@ -256,0 +626 @@ class WalletRepositoryImplTest {
++        engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
+@@ -275,0 +646 @@ class WalletRepositoryImplTest {
++                every { getEndpoints() } returns listOf(LightWalletEndpoint("zec.rocks", 443, true))
+@@ -283 +654 @@ class WalletRepositoryImplTest {
+-                every { synchronizer } returns MutableStateFlow<Synchronizer?>(null)
++                every { synchronizer } returns engines
+@@ -303 +674,2 @@ class WalletRepositoryImplTest {
 -        val sdkEncryptedPreferenceRecoveryProvider = FakeSdkEncryptedPreferenceRecoveryProvider(events)
 +        val sdkEncryptedPreferenceRecoveryProvider = mockk<SdkEncryptedPreferenceRecoveryProvider>()
 +        coEvery { sdkEncryptedPreferenceRecoveryProvider.ensureReadable() } coAnswers { events += "sdkRepair" }
-@@ -325 +629,4 @@ class WalletRepositoryImplTest {
+@@ -325 +697,4 @@ class WalletRepositoryImplTest {
 -        return repository to TestHarness(events, fakePrefs)
 +        return repository to TestHarness(
 +            events, fakePrefs, persistableWalletProvider, walletRestoringStateProvider,
 +            sdkEncryptedPreferenceRecoveryProvider, walletBackupFlagStorageProvider
 +        )
-@@ -330,0 +638,4 @@ class WalletRepositoryImplTest {
+@@ -330,0 +706,4 @@ class WalletRepositoryImplTest {
 +        val walletProvider: PersistableWalletProvider,
 +        val restoringProvider: WalletRestoringStateProvider,
 +        val recoveryProvider: SdkEncryptedPreferenceRecoveryProvider,
 +        val backupProvider: WalletBackupFlagStorageProvider,
-@@ -334,12 +644,0 @@ class WalletRepositoryImplTest {
+@@ -334,12 +712,0 @@ class WalletRepositoryImplTest {
 -/**
 - * Records `"sdkRepair"` into the shared events list, so tests can assert where the SDK secret
 - * store repair lands relative to the onboarding-flag write and the SDK data erase.
@@ -39803,9 +39964,9 @@ index 0bc7a1124..fd81ee78e 100644
 -    }
 -}
 -
-@@ -356,0 +656 @@ private class FakePersistableWalletProvider(
+@@ -356,0 +724 @@ private class FakePersistableWalletProvider(
 +    var failWrites = false
-@@ -361,0 +662,2 @@ private class FakePersistableWalletProvider(
+@@ -361,0 +730,2 @@ private class FakePersistableWalletProvider(
 +        // Android may update its memory cache even when commit reports a disk failure.
 +        if (failWrites) throw IOException("Synthetic persistence failure")
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepositoryTest.kt
@@ -41834,6 +41995,97 @@ index 32d01648d..a9e4d875e 100644
 @@ -95 +147 @@ class SpendableBalanceVMTest {
 -            every { loadedBalances } returns BALANCES
 +            every { loadedBalances } returns balances
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerRefreshViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerRefreshViewTest.kt
+new file mode 100644
+index 000000000..8bcb6c078
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerRefreshViewTest.kt
+@@ -0,0 +1,85 @@
++package co.electriccoin.zcash.ui.screen.chooseserver
++
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsNotEnabled
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.component.ButtonState
++import co.electriccoin.zcash.ui.design.component.RadioButtonState
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "w400dp-h850dp")
++class ChooseServerRefreshViewTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    private val refreshLabel get() = RuntimeEnvironment.getApplication().getString(R.string.serverSetup_refresh)
++
++    @Test
++    fun emptyManualBenchmarkCanBeRefreshed() {
++        var refreshes = 0
++        compose.setContent { ZcashTheme { ChooseServerView(emptyBenchmark(manual = true) { refreshes++ }) } }
++
++        compose.onNodeWithText(refreshLabel).assertIsDisplayed().performClick()
++        compose.runOnIdle { assertEquals(1, refreshes) }
++    }
++
++    @Test
++    fun automaticModeKeepsManualRefreshHidden() {
++        compose.setContent { ZcashTheme { ChooseServerView(emptyBenchmark(manual = false) {}) } }
++
++        compose.onNodeWithText(refreshLabel).assertDoesNotExist()
++    }
++
++    @Test
++    fun emptyRunningBenchmarkDisablesRefresh() {
++        compose.setContent { ZcashTheme { ChooseServerView(emptyBenchmark(manual = true, loading = true) {}) } }
++
++        compose.onNodeWithText(refreshLabel).assertIsDisplayed().assertIsNotEnabled()
++    }
++
++    @Test
++    fun emptyUnavailableBenchmarkDisablesRefresh() {
++        compose.setContent { ZcashTheme { ChooseServerView(emptyBenchmark(manual = true, available = false) {}) } }
++
++        compose.onNodeWithText(refreshLabel).assertIsDisplayed().assertIsNotEnabled()
++    }
++
++    private fun emptyBenchmark(
++        manual: Boolean,
++        loading: Boolean = false,
++        available: Boolean = true,
++        onRefresh: () -> Unit,
++    ) =
++        ChooseServerState(
++            connectionMode = ServerConnectionModeState(
++                automatic = RadioButtonState(stringRes("Automatic"), isChecked = !manual, onClick = {}),
++                manual = RadioButtonState(stringRes("Manual"), isChecked = manual, onClick = {}),
++            ),
++            fastest = ServerListState.Fastest(
++                title = stringRes("Fastest servers"),
++                servers = emptyList(),
++                retryButton = ButtonState(
++                    stringRes(R.string.serverSetup_refresh),
++                    isEnabled = available,
++                    onClick = onRefresh,
++                ),
++                isLoading = loading,
++            ),
++            other = ServerListState.Other(stringRes("Other servers"), emptyList()),
++            saveButton = ButtonState(stringRes("Save"), onClick = {}),
++            dialogState = null,
++            onBack = {},
++        )
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/colorpicker/ColorPickerViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/colorpicker/ColorPickerViewTest.kt
 index b110e1944..ec8456617 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/colorpicker/ColorPickerViewTest.kt

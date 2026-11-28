@@ -1,0 +1,85 @@
+package co.electriccoin.zcash.ui.screen.chooseserver
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.design.component.ButtonState
+import co.electriccoin.zcash.ui.design.component.RadioButtonState
+import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.design.util.stringRes
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import kotlin.test.assertEquals
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w400dp-h850dp")
+class ChooseServerRefreshViewTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val refreshLabel get() = RuntimeEnvironment.getApplication().getString(R.string.serverSetup_refresh)
+
+    @Test
+    fun emptyManualBenchmarkCanBeRefreshed() {
+        var refreshes = 0
+        compose.setContent { ZcashTheme { ChooseServerView(emptyBenchmark(manual = true) { refreshes++ }) } }
+
+        compose.onNodeWithText(refreshLabel).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(1, refreshes) }
+    }
+
+    @Test
+    fun automaticModeKeepsManualRefreshHidden() {
+        compose.setContent { ZcashTheme { ChooseServerView(emptyBenchmark(manual = false) {}) } }
+
+        compose.onNodeWithText(refreshLabel).assertDoesNotExist()
+    }
+
+    @Test
+    fun emptyRunningBenchmarkDisablesRefresh() {
+        compose.setContent { ZcashTheme { ChooseServerView(emptyBenchmark(manual = true, loading = true) {}) } }
+
+        compose.onNodeWithText(refreshLabel).assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    @Test
+    fun emptyUnavailableBenchmarkDisablesRefresh() {
+        compose.setContent { ZcashTheme { ChooseServerView(emptyBenchmark(manual = true, available = false) {}) } }
+
+        compose.onNodeWithText(refreshLabel).assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    private fun emptyBenchmark(
+        manual: Boolean,
+        loading: Boolean = false,
+        available: Boolean = true,
+        onRefresh: () -> Unit,
+    ) =
+        ChooseServerState(
+            connectionMode = ServerConnectionModeState(
+                automatic = RadioButtonState(stringRes("Automatic"), isChecked = !manual, onClick = {}),
+                manual = RadioButtonState(stringRes("Manual"), isChecked = manual, onClick = {}),
+            ),
+            fastest = ServerListState.Fastest(
+                title = stringRes("Fastest servers"),
+                servers = emptyList(),
+                retryButton = ButtonState(
+                    stringRes(R.string.serverSetup_refresh),
+                    isEnabled = available,
+                    onClick = onRefresh,
+                ),
+                isLoading = loading,
+            ),
+            other = ServerListState.Other(stringRes("Other servers"), emptyList()),
+            saveButton = ButtonState(stringRes("Save"), onClick = {}),
+            dialogState = null,
+            onBack = {},
+        )
+}

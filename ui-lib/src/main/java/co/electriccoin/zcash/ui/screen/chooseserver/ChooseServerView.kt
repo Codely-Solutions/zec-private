@@ -29,6 +29,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -135,10 +137,7 @@ fun ChooseServerView(state: ChooseServerState?) {
                 }
 
                 if (state.connectionMode.isManualSelected) {
-                    if (state.fastest.servers.isNotEmpty()) {
-                        serverListItems(state.fastest)
-                    }
-
+                    serverListItems(state.fastest)
                     serverListItems(state.other)
                 }
             }
@@ -421,16 +420,20 @@ private fun FastestServersHeader(state: ServerListState.Fastest) {
             ServerHeader(text = state.title)
             Spacer(modifier = Modifier.weight(1f))
             TextButton(
-                enabled = state.retryButton.isEnabled,
-                onClick = state.retryButton.onClick
+                enabled = state.retryButton.isEnabled && !state.isLoading,
+                onClick = state.retryButton.onClick,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = ZashiColors.Text.textPrimary,
+                    disabledContentColor = ZashiColors.Text.textDisabled,
+                ),
             ) {
                 if (state.isLoading) {
                     LottieProgress()
                 } else {
                     Image(
                         painter = painterResource(id = R.drawable.ic_retry),
-                        contentDescription = state.retryButton.text.getValue(),
-                        colorFilter = ColorFilter.tint(ZashiColors.Text.textPrimary)
+                        contentDescription = null,
+                        colorFilter = ColorFilter.tint(LocalContentColor.current)
                     )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
@@ -438,7 +441,6 @@ private fun FastestServersHeader(state: ServerListState.Fastest) {
                     text = state.retryButton.text.getValue(),
                     style = ZashiTypography.textSm,
                     fontWeight = FontWeight.SemiBold,
-                    color = ZashiColors.Text.textPrimary
                 )
             }
         }
