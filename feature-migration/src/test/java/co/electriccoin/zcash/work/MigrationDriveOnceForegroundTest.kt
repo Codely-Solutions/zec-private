@@ -369,8 +369,21 @@ class MigrationDriveOnceForegroundTest {
         }
     }
 
-    private enum class WithdrawalPoint {
-        START, PRIVACY, UNREADABLE_PRIVACY, SYNC, RECONCILED, INVALIDATED, NEXT_STEP, WAKE_READOUT, REPLAN,
+    private enum class WithdrawalPoint(
+        val proofCalls: Int = 0,
+        val decisionCalls: Int = 1,
+        val replanNotices: Int = 0,
+        val result: DriveOnceResult = DriveOnceResult.NextWake(30.seconds),
+    ) {
+        START,
+        PRIVACY,
+        UNREADABLE_PRIVACY,
+        SYNC,
+        RECONCILED(proofCalls = 1),
+        INVALIDATED(proofCalls = 1),
+        NEXT_STEP(proofCalls = 1, decisionCalls = 2),
+        WAKE_READOUT(proofCalls = 1, decisionCalls = 2),
+        REPLAN(proofCalls = 1, decisionCalls = 2, replanNotices = 1, result = DriveOnceResult.Terminal),
     }
 
     private suspend fun assertWithdrawalDefersNativeWork(point: WithdrawalPoint) {
@@ -432,21 +445,12 @@ class MigrationDriveOnceForegroundTest {
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
         )
 
-        val result = drive.run(sdk, "cold-sync-burst-owner")
-        if (point == WithdrawalPoint.REPLAN) {
-            assertEquals(DriveOnceResult.Terminal, result)
-            verify(exactly = 1) { notifier.notifyRescheduleRequired("cold-sync-burst-owner", 1, 0) }
-        } else {
-            assertEquals(30.seconds, assertIs<DriveOnceResult.NextWake>(result).delay)
-        }
+        assertEquals(point.result, drive.run(sdk, "cold-sync-burst-owner"))
+        verify(exactly = point.replanNotices) { notifier.notifyRescheduleRequired("cold-sync-burst-owner", 1, 0) }
         drive.awaitIdle()
         coVerify(exactly = 0) { synchronizer.getSynchronizerOrNull() }
-        val reachesSecondDecision =
-            point in setOf(WithdrawalPoint.NEXT_STEP, WithdrawalPoint.WAKE_READOUT, WithdrawalPoint.REPLAN)
-        val reachesProof = reachesSecondDecision ||
-            point in setOf(WithdrawalPoint.RECONCILED, WithdrawalPoint.INVALIDATED)
-        coVerify(exactly = if (reachesProof) 1 else 0) { sdk.finalizeReadyTransfers() }
-        coVerify(exactly = if (reachesSecondDecision) 2 else 1) { sdk.nextStep() }
+        coVerify(exactly = point.proofCalls) { sdk.finalizeReadyTransfers() }
+        coVerify(exactly = point.decisionCalls) { sdk.nextStep() }
     }
 
     @Test
