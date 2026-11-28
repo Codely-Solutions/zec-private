@@ -24,6 +24,9 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
     @Volatile private var blocked = false
     @Volatile private var resetting = false
 
+    internal val setupAdmissionVersion: Long?
+        get() = setupVersion.value.takeIf { !resetting && progressStore?.isPending?.value != true }
+
     fun token(): Long = generation.value
 
     internal fun permits(token: Long): Boolean =
@@ -45,7 +48,7 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
     internal fun permitsEnrollment(token: WalletEnrollmentToken): Boolean = permits(token.wallet)
 
     internal suspend fun <T> withWalletSetup(version: Long, block: suspend () -> T): T? = setup.withLock {
-        if (!resetting && progressStore?.isPending?.value != true && setupVersion.value == version) block() else null
+        if (setupAdmissionVersion == version) block() else null
     }
 
     /** Closes admission before draining setup, SDK recovery and writes in acquisition order. */

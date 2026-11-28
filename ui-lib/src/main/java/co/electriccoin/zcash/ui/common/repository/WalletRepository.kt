@@ -439,7 +439,9 @@ class WalletRepositoryImpl(
         synchronized(initializationLock) {
             retirePreviousSetup()
             val accepted = acceptedInitialization
-            if (accepted != null && activeInitialization == null) {
+            if (accepted != null && activeInitialization == null &&
+                accepted.setupVersion == walletWriteAccess.setupAdmissionVersion
+            ) {
                 startWalletInitialization(accepted)
             }
         }
@@ -560,10 +562,10 @@ class WalletRepositoryImpl(
         operation: suspend WalletInitializationOperation.(PersistableWallet?, Long) -> Unit
     ): Deferred<Unit> =
         synchronized(initializationLock) {
-            val setupVersion = walletWriteAccess.setupVersion.value
+            val setupVersion = walletWriteAccess.setupAdmissionVersion
             retirePreviousSetup()
             val accepted = acceptedInitialization
-            if (accepted != null && accepted.request != request) {
+            if (setupVersion == null || (accepted != null && accepted.request != request)) {
                 CompletableDeferred<Unit>().apply { completeExceptionally(WalletInitializationConflictException()) }
             } else {
                 activeInitialization ?: startWalletInitialization(

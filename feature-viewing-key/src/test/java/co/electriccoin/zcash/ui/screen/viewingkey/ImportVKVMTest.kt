@@ -7,6 +7,8 @@ import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.repository.PendingViewOnlyImport
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
+import co.electriccoin.zcash.ui.common.usecase.ClipboardTextIdentity
+import co.electriccoin.zcash.ui.common.usecase.ClipboardTextSample
 import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyResult
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
@@ -60,9 +62,10 @@ class ImportVKVMTest {
 
     private val clearClipboard = mockk<ClearClipboardUseCase>(relaxed = true)
 
-    private var clipboardText: String? = null
+    private val pastedOwner = mockk<ClipboardTextIdentity>()
+    private var clipboard: ClipboardTextSample? = null
     private val readClipboardText = mockk<ReadClipboardTextUseCase> {
-        every { this@mockk.invoke() } answers { clipboardText }
+        every { this@mockk.invoke() } answers { clipboard }
     }
 
     private val repository = ViewOnlyPendingImportRepositoryImpl()
@@ -265,7 +268,7 @@ class ImportVKVMTest {
                 .onClick()
             runCurrent()
 
-            verify(exactly = 1) { clearClipboard.invoke() }
+            verify(exactly = 1) { clearClipboard.invoke(pastedOwner) }
         }
 
     @Test
@@ -277,7 +280,7 @@ class ImportVKVMTest {
 
             vm.state.value.onBack()
 
-            verify(exactly = 1) { clearClipboard.invoke() }
+            verify(exactly = 1) { clearClipboard.invoke(pastedOwner) }
         }
 
     @Test
@@ -291,32 +294,35 @@ class ImportVKVMTest {
             vm.state.value.continueButton.onClick()
             runCurrent()
 
-            verify(exactly = 1) { clearClipboard.invoke() }
+            verify(exactly = 1) { clearClipboard.invoke(pastedOwner) }
             verify(exactly = 1) { navigationRouter.forward(AlreadyImportedVKArgs) }
         }
 
     @Test
-    fun replacementClipboardItemsSurviveBackAndContinue() =
+    fun cleanupHandOffKeepsTheOriginalPasteOwnerWithoutRereadingTheClipboard() =
         runTest {
             val first = vm()
             collect(first)
             paste(first)
-            clipboardText = "unrelated clipboard text"
+            val replacementOwner = mockk<ClipboardTextIdentity>()
+            clipboard = sample(replacementOwner)
             first.state.value.onBack()
 
             val second = vm()
             collect(second)
             paste(second)
-            clipboardText = "another replacement"
+            clipboard = sample(replacementOwner)
             second.state.value.continueButton.onClick()
             runCurrent()
 
-            verify(exactly = 0) { clearClipboard.invoke() }
+            verify(exactly = 2) { clearClipboard.invoke(pastedOwner) }
+            verify(exactly = 0) { clearClipboard.invoke(replacementOwner) }
+            verify(exactly = 2) { readClipboardText.invoke() }
             verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
         }
 
     @Test
-    fun anUnavailableClipboardReadKeepsTheFieldAndSkipsCleanup() =
+    fun anUnavailableReadKeepsTheFieldAndAnUnownedPasteSkipsCleanup() =
         runTest {
             val vm = vm()
             collect(vm)
@@ -324,12 +330,11 @@ class ImportVKVMTest {
             runCurrent()
             assertFalse(vm.state.value.continueButton.isEnabled)
 
-            paste(vm)
-            clipboardText = null
+            paste(vm, owner = null)
             vm.state.value.continueButton.onClick()
             runCurrent()
 
-            verify(exactly = 0) { clearClipboard.invoke() }
+            verify(exactly = 0) { clearClipboard.invoke(any()) }
             verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
         }
 
@@ -338,7 +343,7 @@ class ImportVKVMTest {
         runTest {
             val vm = vm()
             collect(vm)
-            clipboardText = TYPED
+            clipboard = sample(pastedOwner)
             type(vm, TYPED)
 
             vm.state.value.continueButton
@@ -346,7 +351,7 @@ class ImportVKVMTest {
             runCurrent()
             vm.state.value.onBack()
 
-            verify(exactly = 0) { clearClipboard.invoke() }
+            verify(exactly = 0) { clearClipboard.invoke(any()) }
             verify(exactly = 0) { readClipboardText.invoke() }
         }
 
@@ -396,10 +401,15 @@ class ImportVKVMTest {
         runCurrent()
     }
 
-    private fun TestScope.paste(vm: ImportVKVM) {
-        clipboardText = TYPED
+    private fun TestScope.paste(vm: ImportVKVM, owner: ClipboardTextIdentity? = pastedOwner) {
+        clipboard = sample(owner)
         vm.state.value.pasteButton.onClick()
         runCurrent()
+    }
+
+    private fun sample(owner: ClipboardTextIdentity?): ClipboardTextSample = mockk {
+        every { text } returns TYPED
+        every { ownership } returns owner
     }
 
     private fun vm(submitViewOnlyKey: SubmitViewOnlyKeyUseCase = submit) =

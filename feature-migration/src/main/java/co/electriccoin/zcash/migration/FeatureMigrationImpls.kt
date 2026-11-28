@@ -337,9 +337,9 @@ class MigrationAppHooksImpl(
         val scheduler = MigrationScheduler(context)
         val keys = if (accountKeyId == null) {
             launchNavigation.clearMigrationRequests()
+            scheduler.cancelWalletWorkAndWait()
             migrationLiveDriver.stopAll()
             migrationDriveOnce.awaitIdle()
-            scheduler.cancelWalletWorkAndWait()
             pendingMigrationSchedule.clear()
             pendingKeystone.clear()
             // Reset must cancel the worker chain even when the synchronizer has no account snapshot.

@@ -3,6 +3,7 @@ package co.electriccoin.zcash.work
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -387,5 +388,8 @@ class MigrationLiveDriverTest {
             // 1 + 1 + 4 + 1 = 7. The old single delay() would have left the repository stale for
             // the whole 250s span instead.
             verify(exactly = 7) { repository.publish("account-1", any()) }
+            coVerify(exactly = 7) { sdk.getMigrationStateUnreconciled() }
+            coVerify(exactly = 0) { sdk.getMigrationState() }
+            coVerify(exactly = 0) { sdk.hasOverdueTransfers() }
         }
 }

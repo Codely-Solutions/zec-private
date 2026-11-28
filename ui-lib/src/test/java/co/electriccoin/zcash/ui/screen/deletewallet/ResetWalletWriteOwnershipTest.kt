@@ -341,6 +341,36 @@ class ResetWalletWriteOwnershipTest {
     }
 
     @Test
+    fun setupRequestedDuringErasureIsRejectedBeforeItCanQueue() = runBlocking {
+        val fixture = Fixture()
+        val dispatcher = StandardTestDispatcher()
+        val repository = fixture.walletRepository(CoroutineScope(dispatcher))
+        val erasing = CompletableDeferred<Unit>()
+        val continueErasing = CompletableDeferred<Unit>()
+        coEvery { fixture.sdkData() } coAnswers {
+            erasing.complete(Unit)
+            continueErasing.await()
+        }
+        val reset = launch { fixture.reset()(keepFiles = false) }
+        try {
+            withTimeout(10.seconds) { erasing.await() }
+            val wallet = originalWallet()
+            val stale = repository.restoreWallet(wallet.network, wallet.seedPhrase, checkNotNull(wallet.birthday))
+            assertTrue(stale.isCompleted)
+            assertFailsWith<WalletInitializationConflictException> { stale.await() }
+            continueErasing.complete(Unit)
+            withTimeout(10.seconds) { reset.join() }
+            dispatcher.scheduler.runCurrent()
+            assertNull(fixture.walletProvider.getPersistableWallet())
+            assertEquals(OnboardingState.NONE, fixture.onboardingState())
+        } finally {
+            continueErasing.complete(Unit)
+            repository.scope.cancel()
+            repository.sharingScope.cancel()
+        }
+    }
+
+    @Test
     fun retryAfterProvisioningKeepsTheAcknowledgedRestoreRecord() = runBlocking {
         val fixture = Fixture()
         val repository = fixture.walletRepository()

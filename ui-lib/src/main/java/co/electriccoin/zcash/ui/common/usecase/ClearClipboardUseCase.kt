@@ -12,7 +12,7 @@ class ClearClipboardUseCase(
     private val context: Context
 ) {
     @Suppress("TooGenericExceptionCaught")
-    internal operator fun invoke(ownership: ClipboardTextIdentity) {
+    operator fun invoke(ownership: ClipboardTextIdentity) {
         try {
             val clipboard = context.getSystemService<ClipboardManager>()
             val current = clipboard.primaryClip?.plainTextIdentity()

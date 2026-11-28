@@ -262,21 +262,22 @@ class MigrationAppHooksResetTest {
             runCurrent()
 
             coVerify(exactly = 0) { accounts.getAllAccounts() }
-            verify(exactly = 0) { workManager.cancelAllWorkByTag(MigrationWorker::class.java.name) }
-            assertFalse(reset.isCompleted)
-
-            releaseEnteredDrive.complete(Unit)
-            runCurrent()
             verify(exactly = 1) { workManager.cancelAllWorkByTag(MigrationWorker::class.java.name) }
+            coVerify(exactly = 0) { driveOnce.awaitIdle() }
             assertFalse(reset.isCompleted)
 
             cancellation.set(Operation.SUCCESS)
             runCurrent()
+            coVerify(exactly = 1) { driveOnce.awaitIdle() }
+            assertFalse(reset.isCompleted)
+
+            releaseEnteredDrive.complete(Unit)
+            runCurrent()
             assertTrue(reset.isCompleted)
             coVerifyOrder {
+                workManager.cancelAllWorkByTag(MigrationWorker::class.java.name)
                 driver.stopAll()
                 driveOnce.awaitIdle()
-                workManager.cancelAllWorkByTag(MigrationWorker::class.java.name)
                 notifier.cancelWalletMigrationNotices()
             }
         } finally {

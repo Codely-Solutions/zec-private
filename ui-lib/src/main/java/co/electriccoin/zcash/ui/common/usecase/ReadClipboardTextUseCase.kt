@@ -13,7 +13,7 @@ class ReadClipboardTextUseCase(
     private val context: Context
 ) {
     @Suppress("TooGenericExceptionCaught") // A foreground ownership change can deny a clipboard read.
-    internal operator fun invoke(): ClipboardTextSample? =
+    operator fun invoke(): ClipboardTextSample? =
         try {
             context.getSystemService<ClipboardManager>().primaryClip?.readSample(context)
         } catch (_: RuntimeException) {
@@ -26,15 +26,15 @@ private fun ClipData.readSample(context: Context): ClipboardTextSample? =
         ClipboardTextSample(it, plainTextIdentity())
     }
 
-internal class ClipboardTextSample(val text: String, val ownership: ClipboardTextIdentity?)
+class ClipboardTextSample internal constructor(val text: String, val ownership: ClipboardTextIdentity?)
 
 /** Evidence for deleting a single plain-text item. It is kept in process memory only. */
-internal class ClipboardTextIdentity(
+class ClipboardTextIdentity internal constructor(
     private val timestamp: Long,
     private val label: String?,
     private val text: String,
 ) {
-    fun matches(other: ClipboardTextIdentity): Boolean =
+    internal fun matches(other: ClipboardTextIdentity): Boolean =
         timestamp == other.timestamp && label == other.label && text == other.text
 }
 

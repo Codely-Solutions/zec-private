@@ -5067,7 +5067,7 @@ index 459ac8e4e..6d1aa04df 100644
 -    }
 -
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
-index 294506ed1..86cdc55d7 100644
+index 294506ed1..95b5e9ea9 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.migration
@@ -5337,9 +5337,9 @@ index 294506ed1..86cdc55d7 100644
 +        val scheduler = MigrationScheduler(context)
 +        val keys = if (accountKeyId == null) {
 +            launchNavigation.clearMigrationRequests()
++            scheduler.cancelWalletWorkAndWait()
 +            migrationLiveDriver.stopAll()
 +            migrationDriveOnce.awaitIdle()
-+            scheduler.cancelWalletWorkAndWait()
 +            pendingMigrationSchedule.clear()
 +            pendingKeystone.clear()
 +            // Reset must cancel the worker chain even when the synchronizer has no account snapshot.
@@ -11393,20 +11393,22 @@ index b0f6f5e02..2e0b9e478 100644
 +        private const val ALARM_REQUEST_CODE = 0x30_0000
 +        private const val ACTION_TRANSFER_DUE = "co.electriccoin.zcash.migration.transfer_due"
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationLiveDriver.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationLiveDriver.kt
-index 41f7bb347..844ad09d1 100644
+index 41f7bb347..f2f3cdef4 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationLiveDriver.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationLiveDriver.kt
-@@ -13,0 +14 @@ import kotlinx.coroutines.delay
+@@ -5 +4,0 @@ import co.electriccoin.zcash.migration.migrationLog
+-import co.electriccoin.zcash.ui.common.repository.MigrationLiveReadout
+@@ -13,0 +13 @@ import kotlinx.coroutines.delay
 +import kotlinx.coroutines.joinAll
-@@ -48,0 +50,5 @@ interface MigrationLiveDriver {
+@@ -48,0 +49,5 @@ interface MigrationLiveDriver {
 +
 +    suspend fun stopAndJoin(accountKeyId: String)
 +
 +    /** Cancel and drain process-owned work before wallet erasure. */
 +    suspend fun stopAll()
-@@ -55,0 +62 @@ class MigrationLiveDriverImpl(
+@@ -55,0 +61 @@ class MigrationLiveDriverImpl(
 +    private val resetPending: () -> Boolean = { false },
-@@ -57,13 +63,0 @@ class MigrationLiveDriverImpl(
+@@ -57,13 +62,0 @@ class MigrationLiveDriverImpl(
 -    /**
 -     * Atomic per-account start-if-absent, race-free by construction: [ConcurrentHashMap] gives
 -     * an atomic `putIfAbsent`, and each job's own [Job.invokeOnCompletion] removes exactly the
@@ -11420,13 +11422,13 @@ index 41f7bb347..844ad09d1 100644
 -     * the winner is still active, this call is a no-op — see [startIfNotRunning] for why no
 -     * completion hook is attached in that case.
 -     */
-@@ -71,0 +66 @@ class MigrationLiveDriverImpl(
+@@ -71,0 +65 @@ class MigrationLiveDriverImpl(
 +    @Synchronized
-@@ -72,0 +68,3 @@ class MigrationLiveDriverImpl(
+@@ -72,0 +67,3 @@ class MigrationLiveDriverImpl(
 +        if (resetPending() || MigrationAccountRetirement.blocks(accountKeyId) ||
 +            runningJobs[accountKeyId]?.isCompleted == false
 +        ) return
-@@ -74,22 +72,3 @@ class MigrationLiveDriverImpl(
+@@ -74,22 +71,3 @@ class MigrationLiveDriverImpl(
 -        val existing = runningJobs.putIfAbsent(accountKeyId, candidate)
 -        if (existing == null) {
 -            candidate.invokeOnCompletion { runningJobs.remove(accountKeyId, candidate) }
@@ -11452,7 +11454,7 @@ index 41f7bb347..844ad09d1 100644
 +        runningJobs[accountKeyId] = candidate
 +        candidate.invokeOnCompletion { runningJobs.remove(accountKeyId, candidate) }
 +        candidate.start()
-@@ -101,0 +81,13 @@ class MigrationLiveDriverImpl(
+@@ -101,0 +80,13 @@ class MigrationLiveDriverImpl(
 +    override suspend fun stopAndJoin(accountKeyId: String) {
 +        runningJobs[accountKeyId]?.let {
 +            it.cancel()
@@ -11466,10 +11468,10 @@ index 41f7bb347..844ad09d1 100644
 +        jobs.joinAll()
 +    }
 +
-@@ -103 +95 @@ class MigrationLiveDriverImpl(
+@@ -103 +94 @@ class MigrationLiveDriverImpl(
 -        migrationLog("MigrationLiveDriver: starting live loop for $accountKeyId")
 +        migrationLog("MigrationLiveDriver: starting a migration loop.")
-@@ -116,3 +108,6 @@ class MigrationLiveDriverImpl(
+@@ -116,3 +107,6 @@ class MigrationLiveDriverImpl(
 -        getOrchardMigrationSdk(accountKeyId)?.let { sdk ->
 -            runCatching { migrationTransferStateRepository.publish(accountKeyId, sdk.readUnreconciledLiveReadout()) }
 -                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
@@ -11479,10 +11481,10 @@ index 41f7bb347..844ad09d1 100644
 +            }
 +        }.onFailure {
 +            if (it is kotlinx.coroutines.CancellationException) throw it
-@@ -125 +120 @@ class MigrationLiveDriverImpl(
+@@ -125 +119 @@ class MigrationLiveDriverImpl(
 -                        migrationLog("MigrationLiveDriver: SDK unavailable for $accountKeyId — stopping.")
 +                        migrationLog("MigrationLiveDriver: SDK unavailable. Stopping the loop.")
-@@ -128,12 +123,3 @@ class MigrationLiveDriverImpl(
+@@ -128,12 +122,3 @@ class MigrationLiveDriverImpl(
 -                val result =
 -                    migrationDriveOnce.run(
 -                        sdk,
@@ -11498,19 +11500,48 @@ index 41f7bb347..844ad09d1 100644
 +                val result = migrationDriveOnce.run(sdk, accountKeyId)
 +                if (result !is DriveOnceResult.LockBusy && result != DriveOnceResult.RemovalManaged) {
 +                    // A step actually ran (NextWake) or the migration reached a terminal state —
-@@ -151 +137 @@ class MigrationLiveDriverImpl(
+@@ -151 +136 @@ class MigrationLiveDriverImpl(
 -                    is DriveOnceResult.ReArmed -> {
 +                    is DriveOnceResult.NextWake -> {
-@@ -172,2 +158,2 @@ class MigrationLiveDriverImpl(
+@@ -172,2 +157,2 @@ class MigrationLiveDriverImpl(
 -                    DriveOnceResult.Terminal -> {
 -                        migrationLog("MigrationLiveDriver: $accountKeyId reached a terminal state — stopping loop.")
 +                    DriveOnceResult.RemovalManaged, DriveOnceResult.Terminal -> {
 +                        migrationLog("MigrationLiveDriver: no admitted work. Stopping the loop.")
-@@ -191,3 +177 @@ class MigrationLiveDriverImpl(
+@@ -191,3 +176 @@ class MigrationLiveDriverImpl(
 -                    "MigrationLiveDriver: step failed for $accountKeyId (transient) — retrying in " +
 -                        "${MIN_REARM_SECONDS}s.",
 -                    e
 +                    "MigrationLiveDriver: step failed (${e.javaClass.simpleName}). Retrying."
+@@ -221,9 +204 @@ class MigrationLiveDriverImpl(
+-    /**
+-     * runCatching: a failed read (e.g. "database is locked" outlasting the SDK's own bounded retry)
+-     * must not kill this loop the way a failed drive step would — unlike [MigrationDriveOnce.run]'s
+-     * own work, this publish is a side-channel for OTHER screens' benefit, not something this loop's
+-     * own control flow depends on (2026-08-06 Fable review: an unguarded read here escaping to the
+-     * outer catch stopped the whole live-driver loop mid-migration on a transient DB-lock read
+-     * failure, worse than having no publish at all). Skipping just leaves the repository's
+-     * last-published value in place until the next successful read.
+-     */
++    /** Display reads stay outside the drive guard and preserve the last readout on transient failure. */
+@@ -231,15 +206,2 @@ class MigrationLiveDriverImpl(
+-        runCatching {
+-            MigrationLiveReadout(
+-                states = sdk.getMigrationTransferStates(),
+-                estimatedTip = sdk.estimatedChainTip(),
+-                estimatedSecondsPerBlock = sdk.estimatedSecondsPerBlock(),
+-                // Both added 2026-08-07 so the Home banner (MigrationHomeMessageSourceImpl) can
+-                // observe this same readout instead of independently calling getMigrationState()/
+-                // hasOverdueTransfers() itself — those two are on the SDK's mutex-gated `logged`
+-                // lane, the exact mechanism that produced a live-reproduced ~10-16s Home-banner
+-                // load delay tonight.
+-                migrationState = sdk.getMigrationState(),
+-                hasOverdueTransfers = sdk.hasOverdueTransfers(),
+-                nu7ActivationHeight = sdk.nu7ActivationHeight,
+-            )
+-        }.onSuccess { migrationTransferStateRepository.publish(accountKeyId, it) }
++        runCatching { sdk.readUnreconciledLiveReadout() }
++            .onSuccess { migrationTransferStateRepository.publish(accountKeyId, it) }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt
 index 1886de6a8..139bac236 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt
@@ -12159,10 +12190,10 @@ index 698a60fbd..66791cab1 100644
 +        }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationAppHooksResetTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationAppHooksResetTest.kt
 new file mode 100644
-index 000000000..9c823801f
+index 000000000..800b8b6da
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationAppHooksResetTest.kt
-@@ -0,0 +1,474 @@
+@@ -0,0 +1,475 @@
 +package co.electriccoin.zcash.migration
 +
 +import android.content.Context
@@ -12427,21 +12458,22 @@ index 000000000..9c823801f
 +            runCurrent()
 +
 +            coVerify(exactly = 0) { accounts.getAllAccounts() }
-+            verify(exactly = 0) { workManager.cancelAllWorkByTag(MigrationWorker::class.java.name) }
-+            assertFalse(reset.isCompleted)
-+
-+            releaseEnteredDrive.complete(Unit)
-+            runCurrent()
 +            verify(exactly = 1) { workManager.cancelAllWorkByTag(MigrationWorker::class.java.name) }
++            coVerify(exactly = 0) { driveOnce.awaitIdle() }
 +            assertFalse(reset.isCompleted)
 +
 +            cancellation.set(Operation.SUCCESS)
 +            runCurrent()
++            coVerify(exactly = 1) { driveOnce.awaitIdle() }
++            assertFalse(reset.isCompleted)
++
++            releaseEnteredDrive.complete(Unit)
++            runCurrent()
 +            assertTrue(reset.isCompleted)
 +            coVerifyOrder {
++                workManager.cancelAllWorkByTag(MigrationWorker::class.java.name)
 +                driver.stopAll()
 +                driveOnce.awaitIdle()
-+                workManager.cancelAllWorkByTag(MigrationWorker::class.java.name)
 +                notifier.cancelWalletMigrationNotices()
 +            }
 +        } finally {
@@ -17749,21 +17781,23 @@ index 000000000..9bef23d37
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationLiveDriverTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationLiveDriverTest.kt
-index 4a5eda3b1..c368e88d9 100644
+index 4a5eda3b1..5a0f73bc8 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationLiveDriverTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationLiveDriverTest.kt
-@@ -9,0 +10,3 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -5,0 +6 @@ import io.mockk.coEvery
++import io.mockk.coVerify
+@@ -9,0 +11,3 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.launch
-@@ -11,0 +15 @@ import kotlinx.coroutines.test.advanceUntilIdle
+@@ -11,0 +16 @@ import kotlinx.coroutines.test.advanceUntilIdle
 +import kotlinx.coroutines.test.runCurrent
-@@ -12,0 +17 @@ import kotlinx.coroutines.test.runTest
+@@ -12,0 +18 @@ import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.withContext
-@@ -14,0 +20,2 @@ import kotlin.test.assertEquals
+@@ -14,0 +21,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertTrue
-@@ -18,0 +26,56 @@ class MigrationLiveDriverTest {
+@@ -18,0 +27,56 @@ class MigrationLiveDriverTest {
 +    @Test
 +    fun aTransientSdkOpenFailureDuringPrimingDoesNotStopTheFirstDrive() = runTest {
 +        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
@@ -17820,72 +17854,76 @@ index 4a5eda3b1..c368e88d9 100644
 +        assertTrue(stopped.isCompleted)
 +    }
 +
-@@ -25 +88 @@ class MigrationLiveDriverTest {
+@@ -25 +89 @@ class MigrationLiveDriverTest {
 -                    coEvery { run(any(), any(), any(), any()) } coAnswers {
 +                    coEvery { run(any(), any()) } coAnswers {
-@@ -51 +114 @@ class MigrationLiveDriverTest {
+@@ -51 +115 @@ class MigrationLiveDriverTest {
 -    fun `the loop re-arms using the ReArmed delay, and stops on Terminal`() =
 +    fun `the loop re-arms using the next wake delay, and stops on Terminal`() =
-@@ -56 +119 @@ class MigrationLiveDriverTest {
+@@ -56 +120 @@ class MigrationLiveDriverTest {
 -                    coEvery { run(any(), any(), any(), any()) } coAnswers {
 +                    coEvery { run(any(), any()) } coAnswers {
-@@ -58 +121 @@ class MigrationLiveDriverTest {
+@@ -58 +122 @@ class MigrationLiveDriverTest {
 -                        if (runCallCount < 3) DriveOnceResult.ReArmed(90.seconds) else DriveOnceResult.Terminal
 +                        if (runCallCount < 3) DriveOnceResult.NextWake(90.seconds) else DriveOnceResult.Terminal
-@@ -81 +144 @@ class MigrationLiveDriverTest {
+@@ -81 +145 @@ class MigrationLiveDriverTest {
 -    fun `a floorless ReArmed delay is floored, not spun on tightly`() =
 +    fun `a floorless next wake delay is floored, not spun on tightly`() =
-@@ -86 +149 @@ class MigrationLiveDriverTest {
+@@ -86 +150 @@ class MigrationLiveDriverTest {
 -                    coEvery { run(any(), any(), any(), any()) } coAnswers {
 +                    coEvery { run(any(), any()) } coAnswers {
-@@ -91 +154 @@ class MigrationLiveDriverTest {
+@@ -91 +155 @@ class MigrationLiveDriverTest {
 -                            DriveOnceResult.ReArmed(kotlin.time.Duration.ZERO)
 +                            DriveOnceResult.NextWake(kotlin.time.Duration.ZERO)
-@@ -111 +174 @@ class MigrationLiveDriverTest {
+@@ -111 +175 @@ class MigrationLiveDriverTest {
 -            assertEquals(1, runCallCount, "the loop must floor a zero/near-zero ReArmed delay, not spin")
 +            assertEquals(1, runCallCount, "the loop must floor a zero/near-zero next wake delay, not spin")
-@@ -117 +180 @@ class MigrationLiveDriverTest {
+@@ -117 +181 @@ class MigrationLiveDriverTest {
 -    fun `an unfloored ReArmed delay (respectAntiSpinFloor=false) is NOT floored, chains back-to-back`() =
 +    fun `an unfloored next wake delay (respectAntiSpinFloor=false) is NOT floored, chains back-to-back`() =
-@@ -122 +185 @@ class MigrationLiveDriverTest {
+@@ -122 +186 @@ class MigrationLiveDriverTest {
 -                    coEvery { run(any(), any(), any(), any()) } coAnswers {
 +                    coEvery { run(any(), any()) } coAnswers {
-@@ -127 +190 @@ class MigrationLiveDriverTest {
+@@ -127 +191 @@ class MigrationLiveDriverTest {
 -                            DriveOnceResult.ReArmed(1.seconds, respectAntiSpinFloor = false)
 +                            DriveOnceResult.NextWake(1.seconds, respectAntiSpinFloor = false)
-@@ -161 +224 @@ class MigrationLiveDriverTest {
+@@ -161 +225 @@ class MigrationLiveDriverTest {
 -                    coEvery { run(any(), any(), any(), any()) } coAnswers {
 +                    coEvery { run(any(), any()) } coAnswers {
-@@ -178 +241 @@ class MigrationLiveDriverTest {
+@@ -178 +242 @@ class MigrationLiveDriverTest {
 -            assertEquals(2, runCallCount, "LockBusy must retry using its own retryDelay, not the floored ReArmed floor")
 +            assertEquals(2, runCallCount, "LockBusy must retry using its own retryDelay, not the NextWake floor")
-@@ -187 +250 @@ class MigrationLiveDriverTest {
+@@ -187 +251 @@ class MigrationLiveDriverTest {
 -                    coEvery { run(any(), any(), any(), any()) } coAnswers {
 +                    coEvery { run(any(), any()) } coAnswers {
-@@ -193 +256 @@ class MigrationLiveDriverTest {
+@@ -193 +257 @@ class MigrationLiveDriverTest {
 -                            2 -> DriveOnceResult.ReArmed(1.seconds)
 +                            2 -> DriveOnceResult.NextWake(1.seconds)
-@@ -214 +277 @@ class MigrationLiveDriverTest {
+@@ -214 +278 @@ class MigrationLiveDriverTest {
 -            // 2026-08-0X) on top of the 2 step-driven publishes (ReArmed, Terminal — LockBusy still
 +            // 2026-08-0X) on top of the 2 step-driven publishes (NextWake, Terminal — LockBusy still
-@@ -229 +292 @@ class MigrationLiveDriverTest {
+@@ -229 +293 @@ class MigrationLiveDriverTest {
 -                    coEvery { run(any(), any(), any(), any()) } coAnswers {
 +                    coEvery { run(any(), any()) } coAnswers {
-@@ -263 +326 @@ class MigrationLiveDriverTest {
+@@ -263 +327 @@ class MigrationLiveDriverTest {
 -                    coEvery { run(any(), any(), any(), any()) } coAnswers {
 +                    coEvery { run(any(), any()) } coAnswers {
-@@ -265 +328 @@ class MigrationLiveDriverTest {
+@@ -265 +329 @@ class MigrationLiveDriverTest {
 -                        if (runCallCount < 3) DriveOnceResult.ReArmed(1.seconds) else DriveOnceResult.Terminal
 +                        if (runCallCount < 3) DriveOnceResult.NextWake(1.seconds) else DriveOnceResult.Terminal
-@@ -300 +363 @@ class MigrationLiveDriverTest {
+@@ -300 +364 @@ class MigrationLiveDriverTest {
 -                    coEvery { run(any(), any(), any(), any()) } coAnswers {
 +                    coEvery { run(any(), any()) } coAnswers {
-@@ -305 +368 @@ class MigrationLiveDriverTest {
+@@ -305 +369 @@ class MigrationLiveDriverTest {
 -                        if (runCallCount < 2) DriveOnceResult.ReArmed(250.seconds) else DriveOnceResult.Terminal
 +                        if (runCallCount < 2) DriveOnceResult.NextWake(250.seconds) else DriveOnceResult.Terminal
-@@ -322 +385 @@ class MigrationLiveDriverTest {
+@@ -322 +386 @@ class MigrationLiveDriverTest {
 -            // one publish for the ReArmed call itself, then one more every 60s across the 250s
 +            // one publish for the NextWake call itself, then one more every 60s across the 250s
+@@ -326,0 +391,3 @@ class MigrationLiveDriverTest {
++            coVerify(exactly = 7) { sdk.getMigrationStateUnreconciled() }
++            coVerify(exactly = 0) { sdk.getMigrationState() }
++            coVerify(exactly = 0) { sdk.hasOverdueTransfers() }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationTransferDueReceiverTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationTransferDueReceiverTest.kt
 new file mode 100644
 index 000000000..96f7af97c
@@ -18946,7 +18984,7 @@ index 016bc369c..5022cbb87 100644
 @@ -110,0 +121 @@ internal object ImportVKTag {
 +    const val PASTE_BUTTON = "view_only_paste_button"
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
-index 2e49e9a37..a7a14af72 100644
+index 2e49e9a37..99e97b614 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -18954,27 +18992,27 @@ index 2e49e9a37..a7a14af72 100644
 @@ -5,0 +7,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -9,0 +13 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
+@@ -9,0 +13,2 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
++import co.electriccoin.zcash.ui.common.usecase.ClipboardTextIdentity
 +import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
-@@ -18,0 +23 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
+@@ -18,0 +24 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.showFrom
-@@ -36,4 +41,2 @@ import kotlin.time.Duration.Companion.milliseconds
+@@ -36,4 +42 @@ import kotlin.time.Duration.Companion.milliseconds
 - * The keyboard pastes into the field directly, so a paste is recognised by a single edit that adds
 - * a long run of text. When one happened, the clipboard is cleared on Continue and on back, so the
 - * key does not stay there. The clipboard is never read: on recent Android versions every read
 - * shows a system notice.
-+ * The Paste action remembers the clipboard text it read. On Continue or Back, it clears the
-+ * clipboard only if the text still matches the pasted item.
++ * Paste saves the item's ownership. Accepted Continue or Back can clear the same clipboard item.
 @@ -45,0 +49 @@ internal class ImportVKVM(
 +    private val readClipboardText: ReadClipboardTextUseCase,
 @@ -49,0 +54 @@ internal class ImportVKVM(
 +    private val sourceEntryId: String? = null,
 @@ -57 +62 @@ internal class ImportVKVM(
 -    private var hasPasted = false
-+    private var pastedClipboardText: String? = null
++    private var clipboardOwnership: ClipboardTextIdentity? = null
 @@ -83,0 +89,2 @@ internal class ImportVKVM(
 +        navigationRouter.discardResultFrom(sourceEntryId)
-+        pastedClipboardText = null
++        clipboardOwnership = null
 @@ -94,0 +102 @@ internal class ImportVKVM(
 +        onPasteClick = ::onPasteClick,
 @@ -101 +108,0 @@ internal class ImportVKVM(
@@ -18983,8 +19021,8 @@ index 2e49e9a37..a7a14af72 100644
 +    private fun onPasteClick() {
 +        if (isSubmitting.value) return
 +        val pasted = readClipboardText() ?: return
-+        pastedClipboardText = pasted
-+        text.value = pasted
++        clipboardOwnership = pasted.ownership
++        text.value = pasted.text
 +    }
 +
 @@ -116 +130,3 @@ internal class ImportVKVM(
@@ -19012,9 +19050,9 @@ index 2e49e9a37..a7a14af72 100644
 -    private companion object {
 -        /** An edit that adds at least this many characters at once is taken for a paste. */
 -        const val PASTED_LENGTH = 20
-+        val pasted = pastedClipboardText ?: return
-+        pastedClipboardText = null
-+        if (readClipboardText() == pasted) clearClipboard()
++        val ownership = clipboardOwnership ?: return
++        clipboardOwnership = null
++        clearClipboard(ownership)
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKView.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKView.kt
 index 94b4257dc..228c2f096 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKView.kt
@@ -19863,70 +19901,83 @@ index 000000000..64a4f00b3
 +    }
 +}
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt
-index 88e642863..2955e301e 100644
+index 88e642863..8b918ef2b 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt
-@@ -9,0 +10 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
+@@ -9,0 +10,3 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
++import co.electriccoin.zcash.ui.common.usecase.ClipboardTextIdentity
++import co.electriccoin.zcash.ui.common.usecase.ClipboardTextSample
 +import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
-@@ -11,0 +13 @@ import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
+@@ -11,0 +15 @@ import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ViewOnlyAccountFixtures
-@@ -23,0 +26 @@ import io.mockk.coVerify
+@@ -23,0 +28 @@ import io.mockk.coVerify
 +import io.mockk.every
-@@ -51,2 +54,2 @@ import kotlin.test.assertTrue
+@@ -51,2 +56,2 @@ import kotlin.test.assertTrue
 - * Continue can be tried again. A pasted key is wiped from the clipboard on Continue and on back, and
 - * the key never shows up in the state's text.
 + * Continue can be tried again. An explicitly pasted item is cleared if it still matches the
 + * clipboard on Back or accepted Continue. The key is redacted from the state's string form.
-@@ -59,0 +63,5 @@ class ImportVKVMTest {
-+    private var clipboardText: String? = null
+@@ -59,0 +65,6 @@ class ImportVKVMTest {
++    private val pastedOwner = mockk<ClipboardTextIdentity>()
++    private var clipboard: ClipboardTextSample? = null
 +    private val readClipboardText = mockk<ReadClipboardTextUseCase> {
-+        every { this@mockk.invoke() } answers { clipboardText }
++        every { this@mockk.invoke() } answers { clipboard }
 +    }
 +
-@@ -254 +262 @@ class ImportVKVMTest {
+@@ -254 +265 @@ class ImportVKVMTest {
 -            type(vm, TYPED)
 +            paste(vm)
-@@ -268 +276 @@ class ImportVKVMTest {
+@@ -260 +271 @@ class ImportVKVMTest {
+-            verify(exactly = 1) { clearClipboard.invoke() }
++            verify(exactly = 1) { clearClipboard.invoke(pastedOwner) }
+@@ -268 +279 @@ class ImportVKVMTest {
 -            type(vm, TYPED)
 +            paste(vm)
-@@ -276 +284 @@ class ImportVKVMTest {
--    fun aTypedKeyLeavesTheClipboardAlone() =
+@@ -272 +283,56 @@ class ImportVKVMTest {
+-            verify(exactly = 1) { clearClipboard.invoke() }
++            verify(exactly = 1) { clearClipboard.invoke(pastedOwner) }
++        }
++
++    @Test
 +    fun aPastedKeyIsWipedWhenItWasAlreadyImported() =
-@@ -277,0 +286 @@ class ImportVKVMTest {
++        runTest {
 +            result = SubmitViewOnlyKeyResult.AlreadyImported
-@@ -280 +289,54 @@ class ImportVKVMTest {
--            TYPED.forEachIndexed { index, _ -> type(vm, TYPED.substring(0, index + 1)) }
++            val vm = vm()
++            collect(vm)
 +            paste(vm)
 +
 +            vm.state.value.continueButton.onClick()
 +            runCurrent()
 +
-+            verify(exactly = 1) { clearClipboard.invoke() }
++            verify(exactly = 1) { clearClipboard.invoke(pastedOwner) }
 +            verify(exactly = 1) { navigationRouter.forward(AlreadyImportedVKArgs) }
 +        }
 +
 +    @Test
-+    fun replacementClipboardItemsSurviveBackAndContinue() =
++    fun cleanupHandOffKeepsTheOriginalPasteOwnerWithoutRereadingTheClipboard() =
 +        runTest {
 +            val first = vm()
 +            collect(first)
 +            paste(first)
-+            clipboardText = "unrelated clipboard text"
++            val replacementOwner = mockk<ClipboardTextIdentity>()
++            clipboard = sample(replacementOwner)
 +            first.state.value.onBack()
 +
 +            val second = vm()
 +            collect(second)
 +            paste(second)
-+            clipboardText = "another replacement"
++            clipboard = sample(replacementOwner)
 +            second.state.value.continueButton.onClick()
 +            runCurrent()
 +
-+            verify(exactly = 0) { clearClipboard.invoke() }
++            verify(exactly = 2) { clearClipboard.invoke(pastedOwner) }
++            verify(exactly = 0) { clearClipboard.invoke(replacementOwner) }
++            verify(exactly = 2) { readClipboardText.invoke() }
 +            verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
 +        }
 +
 +    @Test
-+    fun anUnavailableClipboardReadKeepsTheFieldAndSkipsCleanup() =
++    fun anUnavailableReadKeepsTheFieldAndAnUnownedPasteSkipsCleanup() =
 +        runTest {
 +            val vm = vm()
 +            collect(vm)
@@ -19934,34 +19985,38 @@ index 88e642863..2955e301e 100644
 +            runCurrent()
 +            assertFalse(vm.state.value.continueButton.isEnabled)
 +
-+            paste(vm)
-+            clipboardText = null
++            paste(vm, owner = null)
 +            vm.state.value.continueButton.onClick()
 +            runCurrent()
 +
-+            verify(exactly = 0) { clearClipboard.invoke() }
++            verify(exactly = 0) { clearClipboard.invoke(any()) }
 +            verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
-+        }
-+
-+    @Test
+@@ -276 +342 @@ class ImportVKVMTest {
+-    fun aTypedKeyLeavesTheClipboardAlone() =
 +    fun oneLongFieldEditLeavesTheClipboardAlone() =
-+        runTest {
-+            val vm = vm()
-+            collect(vm)
-+            clipboardText = TYPED
+@@ -280 +346,2 @@ class ImportVKVMTest {
+-            TYPED.forEachIndexed { index, _ -> type(vm, TYPED.substring(0, index + 1)) }
++            clipboard = sample(pastedOwner)
 +            type(vm, TYPED)
-@@ -287,0 +350 @@ class ImportVKVMTest {
+@@ -287 +354,2 @@ class ImportVKVMTest {
+-            verify(exactly = 0) { clearClipboard.invoke() }
++            verify(exactly = 0) { clearClipboard.invoke(any()) }
 +            verify(exactly = 0) { readClipboardText.invoke() }
-@@ -335,0 +399,6 @@ class ImportVKVMTest {
-+    private fun TestScope.paste(vm: ImportVKVM) {
-+        clipboardText = TYPED
+@@ -335,0 +404,11 @@ class ImportVKVMTest {
++    private fun TestScope.paste(vm: ImportVKVM, owner: ClipboardTextIdentity? = pastedOwner) {
++        clipboard = sample(owner)
 +        vm.state.value.pasteButton.onClick()
 +        runCurrent()
 +    }
 +
-@@ -338,0 +408 @@ class ImportVKVMTest {
++    private fun sample(owner: ClipboardTextIdentity?): ClipboardTextSample = mockk {
++        every { text } returns TYPED
++        every { ownership } returns owner
++    }
++
+@@ -338,0 +418 @@ class ImportVKVMTest {
 +            readClipboardText = readClipboardText,
-@@ -361,0 +432 @@ class ImportVKVMTest {
+@@ -361,0 +442 @@ class ImportVKVMTest {
 +            walletEnrollment = ViewOnlyAccountFixtures.enrollmentAccess(),
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt
 index 3b9ca0b94..668e2d83e 100644
@@ -50609,10 +50664,10 @@ index 000000000..2daf70fc6
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt
 new file mode 100644
-index 000000000..6576aa191
+index 000000000..368fc3ae7
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,85 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
@@ -50639,6 +50694,9 @@ index 000000000..6576aa191
 +    @Volatile private var blocked = false
 +    @Volatile private var resetting = false
 +
++    internal val setupAdmissionVersion: Long?
++        get() = setupVersion.value.takeIf { !resetting && progressStore?.isPending?.value != true }
++
 +    fun token(): Long = generation.value
 +
 +    internal fun permits(token: Long): Boolean =
@@ -50660,7 +50718,7 @@ index 000000000..6576aa191
 +    internal fun permitsEnrollment(token: WalletEnrollmentToken): Boolean = permits(token.wallet)
 +
 +    internal suspend fun <T> withWalletSetup(version: Long, block: suspend () -> T): T? = setup.withLock {
-+        if (!resetting && progressStore?.isPending?.value != true && setupVersion.value == version) block() else null
++        if (setupAdmissionVersion == version) block() else null
 +    }
 +
 +    /** Closes admission before draining setup, SDK recovery and writes in acquisition order. */
@@ -53767,7 +53825,7 @@ index 26bf877f4..d7cb1f713 100644
 +    } == true
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt
-index fa652b038..3cdb374b7 100644
+index fa652b038..ccd768b27 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt
 @@ -6 +5,0 @@ import androidx.annotation.VisibleForTesting
@@ -54111,7 +54169,7 @@ index fa652b038..3cdb374b7 100644
 +                finishExistingWalletInitialization(stored, version, setupVersion)
 +            }
 +        }
-@@ -332,14 +438,6 @@ class WalletRepositoryImpl(
+@@ -332,14 +438,8 @@ class WalletRepositoryImpl(
 -    override fun createNewWallet() {
 -        scope.launch {
 -            walletMutation.withLock {
@@ -54130,15 +54188,17 @@ index fa652b038..3cdb374b7 100644
 +        synchronized(initializationLock) {
 +            retirePreviousSetup()
 +            val accepted = acceptedInitialization
-+            if (accepted != null && activeInitialization == null) {
++            if (accepted != null && activeInitialization == null &&
++                accepted.setupVersion == walletWriteAccess.setupAdmissionVersion
++            ) {
 +                startWalletInitialization(accepted)
-@@ -354 +452,2 @@ class WalletRepositoryImpl(
+@@ -354 +454,2 @@ class WalletRepositoryImpl(
 -    private suspend fun persistOnboardingStateInternal(onboardingState: OnboardingState) {
 +    private suspend fun persistOnboardingStateInternal(onboardingState: OnboardingState, setupVersion: Long) {
 +        onboardingStateBeforeCommit.value = setupVersion to readOnboardingState()
-@@ -358,0 +458 @@ class WalletRepositoryImpl(
+@@ -358,0 +460 @@ class WalletRepositoryImpl(
 +        onboardingStateBeforeCommit.value = null
-@@ -360,0 +461,8 @@ class WalletRepositoryImpl(
+@@ -360,0 +463,8 @@ class WalletRepositoryImpl(
 +    private suspend fun readOnboardingState(): OnboardingState =
 +        uncommittedOnboardingState() ?: OnboardingState.fromNumber(
 +            StandardPreferenceKeys.ONBOARDING_STATE.getValue(standardPreferenceProvider())
@@ -54147,7 +54207,7 @@ index fa652b038..3cdb374b7 100644
 +    private fun uncommittedOnboardingState(): OnboardingState? =
 +        onboardingStateBeforeCommit.value?.takeIf { it.first == walletWriteAccess.setupVersion.value }?.second
 +
-@@ -372,4 +480,13 @@ class WalletRepositoryImpl(
+@@ -372,4 +482,13 @@ class WalletRepositoryImpl(
 -        birthday: BlockHeight
 -    ) {
 -        scope.launch {
@@ -54165,14 +54225,14 @@ index fa652b038..3cdb374b7 100644
 +            isTorEnabledStorageProvider.store(request.enableTor)
 +            transportGate?.requireWalletMode(request.enableTor)
 +            try {
-@@ -377 +494 @@ class WalletRepositoryImpl(
+@@ -377 +496 @@ class WalletRepositoryImpl(
 -                    PersistableWallet(
 +                    stored ?: candidate ?: PersistableWallet(
-@@ -384 +501,2 @@ class WalletRepositoryImpl(
+@@ -384 +503,2 @@ class WalletRepositoryImpl(
 -                persistWalletInternal(restoredWallet)
 +                if (candidate == null) candidate = restoredWallet
 +                commitSeed(restoredWallet, stored)
-@@ -388 +506,152 @@ class WalletRepositoryImpl(
+@@ -388 +508,152 @@ class WalletRepositoryImpl(
 -                persistOnboardingStateInternal(OnboardingState.READY)
 +                persistOnboardingStateInternal(OnboardingState.READY, setupVersion)
 +            } finally {
@@ -54231,10 +54291,10 @@ index fa652b038..3cdb374b7 100644
 +        operation: suspend WalletInitializationOperation.(PersistableWallet?, Long) -> Unit
 +    ): Deferred<Unit> =
 +        synchronized(initializationLock) {
-+            val setupVersion = walletWriteAccess.setupVersion.value
++            val setupVersion = walletWriteAccess.setupAdmissionVersion
 +            retirePreviousSetup()
 +            val accepted = acceptedInitialization
-+            if (accepted != null && accepted.request != request) {
++            if (setupVersion == null || (accepted != null && accepted.request != request)) {
 +                CompletableDeferred<Unit>().apply { completeExceptionally(WalletInitializationConflictException()) }
 +            } else {
 +                activeInitialization ?: startWalletInitialization(
@@ -54326,9 +54386,9 @@ index fa652b038..3cdb374b7 100644
 +                persistableWalletProvider.store(wallet)
 +            } else if (!seedWriteAcknowledged) {
 +                persistableWalletProvider.recommitSetup(stored)
-@@ -389,0 +659 @@ class WalletRepositoryImpl(
+@@ -389,0 +661 @@ class WalletRepositoryImpl(
 +            seedWriteAcknowledged = true
-@@ -391,0 +662,32 @@ class WalletRepositoryImpl(
+@@ -391,0 +664,32 @@ class WalletRepositoryImpl(
 +
 +    private sealed interface WalletInitializationRequest {
 +        data object Create : WalletInitializationRequest
@@ -54361,7 +54421,7 @@ index fa652b038..3cdb374b7 100644
 +    INCOMPLETE,
 +    RUNNING,
 +    FAILED
-@@ -399,5 +701,2 @@ class WalletRepositoryImpl(
+@@ -399,5 +703,2 @@ class WalletRepositoryImpl(
 - * Every other [OnboardingState] resolves to [SecretState.NONE], a stored wallet notwithstanding.
 - * [OnboardingState.NEEDS_WARN] and [OnboardingState.NEEDS_BACKUP] are ordinals of an earlier
 - * onboarding flow that nothing writes any more — [WalletRepositoryImpl] only ever persists
@@ -54369,9 +54429,9 @@ index fa652b038..3cdb374b7 100644
 - * completion, so routing a wallet found under them back to onboarding is the intended outcome.
 + * A stored wallet from an earlier setup must pass app-access authentication before onboarding
 + * continues. A wallet stored by the current setup retains the first-run onboarding grant.
-@@ -408,0 +708 @@ internal fun resolveSecretState(
+@@ -408,0 +710 @@ internal fun resolveSecretState(
 +    storedByCurrentSetup: Boolean = false,
-@@ -412,0 +713,2 @@ internal fun resolveSecretState(
+@@ -412,0 +715,2 @@ internal fun resolveSecretState(
 +        onboardingState != OnboardingState.NONE && !hasWallet -> SecretState.UNAVAILABLE
 +        hasWallet -> if (storedByCurrentSetup) SecretState.SETTING_UP else SecretState.INCOMPLETE
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepository.kt
@@ -54854,7 +54914,7 @@ index 64b11a885..ff88a42a3 100644
 +        }
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ClearClipboardUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ClearClipboardUseCase.kt
-index 3b293edcc..1365b50e3 100644
+index 3b293edcc..a688f34d2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ClearClipboardUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ClearClipboardUseCase.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -54867,7 +54927,7 @@ index 3b293edcc..1365b50e3 100644
 + * Best-effort cleanup of the single sensitive clipboard item that supplied an explicit paste.
 @@ -18 +15 @@ class ClearClipboardUseCase(
 -    operator fun invoke() {
-+    internal operator fun invoke(ownership: ClipboardTextIdentity) {
++    operator fun invoke(ownership: ClipboardTextIdentity) {
 @@ -21,4 +18,3 @@ class ClearClipboardUseCase(
 -            if (AndroidApiVersion.isAtLeastP) {
 -                clipboard.clearPrimaryClip()
@@ -59053,7 +59113,7 @@ index db95c0420..a67d9c55a 100644
 +
 +private const val OUTCOME_WRITE_ATTEMPTS = 3
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ReadClipboardTextUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ReadClipboardTextUseCase.kt
-index eb7d61b0d..3dc71fa01 100644
+index eb7d61b0d..158090118 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ReadClipboardTextUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ReadClipboardTextUseCase.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -59070,7 +59130,7 @@ index eb7d61b0d..3dc71fa01 100644
 -            ?.toString()
 -            ?.takeIf { it.isNotBlank() }
 +    @Suppress("TooGenericExceptionCaught") // A foreground ownership change can deny a clipboard read.
-+    internal operator fun invoke(): ClipboardTextSample? =
++    operator fun invoke(): ClipboardTextSample? =
 +        try {
 +            context.getSystemService<ClipboardManager>().primaryClip?.readSample(context)
 +        } catch (_: RuntimeException) {
@@ -59083,15 +59143,15 @@ index eb7d61b0d..3dc71fa01 100644
 +        ClipboardTextSample(it, plainTextIdentity())
 +    }
 +
-+internal class ClipboardTextSample(val text: String, val ownership: ClipboardTextIdentity?)
++class ClipboardTextSample internal constructor(val text: String, val ownership: ClipboardTextIdentity?)
 +
 +/** Evidence for deleting a single plain-text item. It is kept in process memory only. */
-+internal class ClipboardTextIdentity(
++class ClipboardTextIdentity internal constructor(
 +    private val timestamp: Long,
 +    private val label: String?,
 +    private val text: String,
 +) {
-+    fun matches(other: ClipboardTextIdentity): Boolean =
++    internal fun matches(other: ClipboardTextIdentity): Boolean =
 +        timestamp == other.timestamp && label == other.label && text == other.text
 +}
 +
@@ -108696,10 +108756,10 @@ index 000000000..78644cb63
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt
 new file mode 100644
-index 000000000..975b12a4c
+index 000000000..c81644bda
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt
-@@ -0,0 +1,558 @@
+@@ -0,0 +1,588 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.app.Application
@@ -109037,6 +109097,36 @@ index 000000000..975b12a4c
 +            assertNull(fixture.walletProvider.getPersistableWallet())
 +            assertEquals(OnboardingState.NONE, fixture.onboardingState())
 +        } finally {
++            repository.scope.cancel()
++            repository.sharingScope.cancel()
++        }
++    }
++
++    @Test
++    fun setupRequestedDuringErasureIsRejectedBeforeItCanQueue() = runBlocking {
++        val fixture = Fixture()
++        val dispatcher = StandardTestDispatcher()
++        val repository = fixture.walletRepository(CoroutineScope(dispatcher))
++        val erasing = CompletableDeferred<Unit>()
++        val continueErasing = CompletableDeferred<Unit>()
++        coEvery { fixture.sdkData() } coAnswers {
++            erasing.complete(Unit)
++            continueErasing.await()
++        }
++        val reset = launch { fixture.reset()(keepFiles = false) }
++        try {
++            withTimeout(10.seconds) { erasing.await() }
++            val wallet = originalWallet()
++            val stale = repository.restoreWallet(wallet.network, wallet.seedPhrase, checkNotNull(wallet.birthday))
++            assertTrue(stale.isCompleted)
++            assertFailsWith<WalletInitializationConflictException> { stale.await() }
++            continueErasing.complete(Unit)
++            withTimeout(10.seconds) { reset.join() }
++            dispatcher.scheduler.runCurrent()
++            assertNull(fixture.walletProvider.getPersistableWallet())
++            assertEquals(OnboardingState.NONE, fixture.onboardingState())
++        } finally {
++            continueErasing.complete(Unit)
 +            repository.scope.cancel()
 +            repository.sharingScope.cancel()
 +        }

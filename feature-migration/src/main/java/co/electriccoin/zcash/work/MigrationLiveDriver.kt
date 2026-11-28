@@ -2,7 +2,6 @@ package co.electriccoin.zcash.work
 
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.migration.migrationLog
-import co.electriccoin.zcash.ui.common.repository.MigrationLiveReadout
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import co.electriccoin.zcash.ui.common.repository.readUnreconciledLiveReadout
 import kotlinx.coroutines.CoroutineScope
@@ -202,31 +201,10 @@ class MigrationLiveDriverImpl(
         delay(remaining)
     }
 
-    /**
-     * runCatching: a failed read (e.g. "database is locked" outlasting the SDK's own bounded retry)
-     * must not kill this loop the way a failed drive step would — unlike [MigrationDriveOnce.run]'s
-     * own work, this publish is a side-channel for OTHER screens' benefit, not something this loop's
-     * own control flow depends on (2026-08-06 Fable review: an unguarded read here escaping to the
-     * outer catch stopped the whole live-driver loop mid-migration on a transient DB-lock read
-     * failure, worse than having no publish at all). Skipping just leaves the repository's
-     * last-published value in place until the next successful read.
-     */
+    /** Display reads stay outside the drive guard and preserve the last readout on transient failure. */
     private suspend fun publishFreshReadout(sdk: OrchardMigrationSdk, accountKeyId: String) {
-        runCatching {
-            MigrationLiveReadout(
-                states = sdk.getMigrationTransferStates(),
-                estimatedTip = sdk.estimatedChainTip(),
-                estimatedSecondsPerBlock = sdk.estimatedSecondsPerBlock(),
-                // Both added 2026-08-07 so the Home banner (MigrationHomeMessageSourceImpl) can
-                // observe this same readout instead of independently calling getMigrationState()/
-                // hasOverdueTransfers() itself — those two are on the SDK's mutex-gated `logged`
-                // lane, the exact mechanism that produced a live-reproduced ~10-16s Home-banner
-                // load delay tonight.
-                migrationState = sdk.getMigrationState(),
-                hasOverdueTransfers = sdk.hasOverdueTransfers(),
-                nu7ActivationHeight = sdk.nu7ActivationHeight,
-            )
-        }.onSuccess { migrationTransferStateRepository.publish(accountKeyId, it) }
+        runCatching { sdk.readUnreconciledLiveReadout() }
+            .onSuccess { migrationTransferStateRepository.publish(accountKeyId, it) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 }

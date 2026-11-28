@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepository
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
+import co.electriccoin.zcash.ui.common.usecase.ClipboardTextIdentity
 import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyResult
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
@@ -38,8 +39,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * when the account first transacted, before it is named. The key stays in this view model's memory
  * and in the pending import only: it never goes into a route, the saved instance state or a log.
  *
- * The Paste action remembers the clipboard text it read. On Continue or Back, it clears the
- * clipboard only if the text still matches the pasted item.
+ * Paste saves the item's ownership. Accepted Continue or Back can clear the same clipboard item.
  *
  * When the SDK fails to read the key, the general error screen opens instead of the invalid-key
  * sheet, since nothing is known about the key then, and Continue can be tried again.
@@ -59,7 +59,7 @@ internal class ImportVKVM(
 
     private val isInvalidKeySheetVisible = MutableStateFlow(false)
 
-    private var pastedClipboardText: String? = null
+    private var clipboardOwnership: ClipboardTextIdentity? = null
 
     private var submitJob: Job? = null
 
@@ -87,7 +87,7 @@ internal class ImportVKVM(
      */
     override fun onCleared() {
         navigationRouter.discardResultFrom(sourceEntryId)
-        pastedClipboardText = null
+        clipboardOwnership = null
         pendingImportRepository.clear()
         super.onCleared()
     }
@@ -112,8 +112,8 @@ internal class ImportVKVM(
     private fun onPasteClick() {
         if (isSubmitting.value) return
         val pasted = readClipboardText() ?: return
-        pastedClipboardText = pasted
-        text.value = pasted
+        clipboardOwnership = pasted.ownership
+        text.value = pasted.text
     }
 
     private fun onScanClick() = navigationRouter.forward(ScanVKArgs)
@@ -178,8 +178,8 @@ internal class ImportVKVM(
     }
 
     private fun clearPasted() {
-        val pasted = pastedClipboardText ?: return
-        pastedClipboardText = null
-        if (readClipboardText() == pasted) clearClipboard()
+        val ownership = clipboardOwnership ?: return
+        clipboardOwnership = null
+        clearClipboard(ownership)
     }
 }
