@@ -373,6 +373,7 @@ class MigrationWorkerOwnershipTest {
             lastNetworkActivity = mockk(),
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
 
         assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
@@ -413,6 +414,7 @@ class MigrationWorkerOwnershipTest {
             lastNetworkActivity = mockk(),
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
         val live = async { drive.run(sdk, owner) }
         runCurrent()

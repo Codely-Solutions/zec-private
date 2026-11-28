@@ -144,6 +144,7 @@ class OnMigrationSyncCompletedUseCaseTest {
         lastNetworkActivity = mockk(),
         migrationUpgradeNotice = mockk(),
         resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+        migrationTransferStateRepository = mockk(relaxed = true),
     )
 
     @Test

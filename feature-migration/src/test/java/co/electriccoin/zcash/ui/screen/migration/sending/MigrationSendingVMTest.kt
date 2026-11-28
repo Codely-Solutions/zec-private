@@ -523,6 +523,7 @@ class MigrationSendingVMTest {
         val ready = CompletableDeferred<Boolean>()
         val drive = mockk<MigrationDriveOnce> {
             every { permitsForeground(any()) } returns true
+            coEvery { readMigrationDecision(sdk, args.accountKeyId, any(), any()) } coAnswers { sdk.nextStep() }
             coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
                 secondArg<suspend () -> Any?>().invoke()
             }
@@ -556,6 +557,7 @@ class MigrationSendingVMTest {
         }
         val drive = mockk<MigrationDriveOnce> {
             every { permitsForeground(any()) } returns true
+            coEvery { readMigrationDecision(sdk, args.accountKeyId, any(), any()) } coAnswers { sdk.nextStep() }
             coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
                 secondArg<suspend () -> Any?>().invoke()
             }
@@ -595,6 +597,8 @@ class MigrationSendingVMTest {
         val sdk = recoverySdk(nextTransferId = 1L)
         vm(sdk, FakeNavigationRouter(), args = args, accounts = accounts)
         advanceUntilIdle()
+        coVerify(exactly = 0) { sdk.getMigrationTransferStates() }
+        coVerify(exactly = 0) { sdk.nextStep() }
         coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
     }
 
@@ -649,6 +653,7 @@ class MigrationSendingVMTest {
         migrationDriveOnce: MigrationDriveOnce =
             mockk {
                 every { permitsForeground(any()) } returns true
+                coEvery { readMigrationDecision(sdk, any(), any(), any()) } coAnswers { sdk.nextStep() }
                 coEvery { mayBroadcastCrossing(sdk) } returns quietWindowReady
                 coEvery { recordCrossingSuccess(any()) } returns Unit
                 coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {

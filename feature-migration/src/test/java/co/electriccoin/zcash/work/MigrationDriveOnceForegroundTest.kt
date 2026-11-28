@@ -12,6 +12,7 @@ import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.model.TransactionId
 import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
+import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -38,6 +39,109 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MigrationDecisionBoundaryTest {
+    @Test
+    fun supersededDecisionNotifiesOnceAtEveryBroadcastReadBoundary() = runTest {
+        val owner = "superseded-recovery"
+        val broadcast = MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(7), null)
+        val replan = MigrationAdvanceResult(MigrationAdvanceStep.Replan, null)
+        for (priorReads in 0..2) {
+            val notifier = mockk<MigrationNotifier>(relaxed = true)
+            val readouts = mockk<MigrationTransferStateRepository>(relaxed = true)
+            val sdk = mockk<OrchardMigrationSdk> {
+                coEvery { nextStep() } returnsMany (List(priorReads) { broadcast } + listOf(replan, null))
+                coEvery { getMigrationTransferStates() } returns null
+                coEvery { privacySyncBufferDuration() } returns 15.seconds
+                coEvery { executeNextPendingTransfer(any(), true) } returns TransferAttemptOutcome.AwaitingProof(7)
+            }
+            val sync = mockk<Synchronizer> {
+                every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
+            }
+            val drive = drive(sync, notifier, readouts)
+
+            assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
+            verify(exactly = 1) { notifier.notifyRescheduleRequired(owner, 1, 0) }
+            verify(exactly = 1) { readouts.clear(owner) }
+            coVerify(exactly = priorReads + 1) { sdk.nextStep() }
+            coVerify(exactly = if (priorReads == 2) 1 else 0) { sdk.executeNextPendingTransfer(any(), true) }
+        }
+    }
+
+    @Test
+    fun cancellationCannotDropAnAcknowledgedReplanBeforeInvalidatingItsReadout() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val nativeDecision = CompletableDeferred<MigrationAdvanceResult>()
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { nextStep() } coAnswers {
+                entered.complete(Unit)
+                nativeDecision.await()
+            }
+        }
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        val readouts = mockk<MigrationTransferStateRepository>(relaxed = true)
+        val drive = drive(mockk(), notifier, readouts)
+        val owner = "canceled-decision"
+        val work = launch { drive.run(sdk, owner) }
+        entered.await()
+        work.cancel()
+        nativeDecision.complete(MigrationAdvanceResult(MigrationAdvanceStep.Replan, null))
+        work.join()
+
+        verify(exactly = 1) { notifier.notifyRescheduleRequired(owner, 1, 0) }
+        verify(exactly = 1) { readouts.clear(owner) }
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+    }
+
+    @Test
+    fun walletWideSyncRejectionDoesNotStampNetworkActivityOrEnterProof() = runTest {
+        val refusals = listOf(
+            Synchronizer.SyncBurstResult.PRIVACY_BLOCKED,
+            Synchronizer.SyncBurstResult.UNAVAILABLE,
+        )
+        for (rejection in refusals) {
+            val sync = mockk<Synchronizer> { coEvery { syncToTip(any()) } returns rejection }
+            val sdk = mockk<OrchardMigrationSdk> {
+                coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Reevaluate, null)
+                coEvery { isSyncBlocked() } returns flowOf(false)
+            }
+            val activity = mockk<LastNetworkActivityStorageProvider>()
+            val drive = drive(sync, mockk(), mockk(), activity)
+
+            assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "rejected-sync"))
+            coVerify(exactly = 1) { sync.syncToTip(any()) }
+            coVerify(exactly = 0) { activity.stampNow() }
+            coVerify(exactly = 0) { sdk.finalizeReadyTransfers() }
+            coVerify(exactly = 0) { sdk.reconcileInvalidations() }
+            coVerify(exactly = 1) { sdk.nextStep() }
+        }
+    }
+
+    private fun drive(
+        sync: Synchronizer,
+        notifier: MigrationNotifier,
+        readouts: MigrationTransferStateRepository,
+        activity: LastNetworkActivityStorageProvider = mockk {
+            coEvery { get() } returns Instant.EPOCH
+            every { latestObserved } returns null
+        },
+    ) = MigrationDriveOnce(
+        applicationContext = mockk(relaxed = true),
+        migrationNotifier = notifier,
+        isMigrationTorEnabledStorageProvider = mockk { coEvery { get(any()) } returns true },
+        pendingMigrationTorFailureStorageProvider = mockk(),
+        synchronizerProvider = mockk {
+            every { synchronizer } returns MutableStateFlow(sync)
+            every { isCurrentEngine(sync) } returns true
+            every { hasRecordedSync(sync) } returns true
+        },
+        lastNetworkActivity = activity,
+        migrationUpgradeNotice = mockk(),
+        resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+        migrationTransferStateRepository = readouts,
+    )
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationDriveOnceForegroundTest {
@@ -67,6 +171,7 @@ class MigrationDriveOnceForegroundTest {
             },
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
 
         assertEquals(DriveOnceResult.NextWake(15.seconds), drive.run(sdk, "quiet-window-owner"))
@@ -106,6 +211,7 @@ class MigrationDriveOnceForegroundTest {
             },
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
 
         assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "transport-owner"))
@@ -140,6 +246,7 @@ class MigrationDriveOnceForegroundTest {
             lastNetworkActivity = mockk(relaxed = true),
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
         val named = MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(7), null)
         val replaced = MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(8), null)
@@ -183,6 +290,7 @@ class MigrationDriveOnceForegroundTest {
             lastNetworkActivity = activity,
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
 
         assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "crossing-owner"))
@@ -218,6 +326,7 @@ class MigrationDriveOnceForegroundTest {
             lastNetworkActivity = activity,
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk(),
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
 
         assertFalse(drive.mayBroadcastCrossing(sdk))
@@ -255,6 +364,7 @@ class MigrationDriveOnceForegroundTest {
             lastNetworkActivity = activity,
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk(),
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
         val admitted = async { drive.mayBroadcastCrossing(sdk) }
 
@@ -289,6 +399,7 @@ class MigrationDriveOnceForegroundTest {
             lastNetworkActivity = activity,
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk(),
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
 
         assertFalse(drive.mayBroadcastCrossing(sdk))
@@ -322,6 +433,7 @@ class MigrationDriveOnceForegroundTest {
             },
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk(),
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
 
         assertFalse(drive.mayBroadcastCrossing(sdk))
@@ -355,6 +467,7 @@ class MigrationDriveOnceForegroundTest {
             lastNetworkActivity = activity,
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
 
         assertFailsWith<IOException> { drive.run(sdk, "sync-burst-owner") }
@@ -424,7 +537,7 @@ class MigrationDriveOnceForegroundTest {
         val sync = mockk<Synchronizer> {
             coEvery { syncToTip(any()) } coAnswers {
                 if (point == WithdrawalPoint.SYNC) projection.value = null
-                mockk()
+                Synchronizer.SyncBurstResult.SYNCED_TO_TIP
             }
         }
         if (point != WithdrawalPoint.START) projection.value = sync
@@ -443,6 +556,7 @@ class MigrationDriveOnceForegroundTest {
             lastNetworkActivity = mockk(relaxed = true),
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
 
         assertEquals(point.result, drive.run(sdk, "cold-sync-burst-owner"))
@@ -466,6 +580,7 @@ class MigrationDriveOnceForegroundTest {
             lastNetworkActivity = mockk(),
             migrationUpgradeNotice = mockk(),
             resetProgress = reset,
+            migrationTransferStateRepository = mockk(relaxed = true),
         )
         val entered = CompletableDeferred<Unit>()
         val returned = CompletableDeferred<Unit>()

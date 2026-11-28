@@ -248,6 +248,7 @@ class MigrationSendingVM(
         val approvalAllowsEntry = { !singleEntry || outcome == null }
         while (outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS && approvalAllowsEntry()) {
             if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
+            if (args.isRecoveryRetry && !canEnterSend()) break
             if (!canRetryTarget(sdk)) break
             if (!args.isRecoveryRetry || migrationDriveOnce.mayBroadcastCrossing(sdk)) {
                 if (!canEnterSend()) return outcome
@@ -285,7 +286,12 @@ class MigrationSendingVM(
                     it.scheduledHeight == args.retryScheduledHeight &&
                     (it.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight
             } == true
-        val next = if (ready) sdk.nextStep()?.step as? MigrationAdvanceStep.Broadcast else null
+        val next = if (ready) {
+            migrationDriveOnce.readMigrationDecision(sdk, args.accountKeyId, ::canEnterSend)
+                ?.step as? MigrationAdvanceStep.Broadcast
+        } else {
+            null
+        }
         return next?.transferId == args.retryTransferId
     }
 
