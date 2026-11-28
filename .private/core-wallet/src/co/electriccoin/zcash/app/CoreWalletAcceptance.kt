@@ -921,7 +921,7 @@ class CoreWalletAcceptance {
 
     private fun validateSendInput(destination: String, label: String): String {
         try {
-            // Mirror AndroidSend's prefill formatting and SendButton's independent SDK validation.
+            // Check the typed amount's rendered form and the Send validation contract.
             val formatted = stringRes(Zatoshi(1_000_000), TickerLocation.HIDDEN).getString(context)
             val amount = AmountState.newFromZec(
                 value = formatted,
@@ -1524,9 +1524,12 @@ class CoreWalletAcceptance {
                 val reviewText = context.getString(co.electriccoin.zcash.ui.design.R.string.send_review)
                 scrollToText(reviewText)
                 waitUi(reviewText, "unfunded_review")
-                val disabledReview = findUi(reviewText, true, true, UiProbe())
-                disabledReview?.recycle()
-                check(disabledReview == null) { "Core UI selector escaped a disabled Review button" }
+                val probe = UiProbe()
+                val clickableReview = findUi(reviewText, true, true, probe)
+                clickableReview?.recycle()
+                check(probe.visibleMatch && probe.disabledAncestor && clickableReview == null) {
+                    "Unfunded Send requires a visible, disabled Review control"
+                }
                 check(instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
             } catch (error: Exception) {
                 val currentError = provider.error.value

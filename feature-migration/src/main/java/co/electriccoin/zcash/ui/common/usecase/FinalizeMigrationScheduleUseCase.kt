@@ -4,7 +4,6 @@ import cash.z.ecc.android.sdk.MigrationSchedule
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferResult
 import co.electriccoin.zcash.migration.migrationLog
-import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.model.migration.estimatedSecondsBetweenHeights
 import co.electriccoin.zcash.ui.common.model.migration.rateReferenceHeight
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -54,23 +53,25 @@ import kotlin.time.Duration.Companion.seconds
  */
 class FinalizeMigrationScheduleUseCase(
     private val migrationScheduler: MigrationScheduler,
-    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
     private val synchronizerProvider: SynchronizerProvider,
     private val migrationLiveDriver: MigrationLiveDriver,
 ) {
     suspend operator fun invoke(
         sched: MigrationSchedule,
-        mode: MigrationMode,
+        sdk: OrchardMigrationSdk,
         accountKeyId: String,
         startLiveDriverImmediately: Boolean = true,
     ) {
         // Protect the first proving anchor before waiting on a separate scheduler operation.
         // A failed enqueue leaves the already committed SDK plan and its sync session intact.
-        val restarted = synchronizerProvider.getSynchronizerOrNull()?.restartSyncSession() ?: false
+        val synchronizer = checkNotNull(
+            synchronizerProvider.synchronizer.value?.takeIf(synchronizerProvider::isCurrentEngine)
+        ) { "Migration synchronizer is unavailable" }
+        val restarted = synchronizer.restartSyncSession()
+        check(synchronizerProvider.isCurrentEngine(synchronizer)) { "Migration synchronizer changed" }
         migrationLog("FinalizeMigrationSchedule: sync-session restart for anchor retention — restarted=$restarted")
         // Measured block rate — the 75s constant grossly overestimates on the bursty testnet,
         // scheduling the first worker run far past the real due heights.
-        val sdk = checkNotNull(getOrchardMigrationSdk(accountKeyId)) { "Migration account is unavailable" }
         val secondsPerBlock = sdk.estimatedSecondsPerBlock()
         migrationLog("FinalizeMigrationSchedule: scheduling ${sched.transfers.size} committed transfer(s).")
         val tipHeight =

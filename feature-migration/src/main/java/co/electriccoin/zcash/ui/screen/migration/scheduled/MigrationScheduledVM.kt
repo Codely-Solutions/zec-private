@@ -16,7 +16,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
-import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferBlocker
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
 import co.electriccoin.zcash.ui.common.model.migration.formatMigrationDuration
@@ -173,7 +172,7 @@ class MigrationScheduledVM(
             null, is TransferResult.Success -> {
                 if (!drive.permitsForeground(accountKeyId)) return
                 // The scheduler drives proof work after the signing ceremony has finished.
-                finalizeMigrationSchedule(schedule, MigrationMode.AUTOMATIC, accountKeyId, false)
+                finalizeMigrationSchedule(schedule, sdk, accountKeyId, false)
                 pendingSchedule.clear(accountKeyId, schedule)
                 pendingKeystonePczts.clear(accountKeyId, pending)
                 isFinalizing.value = false

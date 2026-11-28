@@ -8,7 +8,6 @@ import co.electriccoin.zcash.migration.BuildConfig
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
-import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.model.migration.isTestnetBuildFlavor
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
@@ -113,7 +112,7 @@ class DebugStartMigrationE2EUseCase(
         repeat(COMMIT_ATTEMPTS) { attempt ->
             try {
                 sdk.signAndStoreMigrationSchedule(toSign, zashiSpendingKeyDataSource.getZashiSpendingKey())
-                finalizeMigrationSchedule(toSign, MigrationMode.AUTOMATIC, accountKeyId)
+                finalizeMigrationSchedule(toSign, sdk, accountKeyId)
                 return
             } catch (e: RuntimeException) {
                 val retryable =

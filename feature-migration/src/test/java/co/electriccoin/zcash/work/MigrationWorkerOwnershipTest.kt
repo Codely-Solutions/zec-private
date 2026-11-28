@@ -14,6 +14,8 @@ import cash.z.ecc.android.sdk.MigrationAdvanceResult
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
 import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
@@ -33,7 +35,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.withTimeout
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
@@ -507,6 +511,26 @@ class MigrationWorkerOwnershipTest {
         assertEquals(MigrationSdkLookup.Gone, resolver.lookup(owner))
         coEvery { wallet.getPersistableWallet() } throws CancellationException("reset started")
         assertFailsWith<CancellationException> { resolver.lookup(owner) }
+    }
+
+    @Test
+    fun coldResolverReturnsNotReadyWithoutWaitingForAccountHydration() = runTest {
+        val wallet = mockk<PersistableWalletProvider> {
+            coEvery { getPersistableWallet() } returns mockk()
+        }
+        val snapshot = MutableStateFlow<List<WalletAccount>?>(null)
+        val accounts = mockk<AccountDataSource> {
+            every { allAccounts } returns snapshot
+            coEvery { getAllAccounts() } coAnswers { awaitCancellation() }
+        }
+        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk())
+
+        withTimeout(1.seconds) {
+            assertEquals(MigrationSdkLookup.NotReady, resolver.lookup("cold-owner"))
+            snapshot.value = emptyList()
+            assertEquals(MigrationSdkLookup.NotReady, resolver.lookup("cold-owner"))
+        }
+        coVerify(exactly = 0) { accounts.getAllAccounts() }
     }
 
     @Test

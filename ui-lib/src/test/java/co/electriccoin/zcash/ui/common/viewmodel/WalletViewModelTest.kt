@@ -12,6 +12,7 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.WalletRepository
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,9 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class WalletViewModelTest {
@@ -72,6 +76,20 @@ class WalletViewModelTest {
                 every { isIronwoodAnnouncementShown } returns MutableStateFlow(null)
             }
         return WalletViewModel(synchronizerProvider, walletRepository)
+    }
+
+    @Test
+    fun resetNavigationAcknowledgesOnlyCompletedHandoffs() {
+        val vm = vm()
+        var navigations = 0
+        assertFalse(vm.navigateAfterReset(0) { error("No Reset completion") })
+        assertFailsWith<CancellationException> {
+            vm.navigateAfterReset(1) { throw CancellationException("Handoff interrupted") }
+        }
+        assertTrue(vm.navigateAfterReset(1) { navigations += 1 })
+        assertFalse(vm.navigateAfterReset(1) { error("Completion already opened onboarding") })
+        assertTrue(vm.navigateAfterReset(2) { navigations += 1 })
+        assertEquals(2, navigations)
     }
 
     @Test

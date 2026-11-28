@@ -37,8 +37,9 @@ class WalletViewModel(
     val isWalletReadPending = walletReadPending.asStateFlow()
     private var navigatedReset = 0L
 
-    internal fun consumeResetNavigation(completed: Long): Boolean {
+    internal fun navigateAfterReset(completed: Long, navigate: () -> Unit): Boolean {
         if (completed <= navigatedReset) return false
+        navigate()
         navigatedReset = completed
         return true
     }

@@ -79,7 +79,7 @@ class GetOrchardMigrationSdkUseCase(
     }
 
     private suspend fun lookupPersistedAccount(accountKeyId: String): MigrationSdkLookup {
-        val accounts = accountDataSource.getAllAccounts()
+        val accounts = accountDataSource.allAccounts.value ?: return MigrationSdkLookup.NotReady
         val account = accounts.findByAccountKeyId(accountKeyId)
         return when {
             accounts.isEmpty() -> MigrationSdkLookup.NotReady

@@ -181,10 +181,11 @@ private fun WalletNavHost(
 
     LaunchedEffect(secretState, navController, completedResets) {
         if (!currentAccess.value()) return@LaunchedEffect
-        if (secretState == SecretState.NONE && walletViewModel.consumeResetNavigation(completedResets)) {
-            keyboardManager.close()
+        val resetRedirect = secretState == SecretState.NONE && walletViewModel.navigateAfterReset(completedResets) {
             navController.navigate(OnboardingGraph) { popUpTo(navController.graph.id) }
-        } else if (secretState == SecretState.READY &&
+        }
+        if (resetRedirect) return@LaunchedEffect
+        if (secretState == SecretState.READY &&
             navController.currentDestination?.parent?.route != MainAppGraph::class.qualifiedName
         ) {
             keyboardManager.close()

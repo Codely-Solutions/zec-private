@@ -297,7 +297,7 @@ class MigrationDriveOnce(
     internal suspend fun mayBroadcastCrossing(sdk: OrchardMigrationSdk): Boolean {
         val privacyBuffer = sdk.privacySyncBufferDuration()
         val storedActivity = lastNetworkActivity.get()
-        val syncing = isSynchronizerSyncing()
+        val syncing = hasUnsettledSync()
         val activity = lastNetworkActivity.latestObserved ?: storedActivity
         return decideBroadcastPreflight(
             synchronizerSyncing = syncing,
@@ -324,18 +324,17 @@ class MigrationDriveOnce(
         }
     }
 
-    private suspend fun isSynchronizerSyncing(): Boolean =
-        synchronizerProvider.synchronizer.value?.let { synchronizer ->
-            // A cold status flow or an unrecorded completed sync cannot establish a quiet window.
-            val statuses = synchronizer.status
-            val current = (statuses as? StateFlow)?.value
-                ?: withTimeoutOrNull(STATUS_READ_TIMEOUT) { statuses.first() }
-            when (current) {
-                Synchronizer.Status.SYNCED -> !synchronizerProvider.hasRecordedSync(synchronizer)
-                Synchronizer.Status.STOPPED -> false
-                else -> true
-            }
-        } == true
+    private suspend fun hasUnsettledSync(): Boolean {
+        val synchronizer = synchronizerProvider.synchronizer.value
+            ?.takeIf(synchronizerProvider::isCurrentEngine) ?: return true
+        val statuses = synchronizer.status
+        val current = (statuses as? StateFlow)?.value ?: withTimeoutOrNull(STATUS_READ_TIMEOUT) { statuses.first() }
+        return !synchronizerProvider.isCurrentEngine(synchronizer) || when (current) {
+            Synchronizer.Status.SYNCED -> !synchronizerProvider.hasRecordedSync(synchronizer)
+            Synchronizer.Status.STOPPED -> false
+            else -> true
+        }
+    }
 
     private suspend fun broadcastRun(
         sdk: OrchardMigrationSdk,

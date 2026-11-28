@@ -57,6 +57,7 @@ class MigrationDriveOnceForegroundTest {
             pendingMigrationTorFailureStorageProvider = mockk(),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(transport)
+                every { isCurrentEngine(transport) } returns true
             },
             lastNetworkActivity = mockk {
                 coEvery { get() } returns Instant.EPOCH
@@ -94,6 +95,7 @@ class MigrationDriveOnceForegroundTest {
             pendingMigrationTorFailureStorageProvider = mockk(),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
+                every { isCurrentEngine(sync) } returns true
                 every { hasRecordedSync(sync) } returns true
             },
             lastNetworkActivity = mockk {
@@ -129,7 +131,10 @@ class MigrationDriveOnceForegroundTest {
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(relaxed = true),
             pendingMigrationTorFailureStorageProvider = mockk(),
-            synchronizerProvider = mockk { every { synchronizer } returns MutableStateFlow(sync) },
+            synchronizerProvider = mockk {
+                every { synchronizer } returns MutableStateFlow(sync)
+                every { isCurrentEngine(sync) } returns true
+            },
             lastNetworkActivity = mockk(relaxed = true),
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
@@ -148,7 +153,9 @@ class MigrationDriveOnceForegroundTest {
     @Test
     fun aSuccessfulCrossingDoesNotRequestTheTxIdOnTheWalletSyncRoute() = runTest {
         val txId = TransactionId.new(ByteArray(32))
-        val sync = mockk<Synchronizer>(relaxed = true)
+        val sync = mockk<Synchronizer>(relaxed = true) {
+            every { status } returns MutableStateFlow(Synchronizer.Status.STOPPED)
+        }
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
             coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(7), null)
             coEvery { getMigrationTransferStates() } returns null
@@ -167,7 +174,8 @@ class MigrationDriveOnceForegroundTest {
             isMigrationTorEnabledStorageProvider = mockk { coEvery { this@mockk.get("crossing-owner") } returns true },
             pendingMigrationTorFailureStorageProvider = mockk(),
             synchronizerProvider = mockk {
-                every { synchronizer } returns MutableStateFlow(null)
+                every { synchronizer } returns MutableStateFlow(sync)
+                every { isCurrentEngine(sync) } returns true
                 coEvery { getSynchronizerOrNull() } returns sync
             },
             lastNetworkActivity = activity,
@@ -201,7 +209,10 @@ class MigrationDriveOnceForegroundTest {
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
             pendingMigrationTorFailureStorageProvider = mockk(),
-            synchronizerProvider = mockk { every { synchronizer } returns MutableStateFlow(sync) },
+            synchronizerProvider = mockk {
+                every { synchronizer } returns MutableStateFlow(sync)
+                every { isCurrentEngine(sync) } returns true
+            },
             lastNetworkActivity = activity,
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk(),
@@ -236,6 +247,7 @@ class MigrationDriveOnceForegroundTest {
             pendingMigrationTorFailureStorageProvider = mockk(),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(transport)
+                every { isCurrentEngine(transport) } returns true
                 every { hasRecordedSync(transport) } returns true
             },
             lastNetworkActivity = activity,
@@ -269,6 +281,7 @@ class MigrationDriveOnceForegroundTest {
             pendingMigrationTorFailureStorageProvider = mockk(),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
+                every { isCurrentEngine(sync) } returns true
                 every { hasRecordedSync(sync) } answers { recorded }
             },
             lastNetworkActivity = activity,
@@ -278,6 +291,43 @@ class MigrationDriveOnceForegroundTest {
 
         assertFalse(drive.mayBroadcastCrossing(sdk))
         recorded = true
+        assertTrue(drive.mayBroadcastCrossing(sdk))
+    }
+
+    @Test
+    fun aMissingOrRetiredProjectionCannotEstablishTheQuietWindow() = runTest {
+        val retired = mockk<Synchronizer> {
+            every { status } returns MutableStateFlow(Synchronizer.Status.STOPPED)
+        }
+        val replacementStatus = MutableStateFlow(Synchronizer.Status.SYNCING)
+        val replacement = mockk<Synchronizer> { every { status } returns replacementStatus }
+        val projection = MutableStateFlow<Synchronizer?>(retired)
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { privacySyncBufferDuration() } returns 15.seconds
+        }
+        val drive = MigrationDriveOnce(
+            applicationContext = mockk(),
+            migrationNotifier = mockk(),
+            isMigrationTorEnabledStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = mockk(),
+            synchronizerProvider = mockk {
+                every { synchronizer } returns projection
+                every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === replacement }
+            },
+            lastNetworkActivity = mockk {
+                coEvery { get() } returns Instant.EPOCH
+                every { latestObserved } returns null
+            },
+            migrationUpgradeNotice = mockk(),
+            resetProgress = mockk(),
+        )
+
+        assertFalse(drive.mayBroadcastCrossing(sdk))
+        projection.value = null
+        assertFalse(drive.mayBroadcastCrossing(sdk))
+        projection.value = replacement
+        assertFalse(drive.mayBroadcastCrossing(sdk))
+        replacementStatus.value = Synchronizer.Status.STOPPED
         assertTrue(drive.mayBroadcastCrossing(sdk))
     }
 

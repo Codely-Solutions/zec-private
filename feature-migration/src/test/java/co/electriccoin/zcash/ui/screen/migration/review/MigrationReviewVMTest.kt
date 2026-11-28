@@ -441,7 +441,7 @@ class MigrationReviewVMTest {
 
         coVerify(exactly = 1) { sdk.submitNoteSplit(split, any()) }
         coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
-        coVerify(exactly = 1) { finalize(expected, MigrationMode.AUTOMATIC, any(), false) }
+        coVerify(exactly = 1) { finalize(expected, sdk, any(), false) }
     }
 
     @Test
@@ -464,7 +464,7 @@ class MigrationReviewVMTest {
         }
         var attempts = 0
         val finalize = mockk<FinalizeMigrationScheduleUseCase> {
-            coEvery { this@mockk(reviewed, MigrationMode.AUTOMATIC, any(), false) } coAnswers {
+            coEvery { this@mockk(reviewed, sdk, any(), false) } coAnswers {
                 if (++attempts == 1) error("synthetic scheduler unavailable")
             }
         }
@@ -485,7 +485,7 @@ class MigrationReviewVMTest {
         advanceUntilIdle()
 
         coVerify(exactly = 1) { sdk.signAndStoreMigrationSchedule(reviewed, any()) }
-        coVerify(exactly = 2) { finalize(reviewed, MigrationMode.AUTOMATIC, any(), false) }
+        coVerify(exactly = 2) { finalize(reviewed, sdk, any(), false) }
         val handoff = router.scopedCommands.single()
         assertEquals("automatic-review", handoff.sourceEntryId)
         assertTrue(handoff.isStillAllowed())
@@ -774,7 +774,7 @@ class MigrationReviewAuthorityTest {
         signFinished.complete(Unit)
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { finalized(plan, MigrationMode.AUTOMATIC, any(), false) }
+        coVerify(exactly = 1) { finalized(plan, sdk, any(), false) }
         coVerify(exactly = 1) { sdk.signAndStoreMigrationSchedule(plan, any()) }
         coVerify(exactly = 1) { authentication.requestBiometrics(any()) }
         if (disposeReview) {
@@ -878,7 +878,7 @@ class MigrationReviewAuthorityTest {
 
         coVerify(exactly = 1) { sdk.submitNoteSplit(split, any()) }
         coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
-        coVerify(exactly = 1) { finalize(reviewed, MigrationMode.AUTOMATIC, any(), false) }
+        coVerify(exactly = 1) { finalize(reviewed, sdk, any(), false) }
         assertTrue(router.scopedCommands.isEmpty())
     }
 }

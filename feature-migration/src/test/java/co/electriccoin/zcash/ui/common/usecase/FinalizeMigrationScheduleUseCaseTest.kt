@@ -10,7 +10,6 @@ import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.PreparationStep
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferProposal
-import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.work.MigrationScheduler
 import com.google.common.util.concurrent.SettableFuture
@@ -24,9 +23,12 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -37,6 +39,8 @@ import kotlin.time.Duration.Companion.seconds
 
 class FinalizeMigrationScheduleUseCaseTest {
     private val noBackup = Files.createTempDirectory("migration-schedule-fixture")
+    private val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+    private val testEngine = mockk<Synchronizer>(relaxed = true)
 
     @AfterTest
     fun removeFixtureDirectory() {
@@ -61,16 +65,18 @@ class FinalizeMigrationScheduleUseCaseTest {
 
     private fun useCase(
         scheduler: MigrationScheduler = mockk(relaxed = true),
-        synchronizerProvider: SynchronizerProvider = mockk(relaxed = true),
+        synchronizerProvider: SynchronizerProvider = currentSynchronizerProvider(),
     ) =
         FinalizeMigrationScheduleUseCase(
             migrationScheduler = scheduler,
-            getOrchardMigrationSdk = mockk<GetOrchardMigrationSdkUseCase> {
-                coEvery { this@mockk("fixture-owner") } returns mockk<OrchardMigrationSdk>(relaxed = true)
-            },
             synchronizerProvider = synchronizerProvider,
             migrationLiveDriver = mockk(relaxed = true),
         )
+
+    private fun currentSynchronizerProvider() = mockk<SynchronizerProvider> {
+        every { synchronizer } returns MutableStateFlow(testEngine)
+        every { isCurrentEngine(testEngine) } returns true
+    }
 
     @Test
     fun invokeArmsTheMigrationWorkerChain() =
@@ -80,10 +86,31 @@ class FinalizeMigrationScheduleUseCaseTest {
             // persisted app-side anymore — the engine's committed state is the only record.
             val scheduler = mockk<MigrationScheduler>(relaxed = true)
 
-            useCase(scheduler)(schedule(), MigrationMode.AUTOMATIC, "fixture-owner")
+            useCase(scheduler)(schedule(), sdk, "fixture-owner")
 
             coVerify(exactly = 1) { scheduler.scheduleAndAwait("fixture-owner", any()) }
         }
+
+    @Test
+    fun noEngineLeavesTheOriginalCommittedScheduleReadyForRetry() = runTest {
+        val scheduler = mockk<MigrationScheduler>(relaxed = true)
+        val engine = MutableStateFlow<Synchronizer?>(null)
+        val provider = mockk<SynchronizerProvider> {
+            every { this@mockk.synchronizer } returns engine
+            every { isCurrentEngine(testEngine) } answers { engine.value === testEngine }
+            coEvery { getSynchronizerOrNull() } coAnswers { awaitCancellation() }
+        }
+        val finalize = useCase(scheduler, provider)
+        val committed = schedule()
+        withTimeout(1.seconds) {
+            assertFailsWith<IllegalStateException> { finalize(committed, sdk, "fixture-owner") }
+        }
+        coVerify(exactly = 0) { scheduler.scheduleAndAwait(any(), any()) }
+        engine.value = testEngine
+        finalize(committed, sdk, "fixture-owner")
+        coVerify(exactly = 0) { provider.getSynchronizerOrNull() }
+        coVerify(exactly = 1) { scheduler.scheduleAndAwait("fixture-owner", any()) }
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
@@ -99,8 +126,7 @@ class FinalizeMigrationScheduleUseCaseTest {
         val acknowledgement = SettableFuture.create<Operation.State.SUCCESS>()
         val operation = mockk<Operation> { every { result } returns acknowledgement }
         val workId = MigrationScheduler.workId(account)
-        val synchronizer = mockk<Synchronizer>(relaxed = true)
-        val provider = mockk<SynchronizerProvider> { coEvery { getSynchronizerOrNull() } returns synchronizer }
+        val provider = currentSynchronizerProvider()
         val manager = mockk<WorkManager> {
             every { enqueueUniqueWork(workId, ExistingWorkPolicy.REPLACE, any<OneTimeWorkRequest>()) } returns operation
         }
@@ -109,14 +135,14 @@ class FinalizeMigrationScheduleUseCaseTest {
             every { WorkManager.getInstance(context) } returns manager
             supervisorScope {
                 val result = async {
-                    useCase(MigrationScheduler(context), provider)(schedule(), MigrationMode.AUTOMATIC, account)
+                    useCase(MigrationScheduler(context), provider)(schedule(), sdk, account)
                 }
                 runCurrent()
                 verify(exactly = 1) {
                     manager.enqueueUniqueWork(workId, ExistingWorkPolicy.REPLACE, any<OneTimeWorkRequest>())
                 }
                 coVerifyOrder {
-                    synchronizer.restartSyncSession()
+                    testEngine.restartSyncSession()
                     manager.enqueueUniqueWork(workId, ExistingWorkPolicy.REPLACE, any<OneTimeWorkRequest>())
                 }
                 assertFalse(result.isCompleted)

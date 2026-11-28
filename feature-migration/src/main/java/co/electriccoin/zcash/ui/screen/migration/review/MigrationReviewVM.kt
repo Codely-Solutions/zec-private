@@ -544,10 +544,14 @@ class MigrationReviewVM(
             onSplitFailure(splitResult, sdk, reviewed, accountKeyId, authority.canPresent)
         } else if (authority.canConfirm()) {
             sdk.signAndStoreMigrationSchedule(reviewed.schedule, spendingKey)
-            recordCommittedMigration(reviewed, accountKeyId, showSchedule = true, canPresent = authority.canPresent)
+            recordCommittedMigration(
+                sdk, reviewed, accountKeyId, showSchedule = true, canPresent = authority.canPresent
+            )
             synchronizerProvider.enhanceFinalizedSplit(viewModelScope, splitResult)
         } else if (splitResult is TransferResult.Success && sdk.hasCommitted(reviewed.schedule)) {
-            recordCommittedMigration(reviewed, accountKeyId, showSchedule = false, canPresent = authority.canPresent)
+            recordCommittedMigration(
+                sdk, reviewed, accountKeyId, showSchedule = false, canPresent = authority.canPresent
+            )
         }
     }
 
@@ -559,13 +563,14 @@ class MigrationReviewVM(
         canPresent: () -> Boolean,
     ) {
         if (result is TransferResult.NetworkError && result.retryable && sdk.hasCommitted(reviewed.schedule)) {
-            recordCommittedMigration(reviewed, accountKeyId, showSchedule = false, canPresent = canPresent)
+            recordCommittedMigration(sdk, reviewed, accountKeyId, showSchedule = false, canPresent = canPresent)
         } else if (canPresent()) {
             failure.value = result
         }
     }
 
     private suspend fun recordCommittedMigration(
+        sdk: OrchardMigrationSdk,
         reviewed: ReviewedMigrationSchedule,
         accountKeyId: String,
         showSchedule: Boolean,
@@ -573,7 +578,7 @@ class MigrationReviewVM(
     ) {
         val committed = CommittedMigration(reviewed, showSchedule)
         committedMigration = committed
-        finishCommittedMigration(committed, accountKeyId, canPresent)
+        finishCommittedMigration(sdk, committed, accountKeyId, canPresent)
     }
 
     private suspend fun resumeCommittedMigration(
@@ -584,7 +589,7 @@ class MigrationReviewVM(
     ): Boolean {
         val committed = committedMigration?.takeIf { it.reviewed === reviewed } ?: return false
         if (sdk.hasCommitted(reviewed.schedule)) {
-            finishCommittedMigration(committed, accountKeyId, canPresent)
+            finishCommittedMigration(sdk, committed, accountKeyId, canPresent)
         } else {
             navigationRouter.stageResultFrom(sourceEntryId, canPresent) { NavigationCommand.BackToRoot }
         }
@@ -593,13 +598,14 @@ class MigrationReviewVM(
 
     @Suppress("TooGenericExceptionCaught") // After native commit, retry only the app's scheduling work.
     private suspend fun finishCommittedMigration(
+        sdk: OrchardMigrationSdk,
         committed: CommittedMigration,
         accountKeyId: String,
         canPresent: () -> Boolean,
     ) {
         if (!migrationDrive.permitsForeground(accountKeyId)) return
         try {
-            finalizeMigrationSchedule(committed.reviewed.schedule, args.mode, accountKeyId, false)
+            finalizeMigrationSchedule(committed.reviewed.schedule, sdk, accountKeyId, false)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

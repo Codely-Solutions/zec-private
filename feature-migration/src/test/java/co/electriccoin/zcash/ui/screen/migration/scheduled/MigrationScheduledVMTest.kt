@@ -15,7 +15,6 @@ import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.WalletAccount
-import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.IsBackgroundExecutionAvailableProvider
 import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
@@ -382,7 +381,7 @@ class MigrationScheduledVMTest {
             }
         }
         val finalize = mockk<FinalizeMigrationScheduleUseCase> {
-            coEvery { this@mockk(prepared, MigrationMode.AUTOMATIC, testAccountKeyId, false) } throws
+            coEvery { this@mockk(prepared, sdk, testAccountKeyId, false) } throws
                 IllegalStateException("Synthetic scheduler failure") andThen Unit
         }
         val vm = vm(
@@ -405,7 +404,7 @@ class MigrationScheduledVMTest {
         assertNull(schedules.peek(testAccountKeyId))
         coVerify(exactly = 1) { sdk.storeSignedNoteSplitPczt(any(), any()) }
         coVerify(exactly = 1) { sdk.storeSignedSchedulePczts(any()) }
-        coVerify(exactly = 2) { finalize(prepared, MigrationMode.AUTOMATIC, testAccountKeyId, false) }
+        coVerify(exactly = 2) { finalize(prepared, sdk, testAccountKeyId, false) }
     }
 
     @Test
