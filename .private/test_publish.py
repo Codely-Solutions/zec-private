@@ -1,5 +1,5 @@
 """Release display metadata checks; no signing, build or publication."""
-from contextlib import chdir
+from contextlib import ExitStack, chdir
 import importlib.util
 import io
 import hashlib
@@ -343,6 +343,88 @@ class PublishMetadataTest(unittest.TestCase):
             proof['apk_sha256'] = 'f' * 64
             self.assertEqual(len(publish.attestation_bytes(proof)), len(before))
             sign.assert_called_once()
+
+    def test_hosted_main_checks_complete_envelope_and_emits_the_signed_digest(self):
+        source, controller = 'a' * 40, 'b' * 40
+        tag, code, run, attempt = 'v3.19.0-private.35', 3234038, '91', '2'
+        upstream = {'tag': '3.19.0-3234'}
+        changes = ['Describe a user-facing change.'] * 12
+        signed_bytes = b'fixture signed payload'
+        signed_digest = hashlib.sha256(signed_bytes).hexdigest()
+        core = {'large_fixture': 'a' * publish.ARCHIVE_LIMITS['release-attestation'][1]}
+        quote = {'production_artifact': 8}
+        architecture = {'fixture': True}
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            root = Path(directory)
+            artifact = root / 'artifact'
+            artifact.mkdir()
+            (root / '.private').mkdir()
+            (root / '.private/release-policy.json').write_text('{"publication_enabled":true}')
+            (root / 'LICENSE').write_bytes(b'Fixture license')
+            apk = artifact / 'zec-private-unsigned.apk'
+            with zipfile.ZipFile(apk, 'w') as archive:
+                archive.writestr('assets/UPSTREAM-LICENSE.txt', (root / 'LICENSE').read_bytes())
+            unsigned = apk.read_bytes()
+            contract = json.dumps(dict(source_sha=source, success=True)).encode()
+            runtime = json.dumps(dict(source_sha=source)).encode()
+            (artifact / 'near-contract.json').write_bytes(contract)
+            (artifact / 'runtime.json').write_bytes(runtime)
+            (artifact / 'foundation-runtime.json').write_bytes(b'fixture')
+            proof = dict(
+                source_sha=source, release_tag=tag, versionCode=code, versionName='3.19.0',
+                upstream=upstream, package='com.personal.zecprivate.foss', debuggable=False,
+                validation='unit-lint-detekt-live-ui-fork-v3', workflow_run_id=run,
+                architecture=architecture, apk_sha256=hashlib.sha256(unsigned).hexdigest(),
+                live_contract_sha256=hashlib.sha256(contract).hexdigest(),
+                runtime_graph_sha256=hashlib.sha256(runtime).hexdigest(),
+                core_acceptance=dict(binding=publish.CORE_BINDING, input_fingerprint='fixture'),
+                quote_acceptance=dict(input_fingerprint='fixture'),
+            )
+            (artifact / 'proof.json').write_text(json.dumps(proof))
+            output = root / 'output.txt'
+            stack.enter_context(patch_environment({
+                'SOURCE_SHA': source, 'CONTROLLER_SHA': controller, 'GITHUB_RUN_ID': run,
+                'GITHUB_RUN_ATTEMPT': attempt, 'ARTIFACT_RUN_ID': run, 'HOSTED_ACCEPTANCE': 'true',
+                'PRODUCTION_ID': '8', 'CORE_ID': '9', 'QUOTE_ID': '10', 'ANDROID_HOME': directory,
+                'GITHUB_OUTPUT': str(output), 'SIMULATION': 'false', 'REUSE_FUNDED': 'false', 'RECOVER_RUN': '',
+            }))
+            stack.enter_context(patch.object(publish, 'ROOT', root))
+            for name in ('require_current_controller', 'require_unattested_retry', 'verify_release_identity',
+                         'validate_graph_binding', 'require_advancing_version', 'verify_tag'):
+                stack.enter_context(patch.object(publish, name))
+            values = dict(verify_promotion_revision=False, input_fingerprint='fixture',
+                          hosted_changes=changes, publication_origin={'maintenance': {'kind': 'custom'}},
+                          check_apk=architecture, release_for_tag=None)
+            for name, result in values.items():
+                stack.enter_context(patch.object(publish, name, return_value=result))
+            stack.enter_context(patch('hosted_release.require_current_hosted_upgrade'))
+            stack.enter_context(patch('hosted_release.read_receipts', return_value=(core, quote)))
+            stack.enter_context(patch('maintenance_cadence.admit_cadence'))
+            stack.enter_context(patch('reconcile_release.require_unattested_release'))
+            stack.enter_context(patch('verify_public_release.unsigned_proof', return_value=(unsigned, proof, 8, 11)))
+            stack.enter_context(patch('verify_public_release.payload', return_value='fixture payload'))
+            stack.enter_context(patch.object(publish, 'run', side_effect=[
+                f"package: name='{proof['package']}' versionCode='{code}' versionName='3.19.0'",
+                'com.personal.zecprivate.foss.provider',
+            ] * 2))
+            sign = stack.enter_context(patch.object(
+                publish, 'sign_apk', side_effect=lambda _, signed, _tools: signed.write_bytes(signed_bytes)))
+
+            with self.assertRaisesRegex(RuntimeError, 'attestation exceeds its size budget'):
+                publish.main()
+            sign.assert_not_called()
+            self.assertFalse(output.exists())
+
+            core.clear()
+            publish.main()
+            sign.assert_called_once()
+            receipt = (root / 'dist/release-attestation.json').read_bytes()
+            result = json.loads(receipt)
+            self.assertEqual(result['apk_sha256'], signed_digest)
+            self.assertEqual(result['publisher'], {'run': run, 'attempt': attempt})
+            self.assertEqual(result['production_job_id'], 11)
+            self.assertEqual(result['release_notes'].count('- Describe a user-facing change.'), len(changes))
+            self.assertIn('attestation_digest=' + hashlib.sha256(receipt).hexdigest(), output.read_text())
 
     def test_signing_finds_a_separate_recovery_publisher_even_without_selected_receipts(self):
         import reconcile_release as reconcile
