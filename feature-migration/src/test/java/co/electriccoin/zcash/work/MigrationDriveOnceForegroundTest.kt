@@ -363,30 +363,41 @@ class MigrationDriveOnceForegroundTest {
 
     @Test
     fun currentEngineWithdrawalDoesNotReenterNativeMigration() = runTest {
-        assertWithdrawalDefersNativeWork(startWithEngine = false)
-        assertWithdrawalDefersNativeWork(startWithEngine = true)
-        assertWithdrawalDefersNativeWork(startWithEngine = true, withdrawOnPrivacyRead = true)
+        for (point in WithdrawalPoint.entries) {
+            assertWithdrawalDefersNativeWork(point)
+        }
     }
 
-    private suspend fun assertWithdrawalDefersNativeWork(
-        startWithEngine: Boolean,
-        withdrawOnPrivacyRead: Boolean = false,
-    ) {
+    private enum class WithdrawalPoint { START, PRIVACY, UNREADABLE_PRIVACY, SYNC, RECONCILED, INVALIDATED, NEXT_STEP }
+
+    private suspend fun assertWithdrawalDefersNativeWork(point: WithdrawalPoint) {
         val projection = MutableStateFlow<Synchronizer?>(null)
+        var decisions = 0
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-            coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Reevaluate, null)
+            coEvery { nextStep() } coAnswers {
+                if (++decisions == 2 && point == WithdrawalPoint.NEXT_STEP) projection.value = null
+                MigrationAdvanceResult(MigrationAdvanceStep.Reevaluate, null)
+            }
             coEvery { isSyncBlocked() } coAnswers {
-                if (withdrawOnPrivacyRead) projection.value = null
-                flowOf(withdrawOnPrivacyRead)
+                if (point == WithdrawalPoint.PRIVACY) projection.value = null
+                if (point == WithdrawalPoint.UNREADABLE_PRIVACY) {
+                    flow { awaitCancellation() }
+                } else {
+                    flowOf(point == WithdrawalPoint.PRIVACY)
+                }
+            }
+            coEvery { reconcileInvalidations() } coAnswers {
+                if (point != WithdrawalPoint.NEXT_STEP) projection.value = null
+                point == WithdrawalPoint.INVALIDATED
             }
         }
         val sync = mockk<Synchronizer> {
             coEvery { syncToTip(any()) } coAnswers {
-                projection.value = null
+                if (point == WithdrawalPoint.SYNC) projection.value = null
                 mockk()
             }
         }
-        if (startWithEngine) projection.value = sync
+        if (point != WithdrawalPoint.START) projection.value = sync
         val synchronizer = mockk<co.electriccoin.zcash.ui.common.provider.SynchronizerProvider> {
             every { this@mockk.synchronizer } returns projection
             every { isCurrentEngine(sync) } answers { projection.value === sync }
@@ -406,8 +417,10 @@ class MigrationDriveOnceForegroundTest {
         assertEquals(30.seconds, assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "cold-sync-burst-owner")).delay)
         drive.awaitIdle()
         coVerify(exactly = 0) { synchronizer.getSynchronizerOrNull() }
-        coVerify(exactly = 0) { sdk.finalizeReadyTransfers() }
-        coVerify(exactly = 1) { sdk.nextStep() }
+        val reachesProof = point in setOf(WithdrawalPoint.RECONCILED, WithdrawalPoint.INVALIDATED,
+            WithdrawalPoint.NEXT_STEP)
+        coVerify(exactly = if (reachesProof) 1 else 0) { sdk.finalizeReadyTransfers() }
+        coVerify(exactly = if (point == WithdrawalPoint.NEXT_STEP) 2 else 1) { sdk.nextStep() }
     }
 
     @Test

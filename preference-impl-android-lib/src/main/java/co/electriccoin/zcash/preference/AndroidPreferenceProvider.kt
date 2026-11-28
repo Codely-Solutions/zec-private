@@ -80,30 +80,43 @@ class AndroidPreferenceProvider(
     override suspend fun putStringWithRollback(key: PreferenceKey, value: String?) =
         putStringsWithRollback(mapOf(key to value))
 
-    @SuppressLint("ApplySharedPref")
-    override suspend fun putStringsWithRollback(values: Map<PreferenceKey, String?>) = withContext(dispatcher) {
-        mutex.withLock {
-            val previous = values.keys.associateWith { sharedPreferences.getString(it.key, null) }
-            try {
-                commitStrings(values)
-            } catch (failure: IOException) {
-                // Android publishes to memory before committing. Restore the previous value before
-                // readers or another editor can use the unacknowledged update.
-                try {
-                    commitStrings(previous)
-                } catch (rollbackFailure: IOException) {
-                    failure.addSuppressed(rollbackFailure)
-                }
-                throw failure
-            }
-        }
+    override suspend fun putStringWithRollbackIfAllowed(
+        key: PreferenceKey,
+        value: String?,
+        canCommit: () -> Boolean,
+    ): Boolean = commitWithRollback(mapOf(key to value), canCommit)
+
+    override suspend fun putStringsWithRollback(values: Map<PreferenceKey, String?>) {
+        commitWithRollback(values) { true }
     }
 
     @SuppressLint("ApplySharedPref")
-    private fun commitStrings(values: Map<PreferenceKey, String?>) {
+    private suspend fun commitWithRollback(values: Map<PreferenceKey, String?>, canCommit: () -> Boolean) =
+        withContext(dispatcher) {
+            mutex.withLock {
+                val previous = values.keys.associateWith { sharedPreferences.getString(it.key, null) }
+                try {
+                    commitStrings(values, canCommit)
+                } catch (failure: IOException) {
+                    // Android publishes to memory before committing. Restore the previous value before
+                    // readers or another editor can use the unacknowledged update.
+                    try {
+                        commitStrings(previous)
+                    } catch (rollbackFailure: IOException) {
+                        failure.addSuppressed(rollbackFailure)
+                    }
+                    throw failure
+                }
+            }
+        }
+
+    @SuppressLint("ApplySharedPref")
+    private fun commitStrings(values: Map<PreferenceKey, String?>, canCommit: () -> Boolean = { true }): Boolean {
         val editor = sharedPreferences.edit()
         values.forEach { (key, value) -> editor.putString(key.key, value) }
+        if (!canCommit()) return false
         editor.commitOrThrow()
+        return true
     }
 
     @SuppressLint("ApplySharedPref")

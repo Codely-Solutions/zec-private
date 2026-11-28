@@ -474,8 +474,11 @@ class PasteGiftCardLinkVMTest {
         env.state.onBack()
         runCurrent()
         env.state.continueButton.onClick()
+        env.state.field.onValueChange(OTHER_LINK)
+        env.state.fieldButton.onClick()
         runCurrent()
         assertEquals(2, parses)
+        assertEquals(stringRes(LINK), env.state.field.value)
         finishBack.complete(true)
         runCurrent()
 

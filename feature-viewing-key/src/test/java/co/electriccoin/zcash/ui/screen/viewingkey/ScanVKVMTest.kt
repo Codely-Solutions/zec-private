@@ -195,6 +195,7 @@ class ScanVKVMTest {
             collect(vm)
 
             vm.state.value.onBack()
+            runCurrent()
 
             verify(exactly = 1) { navigationRouter.back() }
         }
@@ -217,6 +218,24 @@ class ScanVKVMTest {
             verify(exactly = 0) { navigationRouter.replace(any()) }
             verify(exactly = 0) { navigateToError(any(), any()) }
         }
+
+    @Test
+    fun explicitBackCancelsTheDelayedPastePop() = runTest {
+        val vm = vm()
+        collect(vm)
+        vm.onScanned(GARBAGE)
+        runCurrent()
+        assertNotNull(assertNotNull(vm.invalidQrSheet.value).secondaryAction).onClick()
+        runCurrent()
+
+        vm.state.value.onBack()
+        runCurrent()
+        advanceTimeBy(HIDE_DELAY_MS)
+        runCurrent()
+
+        verify(exactly = 1) { navigationRouter.back() }
+        verify(exactly = 0) { navigationRouter.replace(any()) }
+    }
 
     private fun vm() =
         ScanVKVM(

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.stateIn
@@ -22,7 +23,10 @@ import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImporte
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -71,6 +75,7 @@ internal class ScanVKVM(
 
     private val checkJob = SupervisorJob(viewModelScope.coroutineContext.job)
     private val checkScope = CoroutineScope(viewModelScope.coroutineContext + checkJob)
+    private var backJob: Job? = null
 
     val state: StateFlow<ScanVKState> =
         validation
@@ -103,16 +108,19 @@ internal class ScanVKVM(
 
     private suspend fun handle(text: String) =
         mutex.withLock {
-            if (hasBeenScannedSuccessfully || hasCheckFailed || isInvalidQrSheetVisible.value) return@withLock
+            val awaitingAction = hasBeenScannedSuccessfully || hasCheckFailed || isInvalidQrSheetVisible.value
+            if (awaitingAction || backJob?.isActive == true) return@withLock
             val result =
                 try {
                     submitViewOnlyKey(text)
                 } catch (e: ViewOnlyKeyCheckException) {
+                    currentCoroutineContext().ensureActive()
                     hasCheckFailed = true
                     if (sourceEntryId == null) navigationRouter.back()
                     navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), replace = true)
                     return@withLock
                 }
+            currentCoroutineContext().ensureActive()
             when (result) {
                 SubmitViewOnlyKeyResult.Accepted -> {
                     hasBeenScannedSuccessfully = true
@@ -142,7 +150,7 @@ internal class ScanVKVM(
      * Hides the sheet, then returns to the paste screen, which is what opened the scanner.
      */
     private fun onPasteClick() {
-        if (sheetJob?.isActive == true) return
+        if (sheetJob?.isActive == true || backJob?.isActive == true) return
         sheetJob =
             viewModelScope.launch {
                 hideInvalidQrSheet()
@@ -155,8 +163,17 @@ internal class ScanVKVM(
      * Leaves the scanner: the running check is cancelled first, so it cannot navigate afterwards.
      */
     private fun onBack() {
-        checkJob.cancel()
-        navigationRouter.back()
+        if (backJob?.isActive == true) return
+        checkJob.cancelChildren()
+        sheetJob?.cancel()
+        navigationRouter.discardResultFrom(sourceEntryId)
+        backJob = viewModelScope.launch {
+            if (!navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) {
+                hasBeenScannedSuccessfully = false
+                hasCheckFailed = false
+                setValidation(ScanValidationState.NONE)
+            }
+        }
     }
 
     private fun setValidation(validation: ScanValidationState) = this.validation.update { validation }

@@ -199,15 +199,15 @@ class PersistableWalletProviderImpl(
                 } else {
                     currentCoroutineContext().ensureActive()
                     withContext(NonCancellable) {
-                        if (!isStillAllowed()) return@withContext false
-                        persistableWalletStorageProvider.store(
+                        val committed = persistableWalletStorageProvider.storeIfAllowed(
                             current.copy(
                                 wallet = current.wallet.copy(endpoint = selection.endpoint),
                                 isAutomatic = checkNotNull(selection.isAutomatic)
-                            )
+                            ),
+                            isStillAllowed,
                         )
-                        onCommitted()
-                        true
+                        if (committed) onCommitted()
+                        committed
                     }
                 }
             } ?: false
@@ -314,6 +314,9 @@ private class PersistableWalletStorageProviderImpl(
     override val preferenceHolder: EncryptedPreferenceProvider,
 ) : BaseNullableStorageProvider<WalletRecord>() {
     override val default = PersistableWalletPreferenceDefault(PreferenceKey("persistable_wallet"))
+
+    suspend fun storeIfAllowed(record: WalletRecord, canCommit: () -> Boolean) =
+        default.putValueIfAllowed(preferenceHolder(), record, canCommit)
 }
 
 private class PersistableWalletPreferenceDefault(
@@ -339,15 +342,23 @@ private class PersistableWalletPreferenceDefault(
         preferenceProvider: PreferenceProvider,
         newValue: WalletRecord?
     ) {
-        val value = newValue?.let { record ->
+        preferenceProvider.putStringWithRollback(key, encode(newValue))
+    }
+
+    suspend fun putValueIfAllowed(
+        preferenceProvider: PreferenceProvider,
+        record: WalletRecord,
+        canCommit: () -> Boolean,
+    ) = preferenceProvider.putStringWithRollbackIfAllowed(key, encode(record), canCommit)
+
+    private fun encode(newValue: WalletRecord?) =
+        newValue?.let { record ->
             record.wallet.toJson().apply {
                 put(SERVER_SELECTION_AUTOMATIC, record.isAutomatic)
                 put(APP_WALLET_PROVISIONING, record.wallet.walletInitMode.provisioningValue())
                 put(APP_WALLET_SETUP, record.setupMode.provisioningValue())
             }.toString()
         }
-        preferenceProvider.putStringWithRollback(key, value)
-    }
 }
 
 internal class StoredWalletDecodeException : IllegalStateException("Could not read the stored wallet record")

@@ -348,10 +348,10 @@ class PublishMetadataTest(unittest.TestCase):
         source, controller = 'a' * 40, 'b' * 40
         tag, code, run, attempt = 'v3.19.0-private.35', 3234038, '91', '2'
         upstream = {'tag': '3.19.0-3234'}
-        changes = ['Describe a user-facing change.'] * 12
+        changes = ['Describe a user-facing change. ' + 'a' * 1024] * 12
         signed_bytes = b'fixture signed payload'
         signed_digest = hashlib.sha256(signed_bytes).hexdigest()
-        core = {'large_fixture': 'a' * publish.ARCHIVE_LIMITS['release-attestation'][1]}
+        core = {'large_fixture': 'a' * (publish.ARCHIVE_LIMITS['release-attestation'][1] - 8192)}
         quote = {'production_artifact': 8}
         architecture = {'fixture': True}
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:

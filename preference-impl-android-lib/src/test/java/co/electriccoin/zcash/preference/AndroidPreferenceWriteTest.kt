@@ -4,6 +4,7 @@ import android.content.SharedPreferences
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -13,10 +14,53 @@ import java.lang.reflect.Proxy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AndroidPreferenceWriteTest {
+    @Test
+    fun queuedConditionalWriteRechecksItsOwnerOnTheStorageDispatcher() = runTest {
+        var authorized = true
+        var commits = 0
+        val editor = Proxy.newProxyInstance(
+            SharedPreferences.Editor::class.java.classLoader,
+            arrayOf(SharedPreferences.Editor::class.java)
+        ) { proxy, method, _ ->
+            when (method.name) {
+                "putString" -> proxy
+                "commit" -> { commits++; true }
+                else -> error("Unexpected editor method")
+            }
+        } as SharedPreferences.Editor
+        val preferences = Proxy.newProxyInstance(
+            SharedPreferences::class.java.classLoader,
+            arrayOf(SharedPreferences::class.java)
+        ) { _, method, _ ->
+            when (method.name) {
+                "getString" -> "original"
+                "edit" -> editor
+                else -> error("Unexpected preference method")
+            }
+        } as SharedPreferences
+        val provider = AndroidPreferenceProvider(preferences, StandardTestDispatcher(testScheduler, "storage"))
+        val key = PreferenceKey("synthetic")
+
+        val pending = async(start = CoroutineStart.UNDISPATCHED) {
+            provider.putStringWithRollbackIfAllowed(key, "replacement") { authorized }
+        }
+        assertFalse(pending.isCompleted)
+        authorized = false
+        runCurrent()
+        assertFalse(pending.await())
+        assertEquals(0, commits)
+
+        authorized = true
+        assertTrue(provider.putStringWithRollbackIfAllowed(key, "replacement") { authorized })
+        assertEquals(1, commits)
+    }
+
     @Test
     fun groupedWriteRestoresBothValuesOnFailureAndRetriesWithOneCommit() = runTest {
         val enabled = PreferenceKey("synthetic_enabled")

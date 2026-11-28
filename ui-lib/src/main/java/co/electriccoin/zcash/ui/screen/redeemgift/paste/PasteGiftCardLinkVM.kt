@@ -63,13 +63,14 @@ class PasteGiftCardLinkVM(
     }
 
     private fun onValueChange(text: String) {
-        if (this.text.value != text) {
+        if (backJob?.isActive != true && this.text.value != text) {
             editVersion++
             this.text.value = text
         }
     }
 
     private fun onPasteClick() {
+        if (backJob?.isActive == true) return
         val pasted = readClipboardText() ?: return
         pastedGift = pasted.ownership?.let { owner -> linkIn(pasted.text)?.let { PastedGift(it, owner) } }
         editVersion++

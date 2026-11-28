@@ -28,6 +28,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -228,8 +229,8 @@ class MigrationDriveOnce(
         val synchronizer = synchronizerProvider.synchronizer.value?.takeIf(synchronizerProvider::isCurrentEngine)
             ?: return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
         val stillOwnsSync = { synchronizerProvider.isCurrentEngine(synchronizer) && permitsForeground(accountKeyId) }
-        val isBlocked = sdk.isSyncBlocked().first()
-        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
+        val isBlocked = withTimeoutOrNull(STATUS_READ_TIMEOUT) { sdk.isSyncBlocked().firstOrNull() }
+        if (isBlocked == null || !stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
         if (isBlocked) {
             migrationLog("MigrationDriveOnce: sync run blocked by the post-broadcast privacy gate — deferring.")
             return DriveOnceResult.NextWake(maxOf(REARM_FLOOR, sdk.privacySyncBufferDuration()))
@@ -249,7 +250,9 @@ class MigrationDriveOnce(
         // there is no live foreign-spend detection path left here (advance_migration's own candidate
         // checks own that now, reached through nextStep()). Kept because "was this plan already dead"
         // is still a correct, cheap early-exit for this function.
-        return if (sdk.reconcileInvalidations()) {
+        val invalidated = sdk.reconcileInvalidations()
+        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
+        return if (invalidated) {
             // The plan is invalid (input notes spent externally) — notify and do NOT re-arm; the
             // app-open router (CheckMigrationRecoveryUseCase) takes over from here.
             migrationNotifier.notifyMigrationPlanInvalid(accountKeyId)
@@ -257,12 +260,18 @@ class MigrationDriveOnce(
             migrationLog("MigrationDriveOnce: reconcile found an invalidation — stopping the work chain.")
             DriveOnceResult.Terminal
         } else {
-            driveAfterSync(sdk, accountKeyId)
+            driveAfterSync(sdk, accountKeyId, stillOwnsSync)
         }
     }
 
-    private suspend fun driveAfterSync(sdk: OrchardMigrationSdk, accountKeyId: String): DriveOnceResult =
-        when (val nextStep = sdk.nextStep()?.step) {
+    private suspend fun driveAfterSync(
+        sdk: OrchardMigrationSdk,
+        accountKeyId: String,
+        stillOwnsSync: () -> Boolean,
+    ): DriveOnceResult {
+        val nextStep = sdk.nextStep()?.step
+        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
+        return when (nextStep) {
             is MigrationAdvanceStep.Broadcast -> {
                 migrationLog("MigrationDriveOnce: sync done. Broadcast deferred.")
                 DriveOnceResult.NextWake(sdk.privacySyncBufferDuration())
@@ -299,6 +308,7 @@ class MigrationDriveOnce(
                 DriveOnceResult.NextWake(nextWakeDelay(sdk))
             }
         }
+    }
 
     internal suspend fun mayBroadcastCrossing(sdk: OrchardMigrationSdk): Boolean {
         val privacyBuffer = sdk.privacySyncBufferDuration()
