@@ -27,7 +27,9 @@ import co.electriccoin.zcash.ui.screen.error.showFrom
 import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.scan.ScanVKArgs
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -67,6 +69,8 @@ internal class ImportVKVM(
     private var submitJob: Job? = null
 
     private var sheetJob: Job? = null
+
+    private var backJob: Job? = null
 
     val state: StateFlow<ImportVKState> =
         combine(text, isSubmitting, ::createState)
@@ -113,31 +117,35 @@ internal class ImportVKVM(
     }
 
     private fun onPasteClick() {
-        if (isSubmitting.value) return
+        if (isSubmitting.value || backJob?.isActive == true) return
         val pasted = readClipboardText() ?: return
         clipboardPaste = pasted.takeIf { it.ownership != null }
         text.value = pasted.text
     }
 
-    private fun onScanClick() = navigationRouter.forward(ScanVKArgs)
+    private fun onScanClick() {
+        if (backJob?.isActive != true) navigationRouter.forward(ScanVKArgs)
+    }
 
     private fun onContinueClick() {
-        if (submitJob?.isActive == true || text.value.isBlank()) return
+        if (submitJob?.isActive == true || backJob?.isActive == true || text.value.isBlank()) return
         submitJob =
             viewModelScope.launch {
                 isSubmitting.update { true }
                 val input = text.value
                 val pasted = clipboardPaste
                 try {
-                    when (val result = submitViewOnlyKey(input)) {
+                    val result = submitViewOnlyKey(input)
+                    currentCoroutineContext().ensureActive()
+                    when (result) {
                         SubmitViewOnlyKeyResult.Invalid -> {
                             isInvalidKeySheetVisible.update { true }
                         }
 
                         SubmitViewOnlyKeyResult.Accepted, SubmitViewOnlyKeyResult.AlreadyImported -> {
-                            if (pasted != null && (pasted.text == input || validateUfvk.isPastedKey(pasted.text))) {
-                                clearPasted(pasted)
-                            }
+                            val validPaste = pasted?.takeIf { it.text == input || validateUfvk.isPastedKey(it.text) }
+                            currentCoroutineContext().ensureActive()
+                            clearPasted(validPaste)
                             val route = if (result == SubmitViewOnlyKeyResult.Accepted) {
                                 HWDateArgs(HWWalletEnrollment.ViewOnly)
                             } else {
@@ -162,7 +170,7 @@ internal class ImportVKVM(
      * Hides the sheet first and opens the scanner once it has animated away.
      */
     private fun onInvalidKeyScanClick() {
-        if (sheetJob?.isActive == true) return
+        if (sheetJob?.isActive == true || backJob?.isActive == true) return
         sheetJob =
             viewModelScope.launch {
                 hideInvalidKeySheet()
@@ -176,9 +184,12 @@ internal class ImportVKVM(
      * clipboard cleared when the key was pasted.
      */
     private fun onBack() {
+        if (backJob?.isActive == true) return
         submitJob?.cancel()
+        sheetJob?.cancel()
+        navigationRouter.discardResultFrom(sourceEntryId)
         val pasted = clipboardPaste
-        viewModelScope.launch {
+        backJob = viewModelScope.launch {
             val valid = pasted?.takeIf { validateUfvk.isPastedKey(it.text) }
             navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { clipboardPaste === pasted }) {
                 clearPasted(valid)

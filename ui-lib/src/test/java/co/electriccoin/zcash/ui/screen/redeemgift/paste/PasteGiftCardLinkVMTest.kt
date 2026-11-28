@@ -22,6 +22,7 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -454,6 +455,34 @@ class PasteGiftCardLinkVMTest {
         runCurrent()
         assertEquals(OTHER_LINK, env.store.take(args.linkId))
         assertNull(env.clipboard)
+    }
+
+    @Test
+    fun backSupersedesContinueWhileTheOriginalPayloadIsBeingChecked() = runTest(dispatcher) {
+        val finishBack = CompletableDeferred<Boolean>()
+        var parses = 0
+        val env = Env(this, clipboard = LINK, verifyGiftPayload = {
+            if (++parses == 1) awaitCancellation()
+            finishBack.await()
+        })
+        env.state.fieldButton.onClick()
+        runCurrent()
+        env.state.continueButton.onClick()
+        runCurrent()
+        assertEquals(1, parses)
+
+        env.state.onBack()
+        runCurrent()
+        env.state.continueButton.onClick()
+        runCurrent()
+        assertEquals(2, parses)
+        finishBack.complete(true)
+        runCurrent()
+
+        assertEquals(1, env.router.backCount)
+        assertTrue(env.router.redeemReplacingGiftCardScan().isEmpty())
+        assertNull(env.clipboard)
+        verify(exactly = 1) { env.clearClipboard(any()) }
     }
 
     private class Env(

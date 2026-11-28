@@ -10811,7 +10811,7 @@ index 000000000..66a802200
 +        if (isRemoved(accountKeyId)) null else block()
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
-index 79bb58513..248d20cb7 100644
+index 79bb58513..a25042754 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.work
@@ -11017,39 +11017,45 @@ index 79bb58513..248d20cb7 100644
 +    @Suppress("ReturnCount") // Defer unavailable or retired engine work before entering proof.
 @@ -235 +226,0 @@ class MigrationDriveOnce(
 -        allowForcedBroadcastWindow: Boolean,
-@@ -239 +230 @@ class MigrationDriveOnce(
--            return DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration()))
-+            return DriveOnceResult.NextWake(nextWakeDelay(sdk, floor = sdk.privacySyncBufferDuration()))
-@@ -241,2 +232,11 @@ class MigrationDriveOnce(
--        val burst = synchronizerProvider.getSynchronizerOrNull()?.syncToTip(timeout = SYNC_TIMEOUT)
--        migrationLog("MigrationDriveOnce: syncToTip result=$burst")
+@@ -237 +228,6 @@ class MigrationDriveOnce(
+-        if (sdk.isSyncBlocked().first()) {
 +        val synchronizer = synchronizerProvider.synchronizer.value?.takeIf(synchronizerProvider::isCurrentEngine)
 +            ?: return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
++        val stillOwnsSync = { synchronizerProvider.isCurrentEngine(synchronizer) && permitsForeground(accountKeyId) }
++        val isBlocked = sdk.isSyncBlocked().first()
++        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
++        if (isBlocked) {
+@@ -239 +235 @@ class MigrationDriveOnce(
+-            return DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration()))
++            return DriveOnceResult.NextWake(maxOf(REARM_FLOOR, sdk.privacySyncBufferDuration()))
+@@ -241,2 +237,7 @@ class MigrationDriveOnce(
+-        val burst = synchronizerProvider.getSynchronizerOrNull()?.syncToTip(timeout = SYNC_TIMEOUT)
+-        migrationLog("MigrationDriveOnce: syncToTip result=$burst")
 +        val burst = try {
 +            synchronizer.syncToTip(timeout = SYNC_TIMEOUT)
 +        } finally {
 +            withContext(NonCancellable) { recordNetworkActivity() }
 +        }
-+        if (!synchronizerProvider.isCurrentEngine(synchronizer) || !permitsForeground(accountKeyId)) {
-+            return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-+        }
++        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
 +        migrationLog("MigrationDriveOnce: syncToTip outcome=${burst.javaClass.simpleName}")
-@@ -250 +250 @@ class MigrationDriveOnce(
+@@ -244,0 +246 @@ class MigrationDriveOnce(
++        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
+@@ -250 +252 @@ class MigrationDriveOnce(
 -        if (sdk.reconcileInvalidations()) {
 +        return if (sdk.reconcileInvalidations()) {
-@@ -256 +256,3 @@ class MigrationDriveOnce(
+@@ -256 +258,3 @@ class MigrationDriveOnce(
 -            return DriveOnceResult.Terminal
 +            DriveOnceResult.Terminal
 +        } else {
 +            driveAfterSync(sdk, accountKeyId)
-@@ -258 +260 @@ class MigrationDriveOnce(
+@@ -258 +262 @@ class MigrationDriveOnce(
 -        lastNetworkActivity.stampNow()
 +    }
-@@ -260 +262,2 @@ class MigrationDriveOnce(
+@@ -260 +264,2 @@ class MigrationDriveOnce(
 -        return when (val nextStep = sdk.nextStep()?.step) {
 +    private suspend fun driveAfterSync(sdk: OrchardMigrationSdk, accountKeyId: String): DriveOnceResult =
 +        when (val nextStep = sdk.nextStep()?.step) {
-@@ -262,17 +265,2 @@ class MigrationDriveOnce(
+@@ -262,17 +267,2 @@ class MigrationDriveOnce(
 -                // §2.1 same-beat check: key off the ENGINE-NAMED transferId nextStep() just
 -                // returned, not a schedule-order scan (nextDueUnsentIsPreparation's earliestUnsent
 -                // could name a different transaction than the one the engine actually served,
@@ -11069,19 +11075,19 @@ index 79bb58513..248d20cb7 100644
 -                }
 +                migrationLog("MigrationDriveOnce: sync done. Broadcast deferred.")
 +                DriveOnceResult.NextWake(sdk.privacySyncBufferDuration())
-@@ -282 +270 @@ class MigrationDriveOnce(
+@@ -282 +272 @@ class MigrationDriveOnce(
 -                handleCompleteStep(sdk, accountKeyId) { completeRun(accountKeyId) }
 +                handleCompleteStep(sdk, applicationContext, accountKeyId, migrationNotifier)
-@@ -286 +274 @@ class MigrationDriveOnce(
+@@ -286 +276 @@ class MigrationDriveOnce(
 -                rebuildRun(sdk, accountKeyId, nextStep.transferId)
 +                rebuildRun(sdk, accountKeyId)
-@@ -307 +295 @@ class MigrationDriveOnce(
+@@ -307 +297 @@ class MigrationDriveOnce(
 -                migrationLog("MigrationDriveOnce: sync done, next=$nextStep — re-arming.")
 +                migrationLog("MigrationDriveOnce: sync done. Choosing the next wake.")
-@@ -309 +297 @@ class MigrationDriveOnce(
+@@ -309 +299 @@ class MigrationDriveOnce(
 -                DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
 +                DriveOnceResult.NextWake(nextWakeDelay(sdk))
-@@ -311,0 +300,41 @@ class MigrationDriveOnce(
+@@ -311,0 +302,41 @@ class MigrationDriveOnce(
 +
 +    internal suspend fun mayBroadcastCrossing(sdk: OrchardMigrationSdk): Boolean {
 +        val privacyBuffer = sdk.privacySyncBufferDuration()
@@ -11123,11 +11129,11 @@ index 79bb58513..248d20cb7 100644
 +            Synchronizer.Status.STOPPED -> false
 +            else -> true
 +        }
-@@ -314 +342,0 @@ class MigrationDriveOnce(
+@@ -314 +344,0 @@ class MigrationDriveOnce(
 -    @Suppress("ReturnCount", "LongMethod", "CyclomaticComplexMethod")
-@@ -319 +346,0 @@ class MigrationDriveOnce(
+@@ -319 +348,0 @@ class MigrationDriveOnce(
 -        allowForcedBroadcastWindow: Boolean,
-@@ -321,83 +348,7 @@ class MigrationDriveOnce(
+@@ -321,83 +350,7 @@ class MigrationDriveOnce(
 -        val states = sdk.getMigrationTransferStates()
 -        val est = sdk.estimatedChainTip()
 -        // The transaction the ENGINE already named via nextStep()'s own Broadcast(transferId) —
@@ -11218,7 +11224,7 @@ index 79bb58513..248d20cb7 100644
 +            DriveOnceResult.NextWake(sdk.privacySyncBufferDuration())
 +        } else {
 +            attemptBroadcast(sdk, accountKeyId, transferId, candidate)
-@@ -405,13 +355,0 @@ class MigrationDriveOnce(
+@@ -405,13 +357,0 @@ class MigrationDriveOnce(
 -        return attemptBroadcast(sdk, accountKeyId, nextCandidate)
 -    }
 -
@@ -11232,9 +11238,9 @@ index 79bb58513..248d20cb7 100644
 -        val elapsed = (Clock.System.now().epochSeconds - last.epochSecond).seconds
 -        val remaining = privacyBuffer - elapsed
 -        return if (remaining.isPositive()) remaining else Duration.ZERO
-@@ -423,0 +362 @@ class MigrationDriveOnce(
+@@ -423,0 +364 @@ class MigrationDriveOnce(
 +        transferId: Long,
-@@ -438 +377,7 @@ class MigrationDriveOnce(
+@@ -438 +379,7 @@ class MigrationDriveOnce(
 -                    sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
 +                    val step = sdk.nextStep()?.step as? MigrationAdvanceStep.Broadcast
 +                    val quiet = mayBroadcastCrossing(sdk)
@@ -11243,17 +11249,17 @@ index 79bb58513..248d20cb7 100644
 +                    } else {
 +                        TransferAttemptOutcome.NothingDue
 +                    }
-@@ -444 +389 @@ class MigrationDriveOnce(
+@@ -444 +391 @@ class MigrationDriveOnce(
 -                return DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = REARM_FLOOR))
 +                return DriveOnceResult.NextWake(nextWakeDelay(sdk, floor = REARM_FLOOR))
-@@ -449,3 +394,3 @@ class MigrationDriveOnce(
+@@ -449,3 +396,3 @@ class MigrationDriveOnce(
 -                val delay = reArm(sdk, accountKeyId)
 -                migrationLog("MigrationDriveOnce: NothingDue — re-armed for the next window.")
 -                DriveOnceResult.ReArmed(delay)
 +                val delay = nextWakeDelay(sdk)
 +                migrationLog("MigrationDriveOnce: NothingDue — waiting for the next window.")
 +                DriveOnceResult.NextWake(delay)
-@@ -458,5 +403,2 @@ class MigrationDriveOnce(
+@@ -458,5 +405,2 @@ class MigrationDriveOnce(
 -                migrationLog(
 -                    "MigrationDriveOnce: AwaitingProof for ${outcome.transferId} despite a Broadcast step — " +
 -                        "re-arming."
@@ -11261,9 +11267,9 @@ index 79bb58513..248d20cb7 100644
 -                DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = REARM_FLOOR))
 +                migrationLog("MigrationDriveOnce: broadcast is awaiting proof. Scheduling a wake.")
 +                DriveOnceResult.NextWake(nextWakeDelay(sdk, floor = REARM_FLOOR))
-@@ -465,0 +408 @@ class MigrationDriveOnce(
+@@ -465,0 +410 @@ class MigrationDriveOnce(
 +                withContext(NonCancellable) { recordCrossingSuccess(outcome) }
-@@ -487,8 +430,3 @@ class MigrationDriveOnce(
+@@ -487,8 +432,3 @@ class MigrationDriveOnce(
 -                migrationLog("MigrationDriveOnce: sent — txId=${result.txId.txIdString()}")
 -                // Classify zip318_kind immediately rather than waiting on the mempool watcher or a
 -                // later rescan — our own broadcast path already stores `raw` locally, which makes
@@ -11275,7 +11281,7 @@ index 79bb58513..248d20cb7 100644
 +                migrationLog("MigrationDriveOnce: sent a migration transaction.")
 +                // The SDK's explicit enhancement is a remote exact-ID lookup on the general wallet
 +                // route. Keep the crossing on its chosen route and read live migration progress locally.
-@@ -511,10 +449,2 @@ class MigrationDriveOnce(
+@@ -511,10 +451,2 @@ class MigrationDriveOnce(
 -                    // Prep fast-track: whole ready prep batches go back-to-back — no send spacing
 -                    // between preparations (one logical tree, in-pool, nothing to de-correlate).
 -                    // CROSSINGS take the opposite rule: never two sends closer than the privacy
@@ -11288,66 +11294,66 @@ index 79bb58513..248d20cb7 100644
 -                    // the crossings' anchor boundaries — the exact tx9 latency condition (review H1).
 +                    // A due preparation can wake at the earliest permitted time. The next generic
 +                    // submission will still recheck quiet because the SDK can select a crossing.
-@@ -522,2 +452,2 @@ class MigrationDriveOnce(
+@@ -522,2 +454,2 @@ class MigrationDriveOnce(
 -                        scheduleUnlessLiveLoop(accountKeyId, PREP_FAST_TRACK_REARM)
 -                        migrationLog("MigrationDriveOnce: ready preparation next — chaining in $PREP_FAST_TRACK_REARM")
 +                        val delay = maxOf(PREP_FAST_TRACK_REARM, sdk.privacySyncBufferDuration())
 +                        migrationLog("MigrationDriveOnce: ready preparation next — waking after $delay")
-@@ -531 +461 @@ class MigrationDriveOnce(
+@@ -531 +463 @@ class MigrationDriveOnce(
 -                        DriveOnceResult.ReArmed(PREP_FAST_TRACK_REARM, respectAntiSpinFloor = false)
 +                        DriveOnceResult.NextWake(delay, respectAntiSpinFloor = false)
-@@ -533 +463 @@ class MigrationDriveOnce(
+@@ -533 +465 @@ class MigrationDriveOnce(
 -                        val delay = reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration())
 +                        val delay = nextWakeDelay(sdk, floor = sdk.privacySyncBufferDuration())
-@@ -541 +471 @@ class MigrationDriveOnce(
+@@ -541 +473 @@ class MigrationDriveOnce(
 -                        DriveOnceResult.ReArmed(delay)
 +                        DriveOnceResult.NextWake(delay)
-@@ -544 +473,0 @@ class MigrationDriveOnce(
+@@ -544 +475,0 @@ class MigrationDriveOnce(
 -                    migrationNotifier.notifyMigrationComplete(accountKeyId)
-@@ -548,3 +477,3 @@ class MigrationDriveOnce(
+@@ -548,3 +479,3 @@ class MigrationDriveOnce(
 -                    val delay = reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration())
 -                    migrationLog("MigrationDriveOnce: all transfers sent — completion sweep armed.")
 -                    DriveOnceResult.ReArmed(delay)
 +                    val delay = nextWakeDelay(sdk, floor = sdk.privacySyncBufferDuration())
 +                    migrationLog("MigrationDriveOnce: all transfers sent — completion check due next.")
 +                    DriveOnceResult.NextWake(delay)
-@@ -599 +528 @@ class MigrationDriveOnce(
+@@ -599 +530 @@ class MigrationDriveOnce(
 -                DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
 +                DriveOnceResult.NextWake(nextWakeDelay(sdk))
-@@ -612 +541 @@ class MigrationDriveOnce(
+@@ -612 +543 @@ class MigrationDriveOnce(
 -     * The engine wants [transferId] rebuilt (expired today; unprovable-anchor too once the engine
 +     * The engine wants a transfer rebuilt (expired today; unprovable-anchor too once the engine
-@@ -617 +546 @@ class MigrationDriveOnce(
+@@ -617 +548 @@ class MigrationDriveOnce(
 -    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String, transferId: Long) {
 +    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String) {
-@@ -619 +548 @@ class MigrationDriveOnce(
+@@ -619 +550 @@ class MigrationDriveOnce(
 -        migrationLog("MigrationDriveOnce: engine requests Rebuild{$transferId} — user-driven reschedule required.")
 +        migrationLog("MigrationDriveOnce: engine requests a rebuild. The user must reschedule.")
-@@ -630 +559 @@ class MigrationDriveOnce(
+@@ -630 +561 @@ class MigrationDriveOnce(
 -     * single [transferId][MigrationAdvanceStep.Rebuild.transferId] to point at; the entire plan
 +     * single transfer to point at. The entire plan
-@@ -657,2 +586,2 @@ class MigrationDriveOnce(
+@@ -657,2 +588,2 @@ class MigrationDriveOnce(
 -            "MigrationDriveOnce: the NU7 activation ($activationHeight) interrupted the run — cancelling it, " +
 -                "the user is offered a new migration. (account=$accountKeyId)"
 +            "MigrationDriveOnce: the NU7 activation ($activationHeight) interrupted the run. " +
 +                "Cancelling it and offering a new migration."
-@@ -664,5 +592,0 @@ class MigrationDriveOnce(
+@@ -664,5 +594,0 @@ class MigrationDriveOnce(
 -    /** All transactions mined — nothing left to fold anywhere; just stop the chain. */
 -    private suspend fun completeRun(accountKeyId: String) {
 -        migrationLog("MigrationDriveOnce: migration complete — stopping the work chain. (account=$accountKeyId)")
 -    }
 -
-@@ -684 +608,2 @@ class MigrationDriveOnce(
+@@ -684 +610,2 @@ class MigrationDriveOnce(
 -        val stuck = states?.transfers?.firstOrNull { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } ?: return
 +        val blocked = states?.transfers?.any { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } ?: false
 +        if (!blocked) return
-@@ -686,4 +611 @@ class MigrationDriveOnce(
+@@ -686,4 +613 @@ class MigrationDriveOnce(
 -        migrationLog(
 -            "MigrationDriveOnce: transfer ${stuck.id} blocked on an unprovable anchor — user-driven reschedule " +
 -                "required."
 -        )
 +        migrationLog("MigrationDriveOnce: an unprovable anchor requires the user to reschedule.")
-@@ -697,15 +618,0 @@ class MigrationDriveOnce(
+@@ -697,15 +620,0 @@ class MigrationDriveOnce(
 -    /**
 -     * Every WorkManager (re)schedule funnels through here so [liveLoopActive] gates it in one
 -     * place. While the live driver drives this call, it will locally `delay(...)` on the returned
@@ -11363,21 +11369,21 @@ index 79bb58513..248d20cb7 100644
 -        }
 -    }
 -
-@@ -716,2 +623 @@ class MigrationDriveOnce(
+@@ -716,2 +625 @@ class MigrationDriveOnce(
 -     * cadence when the peek is unavailable. Returns the concrete delay it armed, so the caller
 -     * (`run`) can report [DriveOnceResult.ReArmed] with it.
 +     * cadence when the peek is unavailable. The worker enqueues this delay after the drive returns.
-@@ -723 +629 @@ class MigrationDriveOnce(
+@@ -723 +631 @@ class MigrationDriveOnce(
 -    private suspend fun reArm(
 +    private suspend fun nextWakeDelay(
-@@ -725 +630,0 @@ class MigrationDriveOnce(
+@@ -725 +632,0 @@ class MigrationDriveOnce(
 -        accountKeyId: String,
-@@ -730,0 +636 @@ class MigrationDriveOnce(
+@@ -730,0 +638 @@ class MigrationDriveOnce(
 +        val activity = lastNetworkActivity.latestObserved ?: lastNetworkActivity.get()
-@@ -736 +642 @@ class MigrationDriveOnce(
+@@ -736 +644 @@ class MigrationDriveOnce(
 -                lastActivityEpochSeconds = lastNetworkActivity.get()?.epochSecond,
 +                lastActivityEpochSeconds = activity?.epochSecond,
-@@ -742,11 +648,2 @@ class MigrationDriveOnce(
+@@ -742,11 +650,2 @@ class MigrationDriveOnce(
 -        val armed = maxOf(delay ?: migrationCadence(), floor)
 -        scheduleUnlessLiveLoop(accountKeyId, armed)
 -        // The full "why" of the chosen wake, so timing is diagnosable from logs alone: the
@@ -11391,7 +11397,7 @@ index 79bb58513..248d20cb7 100644
 -        return armed
 +        migrationLog("MigrationDriveOnce: selected the next wake (cadenceFallback=${delay == null}).")
 +        return maxOf(delay ?: migrationCadence(), floor)
-@@ -759,7 +655,0 @@ class MigrationDriveOnce(
+@@ -759,7 +657,0 @@ class MigrationDriveOnce(
 -        // Set at the top of run() (inside the DRIVE_LOCK critical section) and read by every
 -        // scheduleUnlessLiveLoop call in the same execution. Safe without its own lock: DRIVE_LOCK
 -        // already guarantees only one run() call is ever inside its try block at a time,
@@ -11399,18 +11405,18 @@ index 79bb58513..248d20cb7 100644
 -        // visibility guarantee a plain var needs here (2026-08-06 REPLACE-race fix).
 -        private var liveLoopActive = false
 -
-@@ -768,4 +658,2 @@ class MigrationDriveOnce(
+@@ -768,4 +660,2 @@ class MigrationDriveOnce(
 -         * larger than a "normal" step's duration: when the winner is a forced broadcast window
 -         * (up to ~13 minutes: privacy buffer + broadcast timeout), a short retry here would have
 -         * the worker hammering `MigrationScheduler.schedule()` (WorkManager REPLACE + heartbeat
 -         * write + alarm re-arm) every few seconds for the whole window.
 +         * larger than a normal step's duration to avoid repeatedly replacing wakes while a native
 +         * synchronization or network attempt still owns the drive.
-@@ -796,2 +684 @@ private val BROADCAST_ATTEMPT_TIMEOUT = 3.minutes
+@@ -796,2 +686 @@ private val BROADCAST_ATTEMPT_TIMEOUT = 3.minutes
 - * (WorkManager dispatch latency is the only real gap) and the short retry when a fast-tracked
 - * prep only lost its window to a live sync overlap.
 + * (WorkManager dispatch latency is the only real gap).
-@@ -874,17 +761,5 @@ internal fun decideBroadcastPreflight(
+@@ -874,17 +763,5 @@ internal fun decideBroadcastPreflight(
 -    prepFastTrack: Boolean = false,
 -): BroadcastPreflight {
 -    // Preparation fast-track (security split, 2026-07-30): note-split preparations are fully
@@ -11433,12 +11439,12 @@ index 79bb58513..248d20cb7 100644
 +    lastNetworkActivityEpochSeconds != null &&
 +        nowEpochSeconds - lastNetworkActivityEpochSeconds < privacyBufferSeconds -> BroadcastPreflight.DEFER
 +    else -> BroadcastPreflight.BROADCAST
-@@ -906,2 +781,2 @@ internal fun earliestUnsent(states: MigrationTransferStates?): MigrationTransfer
+@@ -906,2 +783,2 @@ internal fun earliestUnsent(states: MigrationTransferStates?): MigrationTransfer
 - * the estimated tip — the trigger for the preparation fast-track (see [decideBroadcastPreflight])
 - * and for immediate re-chaining after a prep broadcast (no send spacing: the prep tree is one
 + * the estimated tip. The result selects the next wake after a prep broadcast
 + * (no send spacing: the prep tree is one
-@@ -915,8 +789,0 @@ internal fun nextDueUnsentIsPreparation(states: MigrationTransferStates?, estima
+@@ -915,8 +791,0 @@ internal fun nextDueUnsentIsPreparation(states: MigrationTransferStates?, estima
 -/**
 - * Whether the specific transaction the engine named (e.g. [MigrationAdvanceStep.Broadcast]'s own
 - * `transferId`) is a preparation — the precise, id-keyed check for the §2.1 same-beat decision, as
@@ -11447,33 +11453,33 @@ index 79bb58513..248d20cb7 100644
 -internal fun isPreparationTransfer(states: MigrationTransferStates?, transferId: Long): Boolean =
 -    states?.transfers?.firstOrNull { it.id == transferId }?.isTransfer == false
 -
-@@ -954,2 +821,3 @@ internal enum class WaitingDisposition { COMPLETION_SWEEP, SURFACE_UNPROVABLE, R
+@@ -954,2 +823,3 @@ internal enum class WaitingDisposition { COMPLETION_SWEEP, SURFACE_UNPROVABLE, R
 - * `Complete` — see `derive_migration_state` in `migration.rs`), so [onActuallyComplete] — the
 - * caller's `completeRun` effects — only runs for a genuinely complete migration. Top-level
 + * `Complete` — see `derive_migration_state` in `migration.rs`).
 + * The fallback is cleared only for a genuinely complete migration.
 + * Top-level
-@@ -960,0 +829 @@ private suspend fun handleCompleteStep(
+@@ -960,0 +831 @@ private suspend fun handleCompleteStep(
 +    context: android.content.Context,
-@@ -962 +831 @@ private suspend fun handleCompleteStep(
+@@ -962 +833 @@ private suspend fun handleCompleteStep(
 -    onActuallyComplete: suspend () -> Unit,
 +    migrationNotifier: MigrationNotifier,
-@@ -963,0 +833 @@ private suspend fun handleCompleteStep(
+@@ -963,0 +835 @@ private suspend fun handleCompleteStep(
 +    // The caller holds the drive lock, so a new plan cannot replace this completion.
-@@ -965 +835,5 @@ private suspend fun handleCompleteStep(
+@@ -965 +837,5 @@ private suspend fun handleCompleteStep(
 -        onActuallyComplete()
 +        MigrationScheduler.withdrawCompletedFallback(context, accountKeyId) { firstCompletion ->
 +            migrationNotifier.cancelStepDue(accountKeyId)
 +            if (firstCompletion) migrationNotifier.notifyMigrationComplete(accountKeyId)
 +        }
 +        migrationLog("MigrationDriveOnce: migration complete. Stopping the work chain.")
-@@ -967,4 +841 @@ private suspend fun handleCompleteStep(
+@@ -967,4 +843 @@ private suspend fun handleCompleteStep(
 -        migrationLog(
 -            "MigrationDriveOnce: nextStep reported Complete but the migration state is not " +
 -                "actually Complete (superseded/failed) — not surfacing as complete. (account=$accountKeyId)"
 -        )
 +        migrationLog("MigrationDriveOnce: the engine reported a terminal step with no completed migration.")
-@@ -979 +850 @@ private suspend fun handleCompleteStep(
+@@ -979 +852 @@ private suspend fun handleCompleteStep(
 - * `completeRun`'s effects must NOT fire.
 + * the finished-migration log applies only to a genuine completion.
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt
@@ -17709,10 +17715,10 @@ index 637ea2df6..000000000
 -}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt
 new file mode 100644
-index 000000000..028d6da9c
+index 000000000..1cc5fec76
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt
-@@ -0,0 +1,442 @@
+@@ -0,0 +1,449 @@
 +package co.electriccoin.zcash.work
 +
 +import cash.z.ecc.android.sdk.CloseableSynchronizer
@@ -18080,14 +18086,21 @@ index 000000000..028d6da9c
 +    fun currentEngineWithdrawalDoesNotReenterNativeMigration() = runTest {
 +        assertWithdrawalDefersNativeWork(startWithEngine = false)
 +        assertWithdrawalDefersNativeWork(startWithEngine = true)
++        assertWithdrawalDefersNativeWork(startWithEngine = true, withdrawOnPrivacyRead = true)
 +    }
 +
-+    private suspend fun assertWithdrawalDefersNativeWork(startWithEngine: Boolean) {
++    private suspend fun assertWithdrawalDefersNativeWork(
++        startWithEngine: Boolean,
++        withdrawOnPrivacyRead: Boolean = false,
++    ) {
++        val projection = MutableStateFlow<Synchronizer?>(null)
 +        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
 +            coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Reevaluate, null)
-+            coEvery { isSyncBlocked() } returns flowOf(false)
++            coEvery { isSyncBlocked() } coAnswers {
++                if (withdrawOnPrivacyRead) projection.value = null
++                flowOf(withdrawOnPrivacyRead)
++            }
 +        }
-+        val projection = MutableStateFlow<Synchronizer?>(null)
 +        val sync = mockk<Synchronizer> {
 +            coEvery { syncToTip(any()) } coAnswers {
 +                projection.value = null
@@ -19383,7 +19396,7 @@ index 016bc369c..5022cbb87 100644
 @@ -110,0 +121 @@ internal object ImportVKTag {
 +    const val PASTE_BUTTON = "view_only_paste_button"
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
-index 2e49e9a37..2dab8b665 100644
+index 2e49e9a37..2a2c4b187 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -19399,39 +19412,53 @@ index 2e49e9a37..2dab8b665 100644
 +import co.electriccoin.zcash.ui.common.usecase.UfvkValidation
 @@ -18,0 +26 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.showFrom
-@@ -36,4 +44 @@ import kotlin.time.Duration.Companion.milliseconds
+@@ -21,0 +30 @@ import kotlinx.coroutines.Job
++import kotlinx.coroutines.currentCoroutineContext
+@@ -22,0 +32 @@ import kotlinx.coroutines.delay
++import kotlinx.coroutines.ensureActive
+@@ -36,4 +46 @@ import kotlin.time.Duration.Companion.milliseconds
 - * The keyboard pastes into the field directly, so a paste is recognised by a single edit that adds
 - * a long run of text. When one happened, the clipboard is cleared on Continue and on back, so the
 - * key does not stay there. The clipboard is never read: on recent Android versions every read
 - * shows a system notice.
 + * Accepted Continue or Back can clear the original pasted item after validating it as a viewing key.
-@@ -45,0 +51,2 @@ internal class ImportVKVM(
+@@ -45,0 +53,2 @@ internal class ImportVKVM(
 +    private val validateUfvk: ValidateUfvkUseCase,
 +    private val readClipboardText: ReadClipboardTextUseCase,
-@@ -49,0 +57 @@ internal class ImportVKVM(
+@@ -49,0 +59 @@ internal class ImportVKVM(
 +    private val sourceEntryId: String? = null,
-@@ -57 +65 @@ internal class ImportVKVM(
+@@ -57 +67 @@ internal class ImportVKVM(
 -    private var hasPasted = false
 +    private var clipboardPaste: ClipboardTextSample? = null
-@@ -83,0 +92,2 @@ internal class ImportVKVM(
+@@ -62,0 +73,2 @@ internal class ImportVKVM(
++    private var backJob: Job? = null
++
+@@ -83,0 +96,2 @@ internal class ImportVKVM(
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        clipboardPaste = null
-@@ -94,0 +105 @@ internal class ImportVKVM(
+@@ -94,0 +109 @@ internal class ImportVKVM(
 +        onPasteClick = ::onPasteClick,
-@@ -101 +111,0 @@ internal class ImportVKVM(
+@@ -101 +115,0 @@ internal class ImportVKVM(
 -        if (value.length - text.value.length >= PASTED_LENGTH) hasPasted = true
-@@ -104,0 +115,7 @@ internal class ImportVKVM(
+@@ -105 +119,10 @@ internal class ImportVKVM(
+-    private fun onScanClick() = navigationRouter.forward(ScanVKArgs)
 +    private fun onPasteClick() {
-+        if (isSubmitting.value) return
++        if (isSubmitting.value || backJob?.isActive == true) return
 +        val pasted = readClipboardText() ?: return
 +        clipboardPaste = pasted.takeIf { it.ownership != null }
 +        text.value = pasted.text
 +    }
 +
-@@ -111,0 +129,2 @@ internal class ImportVKVM(
++    private fun onScanClick() {
++        if (backJob?.isActive != true) navigationRouter.forward(ScanVKArgs)
++    }
+@@ -108 +131 @@ internal class ImportVKVM(
+-        if (submitJob?.isActive == true || text.value.isBlank()) return
++        if (submitJob?.isActive == true || backJob?.isActive == true || text.value.isBlank()) return
+@@ -111,0 +135,2 @@ internal class ImportVKVM(
 +                val input = text.value
 +                val pasted = clipboardPaste
-@@ -113,11 +132 @@ internal class ImportVKVM(
+@@ -113,11 +138,3 @@ internal class ImportVKVM(
 -                    when (submitViewOnlyKey(text.value)) {
 -                        SubmitViewOnlyKeyResult.Accepted -> {
 -                            clearPasted()
@@ -19443,13 +19470,15 @@ index 2e49e9a37..2dab8b665 100644
 -                            navigationRouter.forward(AlreadyImportedVKArgs)
 -                        }
 -
-+                    when (val result = submitViewOnlyKey(input)) {
-@@ -126,0 +136,14 @@ internal class ImportVKVM(
++                    val result = submitViewOnlyKey(input)
++                    currentCoroutineContext().ensureActive()
++                    when (result) {
+@@ -126,0 +144,14 @@ internal class ImportVKVM(
 +
 +                        SubmitViewOnlyKeyResult.Accepted, SubmitViewOnlyKeyResult.AlreadyImported -> {
-+                            if (pasted != null && (pasted.text == input || validateUfvk.isPastedKey(pasted.text))) {
-+                                clearPasted(pasted)
-+                            }
++                            val validPaste = pasted?.takeIf { it.text == input || validateUfvk.isPastedKey(it.text) }
++                            currentCoroutineContext().ensureActive()
++                            clearPasted(validPaste)
 +                            val route = if (result == SubmitViewOnlyKeyResult.Accepted) {
 +                                HWDateArgs(HWWalletEnrollment.ViewOnly)
 +                            } else {
@@ -19459,18 +19488,25 @@ index 2e49e9a37..2dab8b665 100644
 +                                NavigationCommand.Forward(listOf(route))
 +                            }
 +                        }
-@@ -129 +152 @@ internal class ImportVKVM(
+@@ -129 +160 @@ internal class ImportVKVM(
 -                    navigateToError(ErrorArgs.General(e))
 +                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
-@@ -147 +170 @@ internal class ImportVKVM(
+@@ -142 +173 @@ internal class ImportVKVM(
+-        if (sheetJob?.isActive == true) return
++        if (sheetJob?.isActive == true || backJob?.isActive == true) return
+@@ -147 +178 @@ internal class ImportVKVM(
 -                navigationRouter.forward(ScanVKArgs)
 +                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Forward(listOf(ScanVKArgs)) }
-@@ -157,3 +180,9 @@ internal class ImportVKVM(
+@@ -155,0 +187 @@ internal class ImportVKVM(
++        if (backJob?.isActive == true) return
+@@ -157,3 +189,11 @@ internal class ImportVKVM(
 -        clearPasted()
 -        pendingImportRepository.clear()
 -        navigationRouter.back()
++        sheetJob?.cancel()
++        navigationRouter.discardResultFrom(sourceEntryId)
 +        val pasted = clipboardPaste
-+        viewModelScope.launch {
++        backJob = viewModelScope.launch {
 +            val valid = pasted?.takeIf { validateUfvk.isPastedKey(it.text) }
 +            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { clipboardPaste === pasted }) {
 +                clearPasted(valid)
@@ -19478,7 +19514,7 @@ index 2e49e9a37..2dab8b665 100644
 +                NavigationCommand.Back
 +            }
 +        }
-@@ -162,4 +191,5 @@ internal class ImportVKVM(
+@@ -162,4 +202,5 @@ internal class ImportVKVM(
 -    private fun clearPasted() {
 -        if (!hasPasted) return
 -        hasPasted = false
@@ -19488,9 +19524,9 @@ index 2e49e9a37..2dab8b665 100644
 +            clipboardPaste = null
 +            pasted.ownership?.let(clearClipboard::invoke)
 +        }
-@@ -166,0 +197 @@ internal class ImportVKVM(
+@@ -166,0 +208 @@ internal class ImportVKVM(
 +}
-@@ -168,4 +199,4 @@ internal class ImportVKVM(
+@@ -168,4 +210,4 @@ internal class ImportVKVM(
 -    private companion object {
 -        /** An edit that adds at least this many characters at once is taken for a paste. */
 -        const val PASTED_LENGTH = 20
@@ -20347,7 +20383,7 @@ index 000000000..64a4f00b3
 +    }
 +}
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt
-index 88e642863..87ffa7a93 100644
+index 88e642863..05dfcce85 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt
 @@ -9,0 +10,3 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
@@ -20388,18 +20424,18 @@ index 88e642863..87ffa7a93 100644
 @@ -268 +286 @@ class ImportVKVMTest {
 -            type(vm, TYPED)
 +            paste(vm)
-@@ -270,0 +289,81 @@ class ImportVKVMTest {
+@@ -270,0 +289 @@ class ImportVKVMTest {
 +            runCurrent()
-+
+@@ -272 +291 @@ class ImportVKVMTest {
+-            verify(exactly = 1) { clearClipboard.invoke() }
 +            verify(exactly = 1) { clearClipboard.invoke(pastedOwner) }
-+        }
-+
-+    @Test
+@@ -276 +295 @@ class ImportVKVMTest {
+-    fun aTypedKeyLeavesTheClipboardAlone() =
 +    fun aPastedKeyIsWipedWhenItWasAlreadyImported() =
-+        runTest {
+@@ -277,0 +297 @@ class ImportVKVMTest {
 +            result = SubmitViewOnlyKeyResult.AlreadyImported
-+            val vm = vm()
-+            collect(vm)
+@@ -280 +300,111 @@ class ImportVKVMTest {
+-            TYPED.forEachIndexed { index, _ -> type(vm, TYPED.substring(0, index + 1)) }
 +            paste(vm)
 +
 +            vm.state.value.continueButton.onClick()
@@ -20459,6 +20495,35 @@ index 88e642863..87ffa7a93 100644
 +    }
 +
 +    @Test
++    fun backCancelsDelayedScannerNavigationAndBlocksANewContinue() = runTest {
++        result = SubmitViewOnlyKeyResult.Invalid
++        val finish = CompletableDeferred<UfvkValidation>()
++        val validation = mockk<ValidateUfvkUseCase> {
++            coEvery { this@mockk.invoke(any(), any()) } coAnswers { finish.await() }
++        }
++        val vm = vm(validateUfvk = validation)
++        collect(vm)
++        paste(vm)
++        vm.state.value.continueButton.onClick()
++        runCurrent()
++        assertNotNull(assertNotNull(vm.invalidKeySheet.value).secondaryAction).onClick()
++        runCurrent()
++
++        vm.state.value.onBack()
++        runCurrent()
++        vm.state.value.continueButton.onClick()
++        advanceTimeBy(HIDE_DELAY_MS)
++        runCurrent()
++        verify(exactly = 0) { navigationRouter.forward(any()) }
++        coVerify(exactly = 1) { submit(any(), any()) }
++
++        finish.complete(UfvkValidation.Invalid)
++        runCurrent()
++        verify(exactly = 1) { navigationRouter.back() }
++        verify(exactly = 0) { clearClipboard.invoke(any()) }
++    }
++
++    @Test
 +    fun anUnavailableReadKeepsTheFieldAndAnUnownedPasteSkipsCleanup() =
 +        runTest {
 +            val vm = vm()
@@ -20470,22 +20535,24 @@ index 88e642863..87ffa7a93 100644
 +            paste(vm, owner = null)
 +            vm.state.value.continueButton.onClick()
 +            runCurrent()
-@@ -272 +371,2 @@ class ImportVKVMTest {
--            verify(exactly = 1) { clearClipboard.invoke() }
++
 +            verify(exactly = 0) { clearClipboard.invoke(any()) }
 +            verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
-@@ -276 +376 @@ class ImportVKVMTest {
--    fun aTypedKeyLeavesTheClipboardAlone() =
++        }
++
++    @Test
 +    fun oneLongFieldEditLeavesTheClipboardAlone() =
-@@ -280 +380,2 @@ class ImportVKVMTest {
--            TYPED.forEachIndexed { index, _ -> type(vm, TYPED.substring(0, index + 1)) }
++        runTest {
++            val vm = vm()
++            collect(vm)
 +            clipboard = sample(pastedOwner)
 +            type(vm, TYPED)
-@@ -287 +388,2 @@ class ImportVKVMTest {
+@@ -287 +417,2 @@ class ImportVKVMTest {
 -            verify(exactly = 0) { clearClipboard.invoke() }
 +            verify(exactly = 0) { clearClipboard.invoke(any()) }
 +            verify(exactly = 0) { readClipboardText.invoke() }
-@@ -335,0 +438,11 @@ class ImportVKVMTest {
+@@ -336 +467,15 @@ class ImportVKVMTest {
+-    private fun vm(submitViewOnlyKey: SubmitViewOnlyKeyUseCase = submit) =
 +    private fun TestScope.paste(vm: ImportVKVM, owner: ClipboardTextIdentity? = pastedOwner, value: String = TYPED) {
 +        clipboard = sample(owner, value)
 +        vm.state.value.pasteButton.onClick()
@@ -20497,10 +20564,14 @@ index 88e642863..87ffa7a93 100644
 +        every { ownership } returns owner
 +    }
 +
-@@ -338,0 +452,2 @@ class ImportVKVMTest {
-+            validateUfvk = cleanupValidation,
++    private fun vm(
++        submitViewOnlyKey: SubmitViewOnlyKeyUseCase = submit,
++        validateUfvk: ValidateUfvkUseCase = cleanupValidation,
++    ) =
+@@ -338,0 +484,2 @@ class ImportVKVMTest {
++            validateUfvk = validateUfvk,
 +            readClipboardText = readClipboardText,
-@@ -361,0 +477 @@ class ImportVKVMTest {
+@@ -361,0 +509 @@ class ImportVKVMTest {
 +            walletEnrollment = ViewOnlyAccountFixtures.enrollmentAccess(),
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt
 index 3b9ca0b94..668e2d83e 100644
@@ -69398,7 +69469,7 @@ index de40f6796..ac5522e31 100644
 -    val vm = koinViewModel<PasteGiftCardLinkVM>()
 +    val vm = koinViewModel<PasteGiftCardLinkVM> { parametersOf(sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt
-index e3623fc9a..c5aa31599 100644
+index e3623fc9a..d8cad5a17 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt
 @@ -3,0 +4,2 @@ import androidx.lifecycle.ViewModel
@@ -69409,21 +69480,24 @@ index e3623fc9a..c5aa31599 100644
 +import co.electriccoin.zcash.ui.isAtEntry
 @@ -6,0 +11 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ClipboardTextIdentity
-@@ -12 +17 @@ import kotlinx.coroutines.flow.map
+@@ -8,0 +14 @@ import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
++import kotlinx.coroutines.Job
+@@ -12 +18 @@ import kotlinx.coroutines.flow.map
 -import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.launch
-@@ -22,0 +28 @@ class PasteGiftCardLinkVM(
+@@ -22,0 +29 @@ class PasteGiftCardLinkVM(
 +    private val sourceEntryId: String? = null,
-@@ -27,2 +33,4 @@ class PasteGiftCardLinkVM(
+@@ -27,2 +34,4 @@ class PasteGiftCardLinkVM(
 -    /** Whether anything was taken from the clipboard on this screen. */
 -    private var hasPasted = false
 +    private class PastedGift(val link: String, val owner: ClipboardTextIdentity)
 +
 +    private var pastedGift: PastedGift? = null
 +    private var editVersion = 0L
-@@ -30,0 +39 @@ class PasteGiftCardLinkVM(
-+    private var isContinuing = false
-@@ -54 +63,6 @@ class PasteGiftCardLinkVM(
+@@ -30,0 +40,2 @@ class PasteGiftCardLinkVM(
++    private var continueJob: Job? = null
++    private var backJob: Job? = null
+@@ -54 +65,6 @@ class PasteGiftCardLinkVM(
 -    private fun onValueChange(text: String) = this.text.update { text }
 +    private fun onValueChange(text: String) {
 +        if (this.text.value != text) {
@@ -69431,7 +69505,7 @@ index e3623fc9a..c5aa31599 100644
 +            this.text.value = text
 +        }
 +    }
-@@ -57,3 +71,4 @@ class PasteGiftCardLinkVM(
+@@ -57,3 +73,4 @@ class PasteGiftCardLinkVM(
 -        val pasted = readClipboardText()?.trim() ?: return
 -        hasPasted = true
 -        text.update { pasted }
@@ -69439,59 +69513,57 @@ index e3623fc9a..c5aa31599 100644
 +        pastedGift = pasted.ownership?.let { owner -> linkIn(pasted.text)?.let { PastedGift(it, owner) } }
 +        editVersion++
 +        text.value = pasted.text.trim()
-@@ -62 +77 @@ class PasteGiftCardLinkVM(
+@@ -62 +79 @@ class PasteGiftCardLinkVM(
 -    private fun onClearClick() = text.update { "" }
 +    private fun onClearClick() = onValueChange("")
-@@ -64,5 +78,0 @@ class PasteGiftCardLinkVM(
+@@ -64,5 +80,0 @@ class PasteGiftCardLinkVM(
 -    /**
 -     * Opens the redeem screen in place of this one, and clears the clipboard when anything was pasted from it on this
 -     * screen, so that the secret does not stay there even when the pasted text was edited afterwards. The field's text
 -     * is cleared too, so that the link does not linger in this view model's memory.
 -     */
-@@ -70,6 +80,19 @@ class PasteGiftCardLinkVM(
+@@ -70 +82,3 @@ class PasteGiftCardLinkVM(
 -        if (hasContinued) return
--        val link = linkIn(text.value) ?: return
++        if (hasContinued || continueJob?.isActive == true || backJob?.isActive == true ||
++            !navigationRouter.isAtEntry(sourceEntryId)
++        ) return
+@@ -72,4 +86,12 @@ class PasteGiftCardLinkVM(
 -        hasContinued = true
 -        navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(link)
 -        clearPasted()
 -        text.update { "" }
-+        viewModelScope.launch {
-+            if (hasContinued || isContinuing || !navigationRouter.isAtEntry(sourceEntryId)) return@launch
-+            val link = linkIn(text.value) ?: return@launch
-+            val version = editVersion
-+            val copied = pastedGift
-+            isContinuing = true
-+            try {
-+                val cleanup = copied?.takeIf { navigateToRedeemGiftCard.hasGiftPayload(it.link) }
-+                navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(
-+                    link, sourceEntryId, isStillAllowed = { editVersion == version }
-+                ) {
-+                    hasContinued = true
-+                    clearPasted(cleanup)
-+                    onValueChange("")
-+                }
-+            } finally {
-+                isContinuing = false
++        val version = editVersion
++        val copied = pastedGift
++        continueJob = viewModelScope.launch {
++            val cleanup = copied?.takeIf { navigateToRedeemGiftCard.hasGiftPayload(it.link) }
++            navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(
++                link, sourceEntryId, isStillAllowed = { editVersion == version }
++            ) {
++                hasContinued = true
++                clearPasted(cleanup)
++                onValueChange("")
 +            }
 +        }
-@@ -78,4 +100,0 @@ class PasteGiftCardLinkVM(
+@@ -78,4 +99,0 @@ class PasteGiftCardLinkVM(
 -    /**
 -     * Leaves without redeeming. The clipboard is cleared when anything was pasted from it on this screen, as on
 -     * Continue, so that backing out does not leave the secret there either.
 -     */
-@@ -83,2 +102,9 @@ class PasteGiftCardLinkVM(
+@@ -83,2 +101,11 @@ class PasteGiftCardLinkVM(
 -        if (!hasContinued) clearPasted()
 -        navigationRouter.back()
-+        viewModelScope.launch {
-+            val version = editVersion
-+            val copied = pastedGift
++        if (backJob?.isActive == true || !navigationRouter.isAtEntry(sourceEntryId)) return
++        continueJob?.cancel()
++        val version = ++editVersion
++        val copied = pastedGift
++        backJob = viewModelScope.launch {
 +            val cleanup = copied?.takeIf { navigateToRedeemGiftCard.hasGiftPayload(it.link) }
 +            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { editVersion == version }) {
 +                if (!hasContinued) clearPasted(cleanup)
 +                NavigationCommand.Back
 +            }
 +        }
-@@ -87,5 +113,5 @@ class PasteGiftCardLinkVM(
+@@ -87,5 +114,5 @@ class PasteGiftCardLinkVM(
 -    /** Clears the clipboard once, if anything was pasted from it on this screen. */
 -    private fun clearPasted() {
 -        if (!hasPasted) return
@@ -115528,7 +115600,7 @@ index 4ff11b7a6..68c8ad360 100644
 @@ -116,0 +117 @@ class ScanGiftCardVMTest {
 +            advanceUntilIdle()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt
-index fcda335bd..367ebe74f 100644
+index fcda335bd..a95d3a1d4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.redeemgift.paste
@@ -115547,52 +115619,53 @@ index fcda335bd..367ebe74f 100644
 +import io.mockk.spyk
 @@ -12,0 +22 @@ import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
-@@ -14,0 +25 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -14,0 +25,2 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.awaitCancellation
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -103 +114 @@ class PasteGiftCardLinkVMTest {
+@@ -103 +115 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 0) { env.clearClipboard() }
 +            verify(exactly = 0) { env.clearClipboard(any()) }
-@@ -178 +189 @@ class PasteGiftCardLinkVMTest {
+@@ -178 +190 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 1) { env.clearClipboard() }
 +            verify(exactly = 1) { env.clearClipboard(any()) }
-@@ -184 +195 @@ class PasteGiftCardLinkVMTest {
+@@ -184 +196 @@ class PasteGiftCardLinkVMTest {
 -            val env = Env(this, clipboard = "$LINK&extra")
 +            val env = Env(this, clipboard = LINK)
-@@ -188 +199 @@ class PasteGiftCardLinkVMTest {
+@@ -188 +200 @@ class PasteGiftCardLinkVMTest {
 -            env.state.field.onValueChange(LINK)
 +            env.state.field.onValueChange(OTHER_LINK)
-@@ -194,2 +205,2 @@ class PasteGiftCardLinkVMTest {
+@@ -194,2 +206,2 @@ class PasteGiftCardLinkVMTest {
 -            assertEquals(LINK, env.store.take(args.linkId))
 -            verify(exactly = 1) { env.clearClipboard() }
 +            assertEquals(OTHER_LINK, env.store.take(args.linkId))
 +            verify(exactly = 1) { env.clearClipboard(any()) }
-@@ -223 +234 @@ class PasteGiftCardLinkVMTest {
+@@ -223 +235 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 0) { env.clearClipboard() }
 +            verify(exactly = 0) { env.clearClipboard(any()) }
-@@ -246,0 +258 @@ class PasteGiftCardLinkVMTest {
+@@ -246,0 +259 @@ class PasteGiftCardLinkVMTest {
 +            runCurrent()
-@@ -250 +262 @@ class PasteGiftCardLinkVMTest {
+@@ -250 +263 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 0) { env.clearClipboard() }
 +            verify(exactly = 0) { env.clearClipboard(any()) }
-@@ -260,0 +273 @@ class PasteGiftCardLinkVMTest {
+@@ -260,0 +274 @@ class PasteGiftCardLinkVMTest {
 +            runCurrent()
-@@ -264 +277 @@ class PasteGiftCardLinkVMTest {
+@@ -264 +278 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 1) { env.clearClipboard() }
 +            verify(exactly = 1) { env.clearClipboard(any()) }
-@@ -268 +281 @@ class PasteGiftCardLinkVMTest {
+@@ -268 +282 @@ class PasteGiftCardLinkVMTest {
 -    fun backAfterPastingSomethingElseAndClearingTheFieldStillClearsTheClipboard() =
 +    fun backAfterPastingUnrelatedTextLeavesTheClipboardAlone() =
-@@ -276,0 +290 @@ class PasteGiftCardLinkVMTest {
+@@ -276,0 +291 @@ class PasteGiftCardLinkVMTest {
 +            runCurrent()
-@@ -278 +292 @@ class PasteGiftCardLinkVMTest {
+@@ -278 +293 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 1) { env.clearClipboard() }
 +            verify(exactly = 0) { env.clearClipboard(any()) }
-@@ -288,0 +303 @@ class PasteGiftCardLinkVMTest {
+@@ -288,0 +304 @@ class PasteGiftCardLinkVMTest {
 +            runCurrent()
-@@ -291 +306 @@ class PasteGiftCardLinkVMTest {
+@@ -291 +307 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 0) { env.clearClipboard() }
 +            verify(exactly = 0) { env.clearClipboard(any()) }
-@@ -318,0 +334,15 @@ class PasteGiftCardLinkVMTest {
+@@ -318,0 +335,26 @@ class PasteGiftCardLinkVMTest {
 +            runCurrent()
 +
 +            verify(exactly = 1) { env.clearClipboard(any()) }
@@ -115608,26 +115681,26 @@ index fcda335bd..367ebe74f 100644
 +            env.clipboard = "unrelated copied text"
 +            env.state.onBack()
 +            runCurrent()
-@@ -320 +350,2 @@ class PasteGiftCardLinkVMTest {
--            verify(exactly = 1) { env.clearClipboard() }
++
 +            assertEquals("unrelated copied text", env.clipboard)
 +            verify(exactly = 1) { env.clearClipboard(any()) }
-@@ -322,0 +354,105 @@ class PasteGiftCardLinkVMTest {
++        }
++
 +    @Test
 +    fun continuePreservesALaterCopyWithTheSameText() =
 +        runTest(dispatcher) {
 +            val env = Env(this, clipboard = LINK)
 +            env.state.fieldButton.onClick()
 +            runCurrent()
-+
+@@ -320 +362,6 @@ class PasteGiftCardLinkVMTest {
+-            verify(exactly = 1) { env.clearClipboard() }
 +            env.clipboard = LINK
 +            env.state.continueButton.onClick()
 +            runCurrent()
 +
 +            assertEquals(LINK, env.clipboard)
 +            verify(exactly = 1) { env.clearClipboard(any()) }
-+        }
-+
+@@ -322,0 +370,118 @@ class PasteGiftCardLinkVMTest {
 +    @Test
 +    fun aRecognizedPrefixWithoutAValidGiftPayloadRemainsInClipboardOnBack() = runTest(dispatcher) {
 +        val invalid = "https://gift.zodl.com/#fixture-with-no-gift"
@@ -115718,10 +115791,38 @@ index fcda335bd..367ebe74f 100644
 +        assertNull(env.clipboard)
 +    }
 +
-@@ -325,0 +462,2 @@ class PasteGiftCardLinkVMTest {
++    @Test
++    fun backSupersedesContinueWhileTheOriginalPayloadIsBeingChecked() = runTest(dispatcher) {
++        val finishBack = CompletableDeferred<Boolean>()
++        var parses = 0
++        val env = Env(this, clipboard = LINK, verifyGiftPayload = {
++            if (++parses == 1) awaitCancellation()
++            finishBack.await()
++        })
++        env.state.fieldButton.onClick()
++        runCurrent()
++        env.state.continueButton.onClick()
++        runCurrent()
++        assertEquals(1, parses)
++
++        env.state.onBack()
++        runCurrent()
++        env.state.continueButton.onClick()
++        runCurrent()
++        assertEquals(2, parses)
++        finishBack.complete(true)
++        runCurrent()
++
++        assertEquals(1, env.router.backCount)
++        assertTrue(env.router.redeemReplacingGiftCardScan().isEmpty())
++        assertNull(env.clipboard)
++        verify(exactly = 1) { env.clearClipboard(any()) }
++    }
++
+@@ -325,0 +491,2 @@ class PasteGiftCardLinkVMTest {
 +        verifyGiftPayload: suspend (String) -> Boolean = { it == LINK },
 +        scoped: Boolean = false,
-@@ -326,0 +465,10 @@ class PasteGiftCardLinkVMTest {
+@@ -326,0 +494,10 @@ class PasteGiftCardLinkVMTest {
 +        private var clipboardWrite = 1L
 +        var clipboard = clipboard
 +            set(value) {
@@ -115732,7 +115833,7 @@ index fcda335bd..367ebe74f 100644
 +        private val sample: ClipboardTextSample?
 +            get() = clipboard?.let { ClipboardTextSample(it, ClipboardTextIdentity(clipboardWrite, "fixture", it)) }
 +
-@@ -329 +477,22 @@ class PasteGiftCardLinkVMTest {
+@@ -329 +506,22 @@ class PasteGiftCardLinkVMTest {
 -        val clearClipboard = mockk<ClearClipboardUseCase>(relaxed = true)
 +        var queued: NavigationCommand.ForEntry? = null
 +        private val navigation: NavigationRouter = if (scoped) {
@@ -115756,17 +115857,17 @@ index fcda335bd..367ebe74f 100644
 +        private val navigate = spyk(navigateToRedeemGiftCard(store, navigation)) {
 +            coEvery { hasGiftPayload(any()) } coAnswers { verifyGiftPayload(firstArg()) }
 +        }
-@@ -332,2 +501,3 @@ class PasteGiftCardLinkVMTest {
+@@ -332,2 +530,3 @@ class PasteGiftCardLinkVMTest {
 -                navigateToRedeemGiftCard = navigateToRedeemGiftCard(store, router),
 -                readClipboardText = mockk<ReadClipboardTextUseCase> { every { this@mockk.invoke() } returns clipboard },
 +                navigateToRedeemGiftCard = navigate,
 +                readClipboardText =
 +                    mockk<ReadClipboardTextUseCase> { every { this@mockk.invoke() } answers { sample } },
-@@ -335 +505,2 @@ class PasteGiftCardLinkVMTest {
+@@ -335 +534,2 @@ class PasteGiftCardLinkVMTest {
 -                navigationRouter = router
 +                navigationRouter = navigation,
 +                sourceEntryId = "gift-paste".takeIf { scoped },
-@@ -349,0 +521 @@ class PasteGiftCardLinkVMTest {
+@@ -349,0 +550 @@ class PasteGiftCardLinkVMTest {
 +        const val OTHER_LINK = "https://gift.zodl.com/#v=1&key=zgift1otherfixture&height=3100000"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestUnitPreservationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestUnitPreservationTest.kt
 new file mode 100644

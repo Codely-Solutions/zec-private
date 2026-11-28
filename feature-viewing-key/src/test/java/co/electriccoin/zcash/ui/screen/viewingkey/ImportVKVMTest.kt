@@ -356,6 +356,35 @@ class ImportVKVMTest {
     }
 
     @Test
+    fun backCancelsDelayedScannerNavigationAndBlocksANewContinue() = runTest {
+        result = SubmitViewOnlyKeyResult.Invalid
+        val finish = CompletableDeferred<UfvkValidation>()
+        val validation = mockk<ValidateUfvkUseCase> {
+            coEvery { this@mockk.invoke(any(), any()) } coAnswers { finish.await() }
+        }
+        val vm = vm(validateUfvk = validation)
+        collect(vm)
+        paste(vm)
+        vm.state.value.continueButton.onClick()
+        runCurrent()
+        assertNotNull(assertNotNull(vm.invalidKeySheet.value).secondaryAction).onClick()
+        runCurrent()
+
+        vm.state.value.onBack()
+        runCurrent()
+        vm.state.value.continueButton.onClick()
+        advanceTimeBy(HIDE_DELAY_MS)
+        runCurrent()
+        verify(exactly = 0) { navigationRouter.forward(any()) }
+        coVerify(exactly = 1) { submit(any(), any()) }
+
+        finish.complete(UfvkValidation.Invalid)
+        runCurrent()
+        verify(exactly = 1) { navigationRouter.back() }
+        verify(exactly = 0) { clearClipboard.invoke(any()) }
+    }
+
+    @Test
     fun anUnavailableReadKeepsTheFieldAndAnUnownedPasteSkipsCleanup() =
         runTest {
             val vm = vm()
@@ -446,10 +475,13 @@ class ImportVKVMTest {
         every { ownership } returns owner
     }
 
-    private fun vm(submitViewOnlyKey: SubmitViewOnlyKeyUseCase = submit) =
+    private fun vm(
+        submitViewOnlyKey: SubmitViewOnlyKeyUseCase = submit,
+        validateUfvk: ValidateUfvkUseCase = cleanupValidation,
+    ) =
         ImportVKVM(
             submitViewOnlyKey = submitViewOnlyKey,
-            validateUfvk = cleanupValidation,
+            validateUfvk = validateUfvk,
             readClipboardText = readClipboardText,
             clearClipboard = clearClipboard,
             pendingImportRepository = repository,

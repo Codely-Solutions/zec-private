@@ -365,14 +365,21 @@ class MigrationDriveOnceForegroundTest {
     fun currentEngineWithdrawalDoesNotReenterNativeMigration() = runTest {
         assertWithdrawalDefersNativeWork(startWithEngine = false)
         assertWithdrawalDefersNativeWork(startWithEngine = true)
+        assertWithdrawalDefersNativeWork(startWithEngine = true, withdrawOnPrivacyRead = true)
     }
 
-    private suspend fun assertWithdrawalDefersNativeWork(startWithEngine: Boolean) {
+    private suspend fun assertWithdrawalDefersNativeWork(
+        startWithEngine: Boolean,
+        withdrawOnPrivacyRead: Boolean = false,
+    ) {
+        val projection = MutableStateFlow<Synchronizer?>(null)
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
             coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Reevaluate, null)
-            coEvery { isSyncBlocked() } returns flowOf(false)
+            coEvery { isSyncBlocked() } coAnswers {
+                if (withdrawOnPrivacyRead) projection.value = null
+                flowOf(withdrawOnPrivacyRead)
+            }
         }
-        val projection = MutableStateFlow<Synchronizer?>(null)
         val sync = mockk<Synchronizer> {
             coEvery { syncToTip(any()) } coAnswers {
                 projection.value = null

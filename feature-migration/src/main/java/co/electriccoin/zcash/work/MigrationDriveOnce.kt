@@ -225,23 +225,25 @@ class MigrationDriveOnce(
         sdk: OrchardMigrationSdk,
         accountKeyId: String,
     ): DriveOnceResult {
-        if (sdk.isSyncBlocked().first()) {
-            migrationLog("MigrationDriveOnce: sync run blocked by the post-broadcast privacy gate — deferring.")
-            return DriveOnceResult.NextWake(nextWakeDelay(sdk, floor = sdk.privacySyncBufferDuration()))
-        }
         val synchronizer = synchronizerProvider.synchronizer.value?.takeIf(synchronizerProvider::isCurrentEngine)
             ?: return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
+        val stillOwnsSync = { synchronizerProvider.isCurrentEngine(synchronizer) && permitsForeground(accountKeyId) }
+        val isBlocked = sdk.isSyncBlocked().first()
+        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
+        if (isBlocked) {
+            migrationLog("MigrationDriveOnce: sync run blocked by the post-broadcast privacy gate — deferring.")
+            return DriveOnceResult.NextWake(maxOf(REARM_FLOOR, sdk.privacySyncBufferDuration()))
+        }
         val burst = try {
             synchronizer.syncToTip(timeout = SYNC_TIMEOUT)
         } finally {
             withContext(NonCancellable) { recordNetworkActivity() }
         }
-        if (!synchronizerProvider.isCurrentEngine(synchronizer) || !permitsForeground(accountKeyId)) {
-            return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-        }
+        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
         migrationLog("MigrationDriveOnce: syncToTip outcome=${burst.javaClass.simpleName}")
         val proved = sdk.finalizeReadyTransfers()
         migrationLog("MigrationDriveOnce: proved=$proved")
+        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
         // Post Pass-3-removal (2026-08-05 migration-engine-delegation work): this can now only report
         // true for a migration that was ALREADY Failed by a prior recordTransferResult tag=2/3 call —
         // there is no live foreign-spend detection path left here (advance_migration's own candidate
