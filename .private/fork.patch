@@ -10403,7 +10403,7 @@ index 9899c12bd..fed64ad27 100644
 @@ -7,0 +8 @@ data class MigrationSendingState(
 +    val canGoBack: Boolean = false,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
-index f6acbc6ca..dc89a8caa 100644
+index f6acbc6ca..bee7e34bf 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 @@ -4,0 +5,2 @@ import androidx.lifecycle.viewModelScope
@@ -10674,7 +10674,7 @@ index f6acbc6ca..dc89a8caa 100644
 +                    val outcomeType = (outcome as? TransferAttemptOutcome.Executed)?.result ?: outcome
 +                    migrationLog("SendingVM: attempt=${attempt + 1} outcome=${outcomeType.javaClass.simpleName}")
 +                }
-@@ -237,0 +271,27 @@ class MigrationSendingVM(
+@@ -237,0 +271,26 @@ class MigrationSendingVM(
 +    private fun canEnterSend(): Boolean {
 +        val selected = accounts?.allAccounts?.value?.firstOrNull { it.isSelected }
 +            ?.sdkAccount?.accountUuid?.toStorageKeyId()
@@ -10685,9 +10685,8 @@ index f6acbc6ca..dc89a8caa 100644
 +
 +    private suspend fun canRetryTarget(sdk: OrchardMigrationSdk): Boolean {
 +        if (!args.isRecoveryRetry) return true
-+        if (!canEnterSend()) return false
 +        val ready =
-+            sdk.getMigrationTransferStates()?.transfers?.any {
++            canEnterSend() && sdk.getMigrationTransferStates()?.transfers?.any {
 +                it.id == args.retryTransferId && it.isTransfer && !it.isSent &&
 +                    it.action == MigrationNextAction.BROADCAST &&
 +                    it.scheduledHeight == args.retryScheduledHeight &&
@@ -10702,7 +10701,7 @@ index f6acbc6ca..dc89a8caa 100644
 +        return next?.transferId == args.retryTransferId
 +    }
 +
-@@ -242,0 +303,22 @@ class MigrationSendingVM(
+@@ -242,0 +302,22 @@ class MigrationSendingVM(
 +
 +private suspend fun NavigationRouter.awaitAuthorizedEntry(
 +    entryId: String?,

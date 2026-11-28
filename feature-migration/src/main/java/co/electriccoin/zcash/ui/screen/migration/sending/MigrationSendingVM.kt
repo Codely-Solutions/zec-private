@@ -278,9 +278,8 @@ class MigrationSendingVM(
 
     private suspend fun canRetryTarget(sdk: OrchardMigrationSdk): Boolean {
         if (!args.isRecoveryRetry) return true
-        if (!canEnterSend()) return false
         val ready =
-            sdk.getMigrationTransferStates()?.transfers?.any {
+            canEnterSend() && sdk.getMigrationTransferStates()?.transfers?.any {
                 it.id == args.retryTransferId && it.isTransfer && !it.isSent &&
                     it.action == MigrationNextAction.BROADCAST &&
                     it.scheduledHeight == args.retryScheduledHeight &&
