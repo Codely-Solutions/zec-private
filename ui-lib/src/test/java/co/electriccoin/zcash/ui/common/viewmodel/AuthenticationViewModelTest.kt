@@ -197,6 +197,35 @@ class AuthenticationViewModelTest {
         }
 
     @Test
+    fun relockingDuringStoredSetupRequiresNewAppAccess() = runTest {
+        val (viewModel, secretState, setMonotonicTimeMillis) = newViewModel(
+            secretState = SecretState.NONE,
+            isAppAccessAuthenticationPreference = "true",
+        )
+        viewModel.setWelcomeAnimationDisplayed()
+        advanceUntilIdle()
+        val access = viewModel.appAccessSession
+        val firstRunGrant = assertNotNull(access.grant.value)
+
+        secretState.value = SecretState.SETTING_UP
+        advanceUntilIdle()
+        assertTrue(access.permits(firstRunGrant))
+
+        setMonotonicTimeMillis(0)
+        viewModel.onEnteredBackground()
+        setMonotonicTimeMillis(16.minutes.inWholeMilliseconds)
+        viewModel.runAuthenticationRequiredCheck()
+        advanceUntilIdle()
+
+        assertEquals(AuthenticationUIState.Required, viewModel.appAccessAuthenticationResultState.value)
+        assertNull(access.grant.value)
+        viewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
+        advanceUntilIdle()
+        assertNotNull(access.grant.value)
+        assertFalse(access.permits(firstRunGrant))
+    }
+
+    @Test
     fun cancellationLeavesAppAccessRevokedUntilSuccessfulRetry() =
         runTest {
             val (viewModel, _) = newViewModel(secretState = SecretState.READY)

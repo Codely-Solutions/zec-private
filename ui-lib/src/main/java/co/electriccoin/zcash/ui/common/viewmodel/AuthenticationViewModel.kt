@@ -121,7 +121,8 @@ class AuthenticationViewModel(
             resetProgressStore.isPending,
         ) { required, state, secretState, animate, resetPending ->
             val requiresWalletAccess = resetPending ||
-                secretState == SecretState.INCOMPLETE || secretState == SecretState.UNAVAILABLE
+                secretState == SecretState.INCOMPLETE || secretState == SecretState.UNAVAILABLE ||
+                (secretState == SecretState.SETTING_UP && appAccessSession.grant.value == null)
             when {
                 (!required || versionInfo.isRunningUnderTestService) -> {
                     AuthenticationUIState.NotRequired
@@ -140,7 +141,7 @@ class AuthenticationViewModel(
                         SecretState.NONE -> AuthenticationUIState.NotRequired.also {
                             appAccessAuthentication.value = it
                         }
-                        SecretState.INCOMPLETE, SecretState.READY, SecretState.UNAVAILABLE ->
+                        SecretState.SETTING_UP, SecretState.INCOMPLETE, SecretState.READY, SecretState.UNAVAILABLE ->
                             AuthenticationUIState.Required
                     }
                 }

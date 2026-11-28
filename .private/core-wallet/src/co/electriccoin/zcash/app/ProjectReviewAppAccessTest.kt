@@ -48,6 +48,7 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 import co.electriccoin.zcash.ui.common.viewmodel.SecretState
 import co.electriccoin.zcash.ui.common.viewmodel.AuthenticationViewModel
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import co.electriccoin.zcash.ui.screen.home.HomeTags
 import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackup
 import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackupViewModel
@@ -194,6 +195,83 @@ class ProjectReviewAppAccessTest {
         } finally {
             onMain { activity.finish() }
         }
+    }
+
+    @Test
+    fun walletlessRecoveryResetRequiresApprovalAndErasesSdkResidue() = runBlocking {
+        val pin = prepareSecuredGuest()
+        val wallet = dependency<PersistableWalletProvider>()
+        val preferences = dependency<StandardPreferenceProvider>()()
+        val repository = dependency<WalletRepository>()
+        val onboarding = StandardPreferenceKeys.ONBOARDING_STATE
+        check(wallet.getPersistableWallet() == null && !ResetProgressStore.hasPendingMarker(context))
+        check(onboarding.getValue(preferences) == OnboardingState.NONE.toNumber())
+
+        val residue = stageWalletlessResetFixture()
+        onboarding.putValue(preferences, OnboardingState.READY.toNumber())
+        repository.retryWalletRead()
+        withTimeout(UI_TIMEOUT_MILLIS) { repository.secretState.first { it == SecretState.UNAVAILABLE } }
+        val activity = instrumentation.startActivitySync(launchIntent()) as MainActivity
+        try {
+            val resetLabel = context.getString(R.string.deleteWallet_title)
+            waitForCredentialEntry()
+            check(!hasLabel(resetLabel) && residue.all(File::isFile))
+            enterPin(pin)
+            tap(waitForBounds("recovery Reset", requireClick = true) { matchesLabel(it, resetLabel) })
+            requestWalletlessResetApproval()
+            cancelCredentialEntry()
+            check(!ResetProgressStore.hasPendingMarker(context) && residue.all(File::isFile))
+            report("walletless_reset_cancelled")
+
+            requestWalletlessResetApproval()
+            enterPin(pin)
+            withTimeout(WALLET_TIMEOUT_MILLIS) { repository.secretState.first { it == SecretState.NONE } }
+            waitFor("completed reset") { !ResetProgressStore.hasPendingMarker(context) && residue.none(File::exists) }
+            check(wallet.getPersistableWallet() == null)
+            check(onboarding.getValue(preferences) == OnboardingState.NONE.toNumber())
+            report("walletless_reset_completed")
+        } finally {
+            onMain { activity.finish() }
+        }
+    }
+
+    @Test
+    fun walletlessRecoveryResetColdReopen() = runBlocking {
+        prepareSecuredGuest()
+        val preferences = dependency<StandardPreferenceProvider>()()
+        val repository = dependency<WalletRepository>()
+        check(dependency<PersistableWalletProvider>().getPersistableWallet() == null)
+        check(StandardPreferenceKeys.ONBOARDING_STATE.getValue(preferences) == OnboardingState.NONE.toNumber())
+        check(!ResetProgressStore.hasPendingMarker(context) && walletlessResetPaths().none(File::exists))
+        withTimeout(UI_TIMEOUT_MILLIS) { repository.secretState.first { it == SecretState.NONE } }
+        report("walletless_reset_cold_reopen")
+    }
+
+    private fun walletlessResetPaths(): List<File> {
+        val network = ZcashNetwork.Testnet
+        val root = File(context.noBackupFilesDir, "co.electricoin.zcash")
+        val current = File(root, "zcash_sdk_testnet_data.sqlite3")
+        val legacy = context.getDatabasePath("ZcashSdk_testnet_Data.db")
+        val orphan = context.getDatabasePath("ZcashSdk_testnet_Cache.db-wal")
+        val backup = File(context.dataDir, "shared_prefs/com.zodl.slipstream.submit_plan_${network.id}_zcash_sdk.xml.bak")
+        return listOf(current, legacy, orphan, backup)
+    }
+
+    private fun stageWalletlessResetFixture(): List<File> =
+        walletlessResetPaths().onEach { file ->
+            check(!file.exists())
+            val directory = checkNotNull(file.parentFile)
+            check(directory.isDirectory || directory.mkdirs())
+            file.writeText("Unfunded disposable reset fixture")
+            check(file.isFile)
+        }
+
+    private suspend fun requestWalletlessResetApproval() {
+        val confirm = context.getString(co.electriccoin.zcash.ui.design.R.string.general_confirm)
+        val erase = context.getString(R.string.deleteWallet_actionButtonTitle)
+        tap(waitForBounds("confirm Reset", requireClick = true) { matchesLabel(it, confirm) })
+        tap(waitForBounds("approve Reset", requireClick = true) { matchesLabel(it, erase) })
+        waitForCredentialEntry()
     }
 
     private fun verifyBackgroundRelock(forceTimeout: Boolean) = runBlocking {

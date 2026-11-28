@@ -1,8 +1,10 @@
 package co.electriccoin.zcash.ui.screen.deletewallet
 
+import android.app.Application
 import android.content.Context
 import cash.z.ecc.android.sdk.WalletInitMode
 import cash.z.ecc.android.sdk.fixture.WalletFixture
+import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.PersistableWallet
 import cash.z.ecc.android.sdk.model.SeedPhrase
 import cash.z.ecc.android.sdk.model.ZcashNetwork
@@ -16,7 +18,9 @@ import co.electriccoin.zcash.ui.common.datasource.AddressBookDataSourceImpl
 import co.electriccoin.zcash.ui.common.datasource.MetadataDataSourceImpl
 import co.electriccoin.zcash.ui.common.model.AddressBook
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
+import co.electriccoin.zcash.ui.common.model.OnboardingState
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.AddressBookKeyStorageProvider
 import co.electriccoin.zcash.ui.common.provider.AddressBookProviderImpl
@@ -27,6 +31,8 @@ import co.electriccoin.zcash.ui.common.provider.MetadataProviderImpl
 import co.electriccoin.zcash.ui.common.provider.MetadataStorageProviderImpl
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProviderImpl
+import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.seedRecoveryFixture
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
@@ -34,6 +40,9 @@ import co.electriccoin.zcash.ui.common.repository.AddressBookRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.GiftCardRepository
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.MetadataRepositoryImpl
+import co.electriccoin.zcash.ui.common.repository.WalletInitializationConflictException
+import co.electriccoin.zcash.ui.common.repository.WalletInitializationState
+import co.electriccoin.zcash.ui.common.repository.WalletRepositoryImpl
 import co.electriccoin.zcash.ui.common.serialization.ADDRESS_BOOK_ENCRYPTION_KEY_SIZE
 import co.electriccoin.zcash.ui.common.serialization.addressbook.AddressBookEncryptorImpl
 import co.electriccoin.zcash.ui.common.serialization.addressbook.AddressBookKey
@@ -43,6 +52,7 @@ import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataSerializer
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.RecoverFromSeedMismatchUseCase
+import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import com.google.crypto.tink.InsecureSecretKeyAccess
 import com.google.crypto.tink.util.SecretBytes
 import io.mockk.coEvery
@@ -50,9 +60,11 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -60,6 +72,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Rule
@@ -69,6 +82,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import java.io.File
 import java.io.IOException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -271,6 +285,98 @@ class ResetWalletWriteOwnershipTest {
     }
 
     @Test
+    fun resetDrainsSetupMetadataBeforeErasingAndRetiresTheOldRestore() = runBlocking {
+        val fixture = Fixture()
+        val provisioning = CompletableDeferred<Unit>()
+        val continueSetup = CompletableDeferred<Unit>()
+        coEvery { fixture.restoring.store(WalletRestoringState.RESTORING) } coAnswers {
+            provisioning.complete(Unit)
+            continueSetup.await()
+        }
+        val repository = fixture.walletRepository()
+        val wallet = originalWallet()
+        try {
+            val restore = repository.restoreWallet(wallet.network, wallet.seedPhrase, checkNotNull(wallet.birthday))
+            withTimeout(10.seconds) { provisioning.await() }
+            val setupVersion = fixture.writeAccess.setupVersion.value
+            val reset = launch { fixture.reset()(keepFiles = false) }
+            withTimeout(10.seconds) { fixture.writeAccess.setupVersion.first { it != setupVersion } }
+            coVerify(exactly = 0) { fixture.sdkData() }
+            continueSetup.complete(Unit)
+            withTimeout(10.seconds) { reset.join() }
+
+            assertFailsWith<WalletInitializationConflictException> { restore.await() }
+            assertNull(fixture.walletProvider.getPersistableWallet())
+            assertEquals(OnboardingState.NONE, fixture.onboardingState())
+            repository.retryWalletInitialization()
+            val newBirthday = BlockHeight.new(1_000_000L)
+            withTimeout(10.seconds) {
+                repository.restoreWallet(wallet.network, wallet.seedPhrase, newBirthday).await()
+            }
+            assertEquals(newBirthday, fixture.walletProvider.requirePersistableWallet().birthday)
+        } finally {
+            continueSetup.complete(Unit)
+            repository.scope.cancel()
+            repository.sharingScope.cancel()
+        }
+    }
+
+    @Test
+    fun setupQueuedBeforeResetCannotRestoreItsSeedAfterResetCompletes() = runBlocking {
+        val fixture = Fixture()
+        val dispatcher = StandardTestDispatcher()
+        val repository = fixture.walletRepository(CoroutineScope(dispatcher))
+        val wallet = originalWallet()
+        try {
+            val stale = repository.restoreWallet(wallet.network, wallet.seedPhrase, checkNotNull(wallet.birthday))
+            fixture.reset()(keepFiles = false)
+            dispatcher.scheduler.runCurrent()
+            assertFailsWith<WalletInitializationConflictException> { stale.await() }
+            assertNull(fixture.walletProvider.getPersistableWallet())
+            assertEquals(OnboardingState.NONE, fixture.onboardingState())
+        } finally {
+            repository.scope.cancel()
+            repository.sharingScope.cancel()
+        }
+    }
+
+    @Test
+    fun retryAfterProvisioningKeepsTheAcknowledgedRestoreRecord() = runBlocking {
+        val fixture = Fixture()
+        val repository = fixture.walletRepository()
+        val wallet = originalWallet()
+        val birthday = checkNotNull(wallet.birthday)
+        coEvery { fixture.restoring.store(WalletRestoringState.RESTORING) } throws IOException("Interrupted setup")
+        try {
+            val failure = assertFailsWith<IllegalStateException> {
+                withTimeout(10.seconds) {
+                    repository.restoreWallet(wallet.network, wallet.seedPhrase, birthday).await()
+                }
+            }
+            assertEquals("Wallet initialization failed", failure.message)
+            withTimeout(10.seconds) {
+                repository.walletInitialization.first { it == WalletInitializationState.FAILED }
+            }
+            val provider = fixture.walletProvider
+            val accepted = provider.requirePersistableWallet()
+            val version = provider.writeVersion
+            provider.markProvisioned(accepted, version, stillUsesEngine = { true }, onCommitted = {})
+            assertEquals(WalletInitMode.ExistingWallet, provider.requirePersistableWallet().walletInitMode)
+            assertEquals(WalletInitMode.RestoreWallet, provider.getSetupMode())
+
+            coEvery { fixture.restoring.store(WalletRestoringState.RESTORING) } returns Unit
+            repository.restoreWallet(wallet.network, wallet.seedPhrase, birthday).await()
+
+            assertEquals(version, provider.writeVersion)
+            assertEquals(WalletInitMode.RestoreWallet, provider.getSetupMode())
+            assertEquals(OnboardingState.READY, fixture.onboardingState())
+        } finally {
+            repository.scope.cancel()
+            repository.sharingScope.cancel()
+        }
+    }
+
+    @Test
     fun contactObserverFromAnEarlierWalletCannotMigrateLegacyFileAfterRestore() = runBlocking {
         val fixture = Fixture()
         val first = originalWallet()
@@ -332,7 +438,15 @@ class ResetWalletWriteOwnershipTest {
             coEvery { this@mockk.invoke() } returns androidPreferences
             coEvery { purgeQuarantine() } returns true
         }
-        val walletProvider = PersistableWalletProviderImpl(encryptedProvider, writeAccess)
+        private val prefs: PreferenceProvider = AndroidPreferenceProvider(
+            RuntimeEnvironment.getApplication().getSharedPreferences("reset-ownership-standard", Context.MODE_PRIVATE),
+            Dispatchers.Unconfined,
+        )
+        private val standardProvider = mockk<StandardPreferenceProvider> {
+            coEvery { this@mockk.invoke() } returns prefs
+        }
+        val walletProvider = PersistableWalletProviderImpl(encryptedProvider, writeAccess, progress, standardProvider)
+        val restoring = mockk<WalletRestoringStateProvider>(relaxed = true)
         val metadataKey = MetadataKey(listOf(SecretBytes.copyFrom(ByteArray(32) { 1 }, InsecureSecretKeyAccess.get())))
         val metadataStorage = MetadataStorageProviderImpl(context, sync)
         val metadataProvider = MetadataProviderImpl(MetadataEncryptorImpl(MetadataSerializer()), sync)
@@ -349,6 +463,41 @@ class ResetWalletWriteOwnershipTest {
         )
         val giftRepository = mockk<GiftCardRepository>(relaxed = true)
         val sdkData = mockk<ResetWalletSdkDataUseCase>(relaxUnitFun = true)
+
+        suspend fun onboardingState() =
+            OnboardingState.fromNumber(StandardPreferenceKeys.ONBOARDING_STATE.getValue(prefs))
+
+        fun walletRepository(scopeOverride: CoroutineScope? = null): WalletRepositoryImpl {
+            val repository = WalletRepositoryImpl(
+                configurationRepository = mockk { every { configurationFlow } returns MutableStateFlow(null) },
+                application = mockk<Application> {
+                    every { filesDir } returns files
+                    every { dataDir } returns directory.root
+                    every { noBackupFilesDir } returns directory.root
+                    every { getDatabasePath(any()) } answers { File(directory.root, firstArg<String>()) }
+                    every { resources.getBoolean(any()) } returns true
+                },
+                lightWalletEndpointProvider = mockk {
+                    every { getDefaultEndpoint() } returns originalWallet().endpoint
+                },
+                persistableWalletProvider = walletProvider,
+                synchronizerProvider = mockk(relaxed = true),
+                standardPreferenceProvider = standardProvider,
+                restoreTimestampDataSource = mockk(relaxed = true),
+                walletRestoringStateProvider = restoring,
+                walletBackupFlagStorageProvider = mockk(relaxed = true),
+                isIronwoodAnnouncementShownStorageProvider = mockk { every { observe() } returns flowOf(null) },
+                isTorEnabledStorageProvider = mockk(relaxed = true),
+                resetProgressStore = progress,
+                walletWriteAccess = writeAccess,
+                walletTransport = WalletTransportAccess(),
+            )
+            if (scopeOverride != null) {
+                repository.scope.cancel()
+                repository.scope = scopeOverride
+            }
+            return repository
+        }
 
         fun metadataRepository(
             account: WalletAccount,
@@ -392,10 +541,7 @@ class ResetWalletWriteOwnershipTest {
             contacts: AddressBookRepository = mockk(relaxed = true),
         ) = ResetZashiUseCase(
             resetWalletSdkData = sdkData,
-            standardPreferenceProvider = mockk<StandardPreferenceProvider> {
-                val preferences = mockk<PreferenceProvider> { coEvery { clearPreferences() } returns true }
-                coEvery { this@mockk.invoke() } returns preferences
-            },
+            standardPreferenceProvider = standardProvider,
             encryptedPreferenceProvider = encryptedProvider,
             homeMessageCacheRepository = mockk(relaxed = true),
             biometricRepository = mockk(relaxed = true),

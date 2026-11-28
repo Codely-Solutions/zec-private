@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.firstOrNull
@@ -140,7 +141,7 @@ class WalletRepositoryImpl(
     // Keep the accepted operation across failures, including failures after the wallet was stored.
     private val initializationLock = Any()
     private var acceptedInitialization: WalletInitializationOperation? = null
-    private var activeInitialization: Deferred<Unit>? = null
+    private var activeInitialization: CompletableDeferred<Unit>? = null
 
     /**
      * Scope the repository's fire-and-forget jobs run on. A test seam: unit tests replace it
@@ -153,8 +154,16 @@ class WalletRepositoryImpl(
     private val refreshFastestServersRequest = MutableSharedFlow<Unit>()
 
     // Android can publish a preference value before the disk write finishes.
-    private val onboardingStateBeforeCommit = MutableStateFlow<OnboardingState?>(null)
-    private val storedByCurrentSetup = MutableStateFlow(false)
+    private val onboardingStateBeforeCommit = MutableStateFlow<Pair<Long, OnboardingState>?>(null)
+    private val storedByCurrentSetup = MutableStateFlow<Long?>(null)
+
+    init {
+        sharingScope.launch {
+            walletWriteAccess.setupVersion.collect {
+                synchronized(initializationLock) { retirePreviousSetup() }
+            }
+        }
+    }
 
     private val onboardingState =
         flow {
@@ -164,8 +173,8 @@ class WalletRepositoryImpl(
                 }
             )
         }
-            .combine(onboardingStateBeforeCommit) { state, _ ->
-                onboardingStateBeforeCommit.value ?: state
+            .combine(combine(onboardingStateBeforeCommit, walletWriteAccess.setupVersion, ::Pair)) { state, _ ->
+                uncommittedOnboardingState() ?: state
             }
 
     private val transportChanges = transportGate?.readiness ?: flowOf(null)
@@ -226,8 +235,9 @@ class WalletRepositoryImpl(
         combine(
             configurationRepository.configurationFlow,
             onboardingWithWallet,
-            storedByCurrentSetup
-        ) { config, (onboardingState, read), _ ->
+            storedByCurrentSetup,
+            walletWriteAccess.setupVersion,
+        ) { config, (onboardingState, read), _, _ ->
             val availability = read.availability
             when (availability) {
                 StoredWalletAvailability.CHECKING -> SecretState.LOADING
@@ -236,7 +246,7 @@ class WalletRepositoryImpl(
                     isConfigurationLoaded = config != null,
                     onboardingState = onboardingState,
                     hasWallet = availability == StoredWalletAvailability.PRESENT,
-                    storedByCurrentSetup = storedByCurrentSetup.value,
+                    storedByCurrentSetup = storedByCurrentSetup.value == walletWriteAccess.setupVersion.value,
                 )
             }
         }.stateIn(
@@ -386,11 +396,6 @@ class WalletRepositoryImpl(
             hasInactiveSdkWalletData(application, ZcashNetwork.fromResources(application))
         }.getOrDefault(true)
 
-    private suspend fun persistWalletInternal(persistableWallet: PersistableWallet) {
-        storedByCurrentSetup.value = true
-        persistableWalletProvider.store(persistableWallet)
-    }
-
     override fun createNewWallet() {
         var candidate: PersistableWallet? = null
         initializeWallet(WalletInitializationRequest.Create) { stored, _ ->
@@ -406,13 +411,13 @@ class WalletRepositoryImpl(
                     endpoint = lightWalletEndpointProvider.getDefaultEndpoint(),
                     walletInitMode = WalletInitMode.NewWallet,
                 )
-            candidate = newWallet
+            if (candidate == null) candidate = newWallet
             val mode = transportGate?.let { isTorEnabledStorageProvider.getStoredMode() == true }
             mode?.let { transportGate.requireWalletMode(it) }
             try {
-                persistWalletInternal(newWallet)
+                commitSeed(newWallet, stored)
                 walletRestoringStateProvider.store(WalletRestoringState.INITIATING)
-                persistOnboardingStateInternal(OnboardingState.READY)
+                persistOnboardingStateInternal(OnboardingState.READY, setupVersion)
             } finally {
                 mode?.let { transportGate.recordCommittedMode(it) }
             }
@@ -423,15 +428,16 @@ class WalletRepositoryImpl(
         initializeWallet(WalletInitializationRequest.Continue) { stored, version ->
             if (stored == null) throw WalletInitializationConflictException()
             if (readOnboardingState() == OnboardingState.CLEARING_STALE_DATA) {
-                finishLegacyWalletRecovery(stored, version)
+                finishLegacyWalletRecovery(stored, version, setupVersion)
             } else {
-                finishExistingWalletInitialization(stored, version)
+                finishExistingWalletInitialization(stored, version, setupVersion)
             }
         }
     }
 
     override fun retryWalletInitialization() {
         synchronized(initializationLock) {
+            retirePreviousSetup()
             val accepted = acceptedInitialization
             if (accepted != null && activeInitialization == null) {
                 startWalletInitialization(accepted)
@@ -443,8 +449,8 @@ class WalletRepositoryImpl(
         isIronwoodAnnouncementShownStorageProvider.store(true)
     }
 
-    private suspend fun persistOnboardingStateInternal(onboardingState: OnboardingState) {
-        onboardingStateBeforeCommit.value = readOnboardingState()
+    private suspend fun persistOnboardingStateInternal(onboardingState: OnboardingState, setupVersion: Long) {
+        onboardingStateBeforeCommit.value = setupVersion to readOnboardingState()
         StandardPreferenceKeys.ONBOARDING_STATE.putValue(
             preferenceProvider = standardPreferenceProvider(),
             newValue = onboardingState.toNumber()
@@ -453,9 +459,12 @@ class WalletRepositoryImpl(
     }
 
     private suspend fun readOnboardingState(): OnboardingState =
-        onboardingStateBeforeCommit.value ?: OnboardingState.fromNumber(
+        uncommittedOnboardingState() ?: OnboardingState.fromNumber(
             StandardPreferenceKeys.ONBOARDING_STATE.getValue(standardPreferenceProvider())
         )
+
+    private fun uncommittedOnboardingState(): OnboardingState? =
+        onboardingStateBeforeCommit.value?.takeIf { it.first == walletWriteAccess.setupVersion.value }?.second
 
     override fun refreshFastestServers() {
         scope.launch {
@@ -489,19 +498,23 @@ class WalletRepositoryImpl(
                         seedPhrase = seedPhrase,
                         walletInitMode = WalletInitMode.RestoreWallet,
                     )
-                candidate = restoredWallet
-                persistWalletInternal(restoredWallet)
+                if (candidate == null) candidate = restoredWallet
+                commitSeed(restoredWallet, stored)
                 walletRestoringStateProvider.store(WalletRestoringState.RESTORING)
                 walletBackupFlagStorageProvider.store(true)
                 restoreTimestampDataSource.getOrCreate()
-                persistOnboardingStateInternal(OnboardingState.READY)
+                persistOnboardingStateInternal(OnboardingState.READY, setupVersion)
             } finally {
                 transportGate?.recordCommittedMode(request.enableTor)
             }
         }
     }
 
-    private suspend fun finishExistingWalletInitialization(wallet: PersistableWallet, version: Long) {
+    private suspend fun finishExistingWalletInitialization(
+        wallet: PersistableWallet,
+        version: Long,
+        setupVersion: Long,
+    ) {
         val setup = walletWriteAccess.withSdkRecovery(version) {
             val current = persistableWalletProvider.getPersistableWallet()?.takeIf {
                 it.network == wallet.network && it.seedPhrase == wallet.seedPhrase
@@ -526,16 +539,16 @@ class WalletRepositoryImpl(
             if (setup == WalletInitMode.RestoreWallet) walletBackupFlagStorageProvider.store(true)
             restoreTimestampDataSource.getOrCreate()
         }
-        persistOnboardingStateInternal(OnboardingState.READY)
+        persistOnboardingStateInternal(OnboardingState.READY, setupVersion)
     }
 
-    private suspend fun finishLegacyWalletRecovery(wallet: PersistableWallet, version: Long) {
+    private suspend fun finishLegacyWalletRecovery(wallet: PersistableWallet, version: Long, setupVersion: Long) {
         // The legacy marker was written only after a READY wallet lost its stored record.
         val restored = walletWriteAccess.write(version) {
             if (persistableWalletProvider.getPersistableWallet() != wallet) {
                 false
             } else {
-                persistOnboardingStateInternal(OnboardingState.READY)
+                persistOnboardingStateInternal(OnboardingState.READY, setupVersion)
                 true
             }
         }
@@ -544,18 +557,31 @@ class WalletRepositoryImpl(
 
     private fun initializeWallet(
         request: WalletInitializationRequest,
-        operation: suspend (PersistableWallet?, Long) -> Unit
+        operation: suspend WalletInitializationOperation.(PersistableWallet?, Long) -> Unit
     ): Deferred<Unit> =
         synchronized(initializationLock) {
+            val setupVersion = walletWriteAccess.setupVersion.value
+            retirePreviousSetup()
             val accepted = acceptedInitialization
             if (accepted != null && accepted.request != request) {
                 CompletableDeferred<Unit>().apply { completeExceptionally(WalletInitializationConflictException()) }
             } else {
                 activeInitialization ?: startWalletInitialization(
-                    accepted ?: WalletInitializationOperation(request, operation)
+                    accepted ?: WalletInitializationOperation(setupVersion, request, operation)
                 )
             }
         }
+
+    private fun retirePreviousSetup() {
+        val accepted = acceptedInitialization ?: return
+        if (accepted.setupVersion != walletWriteAccess.setupVersion.value) {
+            val previous = activeInitialization
+            acceptedInitialization = null
+            activeInitialization = null
+            initialization.value = WalletInitializationState.IDLE
+            previous?.completeExceptionally(WalletInitializationConflictException())
+        }
+    }
 
     @Suppress("TooGenericExceptionCaught")
     private fun startWalletInitialization(accepted: WalletInitializationOperation): Deferred<Unit> {
@@ -566,7 +592,10 @@ class WalletRepositoryImpl(
         var failure: Exception? = null
         scope.launch {
             try {
-                walletMutation.withLock { initializeAcceptedWallet(accepted) }
+                walletMutation.withLock {
+                    walletWriteAccess.withWalletSetup(accepted.setupVersion) { initializeAcceptedWallet(accepted) }
+                        ?: throw WalletInitializationConflictException()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: WalletInitializationConflictException) {
@@ -579,13 +608,16 @@ class WalletRepositoryImpl(
         }.invokeOnCompletion { cause ->
             val error = failure ?: cause?.let { IllegalStateException("Wallet initialization was interrupted") }
             synchronized(initializationLock) {
-                val canRetry = error != null && error !is WalletInitializationConflictException
-                if (!canRetry) acceptedInitialization = null
-                activeInitialization = null
-                initialization.value =
-                    if (canRetry) WalletInitializationState.FAILED else WalletInitializationState.IDLE
+                retirePreviousSetup()
+                if (activeInitialization === result) {
+                    val canRetry = error != null && error !is WalletInitializationConflictException
+                    if (!canRetry) acceptedInitialization = null
+                    activeInitialization = null
+                    initialization.value =
+                        if (canRetry) WalletInitializationState.FAILED else WalletInitializationState.IDLE
+                }
+                if (error == null) result.complete(Unit) else result.completeExceptionally(error)
             }
-            if (error == null) result.complete(Unit) else result.completeExceptionally(error)
         }
         return result
     }
@@ -601,7 +633,7 @@ class WalletRepositoryImpl(
             throw WalletInitializationConflictException()
         }
         if (onboarding != OnboardingState.READY || stored == null) {
-            accepted.operation(stored, version)
+            accepted.operation(accepted, stored, version)
         } else if (request is WalletInitializationRequest.Restore && !request.matches(stored)) {
             throw WalletInitializationConflictException()
         }
@@ -610,10 +642,23 @@ class WalletRepositoryImpl(
     private fun hasMissingWalletRecord(stored: PersistableWallet?, onboarding: OnboardingState): Boolean =
         stored == null && hasWalletWithoutRecord(onboarding)
 
-    private class WalletInitializationOperation(
+    private inner class WalletInitializationOperation(
+        val setupVersion: Long,
         val request: WalletInitializationRequest,
-        val operation: suspend (PersistableWallet?, Long) -> Unit
-    )
+        val operation: suspend WalletInitializationOperation.(PersistableWallet?, Long) -> Unit,
+    ) {
+        private var seedWriteAcknowledged = false
+
+        suspend fun commitSeed(wallet: PersistableWallet, stored: PersistableWallet?) {
+            storedByCurrentSetup.value = setupVersion
+            if (stored == null) {
+                persistableWalletProvider.store(wallet)
+            } else if (!seedWriteAcknowledged) {
+                persistableWalletProvider.recommitSetup(stored)
+            }
+            seedWriteAcknowledged = true
+        }
+    }
 
     private sealed interface WalletInitializationRequest {
         data object Create : WalletInitializationRequest
@@ -666,6 +711,6 @@ internal fun resolveSecretState(
         !isConfigurationLoaded -> SecretState.LOADING
         onboardingState == OnboardingState.READY && hasWallet -> SecretState.READY
         onboardingState != OnboardingState.NONE && !hasWallet -> SecretState.UNAVAILABLE
-        hasWallet && !storedByCurrentSetup -> SecretState.INCOMPLETE
+        hasWallet -> if (storedByCurrentSetup) SecretState.SETTING_UP else SecretState.INCOMPLETE
         else -> SecretState.NONE
     }

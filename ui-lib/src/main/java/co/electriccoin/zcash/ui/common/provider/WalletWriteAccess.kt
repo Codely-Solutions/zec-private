@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -12,9 +13,12 @@ import kotlinx.coroutines.sync.withLock
 class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
     private val mutex = Mutex()
     private val sdkRecovery = Mutex()
+    private val setup = Mutex()
     private val generation = MutableStateFlow(0L)
+    private val setupGeneration = MutableStateFlow(0L)
     private val completedResets = MutableStateFlow(0L)
     val version = generation.asStateFlow()
+    internal val setupVersion = setupGeneration.asStateFlow()
     internal val resetCompletions = completedResets.asStateFlow()
     internal val admissionChanges = combine(generation, progressStore?.isPending ?: flowOf(false)) { _, _ -> Unit }
     @Volatile private var blocked = false
@@ -40,14 +44,21 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
 
     internal fun permitsEnrollment(token: WalletEnrollmentToken): Boolean = permits(token.wallet)
 
-    /** Stops admission before draining SDK recovery and writes. Remains closed until explicit setup. */
+    internal suspend fun <T> withWalletSetup(version: Long, block: suspend () -> T): T? = setup.withLock {
+        if (!resetting && progressStore?.isPending?.value != true && setupVersion.value == version) block() else null
+    }
+
+    /** Closes admission before draining setup, SDK recovery and writes in acquisition order. */
     suspend fun beginReset() {
         resetting = true
         blocked = true
-        sdkRecovery.withLock {
-            mutex.withLock {
-                blocked = true
-                generation.value += 1
+        setupGeneration.update { it + 1 }
+        setup.withLock {
+            sdkRecovery.withLock {
+                mutex.withLock {
+                    blocked = true
+                    generation.value += 1
+                }
             }
         }
     }

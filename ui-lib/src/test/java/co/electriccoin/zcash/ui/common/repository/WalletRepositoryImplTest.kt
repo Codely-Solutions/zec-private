@@ -132,7 +132,7 @@ class WalletRepositoryImplTest {
         assertEquals(SecretState.INCOMPLETE, resolveSecretState(true, OnboardingState.NEEDS_WARN, true))
         assertEquals(SecretState.INCOMPLETE, resolveSecretState(true, OnboardingState.NEEDS_BACKUP, true))
         assertEquals(
-            SecretState.NONE,
+            SecretState.SETTING_UP,
             resolveSecretState(true, OnboardingState.NONE, true, storedByCurrentSetup = true)
         )
         assertEquals(SecretState.LOADING, resolveSecretState(false, OnboardingState.READY, true))
@@ -356,7 +356,7 @@ class WalletRepositoryImplTest {
             advanceUntilIdle()
 
             repository.walletInitialization.first { it == WalletInitializationState.FAILED }
-            assertEquals(SecretState.NONE, repository.secretState.first { it != SecretState.LOADING })
+            assertEquals(SecretState.SETTING_UP, repository.secretState.first { it != SecretState.LOADING })
             assertEquals("0", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
             coVerify(exactly = 0) { harness.restoringProvider.store(any()) }
             val accepted = walletProvider.requirePersistableWallet()
@@ -448,11 +448,11 @@ class WalletRepositoryImplTest {
             readyPublished.await()
             assertEquals(ready, harness.fakePrefs.getString(key))
             assertEquals(none, harness.fakePrefs.committedString(key))
-            assertEquals(SecretState.NONE, repository.secretState.first { it != SecretState.LOADING })
+            assertEquals(SecretState.SETTING_UP, repository.secretState.first { it != SecretState.LOADING })
             failCommit.complete(Unit)
             assertFailsWith<IllegalStateException> { restore.await() }
             repository.walletInitialization.first { it == WalletInitializationState.FAILED }
-            assertEquals(SecretState.NONE, repository.secretState.first { it != SecretState.LOADING })
+            assertEquals(SecretState.SETTING_UP, repository.secretState.first { it != SecretState.LOADING })
 
             val stored = harness.walletProvider.requirePersistableWallet()
             val committedState =
@@ -530,7 +530,7 @@ class WalletRepositoryImplTest {
         wallet.createNewWallet()
         advanceUntilIdle()
         wallet.walletInitialization.first { it == WalletInitializationState.FAILED }
-        assertEquals(SecretState.NONE, wallet.secretState.value)
+        wallet.secretState.first { it == SecretState.SETTING_UP }
         assertTrue(access.permits(onboardingGrant))
 
         harness.fakePrefs.beforeStringCommit = { _, _ -> }
@@ -696,7 +696,7 @@ class WalletRepositoryImplTest {
             repository.walletInitialization.first { it == WalletInitializationState.FAILED }
             assertEquals(ready, harness.fakePrefs.getString(key))
             assertEquals(none, harness.fakePrefs.committedString(key))
-            assertEquals(SecretState.NONE, repository.secretState.first { it != SecretState.LOADING })
+            assertEquals(SecretState.SETTING_UP, repository.secretState.first { it != SecretState.LOADING })
 
             harness.fakePrefs.beforeStringCommit = { _, _ -> }
             repository.useTestScope(testScheduler)

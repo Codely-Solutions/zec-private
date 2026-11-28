@@ -94,7 +94,8 @@ internal fun walletRootSurface(
         else -> when (secretState) {
             SecretState.LOADING -> WalletRootSurface.WAITING
             SecretState.UNAVAILABLE -> WalletRootSurface.RECOVERY
-            SecretState.READY, SecretState.NONE, SecretState.INCOMPLETE -> WalletRootSurface.NAVIGATION
+            SecretState.READY, SecretState.NONE, SecretState.SETTING_UP, SecretState.INCOMPLETE ->
+                WalletRootSurface.NAVIGATION
         }
     }
 
@@ -186,7 +187,7 @@ private fun WalletNavHost(
                 }
             }
         } else if (
-            (secretState == SecretState.NONE || secretState == SecretState.INCOMPLETE) &&
+            secretState in setOf(SecretState.NONE, SecretState.SETTING_UP, SecretState.INCOMPLETE) &&
             navController.currentDestination?.parent?.route != OnboardingGraph::class.qualifiedName
         ) {
             keyboardManager.close()

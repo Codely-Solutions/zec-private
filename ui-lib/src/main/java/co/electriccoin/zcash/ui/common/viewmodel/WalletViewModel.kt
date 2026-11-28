@@ -108,6 +108,7 @@ class WalletViewModel(
 enum class SecretState {
     LOADING,
     NONE,
+    SETTING_UP,
     INCOMPLETE,
     READY,
     UNAVAILABLE,
