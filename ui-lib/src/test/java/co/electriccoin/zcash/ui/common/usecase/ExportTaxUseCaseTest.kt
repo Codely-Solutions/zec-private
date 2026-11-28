@@ -30,10 +30,12 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Test
@@ -65,7 +67,10 @@ class ExportTaxUseCaseTest {
         val router = mockk<NavigationRouter> { every { activeEntry } returns active }
         val transactions = mockk<TransactionRepository>()
         val biometrics = mockk<BiometricRepository>()
-        val export = ExportTaxUseCase(transactions, mockk(), mockk(), context, router, mockk(), biometrics)
+        val export = ExportTaxUseCase(
+            transactions, mockk(), mockk(), context, router, mockk(), biometrics,
+            testExportAuthorization(), testExportForeground(),
+        )
 
         coEvery { biometrics.requestBiometrics(any()) } throws BiometricsCancelledException()
         export(EditAccountFixtures.zodl(), restoredEntry) { true }
@@ -75,7 +80,17 @@ class ExportTaxUseCaseTest {
         }
         export(EditAccountFixtures.zodl(), restoredEntry) { true }
 
-        coVerify(exactly = 2) { biometrics.requestBiometrics(any()) }
+        active.value = ActiveNavigationEntry(restoredEntry, null)
+        coEvery { biometrics.requestBiometrics(any()) } answers {
+            active.value = ActiveNavigationEntry(restoredEntry, null, hostResumed = false)
+        }
+        val returning = async { export(EditAccountFixtures.zodl(), restoredEntry) { true } }
+        runCurrent()
+        assertFalse(returning.isCompleted)
+        active.value = ActiveNavigationEntry("scanner", null)
+        returning.await()
+
+        coVerify(exactly = 3) { biometrics.requestBiometrics(any()) }
         coVerify(exactly = 0) { transactions.getTransactions(any()) }
         assertNull(shadowOf(context).nextStartedActivity)
     }
@@ -138,6 +153,7 @@ class ExportTaxUseCaseTest {
             }
             ExportTaxUseCase(
                 transactions, accounts, versions, context, mockk(relaxed = true), mockk(), mockk(relaxed = true),
+                testExportAuthorization(), testExportForeground(),
             )
                 .apply {
                     scheduleCleanup = { staging ->
@@ -240,7 +256,10 @@ class ExportTaxUseCaseTest {
             coEvery { getTransactions(any()) } returns emptyList()
         }
         lateinit var staging: File
-        val useCase = ExportTaxUseCase(transactions, mockk(), mockk(), context, mockk(), mockk(), mockk(relaxed = true))
+        val useCase = ExportTaxUseCase(
+            transactions, mockk(), mockk(), context, mockk(), mockk(), mockk(relaxed = true),
+            testExportAuthorization(), testExportForeground(),
+        )
         useCase.scheduleCleanup = {
             staging = it
             assertTrue(it.listFiles().orEmpty().isEmpty())
@@ -285,7 +304,10 @@ class ExportTaxUseCaseTest {
                 Uri.parse("content://synthetic/tax.csv")
             }
             val accounts = mockk<AccountDataSource> { coEvery { getSelectedAccount() } returns account }
-            ExportTaxUseCase(transactions, accounts, versions, context, router, mockk(), mockk(relaxed = true))
+            ExportTaxUseCase(
+                transactions, accounts, versions, context, router, mockk(), mockk(relaxed = true),
+                testExportAuthorization(), testExportForeground(),
+            )
                 .apply { scheduleCleanup = {} }(account, sourceEntryId = "tax") { true }
         } finally {
             Dispatchers.resetMain()

@@ -5,9 +5,14 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationRouterImpl
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
+import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -19,10 +24,13 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Test
@@ -32,7 +40,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -47,8 +54,11 @@ class ExportPrivateDataUseCaseTest {
         val access = AppAccessSession().also { it.unlock() }
         val accounts = MutableStateFlow<List<WalletAccount>?>(null)
         val biometrics = mockk<BiometricRepository>()
-        val export = ExportPrivateDataUseCase(RuntimeEnvironment.getApplication(), biometrics, access,
-            WalletWriteAccess(), accountSource(accounts))
+        val source = accountSource(accounts)
+        val export = ExportPrivateDataUseCase(
+            RuntimeEnvironment.getApplication(), biometrics, WalletActionAccess(access, WalletWriteAccess(), source),
+            source, NavigationRouterImpl(), foregroundProvider(),
+        )
 
         assertFalse(export { error("No database read before account hydration") })
         accounts.value = listOf(account(1, spendable = false))
@@ -68,7 +78,15 @@ class ExportPrivateDataUseCaseTest {
         val wallet = WalletWriteAccess()
         val biometrics = mockk<BiometricRepository>()
         val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(account(1)))
-        val export = ExportPrivateDataUseCase(application, biometrics, access, wallet, accountSource(accounts))
+        val accountSource = accountSource(accounts)
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val entry = ActiveNavigationEntry("export", null)
+        observer.update(entry)
+        val export = ExportPrivateDataUseCase(
+            application, biometrics, WalletActionAccess(access, wallet, accountSource), accountSource,
+            router, foregroundProvider(),
+        )
         val source = File(application.cacheDir, "synthetic.db").apply { writeText("synthetic diagnostics") }
         var staged: File? = null
         export.scheduleCleanup = {
@@ -115,51 +133,115 @@ class ExportPrivateDataUseCaseTest {
             assertNull(shadowOf(application).nextStartedActivity)
             accounts.value = listOf(account(1))
 
-            val sourceCurrent = AtomicBoolean(true)
             every { FileProvider.getUriForFile(application, any(), any()) } answers {
-                sourceCurrent.set(false)
+                observer.update(ActiveNavigationEntry("another-screen", null))
                 Uri.parse("content://synthetic/export")
             }
-            assertFalse(export(sourceCurrent::get) { source })
+            assertFalse(export(entry.id) { source })
             assertFalse(checkNotNull(staged).exists())
             assertNull(shadowOf(application).nextStartedActivity)
 
-            val foreground = AtomicBoolean(true)
-            sourceCurrent.set(true)
+            observer.update(entry)
             every { FileProvider.getUriForFile(application, any(), any()) } answers {
-                foreground.set(false)
+                observer.update(entry.copy(hostResumed = false))
                 Uri.parse("content://synthetic/export")
             }
-            assertFalse(export(sourceCurrent::get, foreground::get) { source })
-            assertTrue(sourceCurrent.get())
+            assertFalse(export(entry.id) { source })
+            assertEquals(entry.id, router.activeEntry.value?.id)
             assertFalse(checkNotNull(staged).exists())
             assertNull(shadowOf(application).nextStartedActivity)
 
             every { FileProvider.getUriForFile(application, any(), any()) } returns
                 Uri.parse("content://synthetic/export")
-            foreground.set(true)
-            assertTrue(export(sourceCurrent::get, foreground::get) { source })
+            observer.update(entry)
+            assertTrue(export(entry.id) { source })
             assertEquals(source.readText(), checkNotNull(staged).readText())
             assertEquals(Intent.ACTION_CHOOSER, shadowOf(application).nextStartedActivity.action)
             val handedOff = checkNotNull(staged)
 
             every { FileProvider.getUriForFile(application, any(), any()) } answers {
-                foreground.set(false)
+                observer.update(entry.copy(hostResumed = false))
                 Uri.parse("content://synthetic/export-successor")
             }
-            assertFalse(export(sourceCurrent::get, foreground::get) { source })
+            assertFalse(export(entry.id) { source })
             assertFalse(checkNotNull(staged).exists())
             assertEquals(source.readText(), handedOff.readText())
             assertNull(shadowOf(application).nextStartedActivity)
             coVerify(exactly = 8) { biometrics.requestBiometrics(any()) }
         } finally {
+            observer.close()
             unmockkStatic(FileProvider::class)
             Dispatchers.resetMain()
         }
     }
 
-    private fun accountSource(accounts: MutableStateFlow<List<WalletAccount>?>) =
-        mockk<AccountDataSource> { every { allAccounts } returns accounts }
+    @Test
+    fun exportWaitsForBiometricReturnAndDropsRevokedOrBackgroundedWork() = runTest {
+        val application = RuntimeEnvironment.getApplication()
+        val access = AppAccessSession().also { it.unlock() }
+        val selectionVersion = MutableStateFlow(0)
+        val accounts = accountSource(MutableStateFlow(listOf(account(1))), selectionVersion)
+        val appForeground = MutableStateFlow(true)
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val entry = ActiveNavigationEntry("export", null)
+        val biometrics = mockk<BiometricRepository> {
+            coEvery { requestBiometrics(any()) } answers { observer.update(entry.copy(hostResumed = false)) }
+        }
+        val export = ExportPrivateDataUseCase(
+            application, biometrics, WalletActionAccess(access, WalletWriteAccess(), accounts), accounts,
+            router, foregroundProvider(appForeground),
+        )
+        var sourceReads = 0
+        val source = File(application.cacheDir, "biometric-return-fixture.db").apply { writeText("synthetic") }
+        export.scheduleCleanup = {}
+        mockkStatic(FileProvider::class)
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            every { FileProvider.getUriForFile(application, any(), any()) } returns
+                Uri.parse("content://synthetic/biometric-return")
+            observer.update(entry)
+            val matching = async { export(entry.id) { sourceReads++; source } }
+            runCurrent()
+            assertFalse(matching.isCompleted)
+            assertEquals(0, sourceReads)
+            observer.update(entry)
+            assertTrue(matching.await())
+            assertEquals(Intent.ACTION_CHOOSER, shadowOf(application).nextStartedActivity.action)
+
+            val revoked = async { export(entry.id) { error("Selection change must stop staging") } }
+            runCurrent()
+            selectionVersion.value++
+            assertFalse(revoked.await())
+            observer.update(entry)
+
+            val departed = async { export(entry.id) { error("Backgrounding must stop staging") } }
+            runCurrent()
+            appForeground.value = false
+            assertFalse(departed.await())
+            assertNull(shadowOf(application).nextStartedActivity)
+        } finally {
+            source.delete()
+            observer.close()
+            unmockkStatic(FileProvider::class)
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun accountSource(
+        accounts: MutableStateFlow<List<WalletAccount>?>,
+        selectionVersion: MutableStateFlow<Int> = MutableStateFlow(0),
+    ) = mockk<AccountDataSource> {
+        every { allAccounts } returns accounts
+        every { signingAuthorityChanges } returns selectionVersion.map { Unit }
+        coEvery { confirmSelection(any()) } answers {
+            val version = selectionVersion.value
+            ConfirmedAccountSelection({ selectionVersion.value == version }, { true })
+        }
+    }
+
+    private fun foregroundProvider(foreground: MutableStateFlow<Boolean> = MutableStateFlow(true)) =
+        mockk<ApplicationStateProvider> { every { isInForeground } returns foreground }
 
     private fun account(id: Byte, spendable: Boolean = true) =
         mockk<WalletAccount> {

@@ -15,6 +15,8 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.ExportTaxUseCase
+import co.electriccoin.zcash.ui.common.usecase.testExportAuthorization
+import co.electriccoin.zcash.ui.common.usecase.testExportForeground
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -101,6 +103,7 @@ class TaxExportFailureTest {
             mockk<TransactionRepository> { coEvery { getTransactions(any()) } returns emptyList() },
             accounts, mockk { every { this@mockk() } returns version }, context, navigation, mockk(),
             mockk(relaxed = true),
+            testExportAuthorization(), testExportForeground(),
         ).apply { scheduleCleanup = {} }
         val store = ViewModelStore()
         val vm = TaxExportViewModel(
@@ -225,6 +228,7 @@ class TaxExportFailureTest {
         val navigation = mockk<NavigationRouter>(relaxed = true)
         val export = ExportTaxUseCase(
             transactions, accounts, mockk(), context, navigation, mockk(), mockk(relaxed = true),
+            testExportAuthorization(), testExportForeground(),
         )
         val vm = TaxExportViewModel(
             GetSelectedWalletAccountUseCase(accounts), export, navigation,

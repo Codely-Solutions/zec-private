@@ -6,11 +6,14 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
+import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
@@ -51,6 +54,8 @@ class ExportTaxUseCase(
     private val navigationRouter: NavigationRouter,
     private val viewOnlyContent: ViewOnlyContent,
     private val biometricRepository: BiometricRepository,
+    private val walletActionAccess: WalletActionAccess,
+    private val applicationStateProvider: ApplicationStateProvider,
 ) {
     internal var clock: Clock = Clock.systemUTC()
 
@@ -63,8 +68,15 @@ class ExportTaxUseCase(
         sourceEntryId: String? = null,
         isAllowed: () -> Boolean,
     ) {
-        if (canHandOff(sourceEntryId, isAllowed) && requestApproval() && canHandOff(sourceEntryId, isAllowed)) {
-            exportApprovedAccount(approvedAccount, sourceEntryId, isAllowed)
+        if (!navigationRouter.isForegroundAtEntry(sourceEntryId) || !canHandOff(sourceEntryId, isAllowed)) return
+        val ownerPermit = walletActionAccess.capture(approvedAccount)
+        val stillAuthorized = { ownerPermit?.invoke() == true && isAllowed() }
+        if (!canHandOff(sourceEntryId, stillAuthorized) || !requestApproval()) return
+        val resumed = sourceEntryId == null || navigationRouter.awaitForegroundAfterAuthentication(
+            sourceEntryId, applicationStateProvider.isInForeground, walletActionAccess.changes, stillAuthorized
+        )
+        if (resumed && canHandOff(sourceEntryId, stillAuthorized)) {
+            exportApprovedAccount(approvedAccount, sourceEntryId, stillAuthorized)
         }
     }
 

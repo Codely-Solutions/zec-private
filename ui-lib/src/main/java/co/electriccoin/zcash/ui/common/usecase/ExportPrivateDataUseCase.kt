@@ -1,11 +1,15 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Context
+import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
+import co.electriccoin.zcash.ui.isAtEntry
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
-import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.VersionInfo
-import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
+import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -25,9 +29,10 @@ import java.util.UUID
 class ExportPrivateDataUseCase(
     private val context: Context,
     private val biometricRepository: BiometricRepository,
-    private val appAccess: AppAccessSession,
-    private val walletAccess: WalletWriteAccess,
+    private val walletActionAccess: WalletActionAccess,
     private val accountDataSource: AccountDataSource,
+    private val navigationRouter: NavigationRouter,
+    private val applicationStateProvider: ApplicationStateProvider,
 ) {
     private val export = Mutex()
 
@@ -36,18 +41,17 @@ class ExportPrivateDataUseCase(
     }
 
     suspend operator fun invoke(
-        isSourceCurrent: () -> Boolean = { true },
-        isChooserAllowed: () -> Boolean = { true },
+        sourceEntryId: String? = null,
         sourceFile: suspend () -> File,
     ): Boolean {
         val owner = selectedSpendableAccount()
-        if (owner == null || !export.tryLock()) return false
+        val isForeground = { navigationRouter.isForegroundAtEntry(sourceEntryId) }
+        if (owner == null || !isForeground() || !export.tryLock()) return false
         return try {
-            val grant = appAccess.grant.value
-            val generation = walletAccess.token()
+            val ownerPermit = walletActionAccess.capture(owner)
             val isAllowed = {
-                isSourceCurrent() && appAccess.permits(grant) &&
-                    walletAccess.permits(generation) && selectedSpendableAccount() == owner
+                navigationRouter.isAtEntry(sourceEntryId) && ownerPermit?.invoke() == true &&
+                    selectedSpendableAccount()?.sdkAccount?.accountUuid == owner.sdkAccount.accountUuid
             }
             isAllowed() && run {
                 biometricRepository.requestBiometrics(
@@ -58,7 +62,10 @@ class ExportPrivateDataUseCase(
                         )
                     )
                 )
-                isAllowed() && shareApprovedExport(sourceFile, isAllowed, isChooserAllowed)
+                val resumed = sourceEntryId == null || navigationRouter.awaitForegroundAfterAuthentication(
+                    sourceEntryId, applicationStateProvider.isInForeground, walletActionAccess.changes, isAllowed
+                )
+                resumed && isAllowed() && shareApprovedExport(sourceFile, isAllowed, isForeground)
             }
         } catch (_: BiometricsFailureException) {
             false
@@ -72,7 +79,6 @@ class ExportPrivateDataUseCase(
     private fun selectedSpendableAccount() = accountDataSource.allAccounts.value
         ?.firstOrNull { it.isSelected }
         ?.takeIf { it.isSpendable }
-        ?.sdkAccount?.accountUuid
 
     private suspend fun shareApprovedExport(
         sourceFile: suspend () -> File,

@@ -19,6 +19,8 @@ import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.ExportTaxUseCase
+import co.electriccoin.zcash.ui.common.usecase.testExportAuthorization
+import co.electriccoin.zcash.ui.common.usecase.testExportForeground
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -153,6 +155,8 @@ class TaxExportViewModelTest {
             navigation,
             mockk(),
             mockk(relaxed = true),
+            testExportAuthorization(),
+            testExportForeground(),
         )
         export.clock = mockk<Clock> {
             every { zone } returns ZoneOffset.UTC

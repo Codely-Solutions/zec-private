@@ -43124,12 +43124,15 @@ index d3bb1ef01..7441e84b5 100644
 -    const val WHATS_NEW = "whats_new"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt
 new file mode 100644
-index 000000000..c7bed7fe9
+index 000000000..bc0502379
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,29 @@
 +package co.electriccoin.zcash.ui
 +
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.first
 +
 +fun NavigationRouter.isForegroundAtEntry(sourceEntryId: String?): Boolean =
@@ -43139,6 +43142,21 @@ index 000000000..c7bed7fe9
 +suspend fun NavigationRouter.awaitForegroundAtEntry(sourceEntryId: String?): Boolean =
 +    sourceEntryId == null ||
 +        activeEntry.first { it == null || it.id != sourceEntryId || it.hostResumed }?.id == sourceEntryId
++
++/** Waits for the system authentication return while the app, route and original owner stay current. */
++internal suspend fun NavigationRouter.awaitForegroundAfterAuthentication(
++    sourceEntryId: String,
++    appForeground: Flow<Boolean>,
++    authorizationChanges: Flow<Unit>,
++    isAllowed: () -> Boolean,
++): Boolean =
++    combine(activeEntry, appForeground, authorizationChanges) { entry, inForeground, _ ->
++        when {
++            entry?.id != sourceEntryId || !inForeground || !isAllowed() -> false
++            entry.hostResumed -> true
++            else -> null
++        }
++    }.filterNotNull().first()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 index 67c1e883c..08ae3e579 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
@@ -56378,18 +56396,22 @@ index 565cd3bea..d9b421f57 100644
 +            onSecondary = { onReport(error.dismiss) },
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCase.kt
 new file mode 100644
-index 000000000..9d1b94657
+index 000000000..eeca191a1
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCase.kt
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,122 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Context
++import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
++import co.electriccoin.zcash.ui.isAtEntry
++import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
-+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.VersionInfo
-+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
++import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 +import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 +import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 +import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -56409,9 +56431,10 @@ index 000000000..9d1b94657
 +class ExportPrivateDataUseCase(
 +    private val context: Context,
 +    private val biometricRepository: BiometricRepository,
-+    private val appAccess: AppAccessSession,
-+    private val walletAccess: WalletWriteAccess,
++    private val walletActionAccess: WalletActionAccess,
 +    private val accountDataSource: AccountDataSource,
++    private val navigationRouter: NavigationRouter,
++    private val applicationStateProvider: ApplicationStateProvider,
 +) {
 +    private val export = Mutex()
 +
@@ -56420,18 +56443,17 @@ index 000000000..9d1b94657
 +    }
 +
 +    suspend operator fun invoke(
-+        isSourceCurrent: () -> Boolean = { true },
-+        isChooserAllowed: () -> Boolean = { true },
++        sourceEntryId: String? = null,
 +        sourceFile: suspend () -> File,
 +    ): Boolean {
 +        val owner = selectedSpendableAccount()
-+        if (owner == null || !export.tryLock()) return false
++        val isForeground = { navigationRouter.isForegroundAtEntry(sourceEntryId) }
++        if (owner == null || !isForeground() || !export.tryLock()) return false
 +        return try {
-+            val grant = appAccess.grant.value
-+            val generation = walletAccess.token()
++            val ownerPermit = walletActionAccess.capture(owner)
 +            val isAllowed = {
-+                isSourceCurrent() && appAccess.permits(grant) &&
-+                    walletAccess.permits(generation) && selectedSpendableAccount() == owner
++                navigationRouter.isAtEntry(sourceEntryId) && ownerPermit?.invoke() == true &&
++                    selectedSpendableAccount()?.sdkAccount?.accountUuid == owner.sdkAccount.accountUuid
 +            }
 +            isAllowed() && run {
 +                biometricRepository.requestBiometrics(
@@ -56442,7 +56464,10 @@ index 000000000..9d1b94657
 +                        )
 +                    )
 +                )
-+                isAllowed() && shareApprovedExport(sourceFile, isAllowed, isChooserAllowed)
++                val resumed = sourceEntryId == null || navigationRouter.awaitForegroundAfterAuthentication(
++                    sourceEntryId, applicationStateProvider.isInForeground, walletActionAccess.changes, isAllowed
++                )
++                resumed && isAllowed() && shareApprovedExport(sourceFile, isAllowed, isForeground)
 +            }
 +        } catch (_: BiometricsFailureException) {
 +            false
@@ -56456,7 +56481,6 @@ index 000000000..9d1b94657
 +    private fun selectedSpendableAccount() = accountDataSource.allAccounts.value
 +        ?.firstOrNull { it.isSelected }
 +        ?.takeIf { it.isSpendable }
-+        ?.sdkAccount?.accountUuid
 +
 +    private suspend fun shareApprovedExport(
 +        sourceFile: suspend () -> File,
@@ -56499,7 +56523,7 @@ index 000000000..9d1b94657
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
-index 81540cc83..2d0b8eb8c 100644
+index 81540cc83..e4dcfe9cd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 @@ -3,0 +4 @@ import android.content.Context
@@ -56507,34 +56531,40 @@ index 81540cc83..2d0b8eb8c 100644
 @@ -4,0 +6,2 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 +import cash.z.ecc.android.sdk.model.AccountUuid
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -5,0 +9,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -5,0 +9,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
 +import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.isAtEntry
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
-@@ -11,0 +18 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
+@@ -7,0 +15,2 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
++import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
+@@ -11,0 +21 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
-@@ -12,0 +20,4 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+@@ -12,0 +23,4 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 +import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 +import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 +import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 +import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
-@@ -18,2 +28,0 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
+@@ -18,2 +31,0 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 -import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
 -import co.electriccoin.zcash.ui.design.util.getString
-@@ -23,0 +33 @@ import co.electriccoin.zcash.ui.util.FileShareUtil.ZASHI_INTERNAL_DATA_MIME_TYPE
+@@ -23,0 +36 @@ import co.electriccoin.zcash.ui.util.FileShareUtil.ZASHI_INTERNAL_DATA_MIME_TYPE
 +import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
-@@ -25,0 +36,3 @@ import kotlinx.coroutines.withContext
+@@ -25,0 +39,3 @@ import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import java.io.BufferedWriter
-@@ -26,0 +40,2 @@ import java.io.File
+@@ -26,0 +43,2 @@ import java.io.File
 +import java.nio.file.Files
 +import java.time.Clock
-@@ -28 +42,0 @@ import java.time.Year
+@@ -28 +45,0 @@ import java.time.Year
 -import java.time.ZoneId
-@@ -38,0 +53 @@ class ExportTaxUseCase(
+@@ -38,0 +56,3 @@ class ExportTaxUseCase(
 +    private val biometricRepository: BiometricRepository,
-@@ -40 +55,38 @@ class ExportTaxUseCase(
++    private val walletActionAccess: WalletActionAccess,
++    private val applicationStateProvider: ApplicationStateProvider,
+@@ -40 +60,45 @@ class ExportTaxUseCase(
 -    suspend operator fun invoke() =
 +    internal var clock: Clock = Clock.systemUTC()
 +
@@ -56547,8 +56577,15 @@ index 81540cc83..2d0b8eb8c 100644
 +        sourceEntryId: String? = null,
 +        isAllowed: () -> Boolean,
 +    ) {
-+        if (canHandOff(sourceEntryId, isAllowed) && requestApproval() && canHandOff(sourceEntryId, isAllowed)) {
-+            exportApprovedAccount(approvedAccount, sourceEntryId, isAllowed)
++        if (!navigationRouter.isForegroundAtEntry(sourceEntryId) || !canHandOff(sourceEntryId, isAllowed)) return
++        val ownerPermit = walletActionAccess.capture(approvedAccount)
++        val stillAuthorized = { ownerPermit?.invoke() == true && isAllowed() }
++        if (!canHandOff(sourceEntryId, stillAuthorized) || !requestApproval()) return
++        val resumed = sourceEntryId == null || navigationRouter.awaitForegroundAfterAuthentication(
++            sourceEntryId, applicationStateProvider.isInForeground, walletActionAccess.changes, stillAuthorized
++        )
++        if (resumed && canHandOff(sourceEntryId, stillAuthorized)) {
++            exportApprovedAccount(approvedAccount, sourceEntryId, stillAuthorized)
 +        }
 +    }
 +
@@ -56574,7 +56611,7 @@ index 81540cc83..2d0b8eb8c 100644
 +        sourceEntryId: String?,
 +        isAllowed: () -> Boolean,
 +    ) =
-@@ -42,8 +94,2 @@ class ExportTaxUseCase(
+@@ -42,8 +106,2 @@ class ExportTaxUseCase(
 -            val previousYear =
 -                Year
 -                    .now()
@@ -56585,15 +56622,15 @@ index 81540cc83..2d0b8eb8c 100644
 -                    }
 +            if (!isAllowed()) return@withContext
 +            val previousYear = Year.now(clock).minusYears(1).value
-@@ -50,0 +97,2 @@ class ExportTaxUseCase(
+@@ -50,0 +109,2 @@ class ExportTaxUseCase(
 +            val directory = File(context.cacheDir, DeleteDiagnosticExportWorker.TAX_DIRECTORY).apply { mkdirs() }
 +            val staging = Files.createTempDirectory(directory.toPath(), "tax-").toFile()
-@@ -53,2 +101,2 @@ class ExportTaxUseCase(
+@@ -53,2 +113,2 @@ class ExportTaxUseCase(
 -                    context.cacheDir,
 -                    when (accountDataSource.getSelectedAccount()) {
 +                    staging,
 +                    when (approvedAccount) {
-@@ -73,6 +121,8 @@ class ExportTaxUseCase(
+@@ -73,6 +133,8 @@ class ExportTaxUseCase(
 -            writeCsvToFile(
 -                outputFile = outputFile,
 -                data = getCsvEntries()
@@ -56608,7 +56645,7 @@ index 81540cc83..2d0b8eb8c 100644
 +                currentCoroutineContext().ensureActive()
 +                if (!isAllowed()) return@withContext
 +                writeCsvToFile(outputFile = outputFile, data = entries)
-@@ -89 +139,17 @@ class ExportTaxUseCase(
+@@ -89 +151,17 @@ class ExportTaxUseCase(
 -                context.startActivity(intent)
 +                withContext(Dispatchers.Main.immediate) handoff@{
 +                    if (!canHandOff(sourceEntryId, isAllowed)) return@handoff
@@ -56627,45 +56664,45 @@ index 81540cc83..2d0b8eb8c 100644
 +                    outputFile.delete()
 +                    staging.delete()
 +                }
-@@ -92 +157,0 @@ class ExportTaxUseCase(
+@@ -92 +169,0 @@ class ExportTaxUseCase(
 -            navigationRouter.back()
-@@ -94,0 +160,3 @@ class ExportTaxUseCase(
+@@ -94,0 +172,3 @@ class ExportTaxUseCase(
 +    private fun canHandOff(sourceEntryId: String?, isAllowed: () -> Boolean) =
 +        navigationRouter.isAtEntry(sourceEntryId) && isAllowed()
 +
-@@ -100 +168 @@ class ExportTaxUseCase(
+@@ -100 +180 @@ class ExportTaxUseCase(
 -            writer.write(
 +            writer.writeCsvRow(
-@@ -110 +178 @@ class ExportTaxUseCase(
+@@ -110 +190 @@ class ExportTaxUseCase(
 -                ).joinToString(separator = CSV_SEPARATOR)
 +                )
-@@ -112 +179,0 @@ class ExportTaxUseCase(
+@@ -112 +191,0 @@ class ExportTaxUseCase(
 -            writer.newLine()
-@@ -115 +182 @@ class ExportTaxUseCase(
+@@ -115 +194 @@ class ExportTaxUseCase(
 -                writer.write(
 +                writer.writeCsvRow(
-@@ -125 +192 @@ class ExportTaxUseCase(
+@@ -125 +204 @@ class ExportTaxUseCase(
 -                    ).joinToString(separator = CSV_SEPARATOR)
 +                    )
-@@ -127 +193,0 @@ class ExportTaxUseCase(
+@@ -127 +205,0 @@ class ExportTaxUseCase(
 -                writer.newLine()
-@@ -129,2 +194,0 @@ class ExportTaxUseCase(
+@@ -129,2 +206,0 @@ class ExportTaxUseCase(
 -
 -            writer.flush()
-@@ -134 +198 @@ class ExportTaxUseCase(
+@@ -134 +210 @@ class ExportTaxUseCase(
 -    private suspend fun getCsvEntries() =
 +    private suspend fun getCsvEntries(accountUuid: AccountUuid, previousYear: Int) =
-@@ -136 +200 @@ class ExportTaxUseCase(
+@@ -136 +212 @@ class ExportTaxUseCase(
 -            .getTransactions()
 +            .getTransactions(accountUuid)
-@@ -138,4 +202,2 @@ class ExportTaxUseCase(
+@@ -138,4 +214,2 @@ class ExportTaxUseCase(
 -                val previousYear = Year.now().minusYears(1)
 -
 -                val date = transaction.timestamp?.atZone(ZoneId.of("UTC")) ?: return@mapNotNull null
 -                if (date.year != previousYear.value) return@mapNotNull null
 +                val date = transaction.timestamp?.atZone(ZoneOffset.UTC) ?: return@mapNotNull null
 +                if (date.year != previousYear) return@mapNotNull null
-@@ -156,8 +218,5 @@ class ExportTaxUseCase(
+@@ -156,8 +230,5 @@ class ExportTaxUseCase(
 -                        val fee = transaction.fee
 -
 -                        val sentQuantity =
@@ -56679,17 +56716,17 @@ index 81540cc83..2d0b8eb8c 100644
 +                        // The SDK reports a known wallet-internal pool crossing's net debit as its fee.
 +                        val fee = if (overview.poolCrossingValue != null) debit else transaction.fee ?: Zatoshi(0)
 +                        val sentQuantity = debit.takeIf { it > fee }?.minus(fee)
-@@ -169,3 +228,3 @@ class ExportTaxUseCase(
+@@ -169,3 +240,3 @@ class ExportTaxUseCase(
 -                            sentQuantity = sentQuantity.getString(context),
 -                            sentCurrency = CURRENCY_TICKER,
 -                            feeAmount = stringRes(fee ?: Zatoshi(0), HIDDEN).getString(context),
 +                            sentQuantity = sentQuantity?.toCsvQuantity().orEmpty(),
 +                            sentCurrency = CURRENCY_TICKER.takeIf { sentQuantity != null }.orEmpty(),
 +                            feeAmount = fee.toCsvQuantity(),
-@@ -185 +244 @@ class ExportTaxUseCase(
+@@ -185 +256 @@ class ExportTaxUseCase(
 -                            receivedQuantity = stringRes(transaction.amount, HIDDEN).getString(context),
 +                            receivedQuantity = transaction.amount.toCsvQuantity(),
-@@ -219 +278,15 @@ private data class CsvEntry(
+@@ -219 +290,15 @@ private data class CsvEntry(
 -private const val CSV_SEPARATOR = ","
 +private fun Zatoshi.toCsvQuantity(): String =
 +    convertZatoshiToZec(scale = ZEC_DECIMAL_PLACES).stripTrailingZeros().toPlainString()
@@ -66876,7 +66913,7 @@ index 433256056..04de51826 100644
 +        preference.execute {
 +            optInExchangeRate(optIn = true, fiatCurrency = FiatCurrency.USD, sourceEntryId = sourceEntryId)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
-index e35c24d17..eab7cc80a 100644
+index e35c24d17..0c44fe567 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.exportdata
@@ -66887,26 +66924,24 @@ index e35c24d17..eab7cc80a 100644
 -import cash.z.ecc.android.sdk.Synchronizer
 @@ -13,0 +13 @@ import co.electriccoin.zcash.di.koinActivityViewModel
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -14,0 +15,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.isAtEntry
-+import co.electriccoin.zcash.ui.isForegroundAtEntry
+@@ -14,0 +15 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -17 +20,2 @@ import co.electriccoin.zcash.ui.common.compose.LocalActivity
+@@ -17 +18,2 @@ import co.electriccoin.zcash.ui.common.compose.LocalActivity
 -import co.electriccoin.zcash.ui.common.model.VersionInfo
 +import co.electriccoin.zcash.ui.common.usecase.ExportPrivateDataUseCase
 +import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
-@@ -21,4 +25 @@ import co.electriccoin.zcash.ui.screen.exportdata.view.ExportPrivateData
+@@ -21,4 +23 @@ import co.electriccoin.zcash.ui.screen.exportdata.view.ExportPrivateData
 -import co.electriccoin.zcash.ui.util.FileShareUtil
 -import kotlinx.coroutines.channels.awaitClose
 -import kotlinx.coroutines.flow.Flow
 -import kotlinx.coroutines.flow.callbackFlow
 +import kotlinx.coroutines.CancellationException
-@@ -26,0 +28 @@ import org.koin.compose.koinInject
+@@ -26,0 +26 @@ import org.koin.compose.koinInject
 +import java.io.File
-@@ -29 +31 @@ import org.koin.compose.koinInject
+@@ -29 +29 @@ import org.koin.compose.koinInject
 -internal fun WrapExportPrivateData() {
 +internal fun WrapExportPrivateData(entryId: String) {
-@@ -33,18 +35,3 @@ internal fun WrapExportPrivateData() {
+@@ -33,18 +33,3 @@ internal fun WrapExportPrivateData() {
 -    WrapExportPrivateData(
 -        goBack = { navigationRouter.back() },
 -        onShare = { navigationRouter.back() },
@@ -66928,7 +66963,7 @@ index e35c24d17..eab7cc80a 100644
 +    val export = koinInject<ExportPrivateDataUseCase>()
 +    val accounts = koinInject<GetWalletAccountsUseCase>().observe().collectAsStateWithLifecycle().value
 +    val context = LocalActivity.current.applicationContext
-@@ -52,4 +39,3 @@ internal fun WrapExportPrivateData(
+@@ -52,4 +37,3 @@ internal fun WrapExportPrivateData(
 -    if (synchronizer == null) {
 -        // TODO [#1146]: Consider moving CircularScreenProgressIndicator from Android layer to View layer
 -        // TODO [#1146]: Improve this by allowing screen composition and updating it after the data is available
@@ -66936,15 +66971,15 @@ index e35c24d17..eab7cc80a 100644
 +    val close = { navigationRouter.stageResultFrom(entryId) { NavigationCommand.Back } }
 +    BackHandler(onBack = close)
 +    if (synchronizer == null || accounts == null) {
-@@ -56,0 +43,2 @@ internal fun WrapExportPrivateData(
+@@ -56,0 +41,2 @@ internal fun WrapExportPrivateData(
 +    } else if (accounts.firstOrNull { it.isSelected }?.isSpendable != true) {
 +        LaunchedEffect(entryId) { close() }
-@@ -58 +46 @@ internal fun WrapExportPrivateData(
+@@ -58 +44 @@ internal fun WrapExportPrivateData(
 -        val snackbarHostState = remember { SnackbarHostState() }
 +        val snackbar = remember { SnackbarHostState() }
-@@ -60 +47,0 @@ internal fun WrapExportPrivateData(
+@@ -60 +45,0 @@ internal fun WrapExportPrivateData(
 -
-@@ -62,5 +49,3 @@ internal fun WrapExportPrivateData(
+@@ -62,5 +47,3 @@ internal fun WrapExportPrivateData(
 -            snackbarHostState = snackbarHostState,
 -            onBack = goBack,
 -            onAgree = {
@@ -66953,7 +66988,7 @@ index e35c24d17..eab7cc80a 100644
 +            snackbarHostState = snackbar,
 +            onBack = close,
 +            onAgree = {},
-@@ -69,7 +54,6 @@ internal fun WrapExportPrivateData(
+@@ -69,7 +52,3 @@ internal fun WrapExportPrivateData(
 -                    shareData(
 -                        context = activity.applicationContext,
 -                        synchronizer = synchronizer,
@@ -66962,18 +66997,15 @@ index e35c24d17..eab7cc80a 100644
 -                        if (shareResult) {
 -                            onShare()
 +                    try {
-+                        val shared = export(
-+                            isSourceCurrent = { navigationRouter.isAtEntry(entryId) },
-+                            isChooserAllowed = { navigationRouter.isForegroundAtEntry(entryId) },
-+                        ) {
++                        val shared = export(entryId) {
 +                            File(synchronizer.getExistingDataDbFilePath(context, ZcashNetwork.fromResources(context)))
-@@ -76,0 +61,5 @@ internal fun WrapExportPrivateData(
+@@ -76,0 +56,5 @@ internal fun WrapExportPrivateData(
 +                        if (shared) close()
 +                    } catch (e: CancellationException) {
 +                        throw e
 +                    } catch (_: Exception) {
 +                        snackbar.showSnackbar(context.getString(R.string.export_data_unable_to_share))
-@@ -83,34 +71,0 @@ internal fun WrapExportPrivateData(
+@@ -83,34 +66,0 @@ internal fun WrapExportPrivateData(
 -
 -fun shareData(
 -    context: Context,
@@ -100905,10 +100937,10 @@ index 518ccc2f8..42e60602c 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCaseTest.kt
 new file mode 100644
-index 000000000..639906519
+index 000000000..e34d29da7
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCaseTest.kt
-@@ -0,0 +1,170 @@
+@@ -0,0 +1,252 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Intent
@@ -100916,9 +100948,14 @@ index 000000000..639906519
 +import androidx.core.content.FileProvider
 +import cash.z.ecc.android.sdk.model.Account
 +import cash.z.ecc.android.sdk.model.AccountUuid
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationRouterImpl
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
++import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 +import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -100930,10 +100967,13 @@ index 000000000..639906519
 +import io.mockk.unmockkStatic
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
 +import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.runBlocking
 +import kotlinx.coroutines.test.UnconfinedTestDispatcher
 +import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
 +import org.junit.Test
@@ -100943,7 +100983,6 @@ index 000000000..639906519
 +import org.robolectric.Shadows.shadowOf
 +import org.robolectric.annotation.Config
 +import java.io.File
-+import java.util.concurrent.atomic.AtomicBoolean
 +import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertNull
@@ -100958,8 +100997,11 @@ index 000000000..639906519
 +        val access = AppAccessSession().also { it.unlock() }
 +        val accounts = MutableStateFlow<List<WalletAccount>?>(null)
 +        val biometrics = mockk<BiometricRepository>()
-+        val export = ExportPrivateDataUseCase(RuntimeEnvironment.getApplication(), biometrics, access,
-+            WalletWriteAccess(), accountSource(accounts))
++        val source = accountSource(accounts)
++        val export = ExportPrivateDataUseCase(
++            RuntimeEnvironment.getApplication(), biometrics, WalletActionAccess(access, WalletWriteAccess(), source),
++            source, NavigationRouterImpl(), foregroundProvider(),
++        )
 +
 +        assertFalse(export { error("No database read before account hydration") })
 +        accounts.value = listOf(account(1, spendable = false))
@@ -100979,7 +101021,15 @@ index 000000000..639906519
 +        val wallet = WalletWriteAccess()
 +        val biometrics = mockk<BiometricRepository>()
 +        val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(account(1)))
-+        val export = ExportPrivateDataUseCase(application, biometrics, access, wallet, accountSource(accounts))
++        val accountSource = accountSource(accounts)
++        val router = NavigationRouterImpl()
++        val observer = router.registerEntryObserver()
++        val entry = ActiveNavigationEntry("export", null)
++        observer.update(entry)
++        val export = ExportPrivateDataUseCase(
++            application, biometrics, WalletActionAccess(access, wallet, accountSource), accountSource,
++            router, foregroundProvider(),
++        )
 +        val source = File(application.cacheDir, "synthetic.db").apply { writeText("synthetic diagnostics") }
 +        var staged: File? = null
 +        export.scheduleCleanup = {
@@ -101026,51 +101076,115 @@ index 000000000..639906519
 +            assertNull(shadowOf(application).nextStartedActivity)
 +            accounts.value = listOf(account(1))
 +
-+            val sourceCurrent = AtomicBoolean(true)
 +            every { FileProvider.getUriForFile(application, any(), any()) } answers {
-+                sourceCurrent.set(false)
++                observer.update(ActiveNavigationEntry("another-screen", null))
 +                Uri.parse("content://synthetic/export")
 +            }
-+            assertFalse(export(sourceCurrent::get) { source })
++            assertFalse(export(entry.id) { source })
 +            assertFalse(checkNotNull(staged).exists())
 +            assertNull(shadowOf(application).nextStartedActivity)
 +
-+            val foreground = AtomicBoolean(true)
-+            sourceCurrent.set(true)
++            observer.update(entry)
 +            every { FileProvider.getUriForFile(application, any(), any()) } answers {
-+                foreground.set(false)
++                observer.update(entry.copy(hostResumed = false))
 +                Uri.parse("content://synthetic/export")
 +            }
-+            assertFalse(export(sourceCurrent::get, foreground::get) { source })
-+            assertTrue(sourceCurrent.get())
++            assertFalse(export(entry.id) { source })
++            assertEquals(entry.id, router.activeEntry.value?.id)
 +            assertFalse(checkNotNull(staged).exists())
 +            assertNull(shadowOf(application).nextStartedActivity)
 +
 +            every { FileProvider.getUriForFile(application, any(), any()) } returns
 +                Uri.parse("content://synthetic/export")
-+            foreground.set(true)
-+            assertTrue(export(sourceCurrent::get, foreground::get) { source })
++            observer.update(entry)
++            assertTrue(export(entry.id) { source })
 +            assertEquals(source.readText(), checkNotNull(staged).readText())
 +            assertEquals(Intent.ACTION_CHOOSER, shadowOf(application).nextStartedActivity.action)
 +            val handedOff = checkNotNull(staged)
 +
 +            every { FileProvider.getUriForFile(application, any(), any()) } answers {
-+                foreground.set(false)
++                observer.update(entry.copy(hostResumed = false))
 +                Uri.parse("content://synthetic/export-successor")
 +            }
-+            assertFalse(export(sourceCurrent::get, foreground::get) { source })
++            assertFalse(export(entry.id) { source })
 +            assertFalse(checkNotNull(staged).exists())
 +            assertEquals(source.readText(), handedOff.readText())
 +            assertNull(shadowOf(application).nextStartedActivity)
 +            coVerify(exactly = 8) { biometrics.requestBiometrics(any()) }
 +        } finally {
++            observer.close()
 +            unmockkStatic(FileProvider::class)
 +            Dispatchers.resetMain()
 +        }
 +    }
 +
-+    private fun accountSource(accounts: MutableStateFlow<List<WalletAccount>?>) =
-+        mockk<AccountDataSource> { every { allAccounts } returns accounts }
++    @Test
++    fun exportWaitsForBiometricReturnAndDropsRevokedOrBackgroundedWork() = runTest {
++        val application = RuntimeEnvironment.getApplication()
++        val access = AppAccessSession().also { it.unlock() }
++        val selectionVersion = MutableStateFlow(0)
++        val accounts = accountSource(MutableStateFlow(listOf(account(1))), selectionVersion)
++        val appForeground = MutableStateFlow(true)
++        val router = NavigationRouterImpl()
++        val observer = router.registerEntryObserver()
++        val entry = ActiveNavigationEntry("export", null)
++        val biometrics = mockk<BiometricRepository> {
++            coEvery { requestBiometrics(any()) } answers { observer.update(entry.copy(hostResumed = false)) }
++        }
++        val export = ExportPrivateDataUseCase(
++            application, biometrics, WalletActionAccess(access, WalletWriteAccess(), accounts), accounts,
++            router, foregroundProvider(appForeground),
++        )
++        var sourceReads = 0
++        val source = File(application.cacheDir, "biometric-return-fixture.db").apply { writeText("synthetic") }
++        export.scheduleCleanup = {}
++        mockkStatic(FileProvider::class)
++        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
++        try {
++            every { FileProvider.getUriForFile(application, any(), any()) } returns
++                Uri.parse("content://synthetic/biometric-return")
++            observer.update(entry)
++            val matching = async { export(entry.id) { sourceReads++; source } }
++            runCurrent()
++            assertFalse(matching.isCompleted)
++            assertEquals(0, sourceReads)
++            observer.update(entry)
++            assertTrue(matching.await())
++            assertEquals(Intent.ACTION_CHOOSER, shadowOf(application).nextStartedActivity.action)
++
++            val revoked = async { export(entry.id) { error("Selection change must stop staging") } }
++            runCurrent()
++            selectionVersion.value++
++            assertFalse(revoked.await())
++            observer.update(entry)
++
++            val departed = async { export(entry.id) { error("Backgrounding must stop staging") } }
++            runCurrent()
++            appForeground.value = false
++            assertFalse(departed.await())
++            assertNull(shadowOf(application).nextStartedActivity)
++        } finally {
++            source.delete()
++            observer.close()
++            unmockkStatic(FileProvider::class)
++            Dispatchers.resetMain()
++        }
++    }
++
++    private fun accountSource(
++        accounts: MutableStateFlow<List<WalletAccount>?>,
++        selectionVersion: MutableStateFlow<Int> = MutableStateFlow(0),
++    ) = mockk<AccountDataSource> {
++        every { allAccounts } returns accounts
++        every { signingAuthorityChanges } returns selectionVersion.map { Unit }
++        coEvery { confirmSelection(any()) } answers {
++            val version = selectionVersion.value
++            ConfirmedAccountSelection({ selectionVersion.value == version }, { true })
++        }
++    }
++
++    private fun foregroundProvider(foreground: MutableStateFlow<Boolean> = MutableStateFlow(true)) =
++        mockk<ApplicationStateProvider> { every { isInForeground } returns foreground }
 +
 +    private fun account(id: Byte, spendable: Boolean = true) =
 +        mockk<WalletAccount> {
@@ -101079,12 +101193,35 @@ index 000000000..639906519
 +            every { sdkAccount } returns Account.new(AccountUuid.new(ByteArray(16) { id }))
 +        }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxFixtures.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxFixtures.kt
+new file mode 100644
+index 000000000..77b4e5797
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxFixtures.kt
+@@ -0,0 +1,17 @@
++package co.electriccoin.zcash.ui.common.usecase
++
++import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
++import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
++import io.mockk.coEvery
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.flow.flowOf
++
++internal fun testExportAuthorization() = mockk<WalletActionAccess> {
++    coEvery { capture(any()) } returns { true }
++    every { changes } returns flowOf(Unit)
++}
++
++internal fun testExportForeground() = mockk<ApplicationStateProvider> {
++    every { isInForeground } returns flowOf(true)
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt
 new file mode 100644
-index 000000000..10116afb1
+index 000000000..66ce65bfa
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt
-@@ -0,0 +1,315 @@
+@@ -0,0 +1,337 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.BlockHeight
@@ -101117,10 +101254,12 @@ index 000000000..10116afb1
 +import io.mockk.verify
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.test.TestScope
 +import kotlinx.coroutines.test.UnconfinedTestDispatcher
 +import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
 +import org.junit.Test
@@ -101152,7 +101291,10 @@ index 000000000..10116afb1
 +        val router = mockk<NavigationRouter> { every { activeEntry } returns active }
 +        val transactions = mockk<TransactionRepository>()
 +        val biometrics = mockk<BiometricRepository>()
-+        val export = ExportTaxUseCase(transactions, mockk(), mockk(), context, router, mockk(), biometrics)
++        val export = ExportTaxUseCase(
++            transactions, mockk(), mockk(), context, router, mockk(), biometrics,
++            testExportAuthorization(), testExportForeground(),
++        )
 +
 +        coEvery { biometrics.requestBiometrics(any()) } throws BiometricsCancelledException()
 +        export(EditAccountFixtures.zodl(), restoredEntry) { true }
@@ -101162,7 +101304,17 @@ index 000000000..10116afb1
 +        }
 +        export(EditAccountFixtures.zodl(), restoredEntry) { true }
 +
-+        coVerify(exactly = 2) { biometrics.requestBiometrics(any()) }
++        active.value = ActiveNavigationEntry(restoredEntry, null)
++        coEvery { biometrics.requestBiometrics(any()) } answers {
++            active.value = ActiveNavigationEntry(restoredEntry, null, hostResumed = false)
++        }
++        val returning = async { export(EditAccountFixtures.zodl(), restoredEntry) { true } }
++        runCurrent()
++        assertFalse(returning.isCompleted)
++        active.value = ActiveNavigationEntry("scanner", null)
++        returning.await()
++
++        coVerify(exactly = 3) { biometrics.requestBiometrics(any()) }
 +        coVerify(exactly = 0) { transactions.getTransactions(any()) }
 +        assertNull(shadowOf(context).nextStartedActivity)
 +    }
@@ -101225,6 +101377,7 @@ index 000000000..10116afb1
 +            }
 +            ExportTaxUseCase(
 +                transactions, accounts, versions, context, mockk(relaxed = true), mockk(), mockk(relaxed = true),
++                testExportAuthorization(), testExportForeground(),
 +            )
 +                .apply {
 +                    scheduleCleanup = { staging ->
@@ -101327,7 +101480,10 @@ index 000000000..10116afb1
 +            coEvery { getTransactions(any()) } returns emptyList()
 +        }
 +        lateinit var staging: File
-+        val useCase = ExportTaxUseCase(transactions, mockk(), mockk(), context, mockk(), mockk(), mockk(relaxed = true))
++        val useCase = ExportTaxUseCase(
++            transactions, mockk(), mockk(), context, mockk(), mockk(), mockk(relaxed = true),
++            testExportAuthorization(), testExportForeground(),
++        )
 +        useCase.scheduleCleanup = {
 +            staging = it
 +            assertTrue(it.listFiles().orEmpty().isEmpty())
@@ -101372,7 +101528,10 @@ index 000000000..10116afb1
 +                Uri.parse("content://synthetic/tax.csv")
 +            }
 +            val accounts = mockk<AccountDataSource> { coEvery { getSelectedAccount() } returns account }
-+            ExportTaxUseCase(transactions, accounts, versions, context, router, mockk(), mockk(relaxed = true))
++            ExportTaxUseCase(
++                transactions, accounts, versions, context, router, mockk(), mockk(relaxed = true),
++                testExportAuthorization(), testExportForeground(),
++            )
 +                .apply { scheduleCleanup = {} }(account, sourceEntryId = "tax") { true }
 +        } finally {
 +            Dispatchers.resetMain()
@@ -123184,10 +123343,10 @@ index 3027e6cda..4a194c05e 100644
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportFailureTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportFailureTest.kt
 new file mode 100644
-index 000000000..5b390a9fb
+index 000000000..37f8d5c47
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportFailureTest.kt
-@@ -0,0 +1,261 @@
+@@ -0,0 +1,265 @@
 +package co.electriccoin.zcash.ui.screen.taxexport
 +
 +import android.content.Context
@@ -123205,6 +123364,8 @@ index 000000000..5b390a9fb
 +import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 +import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 +import co.electriccoin.zcash.ui.common.usecase.ExportTaxUseCase
++import co.electriccoin.zcash.ui.common.usecase.testExportAuthorization
++import co.electriccoin.zcash.ui.common.usecase.testExportForeground
 +import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -123291,6 +123452,7 @@ index 000000000..5b390a9fb
 +            mockk<TransactionRepository> { coEvery { getTransactions(any()) } returns emptyList() },
 +            accounts, mockk { every { this@mockk() } returns version }, context, navigation, mockk(),
 +            mockk(relaxed = true),
++            testExportAuthorization(), testExportForeground(),
 +        ).apply { scheduleCleanup = {} }
 +        val store = ViewModelStore()
 +        val vm = TaxExportViewModel(
@@ -123415,6 +123577,7 @@ index 000000000..5b390a9fb
 +        val navigation = mockk<NavigationRouter>(relaxed = true)
 +        val export = ExportTaxUseCase(
 +            transactions, accounts, mockk(), context, navigation, mockk(), mockk(relaxed = true),
++            testExportAuthorization(), testExportForeground(),
 +        )
 +        val vm = TaxExportViewModel(
 +            GetSelectedWalletAccountUseCase(accounts), export, navigation,
@@ -123451,10 +123614,10 @@ index 000000000..5b390a9fb
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModelTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModelTest.kt
 new file mode 100644
-index 000000000..b3779d0d1
+index 000000000..09a02c282
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModelTest.kt
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,246 @@
 +package co.electriccoin.zcash.ui.screen.taxexport
 +
 +import android.content.Intent
@@ -123476,6 +123639,8 @@ index 000000000..b3779d0d1
 +import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 +import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 +import co.electriccoin.zcash.ui.common.usecase.ExportTaxUseCase
++import co.electriccoin.zcash.ui.common.usecase.testExportAuthorization
++import co.electriccoin.zcash.ui.common.usecase.testExportForeground
 +import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 +import co.electriccoin.zcash.ui.design.util.getString
 +import co.electriccoin.zcash.ui.design.util.stringRes
@@ -123610,6 +123775,8 @@ index 000000000..b3779d0d1
 +            navigation,
 +            mockk(),
 +            mockk(relaxed = true),
++            testExportAuthorization(),
++            testExportForeground(),
 +        )
 +        export.clock = mockk<Clock> {
 +            every { zone } returns ZoneOffset.UTC
