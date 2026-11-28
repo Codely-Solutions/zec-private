@@ -132,7 +132,7 @@ class MigrationDriveOnce(
             }
 
             MigrationAdvanceStep.Replan -> {
-                replanRun(sdk, accountKeyId)
+                notifyReplan(accountKeyId, sdk.snapshot())
                 DriveOnceResult.Terminal
             }
 
@@ -264,14 +264,23 @@ class MigrationDriveOnce(
         }
     }
 
+    @Suppress("ReturnCount") // Preserve a committed Replan while deferring further work on a retired engine.
     private suspend fun driveAfterSync(
         sdk: OrchardMigrationSdk,
         accountKeyId: String,
         stillOwnsSync: () -> Boolean,
     ): DriveOnceResult {
-        val nextStep = sdk.nextStep()?.step
+        val decision = sdk.nextStep()
+        if (decision?.step == MigrationAdvanceStep.Replan) {
+            // The SDK has already persisted Superseded. Preserve its account-owned notice
+            // across a sync-engine rotation without reading from the withdrawn engine.
+            val snapshot = if (stillOwnsSync()) sdk.snapshot() else null
+            if (!permitsForeground(accountKeyId)) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
+            notifyReplan(accountKeyId, snapshot)
+            return DriveOnceResult.Terminal
+        }
         if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-        return when (nextStep) {
+        return when (val nextStep = decision?.step) {
             is MigrationAdvanceStep.Broadcast -> {
                 migrationLog("MigrationDriveOnce: sync done. Broadcast deferred.")
                 DriveOnceResult.NextWake(sdk.privacySyncBufferDuration())
@@ -286,16 +295,6 @@ class MigrationDriveOnce(
                 DriveOnceResult.Terminal
             }
 
-            MigrationAdvanceStep.Replan -> {
-                // Same handling as run()'s first-read Replan branch — this post-sync re-ask can
-                // discover Replan too (a sync just found the plan dead), and must not fall through
-                // to the generic else below: that branch only re-arms, so the user-driven
-                // notifyRescheduleRequired notification would never fire on this path even though
-                // sdk.nextStep() already marks the migration Superseded either way.
-                replanRun(sdk, accountKeyId)
-                DriveOnceResult.Terminal
-            }
-
             is MigrationAdvanceStep.InterruptedByNetworkUpgrade -> {
                 interruptedRun(sdk, accountKeyId, nextStep.activationHeight)
                 DriveOnceResult.Terminal
@@ -304,8 +303,14 @@ class MigrationDriveOnce(
             else -> {
                 // Prove again (boundary not yet settled at the new tip) or Waiting.
                 migrationLog("MigrationDriveOnce: sync done. Choosing the next wake.")
-                surfaceUnprovableBlocker(sdk, accountKeyId, sdk.getMigrationTransferStates())
-                DriveOnceResult.NextWake(nextWakeDelay(sdk))
+                val states = sdk.getMigrationTransferStates()
+                surfaceUnprovableBlocker(sdk, accountKeyId, states, stillOwnsSync)
+                val delay = if (stillOwnsSync()) {
+                    nextWakeDelay(sdk, readPeek = { decision?.next })
+                } else {
+                    SKIP_RETRY_DELAY
+                }
+                DriveOnceResult.NextWake(if (stillOwnsSync()) delay else SKIP_RETRY_DELAY)
             }
         }
     }
@@ -573,8 +578,7 @@ class MigrationDriveOnce(
      * attention notification and stop re-arming — the home banner and the app-open router take it
      * from here.
      */
-    private suspend fun replanRun(sdk: OrchardMigrationSdk, accountKeyId: String) {
-        val snapshot = sdk.snapshot()
+    private fun notifyReplan(accountKeyId: String, snapshot: LiveMigrationSnapshot?) {
         migrationLog(
             "MigrationDriveOnce: engine requests Replan — the whole plan is dead, user-driven reschedule required."
         )
@@ -616,10 +620,12 @@ class MigrationDriveOnce(
         sdk: OrchardMigrationSdk,
         accountKeyId: String,
         states: MigrationTransferStates?,
+        isStillAllowed: () -> Boolean = { true },
     ) {
         val blocked = states?.transfers?.any { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } ?: false
-        if (!blocked) return
+        if (!blocked || !isStillAllowed()) return
         val snapshot = sdk.snapshot()
+        if (!isStillAllowed()) return
         migrationLog("MigrationDriveOnce: an unprovable anchor requires the user to reschedule.")
         migrationNotifier.notifyRescheduleRequired(
             accountKeyId,
@@ -634,17 +640,17 @@ class MigrationDriveOnce(
      * call) folded with the app's privacy quiet-gap term — see [nextWake]. Falls back to a flat
      * cadence when the peek is unavailable. The worker enqueues this delay after the drive returns.
      *
-     * The peek is fetched fresh here (not threaded from the caller's own `nextStep()` read) so it
-     * always reflects state as of THIS re-arm decision, per [MigrationPeek]'s "holds only as of
-     * the call that returned it" doc.
+     * After sync, use the decision already read for this wake so timing cannot consume another
+     * native transition while projecting the delay.
      */
     private suspend fun nextWakeDelay(
         sdk: OrchardMigrationSdk,
         floor: Duration = Duration.ZERO,
+        readPeek: suspend () -> MigrationPeek? = { sdk.nextStep()?.next },
     ): Duration {
         val states = sdk.getMigrationTransferStates()
         val est = sdk.estimatedChainTip()
-        val peek = sdk.nextStep()?.next
+        val peek = readPeek()
         val activity = lastNetworkActivity.latestObserved ?: lastNetworkActivity.get()
         val delay =
             nextWake(

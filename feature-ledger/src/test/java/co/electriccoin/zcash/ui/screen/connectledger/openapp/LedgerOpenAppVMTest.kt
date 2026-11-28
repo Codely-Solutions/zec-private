@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.connectledger.openapp
 import android.app.Application
 import cash.z.ecc.android.sdk.exception.LedgerException
 import co.electriccoin.zcash.ledger.R
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.LedgerPairingTimedOutException
 import co.electriccoin.zcash.ui.common.usecase.OpenLedgerZcashAppResult
@@ -13,6 +14,7 @@ import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
@@ -20,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -324,6 +327,26 @@ class LedgerOpenAppVMTest {
         }
 
     @Test
+    fun replacedEntryIgnoresLateBluetoothCallbacks() = runTest(dispatcher) {
+        val active = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("different", null))
+        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns active }
+        val open = openingWith(OpenLedgerZcashAppResult.Opened)
+        val vm = vm(open, navigationRouter = router, args = LedgerOpenAppArgs(autoOpen = false), sourceEntryId = "open")
+        collect(vm)
+
+        vm.onBluetoothEnabled()
+        vm.onPermissionsDenied(false)
+        runCurrent()
+        coVerify(exactly = 0) { open.invoke() }
+        assertNull(vm.state.value.errorSheet)
+
+        active.value = ActiveNavigationEntry("open", null)
+        vm.onBluetoothEnabled()
+        runCurrent()
+        coVerify(exactly = 1) { open.invoke() }
+    }
+
+    @Test
     fun backCancelsARunningRequestAndReturnsToTheDevicePicker() =
         runTest(dispatcher) {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
@@ -511,11 +534,13 @@ class LedgerOpenAppVMTest {
         navigateToError: NavigateToErrorUseCase = mockk(relaxed = true),
         navigationRouter: NavigationRouter = mockk(relaxed = true),
         args: LedgerOpenAppArgs = LedgerOpenAppArgs(),
+        sourceEntryId: String? = null,
     ) = LedgerOpenAppVM(
         args = args,
         application = mockk<Application>(relaxed = true),
         openLedgerZcashApp = openLedgerZcashApp,
         navigateToError = navigateToError,
         navigationRouter = navigationRouter,
+        sourceEntryId = sourceEntryId,
     )
 }

@@ -11,6 +11,7 @@ import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.model.TransactionId
 import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
+import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -368,15 +369,27 @@ class MigrationDriveOnceForegroundTest {
         }
     }
 
-    private enum class WithdrawalPoint { START, PRIVACY, UNREADABLE_PRIVACY, SYNC, RECONCILED, INVALIDATED, NEXT_STEP }
+    private enum class WithdrawalPoint {
+        START, PRIVACY, UNREADABLE_PRIVACY, SYNC, RECONCILED, INVALIDATED, NEXT_STEP, WAKE_READOUT, REPLAN,
+    }
 
     private suspend fun assertWithdrawalDefersNativeWork(point: WithdrawalPoint) {
         val projection = MutableStateFlow<Synchronizer?>(null)
         var decisions = 0
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
             coEvery { nextStep() } coAnswers {
-                if (++decisions == 2 && point == WithdrawalPoint.NEXT_STEP) projection.value = null
-                MigrationAdvanceResult(MigrationAdvanceStep.Reevaluate, null)
+                val decision = when {
+                    ++decisions != 2 -> MigrationAdvanceStep.Reevaluate
+                    point == WithdrawalPoint.REPLAN -> {
+                        projection.value = null
+                        MigrationAdvanceStep.Replan
+                    }
+                    else -> {
+                        if (point == WithdrawalPoint.NEXT_STEP) projection.value = null
+                        MigrationAdvanceStep.Reevaluate
+                    }
+                }
+                MigrationAdvanceResult(decision, null)
             }
             coEvery { isSyncBlocked() } coAnswers {
                 if (point == WithdrawalPoint.PRIVACY) projection.value = null
@@ -387,8 +400,12 @@ class MigrationDriveOnceForegroundTest {
                 }
             }
             coEvery { reconcileInvalidations() } coAnswers {
-                if (point != WithdrawalPoint.NEXT_STEP) projection.value = null
+                if (point in setOf(WithdrawalPoint.RECONCILED, WithdrawalPoint.INVALIDATED)) projection.value = null
                 point == WithdrawalPoint.INVALIDATED
+            }
+            coEvery { getMigrationTransferStates() } coAnswers {
+                if (point == WithdrawalPoint.WAKE_READOUT) projection.value = null
+                null
             }
         }
         val sync = mockk<Synchronizer> {
@@ -403,9 +420,10 @@ class MigrationDriveOnceForegroundTest {
             every { isCurrentEngine(sync) } answers { projection.value === sync }
             coEvery { getSynchronizerOrNull() } coAnswers { awaitCancellation() }
         }
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
         val drive = MigrationDriveOnce(
             applicationContext = mockk(),
-            migrationNotifier = mockk(),
+            migrationNotifier = notifier,
             isMigrationTorEnabledStorageProvider = mockk(),
             pendingMigrationTorFailureStorageProvider = mockk(),
             synchronizerProvider = synchronizer,
@@ -414,13 +432,21 @@ class MigrationDriveOnceForegroundTest {
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
         )
 
-        assertEquals(30.seconds, assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "cold-sync-burst-owner")).delay)
+        val result = drive.run(sdk, "cold-sync-burst-owner")
+        if (point == WithdrawalPoint.REPLAN) {
+            assertEquals(DriveOnceResult.Terminal, result)
+            verify(exactly = 1) { notifier.notifyRescheduleRequired("cold-sync-burst-owner", 1, 0) }
+        } else {
+            assertEquals(30.seconds, assertIs<DriveOnceResult.NextWake>(result).delay)
+        }
         drive.awaitIdle()
         coVerify(exactly = 0) { synchronizer.getSynchronizerOrNull() }
-        val reachesProof = point in setOf(WithdrawalPoint.RECONCILED, WithdrawalPoint.INVALIDATED,
-            WithdrawalPoint.NEXT_STEP)
+        val reachesSecondDecision =
+            point in setOf(WithdrawalPoint.NEXT_STEP, WithdrawalPoint.WAKE_READOUT, WithdrawalPoint.REPLAN)
+        val reachesProof = reachesSecondDecision ||
+            point in setOf(WithdrawalPoint.RECONCILED, WithdrawalPoint.INVALIDATED)
         coVerify(exactly = if (reachesProof) 1 else 0) { sdk.finalizeReadyTransfers() }
-        coVerify(exactly = if (point == WithdrawalPoint.NEXT_STEP) 2 else 1) { sdk.nextStep() }
+        coVerify(exactly = if (reachesSecondDecision) 2 else 1) { sdk.nextStep() }
     }
 
     @Test

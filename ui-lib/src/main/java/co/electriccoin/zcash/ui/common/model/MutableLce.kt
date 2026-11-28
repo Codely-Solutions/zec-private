@@ -31,20 +31,31 @@ class MutableLce<T>(
     override val error: Flow<LceContent.Error?> = state.map { it.error }
 
     private var job: Job? = null
+    private var generation = 0L
+
+    fun cancel() {
+        generation++
+        job?.cancel()
+        _state.update { it.copy(loading = false) }
+    }
 
     @Suppress("TooGenericExceptionCaught")
     fun execute(block: suspend () -> T) {
+        val execution = ++generation
         job?.cancel()
         _state.update { it.copy(loading = true, content = it.content.takeUnless { c -> c is LceContent.Error }) }
         job =
             scope.launch {
                 try {
                     val result = block()
-                    _state.value = Lce(loading = false, content = LceContent.Success(result))
+                    if (execution == generation) {
+                        _state.value = Lce(loading = false, content = LceContent.Success(result))
+                    }
                 } catch (e: CancellationException) {
-                    _state.update { it.copy(loading = false) }
+                    if (execution == generation) _state.update { it.copy(loading = false) }
                     throw e
                 } catch (e: Throwable) {
+                    if (execution != generation) return@launch
                     Twig.error(e) { "MutableLce: caught error executing block" }
                     _state.update {
                         it.copy(

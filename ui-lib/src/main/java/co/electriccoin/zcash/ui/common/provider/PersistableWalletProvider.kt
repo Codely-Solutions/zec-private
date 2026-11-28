@@ -204,7 +204,7 @@ class PersistableWalletProviderImpl(
                                 wallet = current.wallet.copy(endpoint = selection.endpoint),
                                 isAutomatic = checkNotNull(selection.isAutomatic)
                             ),
-                            isStillAllowed,
+                            canCommit = { walletWriteAccess.permits(version) && isStillAllowed() },
                         )
                         if (committed) onCommitted()
                         committed
@@ -227,10 +227,11 @@ class PersistableWalletProviderImpl(
                 ) {
                     currentCoroutineContext().ensureActive()
                     withContext(NonCancellable) {
-                        persistableWalletStorageProvider.store(
-                            current.copy(wallet = current.wallet.copy(walletInitMode = WalletInitMode.ExistingWallet))
+                        val committed = persistableWalletStorageProvider.storeIfAllowed(
+                            current.copy(wallet = current.wallet.copy(walletInitMode = WalletInitMode.ExistingWallet)),
+                            canCommit = { walletWriteAccess.permits(version) && stillUsesEngine() },
                         )
-                        onCommitted()
+                        if (committed) onCommitted()
                     }
                 }
             }

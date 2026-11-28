@@ -3,10 +3,12 @@ package co.electriccoin.zcash.ui.screen.connecthw
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.BlockHeight
+import cash.z.ecc.android.sdk.SdkSynchronizer
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.LceError
+import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.CreateHWWalletAccountUseCase
@@ -33,6 +35,8 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -99,6 +103,37 @@ class HWEnrollmentVMTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
+
+    @Test
+    fun backCancelsTheBirthdayEstimateWithoutNavigatingToItsResult() = runTest {
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val createAccount = mockk<CreateHWWalletAccountUseCase> {
+            every { isReady(any()) } returns true
+            every { committedBirthday(any()) } returns null
+            every { observeCommittedBirthday(any()) } returns flowOf(null)
+        }
+        val estimate = CompletableDeferred<BlockHeight>()
+        mockkObject(SdkSynchronizer.Companion)
+        try {
+            coEvery { SdkSynchronizer.estimateBirthdayHeight(any(), any(), VersionInfo.NETWORK) } coAnswers {
+                estimate.await()
+            }
+            val vm = dateVM(HWWalletEnrollment.Ledger, createAccount, router)
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+            assertNotNull(vm.state.value.content).primaryButton.onClick()
+            runCurrent()
+            coVerify(exactly = 1) { SdkSynchronizer.estimateBirthdayHeight(any(), any(), VersionInfo.NETWORK) }
+            assertNotNull(vm.state.value.content).onBack()
+            estimate.complete(BlockHeight.new(ESTIMATED_HEIGHT))
+            runCurrent()
+
+            verify(exactly = 1) { router.back() }
+            verify(exactly = 0) { router.forward(any()) }
+        } finally {
+            estimate.cancel()
+            unmockkObject(SdkSynchronizer.Companion)
+        }
     }
 
     @AfterTest

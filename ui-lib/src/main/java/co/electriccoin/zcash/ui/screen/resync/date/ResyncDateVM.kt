@@ -2,10 +2,12 @@ package co.electriccoin.zcash.ui.screen.resync.date
 
 import android.app.Application
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.SdkSynchronizer
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
@@ -24,9 +26,13 @@ import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
 import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
 import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationArgs
 import co.electriccoin.zcash.ui.screen.resync.height.ResyncHeightArgs
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.ZoneId
 import kotlin.time.toKotlinInstant
@@ -47,6 +53,7 @@ class ResyncDateVM(
     private val initLce = mutableLce<YearMonth>()
     private val estimateLce = mutableLce<Unit>()
     private val selectionOverride = MutableStateFlow<YearMonth?>(null)
+    private var navigationJob: Job? = null
 
     init {
         initLce.execute {
@@ -94,7 +101,8 @@ class ResyncDateVM(
         selection = selection
     )
 
-    private fun onEstimateClick(yearMonth: YearMonth) =
+    private fun onEstimateClick(yearMonth: YearMonth) {
+        if (navigationJob?.isActive == true) return
         estimateLce.execute {
             val instant =
                 yearMonth
@@ -109,14 +117,23 @@ class ResyncDateVM(
                     date = instant,
                     network = VersionInfo.NETWORK
                 )
+            currentCoroutineContext().ensureActive()
             navigationRouter.stageResultFrom(sourceEntryId) {
                 NavigationCommand.Forward(listOf(ResyncEstimationArgs(uuid = args.uuid, blockHeight = height.value)))
             }
         }
+    }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = leaveEstimate(NavigationCommand.Back)
 
-    private fun onEnterBlockHeightClick() = navigationRouter.forward(ResyncHeightArgs)
+    private fun onEnterBlockHeightClick() = leaveEstimate(NavigationCommand.Forward(listOf(ResyncHeightArgs)))
+
+    private fun leaveEstimate(command: NavigationCommand) {
+        if (navigationJob?.isActive == true) return
+        estimateLce.cancel()
+        navigationRouter.discardResultFrom(sourceEntryId)
+        navigationJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { command } }
+    }
 
     private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
 

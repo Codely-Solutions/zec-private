@@ -9,6 +9,8 @@ import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.LedgerIssue
@@ -70,6 +72,7 @@ class LedgerOpenAppVM(
         )
 
     private var openAppJob: Job? = null
+    private var backJob: Job? = null
 
     val state: StateFlow<LedgerOpenAppState> =
         internalState
@@ -85,7 +88,6 @@ class LedgerOpenAppVM(
     }
 
     override fun onCleared() {
-        navigationRouter.discardResultFrom(sourceEntryId)
         cancelOpenApp()
         super.onCleared()
     }
@@ -155,6 +157,7 @@ class LedgerOpenAppVM(
      * permissions on every resume, including the return from the handshake.
      */
     fun onPermissionsGranted() {
+        if (!acceptsDeviceCallback()) return
         val internal = internalState.value
         if (internal.phase == LedgerOpenAppPhase.PERMISSION || internal.issue?.kind == LedgerIssueKind.PERMISSIONS) {
             startOpenApp()
@@ -162,6 +165,7 @@ class LedgerOpenAppVM(
     }
 
     fun onPermissionsDenied(canRequestAgain: Boolean) {
+        if (!acceptsDeviceCallback()) return
         cancelOpenApp()
         internalState.update { it.copy(canRequestPermissionsAgain = canRequestAgain) }
         showIssue(LedgerIssue.permissions)
@@ -170,12 +174,18 @@ class LedgerOpenAppVM(
     /**
      * The system dialog turned Bluetooth on, so the request can be tried again.
      */
-    fun onBluetoothEnabled() = startOpenApp()
+    fun onBluetoothEnabled() {
+        if (acceptsDeviceCallback()) startOpenApp()
+    }
+
+    private fun acceptsDeviceCallback() =
+        backJob?.isActive != true && navigationRouter.isAtEntry(sourceEntryId)
 
     /**
      * The user declined the system dialog, so the Bluetooth sheet it was opened from comes back.
      */
     fun onBluetoothEnableDeclined() {
+        if (!acceptsDeviceCallback()) return
         internalState.update { it.copy(isSheetShown = it.issue != null) }
     }
 
@@ -236,6 +246,7 @@ class LedgerOpenAppVM(
     }
 
     private fun cancelOpenApp() {
+        navigationRouter.discardResultFrom(sourceEntryId)
         openAppJob?.cancel()
         openAppJob = null
     }
@@ -278,9 +289,10 @@ class LedgerOpenAppVM(
     }
 
     private fun onBack() {
+        if (backJob?.isActive == true) return
         cancelOpenApp()
         internalState.update { it.copy(phase = LedgerOpenAppPhase.IDLE) }
-        navigationRouter.back()
+        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
     }
 
     private fun showIssue(issue: LedgerIssue) {

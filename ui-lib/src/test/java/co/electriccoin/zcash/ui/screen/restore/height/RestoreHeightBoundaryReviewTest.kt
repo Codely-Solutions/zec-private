@@ -4,6 +4,7 @@ import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cash.z.ecc.android.sdk.SdkSynchronizer
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.BlockHeight
@@ -39,14 +40,18 @@ import co.electriccoin.zcash.ui.screen.connecthw.KeystoneEnrollmentSession
 import co.electriccoin.zcash.ui.screen.connecthw.height.HWHeightArgs
 import co.electriccoin.zcash.ui.screen.connecthw.height.HWHeightVM
 import co.electriccoin.zcash.ui.screen.resync.height.ResyncHeightVM
+import co.electriccoin.zcash.ui.screen.resync.height.ResyncHeightArgs
 import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
 import com.keystone.module.ZcashAccounts
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
@@ -133,6 +138,37 @@ class RestoreHeightBoundaryReviewTest {
                 submitHeight(input) { assertNotNull(vm.state.value.content) }
                 coVerify(exactly = 1) { synchronizer.rewindToNearestHeight(BlockHeight.new(expected)) }
             }
+        }
+    }
+
+    @Test
+    fun manualResyncHeightCancelsThePendingBirthdayEstimate() = runTest {
+        val resyncDate = mockk<GetResyncDataFromHeightUseCase> {
+            coEvery { this@mockk(any<BlockHeight>()) } returns YearMonth.of(2020, 4)
+        }
+        val estimate = CompletableDeferred<BlockHeight>()
+        val date = ResyncDateVM(
+            ResyncDateArgs("resync", target), router, mockk<Application>(), resyncDate,
+            ResyncErrorMapperUseCase(errorMapper),
+        )
+        mockkObject(SdkSynchronizer.Companion)
+        try {
+            coEvery { SdkSynchronizer.estimateBirthdayHeight(any(), any(), VersionInfo.NETWORK) } coAnswers {
+                estimate.await()
+            }
+            observe(date, date.state) {
+                assertNotNull(date.state.value.content).primaryButton.onClick()
+                runCurrent()
+                coVerify(exactly = 1) { SdkSynchronizer.estimateBirthdayHeight(any(), any(), VersionInfo.NETWORK) }
+                assertNotNull(date.state.value.content?.secondaryButton).onClick()
+                estimate.complete(BlockHeight.new(target))
+                runCurrent()
+                verify(exactly = 1) { router.forward(ResyncHeightArgs) }
+                verify(exactly = 0) { router.forward(any<ResyncEstimationArgs>()) }
+            }
+        } finally {
+            estimate.cancel()
+            unmockkObject(SdkSynchronizer.Companion)
         }
     }
 

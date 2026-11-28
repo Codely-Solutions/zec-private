@@ -223,7 +223,7 @@ suspend fun NavigationRouter.commitFrom(
     receipt.await()
 } == true
 
-internal fun NavigationRouter.isAtEntry(sourceEntryId: String?) =
+fun NavigationRouter.isAtEntry(sourceEntryId: String?) =
     sourceEntryId == null || activeEntry.value?.id == sourceEntryId
 
 internal suspend fun <T> NavigationRouter.whileAtEntry(

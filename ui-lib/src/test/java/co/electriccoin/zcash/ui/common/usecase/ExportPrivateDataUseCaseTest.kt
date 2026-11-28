@@ -25,6 +25,7 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
@@ -173,6 +174,31 @@ class ExportPrivateDataUseCaseTest {
             unmockkStatic(FileProvider::class)
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun accountVerificationCannotOpenAuthenticationOverAPausedHost() = runTest {
+        val resumed = ActiveNavigationEntry("export", null)
+        val entry = MutableStateFlow<ActiveNavigationEntry?>(resumed)
+        val router = mockk<NavigationRouter> { every { activeEntry } returns entry }
+        val biometrics = mockk<BiometricRepository>()
+        val captureGate = CompletableDeferred<() -> Boolean>()
+        val actionAccess = mockk<WalletActionAccess> {
+            coEvery { capture(any<WalletAccount>()) } coAnswers { captureGate.await() }
+        }
+        val accounts = accountSource(MutableStateFlow(listOf(account(1))))
+        val export = ExportPrivateDataUseCase(
+            RuntimeEnvironment.getApplication(), biometrics, actionAccess, accounts, router, foregroundProvider(),
+        )
+
+        val pending = async { export(resumed.id) { error("Paused export must not read its source") } }
+        runCurrent()
+        assertFalse(pending.isCompleted)
+        entry.value = resumed.copy(hostResumed = false)
+        captureGate.complete { true }
+
+        assertFalse(pending.await())
+        coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
     }
 
     @Test

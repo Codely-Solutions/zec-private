@@ -11,6 +11,8 @@ import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.LedgerIssue
@@ -74,6 +76,7 @@ class LedgerHandshakeVM(
     private val internalState = MutableStateFlow(LedgerHandshakeInternalState())
 
     private var handshakeJob: Job? = null
+    private var backJob: Job? = null
 
     val state: StateFlow<LedgerHandshakeState> =
         internalState
@@ -89,7 +92,6 @@ class LedgerHandshakeVM(
     }
 
     override fun onCleared() {
-        navigationRouter.discardResultFrom(sourceEntryId)
         cancelHandshake()
         super.onCleared()
     }
@@ -186,6 +188,7 @@ class LedgerHandshakeVM(
      * another tap.
      */
     fun onPermissionsGranted() {
+        if (!acceptsDeviceCallback()) return
         val internal = internalState.value
         if (internal.phase == LedgerHandshakePhase.PERMISSION || internal.issue?.kind == LedgerIssueKind.PERMISSIONS) {
             startHandshake()
@@ -193,6 +196,7 @@ class LedgerHandshakeVM(
     }
 
     fun onPermissionsDenied(canRequestAgain: Boolean) {
+        if (!acceptsDeviceCallback()) return
         cancelHandshake()
         internalState.update { it.copy(canRequestPermissionsAgain = canRequestAgain) }
         showIssue(LedgerIssue.permissions)
@@ -201,12 +205,18 @@ class LedgerHandshakeVM(
     /**
      * The system dialog turned Bluetooth on, so the handshake can be tried again.
      */
-    fun onBluetoothEnabled() = startHandshake()
+    fun onBluetoothEnabled() {
+        if (acceptsDeviceCallback()) startHandshake()
+    }
+
+    private fun acceptsDeviceCallback() =
+        backJob?.isActive != true && navigationRouter.isAtEntry(sourceEntryId)
 
     /**
      * The user declined the system dialog, so the Bluetooth sheet it was opened from comes back.
      */
     fun onBluetoothEnableDeclined() {
+        if (!acceptsDeviceCallback()) return
         internalState.update { it.copy(isSheetShown = it.issue != null) }
     }
 
@@ -375,11 +385,13 @@ class LedgerHandshakeVM(
      * disposed, so the device is not left holding an export nobody will read.
      */
     private fun onBack() {
+        if (backJob?.isActive == true) return
         cancelHandshake()
-        navigationRouter.back()
+        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
     }
 
     private fun cancelHandshake() {
+        navigationRouter.discardResultFrom(sourceEntryId)
         handshakeJob?.cancel()
         handshakeJob = null
     }

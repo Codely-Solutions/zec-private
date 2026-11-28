@@ -11,6 +11,8 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.LedgerIssue
@@ -82,6 +84,7 @@ class LedgerDeviceScanVM(
     private var scanJob: Job? = null
 
     private var connectJob: Job? = null
+    private var backJob: Job? = null
 
     private var scanTimeoutJob: Job? = null
 
@@ -100,7 +103,6 @@ class LedgerDeviceScanVM(
      * held.
      */
     override fun onCleared() {
-        navigationRouter.discardResultFrom(sourceEntryId)
         stopScan()
         cancelConnect()
         ledgerSelectedDeviceRepository.clear()
@@ -305,6 +307,7 @@ class LedgerDeviceScanVM(
      * the user comes back to the idle page a successful connection left behind.
      */
     fun onPermissionsGranted() {
+        if (!acceptsDeviceCallback()) return
         val internal = internalState.value
         val isIdleWithoutIssue =
             internal.phase == LedgerScanPhase.IDLE && internal.issue == null && internal.devices.isEmpty()
@@ -314,6 +317,7 @@ class LedgerDeviceScanVM(
     }
 
     fun onPermissionsDenied(canRequestAgain: Boolean) {
+        if (!acceptsDeviceCallback()) return
         cancelConnect()
         internalState.update { it.copy(canRequestPermissionsAgain = canRequestAgain) }
         showIssue(LedgerIssue.permissions)
@@ -322,13 +326,19 @@ class LedgerDeviceScanVM(
     /**
      * The system dialog turned Bluetooth on; nothing but a fresh scan can find the device now.
      */
-    fun onBluetoothEnabled() = startScan()
+    fun onBluetoothEnabled() {
+        if (acceptsDeviceCallback()) startScan()
+    }
+
+    private fun acceptsDeviceCallback() =
+        backJob?.isActive != true && navigationRouter.isAtEntry(sourceEntryId)
 
     /**
      * The user declined the system dialog. The inline issue stayed on the page throughout, so only
      * the sheet has to come back.
      */
     fun onBluetoothEnableDeclined() {
+        if (!acceptsDeviceCallback()) return
         internalState.update { it.copy(isSheetShown = it.issue != null) }
     }
 
@@ -464,8 +474,9 @@ class LedgerDeviceScanVM(
      * disposed, so it cannot move the flow on while the screen is on its way out.
      */
     private fun onBack() {
+        if (backJob?.isActive == true) return
         cancelConnect()
-        navigationRouter.back()
+        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
     }
 
     /**
@@ -473,6 +484,7 @@ class LedgerDeviceScanVM(
      * nothing behind it.
      */
     private fun cancelConnect() {
+        navigationRouter.discardResultFrom(sourceEntryId)
         connectJob?.cancel()
         connectJob = null
         internalState.update {

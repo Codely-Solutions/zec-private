@@ -31,6 +31,7 @@ import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -246,6 +247,33 @@ class ExportTaxUseCaseTest {
             Zatoshi(2_000),
         )
         return listOf(ordinaryTransfer, sendWithoutFee, migration, historicalSelfTransfer)
+    }
+
+    @Test
+    fun pausedHostCannotRequestTaxAuthenticationAfterAccountVerification() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val owner = EditAccountFixtures.zodl()
+        val resumed = ActiveNavigationEntry("tax", null)
+        val entry = MutableStateFlow<ActiveNavigationEntry?>(resumed)
+        val router = mockk<NavigationRouter> { every { activeEntry } returns entry }
+        val biometrics = mockk<BiometricRepository>()
+        val capture = CompletableDeferred<() -> Boolean>()
+        val access = testExportAuthorization().also {
+            coEvery { it.capture(owner) } coAnswers { capture.await() }
+        }
+        val export = ExportTaxUseCase(
+            mockk(), mockk(), mockk(), context, router, mockk(), biometrics, access, testExportForeground(),
+        )
+
+        val pending = async { export(owner, resumed.id) { true } }
+        runCurrent()
+        assertFalse(pending.isCompleted)
+        entry.value = resumed.copy(hostResumed = false)
+        capture.complete { true }
+        pending.await()
+
+        coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
+        assertNull(shadowOf(context).nextStartedActivity)
     }
 
     @Test

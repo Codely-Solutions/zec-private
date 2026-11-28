@@ -22,12 +22,15 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProviderImpl
 import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailability
 import co.electriccoin.zcash.ui.common.provider.StoredWalletDecodeException
 import co.electriccoin.zcash.ui.common.provider.WalletProvisioning
+import co.electriccoin.zcash.ui.common.provider.WalletServerSelection
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -194,6 +197,24 @@ class WalletSdkInputCommitTest {
     }
 
     @Test
+    fun resetClosingAdmissionDuringAQueuedEndpointWritePreservesTheOriginalRecord() = runTest {
+        val storage = CommitFixture().apply { failCommit = false }
+        val access = WalletWriteAccess()
+        val walletProvider = provider(storage, access = access)
+        walletProvider.store(candidate)
+        val replacement = LightWalletEndpoint("other.fixture.invalid", 443, true)
+        var acknowledged = false
+        storage.onStage = { launch(start = CoroutineStart.UNDISPATCHED) { access.beginReset() } }
+
+        assertFalse(walletProvider.storeServerSelection(
+            WalletServerSelection(replacement, isAutomatic = true),
+            walletProvider.writeVersion,
+        ) { acknowledged = true })
+        assertFalse(acknowledged)
+        assertEquals(candidate.endpoint, provider(CommitFixture(storage.durable)).getPersistableWallet()?.endpoint)
+    }
+
+    @Test
     fun onlyTheExpectedNativeAccountCompletesProvisioningForFutureReads() = runTest {
         val storage = CommitFixture().apply { failCommit = false }
         val walletProvider = provider(storage)
@@ -224,6 +245,13 @@ class WalletSdkInputCommitTest {
             current = false
             "matching-test-key"
         }
+        assertEquals(WalletInitMode.NewWallet, coldStore().sdkWalletReads.first().wallet?.walletInitMode)
+
+        current = true
+        storage.onStage = { current = false }
+        provisioning.confirm(engine, listOf(account), "zashi", { current }) { "matching-test-key" }
+        storage.onStage = null
+        assertFalse(walletTransport.isRetired(engine))
         assertEquals(WalletInitMode.NewWallet, coldStore().sdkWalletReads.first().wallet?.walletInitMode)
 
         storage.failCommit = true
@@ -312,11 +340,13 @@ class WalletSdkInputCommitTest {
         storage: CommitFixture,
         resetProgressStore: ResetProgressStore? = null,
         standardPreferences: StandardPreferenceProvider? = null,
+        access: WalletWriteAccess = WalletWriteAccess(resetProgressStore),
     ): PersistableWalletProviderImpl {
         val android = AndroidPreferenceProvider(storage.preferences, StandardTestDispatcher(testScheduler))
         val encryptedHolder = mockk<EncryptedPreferenceProvider> { coEvery { this@mockk.invoke() } returns android }
         return PersistableWalletProviderImpl(
-            encryptedHolder, resetProgressStore = resetProgressStore, standardPreferences = standardPreferences,
+            encryptedHolder, walletWriteAccess = access, resetProgressStore = resetProgressStore,
+            standardPreferences = standardPreferences,
         )
     }
 
@@ -326,6 +356,7 @@ class WalletSdkInputCommitTest {
             private set
         var failCommit = true
         var onCommit: (() -> Unit)? = null
+        var onStage: (() -> Unit)? = null
         private var cached = initial
         private var staged = initial
         private val listeners = mutableSetOf<SharedPreferences.OnSharedPreferenceChangeListener>()
@@ -345,6 +376,7 @@ class WalletSdkInputCommitTest {
             val editor = mockk<SharedPreferences.Editor> {
                 every { putString(any(), any()) } answers {
                     staged = secondArg()
+                    onStage?.invoke()
                     this@mockk
                 }
                 every { commit() } answers {

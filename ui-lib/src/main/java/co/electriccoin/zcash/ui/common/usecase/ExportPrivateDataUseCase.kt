@@ -53,7 +53,7 @@ class ExportPrivateDataUseCase(
                 navigationRouter.isAtEntry(sourceEntryId) && ownerPermit?.invoke() == true &&
                     selectedSpendableAccount()?.sdkAccount?.accountUuid == owner.sdkAccount.accountUuid
             }
-            isAllowed() && run {
+            isForeground() && isAllowed() && run {
                 biometricRepository.requestBiometrics(
                     BiometricRequest(
                         message = stringRes(

@@ -71,7 +71,9 @@ class ExportTaxUseCase(
         if (!navigationRouter.isForegroundAtEntry(sourceEntryId) || !canHandOff(sourceEntryId, isAllowed)) return
         val ownerPermit = walletActionAccess.capture(approvedAccount)
         val stillAuthorized = { ownerPermit?.invoke() == true && isAllowed() }
-        if (!canHandOff(sourceEntryId, stillAuthorized) || !requestApproval()) return
+        if (!navigationRouter.isForegroundAtEntry(sourceEntryId) || !canHandOff(sourceEntryId, stillAuthorized) ||
+            !requestApproval()
+        ) return
         val resumed = sourceEntryId == null || navigationRouter.awaitForegroundAfterAuthentication(
             sourceEntryId, applicationStateProvider.isInForeground, walletActionAccess.changes, stillAuthorized
         )

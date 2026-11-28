@@ -2,13 +2,16 @@ package co.electriccoin.zcash.ui.screen.connecthw.date
 
 import android.app.Application
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.SdkSynchronizer
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.LceState
+import co.electriccoin.zcash.ui.common.model.groupLce
 import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.mutableLce
@@ -27,10 +30,14 @@ import co.electriccoin.zcash.ui.screen.connecthw.observeEnrollmentFinalization
 import co.electriccoin.zcash.ui.screen.connecthw.estimation.HWEstimationArgs
 import co.electriccoin.zcash.ui.screen.connecthw.height.HWHeightArgs
 import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.time.YearMonth
 import java.time.ZoneId
 import kotlin.time.toKotlinInstant
@@ -57,14 +64,16 @@ class HWDateVM(
     private val branding = brandingOf(args.enrollment, viewOnlyContent)
     private val selection = MutableStateFlow(WalletFixture.SAPLING_ACTIVATION_YEAR_MONTH)
     private val estimateLce = mutableLce<Unit>()
+    private val finalizationLce = mutableLce<Unit>()
+    private var backJob: Job? = null
 
     internal val finalization =
-        observeEnrollmentFinalization(args.enrollment, createHWWalletAccount, estimateLce, sourceEntryId)
+        observeEnrollmentFinalization(args.enrollment, createHWWalletAccount, finalizationLce, sourceEntryId)
 
     val state: StateFlow<LceState<BirthdayPickerState>> =
-        combine(selection, estimateLce.state) { yearMonth, estimate ->
-            createState(yearMonth, estimate.loading)
-        }.withLce(estimateLce, errorStateMapper::mapToState)
+        combine(selection, estimateLce.state, finalizationLce.state) { yearMonth, estimate, finish ->
+            createState(yearMonth, estimate.loading || finish.loading)
+        }.withLce(groupLce(estimateLce, finalizationLce), errorStateMapper::mapToState)
             .stateIn(this, LceState(content = createState(selection.value, false)))
 
     init {
@@ -105,7 +114,11 @@ class HWDateVM(
 
     private fun onEstimateClick(yearMonth: YearMonth) =
         estimateLce.guardLoading {
-            if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return@guardLoading
+            if (backJob?.isActive == true || finalizationLce.state.value.loading ||
+                createHWWalletAccount.committedBirthday(args.enrollment) != null
+            ) {
+                return@guardLoading
+            }
             estimateLce.execute { estimateBirthday(yearMonth) }
         }
 
@@ -124,6 +137,7 @@ class HWDateVM(
                 date = instant,
                 network = VersionInfo.NETWORK,
             )
+        currentCoroutineContext().ensureActive()
         if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return
         navigationRouter.stageResultFrom(sourceEntryId) {
             NavigationCommand.Forward(listOf(HWEstimationArgs(args.enrollment, bday.value)))
@@ -137,7 +151,12 @@ class HWDateVM(
             }
         }
 
-    private fun onBack() = estimateLce.guardLoading { navigationRouter.back() }
+    private fun onBack() {
+        if (finalizationLce.state.value.loading || backJob?.isActive == true) return
+        estimateLce.cancel()
+        navigationRouter.discardResultFrom(sourceEntryId)
+        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
+    }
 
     private fun onInfoClick() {
         if (createHWWalletAccount.committedBirthday(args.enrollment) == null) navigationRouter.forward(HeightInfoArgs)
