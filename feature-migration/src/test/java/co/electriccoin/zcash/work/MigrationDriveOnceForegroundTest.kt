@@ -362,13 +362,27 @@ class MigrationDriveOnceForegroundTest {
     }
 
     @Test
-    fun currentEngineWithdrawalDefersTheBurstAndReleasesTheDrive() = runTest {
+    fun currentEngineWithdrawalDoesNotReenterNativeMigration() = runTest {
+        assertWithdrawalDefersNativeWork(startWithEngine = false)
+        assertWithdrawalDefersNativeWork(startWithEngine = true)
+    }
+
+    private suspend fun assertWithdrawalDefersNativeWork(startWithEngine: Boolean) {
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
             coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Reevaluate, null)
             coEvery { isSyncBlocked() } returns flowOf(false)
         }
+        val projection = MutableStateFlow<Synchronizer?>(null)
+        val sync = mockk<Synchronizer> {
+            coEvery { syncToTip(any()) } coAnswers {
+                projection.value = null
+                mockk()
+            }
+        }
+        if (startWithEngine) projection.value = sync
         val synchronizer = mockk<co.electriccoin.zcash.ui.common.provider.SynchronizerProvider> {
-            every { this@mockk.synchronizer } returns MutableStateFlow(null)
+            every { this@mockk.synchronizer } returns projection
+            every { isCurrentEngine(sync) } answers { projection.value === sync }
             coEvery { getSynchronizerOrNull() } coAnswers { awaitCancellation() }
         }
         val drive = MigrationDriveOnce(
@@ -382,10 +396,11 @@ class MigrationDriveOnceForegroundTest {
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
         )
 
-        assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "cold-sync-burst-owner"))
+        assertEquals(30.seconds, assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "cold-sync-burst-owner")).delay)
         drive.awaitIdle()
         coVerify(exactly = 0) { synchronizer.getSynchronizerOrNull() }
         coVerify(exactly = 0) { sdk.finalizeReadyTransfers() }
+        coVerify(exactly = 1) { sdk.nextStep() }
     }
 
     @Test

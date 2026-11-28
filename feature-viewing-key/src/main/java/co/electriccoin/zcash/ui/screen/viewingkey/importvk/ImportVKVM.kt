@@ -135,7 +135,7 @@ internal class ImportVKVM(
                         }
 
                         SubmitViewOnlyKeyResult.Accepted, SubmitViewOnlyKeyResult.AlreadyImported -> {
-                            if (pasted != null && (pasted.text == input || isPastedKey(pasted.text))) {
+                            if (pasted != null && (pasted.text == input || validateUfvk.isPastedKey(pasted.text))) {
                                 clearPasted(pasted)
                             }
                             val route = if (result == SubmitViewOnlyKeyResult.Accepted) {
@@ -179,7 +179,7 @@ internal class ImportVKVM(
         submitJob?.cancel()
         val pasted = clipboardPaste
         viewModelScope.launch {
-            val valid = pasted?.takeIf { isPastedKey(it.text) }
+            val valid = pasted?.takeIf { validateUfvk.isPastedKey(it.text) }
             navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { clipboardPaste === pasted }) {
                 clearPasted(valid)
                 pendingImportRepository.clear()
@@ -188,16 +188,16 @@ internal class ImportVKVM(
         }
     }
 
-    private suspend fun isPastedKey(value: String) = try {
-        validateUfvk(value) is UfvkValidation.Valid
-    } catch (_: ViewOnlyKeyCheckException) {
-        false
-    }
-
     private fun clearPasted(pasted: ClipboardTextSample?) {
         if (pasted != null && clipboardPaste === pasted) {
             clipboardPaste = null
             pasted.ownership?.let(clearClipboard::invoke)
         }
     }
+}
+
+private suspend fun ValidateUfvkUseCase.isPastedKey(value: String) = try {
+    invoke(value) is UfvkValidation.Valid
+} catch (_: ViewOnlyKeyCheckException) {
+    false
 }

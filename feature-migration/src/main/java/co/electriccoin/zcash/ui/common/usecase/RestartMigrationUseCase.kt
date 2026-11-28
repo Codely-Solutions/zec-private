@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
@@ -11,6 +12,10 @@ import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleReposi
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationScheduler
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 /**
  * Resets the selected account's stuck migration for the user-facing "Restart Migration" flow.
@@ -49,13 +54,16 @@ class RestartMigrationUseCase(
     }
 
     private suspend fun clearAndStop(accountKeyId: String) {
-        // clearMigration() (SDK, 2026-08-07) now delegates to zcash_client_sqlite's real
-        // cancel_migration primitive (PR #2926) instead of the old manual status-only swap to
-        // Failed — the account genuinely reads back NotStarted afterward, not RequiresAttention.
         val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)) {
             "Migration account is unavailable"
         }
+        currentCoroutineContext().ensureActive()
         check(drive.permitsForeground(accountKeyId)) { "The migration is no longer current" }
+        // Once native erasure starts, finish the app cleanup even if the screen closes.
+        withContext(NonCancellable) { clearCommittedPlan(accountKeyId, sdk) }
+    }
+
+    private suspend fun clearCommittedPlan(accountKeyId: String, sdk: OrchardMigrationSdk) {
         sdk.clearMigration()
         // Cancel the self-rechaining background worker chain for a run that no longer exists.
         // Cascades to the dead-man's-switch alarm (MigrationDueAlarmScheduler) and the worker

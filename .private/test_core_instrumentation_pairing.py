@@ -18,6 +18,19 @@ from test_support import patch_environment
 
 
 class CoreInstrumentationPairingTest(unittest.TestCase):
+    def test_exception_diagnostics_keep_locations_and_types_without_messages(self):
+        output = '''
+java.lang.IllegalArgumentException: synthetic private details
+    at wallet.acceptance.run(CoreWalletAcceptance.kt:478)
+kotlinx.coroutines.TimeoutCancellationException: synthetic private details
+Faucet claim HTTP 503: synthetic private details
+unexpected private details
+'''
+        self.assertEqual(driver.safe_instrumentation_lines(output), [
+            'java.lang.IllegalArgumentException', 'wallet.acceptance.run(CoreWalletAcceptance.kt:478)',
+            'kotlinx.coroutines.TimeoutCancellationException', 'Faucet claim HTTP 503',
+        ])
+
     def test_missing_or_failed_readiness_never_calls_faucet(self):
         for marker in (b'{"ready":true,"probe_only":false}', b'{}', b'null', b'incomplete'):
             with self.subTest(marker=marker):

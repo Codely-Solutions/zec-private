@@ -33,6 +33,7 @@ import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.lightwallet.client.model.RawTransactionUnsafe
 import cash.z.ecc.android.sdk.type.ServerValidation
 import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.android.sdk.WalletCoordinator
 import cash.z.ecc.android.sdk.internal.Backend
 import cash.z.ecc.android.sdk.internal.model.TorClient
 import cash.z.ecc.android.sdk.internal.model.TorHttp
@@ -1489,13 +1490,14 @@ class CoreWalletAcceptance {
         // Prove the real app is syncing before requesting scarce faucet coins.
         if (role == "sender") {
             val provider = dependency<SynchronizerProvider>()
+            val engines = dependency<WalletCoordinator>().synchronizer
             data class Snapshot(val sync: Synchronizer, val status: Synchronizer.Status, val tip: BlockHeight?, val scanned: BlockHeight?)
             var last: Snapshot? = null
             var observed: Synchronizer? = null
             var initial: Long? = null
             try {
                 val ready = withTimeout(120_000) {
-                    val snapshot = provider.synchronizer.flatMapLatest { current ->
+                    val snapshot = engines.flatMapLatest { current ->
                         if (current == null) {
                             kotlinx.coroutines.flow.flowOf(null)
                         } else {
@@ -1509,7 +1511,7 @@ class CoreWalletAcceptance {
                             observed = snapshot?.sync
                             initial = snapshot?.scanned?.value
                         }
-                        if (snapshot == null || provider.synchronizer.value !== snapshot.sync) {
+                        if (snapshot == null || engines.value !== snapshot.sync) {
                             return@first false
                         }
                         if (initial == null) {
@@ -1522,12 +1524,12 @@ class CoreWalletAcceptance {
                     }
                     checkNotNull(snapshot)
                 }
-                check(provider.getSynchronizer() === ready.sync) { "Sender engine changed before endpoint readiness" }
+                check(engines.value === ready.sync) { "Sender engine changed before endpoint readiness" }
                 save(fixture().put("preflightScannedHeight",checkNotNull(ready.scanned).value)
                     .put("preflightNetworkHeight",checkNotNull(ready.tip).value)
                     .put("preflightMode",if (ready.status == Synchronizer.Status.SYNCED) "caught-up" else "advancing-scan"))
                 requireEndpointReady(ready.sync, "before_funding")
-                check(provider.getSynchronizer() === ready.sync) { "Sender engine changed after endpoint readiness" }
+                check(engines.value === ready.sync) { "Sender engine changed after endpoint readiness" }
                 // Fail parser/form mismatches before the host requests scarce faucet coins.
                 openUnfundedSendForm(fixture().getString("recipientAddress"))
                 // A zero-balance wallet must not resolve Review to a clickable background ancestor.
@@ -1540,10 +1542,12 @@ class CoreWalletAcceptance {
                 check(probe.visibleMatch && probe.disabledAncestor && clickableReview == null) {
                     "Unfunded Send requires a visible, disabled Review control"
                 }
+                check(engines.value === ready.sync) { "Sender engine changed during the Send form probe" }
                 check(instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
             } catch (error: Exception) {
                 val currentError = provider.error.value
                 println("CORE_SYNC_DIAGNOSTIC " + JSONObject()
+                    .put("phase", "sender_readiness")
                     .put("status",last?.status?.toString() ?: "not-emitted")
                     .put("scanned_height",last?.scanned?.value ?: -1L)
                     .put("network_height",last?.tip?.value ?: -1L)
@@ -1556,29 +1560,31 @@ class CoreWalletAcceptance {
         }
     }
 
-    private suspend fun getOwnedTestnetAddress(role: String): String = withTimeout(45_000) {
-        val provider = dependency<SynchronizerProvider>()
+    private suspend fun getOwnedTestnetAddress(role: String): String = withTimeoutOrNull(45_000) {
+        val engines = dependency<WalletCoordinator>().synchronizer
         val accounts = dependency<AccountDataSource>()
         repeat(3) {
-            val synchronizer = provider.getSynchronizer()
-            val account = accounts.getZashiAccount()
-            if (provider.getSynchronizer() !== synchronizer) return@repeat
+            val synchronizer = engines.filterNotNull().first()
             try {
-                val address = synchronizer.getUnifiedAddress(account.sdkAccount)
-                if (provider.getSynchronizer() === synchronizer) return@withTimeout address
+                val accountId = accounts.getZashiAccount().sdkAccount.accountUuid
+                if (engines.value !== synchronizer) return@repeat
+                val ownedAccount = checkNotNull(synchronizer.getAccounts().singleOrNull { it.accountUuid == accountId })
+                if (engines.value !== synchronizer) return@repeat
+                val address = synchronizer.getUnifiedAddress(ownedAccount)
+                if (engines.value === synchronizer) return@withTimeoutOrNull address
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
-                val sameEngine = provider.getSynchronizer() === synchronizer
+                val sameEngine = engines.value === synchronizer
                 println("CORE_SYNC_DIAGNOSTIC " + JSONObject()
                     .put("phase", role + "_address")
                     .put("exception_class", error.javaClass.simpleName)
                     .put("same_engine", sameEngine))
-                if (sameEngine) throw error
+                check(!sameEngine) { "Current testnet wallet engine could not resolve its address" }
             }
         }
         error("Testnet wallet engine changed during address setup")
-    }
+    } ?: error("Timed out waiting for the current testnet wallet address")
 
     private suspend fun checkWallet(role: String) {
         val wallet = dependency<PersistableWalletProvider>().requirePersistableWallet()

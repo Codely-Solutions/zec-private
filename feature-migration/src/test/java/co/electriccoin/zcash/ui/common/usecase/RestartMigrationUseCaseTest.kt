@@ -105,7 +105,7 @@ class RestartMigrationUseCaseTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `invoke waits for the last live read before clearing the cache`() =
+    fun `restart drains the last live read and clears the cache after source cancellation`() =
         runTest {
             val selected = account(UUID.fromString("00000000-0000-0000-0000-0000000000a2"))
             val accountKeyId = selected.sdkAccount.accountUuid.toStorageKeyId()
@@ -157,6 +157,7 @@ class RestartMigrationUseCaseTest {
             runCurrent()
 
             kotlin.test.assertEquals(listOf("stop"), callOrder)
+            restarting.cancel()
             drained.complete(Unit)
             restarting.join()
             kotlin.test.assertEquals(listOf("stop", "clear"), callOrder)

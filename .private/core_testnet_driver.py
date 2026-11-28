@@ -29,6 +29,20 @@ INSTRUMENTATION_DEADLINE_SECONDS = 1700
 FUNDED_RESERVE_SECONDS = {False: PAYOUT_POLL_SECONDS + 670, True: PAYOUT_POLL_SECONDS + 820}
 
 
+def safe_instrumentation_lines(output):
+    lines = []
+    for line in output.splitlines():
+        match = re.match(r'^\s*(?:at ([\w.$<>]+\(CoreWalletAcceptance\.kt:\d+\))'
+                         r'|((?:java\.lang|kotlinx\.coroutines)\.[\w.$]+)(?:[:\s]|$))', line)
+        if match:
+            lines.append(match[1] or match[2])
+        else:
+            http = re.search(r'\bFaucet claim HTTP [1-5]\d\d\b', line)
+            if http:
+                lines.append(http[0])
+    return lines[-12:]
+
+
 def instrumentation_role(stage):
     if stage in BASELINE_INSTRUMENTATION_STAGES:
         return 'baseline'
@@ -302,9 +316,7 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
         legacy = [line.split('CORE_RESULT ', 1)[1] for line in output.splitlines() if 'CORE_RESULT {' in line]
         rows = [json.loads(row) for row in (direct or legacy)]
         if readiness_only or result.returncode or 'OK (1 test)' not in output or len(rows) != 1 or rows[0].get('stage') != name or rows[0].get('passed') is not True:
-            # Keep only class/line locations and explicit safe assertions; never raw test output.
-            safe = [line[:240] for line in output.splitlines() if re.search(r'CoreWalletAcceptance.kt:\d+|^java\.lang\.|^kotlinx\.coroutines\.|Faucet claim HTTP \d+', line)]
-            diagnostic=dict(stage=current_stage,lines=safe[-12:], result_channel=dict(
+            diagnostic=dict(stage=current_stage,lines=safe_instrumentation_lines(output), result_channel=dict(
                 exit_code=result.returncode, junit_passed='OK (1 test)' in output,
                 direct_receipts=len(direct), legacy_receipts=len(legacy)))
             diagnostic['sync']=[json.loads(line.split(' ',1)[1]) for line in markers if line.startswith('CORE_SYNC_DIAGNOSTIC ')][-8:]

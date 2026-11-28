@@ -230,14 +230,14 @@ class MigrationDriveOnce(
             return DriveOnceResult.NextWake(nextWakeDelay(sdk, floor = sdk.privacySyncBufferDuration()))
         }
         val synchronizer = synchronizerProvider.synchronizer.value?.takeIf(synchronizerProvider::isCurrentEngine)
-            ?: return DriveOnceResult.NextWake(nextWakeDelay(sdk))
+            ?: return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
         val burst = try {
             synchronizer.syncToTip(timeout = SYNC_TIMEOUT)
         } finally {
             withContext(NonCancellable) { recordNetworkActivity() }
         }
         if (!synchronizerProvider.isCurrentEngine(synchronizer) || !permitsForeground(accountKeyId)) {
-            return DriveOnceResult.NextWake(nextWakeDelay(sdk))
+            return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
         }
         migrationLog("MigrationDriveOnce: syncToTip outcome=${burst.javaClass.simpleName}")
         val proved = sdk.finalizeReadyTransfers()

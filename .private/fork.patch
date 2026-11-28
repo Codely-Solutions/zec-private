@@ -7117,17 +7117,28 @@ index c91da0f38..48fdedc04 100644
 @@ -53 +68,0 @@ class OnMigrationSyncCompletedUseCase(
 -        lastNetworkActivity.stampNow()
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
-index e8ca4f6b1..375a8478a 100644
+index e8ca4f6b1..88c46b8b3 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
-@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsR
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import cash.z.ecc.android.sdk.OrchardMigrationSdk
+@@ -8,0 +10 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsR
 +import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
-@@ -9,0 +11 @@ import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleReposi
+@@ -9,0 +12 @@ import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleReposi
 +import co.electriccoin.zcash.work.MigrationDriveOnce
-@@ -30,0 +33,2 @@ class RestartMigrationUseCase(
+@@ -11,0 +15,4 @@ import co.electriccoin.zcash.work.MigrationScheduler
++import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.withContext
+@@ -30,0 +38,2 @@ class RestartMigrationUseCase(
 +    private val drive: MigrationDriveOnce,
 +    private val pendingSchedule: PendingMigrationScheduleRepository,
-@@ -37,0 +42,10 @@ class RestartMigrationUseCase(
+@@ -38,4 +47,21 @@ class RestartMigrationUseCase(
+-        // clearMigration() (SDK, 2026-08-07) now delegates to zcash_client_sqlite's real
+-        // cancel_migration primitive (PR #2926) instead of the old manual status-only swap to
+-        // Failed — the account genuinely reads back NotStarted afterward, not RequiresAttention.
+-        getOrchardMigrationSdk().clearMigration()
 +        invoke(accountKeyId)
 +    }
 +
@@ -7138,14 +7149,18 @@ index e8ca4f6b1..375a8478a 100644
 +    }
 +
 +    private suspend fun clearAndStop(accountKeyId: String) {
-@@ -41 +55,5 @@ class RestartMigrationUseCase(
--        getOrchardMigrationSdk().clearMigration()
 +        val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)) {
 +            "Migration account is unavailable"
 +        }
++        currentCoroutineContext().ensureActive()
 +        check(drive.permitsForeground(accountKeyId)) { "The migration is no longer current" }
++        // Once native erasure starts, finish the app cleanup even if the screen closes.
++        withContext(NonCancellable) { clearCommittedPlan(accountKeyId, sdk) }
++    }
++
++    private suspend fun clearCommittedPlan(accountKeyId: String, sdk: OrchardMigrationSdk) {
 +        sdk.clearMigration()
-@@ -46,14 +64,2 @@ class RestartMigrationUseCase(
+@@ -46,14 +72,2 @@ class RestartMigrationUseCase(
 -        // Stop the in-process live driver loop if one is still sleeping mid-re-arm from before
 -        // this reset — otherwise it would wake on its own schedule, act on the just-cleared plan,
 -        // and republish a readout describing it. Run BEFORE the cache clear below on the theory
@@ -7162,7 +7177,7 @@ index e8ca4f6b1..375a8478a 100644
 -        migrationLiveDriver.stop(accountKeyId)
 +        // Drain the loop's last display read before clearing the readout for the deleted run.
 +        migrationLiveDriver.stopAndJoin(accountKeyId)
-@@ -68,3 +74,6 @@ class RestartMigrationUseCase(
+@@ -68,3 +82,6 @@ class RestartMigrationUseCase(
 -        restartMigrationScheduleRepository.consume(accountKeyId)
 -        // A pending Keystone sign/scan hand-off points at the deleted run.
 -        pendingKeystoneMigrationPcztsRepository.clear()
@@ -7172,7 +7187,7 @@ index e8ca4f6b1..375a8478a 100644
 +        pendingKeystoneMigrationPcztsRepository.peek(accountKeyId)?.let {
 +            pendingKeystoneMigrationPcztsRepository.clear(accountKeyId, it)
 +        }
-@@ -72,0 +82 @@ class RestartMigrationUseCase(
+@@ -72,0 +90 @@ class RestartMigrationUseCase(
 +        migrationNotifier.cancelStepDue(accountKeyId)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt
 index 7eed67006..2d3a6b53a 100644
@@ -10796,7 +10811,7 @@ index 000000000..66a802200
 +        if (isRemoved(accountKeyId)) null else block()
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
-index 79bb58513..df0c952d2 100644
+index 79bb58513..248d20cb7 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.work
@@ -11009,14 +11024,14 @@ index 79bb58513..df0c952d2 100644
 -        val burst = synchronizerProvider.getSynchronizerOrNull()?.syncToTip(timeout = SYNC_TIMEOUT)
 -        migrationLog("MigrationDriveOnce: syncToTip result=$burst")
 +        val synchronizer = synchronizerProvider.synchronizer.value?.takeIf(synchronizerProvider::isCurrentEngine)
-+            ?: return DriveOnceResult.NextWake(nextWakeDelay(sdk))
++            ?: return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
 +        val burst = try {
 +            synchronizer.syncToTip(timeout = SYNC_TIMEOUT)
 +        } finally {
 +            withContext(NonCancellable) { recordNetworkActivity() }
 +        }
 +        if (!synchronizerProvider.isCurrentEngine(synchronizer) || !permitsForeground(accountKeyId)) {
-+            return DriveOnceResult.NextWake(nextWakeDelay(sdk))
++            return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
 +        }
 +        migrationLog("MigrationDriveOnce: syncToTip outcome=${burst.javaClass.simpleName}")
 @@ -250 +250 @@ class MigrationDriveOnce(
@@ -14348,7 +14363,7 @@ index b1ea58ea9..421c46ce3 100644
 +                unmockkObject(WorkManager.Companion)
 +            }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
-index f030dbba0..e9a7df123 100644
+index f030dbba0..e8cc54ea2 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
 @@ -12,0 +13 @@ import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleReposi
@@ -14382,7 +14397,7 @@ index f030dbba0..e9a7df123 100644
 +    @OptIn(ExperimentalCoroutinesApi::class)
 @@ -94 +108 @@ class RestartMigrationUseCaseTest {
 -    fun `invoke stops the live driver before clearing the cache`() =
-+    fun `invoke waits for the last live read before clearing the cache`() =
++    fun `restart drains the last live read and clears the cache after source cancellation`() =
 @@ -96,7 +109,0 @@ class RestartMigrationUseCaseTest {
 -            // Pins the intended call order at the use-case level — NOT a proof that the
 -            // publish/clear race is closed (mocks model no coroutine suspension timing, so they
@@ -14419,8 +14434,9 @@ index f030dbba0..e9a7df123 100644
 +            busy = false
 +            val restarting = launch { useCase() }
 +            runCurrent()
-@@ -133,0 +159,3 @@ class RestartMigrationUseCaseTest {
+@@ -133,0 +159,4 @@ class RestartMigrationUseCaseTest {
 +            kotlin.test.assertEquals(listOf("stop"), callOrder)
++            restarting.cancel()
 +            drained.complete(Unit)
 +            restarting.join()
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCaseTest.kt
@@ -17693,10 +17709,10 @@ index 637ea2df6..000000000
 -}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt
 new file mode 100644
-index 000000000..d4143ef7b
+index 000000000..028d6da9c
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt
-@@ -0,0 +1,427 @@
+@@ -0,0 +1,442 @@
 +package co.electriccoin.zcash.work
 +
 +import cash.z.ecc.android.sdk.CloseableSynchronizer
@@ -18061,13 +18077,27 @@ index 000000000..d4143ef7b
 +    }
 +
 +    @Test
-+    fun currentEngineWithdrawalDefersTheBurstAndReleasesTheDrive() = runTest {
++    fun currentEngineWithdrawalDoesNotReenterNativeMigration() = runTest {
++        assertWithdrawalDefersNativeWork(startWithEngine = false)
++        assertWithdrawalDefersNativeWork(startWithEngine = true)
++    }
++
++    private suspend fun assertWithdrawalDefersNativeWork(startWithEngine: Boolean) {
 +        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
 +            coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Reevaluate, null)
 +            coEvery { isSyncBlocked() } returns flowOf(false)
 +        }
++        val projection = MutableStateFlow<Synchronizer?>(null)
++        val sync = mockk<Synchronizer> {
++            coEvery { syncToTip(any()) } coAnswers {
++                projection.value = null
++                mockk()
++            }
++        }
++        if (startWithEngine) projection.value = sync
 +        val synchronizer = mockk<co.electriccoin.zcash.ui.common.provider.SynchronizerProvider> {
-+            every { this@mockk.synchronizer } returns MutableStateFlow(null)
++            every { this@mockk.synchronizer } returns projection
++            every { isCurrentEngine(sync) } answers { projection.value === sync }
 +            coEvery { getSynchronizerOrNull() } coAnswers { awaitCancellation() }
 +        }
 +        val drive = MigrationDriveOnce(
@@ -18081,10 +18111,11 @@ index 000000000..d4143ef7b
 +            resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
 +        )
 +
-+        assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "cold-sync-burst-owner"))
++        assertEquals(30.seconds, assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "cold-sync-burst-owner")).delay)
 +        drive.awaitIdle()
 +        coVerify(exactly = 0) { synchronizer.getSynchronizerOrNull() }
 +        coVerify(exactly = 0) { sdk.finalizeReadyTransfers() }
++        coVerify(exactly = 1) { sdk.nextStep() }
 +    }
 +
 +    @Test
@@ -19352,7 +19383,7 @@ index 016bc369c..5022cbb87 100644
 @@ -110,0 +121 @@ internal object ImportVKTag {
 +    const val PASTE_BUTTON = "view_only_paste_button"
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
-index 2e49e9a37..4dd65bacc 100644
+index 2e49e9a37..2dab8b665 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -19416,7 +19447,7 @@ index 2e49e9a37..4dd65bacc 100644
 @@ -126,0 +136,14 @@ internal class ImportVKVM(
 +
 +                        SubmitViewOnlyKeyResult.Accepted, SubmitViewOnlyKeyResult.AlreadyImported -> {
-+                            if (pasted != null && (pasted.text == input || isPastedKey(pasted.text))) {
++                            if (pasted != null && (pasted.text == input || validateUfvk.isPastedKey(pasted.text))) {
 +                                clearPasted(pasted)
 +                            }
 +                            val route = if (result == SubmitViewOnlyKeyResult.Accepted) {
@@ -19440,31 +19471,34 @@ index 2e49e9a37..4dd65bacc 100644
 -        navigationRouter.back()
 +        val pasted = clipboardPaste
 +        viewModelScope.launch {
-+            val valid = pasted?.takeIf { isPastedKey(it.text) }
++            val valid = pasted?.takeIf { validateUfvk.isPastedKey(it.text) }
 +            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { clipboardPaste === pasted }) {
 +                clearPasted(valid)
 +                pendingImportRepository.clear()
 +                NavigationCommand.Back
 +            }
 +        }
-@@ -162,4 +191,4 @@ internal class ImportVKVM(
+@@ -162,4 +191,5 @@ internal class ImportVKVM(
 -    private fun clearPasted() {
 -        if (!hasPasted) return
 -        hasPasted = false
 -        clearClipboard()
-+    private suspend fun isPastedKey(value: String) = try {
-+        validateUfvk(value) is UfvkValidation.Valid
-+    } catch (_: ViewOnlyKeyCheckException) {
-+        false
-@@ -168,3 +197,5 @@ internal class ImportVKVM(
--    private companion object {
--        /** An edit that adds at least this many characters at once is taken for a paste. */
--        const val PASTED_LENGTH = 20
 +    private fun clearPasted(pasted: ClipboardTextSample?) {
 +        if (pasted != null && clipboardPaste === pasted) {
 +            clipboardPaste = null
 +            pasted.ownership?.let(clearClipboard::invoke)
 +        }
+@@ -166,0 +197 @@ internal class ImportVKVM(
++}
+@@ -168,4 +199,4 @@ internal class ImportVKVM(
+-    private companion object {
+-        /** An edit that adds at least this many characters at once is taken for a paste. */
+-        const val PASTED_LENGTH = 20
+-    }
++private suspend fun ValidateUfvkUseCase.isPastedKey(value: String) = try {
++    invoke(value) is UfvkValidation.Valid
++} catch (_: ViewOnlyKeyCheckException) {
++    false
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKView.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKView.kt
 index 94b4257dc..228c2f096 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKView.kt
