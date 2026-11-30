@@ -12,7 +12,7 @@ import hosted_release
 from hosted_core import network_startup_diagnostics
 from hosted_quote_probe import BRIDGE_ARTIFACT, retained_bridge, stage_bridge, stage_quote_apk
 from quote_recovery import (
-    ARTIFACTS, OPERATOR_ID, REPOSITORY, RERUN_PRODUCERS, WORKFLOW, require_transient_quote_failure,
+    ARTIFACTS, DAILY_CAP_REFUSAL, OPERATOR_ID, REPOSITORY, RERUN_PRODUCERS, WORKFLOW, require_transient_quote_failure,
     resolve, resolve_quotes, same_controller_retry, unused_reservation, verify_delta,
 )
 from size_workflow_ui_scenario import market_reference_state, quote_footer, quote_footer_needs_scroll, tor_http_failure
@@ -378,10 +378,20 @@ class QuoteRecoveryTests(unittest.TestCase):
         metadata.pages.return_value = jobs
         safe = b'Hosted lifecycle failed at networkTargets, claim state no-POST'
         preclaim = b'CORE_STAGE sender passed\nHosted lifecycle failed at preclaim_readiness, claim state no-POST'
-        for log, error in ((safe, None), (preclaim, None), (b'no-POST', 'did not prove'),
+        cap = (b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\n'
+               b'Hosted lifecycle failed at funding_setup, claim state no-POST\n' + DAILY_CAP_REFUSAL)
+        timestamped = b'\r\n'.join(b'2026-11-30T09:33:01.2034512Z ' + line for line in cap.splitlines())
+        for log, error in ((safe, None), (preclaim, None), (timestamped, None), (b'no-POST', 'did not prove'),
                            (preclaim.replace(b'no-POST', b'uncertain'), 'did not prove'),
                            (preclaim + b'\nCORE_STAGE fund passed', 'did not prove'),
-                           (safe + b'\nCORE_STAGE sender passed', 'did not prove')):
+                           (safe + b'\nCORE_STAGE sender passed', 'did not prove'),
+                           (cap.replace(DAILY_CAP_REFUSAL, b'RuntimeError: unrelated refusal'), 'did not prove'),
+                           (cap.replace(b'CORE_STAGE recipient passed\n', b''), 'did not prove'),
+                           (cap.replace(b'no-POST', b'request-starting'), 'did not prove'),
+                           (cap + b'\nCORE_STAGE fund passed', 'did not prove'),
+                           (cap + b'\nHosted lifecycle failed at fund, claim state broadcast', 'did not prove'),
+                           (cap + b'\n' + DAILY_CAP_REFUSAL, 'did not prove'),
+                           (b'\n'.join(reversed(cap.splitlines())), 'did not prove')):
             metadata.api.side_effect = [run, {'object': {'sha': reservation}}]
             with self.subTest(error=error), patch('quote_recovery.git', return_value=prior.encode()), \
                     patch('quote_recovery.verify_delta'), patch('release_inputs.version_code', return_value=42), \
@@ -398,6 +408,74 @@ class QuoteRecoveryTests(unittest.TestCase):
                 patch('release_inputs.version_code', return_value=42), patch('hosted_claim.verify'), \
                 patch('quote_recovery.subprocess.check_output', return_value=preclaim):
             self.assertEqual(unused_reservation(Path('.'), SOURCE, MAIN, '8', prior, '8', metadata), reservation)
+
+    def test_original_linked_wallet_keeps_exact_passing_quote(self):
+        run = dict(id=7, path=WORKFLOW, event='workflow_dispatch', head_branch='main', head_sha=OLD,
+                   head_repository={'full_name': REPOSITORY}, actor={'id': OPERATOR_ID},
+                   status='completed', conclusion='failure', run_attempt=1)
+        start, end = '2026-11-30T09:27:15Z', '2026-11-30T09:27:18Z'
+        states = {'build / admit_hosted': 'success', 'build / hosted_core / wallet': 'failure',
+                  'build / hosted_core / reserve': 'success', 'build / publish': 'skipped'}
+        states.update({job: 'success' for _, job in RERUN_PRODUCERS.values()})
+        proof = [dict(id=i, digest='sha256:' + '5' * 64, size_in_bytes=100) for i in range(1, 5)]
+        receipt = dict(build_source_sha=SOURCE, candidate_version_code=42, workflow_run_id=7, artifact_run_id=7,
+                       quote_controller_sha=OLD, producer=proof[2], production_artifact=proof[0])
+        claim_ref = 'refs/heads/testnet-claims/release-42'
+        for scenario, error in (
+            ('passes', None), ('signing', None), ('duplicate-link', 'protected funding reservation'),
+            ('override', 'original passing quote'), ('controller', 'Quote execution inputs changed'),
+            ('producer', 'one original producer'), ('replacement', 'one successful producer upload'),
+            ('source', 'quote does not match'), ('apk', 'quote does not match'),
+            ('version', 'quote does not match'), ('run', 'quote does not match'),
+        ):
+            jobs = [dict(name=name, conclusion=result, run_id=7, head_sha=OLD, status='completed',
+                         run_attempt=1, runner_id=i, started_at=start, completed_at=end,
+                         steps=[dict(name='Run actions/upload-artifact@fixture', conclusion='success',
+                                     started_at=start, completed_at=end, number=1)])
+                    for i, (name, result) in enumerate(states.items(), 1)]
+            artifacts = [dict(row, name=name, expired=False, created_at='2026-11-30T09:27:16Z',
+                              workflow_run={'id': 7, 'head_sha': OLD})
+                         for row, (name, _) in zip(proof, RERUN_PRODUCERS.values(), strict=True)]
+            refs = [dict(ref=claim_ref)]
+            archive = dict(receipt)
+            signing = scenario == 'signing'
+            if scenario in ('signing', 'duplicate-link'):
+                refs.append(dict(ref=claim_ref + '-preclaim-recovery'))
+            elif scenario == 'producer':
+                jobs.append(jobs[-1])
+            elif scenario == 'replacement':
+                artifacts[-1]['created_at'] = '2026-11-30T09:27:19Z'
+            elif scenario == 'source':
+                archive['build_source_sha'] = OLD
+            elif scenario == 'version':
+                archive['candidate_version_code'] = 43
+            elif scenario == 'run':
+                archive['workflow_run_id'] = 8
+            elif scenario == 'apk':
+                archive['producer'] = proof[0]
+            metadata = Mock()
+            responses = {'/actions/runs/7': run, '/git/matching-refs/' + claim_ref.removeprefix('refs/'): refs}
+            responses.update({f'/actions/artifacts/{row["id"]}': row for row in artifacts})
+            metadata.api.side_effect = responses.__getitem__
+            metadata.pages.side_effect = [jobs, artifacts]
+            paths = b'.private/core_testnet_driver.py\0' if scenario == 'controller' else b'.private/quote_recovery.py\0'
+            with self.subTest(scenario=scenario), patch('quote_recovery.require_dispatch'), \
+                    patch('quote_recovery.verify_delta'), patch('quote_recovery.git', return_value=paths), \
+                    patch('quote_recovery.unused_reservation', return_value='d' * 40), \
+                    patch('quote_recovery.read_quote_archive', return_value=archive), \
+                    patch('acceptance_policy.input_fingerprint', return_value='fixture-fingerprint'), \
+                    patch('acceptance_policy.validate_quotes') as validate, \
+                    patch('release_inputs.version_code', return_value=42):
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        resolve(Path('.'), SOURCE, MAIN, '7', metadata, '8' if scenario == 'override' else '',
+                                preclaim_run='7', signing=signing)
+                else:
+                    self.assertEqual(resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run='7', signing=signing),
+                                     dict(original_controller=OLD, run_missing_core='true',
+                                          previous_reservation='d' * 40, production_id='1', core_id='2', quote_id='3',
+                                          quote_receipt_id='4', quote_controller=OLD, quote_run=7))
+                    validate.assert_called_once_with(archive, 'fixture-fingerprint', use_tor=False)
 
     def test_skipped_wallet_reuses_original_builds_and_passing_quotes(self):
         run = dict(id=7, path=WORKFLOW, event='workflow_dispatch', head_branch='main', head_sha=OLD,

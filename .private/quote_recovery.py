@@ -46,6 +46,13 @@ ARTIFACTS = {
     'quote_id': 'isolated-ui-repro-apk', 'core_receipt_id': 'hosted-core-receipt',
 }
 TRANSIENT_FAILURE = 'HOSTED_QUOTE_FAILURE transient'
+ORIGINAL_QUOTE_RECOVERY_PATHS = {
+    '.private/quote_recovery.py', '.private/test_quote_recovery.py', '.private/RELEASE-WORKFLOW.md',
+}
+DAILY_CAP_REFUSAL = (
+    b'RuntimeError: Faucet challenge refused: '
+    b'{"error": "Daily payout cap reached. Try again tomorrow."}; no claim'
+)
 RERUN_PRODUCERS = {
     'production_id': ('validated-unsigned-apk', 'build / unsigned'),
     'core_id': ('core-testnet-candidate', 'build / testnet_apk / testnet'),
@@ -99,7 +106,6 @@ def verify_delta(root, source, original, controller, *, funded=False):
 
 def rerun_before_wallet(root, source, controller, run, latest_jobs, metadata, *, signing, preclaim_run=''):
     """Start one fresh wallet execution after build reruns with no previous wallet entry."""
-    from acceptance_policy import input_fingerprint, validate_quotes
     from funded_reuse import select
     from hosted_claim import PREFIX
     from hosted_release import artifact
@@ -171,15 +177,21 @@ def rerun_before_wallet(root, source, controller, run, latest_jobs, metadata, *,
                                       for jobs in jobs_by_attempt.values()))
             outputs['prepared_id'] = str(artifact(metadata, row['id'], row['name'], run_id, original)['id'])
     if not signing:
-        quote = read_quote_archive(metadata, archives['quote_receipt_id'])
-        validate_quotes(quote, input_fingerprint(source, root=root, profile='production-quotes'), use_tor=False)
-        require(quote.get('build_source_sha') == source and quote.get('candidate_version_code') == version_code(root, source)
-                and quote.get('workflow_run_id') == run['id'] and quote.get('artifact_run_id') == run['id']
-                and quote.get('quote_controller_sha') == original
-                and quote.get('producer') == archives['quote_id']
-                and quote.get('production_artifact') == archives['production_id'],
-                'Rerun quote does not match the original release APKs')
+        validate_original_quotes(root, source, run, archives, metadata)
     return outputs
+
+
+def validate_original_quotes(root, source, run, archives, metadata):
+    from acceptance_policy import input_fingerprint, validate_quotes
+    from release_inputs import version_code
+
+    quote = read_quote_archive(metadata, archives['quote_receipt_id'])
+    validate_quotes(quote, input_fingerprint(source, root=root, profile='production-quotes'), use_tor=False)
+    require(quote.get('build_source_sha') == source and quote.get('candidate_version_code') == version_code(root, source)
+            and quote.get('workflow_run_id') == run['id'] and quote.get('artifact_run_id') == run['id']
+            and quote.get('quote_controller_sha') == run['head_sha'] and quote.get('producer') == archives['quote_id']
+            and quote.get('production_artifact') == archives['production_id'],
+            'Retained quote does not match the original release APKs')
 
 
 def stopped_unpublished(publisher):
@@ -284,14 +296,21 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         if preclaim_run:
             outputs['previous_reservation'] = unused_reservation(root, source, controller, run_id, original,
                                                                  preclaim_run, metadata)
-        elif not signing:
+        if not signing:
             reservations = metadata.api('/git/matching-refs/' + ref.removeprefix('refs/'))
-            require(not any(row['ref'] == ref for row in reservations),
+            forbidden = (ref + '-preclaim-recovery',) if preclaim_run else (ref, ref + '-preclaim-recovery')
+            require(not any(row['ref'] in forbidden for row in reservations),
                     'This release already has a protected funding reservation')
         expected_artifacts.pop('core_receipt_id')
         outputs['run_missing_core'] = 'true'
         if quote_result == 'success':
-            require(not preclaim_run, 'Pre-claim recovery requires a fresh quote run')
+            require(not quote_run, 'Wallet recovery uses the original passing quote receipt')
+            if preclaim_run:
+                require(original_preclaim and run['run_attempt'] == 1,
+                        'Linked recovery can only reuse a passing quote from the original wallet attempt')
+                changed = git(root, 'diff', '--no-renames', '--name-only', '-z', original, controller)
+                require(set(filter(None, changed.decode().split('\0'))) <= ORIGINAL_QUOTE_RECOVERY_PATHS,
+                        'Quote execution inputs changed after the passing receipt')
             expected_artifacts['quote_receipt_id'] = 'hosted-quote-receipt'
             outputs.update(quote_controller=original, quote_run=int(run_id))
     else:
@@ -306,10 +325,20 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
             require(len(matching) == 1, 'Expected exactly one original quote job')
             require_transient_quote_failure(metadata, matching[0])
             outputs['same_controller_retry'] = 'true'
+    archives = {}
     for key, name in expected_artifacts.items():
         matching = [row for row in artifacts if row['name'] == name]
         require(len(matching) == 1, 'Expected one original artifact: ' + name)
-        outputs[key] = str(artifact(metadata, matching[0]['id'], name, run_id, original)['id'])
+        archives[key] = artifact(metadata, matching[0]['id'], name, run_id, original)
+        outputs[key] = str(archives[key]['id'])
+    if original_preclaim and quote_result == 'success':
+        for key, (name, job_name) in RERUN_PRODUCERS.items():
+            upload = next(row for row in artifacts if row['name'] == name)
+            producers = [job for job in jobs if job['name'] == job_name and job['status'] == 'completed'
+                         and job['run_id'] == int(run_id) and job['head_sha'] == original and job['run_attempt'] == 1]
+            require(len(producers) == 1, 'Expected one original producer: ' + job_name)
+            verify_rerun_upload(upload, producers)
+        validate_original_quotes(root, source, run, archives, metadata)
     if quote_run:
         if preclaim_run:
             outputs.update(resolve_preclaim_quotes(root, source, controller, original, run_id, quote_run,
@@ -397,16 +426,31 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
             wallet = matching[0]['id']
     log = subprocess.check_output([metadata.gh, 'api', '--allow-escape-sequences',
                                    metadata.repo + f'/actions/jobs/{int(wallet)}/logs'], timeout=30)
-    startup_failed = (b'Hosted lifecycle failed at networkTargets, claim state no-POST' in log
-                      and b'CORE_STAGE recipient passed' not in log and b'CORE_STAGE sender passed' not in log)
-    readiness_failed = (b'Hosted lifecycle failed at preclaim_readiness, claim state no-POST' in log
-                        and b'CORE_STAGE sender passed' in log)
-    require(len(log) <= 1024**2 and (startup_failed or readiness_failed) and b'CORE_STAGE fund passed' not in log,
+    require(len(log) <= 1024**2 and proved_no_post(log),
             'Prior wallet did not prove failure before any funding request')
     value = binding(source, prior, version_code(root, source), int(prior_run), False)
     commit = metadata.api('/git/ref/' + ref_for(value).removeprefix('refs/'))['object']['sha']
     verify(value, commit, metadata)
     return commit
+
+
+def proved_no_post(log):
+    lines = [re.sub(rb'^[0-9]{4}-[0-9TZ:.-]+Z ', b'', line) for line in log.splitlines()]
+    prefix = b'Hosted lifecycle failed at '
+    failures = [line.removeprefix(prefix) for line in lines if line.startswith(prefix)]
+    recipient = b'CORE_STAGE recipient passed'
+    sender = b'CORE_STAGE sender passed'
+    if b'CORE_STAGE fund passed' in lines or len(failures) != 1:
+        return False
+    stage = failures[0]
+    if stage == b'networkTargets, claim state no-POST':
+        return recipient not in lines and sender not in lines
+    if stage == b'preclaim_readiness, claim state no-POST':
+        return sender in lines
+    return (stage == b'funding_setup, claim state no-POST'
+            and all(lines.count(marker) == 1 for marker in (recipient, sender, DAILY_CAP_REFUSAL))
+            and lines.index(recipient) < lines.index(sender) < lines.index(prefix + stage)
+            < lines.index(DAILY_CAP_REFUSAL))
 
 
 def resolve_quotes(root, source, controller, original, quote_run, metadata):
