@@ -26,6 +26,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -41,8 +42,10 @@ class LedgerBluetoothPermissionGateTest {
     private val registry = RecordingRegistry()
     private val prompts = LedgerBluetoothPromptState()
     private val restoration = StateRestorationTester(compose)
+    private val gateMounted = mutableStateOf(true)
     private var allowed = true
     private var enabled = 0
+    private var enableDeclined = 0
     private var denials = 0
     private var grants = 0
 
@@ -194,6 +197,51 @@ class LedgerBluetoothPermissionGateTest {
         }
     }
 
+    @Test
+    fun walletHostRemountReconcilesPermissionsWithAReplacementRegistration() {
+        showGate(original)
+        val originalCode = compose.runOnIdle { registry.permissions.single() }
+        unmountWalletHost()
+        compose.runOnIdle {
+            registry.dispatchResult(originalCode, mapOf(Manifest.permission.BLUETOOTH_SCAN to false))
+        }
+        remountWalletHost()
+        compose.runOnIdle {
+            assertEquals(2, registry.permissions.size)
+            val newCode = registry.permissions.last()
+            assertNotEquals(originalCode, newCode)
+            assertEquals(0, denials)
+            registry.dispatchResult(newCode, mapOf(Manifest.permission.BLUETOOTH_SCAN to false))
+        }
+        compose.runOnIdle { assertEquals(1, denials) }
+    }
+
+    @Test
+    fun walletHostRemountAllowsFreshBluetoothEnableAndIgnoresTheOldAnswer() {
+        showGate(original, granted = true)
+        compose.runOnIdle { enable.value = enable.value.nextAt(router, original.id) }
+        val originalCode = compose.runOnIdle { registry.enable.single() }
+        unmountWalletHost()
+        remountWalletHost()
+        compose.runOnIdle {
+            assertEquals(1, registry.enable.size)
+            enable.value = enable.value.nextAt(router, original.id)
+        }
+        compose.runOnIdle {
+            assertEquals(2, registry.enable.size)
+            val newCode = registry.enable.last()
+            assertNotEquals(originalCode, newCode)
+            registry.dispatchResult(originalCode, ActivityResult(Activity.RESULT_CANCELED, null))
+        }
+        compose.runOnIdle {
+            assertEquals(0, enableDeclined)
+            assertEquals(0, enabled)
+            val newCode = registry.enable.last()
+            registry.dispatchResult(newCode, ActivityResult(Activity.RESULT_OK, null))
+        }
+        compose.runOnIdle { assertEquals(1, enabled) }
+    }
+
     private fun showGate(entry: ActiveNavigationEntry, granted: Boolean = false) {
         val application = shadowOf(RuntimeEnvironment.getApplication())
         val permissions = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
@@ -203,7 +251,7 @@ class LedgerBluetoothPermissionGateTest {
         }
         observer.update(entry)
         restoration.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+            if (gateMounted.value) CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
                 LedgerBluetoothPermissionGate(
                     sourceEntryId = original.id,
                     prompts = prompts,
@@ -213,10 +261,26 @@ class LedgerBluetoothPermissionGateTest {
                     onPermissionsGranted = { grants += 1 },
                     onPermissionsDenied = { denials += 1 },
                     onBluetoothEnabled = { enabled += 1 },
-                    onBluetoothEnableDeclined = {},
+                    onBluetoothEnableDeclined = { enableDeclined += 1 },
                     navigationRouter = router,
                 )
             }
+        }
+    }
+
+    private fun unmountWalletHost() {
+        compose.runOnIdle {
+            observer.close()
+            gateMounted.value = false
+        }
+        compose.waitForIdle()
+    }
+
+    private fun remountWalletHost() {
+        compose.runOnIdle {
+            observer = router.registerEntryObserver()
+            observer.update(original)
+            gateMounted.value = true
         }
     }
 

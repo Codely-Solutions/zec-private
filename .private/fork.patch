@@ -3131,7 +3131,7 @@ index 000000000..b9b493868
 +    }
 +}
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGate.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGate.kt
-index 957c4eaac..65d6764fd 100644
+index 957c4eaac..43fb2b2c6 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGate.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGate.kt
 @@ -12 +12 @@ import androidx.compose.runtime.LaunchedEffect
@@ -3139,16 +3139,15 @@ index 957c4eaac..65d6764fd 100644
 +import androidx.compose.runtime.collectAsState
 @@ -14 +13,0 @@ import androidx.compose.runtime.getValue
 -import androidx.compose.runtime.mutableIntStateOf
-@@ -18 +16,0 @@ import androidx.compose.runtime.rememberUpdatedState
--import androidx.compose.runtime.saveable.rememberSaveable
-@@ -21,2 +19,2 @@ import androidx.compose.ui.platform.LocalInspectionMode
+@@ -21,2 +20,2 @@ import androidx.compose.ui.platform.LocalInspectionMode
 -import androidx.lifecycle.Lifecycle
 -import androidx.lifecycle.compose.LifecycleEventEffect
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationRouter
-@@ -26,0 +25 @@ import com.google.accompanist.permissions.shouldShowRationale
+@@ -26,0 +26,2 @@ import com.google.accompanist.permissions.shouldShowRationale
 +import org.koin.compose.koinInject
-@@ -28,22 +27 @@ import com.google.accompanist.permissions.shouldShowRationale
++import java.util.UUID
+@@ -28,22 +29 @@ import com.google.accompanist.permissions.shouldShowRationale
 -/**
 - * The Bluetooth runtime permissions and the enable-Bluetooth system dialog every Ledger screen
 - * needs before it can talk to a device. It renders nothing and does nothing in previews.
@@ -3172,7 +3171,7 @@ index 957c4eaac..65d6764fd 100644
 - */
 -@OptIn(ExperimentalPermissionsApi::class)
 +/** Dispatches Bluetooth system requests only for the Ledger entry that owns them. */
-@@ -52,2 +30,5 @@ internal fun LedgerBluetoothPermissionGate(
+@@ -52,2 +32,5 @@ internal fun LedgerBluetoothPermissionGate(
 -    permissionRequestNonce: Int,
 -    enableBluetoothRequestNonce: Int,
 +    sourceEntryId: String,
@@ -3180,9 +3179,9 @@ index 957c4eaac..65d6764fd 100644
 +    canUsePrompt: () -> Boolean,
 +    permissionRequest: LedgerBluetoothRequest?,
 +    enableBluetoothRequest: LedgerBluetoothRequest?,
-@@ -57,0 +39 @@ internal fun LedgerBluetoothPermissionGate(
+@@ -57,0 +41 @@ internal fun LedgerBluetoothPermissionGate(
 +    navigationRouter: NavigationRouter? = null,
-@@ -61,28 +43,14 @@ internal fun LedgerBluetoothPermissionGate(
+@@ -61,28 +45,14 @@ internal fun LedgerBluetoothPermissionGate(
 -    val currentOnPermissionsGranted by rememberUpdatedState(onPermissionsGranted)
 -    val currentOnPermissionsDenied by rememberUpdatedState(onPermissionsDenied)
 -    val currentOnBluetoothEnabled by rememberUpdatedState(onBluetoothEnabled)
@@ -3225,7 +3224,7 @@ index 957c4eaac..65d6764fd 100644
 +    }
 +    BluetoothEnable(router, sourceEntryId, activeEntry, prompts.enable, enableBluetoothRequest, { canUse() }) {
 +        if (it) enabled() else declined()
-@@ -89,0 +58,27 @@ internal fun LedgerBluetoothPermissionGate(
+@@ -89,0 +60,20 @@ internal fun LedgerBluetoothPermissionGate(
 +}
 +
 +@OptIn(ExperimentalPermissionsApi::class)
@@ -3240,23 +3239,25 @@ index 957c4eaac..65d6764fd 100644
 +    onOutcome: (PermissionOutcome) -> Unit,
 +) {
 +    val prompt = prompts.permission
++    val registration = rememberSaveable { UUID.randomUUID().toString() }
 +    val required = remember { bluetoothPermissions() }
 +    val permissions = rememberMultiplePermissionsState(
 +        permissions = required,
-+        onPermissionsResult = { result -> prompt.recordAnswer(required.all { result[it] == true }) },
++        onPermissionsResult = { result -> prompt.recordAnswer(registration, required.all { result[it] == true }) },
 +    )
-+
+@@ -91,3 +81,19 @@ internal fun LedgerBluetoothPermissionGate(
+-    LaunchedEffect(permissionRequestNonce) {
+-        if (permissionRequestNonce > 0 && !permissionsState.allPermissionsGranted) {
+-            permissionsState.launchMultiplePermissionRequest()
 +    val allGranted = permissions.allPermissionsGranted
 +    val denial = if (permissions.canRequestAgain()) PermissionOutcome.ASK_AGAIN else PermissionOutcome.OPEN_SETTINGS
-+    LaunchedEffect(activeEntry, request, prompt.answer, allGranted, denial) {
++    LaunchedEffect(registration, activeEntry, request, prompt.answer, allGranted, denial) {
++        prompt.attach(registration)
 +        val entry = router.activeEntry.value
 +        val foreground = router.bluetoothLaunchOwner(sourceEntryId, null)?.takeIf { canUse() }
 +        val answer = prompt.takeAnswer(entry, sourceEntryId, foreground != null)
 +        if (foreground == null || prompt.isInFlight) return@LaunchedEffect
-@@ -91,3 +86,10 @@ internal fun LedgerBluetoothPermissionGate(
--    LaunchedEffect(permissionRequestNonce) {
--        if (permissionRequestNonce > 0 && !permissionsState.allPermissionsGranted) {
--            permissionsState.launchMultiplePermissionRequest()
++
 +        val outcome = if (answer != null) {
 +            if (answer) PermissionOutcome.GRANTED else denial
 +        } else if (launchPermissionsIfRequested(router, sourceEntryId, prompt, request, permissions)) {
@@ -3267,9 +3268,9 @@ index 957c4eaac..65d6764fd 100644
 +        if (outcome != null) {
 +            prompts.reported = PermissionObservation(outcome, foreground.foregroundActivation)
 +            onOutcome(outcome)
-@@ -95,0 +98 @@ internal fun LedgerBluetoothPermissionGate(
+@@ -95,0 +102 @@ internal fun LedgerBluetoothPermissionGate(
 +}
-@@ -97,7 +100,38 @@ internal fun LedgerBluetoothPermissionGate(
+@@ -97,7 +104,40 @@ internal fun LedgerBluetoothPermissionGate(
 -    var handledEnableBluetoothNonce by rememberSaveable { mutableIntStateOf(0) }
 -    val enableBluetoothLauncher =
 -        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -3302,10 +3303,12 @@ index 957c4eaac..65d6764fd 100644
 +    canUse: () -> Boolean,
 +    onOutcome: (Boolean) -> Unit,
 +) {
++    val registration = rememberSaveable { UUID.randomUUID().toString() }
 +    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-+        prompt.recordAnswer(result.resultCode == Activity.RESULT_OK)
++        prompt.recordAnswer(registration, result.resultCode == Activity.RESULT_OK)
 +    }
-+    LaunchedEffect(activeEntry, request, prompt.answer) {
++    LaunchedEffect(registration, activeEntry, request, prompt.answer) {
++        prompt.attach(registration)
 +        val entry = router.activeEntry.value
 +        val inForeground = router.bluetoothLaunchOwner(sourceEntryId, null) != null && canUse()
 +        val answer = prompt.takeAnswer(entry, sourceEntryId, inForeground)
@@ -3315,10 +3318,10 @@ index 957c4eaac..65d6764fd 100644
 +            val owner = router.bluetoothLaunchOwner(sourceEntryId, request)
 +            if (owner != null && prompt.claimLaunch(owner, request.sequence)) {
 +                launcher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
-@@ -105,0 +140,2 @@ internal fun LedgerBluetoothPermissionGate(
+@@ -105,0 +146,2 @@ internal fun LedgerBluetoothPermissionGate(
 +    }
 +}
-@@ -107,6 +143,21 @@ internal fun LedgerBluetoothPermissionGate(
+@@ -107,6 +149,35 @@ internal fun LedgerBluetoothPermissionGate(
 -    LaunchedEffect(enableBluetoothRequestNonce) {
 -        val nonce = enableBluetoothRequestNonce
 -        if (nonce > 0 && nonce != handledEnableBluetoothNonce) {
@@ -3333,6 +3336,7 @@ index 957c4eaac..65d6764fd 100644
 +}
 +
 +internal class PendingBluetoothPrompt {
++    private var registration: String? = null
 +    private var lastLaunch: Pair<Long, Int>? = null
 +    private var launchedAt: Long? = null
 +    var answer by mutableStateOf<Boolean?>(null)
@@ -3340,22 +3344,31 @@ index 957c4eaac..65d6764fd 100644
 +
 +    val isInFlight get() = launchedAt != null
 +
++    fun attach(registration: String) {
++        if (this.registration == registration) return
++        // Rotation restores the launcher key. A new wallet host cannot receive that key's result.
++        this.registration = registration
++        lastLaunch = null
++        launchedAt = null
++        answer = null
++    }
++
 +    fun claimLaunch(owner: ActiveNavigationEntry, sequence: Int): Boolean {
 +        val launch = owner.routeActivation to sequence
 +        if (isInFlight || launch == lastLaunch) return false
 +        launchedAt = owner.routeActivation
 +        lastLaunch = launch
 +        return true
-@@ -115,5 +166,11 @@ internal fun LedgerBluetoothPermissionGate(
++    }
++
++    fun recordAnswer(registration: String, accepted: Boolean) {
++        if (this.registration == registration && isInFlight && answer == null) answer = accepted
+@@ -115,5 +186,7 @@ internal fun LedgerBluetoothPermissionGate(
 -    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
 -        if (permissionsState.allPermissionsGranted) {
 -            currentOnPermissionsGranted()
 -        } else if (isRequestAnswered) {
 -            currentOnPermissionsDenied(permissionsState.canRequestAgain())
-+    fun recordAnswer(accepted: Boolean) {
-+        if (isInFlight && answer == null) answer = accepted
-+    }
-+
 +    fun takeAnswer(entry: ActiveNavigationEntry?, sourceEntryId: String, inForeground: Boolean): Boolean? {
 +        val result = answer
 +        if (result == null || entry == null) return null
@@ -3363,7 +3376,7 @@ index 957c4eaac..65d6764fd 100644
 +        if (!sameVisit || inForeground) {
 +            launchedAt = null
 +            answer = null
-@@ -120,0 +178,22 @@ internal fun LedgerBluetoothPermissionGate(
+@@ -120,0 +194,22 @@ internal fun LedgerBluetoothPermissionGate(
 +        return result.takeIf { sameVisit && inForeground }
 +    }
 +}
@@ -3386,15 +3399,15 @@ index 957c4eaac..65d6764fd 100644
 +        allGranted -> PermissionOutcome.GRANTED
 +        previous?.outcome?.canAskAgain != null -> denial
 +        else -> return null
-@@ -121,0 +201 @@ internal fun LedgerBluetoothPermissionGate(
+@@ -121,0 +217 @@ internal fun LedgerBluetoothPermissionGate(
 +    return outcome.takeUnless { previous == PermissionObservation(it, foregroundActivation) }
-@@ -124,4 +204 @@ internal fun LedgerBluetoothPermissionGate(
+@@ -124,4 +220 @@ internal fun LedgerBluetoothPermissionGate(
 -/**
 - * Whether the system will still show the runtime dialog: Android reports a rationale exactly while
 - * the user has denied without choosing "don't ask again".
 - */
 +/** Android reports a rationale for a denial that can still be requested in the app. */
-@@ -132,4 +208,0 @@ private fun MultiplePermissionsState.canRequestAgain(): Boolean =
+@@ -132,4 +224,0 @@ private fun MultiplePermissionsState.canRequestAgain(): Boolean =
 -/**
 - * API 31 replaced the location-derived Bluetooth permissions with the scan/connect pair; below it
 - * the BLE scan still needs fine location. minSdk is 27, so both branches ship.
@@ -5642,10 +5655,10 @@ index 018fa19f5..676e1bd2b 100644
 -                ledgerProposalRepository = ledgerProposalRepository,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGateTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGateTest.kt
 new file mode 100644
-index 000000000..b38a2f0bd
+index 000000000..6294fa39c
 --- /dev/null
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGateTest.kt
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,316 @@
 +package co.electriccoin.zcash.ui.screen.connectledger.common
 +
 +import android.Manifest
@@ -5674,6 +5687,7 @@ index 000000000..b38a2f0bd
 +import org.robolectric.Shadows.shadowOf
 +import org.robolectric.annotation.Config
 +import kotlin.test.assertEquals
++import kotlin.test.assertNotEquals
 +
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34])
@@ -5689,8 +5703,10 @@ index 000000000..b38a2f0bd
 +    private val registry = RecordingRegistry()
 +    private val prompts = LedgerBluetoothPromptState()
 +    private val restoration = StateRestorationTester(compose)
++    private val gateMounted = mutableStateOf(true)
 +    private var allowed = true
 +    private var enabled = 0
++    private var enableDeclined = 0
 +    private var denials = 0
 +    private var grants = 0
 +
@@ -5842,6 +5858,51 @@ index 000000000..b38a2f0bd
 +        }
 +    }
 +
++    @Test
++    fun walletHostRemountReconcilesPermissionsWithAReplacementRegistration() {
++        showGate(original)
++        val originalCode = compose.runOnIdle { registry.permissions.single() }
++        unmountWalletHost()
++        compose.runOnIdle {
++            registry.dispatchResult(originalCode, mapOf(Manifest.permission.BLUETOOTH_SCAN to false))
++        }
++        remountWalletHost()
++        compose.runOnIdle {
++            assertEquals(2, registry.permissions.size)
++            val newCode = registry.permissions.last()
++            assertNotEquals(originalCode, newCode)
++            assertEquals(0, denials)
++            registry.dispatchResult(newCode, mapOf(Manifest.permission.BLUETOOTH_SCAN to false))
++        }
++        compose.runOnIdle { assertEquals(1, denials) }
++    }
++
++    @Test
++    fun walletHostRemountAllowsFreshBluetoothEnableAndIgnoresTheOldAnswer() {
++        showGate(original, granted = true)
++        compose.runOnIdle { enable.value = enable.value.nextAt(router, original.id) }
++        val originalCode = compose.runOnIdle { registry.enable.single() }
++        unmountWalletHost()
++        remountWalletHost()
++        compose.runOnIdle {
++            assertEquals(1, registry.enable.size)
++            enable.value = enable.value.nextAt(router, original.id)
++        }
++        compose.runOnIdle {
++            assertEquals(2, registry.enable.size)
++            val newCode = registry.enable.last()
++            assertNotEquals(originalCode, newCode)
++            registry.dispatchResult(originalCode, ActivityResult(Activity.RESULT_CANCELED, null))
++        }
++        compose.runOnIdle {
++            assertEquals(0, enableDeclined)
++            assertEquals(0, enabled)
++            val newCode = registry.enable.last()
++            registry.dispatchResult(newCode, ActivityResult(Activity.RESULT_OK, null))
++        }
++        compose.runOnIdle { assertEquals(1, enabled) }
++    }
++
 +    private fun showGate(entry: ActiveNavigationEntry, granted: Boolean = false) {
 +        val application = shadowOf(RuntimeEnvironment.getApplication())
 +        val permissions = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
@@ -5851,7 +5912,7 @@ index 000000000..b38a2f0bd
 +        }
 +        observer.update(entry)
 +        restoration.setContent {
-+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
++            if (gateMounted.value) CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
 +                LedgerBluetoothPermissionGate(
 +                    sourceEntryId = original.id,
 +                    prompts = prompts,
@@ -5861,10 +5922,26 @@ index 000000000..b38a2f0bd
 +                    onPermissionsGranted = { grants += 1 },
 +                    onPermissionsDenied = { denials += 1 },
 +                    onBluetoothEnabled = { enabled += 1 },
-+                    onBluetoothEnableDeclined = {},
++                    onBluetoothEnableDeclined = { enableDeclined += 1 },
 +                    navigationRouter = router,
 +                )
 +            }
++        }
++    }
++
++    private fun unmountWalletHost() {
++        compose.runOnIdle {
++            observer.close()
++            gateMounted.value = false
++        }
++        compose.waitForIdle()
++    }
++
++    private fun remountWalletHost() {
++        compose.runOnIdle {
++            observer = router.registerEntryObserver()
++            observer.update(original)
++            gateMounted.value = true
 +        }
 +    }
 +

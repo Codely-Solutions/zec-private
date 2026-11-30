@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalInspectionMode
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
@@ -23,6 +24,7 @@ import com.google.accompanist.permissions.MultiplePermissionsState
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.google.accompanist.permissions.shouldShowRationale
 import org.koin.compose.koinInject
+import java.util.UUID
 
 /** Dispatches Bluetooth system requests only for the Ledger entry that owns them. */
 @Composable
@@ -69,15 +71,17 @@ private fun BluetoothPermissions(
     onOutcome: (PermissionOutcome) -> Unit,
 ) {
     val prompt = prompts.permission
+    val registration = rememberSaveable { UUID.randomUUID().toString() }
     val required = remember { bluetoothPermissions() }
     val permissions = rememberMultiplePermissionsState(
         permissions = required,
-        onPermissionsResult = { result -> prompt.recordAnswer(required.all { result[it] == true }) },
+        onPermissionsResult = { result -> prompt.recordAnswer(registration, required.all { result[it] == true }) },
     )
 
     val allGranted = permissions.allPermissionsGranted
     val denial = if (permissions.canRequestAgain()) PermissionOutcome.ASK_AGAIN else PermissionOutcome.OPEN_SETTINGS
-    LaunchedEffect(activeEntry, request, prompt.answer, allGranted, denial) {
+    LaunchedEffect(registration, activeEntry, request, prompt.answer, allGranted, denial) {
+        prompt.attach(registration)
         val entry = router.activeEntry.value
         val foreground = router.bluetoothLaunchOwner(sourceEntryId, null)?.takeIf { canUse() }
         val answer = prompt.takeAnswer(entry, sourceEntryId, foreground != null)
@@ -122,10 +126,12 @@ private fun BluetoothEnable(
     canUse: () -> Boolean,
     onOutcome: (Boolean) -> Unit,
 ) {
+    val registration = rememberSaveable { UUID.randomUUID().toString() }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        prompt.recordAnswer(result.resultCode == Activity.RESULT_OK)
+        prompt.recordAnswer(registration, result.resultCode == Activity.RESULT_OK)
     }
-    LaunchedEffect(activeEntry, request, prompt.answer) {
+    LaunchedEffect(registration, activeEntry, request, prompt.answer) {
+        prompt.attach(registration)
         val entry = router.activeEntry.value
         val inForeground = router.bluetoothLaunchOwner(sourceEntryId, null) != null && canUse()
         val answer = prompt.takeAnswer(entry, sourceEntryId, inForeground)
@@ -148,12 +154,22 @@ internal class LedgerBluetoothPromptState {
 }
 
 internal class PendingBluetoothPrompt {
+    private var registration: String? = null
     private var lastLaunch: Pair<Long, Int>? = null
     private var launchedAt: Long? = null
     var answer by mutableStateOf<Boolean?>(null)
         private set
 
     val isInFlight get() = launchedAt != null
+
+    fun attach(registration: String) {
+        if (this.registration == registration) return
+        // Rotation restores the launcher key. A new wallet host cannot receive that key's result.
+        this.registration = registration
+        lastLaunch = null
+        launchedAt = null
+        answer = null
+    }
 
     fun claimLaunch(owner: ActiveNavigationEntry, sequence: Int): Boolean {
         val launch = owner.routeActivation to sequence
@@ -163,8 +179,8 @@ internal class PendingBluetoothPrompt {
         return true
     }
 
-    fun recordAnswer(accepted: Boolean) {
-        if (isInFlight && answer == null) answer = accepted
+    fun recordAnswer(registration: String, accepted: Boolean) {
+        if (this.registration == registration && isInFlight && answer == null) answer = accepted
     }
 
     fun takeAnswer(entry: ActiveNavigationEntry?, sourceEntryId: String, inForeground: Boolean): Boolean? {
