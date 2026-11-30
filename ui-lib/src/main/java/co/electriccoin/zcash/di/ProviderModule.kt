@@ -113,6 +113,8 @@ val providerModule =
                 migrationSyncedHook = lazy { get() },
                 migrationSyncGate = get(),
                 lastNetworkActivity = get(),
+                walletWriteAccess = get(),
+                transportAccess = get(),
                 provisioning = get(),
             )
         } bind SynchronizerProvider::class

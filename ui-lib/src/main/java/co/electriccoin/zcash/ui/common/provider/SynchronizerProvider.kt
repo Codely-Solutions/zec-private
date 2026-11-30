@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.lang.ref.WeakReference
+import java.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
 interface SynchronizerProvider {
@@ -76,6 +77,8 @@ class SynchronizerProviderImpl(
     private val migrationSyncedHook: Lazy<MigrationSyncedHook>,
     migrationSyncGate: WalletMigrationSyncGate,
     private val lastNetworkActivity: LastNetworkActivityStorageProvider,
+    private val walletWriteAccess: WalletWriteAccess,
+    private val transportAccess: WalletTransportAccess,
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
     provisioning: WalletProvisioning? = null,
 ) : SynchronizerProvider {
@@ -97,7 +100,7 @@ class SynchronizerProviderImpl(
 
     override fun hasRecordedSync(engine: Synchronizer): Boolean {
         val observed = recordedSync ?: return false
-        return observed.engine === engine && isCurrentEngine(engine) &&
+        return observed.engine === engine && ownsObservation(observed) &&
             observed.networkHeight == engine.networkHeight.value &&
             observed.scannedHeight == engine.fullyScannedHeight.value
     }
@@ -151,12 +154,12 @@ class SynchronizerProviderImpl(
                 }
             }
         }
-        val pendingReconciliation = Channel<Synchronizer>(Channel.CONFLATED)
+        val pendingReconciliation = Channel<SyncObservation>(Channel.CONFLATED)
         scope.launch {
-            for (engine in pendingReconciliation) {
-                if (isCurrentEngine(engine)) {
+            for (observation in pendingReconciliation) {
+                if (ownsObservation(observation)) {
                     runCatchingRecoverable {
-                        migrationSyncedHook.value.onSynced { isCurrentEngine(engine) }
+                        migrationSyncedHook.value.onSynced { ownsObservation(observation) }
                     }.onFailure {
                         Twig.warn { "Migration sync hook failed (${it.javaClass.simpleName})" }
                     }
@@ -170,9 +173,10 @@ class SynchronizerProviderImpl(
                     if (engine == null) {
                         emptyFlow()
                     } else {
+                        val wallet = walletWriteAccess.token()
                         combine(
                             engine.status, engine.networkHeight, engine.fullyScannedHeight,
-                        ) { status, tip, scanned -> status to SyncObservation(engine, tip, scanned) }
+                        ) { status, tip, scanned -> status to SyncObservation(engine, tip, scanned, wallet) }
                     }
                 }
                 .distinctUntilChanged()
@@ -182,16 +186,30 @@ class SynchronizerProviderImpl(
                     val updatedStatus = engine to status
                     val reachedSynced = previousStatus != updatedStatus && status == Synchronizer.Status.SYNCED
                     previousStatus = updatedStatus
-                    if (status == Synchronizer.Status.SYNCED && isCurrentEngine(engine)) {
-                        val outcome = runCatchingRecoverable { lastNetworkActivity.stampNow() }.onFailure {
-                            Twig.warn { "Wallet network activity unavailable (${it.javaClass.simpleName})" }
-                        }
-                        if (outcome.isSuccess || lastNetworkActivity.latestObserved != null) {
-                            recordedSync = observation
-                        }
-                        if (reachedSynced) pendingReconciliation.trySend(engine)
+                    if (status == Synchronizer.Status.SYNCED && ownsObservation(observation)) {
+                        recordSyncedObservation(observation)
+                        if (reachedSynced && ownsObservation(observation)) pendingReconciliation.trySend(observation)
                     }
                 }
+        }
+    }
+
+    private fun ownsObservation(observation: SyncObservation): Boolean =
+        walletWriteAccess.permits(observation.wallet) && isCurrentEngine(observation.engine) &&
+            !transportAccess.isRetired(observation.engine)
+
+    private suspend fun recordSyncedObservation(observation: SyncObservation) {
+        val outcome = runCatchingRecoverable {
+            lastNetworkActivity.stampWalletSync(walletWriteAccess, observation.wallet, observation.observedAt) {
+                ownsObservation(observation)
+            }
+        }.onFailure {
+            Twig.warn { "Wallet network activity unavailable (${it.javaClass.simpleName})" }
+        }
+        val observedLocally = outcome.isFailure &&
+            lastNetworkActivity.latestObserved?.isBefore(observation.observedAt) == false
+        if ((outcome.getOrNull() == true || observedLocally) && ownsObservation(observation)) {
+            recordedSync = observation
         }
     }
 
@@ -306,4 +324,7 @@ private data class SyncObservation(
     val engine: Synchronizer,
     val networkHeight: BlockHeight?,
     val scannedHeight: BlockHeight?,
-)
+    val wallet: Long,
+) {
+    val observedAt: Instant = Instant.now()
+}

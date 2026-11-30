@@ -36006,7 +36006,7 @@ index 1c946b382..d56790dbc 100644
 -org.jetbrains.kotlinx:kover-jvm-agent:0.9.7=koverJvmAgent,koverJvmReporter
 +org.jetbrains.kotlinx:kover-jvm-agent:0.9.11=koverJvmAgent,koverJvmReporter
 diff --git a/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt b/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt
-index 70f171d11..63e0323e7 100644
+index 70f171d11..e973b0b3c 100644
 --- a/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt
 +++ b/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt
 @@ -5,0 +6 @@ import kotlinx.coroutines.flow.Flow
@@ -36029,7 +36029,15 @@ index 70f171d11..63e0323e7 100644
 +    suspend fun putStringsWithRollback(values: Map<PreferenceKey, String?>): Unit =
 +        throw UnsupportedOperationException("This preference provider does not support grouped writes")
 +
-@@ -27,0 +46,4 @@ interface PreferenceProvider {
+@@ -23,0 +42,7 @@ interface PreferenceProvider {
++    /** Checks write ownership when the provider is ready to commit. */
++    suspend fun putLongIfAllowed(key: PreferenceKey, value: Long?, canCommit: () -> Boolean): Boolean {
++        if (!canCommit()) return false
++        putLong(key, value)
++        return true
++    }
++
+@@ -27,0 +53,4 @@ interface PreferenceProvider {
 +    /** Reads all requested values from the same preference state. */
 +    suspend fun getStringSnapshot(keys: Set<PreferenceKey>): Map<PreferenceKey, String?> =
 +        throw UnsupportedOperationException("This preference provider does not support grouped reads")
@@ -36041,7 +36049,7 @@ index 245c01c78..24b627df4 100644
 @@ -3 +2,0 @@ plugins {
 -    kotlin("android")
 diff --git a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt b/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt
-index 482d6da57..ba79b2b10 100644
+index 482d6da57..05f56f4d8 100644
 --- a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt
 +++ b/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt
 @@ -18 +18 @@ import kotlinx.coroutines.flow.Flow
@@ -36106,10 +36114,27 @@ index 482d6da57..ba79b2b10 100644
 @@ -86 +132 @@ class AndroidPreferenceProvider(
 -            editor.commit()
 +            editor.commitOrThrow()
-@@ -105 +151 @@ class AndroidPreferenceProvider(
+@@ -91,0 +138,4 @@ class AndroidPreferenceProvider(
++    override suspend fun putLong(key: PreferenceKey, value: Long?) {
++        putLongIfAllowed(key, value) { true }
++    }
++
+@@ -93 +143 @@ class AndroidPreferenceProvider(
+-    override suspend fun putLong(
++    override suspend fun putLongIfAllowed(
+@@ -95,2 +145,3 @@ class AndroidPreferenceProvider(
+-        value: Long?
+-    ) = withContext(dispatcher) {
++        value: Long?,
++        canCommit: () -> Boolean,
++    ): Boolean = withContext(dispatcher) {
+@@ -105,2 +156,3 @@ class AndroidPreferenceProvider(
 -            editor.commit()
+-            Unit
++            if (!canCommit()) return@withLock false
 +            editor.commitOrThrow()
-@@ -121 +167,6 @@ class AndroidPreferenceProvider(
++            true
+@@ -121 +173,6 @@ class AndroidPreferenceProvider(
 -            sharedPreferences.getString(key.key, null)
 +            mutex.withLock { sharedPreferences.getString(key.key, null) }
 +        }
@@ -36117,7 +36142,7 @@ index 482d6da57..ba79b2b10 100644
 +    override suspend fun getStringSnapshot(keys: Set<PreferenceKey>): Map<PreferenceKey, String?> =
 +        withContext(dispatcher) {
 +            mutex.withLock { keys.associateWith { sharedPreferences.getString(it.key, null) } }
-@@ -132,7 +183,9 @@ class AndroidPreferenceProvider(
+@@ -132,7 +189,9 @@ class AndroidPreferenceProvider(
 -            val editor = sharedPreferences.edit()
 -
 -            editor.clear()
@@ -36134,14 +36159,14 @@ index 482d6da57..ba79b2b10 100644
 +                    clearRevision.update { it + 1 }
 +                }
 +            }
-@@ -151 +204 @@ class AndroidPreferenceProvider(
+@@ -151 +210 @@ class AndroidPreferenceProvider(
 -                clearPipeline.collect {
 +                clearRevision.collect {
-@@ -156,3 +208,0 @@ class AndroidPreferenceProvider(
+@@ -156,3 +214,0 @@ class AndroidPreferenceProvider(
 -            // Kickstart the emissions
 -            trySend(Unit)
 -
-@@ -168,5 +218,3 @@ class AndroidPreferenceProvider(
+@@ -168,5 +224,3 @@ class AndroidPreferenceProvider(
 -            val editor = sharedPreferences.edit()
 -
 -            editor.remove(key.key)
@@ -36150,7 +36175,7 @@ index 482d6da57..ba79b2b10 100644
 +            mutex.withLock {
 +                sharedPreferences.edit().remove(key.key).commitOrThrow()
 +            }
-@@ -176 +224,6 @@ class AndroidPreferenceProvider(
+@@ -176 +230,6 @@ class AndroidPreferenceProvider(
 -    companion object Factory : AndroidPreferenceFactory by AndroidPreferenceFactoryImpl()
 +    companion object Factory : AndroidPreferenceFactory by AndroidPreferenceFactoryImpl() {
 +        // A failed disk commit can already have changed Android's in-memory value.
@@ -36158,23 +36183,23 @@ index 482d6da57..ba79b2b10 100644
 +            if (!commit()) throw IOException("Preference write could not be persisted")
 +        }
 +    }
-@@ -193,4 +246 @@ interface AndroidPreferenceFactory {
+@@ -193,4 +252 @@ interface AndroidPreferenceFactory {
 -     * to keep: this must complete before anything else opens [filename]. The app's only caller,
 -     * the wallet-less self-heal in `WalletRepositoryImpl.init`, awaits it before
 -     * `Synchronizer.erase` and runs only on the path where no wallet is stored, so no synchronizer
 -     * exists yet to be holding the SDK store open.
 +     * to keep. Run it before SDK initialization or after withdrawing the wallet from the SDK.
-@@ -198 +248 @@ interface AndroidPreferenceFactory {
+@@ -198 +254 @@ interface AndroidPreferenceFactory {
 -    suspend fun ensureEncryptedReadable(context: Context, filename: String) = Unit
 +    suspend fun ensureEncryptedReadable(context: Context, filename: String)
-@@ -234 +284 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+@@ -234 +290 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 -        withContext(Dispatchers.IO) { openEncrypted(context, filename) }
 +        withContext(Dispatchers.IO) { openEncrypted(context, filename, checkContents = true) }
-@@ -251 +301,2 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+@@ -251 +307,2 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 -        filename: String
 +        filename: String,
 +        checkContents: Boolean = false,
-@@ -258 +309,5 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+@@ -258 +315,5 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 -            create = { createEncryptedSharedPreferences(context, filename) },
 +            create = {
 +                createEncryptedSharedPreferences(context, filename).also {
@@ -44139,7 +44164,7 @@ index 1a21cd376..72fc1edf7 100644
 -        singleOf(::MetadataRepositoryImpl) bind MetadataRepository::class
 +        single { MetadataRepositoryImpl(get(), get(), get(), get(), get(), get()) } bind MetadataRepository::class
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/ProviderModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/ProviderModule.kt
-index 9c294ca9d..0d489b5c7 100644
+index 9c294ca9d..826be5be0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/ProviderModule.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/di/ProviderModule.kt
 @@ -22,0 +23,2 @@ import co.electriccoin.zcash.ui.common.provider.HttpClientProvider
@@ -44168,16 +44193,18 @@ index 9c294ca9d..0d489b5c7 100644
 +        singleOf(::WalletProvisioning)
 @@ -96 +107,0 @@ val providerModule =
 -        singleOf(::IsServerSelectionAutomaticProviderImpl) bind IsServerSelectionAutomaticProvider::class
-@@ -102,0 +114,3 @@ val providerModule =
+@@ -102,0 +114,5 @@ val providerModule =
 +                migrationSyncGate = get(),
 +                lastNetworkActivity = get(),
++                walletWriteAccess = get(),
++                transportAccess = get(),
 +                provisioning = get(),
-@@ -124 +138 @@ val providerModule =
+@@ -124 +140 @@ val providerModule =
 -        singleOf(::IsTorEnabledStorageProviderImpl) bind IsTorEnabledStorageProvider::class
 +        single<IsTorEnabledStorageProvider> { IsTorEnabledStorageProviderImpl(get(), get()) }
-@@ -129,0 +144 @@ val providerModule =
+@@ -129,0 +146 @@ val providerModule =
 +        single { QuoteRequestDiagnostics() }
-@@ -136,0 +152,3 @@ val providerModule =
+@@ -136,0 +154,3 @@ val providerModule =
 +        single {
 +            KrakenPriceProvider(get(), elapsedTimeMillis = get<GetMonotonicTimeProvider>()::invoke)
 +        } bind IndependentPriceProvider::class
@@ -51961,42 +51988,69 @@ index 000000000..ddecf716f
 +private const val REQUEST_INTERVAL_MILLIS = 1_000L
 +private const val FAILURE_BACKOFF_MILLIS = 60_000L
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/LastNetworkActivityStorageProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/LastNetworkActivityStorageProvider.kt
-index b4751fbf5..fd41fef1b 100644
+index b4751fbf5..bf3f35bbd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/LastNetworkActivityStorageProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/LastNetworkActivityStorageProvider.kt
-@@ -5,0 +6,2 @@ import co.electriccoin.zcash.preference.model.entry.TimestampPreferenceDefault
+@@ -5,0 +6,3 @@ import co.electriccoin.zcash.preference.model.entry.TimestampPreferenceDefault
++import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.sync.Mutex
 +import kotlinx.coroutines.sync.withLock
-@@ -9,3 +11,2 @@ import java.time.Instant
+@@ -9,3 +12,2 @@ import java.time.Instant
 - * Wallet-global (not per-account) store for the timestamp of the most recent successful
 - * network broadcast. Written by every migration transfer broadcast path; read by the two-lane
 - * scheduler to detect network stalls and determine whether a lane switch is warranted.
 + * Wallet-global timestamp for observed sync activity and completed scheduled crossings.
 + * The migration driver uses it to enforce the quiet period across callers and accounts.
-@@ -15,0 +17,3 @@ interface LastNetworkActivityStorageProvider {
+@@ -15,0 +18,3 @@ interface LastNetworkActivityStorageProvider {
 +    /** Latest observation in this process, available without suspending after a status sample. */
 +    val latestObserved: Instant?
 +
-@@ -27,0 +32,6 @@ class LastNetworkActivityStorageProviderImpl(
+@@ -18,0 +24,3 @@ interface LastNetworkActivityStorageProvider {
++    /** Records this observation only if its original sync still owns the commit. */
++    suspend fun stamp(observedAt: Instant, canCommit: () -> Boolean): Boolean
++
+@@ -27,0 +36,6 @@ class LastNetworkActivityStorageProviderImpl(
 +    private val writeLock = Mutex()
 +
 +    @Volatile
 +    override var latestObserved: Instant? = null
 +        private set
 +
-@@ -29 +39,7 @@ class LastNetworkActivityStorageProviderImpl(
+@@ -29 +43 @@ class LastNetworkActivityStorageProviderImpl(
 -        default.putValue(preferenceHolder(), Instant.now())
-+        writeLock.withLock {
-+            val now = Instant.now()
-+            val observed = maxOf(now, latestObserved ?: now)
-+            // Keep the local quiet window when saving the durable timestamp fails.
-+            latestObserved = observed
-+            default.putValue(preferenceHolder(), observed)
-+        }
-@@ -32 +48,2 @@ class LastNetworkActivityStorageProviderImpl(
++        stamp(Instant.now()) { true }
+@@ -32 +46,20 @@ class LastNetworkActivityStorageProviderImpl(
 -    override suspend fun get(): Instant? = default.getValue(preferenceHolder())
++    @Suppress("TooGenericExceptionCaught") // Retain the local observation if Android storage cannot open.
++    override suspend fun stamp(observedAt: Instant, canCommit: () -> Boolean): Boolean = writeLock.withLock {
++        val observed = maxOf(observedAt, latestObserved ?: observedAt)
++        val admit = {
++            // Keep the local quiet window if the admitted durable write fails.
++            canCommit().also { if (it) latestObserved = observed }
++        }
++        val preferences = try {
++            preferenceHolder()
++        } catch (e: CancellationException) {
++            throw e
++        } catch (e: Exception) {
++            admit()
++            throw e
++        }
++        preferences.putLongIfAllowed(default.key, observed.toEpochMilli(), admit)
++    }
++
 +    override suspend fun get(): Instant? =
 +        latestObserved ?: default.getValue(preferenceHolder()).let { persisted -> latestObserved ?: persisted }
+@@ -33,0 +67,9 @@ class LastNetworkActivityStorageProviderImpl(
++
++internal suspend fun LastNetworkActivityStorageProvider.stampWalletSync(
++    walletAccess: WalletWriteAccess,
++    wallet: Long,
++    observedAt: Instant,
++    isStillCurrent: () -> Boolean,
++): Boolean = walletAccess.write(wallet) {
++    isStillCurrent() && stamp(observedAt) { walletAccess.permits(wallet) && isStillCurrent() }
++} == true
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/LedgerAccountBindingProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/LedgerAccountBindingProvider.kt
 index 5d402994b..c719d7db8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/LedgerAccountBindingProvider.kt
@@ -53012,7 +53066,7 @@ index 4b2a09ed5..78ef2e276 100644
 @@ -77,0 +80 @@ class SwapAssetCacheProviderImpl(
 +        val contractAddress: String? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
-index 5ca17bee4..e84b2dcbe 100644
+index 5ca17bee4..7fe476603 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.WalletCoordinator
@@ -53025,21 +53079,24 @@ index 5ca17bee4..e84b2dcbe 100644
 +import kotlinx.coroutines.delay
 @@ -20,0 +25 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.collectLatest
-@@ -32,0 +38,2 @@ import kotlinx.coroutines.withContext
+@@ -32,0 +38,3 @@ import kotlinx.coroutines.withContext
 +import java.lang.ref.WeakReference
++import java.time.Instant
 +import kotlin.time.Duration.Companion.seconds
-@@ -40,0 +48,5 @@ interface SynchronizerProvider {
+@@ -40,0 +49,5 @@ interface SynchronizerProvider {
 +    fun isCurrentEngine(engine: Synchronizer): Boolean = synchronizer.value === engine
 +
 +    /** True after wallet-global activity for this engine's observed synced state was recorded. */
 +    fun hasRecordedSync(engine: Synchronizer): Boolean = false
 +
-@@ -64,0 +77,4 @@ class SynchronizerProviderImpl(
+@@ -64,0 +78,6 @@ class SynchronizerProviderImpl(
 +    migrationSyncGate: WalletMigrationSyncGate,
 +    private val lastNetworkActivity: LastNetworkActivityStorageProvider,
++    private val walletWriteAccess: WalletWriteAccess,
++    private val transportAccess: WalletTransportAccess,
 +    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
 +    provisioning: WalletProvisioning? = null,
-@@ -66,3 +82,4 @@ class SynchronizerProviderImpl(
+@@ -66,3 +85,4 @@ class SynchronizerProviderImpl(
 -    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 -
 -    override val error = MutableStateFlow<SynchronizerError?>(null)
@@ -53047,7 +53104,7 @@ index 5ca17bee4..e84b2dcbe 100644
 +    override val error = combine(engineError, migrationSyncGate.error) { engine, migration ->
 +        migration ?: engine
 +    }.stateIn(scope, SharingStarted.Eagerly, null)
-@@ -71,0 +89,16 @@ class SynchronizerProviderImpl(
+@@ -71,0 +92,16 @@ class SynchronizerProviderImpl(
 +    @Volatile
 +    private var rebuildingEngine: WeakReference<Synchronizer>? = null
 +
@@ -53059,15 +53116,15 @@ index 5ca17bee4..e84b2dcbe 100644
 +
 +    override fun hasRecordedSync(engine: Synchronizer): Boolean {
 +        val observed = recordedSync ?: return false
-+        return observed.engine === engine && isCurrentEngine(engine) &&
++        return observed.engine === engine && ownsObservation(observed) &&
 +            observed.networkHeight == engine.networkHeight.value &&
 +            observed.scannedHeight == engine.fullyScannedHeight.value
 +    }
 +
-@@ -83 +116 @@ class SynchronizerProviderImpl(
+@@ -83 +119 @@ class SynchronizerProviderImpl(
 -                                error.update { new }
 +                                engineError.update { new }
-@@ -102,0 +136,19 @@ class SynchronizerProviderImpl(
+@@ -102,0 +139,19 @@ class SynchronizerProviderImpl(
 +        if (provisioning != null) {
 +            scope.launch(Dispatchers.IO) {
 +                synchronizer.flatMapLatest { engine ->
@@ -53086,14 +53143,14 @@ index 5ca17bee4..e84b2dcbe 100644
 +                }
 +            }
 +        }
-+        val pendingReconciliation = Channel<Synchronizer>(Channel.CONFLATED)
-@@ -104,2 +156,22 @@ class SynchronizerProviderImpl(
++        val pendingReconciliation = Channel<SyncObservation>(Channel.CONFLATED)
+@@ -104,2 +159,23 @@ class SynchronizerProviderImpl(
 -            synchronizer
 -                .flatMapLatest { s -> s?.status ?: emptyFlow() }
-+            for (engine in pendingReconciliation) {
-+                if (isCurrentEngine(engine)) {
++            for (observation in pendingReconciliation) {
++                if (ownsObservation(observation)) {
 +                    runCatchingRecoverable {
-+                        migrationSyncedHook.value.onSynced { isCurrentEngine(engine) }
++                        migrationSyncedHook.value.onSynced { ownsObservation(observation) }
 +                    }.onFailure {
 +                        Twig.warn { "Migration sync hook failed (${it.javaClass.simpleName})" }
 +                    }
@@ -53107,12 +53164,13 @@ index 5ca17bee4..e84b2dcbe 100644
 +                    if (engine == null) {
 +                        emptyFlow()
 +                    } else {
++                        val wallet = walletWriteAccess.token()
 +                        combine(
 +                            engine.status, engine.networkHeight, engine.fullyScannedHeight,
-+                        ) { status, tip, scanned -> status to SyncObservation(engine, tip, scanned) }
++                        ) { status, tip, scanned -> status to SyncObservation(engine, tip, scanned, wallet) }
 +                    }
 +                }
-@@ -107,4 +179,14 @@ class SynchronizerProviderImpl(
+@@ -107,4 +183,9 @@ class SynchronizerProviderImpl(
 -                .collect { status ->
 -                    if (status == Synchronizer.Status.SYNCED) {
 -                        runCatching { migrationSyncedHook.value.onSynced() }
@@ -53123,33 +53181,51 @@ index 5ca17bee4..e84b2dcbe 100644
 +                    val updatedStatus = engine to status
 +                    val reachedSynced = previousStatus != updatedStatus && status == Synchronizer.Status.SYNCED
 +                    previousStatus = updatedStatus
-+                    if (status == Synchronizer.Status.SYNCED && isCurrentEngine(engine)) {
-+                        val outcome = runCatchingRecoverable { lastNetworkActivity.stampNow() }.onFailure {
-+                            Twig.warn { "Wallet network activity unavailable (${it.javaClass.simpleName})" }
-+                        }
-+                        if (outcome.isSuccess || lastNetworkActivity.latestObserved != null) {
-+                            recordedSync = observation
-+                        }
-+                        if (reachedSynced) pendingReconciliation.trySend(engine)
-@@ -120 +202 @@ class SynchronizerProviderImpl(
++                    if (status == Synchronizer.Status.SYNCED && ownsObservation(observation)) {
++                        recordSyncedObservation(observation)
++                        if (reachedSynced && ownsObservation(observation)) pendingReconciliation.trySend(observation)
+@@ -115,0 +197,19 @@ class SynchronizerProviderImpl(
++    private fun ownsObservation(observation: SyncObservation): Boolean =
++        walletWriteAccess.permits(observation.wallet) && isCurrentEngine(observation.engine) &&
++            !transportAccess.isRetired(observation.engine)
++
++    private suspend fun recordSyncedObservation(observation: SyncObservation) {
++        val outcome = runCatchingRecoverable {
++            lastNetworkActivity.stampWalletSync(walletWriteAccess, observation.wallet, observation.observedAt) {
++                ownsObservation(observation)
++            }
++        }.onFailure {
++            Twig.warn { "Wallet network activity unavailable (${it.javaClass.simpleName})" }
++        }
++        val observedLocally = outcome.isFailure &&
++            lastNetworkActivity.latestObserved?.isBefore(observation.observedAt) == false
++        if ((outcome.getOrNull() == true || observedLocally) && ownsObservation(observation)) {
++            recordedSync = observation
++        }
++    }
++
+@@ -120 +220 @@ class SynchronizerProviderImpl(
 -                .first()
 +                .first { isCurrentEngine(it) }
-@@ -135,0 +218 @@ class SynchronizerProviderImpl(
+@@ -135,0 +236 @@ class SynchronizerProviderImpl(
 +        rebuildingEngine = walletCoordinator.synchronizer.value?.let(::WeakReference)
-@@ -148 +231 @@ class SynchronizerProviderImpl(
+@@ -148 +249 @@ class SynchronizerProviderImpl(
 -            Twig.error { "WALLET - Error Processor: $error" }
 +            Twig.error { "Wallet processor failed" }
-@@ -157 +240 @@ class SynchronizerProviderImpl(
+@@ -157 +258 @@ class SynchronizerProviderImpl(
 -            Twig.error { "WALLET - Error Setup: $error" }
 +            Twig.error { "Wallet synchronizer setup failed" }
-@@ -219,0 +303,7 @@ internal fun SynchronizerProvider.rawWalletBalances(): Flow<Map<AccountUuid, Acc
+@@ -219,0 +321,10 @@ internal fun SynchronizerProvider.rawWalletBalances(): Flow<Map<AccountUuid, Acc
 +
 +
 +private data class SyncObservation(
 +    val engine: Synchronizer,
 +    val networkHeight: BlockHeight?,
 +    val scannedHeight: BlockHeight?,
-+)
++    val wallet: Long,
++) {
++    val observedAt: Instant = Instant.now()
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletActionAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletActionAccess.kt
 new file mode 100644
 index 000000000..38e86940c
@@ -81766,39 +81842,44 @@ index 000000000..bf45e534a
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/work/SyncWorker.kt b/ui-lib/src/main/java/co/electriccoin/zcash/work/SyncWorker.kt
-index a78f2bce2..99e67b648 100644
+index a78f2bce2..df0bcff94 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/work/SyncWorker.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/work/SyncWorker.kt
 @@ -12 +12 @@ import cash.z.ecc.android.sdk.Synchronizer
 -import cash.z.ecc.android.sdk.model.PercentDecimal
 +import co.electriccoin.zcash.global.WalletSdkTransportGate
-@@ -16,0 +17,2 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -16,0 +17,4 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.common.provider.stampWalletSync
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
-@@ -18 +20 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -18 +22 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 -import kotlinx.coroutines.flow.collect
 +import kotlinx.coroutines.flow.Flow
-@@ -19,0 +22 @@ import kotlinx.coroutines.flow.combine
+@@ -19,0 +24 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.distinctUntilChanged
-@@ -20,0 +24 @@ import kotlinx.coroutines.flow.emptyFlow
+@@ -20,0 +26 @@ import kotlinx.coroutines.flow.emptyFlow
 +import kotlinx.coroutines.flow.first
-@@ -22 +26,2 @@ import kotlinx.coroutines.flow.flatMapLatest
+@@ -22 +28,2 @@ import kotlinx.coroutines.flow.flatMapLatest
 -import kotlinx.coroutines.flow.takeWhile
 +import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
-@@ -51,0 +57 @@ class SyncWorker(
+@@ -30,0 +38 @@ import org.koin.core.component.inject
++import java.time.Instant as ObservationTime
+@@ -51,0 +60 @@ class SyncWorker(
 +    private val resetProgressStore: ResetProgressStore by inject()
-@@ -52,0 +59,2 @@ class SyncWorker(
+@@ -52,0 +62,3 @@ class SyncWorker(
 +    private val transportGate: WalletSdkTransportGate by inject()
++    private val transportAccess: WalletTransportAccess by inject()
 +    private val walletWriteAccess: WalletWriteAccess by inject()
-@@ -54 +61,0 @@ class SyncWorker(
+@@ -54 +65,0 @@ class SyncWorker(
 -    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -56,2 +63,2 @@ class SyncWorker(
+@@ -56,2 +67,2 @@ class SyncWorker(
 -        if (migrationGate.isMigrationActive()) {
 -            Twig.debug { "BG Sync: migration active — Lane A supersedes, skipping." }
 +        if (resetProgressStore.isPending.value || transportGate.inputSuspended || migrationGate.isMigrationActive()) {
 +            Twig.debug { "BG Sync: wallet input is paused; skipping" }
-@@ -63,13 +70,5 @@ class SyncWorker(
+@@ -63,13 +74,5 @@ class SyncWorker(
 -        synchronizerProvider.synchronizer
 -            .flatMapLatest {
 -                Twig.debug { "BG Sync: synchronizer: $it" }
@@ -81816,28 +81897,26 @@ index a78f2bce2..99e67b648 100644
 +            reset || transport
 +        }
 +        val wallet = walletWriteAccess.token()
-+        val observedEngine = awaitBackgroundSync(synchronizerProvider.synchronizer, suspended)
-@@ -79 +78,11 @@ class SyncWorker(
++        val observed = awaitBackgroundSync(synchronizerProvider.synchronizer, suspended)
+@@ -79 +82,6 @@ class SyncWorker(
 -        lastNetworkActivity.stampNow()
-+        if (observedEngine != null) {
-+            recordBackgroundSync(
-+                walletWriteAccess,
-+                wallet,
-+                isStillCurrent = {
-+                    synchronizerProvider.isCurrentEngine(observedEngine) && !transportGate.inputSuspended &&
-+                        !resetProgressStore.isPending.value
-+                },
-+                stamp = lastNetworkActivity::stampNow,
-+            )
++        if (observed != null) {
++            lastNetworkActivity.stampWalletSync(walletWriteAccess, wallet, observed.time) {
++                synchronizerProvider.isCurrentEngine(observed.engine) && !transportAccess.isRetired(observed.engine) &&
++                    !resetProgressStore.isPending.value
++            }
 +        }
-@@ -140,5 +149,34 @@ class SyncWorker(
+@@ -140,5 +148,34 @@ class SyncWorker(
 -// Enhancement to this implementation would be returning a better status information
 -private data class StatusAndProgress(
 -    val status: Synchronizer.Status,
 -    val progress: PercentDecimal
 -)
 +@OptIn(ExperimentalCoroutinesApi::class)
-+internal suspend fun awaitBackgroundSync(synchronizers: Flow<Synchronizer?>, suspended: Flow<Boolean>): Synchronizer? =
++internal suspend fun awaitBackgroundSync(
++    synchronizers: Flow<Synchronizer?>,
++    suspended: Flow<Boolean>,
++): BackgroundSyncCompletion? =
 +    suspended.distinctUntilChanged().flatMapLatest { interrupted ->
 +        if (interrupted) {
 +            flowOf(null)
@@ -81848,24 +81927,21 @@ index a78f2bce2..99e67b648 100644
 +        }
 +    }.first()
 +
-+internal suspend fun recordBackgroundSync(
-+    walletWriteAccess: WalletWriteAccess,
-+    wallet: Long,
-+    isStillCurrent: () -> Boolean,
-+    stamp: suspend () -> Unit,
-+) {
-+    walletWriteAccess.write(wallet) {
-+        if (isStillCurrent()) stamp()
-+    }
-+}
++internal data class BackgroundSyncCompletion(val engine: Synchronizer, val time: ObservationTime)
 +
-+private fun Synchronizer.observeBackgroundSyncAttempt(): Flow<Synchronizer?> = flow {
++private fun Synchronizer.observeBackgroundSyncAttempt(): Flow<BackgroundSyncCompletion?> = flow {
 +    var sawWork = false
 +    status.collect {
 +        when (it) {
 +            Synchronizer.Status.INITIALIZING, Synchronizer.Status.SYNCING -> sawWork = true
-+            Synchronizer.Status.DISCONNECTED, Synchronizer.Status.SYNCED ->
-+                emit(this@observeBackgroundSyncAttempt.takeIf { sawWork })
++            Synchronizer.Status.DISCONNECTED, Synchronizer.Status.SYNCED -> {
++                val observed = if (sawWork) {
++                    BackgroundSyncCompletion(this@observeBackgroundSyncAttempt, ObservationTime.now())
++                } else {
++                    null
++                }
++                emit(observed)
++            }
 +            else -> Unit
 +        }
 +    }
@@ -97994,6 +98070,88 @@ index cffe4775f..892206c78 100644
 +                            responseDate?.let { HttpHeaders.Date to listOf(it) },
 +                            responseAge?.let { HttpHeaders.Age to listOf(it) },
 +                        ).toTypedArray())
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/LastNetworkActivityStorageProviderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/LastNetworkActivityStorageProviderTest.kt
+new file mode 100644
+index 000000000..5f404c35f
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/LastNetworkActivityStorageProviderTest.kt
+@@ -0,0 +1,76 @@
++package co.electriccoin.zcash.ui.common.provider
++
++import android.content.Context
++import cash.z.ecc.android.sdk.Synchronizer
++import co.electriccoin.zcash.preference.AndroidPreferenceProvider
++import co.electriccoin.zcash.preference.StandardPreferenceProvider
++import co.electriccoin.zcash.preference.model.entry.PreferenceKey
++import io.mockk.coEvery
++import io.mockk.mockk
++import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.async
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.TestScope
++import kotlinx.coroutines.test.runTest
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import java.time.Instant
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class LastNetworkActivityStorageProviderTest {
++    private val key = PreferenceKey("last_network_activity_epoch")
++    private val initial = Instant.ofEpochMilli(1000L)
++    private val later = Instant.ofEpochMilli(2000L)
++
++    @Test
++    fun retirementWhileObservationWaitsOnTimestampStorageKeepsTheOriginalTime() = runTest {
++        val (stamp, preferences) = timestampStorage()
++        val engine = mockk<Synchronizer>()
++        val transport = WalletTransportAccess()
++        val wallet = WalletWriteAccess()
++        val first = async(start = CoroutineStart.UNDISPATCHED) { stamp.stamp(initial) { true } }
++        val waiting = async(start = CoroutineStart.UNDISPATCHED) {
++            stamp.stampWalletSync(wallet, wallet.token(), later) { !transport.isRetired(engine) }
++        }
++        transport.retire(engine)
++
++        assertTrue(first.await())
++        assertFalse(waiting.await())
++        assertEquals(initial, stamp.latestObserved)
++        assertEquals(initial.toEpochMilli(), preferences.getLong(key))
++    }
++
++    @Test
++    fun retirementAfterStorageAdmissionButBeforeAndroidCommitPreventsTheWrite() = runTest {
++        val (stamp, preferences) = timestampStorage()
++        assertTrue(stamp.stamp(initial) { true })
++        val engine = mockk<Synchronizer>()
++        val transport = WalletTransportAccess()
++        val wallet = WalletWriteAccess()
++        val waiting = async(start = CoroutineStart.UNDISPATCHED) {
++            stamp.stampWalletSync(wallet, wallet.token(), later) { !transport.isRetired(engine) }
++        }
++        assertFalse(waiting.isCompleted)
++        transport.retire(engine)
++
++        assertFalse(waiting.await())
++        assertEquals(initial, stamp.latestObserved)
++        assertEquals(initial.toEpochMilli(), preferences.getLong(key))
++    }
++
++    private fun TestScope.timestampStorage(): Pair<LastNetworkActivityStorageProvider, AndroidPreferenceProvider> {
++        val shared = RuntimeEnvironment.getApplication().getSharedPreferences("sync-observation", Context.MODE_PRIVATE)
++        val preferences = AndroidPreferenceProvider(shared, StandardTestDispatcher(testScheduler, "preference I/O"))
++        val holder = mockk<StandardPreferenceProvider> {
++            coEvery { this@mockk.invoke() } returns preferences
++        }
++        return LastNetworkActivityStorageProviderImpl(holder) to preferences
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/LedgerAccountBindingProviderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/LedgerAccountBindingProviderTest.kt
 index 41bd5bab5..7fee2fdc0 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/LedgerAccountBindingProviderTest.kt
@@ -98524,10 +98682,10 @@ index 000000000..b15a14480
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderMigrationDiagnosticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderMigrationDiagnosticsTest.kt
 new file mode 100644
-index 000000000..29017e90b
+index 000000000..02feef6ef
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderMigrationDiagnosticsTest.kt
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,211 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -98570,7 +98728,8 @@ index 000000000..29017e90b
 +            every { resetSynchronizer() } returns Unit
 +        }
 +        val provider = SynchronizerProviderImpl(
-+            coordinator, mockk(), lazyOf(mockk()), WalletMigrationSyncGate(), mockk(), backgroundScope,
++            coordinator, mockk(), lazyOf(mockk()), WalletMigrationSyncGate(), mockk(),
++            WalletWriteAccess(), WalletTransportAccess(), backgroundScope,
 +        )
 +        assertSame(engine, provider.synchronizer.value)
 +        assertTrue(provider.isCurrentEngine(engine))
@@ -98607,9 +98766,10 @@ index 000000000..29017e90b
 +        val handedOffOwner = CompletableDeferred<() -> Boolean>()
 +        val finishReconciliation = CompletableDeferred<Unit>()
 +        val activity = mockk<LastNetworkActivityStorageProvider> {
-+            coEvery { stampNow() } coAnswers {
++            coEvery { stamp(any(), any()) } coAnswers {
 +                runningStamp.complete(Unit)
 +                allowStamp.await()
++                secondArg<() -> Boolean>()()
 +            }
 +        }
 +        val hook = mockk<MigrationSyncedHook> {
@@ -98620,7 +98780,8 @@ index 000000000..29017e90b
 +            }
 +        }
 +        val provider = SynchronizerProviderImpl(
-+            coordinator, mockk(), lazyOf(hook), WalletMigrationSyncGate(), activity, backgroundScope,
++            coordinator, mockk(), lazyOf(hook), WalletMigrationSyncGate(), activity,
++            WalletWriteAccess(), WalletTransportAccess(), backgroundScope,
 +        )
 +        runCurrent()
 +
@@ -98651,6 +98812,45 @@ index 000000000..29017e90b
 +    }
 +
 +    @Test
++    fun retiringTheEndpointDuringStampAdmissionDoesNotRecordOrReconcileItsSync() = runTest {
++        val status = MutableStateFlow(Synchronizer.Status.SYNCING)
++        val engine = mockk<Synchronizer>(relaxed = true) {
++            every { this@mockk.status } returns status
++            every { networkHeight } returns MutableStateFlow(BlockHeight.new(100))
++            every { fullyScannedHeight } returns MutableStateFlow(null)
++        }
++        val coordinator = mockk<WalletCoordinator> {
++            every { synchronizer } returns MutableStateFlow<Synchronizer?>(engine)
++            every { isSeedMismatch } returns MutableStateFlow(false)
++        }
++        val started = CompletableDeferred<Unit>()
++        val finish = CompletableDeferred<Unit>()
++        val activity = mockk<LastNetworkActivityStorageProvider> {
++            coEvery { stamp(any(), any()) } coAnswers {
++                started.complete(Unit)
++                finish.await()
++                secondArg<() -> Boolean>()()
++            }
++        }
++        val hook = mockk<MigrationSyncedHook>(relaxed = true)
++        val transport = WalletTransportAccess()
++        val provider = SynchronizerProviderImpl(
++            coordinator, mockk(), lazyOf(hook), WalletMigrationSyncGate(), activity,
++            WalletWriteAccess(), transport, backgroundScope,
++        )
++        runCurrent()
++        status.value = Synchronizer.Status.SYNCED
++        started.await()
++        transport.retire(engine)
++        finish.complete(Unit)
++        runCurrent()
++
++        assertTrue(provider.isCurrentEngine(engine))
++        assertFalse(provider.hasRecordedSync(engine))
++        coVerify(exactly = 0) { hook.onSynced(any()) }
++    }
++
++    @Test
 +    fun syncedHookFailureKeepsRawDetailsPrivateAndNextSyncRetries() = runTest {
 +        val status = MutableStateFlow(Synchronizer.Status.SYNCING)
 +        val tip = MutableStateFlow<BlockHeight?>(BlockHeight.new(100))
@@ -98668,9 +98868,12 @@ index 000000000..29017e90b
 +            coEvery { onSynced(any()) } throws IllegalStateException(detail)
 +        }
 +        ShadowLog.clear()
-+        val activity = mockk<LastNetworkActivityStorageProvider>(relaxed = true)
++        val activity = mockk<LastNetworkActivityStorageProvider> {
++            coEvery { stamp(any(), any()) } coAnswers { secondArg<() -> Boolean>()() }
++        }
 +        SynchronizerProviderImpl(
-+            coordinator, mockk(), lazyOf(hook), WalletMigrationSyncGate(), activity, backgroundScope,
++            coordinator, mockk(), lazyOf(hook), WalletMigrationSyncGate(), activity,
++            WalletWriteAccess(), WalletTransportAccess(), backgroundScope,
 +        )
 +        runCurrent()
 +
@@ -98678,7 +98881,7 @@ index 000000000..29017e90b
 +        runCurrent()
 +        coVerify(exactly = 1) { hook.onSynced(any()) }
 +        coVerifyOrder {
-+            activity.stampNow()
++            activity.stamp(any(), any())
 +            hook.onSynced(any())
 +        }
 +        val logs = ShadowLog.getLogs()
@@ -98691,7 +98894,7 @@ index 000000000..29017e90b
 +        status.value = Synchronizer.Status.SYNCED
 +        runCurrent()
 +        coVerify(exactly = 2) { hook.onSynced(any()) }
-+        coVerify(exactly = 2) { activity.stampNow() }
++        coVerify(exactly = 2) { activity.stamp(any(), any()) }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletActionAccessTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletActionAccessTest.kt
@@ -130577,14 +130780,17 @@ index 000000000..62b0800ea
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/work/SyncWorkerTransportTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/work/SyncWorkerTransportTest.kt
 new file mode 100644
-index 000000000..4458a426a
+index 000000000..2e2c86b91
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/work/SyncWorkerTransportTest.kt
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,130 @@
 +package co.electriccoin.zcash.work
 +
 +import cash.z.ecc.android.sdk.Synchronizer
++import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.common.provider.stampWalletSync
++import io.mockk.coVerify
 +import io.mockk.every
 +import io.mockk.mockk
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -130594,10 +130800,10 @@ index 000000000..4458a426a
 +import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlin.test.Test
-+import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertNull
 +import kotlin.test.assertSame
++import java.time.Instant
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class SyncWorkerTransportTest {
@@ -130627,7 +130833,7 @@ index 000000000..4458a426a
 +        val restarted = async { awaitBackgroundSync(sync, suspended) }
 +        runCurrent()
 +        currentStatus.value = Synchronizer.Status.SYNCED
-+        assertSame(synchronizer, restarted.await())
++        assertSame(synchronizer, restarted.await()?.engine)
 +    }
 +
 +    @Test
@@ -130646,7 +130852,7 @@ index 000000000..4458a426a
 +        val waiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
 +        runCurrent()
 +        currentStatus.value = Synchronizer.Status.DISCONNECTED
-+        assertSame(synchronizer, waiting.await())
++        assertSame(synchronizer, waiting.await()?.engine)
 +    }
 +
 +    @Test
@@ -130676,14 +130882,17 @@ index 000000000..4458a426a
 +        val awaiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
 +        runCurrent()
 +        currentStatus.value = Synchronizer.Status.SYNCED
-+        val observed = awaiting.await()
-+        assertSame(synchronizer, observed)
++        val observed = checkNotNull(awaiting.await())
++        assertSame(synchronizer, observed.engine)
 +        sync.value = mockk()
 +
 +        val wallet = WalletWriteAccess()
-+        var stamps = 0
-+        recordBackgroundSync(wallet, wallet.token(), { observed === sync.value }) { stamps += 1 }
-+        assertEquals(0, stamps)
++        val timestamps = mockk<LastNetworkActivityStorageProvider>()
++        val recorded = timestamps.stampWalletSync(wallet, wallet.token(), observed.time) {
++            observed.engine === sync.value
++        }
++        assertFalse(recorded)
++        coVerify(exactly = 0) { timestamps.stamp(any(), any()) }
 +    }
 +
 +    @Test
@@ -130694,15 +130903,15 @@ index 000000000..4458a426a
 +        val busy = async { wallet.write(generation) { release.await() } }
 +        runCurrent()
 +
-+        var stamps = 0
-+        val record = async { recordBackgroundSync(wallet, generation, { true }) { stamps += 1 } }
++        val timestamps = mockk<LastNetworkActivityStorageProvider>()
++        val record = async { timestamps.stampWalletSync(wallet, generation, Instant.EPOCH) { true } }
 +        val reset = async { wallet.beginReset() }
 +        runCurrent()
 +        release.complete(Unit)
 +        busy.await()
-+        record.await()
++        assertFalse(record.await())
 +        reset.await()
-+        assertEquals(0, stamps)
++        coVerify(exactly = 0) { timestamps.stamp(any(), any()) }
 +    }
 +}
 diff --git a/ui-lib/src/test/resources/swap-catalog-admission.json b/ui-lib/src/test/resources/swap-catalog-admission.json

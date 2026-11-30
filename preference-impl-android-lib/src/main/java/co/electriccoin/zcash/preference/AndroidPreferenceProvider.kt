@@ -135,11 +135,16 @@ class AndroidPreferenceProvider(
         }
     }
 
+    override suspend fun putLong(key: PreferenceKey, value: Long?) {
+        putLongIfAllowed(key, value) { true }
+    }
+
     @SuppressLint("ApplySharedPref")
-    override suspend fun putLong(
+    override suspend fun putLongIfAllowed(
         key: PreferenceKey,
-        value: Long?
-    ) = withContext(dispatcher) {
+        value: Long?,
+        canCommit: () -> Boolean,
+    ): Boolean = withContext(dispatcher) {
         mutex.withLock {
             val editor = sharedPreferences.edit()
 
@@ -148,8 +153,9 @@ class AndroidPreferenceProvider(
             } else {
                 editor.remove(key.key)
             }
+            if (!canCommit()) return@withLock false
             editor.commitOrThrow()
-            Unit
+            true
         }
     }
 

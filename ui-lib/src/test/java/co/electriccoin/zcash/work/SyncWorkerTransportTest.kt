@@ -1,7 +1,10 @@
 package co.electriccoin.zcash.work
 
 import cash.z.ecc.android.sdk.Synchronizer
+import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.provider.stampWalletSync
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -11,10 +14,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import java.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SyncWorkerTransportTest {
@@ -44,7 +47,7 @@ class SyncWorkerTransportTest {
         val restarted = async { awaitBackgroundSync(sync, suspended) }
         runCurrent()
         currentStatus.value = Synchronizer.Status.SYNCED
-        assertSame(synchronizer, restarted.await())
+        assertSame(synchronizer, restarted.await()?.engine)
     }
 
     @Test
@@ -63,7 +66,7 @@ class SyncWorkerTransportTest {
         val waiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
         runCurrent()
         currentStatus.value = Synchronizer.Status.DISCONNECTED
-        assertSame(synchronizer, waiting.await())
+        assertSame(synchronizer, waiting.await()?.engine)
     }
 
     @Test
@@ -93,14 +96,17 @@ class SyncWorkerTransportTest {
         val awaiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
         runCurrent()
         currentStatus.value = Synchronizer.Status.SYNCED
-        val observed = awaiting.await()
-        assertSame(synchronizer, observed)
+        val observed = checkNotNull(awaiting.await())
+        assertSame(synchronizer, observed.engine)
         sync.value = mockk()
 
         val wallet = WalletWriteAccess()
-        var stamps = 0
-        recordBackgroundSync(wallet, wallet.token(), { observed === sync.value }) { stamps += 1 }
-        assertEquals(0, stamps)
+        val timestamps = mockk<LastNetworkActivityStorageProvider>()
+        val recorded = timestamps.stampWalletSync(wallet, wallet.token(), observed.time) {
+            observed.engine === sync.value
+        }
+        assertFalse(recorded)
+        coVerify(exactly = 0) { timestamps.stamp(any(), any()) }
     }
 
     @Test
@@ -111,14 +117,14 @@ class SyncWorkerTransportTest {
         val busy = async { wallet.write(generation) { release.await() } }
         runCurrent()
 
-        var stamps = 0
-        val record = async { recordBackgroundSync(wallet, generation, { true }) { stamps += 1 } }
+        val timestamps = mockk<LastNetworkActivityStorageProvider>()
+        val record = async { timestamps.stampWalletSync(wallet, generation, Instant.EPOCH) { true } }
         val reset = async { wallet.beginReset() }
         runCurrent()
         release.complete(Unit)
         busy.await()
-        record.await()
+        assertFalse(record.await())
         reset.await()
-        assertEquals(0, stamps)
+        coVerify(exactly = 0) { timestamps.stamp(any(), any()) }
     }
 }

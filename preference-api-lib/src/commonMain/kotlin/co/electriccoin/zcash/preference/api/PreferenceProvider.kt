@@ -39,6 +39,13 @@ interface PreferenceProvider {
         value: Long?
     )
 
+    /** Checks write ownership when the provider is ready to commit. */
+    suspend fun putLongIfAllowed(key: PreferenceKey, value: Long?, canCommit: () -> Boolean): Boolean {
+        if (!canCommit()) return false
+        putLong(key, value)
+        return true
+    }
+
     suspend fun getLong(key: PreferenceKey): Long?
 
     suspend fun getString(key: PreferenceKey): String?

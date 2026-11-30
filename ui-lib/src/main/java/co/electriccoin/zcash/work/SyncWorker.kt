@@ -14,7 +14,9 @@ import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.migration.MigrationGate
 import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.provider.stampWalletSync
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -33,6 +35,7 @@ import kotlinx.datetime.toLocalDateTime
 import kotlinx.datetime.until
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.time.Instant as ObservationTime
 import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -57,6 +60,7 @@ class SyncWorker(
     private val resetProgressStore: ResetProgressStore by inject()
     private val lastNetworkActivity: LastNetworkActivityStorageProvider by inject()
     private val transportGate: WalletSdkTransportGate by inject()
+    private val transportAccess: WalletTransportAccess by inject()
     private val walletWriteAccess: WalletWriteAccess by inject()
 
     override suspend fun doWork(): Result {
@@ -71,20 +75,15 @@ class SyncWorker(
             reset || transport
         }
         val wallet = walletWriteAccess.token()
-        val observedEngine = awaitBackgroundSync(synchronizerProvider.synchronizer, suspended)
+        val observed = awaitBackgroundSync(synchronizerProvider.synchronizer, suspended)
 
         Twig.debug { "BG Sync: terminating..." }
 
-        if (observedEngine != null) {
-            recordBackgroundSync(
-                walletWriteAccess,
-                wallet,
-                isStillCurrent = {
-                    synchronizerProvider.isCurrentEngine(observedEngine) && !transportGate.inputSuspended &&
-                        !resetProgressStore.isPending.value
-                },
-                stamp = lastNetworkActivity::stampNow,
-            )
+        if (observed != null) {
+            lastNetworkActivity.stampWalletSync(walletWriteAccess, wallet, observed.time) {
+                synchronizerProvider.isCurrentEngine(observed.engine) && !transportAccess.isRetired(observed.engine) &&
+                    !resetProgressStore.isPending.value
+            }
         }
         return Result.success()
     }
@@ -147,7 +146,10 @@ class SyncWorker(
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal suspend fun awaitBackgroundSync(synchronizers: Flow<Synchronizer?>, suspended: Flow<Boolean>): Synchronizer? =
+internal suspend fun awaitBackgroundSync(
+    synchronizers: Flow<Synchronizer?>,
+    suspended: Flow<Boolean>,
+): BackgroundSyncCompletion? =
     suspended.distinctUntilChanged().flatMapLatest { interrupted ->
         if (interrupted) {
             flowOf(null)
@@ -158,24 +160,21 @@ internal suspend fun awaitBackgroundSync(synchronizers: Flow<Synchronizer?>, sus
         }
     }.first()
 
-internal suspend fun recordBackgroundSync(
-    walletWriteAccess: WalletWriteAccess,
-    wallet: Long,
-    isStillCurrent: () -> Boolean,
-    stamp: suspend () -> Unit,
-) {
-    walletWriteAccess.write(wallet) {
-        if (isStillCurrent()) stamp()
-    }
-}
+internal data class BackgroundSyncCompletion(val engine: Synchronizer, val time: ObservationTime)
 
-private fun Synchronizer.observeBackgroundSyncAttempt(): Flow<Synchronizer?> = flow {
+private fun Synchronizer.observeBackgroundSyncAttempt(): Flow<BackgroundSyncCompletion?> = flow {
     var sawWork = false
     status.collect {
         when (it) {
             Synchronizer.Status.INITIALIZING, Synchronizer.Status.SYNCING -> sawWork = true
-            Synchronizer.Status.DISCONNECTED, Synchronizer.Status.SYNCED ->
-                emit(this@observeBackgroundSyncAttempt.takeIf { sawWork })
+            Synchronizer.Status.DISCONNECTED, Synchronizer.Status.SYNCED -> {
+                val observed = if (sawWork) {
+                    BackgroundSyncCompletion(this@observeBackgroundSyncAttempt, ObservationTime.now())
+                } else {
+                    null
+                }
+                emit(observed)
+            }
             else -> Unit
         }
     }
