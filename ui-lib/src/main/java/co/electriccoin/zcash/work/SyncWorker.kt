@@ -20,11 +20,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atTime
@@ -69,11 +68,11 @@ class SyncWorker(
         val suspended = combine(resetProgressStore.isPending, transportGate.inputSuspension) { reset, transport ->
             reset || transport
         }
-        val terminal = awaitBackgroundSync(synchronizerProvider.synchronizer, suspended)
+        val observedWork = awaitBackgroundSync(synchronizerProvider.synchronizer, suspended)
 
         Twig.debug { "BG Sync: terminating..." }
 
-        if (terminal && !resetProgressStore.isPending.value && !transportGate.inputSuspended) {
+        if (observedWork && !resetProgressStore.isPending.value && !transportGate.inputSuspended) {
             lastNetworkActivity.stampNow()
         }
         return Result.success()
@@ -142,8 +141,19 @@ internal suspend fun awaitBackgroundSync(synchronizers: Flow<Synchronizer?>, sus
         if (interrupted) {
             flowOf(false)
         } else {
-            synchronizers.flatMapLatest { it?.status ?: emptyFlow() }
-                .filter { it == Synchronizer.Status.DISCONNECTED || it == Synchronizer.Status.SYNCED }
-                .map { true }
+            synchronizers.flatMapLatest { synchronizer ->
+                synchronizer?.observeBackgroundSyncAttempt() ?: emptyFlow()
+            }
         }
     }.first()
+
+private fun Synchronizer.observeBackgroundSyncAttempt(): Flow<Boolean> = flow {
+    var sawWork = false
+    status.collect {
+        when (it) {
+            Synchronizer.Status.INITIALIZING, Synchronizer.Status.SYNCING -> sawWork = true
+            Synchronizer.Status.DISCONNECTED, Synchronizer.Status.SYNCED -> emit(sawWork)
+            else -> Unit
+        }
+    }
+}

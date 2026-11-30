@@ -80730,7 +80730,7 @@ index 000000000..bf45e534a
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/work/SyncWorker.kt b/ui-lib/src/main/java/co/electriccoin/zcash/work/SyncWorker.kt
-index a78f2bce2..4a41c2592 100644
+index a78f2bce2..78377cb17 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/work/SyncWorker.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/work/SyncWorker.kt
 @@ -12 +12 @@ import cash.z.ecc.android.sdk.Synchronizer
@@ -80743,25 +80743,24 @@ index a78f2bce2..4a41c2592 100644
 +import kotlinx.coroutines.flow.Flow
 @@ -19,0 +21 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.distinctUntilChanged
-@@ -20,0 +23,2 @@ import kotlinx.coroutines.flow.emptyFlow
-+import kotlinx.coroutines.flow.filter
+@@ -20,0 +23 @@ import kotlinx.coroutines.flow.emptyFlow
 +import kotlinx.coroutines.flow.first
-@@ -22 +26,2 @@ import kotlinx.coroutines.flow.flatMapLatest
+@@ -22 +25,2 @@ import kotlinx.coroutines.flow.flatMapLatest
 -import kotlinx.coroutines.flow.takeWhile
++import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
-+import kotlinx.coroutines.flow.map
-@@ -51,0 +57 @@ class SyncWorker(
+@@ -51,0 +56 @@ class SyncWorker(
 +    private val resetProgressStore: ResetProgressStore by inject()
-@@ -52,0 +59 @@ class SyncWorker(
+@@ -52,0 +58 @@ class SyncWorker(
 +    private val transportGate: WalletSdkTransportGate by inject()
-@@ -54 +60,0 @@ class SyncWorker(
+@@ -54 +59,0 @@ class SyncWorker(
 -    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -56,2 +62,2 @@ class SyncWorker(
+@@ -56,2 +61,2 @@ class SyncWorker(
 -        if (migrationGate.isMigrationActive()) {
 -            Twig.debug { "BG Sync: migration active — Lane A supersedes, skipping." }
 +        if (resetProgressStore.isPending.value || transportGate.inputSuspended || migrationGate.isMigrationActive()) {
 +            Twig.debug { "BG Sync: wallet input is paused; skipping" }
-@@ -63,13 +69,4 @@ class SyncWorker(
+@@ -63,13 +68,4 @@ class SyncWorker(
 -        synchronizerProvider.synchronizer
 -            .flatMapLatest {
 -                Twig.debug { "BG Sync: synchronizer: $it" }
@@ -80778,13 +80777,13 @@ index a78f2bce2..4a41c2592 100644
 +        val suspended = combine(resetProgressStore.isPending, transportGate.inputSuspension) { reset, transport ->
 +            reset || transport
 +        }
-+        val terminal = awaitBackgroundSync(synchronizerProvider.synchronizer, suspended)
-@@ -79 +76,3 @@ class SyncWorker(
++        val observedWork = awaitBackgroundSync(synchronizerProvider.synchronizer, suspended)
+@@ -79 +75,3 @@ class SyncWorker(
 -        lastNetworkActivity.stampNow()
-+        if (terminal && !resetProgressStore.isPending.value && !transportGate.inputSuspended) {
++        if (observedWork && !resetProgressStore.isPending.value && !transportGate.inputSuspended) {
 +            lastNetworkActivity.stampNow()
 +        }
-@@ -140,5 +139,11 @@ class SyncWorker(
+@@ -140,5 +138,22 @@ class SyncWorker(
 -// Enhancement to this implementation would be returning a better status information
 -private data class StatusAndProgress(
 -    val status: Synchronizer.Status,
@@ -80796,11 +80795,22 @@ index a78f2bce2..4a41c2592 100644
 +        if (interrupted) {
 +            flowOf(false)
 +        } else {
-+            synchronizers.flatMapLatest { it?.status ?: emptyFlow() }
-+                .filter { it == Synchronizer.Status.DISCONNECTED || it == Synchronizer.Status.SYNCED }
-+                .map { true }
++            synchronizers.flatMapLatest { synchronizer ->
++                synchronizer?.observeBackgroundSyncAttempt() ?: emptyFlow()
++            }
 +        }
 +    }.first()
++
++private fun Synchronizer.observeBackgroundSyncAttempt(): Flow<Boolean> = flow {
++    var sawWork = false
++    status.collect {
++        when (it) {
++            Synchronizer.Status.INITIALIZING, Synchronizer.Status.SYNCING -> sawWork = true
++            Synchronizer.Status.DISCONNECTED, Synchronizer.Status.SYNCED -> emit(sawWork)
++            else -> Unit
++        }
++    }
++}
 diff --git a/ui-lib/src/main/res/ui/about/drawable-night/ic_terms_of_use.xml b/ui-lib/src/main/res/ui/about/drawable-night/ic_terms_of_use.xml
 deleted file mode 100644
 index d6ddfbdf7..000000000
@@ -129079,10 +129089,10 @@ index 000000000..62b0800ea
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/work/SyncWorkerTransportTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/work/SyncWorkerTransportTest.kt
 new file mode 100644
-index 000000000..694680353
+index 000000000..e73e2c894
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/work/SyncWorkerTransportTest.kt
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,85 @@
 +package co.electriccoin.zcash.work
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -129122,8 +129132,50 @@ index 000000000..694680353
 +
 +        sync.value = synchronizer
 +        suspended.value = false
++        val restarted = async { awaitBackgroundSync(sync, suspended) }
++        runCurrent()
 +        currentStatus.value = Synchronizer.Status.SYNCED
-+        assertTrue(awaitBackgroundSync(sync, suspended))
++        assertTrue(restarted.await())
++    }
++
++    @Test
++    fun initiallyTerminalReplayDoesNotCountAsNewSyncWork() = runTest {
++        val sync = MutableStateFlow<Synchronizer?>(synchronizer)
++        for (terminal in listOf(Synchronizer.Status.SYNCED, Synchronizer.Status.DISCONNECTED)) {
++            currentStatus.value = terminal
++            assertFalse(awaitBackgroundSync(sync, MutableStateFlow(false)))
++        }
++    }
++
++    @Test
++    fun failedConnectionAfterObservedWorkStillCounts() = runTest {
++        val sync = MutableStateFlow<Synchronizer?>(synchronizer)
++        currentStatus.value = Synchronizer.Status.INITIALIZING
++        val waiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
++        runCurrent()
++        currentStatus.value = Synchronizer.Status.DISCONNECTED
++        assertTrue(waiting.await())
++    }
++
++    @Test
++    fun stoppedEngineDoesNotCountAsAnObservedAttempt() = runTest {
++        val sync = MutableStateFlow<Synchronizer?>(synchronizer)
++        currentStatus.value = Synchronizer.Status.STOPPED
++        val waiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
++        runCurrent()
++        currentStatus.value = Synchronizer.Status.DISCONNECTED
++        assertFalse(waiting.await())
++    }
++
++    @Test
++    fun newEngineDoesNotInheritThePreviousEnginesObservedWork() = runTest {
++        val sync = MutableStateFlow<Synchronizer?>(synchronizer)
++        val waiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
++        runCurrent()
++        sync.value = mockk {
++            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
++        }
++        assertFalse(waiting.await())
 +    }
 +}
 diff --git a/ui-lib/src/test/resources/swap-catalog-admission.json b/ui-lib/src/test/resources/swap-catalog-admission.json

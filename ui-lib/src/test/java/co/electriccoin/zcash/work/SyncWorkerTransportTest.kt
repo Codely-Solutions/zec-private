@@ -37,7 +37,49 @@ class SyncWorkerTransportTest {
 
         sync.value = synchronizer
         suspended.value = false
+        val restarted = async { awaitBackgroundSync(sync, suspended) }
+        runCurrent()
         currentStatus.value = Synchronizer.Status.SYNCED
-        assertTrue(awaitBackgroundSync(sync, suspended))
+        assertTrue(restarted.await())
+    }
+
+    @Test
+    fun initiallyTerminalReplayDoesNotCountAsNewSyncWork() = runTest {
+        val sync = MutableStateFlow<Synchronizer?>(synchronizer)
+        for (terminal in listOf(Synchronizer.Status.SYNCED, Synchronizer.Status.DISCONNECTED)) {
+            currentStatus.value = terminal
+            assertFalse(awaitBackgroundSync(sync, MutableStateFlow(false)))
+        }
+    }
+
+    @Test
+    fun failedConnectionAfterObservedWorkStillCounts() = runTest {
+        val sync = MutableStateFlow<Synchronizer?>(synchronizer)
+        currentStatus.value = Synchronizer.Status.INITIALIZING
+        val waiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
+        runCurrent()
+        currentStatus.value = Synchronizer.Status.DISCONNECTED
+        assertTrue(waiting.await())
+    }
+
+    @Test
+    fun stoppedEngineDoesNotCountAsAnObservedAttempt() = runTest {
+        val sync = MutableStateFlow<Synchronizer?>(synchronizer)
+        currentStatus.value = Synchronizer.Status.STOPPED
+        val waiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
+        runCurrent()
+        currentStatus.value = Synchronizer.Status.DISCONNECTED
+        assertFalse(waiting.await())
+    }
+
+    @Test
+    fun newEngineDoesNotInheritThePreviousEnginesObservedWork() = runTest {
+        val sync = MutableStateFlow<Synchronizer?>(synchronizer)
+        val waiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
+        runCurrent()
+        sync.value = mockk {
+            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
+        }
+        assertFalse(waiting.await())
     }
 }
