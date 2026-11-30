@@ -56,11 +56,13 @@ class ShieldFundsUseCase(
         closeCurrentScreen: Boolean,
         sourceEntryId: String? = null,
         isStillOrigin: () -> Boolean = { true },
+        canUseOriginalAccess: () -> Boolean = { true },
     ): () -> Unit {
         val wallet = walletWriteAccess.token()
         return {
             val grant = appAccessSession.grant.value
-            shield(account, closeCurrentScreen, sourceEntryId, isStillOrigin) {
+            val canStartProposal = { isStillOrigin() && canUseOriginalAccess() }
+            shield(account, closeCurrentScreen, sourceEntryId, isStillOrigin, canStartProposal) {
                 appAccessSession.permits(grant) && walletWriteAccess.permits(wallet)
             }
         }
@@ -75,9 +77,10 @@ class ShieldFundsUseCase(
         closeCurrentScreen: Boolean,
         sourceEntryId: String?,
         isStillOrigin: () -> Boolean,
+        canStartProposal: () -> Boolean,
         sameSession: () -> Boolean,
     ) {
-        val canStartHere = { isStillOrigin() && navigationRouter.isAtEntry(sourceEntryId) }
+        val canStartHere = { navigationRouter.isAtEntry(sourceEntryId) && canStartProposal() }
         if (job?.isActive == true || !sameSession() || !canStartHere()) return
         val outcomeEntryId =
             if (closeCurrentScreen && sourceEntryId != null) {
@@ -89,7 +92,8 @@ class ShieldFundsUseCase(
             scope.launch {
                 walletTransport.whileOperating {
                     val selection = accountDataSource.confirmSelection(account) ?: return@whileOperating
-                    val approval = newApproval(account, isStillOrigin) { sameSession() && selection.canOperate() }
+                    val approval = newApproval(account, canStartProposal) { sameSession() && selection.canOperate() }
+                    // An admitted SDK submission can return a known result after its engine changes.
                     val canShowResult = { sameSession() && selection.isSameSelection() && isStillOrigin() }
                     if (!canStartShield(approval, canStartHere)) return@whileOperating
                     messageAvailabilityDataSource.onShieldingInitiated()

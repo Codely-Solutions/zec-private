@@ -20,11 +20,12 @@ class ShieldFundsFromMessageUseCase(
                 navigationRouter.activeEntry.value?.takeIf { it.id == source && it.hostResumed } ?: return@shield
             }
             val access = walletActionAccess.capture(account) ?: return@shield
-            val stillCurrent = {
-                access() && (original == null || navigationRouter.activeEntry.value?.let {
+            val stillOnVisit = {
+                original == null || navigationRouter.activeEntry.value?.let {
                     it.id == original.id && it.routeActivation == original.routeActivation
-                } == true)
+                } == true
             }
+            val stillCurrent = { access() && stillOnVisit() }
             if (!stillCurrent()) return@shield
             val showExplainer = shieldFundsInfoProvider.get()
             if (!stillCurrent()) return@shield
@@ -33,7 +34,13 @@ class ShieldFundsFromMessageUseCase(
                     NavigationCommand.Forward(listOf(ShieldFundsInfo))
                 }
             } else {
-                shieldFunds.confirm(account, closeCurrentScreen = false, sourceEntryId, stillCurrent).invoke()
+                shieldFunds.confirm(
+                    account = account,
+                    closeCurrentScreen = false,
+                    sourceEntryId = sourceEntryId,
+                    isStillOrigin = stillOnVisit,
+                    canUseOriginalAccess = access,
+                ).invoke()
             }
         }
     }

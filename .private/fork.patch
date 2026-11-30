@@ -64318,7 +64318,7 @@ index a893e714e..7c28a8ef9 100644
 @@ -66,0 +68 @@ class ShareQRUseCase(
 +            isAllowed = isAllowed,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
-index 73da2bea1..a8db96233 100644
+index 73da2bea1..315abd494 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -64330,7 +64330,7 @@ index 73da2bea1..a8db96233 100644
 +import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 @@ -10,0 +15 @@ class ShieldFundsFromMessageUseCase(
 +    private val walletActionAccess: WalletActionAccess,
-@@ -12,5 +17,21 @@ class ShieldFundsFromMessageUseCase(
+@@ -12,5 +17,28 @@ class ShieldFundsFromMessageUseCase(
 -    suspend operator fun invoke() {
 -        if (shieldFundsInfoProvider.get()) {
 -            navigationRouter.forward(ShieldFundsInfo)
@@ -64342,11 +64342,12 @@ index 73da2bea1..a8db96233 100644
 +                navigationRouter.activeEntry.value?.takeIf { it.id == source && it.hostResumed } ?: return@shield
 +            }
 +            val access = walletActionAccess.capture(account) ?: return@shield
-+            val stillCurrent = {
-+                access() && (original == null || navigationRouter.activeEntry.value?.let {
++            val stillOnVisit = {
++                original == null || navigationRouter.activeEntry.value?.let {
 +                    it.id == original.id && it.routeActivation == original.routeActivation
-+                } == true)
++                } == true
 +            }
++            val stillCurrent = { access() && stillOnVisit() }
 +            if (!stillCurrent()) return@shield
 +            val showExplainer = shieldFundsInfoProvider.get()
 +            if (!stillCurrent()) return@shield
@@ -64355,10 +64356,16 @@ index 73da2bea1..a8db96233 100644
 +                    NavigationCommand.Forward(listOf(ShieldFundsInfo))
 +                }
 +            } else {
-+                shieldFunds.confirm(account, closeCurrentScreen = false, sourceEntryId, stillCurrent).invoke()
++                shieldFunds.confirm(
++                    account = account,
++                    closeCurrentScreen = false,
++                    sourceEntryId = sourceEntryId,
++                    isStillOrigin = stillOnVisit,
++                    canUseOriginalAccess = access,
++                ).invoke()
 +            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
-index c6e75900c..b1c1396a5 100644
+index c6e75900c..1a48baed2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -64382,7 +64389,7 @@ index c6e75900c..b1c1396a5 100644
 +    private val walletWriteAccess: WalletWriteAccess,
 +    private val appAccessSession: AppAccessSession,
 +    private val walletTransport: WalletTransportAccess = WalletTransportAccess(),
-@@ -40,2 +54,34 @@ class ShieldFundsUseCase(
+@@ -40,2 +54,37 @@ class ShieldFundsUseCase(
 -    operator fun invoke(closeCurrentScreen: Boolean) {
 -        if (job?.isActive == true) return
 +    fun confirm(
@@ -64390,11 +64397,13 @@ index c6e75900c..b1c1396a5 100644
 +        closeCurrentScreen: Boolean,
 +        sourceEntryId: String? = null,
 +        isStillOrigin: () -> Boolean = { true },
++        canUseOriginalAccess: () -> Boolean = { true },
 +    ): () -> Unit {
 +        val wallet = walletWriteAccess.token()
 +        return {
 +            val grant = appAccessSession.grant.value
-+            shield(account, closeCurrentScreen, sourceEntryId, isStillOrigin) {
++            val canStartProposal = { isStillOrigin() && canUseOriginalAccess() }
++            shield(account, closeCurrentScreen, sourceEntryId, isStillOrigin, canStartProposal) {
 +                appAccessSession.permits(grant) && walletWriteAccess.permits(wallet)
 +            }
 +        }
@@ -64409,9 +64418,10 @@ index c6e75900c..b1c1396a5 100644
 +        closeCurrentScreen: Boolean,
 +        sourceEntryId: String?,
 +        isStillOrigin: () -> Boolean,
++        canStartProposal: () -> Boolean,
 +        sameSession: () -> Boolean,
 +    ) {
-+        val canStartHere = { isStillOrigin() && navigationRouter.isAtEntry(sourceEntryId) }
++        val canStartHere = { navigationRouter.isAtEntry(sourceEntryId) && canStartProposal() }
 +        if (job?.isActive == true || !sameSession() || !canStartHere()) return
 +        val outcomeEntryId =
 +            if (closeCurrentScreen && sourceEntryId != null) {
@@ -64419,7 +64429,7 @@ index c6e75900c..b1c1396a5 100644
 +            } else {
 +                sourceEntryId
 +            }
-@@ -44,25 +90,44 @@ class ShieldFundsUseCase(
+@@ -44,25 +93,45 @@ class ShieldFundsUseCase(
 -                messageAvailabilityDataSource.onShieldingInitiated()
 -
 -                when (accountDataSource.getSelectedAccount()) {
@@ -64447,7 +64457,8 @@ index c6e75900c..b1c1396a5 100644
 -                    }
 +                walletTransport.whileOperating {
 +                    val selection = accountDataSource.confirmSelection(account) ?: return@whileOperating
-+                    val approval = newApproval(account, isStillOrigin) { sameSession() && selection.canOperate() }
++                    val approval = newApproval(account, canStartProposal) { sameSession() && selection.canOperate() }
++                    // An admitted SDK submission can return a known result after its engine changes.
 +                    val canShowResult = { sameSession() && selection.isSameSelection() && isStillOrigin() }
 +                    if (!canStartShield(approval, canStartHere)) return@whileOperating
 +                    messageAvailabilityDataSource.onShieldingInitiated()
@@ -64489,11 +64500,11 @@ index c6e75900c..b1c1396a5 100644
 +            is ZodlAccount -> {
 +                if (closeCurrentScreen) {
 +                    navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
-@@ -69,0 +135 @@ class ShieldFundsUseCase(
+@@ -69,0 +139 @@ class ShieldFundsUseCase(
 +                shieldZashiFunds(approval, outcomeEntryId, canShowResult)
-@@ -70,0 +137 @@ class ShieldFundsUseCase(
+@@ -70,0 +141 @@ class ShieldFundsUseCase(
 +        }
-@@ -72,0 +140,16 @@ class ShieldFundsUseCase(
+@@ -72,0 +144,16 @@ class ShieldFundsUseCase(
 +    private fun newApproval(
 +        account: WalletAccount,
 +        canStartProposal: () -> Boolean,
@@ -64510,30 +64521,30 @@ index c6e75900c..b1c1396a5 100644
 +            remainsCurrent = isCurrent,
 +        )
 +
-@@ -74 +157,5 @@ class ShieldFundsUseCase(
+@@ -74 +161,5 @@ class ShieldFundsUseCase(
 -    private suspend fun shieldZashiFunds() {
 +    private suspend fun shieldZashiFunds(
 +        approval: ShieldingApproval,
 +        outcomeEntryId: String?,
 +        canShowResult: () -> Boolean,
 +    ) {
-@@ -76,2 +163,2 @@ class ShieldFundsUseCase(
+@@ -76,2 +167,2 @@ class ShieldFundsUseCase(
 -            zashiProposalRepository.createShieldProposal()
 -            when (val result = zashiProposalRepository.submit()) {
 +            val proposal = zashiProposalRepository.createShieldProposal(approval)
 +            when (val result = zashiProposalRepository.submit(proposal)) {
-@@ -82 +169 @@ class ShieldFundsUseCase(
+@@ -82 +173 @@ class ShieldFundsUseCase(
 -                    navigateToError(ErrorArgs.ShieldingError(result))
 +                    showShieldError(ErrorArgs.ShieldingError(result), outcomeEntryId, canShowResult)
-@@ -88,0 +176,2 @@ class ShieldFundsUseCase(
+@@ -88,0 +180,2 @@ class ShieldFundsUseCase(
 +        } catch (e: CancellationException) {
 +            throw e
-@@ -90,3 +179 @@ class ShieldFundsUseCase(
+@@ -90,3 +183 @@ class ShieldFundsUseCase(
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
 -        } finally {
 -            zashiProposalRepository.clear()
 +            showShieldError(ErrorArgs.ShieldingGeneralError(e), outcomeEntryId, canShowResult)
-@@ -97 +184,6 @@ class ShieldFundsUseCase(
+@@ -97 +188,6 @@ class ShieldFundsUseCase(
 -    private suspend fun createKeystoneShieldProposal() {
 +    private suspend fun createKeystoneShieldProposal(
 +        approval: ShieldingApproval,
@@ -64541,7 +64552,7 @@ index c6e75900c..b1c1396a5 100644
 +        canShowResult: () -> Boolean,
 +    ) {
 +        var created: ShieldTransactionProposal? = null
-@@ -99,3 +191,17 @@ class ShieldFundsUseCase(
+@@ -99,3 +195,17 @@ class ShieldFundsUseCase(
 -            keystoneProposalRepository.createShieldProposal()
 -            keystoneProposalRepository.createPCZTFromProposal()
 -            navigationRouter.forward(SignKeystoneTransactionArgs)
@@ -64562,14 +64573,14 @@ index c6e75900c..b1c1396a5 100644
 +                created, { keystoneProposalRepository.transactionProposal.value }, keystoneProposalRepository::clear
 +            )
 +            throw e
-@@ -103,2 +209,4 @@ class ShieldFundsUseCase(
+@@ -103,2 +213,4 @@ class ShieldFundsUseCase(
 -            keystoneProposalRepository.clear()
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
 +            clearOwnedShield(
 +                created, { keystoneProposalRepository.transactionProposal.value }, keystoneProposalRepository::clear
 +            )
 +            showShieldError(ErrorArgs.ShieldingGeneralError(e), sourceEntryId, canShowResult)
-@@ -113 +221,6 @@ class ShieldFundsUseCase(
+@@ -113 +225,6 @@ class ShieldFundsUseCase(
 -    private suspend fun createLedgerShieldProposal() {
 +    private suspend fun createLedgerShieldProposal(
 +        approval: ShieldingApproval,
@@ -64577,11 +64588,11 @@ index c6e75900c..b1c1396a5 100644
 +        canShowResult: () -> Boolean,
 +    ) {
 +        var created: ShieldTransactionProposal? = null
-@@ -115 +228,2 @@ class ShieldFundsUseCase(
+@@ -115 +232,2 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.createShieldProposal()
 +            val proposal = ledgerProposalPipeline.createShieldProposal(approval).also { created = it }
 +            requireShieldResultOwner(canShowResult)
-@@ -117 +231,6 @@ class ShieldFundsUseCase(
+@@ -117 +235,6 @@ class ShieldFundsUseCase(
 -            ledgerNavigator.forwardToSign()
 +            approval.requireCurrent()
 +            requireShieldResultOwner(canShowResult)
@@ -64589,19 +64600,19 @@ index c6e75900c..b1c1396a5 100644
 +            ledgerNavigator.forwardToSign(sourceEntryId) {
 +                canShowResult() && approval.isCurrent() && ledgerProposalPipeline.transactionProposal.value === proposal
 +            }
-@@ -119 +238,3 @@ class ShieldFundsUseCase(
+@@ -119 +242,3 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.clear()
 +            clearOwnedShield(
 +                created, { ledgerProposalPipeline.transactionProposal.value }, ledgerProposalPipeline::clear
 +            )
-@@ -122,2 +243,4 @@ class ShieldFundsUseCase(
+@@ -122,2 +247,4 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.clear()
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
 +            clearOwnedShield(
 +                created, { ledgerProposalPipeline.transactionProposal.value }, ledgerProposalPipeline::clear
 +            )
 +            showShieldError(ErrorArgs.ShieldingGeneralError(e), sourceEntryId, canShowResult)
-@@ -125,0 +249,23 @@ class ShieldFundsUseCase(
+@@ -125,0 +253,23 @@ class ShieldFundsUseCase(
 +    private fun showShieldError(args: ErrorArgs, outcomeEntryId: String?, canShowResult: () -> Boolean) {
 +        if (canShowResult()) {
 +            if (outcomeEntryId == null) {
@@ -110688,7 +110699,7 @@ index 000000000..cf666864e
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
-index 0efedffb4..9764912e0 100644
+index 0efedffb4..3d1ab090e 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -110705,45 +110716,48 @@ index 0efedffb4..9764912e0 100644
 @@ -8 +15 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 -import co.electriccoin.zcash.ui.common.model.LedgerAccount
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -10 +17,2 @@ import co.electriccoin.zcash.ui.common.model.SubmitResult
+@@ -10 +17,4 @@ import co.electriccoin.zcash.ui.common.model.SubmitResult
 -import co.electriccoin.zcash.ui.common.model.ZodlAccount
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
++import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -13,0 +22 @@ import co.electriccoin.zcash.ui.screen.error.ErrorArgs
+@@ -13,0 +24 @@ import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 +import co.electriccoin.zcash.ui.screen.error.ErrorRoute
-@@ -16,0 +26 @@ import io.mockk.coVerify
+@@ -16,0 +28 @@ import io.mockk.coVerify
 +import io.mockk.every
-@@ -19,0 +30 @@ import kotlinx.coroutines.CancellationException
+@@ -19,0 +32 @@ import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CompletableDeferred
-@@ -21,0 +33 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -21,0 +35 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -24,0 +37 @@ import kotlinx.coroutines.test.resetMain
+@@ -24,0 +39 @@ import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runCurrent
-@@ -29,0 +43,3 @@ import kotlin.test.Test
+@@ -29,0 +45,4 @@ import kotlin.test.Test
 +import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertNotNull
-@@ -93 +109 @@ class ShieldFundsUseCaseTest {
++import kotlin.test.assertTrue
+@@ -93 +112 @@ class ShieldFundsUseCaseTest {
 -            coVerify(exactly = 1) { ledgerProposalPipeline.createShieldProposal() }
 +            coVerify(exactly = 1) { ledgerProposalPipeline.createShieldProposal(any()) }
-@@ -95 +111 @@ class ShieldFundsUseCaseTest {
+@@ -95 +114 @@ class ShieldFundsUseCaseTest {
 -            verify(exactly = 1) { ledgerNavigator.forwardToSign() }
 +            verify(exactly = 1) { ledgerNavigator.forwardToSign(null, any()) }
-@@ -100 +116 @@ class ShieldFundsUseCaseTest {
+@@ -100 +119 @@ class ShieldFundsUseCaseTest {
 -    fun aLedgerFailureClearsTheProposalAndShowsTheShieldingGeneralError() =
 +    fun aLedgerFailureBeforeCreationPreservesTheExistingProposalAndReportsTheError() =
-@@ -104 +120 @@ class ShieldFundsUseCaseTest {
+@@ -104 +123 @@ class ShieldFundsUseCaseTest {
 -                    coEvery { createShieldProposal() } throws RuntimeException("boom")
 +                    coEvery { createShieldProposal(any()) } throws RuntimeException("boom")
-@@ -114 +130 @@ class ShieldFundsUseCaseTest {
+@@ -114 +133 @@ class ShieldFundsUseCaseTest {
 -            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
 +            coVerify(exactly = 0) { ledgerProposalPipeline.clear() }
-@@ -120,0 +137 @@ class ShieldFundsUseCaseTest {
+@@ -120,0 +140 @@ class ShieldFundsUseCaseTest {
 +            val shield = mockk<ShieldTransactionProposal>()
-@@ -122,0 +140,2 @@ class ShieldFundsUseCaseTest {
+@@ -122,0 +143,2 @@ class ShieldFundsUseCaseTest {
 +                    coEvery { createShieldProposal(any()) } returns shield
 +                    every { transactionProposal } returns MutableStateFlow(shield)
-@@ -137 +156,240 @@ class ShieldFundsUseCaseTest {
+@@ -137 +159,260 @@ class ShieldFundsUseCaseTest {
 -            verify(exactly = 0) { ledgerNavigator.forwardToSign() }
 +            verify(exactly = 0) { ledgerNavigator.forwardToSign(null, any()) }
 +        }
@@ -110922,10 +110936,19 @@ index 0efedffb4..9764912e0 100644
 +
 +    @Test
 +    fun detachedSoftwareShieldPresentsKnownTransactionAfterSameAccountSynchronizerReplacement() =
++        verifyShieldOutcomeAfterEngineReplacement(closeSheet = true)
++
++    @Test
++    fun homeShieldPresentsKnownTransactionAfterSameAccountSynchronizerReplacement() =
++        verifyShieldOutcomeAfterEngineReplacement(closeSheet = false)
++
++    private fun verifyShieldOutcomeAfterEngineReplacement(closeSheet: Boolean) =
 +        runTest(dispatcher) {
 +            val software = shieldableSoftware()
++            val home = ActiveNavigationEntry("home", null)
++            val sheet = ActiveNavigationEntry("shield-dialog", null, contentEntryId = home.id)
 +            val entries = MutableStateFlow<ActiveNavigationEntry?>(
-+                ActiveNavigationEntry("shield-dialog", null, contentEntryId = "home")
++                if (closeSheet) sheet else home
 +            )
 +            val pending = PendingNavigation()
 +            val navigation = mockk<NavigationRouter> {
@@ -110972,20 +110995,31 @@ index 0efedffb4..9764912e0 100644
 +                appAccessSession = AppAccessSession().apply { unlock() },
 +            )
 +
-+            useCase.confirm(software, closeCurrentScreen = true, sourceEntryId = "shield-dialog")()
++            if (closeSheet) {
++                useCase.confirm(software, closeCurrentScreen = true, sourceEntryId = sheet.id)()
++            } else {
++                val preference = mockk<ShieldFundsInfoProvider> { coEvery { get() } returns false }
++                val access = mockk<WalletActionAccess> {
++                    coEvery { capture(software) } returns { originalSelection && originalSynchronizer }
++                }
++                ShieldFundsFromMessageUseCase(useCase, navigation, preference, access).action(software, home.id)()
++            }
 +            runCurrent()
-+            assertEquals(NavigationCommand.Back, pending.commands.value["shield-dialog"]?.buildCommand?.invoke())
-+            entries.value = ActiveNavigationEntry("home", null)
++            assertTrue(approved.isCompleted)
++            if (closeSheet) {
++                assertEquals(NavigationCommand.Back, pending.commands.value[sheet.id]?.buildCommand?.invoke())
++                entries.value = home
++            }
 +            originalSynchronizer = false
 +            nativeCreationEnded.complete(Unit)
 +            runCurrent()
 +
-+            val item = assertNotNull(pending.commands.value["home"])
++            val item = assertNotNull(pending.commands.value[home.id])
 +            val command = item.buildCommand() as NavigationCommand.Forward
 +            assertEquals(ErrorArgs.ShieldingError(outcome), error.argsFor(command.routes.single() as ErrorRoute))
 +            originalSelection = false
 +            assertFalse(item.isStillAllowed())
-@@ -143,12 +401,21 @@ class ShieldFundsUseCaseTest {
+@@ -143,12 +424,21 @@ class ShieldFundsUseCaseTest {
 -    ) = ShieldFundsUseCase(
 -        keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true),
 -        ledgerProposalPipeline = mockk<LedgerProposalPipeline>(relaxed = true),
@@ -111019,7 +111053,7 @@ index 0efedffb4..9764912e0 100644
 +        )
 +        return { close -> useCase.confirm(account, close)() }
 +    }
-@@ -160,11 +427,26 @@ class ShieldFundsUseCaseTest {
+@@ -160,11 +450,26 @@ class ShieldFundsUseCaseTest {
 -    ) = ShieldFundsUseCase(
 -        keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true),
 -        ledgerProposalPipeline = ledgerProposalPipeline,

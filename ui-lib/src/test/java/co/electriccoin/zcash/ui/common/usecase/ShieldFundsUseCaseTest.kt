@@ -15,6 +15,8 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
+import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
@@ -43,6 +45,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 /**
  * Shielding outcome routing (MOB-1145): shielding has no pending screen, so every non-success
@@ -330,10 +333,19 @@ class ShieldFundsUseCaseTest {
 
     @Test
     fun detachedSoftwareShieldPresentsKnownTransactionAfterSameAccountSynchronizerReplacement() =
+        verifyShieldOutcomeAfterEngineReplacement(closeSheet = true)
+
+    @Test
+    fun homeShieldPresentsKnownTransactionAfterSameAccountSynchronizerReplacement() =
+        verifyShieldOutcomeAfterEngineReplacement(closeSheet = false)
+
+    private fun verifyShieldOutcomeAfterEngineReplacement(closeSheet: Boolean) =
         runTest(dispatcher) {
             val software = shieldableSoftware()
+            val home = ActiveNavigationEntry("home", null)
+            val sheet = ActiveNavigationEntry("shield-dialog", null, contentEntryId = home.id)
             val entries = MutableStateFlow<ActiveNavigationEntry?>(
-                ActiveNavigationEntry("shield-dialog", null, contentEntryId = "home")
+                if (closeSheet) sheet else home
             )
             val pending = PendingNavigation()
             val navigation = mockk<NavigationRouter> {
@@ -380,15 +392,26 @@ class ShieldFundsUseCaseTest {
                 appAccessSession = AppAccessSession().apply { unlock() },
             )
 
-            useCase.confirm(software, closeCurrentScreen = true, sourceEntryId = "shield-dialog")()
+            if (closeSheet) {
+                useCase.confirm(software, closeCurrentScreen = true, sourceEntryId = sheet.id)()
+            } else {
+                val preference = mockk<ShieldFundsInfoProvider> { coEvery { get() } returns false }
+                val access = mockk<WalletActionAccess> {
+                    coEvery { capture(software) } returns { originalSelection && originalSynchronizer }
+                }
+                ShieldFundsFromMessageUseCase(useCase, navigation, preference, access).action(software, home.id)()
+            }
             runCurrent()
-            assertEquals(NavigationCommand.Back, pending.commands.value["shield-dialog"]?.buildCommand?.invoke())
-            entries.value = ActiveNavigationEntry("home", null)
+            assertTrue(approved.isCompleted)
+            if (closeSheet) {
+                assertEquals(NavigationCommand.Back, pending.commands.value[sheet.id]?.buildCommand?.invoke())
+                entries.value = home
+            }
             originalSynchronizer = false
             nativeCreationEnded.complete(Unit)
             runCurrent()
 
-            val item = assertNotNull(pending.commands.value["home"])
+            val item = assertNotNull(pending.commands.value[home.id])
             val command = item.buildCommand() as NavigationCommand.Forward
             assertEquals(ErrorArgs.ShieldingError(outcome), error.argsFor(command.routes.single() as ErrorRoute))
             originalSelection = false
