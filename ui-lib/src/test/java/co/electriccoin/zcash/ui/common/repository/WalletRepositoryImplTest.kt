@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.repository
 import android.app.Application
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.WalletInitMode
+import cash.z.ecc.android.sdk.model.FastestServersResult
 import cash.z.ecc.android.sdk.model.PersistableWallet
 import cash.z.ecc.android.sdk.fixture.WalletFixture
 import cash.z.ecc.android.sdk.model.SeedPhrase
@@ -39,19 +40,23 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -70,6 +75,67 @@ class WalletRepositoryImplTest {
         coEvery { PersistableWallet.new(any(), any(), any(), any()) } returns mockk(relaxed = true)
 
         mockkObject(Synchronizer.Companion)
+    }
+
+    @Test
+    fun emptyBenchmarkCanRetryAndWithdrawsReadinessWhenItsEngineCloses() = runTest {
+        val engines = MutableStateFlow<Synchronizer?>(null)
+        val result = MutableStateFlow<FastestServersResult>(FastestServersResult.Measuring)
+        val empty = mockk<FastestServersResult.Done> { every { servers } returns emptyList() }
+        val starts = AtomicInteger()
+        val engine = mockk<Synchronizer> {
+            coEvery { getFastestServers(any()) } coAnswers {
+                if (starts.getAndIncrement() == 0) result else flowOf(FastestServersResult.Measuring)
+            }
+        }
+        val replacement = mockk<Synchronizer> {
+            coEvery { getFastestServers(any()) } returns flowOf(empty)
+        }
+        val (repository, _) = newRepository(OnboardingState.NONE, null, engines = engines)
+        repository.useTestScope(testScheduler)
+        backgroundScope.launch { repository.fastestEndpoints.collect {} }
+        val unavailable = repository.fastestEndpoints.first { !it.isAvailable && !it.isLoading }
+        assertFalse(unavailable.canRefresh)
+
+        engines.value = engine
+        assertFalse(repository.fastestEndpoints.first { it.isAvailable && it.isLoading }.canRefresh)
+        result.value = empty
+        assertEquals(emptyList(), repository.fastestEndpoints.first { it.canRefresh }.servers)
+        repository.refreshFastestServers()
+        repository.fastestEndpoints.first { it.isAvailable && it.isLoading }
+        assertEquals(2, starts.get())
+
+        engines.value = null
+        assertFalse(repository.fastestEndpoints.first { !it.isAvailable && !it.isLoading }.canRefresh)
+        repository.refreshFastestServers()
+        runCurrent()
+        assertEquals(2, starts.get())
+        engines.value = replacement
+        assertEquals(emptyList(), repository.fastestEndpoints.first { it.canRefresh }.servers)
+        coVerify(exactly = 1) { replacement.getFastestServers(any()) }
+    }
+
+    @Test
+    fun anEngineReplacementKeepsACompletedNonemptyRanking() = runTest {
+        val endpoint = LightWalletEndpoint("benchmark.example.invalid", 443, true)
+        val completed = mockk<FastestServersResult.Done> { every { servers } returns listOf(endpoint) }
+        val engine = mockk<Synchronizer> {
+            coEvery { getFastestServers(any()) } returns flowOf(completed)
+        }
+        val replacement = mockk<Synchronizer>()
+        val engines = MutableStateFlow<Synchronizer?>(engine)
+        val (repository, _) = newRepository(OnboardingState.NONE, null, engines = engines)
+        backgroundScope.launch { repository.fastestEndpoints.collect {} }
+        assertEquals(listOf(endpoint), repository.fastestEndpoints.first { it.canRefresh }.servers)
+
+        engines.value = null
+        val unavailable = repository.fastestEndpoints.first { !it.isAvailable }
+        assertFalse(unavailable.canRefresh)
+        assertEquals(listOf(endpoint), unavailable.servers)
+
+        engines.value = replacement
+        assertEquals(listOf(endpoint), repository.fastestEndpoints.first { it.canRefresh }.servers)
+        coVerify(exactly = 0) { replacement.getFastestServers(any()) }
     }
 
     @AfterTest
@@ -557,6 +623,7 @@ class WalletRepositoryImplTest {
         onboardingState: OnboardingState,
         initialWallet: PersistableWallet?,
         persistableWalletProviderOverride: PersistableWalletProvider? = null,
+        engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
     ): Pair<WalletRepositoryImpl, TestHarness> {
         val events = mutableListOf<String>()
 
@@ -576,6 +643,7 @@ class WalletRepositoryImplTest {
             mockk<LightWalletEndpointProvider> {
                 every { getDefaultEndpoint() } returns LightWalletEndpoint("zec.rocks", 443, true)
                 every { getDecommissionedHosts() } returns emptySet()
+                every { getEndpoints() } returns listOf(LightWalletEndpoint("zec.rocks", 443, true))
             }
 
         val persistableWalletProvider =
@@ -583,7 +651,7 @@ class WalletRepositoryImplTest {
 
         val synchronizerProvider =
             mockk<SynchronizerProvider>(relaxed = true) {
-                every { synchronizer } returns MutableStateFlow<Synchronizer?>(null)
+                every { synchronizer } returns engines
             }
 
         val fakePrefs = RecordingPreferenceProvider(events)
