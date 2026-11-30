@@ -273,11 +273,17 @@ class QuoteRecoveryTests(unittest.TestCase):
         safe = b'Hosted lifecycle failed at networkTargets, claim state no-POST'
         preclaim = b'CORE_STAGE sender passed\nHosted lifecycle failed at preclaim_readiness, claim state no-POST'
         budget = b'CORE_STAGE sender passed\nHosted lifecycle failed at funding_time_budget, claim state no-POST'
+        cap = (b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\n'
+               b'Hosted lifecycle failed at funding_setup, claim state no-POST\n'
+               b'RuntimeError: Faucet challenge refused: '
+               b'{"error": "Daily payout cap reached. Try again tomorrow."}; no claim')
+        cap_timestamps = b'\r\n'.join(b'2026-11-30T09:33:01.2034512Z ' + line for line in cap.splitlines())
         saving = b'Hosted lifecycle failed at torModeSave, claim state no-POST'
         reopening = b'CORE_STAGE torModeSave passed\nHosted lifecycle failed at torModeResume, claim state no-POST'
         receipt_probe = b'Hosted lifecycle failed at receiptProbe, claim state no-POST'
         rpc_probe = b'2026-01-01T12:00:00Z Hosted lifecycle failed at rpcProbe, claim state no-POST'
-        for log, error in ((safe, None), (preclaim, None), (budget, None), (saving, None), (reopening, None),
+        for log, error in ((safe, None), (preclaim, None), (budget, None), (cap_timestamps, None),
+                           (saving, None), (reopening, None),
                            (receipt_probe, None), (rpc_probe, None),
                            (rpc_probe.replace(b'no-POST', b'uncertain'), 'did not prove'),
                            (rpc_probe + b'\nCORE_STAGE recipient passed', 'did not prove'),
@@ -288,6 +294,13 @@ class QuoteRecoveryTests(unittest.TestCase):
                            (reopening + b'\nCORE_STAGE fund passed', 'did not prove'),
                            (saving + b'\n' + reopening, 'did not prove'),
                            (budget.replace(b'funding_time_budget', b'funding_setup'), 'did not prove'),
+                           (cap.replace(b'Daily payout cap reached.', b'Invalid address.'), 'did not prove'),
+                           (cap.replace(b'CORE_STAGE recipient passed\n', b''), 'did not prove'),
+                           (cap.replace(b'no-POST', b'request-starting'), 'did not prove'),
+                           (cap + b'\nCORE_STAGE fund passed', 'did not prove'),
+                           (cap + b'\nHosted lifecycle failed at fund, claim state broadcast', 'did not prove'),
+                           (cap + b'\n' + cap.splitlines()[-1], 'did not prove'),
+                           (b'\n'.join(reversed(cap.splitlines())), 'did not prove'),
                            (budget.replace(b'no-POST', b'request-starting'), 'did not prove'),
                            (budget + b'\nHosted lifecycle failed at funding_setup, claim state pending', 'did not prove'),
                            (preclaim.replace(b'no-POST', b'uncertain'), 'did not prove'),

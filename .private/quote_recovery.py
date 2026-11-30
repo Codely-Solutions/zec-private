@@ -522,20 +522,29 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
     wallet = history.job(wallet_name, 1)['id']
     log = subprocess.check_output([metadata.gh, 'api', '--allow-escape-sequences',
                                    metadata.repo + f'/actions/jobs/{int(wallet)}/logs'], timeout=30)
-    failure_lines = re.findall(rb'(?m)^(?:[0-9][0-9T:.-]+Z )?Hosted lifecycle failed at ([^\r\n]+)\r?$', log)
+    lines = [re.sub(rb'^[0-9]{4}-[0-9TZ:.-]+Z ', b'', line) for line in log.splitlines()]
+    prefix = b'Hosted lifecycle failed at '
+    failure_lines = [line.removeprefix(prefix) for line in lines if line.startswith(prefix)]
+    recipient, sender = b'CORE_STAGE recipient passed', b'CORE_STAGE sender passed'
     startup_failed = (len(failure_lines) == 1
                       and failure_lines[0] in (b'networkTargets, claim state no-POST',
                                                b'receiptProbe, claim state no-POST',
                                                b'rpcProbe, claim state no-POST',
                                                b'torModeSave, claim state no-POST',
                                                b'torModeResume, claim state no-POST')
-                      and b'CORE_STAGE recipient passed' not in log and b'CORE_STAGE sender passed' not in log)
+                      and recipient not in lines and sender not in lines)
     readiness_failed = (failure_lines == [b'preclaim_readiness, claim state no-POST']
-                        and b'CORE_STAGE sender passed' in log)
+                        and sender in lines)
     budget_closed = (failure_lines == [b'funding_time_budget, claim state no-POST']
-                     and b'CORE_STAGE sender passed' in log)
-    require(len(log) <= 1024**2 and (startup_failed or readiness_failed or budget_closed)
-            and b'CORE_STAGE fund passed' not in log,
+                     and sender in lines)
+    cap_refusal = (b'RuntimeError: Faucet challenge refused: '
+                   b'{"error": "Daily payout cap reached. Try again tomorrow."}; no claim')
+    cap_closed = (failure_lines == [b'funding_setup, claim state no-POST']
+                  and all(lines.count(marker) == 1 for marker in (recipient, sender, cap_refusal))
+                  and lines.index(recipient) < lines.index(sender) < lines.index(prefix + failure_lines[0])
+                  < lines.index(cap_refusal))
+    require(len(log) <= 1024**2 and (startup_failed or readiness_failed or budget_closed or cap_closed)
+            and b'CORE_STAGE fund passed' not in lines,
             'Prior wallet did not prove failure before any funding request')
     value = binding(source, prior, version_code(root, source), int(prior_run), False)
     commit = metadata.api('/git/ref/' + ref_for(value).removeprefix('refs/'))['object']['sha']
