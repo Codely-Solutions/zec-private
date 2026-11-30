@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.GiftWalletRestartRequiredException
@@ -37,6 +38,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -118,6 +120,38 @@ class ResetZashiVMTest {
             assertTrue(restore.contains("software") && restore.contains("hardware"))
             assertTrue(final.contains(if (language == "en") "restore your wallets" else "restaurar tus billeteras"))
         }
+    }
+
+    @Test
+    fun settingsResetDeclinesApprovalAfterTheOriginalEntryIsCovered() = runBlocking {
+        createViewModel()
+        val owner = ActiveNavigationEntry("settings-reset", null)
+        val entry = MutableStateFlow<ActiveNavigationEntry?>(owner)
+        val foreground = MutableStateFlow(true)
+        val access = AppAccessSession().apply { unlock() }
+        every { navigation.activeEntry } returns entry
+        val approved = CompletableDeferred<Unit>()
+        val requested = CompletableDeferred<Unit>()
+        coEvery { biometrics.requestBiometrics(any()) } coAnswers {
+            entry.value = owner.copy(hostResumed = false)
+            requested.complete(Unit)
+            approved.await()
+        }
+        val initial = assertNotNull(vm.state.value.content)
+        val settings = vm.bindSettings(initial, owner.id, access, access.grant.value, foreground) { foreground.value }
+        settings.buttonState.onClick()
+        val sheet = assertNotNull(awaitState { it.content?.confirmationDialog != null }.content?.confirmationDialog)
+        sheet.primaryAction.onClick()
+        requested.await()
+        approved.complete(Unit)
+
+        assertTrue(awaitState { it.content?.buttonState?.isLoading == true }.content != null)
+        assertFalse(progress.isPending.value)
+        entry.value = ActiveNavigationEntry("replacement-entry", null)
+        awaitState { it.content?.buttonState?.isLoading == false }
+
+        assertFalse(progress.isPending.value)
+        coVerify(exactly = 0) { sdkData() }
     }
 
     @Test

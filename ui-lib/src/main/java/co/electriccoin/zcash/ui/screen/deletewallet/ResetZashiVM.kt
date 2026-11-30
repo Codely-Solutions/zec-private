@@ -3,7 +3,10 @@ package co.electriccoin.zcash.ui.screen.deletewallet
 import androidx.lifecycle.ViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.common.component.destructive
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LceContent
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.guardLoading
@@ -16,9 +19,12 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.CheckboxState
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.isForegroundAtEntry
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 class ResetZashiVM(
@@ -111,6 +117,29 @@ class ResetZashiVM(
     )
 
     private fun onCheckboxToggled() = isKeepFilesChecked.update { !it }
+
+    internal fun bindSettings(
+        state: ResetZashiState,
+        sourceEntryId: String,
+        access: AppAccessSession,
+        grant: AppAccessSession.Grant?,
+        foreground: Flow<Boolean>,
+        isForeground: () -> Boolean,
+    ): ResetZashiState {
+        val hasOriginalGrant = { access.permits(grant) }
+        return bindRecovery(
+            state = state,
+            canReview = {
+                hasOriginalGrant() && isForeground() && navigationRouter.isForegroundAtEntry(sourceEntryId)
+            },
+            awaitHost = {
+                navigationRouter.awaitForegroundAfterAuthentication(
+                    sourceEntryId, foreground, access.grant.map { Unit }, hasOriginalGrant
+                )
+            },
+            onBack = { navigationRouter.backFrom(sourceEntryId) },
+        )
+    }
 
     internal fun bindRecovery(
         state: ResetZashiState,

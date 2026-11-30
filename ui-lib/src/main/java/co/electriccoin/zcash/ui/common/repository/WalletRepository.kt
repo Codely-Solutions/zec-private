@@ -342,8 +342,8 @@ class WalletRepositoryImpl(
             )
 
     override suspend fun retryWalletRead(canRetry: () -> Boolean) {
-        val restarted = walletWriteAccess.withSdkRecovery(walletWriteAccess.token()) {
-            if (!canRetry()) return@withSdkRecovery false
+        val restarted = walletWriteAccess.withWalletReadRetry(walletWriteAccess.token()) {
+            if (!canRetry()) return@withWalletReadRetry false
             persistableWalletProvider.retryRead()
             true
         }

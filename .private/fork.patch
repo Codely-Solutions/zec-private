@@ -44664,7 +44664,7 @@ index a93926c57..995cc29e5 100644
 +)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..22efb15d5 100644
+index 4b540bea1..3037fa7aa 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -47,9 +46,0 @@ import co.electriccoin.zcash.ui.screen.colorpicker.ColorPickerScreen
@@ -44696,10 +44696,12 @@ index 4b540bea1..22efb15d5 100644
 @@ -266 +251 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<AdvancedSettingsArgs> { AdvancedSettingsScreen() }
 +        composable<AdvancedSettingsArgs> { AdvancedSettingsScreen(it.id) }
-@@ -268,2 +253 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -268,3 +253,2 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<WalletBackup> { AndroidWalletBackup(it.toRoute()) }
 -        composable<FeedbackArgs> { FeedbackScreen() }
+-        composable<ResetZashiArgs> { ResetZashiScreen() }
 +        composable<WalletBackup> { AndroidWalletBackup(it.toRoute(), it.id) }
++        composable<ResetZashiArgs> { ResetZashiScreen(it.id) }
 @@ -272 +256,3 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable(NavigationTargets.WHATS_NEW) { WrapWhatsNew() }
 +        composable<co.electriccoin.zcash.ui.screen.donation.DonationArgs> {
@@ -51951,10 +51953,10 @@ index 000000000..2daf70fc6
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt
 new file mode 100644
-index 000000000..368fc3ae7
+index 000000000..f133e0ef3
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,93 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
@@ -51987,7 +51989,10 @@ index 000000000..368fc3ae7
 +    fun token(): Long = generation.value
 +
 +    internal fun permits(token: Long): Boolean =
-+        !blocked && !resetting && progressStore?.isPending?.value != true && generation.value == token
++        !blocked && isCurrentOutsideReset(token)
++
++    private fun isCurrentOutsideReset(token: Long): Boolean =
++        !resetting && progressStore?.isPending?.value != true && generation.value == token
 +
 +    suspend fun <T> write(token: Long, block: suspend () -> T): T? = mutex.withLock {
 +        if (permits(token)) block() else null
@@ -51995,6 +52000,11 @@ index 000000000..368fc3ae7
 +
 +    internal suspend fun <T> withSdkRecovery(token: Long, block: suspend () -> T): T? = sdkRecovery.withLock {
 +        if (permits(token)) block() else null
++    }
++
++    /** The recovery screen may retry an encrypted read before the next wallet opens write admission. */
++    internal suspend fun <T> withWalletReadRetry(token: Long, block: suspend () -> T): T? = sdkRecovery.withLock {
++        if (isCurrentOutsideReset(token)) block() else null
 +    }
 +
 +    internal fun enrollmentToken(): WalletEnrollmentToken? {
@@ -55113,7 +55123,7 @@ index 26bf877f4..d7cb1f713 100644
 +    } == true
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt
-index fa652b038..6185cdc09 100644
+index fa652b038..ffe8cd164 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/WalletRepository.kt
 @@ -6 +5,0 @@ import androidx.annotation.VisibleForTesting
@@ -55323,8 +55333,8 @@ index fa652b038..6185cdc09 100644
 +            }
 @@ -252,0 +344,15 @@ class WalletRepositoryImpl(
 +    override suspend fun retryWalletRead(canRetry: () -> Boolean) {
-+        val restarted = walletWriteAccess.withSdkRecovery(walletWriteAccess.token()) {
-+            if (!canRetry()) return@withSdkRecovery false
++        val restarted = walletWriteAccess.withWalletReadRetry(walletWriteAccess.token()) {
++            if (!canRetry()) return@withWalletReadRetry false
 +            persistableWalletProvider.retryRead()
 +            true
 +        }
@@ -65325,7 +65335,7 @@ index 000000000..299dcc85c
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiScreen.kt
-index 390d2e950..159e487de 100644
+index 390d2e950..915f3e19c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiScreen.kt
 @@ -4,0 +5 @@ import androidx.compose.runtime.Composable
@@ -65335,13 +65345,31 @@ index 390d2e950..159e487de 100644
 +import androidx.lifecycle.Lifecycle
 +import androidx.lifecycle.ViewModelStore
 +import androidx.lifecycle.ViewModelStoreOwner
-@@ -6,0 +12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
+@@ -6,0 +12,2 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
-@@ -7,0 +14,3 @@ import co.electriccoin.zcash.ui.screen.common.LceRenderer
+@@ -7,0 +15,3 @@ import co.electriccoin.zcash.ui.screen.common.LceRenderer
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.first
-@@ -20,0 +30,32 @@ internal fun ResetZashiScreen() {
+@@ -8,0 +19 @@ import kotlinx.serialization.Serializable
++import org.koin.compose.koinInject
+@@ -12 +23 @@ import org.koin.androidx.compose.koinViewModel
+-internal fun ResetZashiScreen() {
++internal fun ResetZashiScreen(sourceEntryId: String? = null) {
+@@ -16,2 +27,9 @@ internal fun ResetZashiScreen() {
+-        BackHandler { it.onBack() }
+-        ResetZashiView(it)
++        val confirmation = if (sourceEntryId == null) it else {
++            val access = koinInject<AppAccessSession>()
++            val grant by access.grant.collectAsStateWithLifecycle()
++            val appState = koinInject<ApplicationStateProvider>()
++            val foreground by appState.isInForeground.collectAsStateWithLifecycle(initialValue = false)
++            vm.bindSettings(it, sourceEntryId, access, grant, appState.isInForeground) { foreground }
++        }
++        BackHandler { confirmation.onBack() }
++        ResetZashiView(confirmation)
+@@ -20,0 +39,32 @@ internal fun ResetZashiScreen() {
 +@Composable
 +internal fun ResetFromWalletRecovery(
 +    canReview: () -> Boolean,
@@ -65555,25 +65583,34 @@ index eb47e1885..c1b3bb813 100644
 -        private val CLOSE_SYNCHRONIZER_TIMEOUT = 5.seconds
 +        private val PREPARE_RESET_TIMEOUT = 30.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt
-index 4d406e6c2..62832b8b1 100644
+index 4d406e6c2..dda307fe7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt
-@@ -6,0 +7 @@ import co.electriccoin.zcash.ui.common.component.destructive
+@@ -5,0 +6,2 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
++import co.electriccoin.zcash.ui.backFrom
+@@ -6,0 +9,2 @@ import co.electriccoin.zcash.ui.common.component.destructive
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.LceContent
-@@ -7,0 +9 @@ import co.electriccoin.zcash.ui.common.model.LceState
+@@ -7,0 +12 @@ import co.electriccoin.zcash.ui.common.model.LceState
 +import co.electriccoin.zcash.ui.common.model.guardLoading
-@@ -10,0 +13 @@ import co.electriccoin.zcash.ui.common.model.withLce
+@@ -10,0 +16 @@ import co.electriccoin.zcash.ui.common.model.withLce
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
-@@ -35 +38,3 @@ class ResetZashiVM(
+@@ -15,0 +22,2 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.isForegroundAtEntry
++import kotlinx.coroutines.flow.Flow
+@@ -18,0 +27 @@ import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.map
+@@ -35 +44,3 @@ class ResetZashiVM(
 -        ) { isKeepFilesChecked, confirmationDialog, lce ->
 +            resetZashi.isPending,
 +            resetZashi.isRunning,
 +        ) { isKeepFilesChecked, confirmationDialog, lce, pending, running ->
-@@ -39 +44,2 @@ class ResetZashiVM(
+@@ -39 +50,2 @@ class ResetZashiVM(
 -                isLoading = lce.loading,
 +                isLoading = lce.loading || running,
 +                isPending = pending,
-@@ -41,2 +47,37 @@ class ResetZashiVM(
+@@ -41,2 +53,37 @@ class ResetZashiVM(
 -        }.withLce(resetLce, errorStateMapper::mapToState)
 -            .stateIn(this, LceState(content = createState(isKeepFilesChecked.value, null, false)))
 +        }.withLce(resetLce) { error ->
@@ -65613,26 +65650,49 @@ index 4d406e6c2..62832b8b1 100644
 +        message = stringRes(R.string.wallet_reset_failed),
 +        supportWithoutDiagnostics = true,
 +    )
-@@ -47,0 +89 @@ class ResetZashiVM(
+@@ -47,0 +95 @@ class ResetZashiVM(
 +        isPending: Boolean,
-@@ -49 +91 @@ class ResetZashiVM(
+@@ -49 +97 @@ class ResetZashiVM(
 -        onBack = { navigationRouter.back() },
 +        onBack = { if (!resetZashi.isRunning.value && !resetZashi.isPending.value) navigationRouter.back() },
-@@ -59 +101,5 @@ class ResetZashiVM(
+@@ -59 +107,5 @@ class ResetZashiVM(
 -                text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm),
 +                text = if (isPending) {
 +                    stringRes(R.string.wallet_initialization_retry)
 +                } else {
 +                    stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm)
 +                },
-@@ -61 +107 @@ class ResetZashiVM(
+@@ -61 +113 @@ class ResetZashiVM(
 -                onClick = ::onConfirmClicked
 +                onClick = { onConfirmClicked() }
-@@ -63,0 +110 @@ class ResetZashiVM(
+@@ -63,0 +116 @@ class ResetZashiVM(
 +        isPending = isPending,
-@@ -68,2 +115,20 @@ class ResetZashiVM(
+@@ -68,2 +121,43 @@ class ResetZashiVM(
 -    private fun onConfirmClicked() {
 -        confirmationDialogFlow.value = createConfirmationState()
++    internal fun bindSettings(
++        state: ResetZashiState,
++        sourceEntryId: String,
++        access: AppAccessSession,
++        grant: AppAccessSession.Grant?,
++        foreground: Flow<Boolean>,
++        isForeground: () -> Boolean,
++    ): ResetZashiState {
++        val hasOriginalGrant = { access.permits(grant) }
++        return bindRecovery(
++            state = state,
++            canReview = {
++                hasOriginalGrant() && isForeground() && navigationRouter.isForegroundAtEntry(sourceEntryId)
++            },
++            awaitHost = {
++                navigationRouter.awaitForegroundAfterAuthentication(
++                    sourceEntryId, foreground, access.grant.map { Unit }, hasOriginalGrant
++                )
++            },
++            onBack = { navigationRouter.backFrom(sourceEntryId) },
++        )
++    }
++
 +    internal fun bindRecovery(
 +        state: ResetZashiState,
 +        canReview: () -> Boolean,
@@ -65653,22 +65713,22 @@ index 4d406e6c2..62832b8b1 100644
 +        if (resetZashi.isPending.value) onConfirmReset() else {
 +            confirmationDialogFlow.value = createConfirmationState(canReview, awaitHost)
 +        }
-@@ -72 +137,4 @@ class ResetZashiVM(
+@@ -72 +166,4 @@ class ResetZashiVM(
 -    private fun createConfirmationState(): ZashiConfirmationState =
 +    private fun createConfirmationState(
 +        canReview: () -> Boolean,
 +        awaitHost: suspend () -> Boolean,
 +    ): ZashiConfirmationState =
-@@ -78 +146 @@ class ResetZashiVM(
+@@ -78 +175 @@ class ResetZashiVM(
 -            onPrimary = ::onConfirmReset,
 +            onPrimary = { if (canReview()) onConfirmReset(canReview, awaitHost) else onDismissConfirmation() },
-@@ -86 +154,4 @@ class ResetZashiVM(
+@@ -86 +183,4 @@ class ResetZashiVM(
 -    private fun onConfirmReset() {
 +    private fun onConfirmReset(
 +        permits: () -> Boolean = { true },
 +        awaitHost: suspend () -> Boolean = { true },
 +    ) {
-@@ -88,2 +159,7 @@ class ResetZashiVM(
+@@ -88,2 +188,7 @@ class ResetZashiVM(
 -        resetLce.execute {
 -            resetZashi(keepFiles = isKeepFilesChecked.value)
 +        resetLce.guardLoading {
@@ -99596,7 +99656,7 @@ index 70f0929ad..1cc4daef3 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
-index 0bc7a1124..cf32e1476 100644
+index 0bc7a1124..a774d8a65 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
 @@ -3,0 +4,3 @@ import android.app.Application
@@ -99911,10 +99971,10 @@ index 0bc7a1124..cf32e1476 100644
 @@ -159 +380 @@ class WalletRepositoryImplTest {
 -    fun initSkipsRepairAndEraseWhenFlagIsNotReady() =
 +    fun failedRestoreSeedWritePreservesTheAcceptedRestoreForRetry() =
-@@ -161 +382 @@ class WalletRepositoryImplTest {
+@@ -161 +382,81 @@ class WalletRepositoryImplTest {
 -            val (repository, harness) = newRepository(onboardingState = OnboardingState.NONE, initialWallet = null)
 +            val (repository, harness) = newRepository(OnboardingState.NONE, null)
-@@ -162,0 +384,126 @@ class WalletRepositoryImplTest {
++            repository.useTestScope(testScheduler)
 +            val walletProvider = harness.walletProvider as FakePersistableWalletProvider
 +            walletProvider.failWrites = true
 +
@@ -99994,7 +100054,7 @@ index 0bc7a1124..cf32e1476 100644
 +    fun readyPublishedBeforeFailedCommitDoesNotRouteOrSuppressRestoreRetry() =
 +        runTest {
 +            val (repository, harness) = newRepository(OnboardingState.NONE, null)
-+            repository.useTestScope(testScheduler)
+@@ -162,0 +464,40 @@ class WalletRepositoryImplTest {
 +            val key = StandardPreferenceKeys.ONBOARDING_STATE.key
 +            val ready = OnboardingState.READY.toNumber().toString()
 +            val none = OnboardingState.NONE.toNumber().toString()
@@ -100035,13 +100095,13 @@ index 0bc7a1124..cf32e1476 100644
 +            )
 +            assertEquals(ready, harness.fakePrefs.committedString(key))
 +            repository.secretState.first { it == SecretState.READY }
-+
+@@ -163,0 +505,73 @@ class WalletRepositoryImplTest {
 +            val recoveredState =
 +                OnboardingState.fromNumber(checkNotNull(harness.fakePrefs.committedString(key)).toInt())
 +            val (recovered, _) = newRepository(recoveredState, stored)
 +            assertEquals(SecretState.READY, recovered.secretState.first { it != SecretState.LOADING })
 +        }
-@@ -163,0 +511,67 @@ class WalletRepositoryImplTest {
++
 +    @Test
 +    fun coldInterruptedRestoreRequiresAppAccessBeforeContinue() = runTest {
 +        val (original, originalHarness) = newRepository(OnboardingState.NONE, null)
@@ -100435,7 +100495,7 @@ index 0bc7a1124..cf32e1476 100644
 -     * "The erase failed and we carried on anyway" is the half-reset state MOB-1836 was reported
 -     * for, so it has to reach crash reporting rather than only a log line on the user's device.
 -     */
-@@ -228 +914,153 @@ class WalletRepositoryImplTest {
+@@ -228 +914,182 @@ class WalletRepositoryImplTest {
 -    fun initReportsAFailedEraseToCrashReporting() =
 +    fun storedWalletWithUnreadableTransportShowsRecoveryInsteadOfSetup() = runTest {
 +        val transportGate = WalletSdkTransportGate()
@@ -100563,6 +100623,35 @@ index 0bc7a1124..cf32e1476 100644
 +    }
 +
 +    @Test
++    fun authenticatedReadCanRecoverAfterResetWithoutReopeningOldWalletWrites() = runTest {
++        val access = WalletWriteAccess()
++        val availability = MutableStateFlow(StoredWalletAvailability.UNAVAILABLE)
++        val provider = mockk<PersistableWalletProvider> {
++            every { availabilityRead } returns availability.map { StoredWalletAvailabilityRead(null, it) }
++            every { writeVersion } answers { access.token() }
++            every { retryRead() } answers { availability.value = StoredWalletAvailability.ABSENT }
++            coEvery { getPersistableWallet() } returns null
++        }
++        val (repository, harness) = newRepository(OnboardingState.NONE, null, provider, walletWriteAccess = access)
++        repository.useTestScope(testScheduler)
++        val retired = access.token()
++        access.beginReset()
++        repository.retryWalletRead()
++        access.finishReset()
++
++        assertEquals(SecretState.UNAVAILABLE, repository.secretState.first { it == SecretState.UNAVAILABLE })
++        repository.retryWalletRead { false }
++        verify(exactly = 0) { provider.retryRead() }
++        repository.retryWalletRead()
++
++        assertEquals(SecretState.NONE, repository.secretState.first { it == SecretState.NONE })
++        verify(exactly = 1) { provider.retryRead() }
++        assertNull(access.write(retired) { error("Retired write was admitted") })
++        assertNull(access.write(access.token()) { error("Reset reopened writes before setup") })
++        assertTrue(harness.events.isEmpty())
++    }
++
++    @Test
 +    fun startupEndpointMigrationWaitsUntilAnAdmittedWalletOperationFinishes() = runTest {
 +        val transport = WalletTransportAccess()
 +        val old = LightWalletEndpoint("retired.example", 443, true)
@@ -100590,7 +100679,7 @@ index 0bc7a1124..cf32e1476 100644
 +
 +    @Test
 +    fun uncheckedRestoreDisablesTorAfterInterruptedSetup() =
-@@ -230,2 +1068,40 @@ class WalletRepositoryImplTest {
+@@ -230,2 +1097,40 @@ class WalletRepositoryImplTest {
 -            mockkObject(GlobalCrashReporter)
 -            every { GlobalCrashReporter.reportCaughtException(any()) } returns Unit
 +            val torPreferences = RecordingPreferenceProvider(mutableListOf())
@@ -100633,7 +100722,7 @@ index 0bc7a1124..cf32e1476 100644
 +            assertEquals(false, reopenedTor.get())
 +            assertEquals(false, IsTorEnabledUseCase(reopenedTor).observe().first())
 +        }
-@@ -233,3 +1109,8 @@ class WalletRepositoryImplTest {
+@@ -233,3 +1138,8 @@ class WalletRepositoryImplTest {
 -            val (repository, harness) = newRepository(onboardingState = OnboardingState.READY, initialWallet = null)
 -            val eraseFailure = RuntimeException("erasing the SDK databases failed")
 -            coEvery { Synchronizer.erase(any(), any(), any()) } throws eraseFailure
@@ -100645,9 +100734,9 @@ index 0bc7a1124..cf32e1476 100644
 +            coEvery { encrypted() } returns torPreferences
 +            val tor = IsTorEnabledStorageProviderImpl(encrypted)
 +            val (repository, harness) = newRepository(OnboardingState.NONE, null, torPreference = tor)
-@@ -236,0 +1118 @@ class WalletRepositoryImplTest {
+@@ -236,0 +1147 @@ class WalletRepositoryImplTest {
 +            torPreferences.beforeStringCommit = { _, _ -> throw IOException("Cannot persist Tor setting") }
-@@ -238,2 +1120,8 @@ class WalletRepositoryImplTest {
+@@ -238,2 +1149,8 @@ class WalletRepositoryImplTest {
 -            repository.init()
 -            advanceUntilIdle()
 +            assertFailsWith<IllegalStateException> { repository.restoreFixture(enableTor = true).await() }
@@ -100658,7 +100747,7 @@ index 0bc7a1124..cf32e1476 100644
 +            assertFailsWith<WalletInitializationConflictException> {
 +                repository.restoreFixture(enableTor = false).await()
 +            }
-@@ -241,2 +1129,5 @@ class WalletRepositoryImplTest {
+@@ -241,2 +1158,5 @@ class WalletRepositoryImplTest {
 -            assertEquals(listOf("onboarding=0", "sdkRepair"), harness.events)
 -            verify(exactly = 1) { GlobalCrashReporter.reportCaughtException(eraseFailure) }
 +            torPreferences.beforeStringCommit = { _, _ -> }
@@ -100666,7 +100755,7 @@ index 0bc7a1124..cf32e1476 100644
 +            repository.secretState.first { it == SecretState.READY }
 +            coEvery { encrypted() } returns torPreferences.reopen()
 +            assertEquals(true, IsTorEnabledUseCase(IsTorEnabledStorageProviderImpl(encrypted)).observe().first())
-@@ -256,0 +1148,7 @@ class WalletRepositoryImplTest {
+@@ -256,0 +1177,7 @@ class WalletRepositoryImplTest {
 +        torPreference: IsTorEnabledStorageProvider = mockk(relaxed = true),
 +        resetPending: Boolean = false,
 +        transportGate: WalletSdkTransportGate? = null,
@@ -100674,12 +100763,12 @@ index 0bc7a1124..cf32e1476 100644
 +        decommissionedHosts: Set<String> = emptySet(),
 +        walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 +        walletTransport: WalletTransportAccess = WalletTransportAccess(),
-@@ -259,0 +1158,4 @@ class WalletRepositoryImplTest {
+@@ -259,0 +1187,4 @@ class WalletRepositoryImplTest {
 +        coEvery { SlipstreamSynchronizer.erase(any(), any(), any()) } coAnswers {
 +            events += "eraseSlipstream"
 +            true
 +        }
-@@ -270 +1172,7 @@ class WalletRepositoryImplTest {
+@@ -270 +1201,7 @@ class WalletRepositoryImplTest {
 -        val application = mockk<Application>(relaxed = true)
 +        val application = mockk<Application>(relaxed = true) {
 +            every { noBackupFilesDir } returns directory.root
@@ -100688,15 +100777,15 @@ index 0bc7a1124..cf32e1476 100644
 +            every { getDatabasePath(any()) } answers { File(directory.root, firstArg<String>()) }
 +            every { resources.getBoolean(any()) } returns true
 +        }
-@@ -275 +1183 @@ class WalletRepositoryImplTest {
+@@ -275 +1212 @@ class WalletRepositoryImplTest {
 -                every { getDecommissionedHosts() } returns emptySet()
 +                every { getDecommissionedHosts() } returns decommissionedHosts
-@@ -286,0 +1195 @@ class WalletRepositoryImplTest {
+@@ -286,0 +1224 @@ class WalletRepositoryImplTest {
 +        fakePrefs.seed(StandardPreferenceKeys.ONBOARDING_STATE.key, onboardingState.toNumber().toString())
-@@ -303,2 +1211,0 @@ class WalletRepositoryImplTest {
+@@ -303,2 +1240,0 @@ class WalletRepositoryImplTest {
 -        val sdkEncryptedPreferenceRecoveryProvider = FakeSdkEncryptedPreferenceRecoveryProvider(events)
 -
-@@ -317 +1224,6 @@ class WalletRepositoryImplTest {
+@@ -317 +1253,6 @@ class WalletRepositoryImplTest {
 -                sdkEncryptedPreferenceRecoveryProvider = sdkEncryptedPreferenceRecoveryProvider,
 +                isTorEnabledStorageProvider = torPreference,
 +                resetProgressStore = mockk { every { isPending } returns MutableStateFlow(resetPending) },
@@ -100704,21 +100793,21 @@ index 0bc7a1124..cf32e1476 100644
 +                accountDataSource = accountDataSource,
 +                walletWriteAccess = walletWriteAccess,
 +                walletTransport = walletTransport,
-@@ -320,2 +1231,0 @@ class WalletRepositoryImplTest {
+@@ -320,2 +1260,0 @@ class WalletRepositoryImplTest {
 -        fakePrefs.seed(StandardPreferenceKeys.ONBOARDING_STATE.key, onboardingState.toNumber().toString())
 -
-@@ -325 +1235,4 @@ class WalletRepositoryImplTest {
+@@ -325 +1264,4 @@ class WalletRepositoryImplTest {
 -        return repository to TestHarness(events, fakePrefs)
 +        return repository to TestHarness(
 +            events, fakePrefs, persistableWalletProvider, walletRestoringStateProvider,
 +            walletBackupFlagStorageProvider, application
 +        )
-@@ -330,0 +1244,4 @@ class WalletRepositoryImplTest {
+@@ -330,0 +1273,4 @@ class WalletRepositoryImplTest {
 +        val walletProvider: PersistableWalletProvider,
 +        val restoringProvider: WalletRestoringStateProvider,
 +        val backupProvider: WalletBackupFlagStorageProvider,
 +        val application: Application,
-@@ -334,12 +1250,0 @@ class WalletRepositoryImplTest {
+@@ -334,12 +1279,0 @@ class WalletRepositoryImplTest {
 -/**
 - * Records `"sdkRepair"` into the shared events list, so tests can assert where the SDK secret
 - * store repair lands relative to the onboarding-flag write and the SDK data erase.
@@ -100731,22 +100820,22 @@ index 0bc7a1124..cf32e1476 100644
 -    }
 -}
 -
-@@ -356,0 +1262,6 @@ private class FakePersistableWalletProvider(
+@@ -356,0 +1291,6 @@ private class FakePersistableWalletProvider(
 +    private var setupMode = initial?.walletInitMode?.takeUnless { it == WalletInitMode.ExistingWallet }
 +    private val writeAccess = WalletWriteAccess()
 +    var failWrites = false
 +    var failWritesBeforePublishing = false
 +    var readRetries = 0
 +        private set
-@@ -358,0 +1270 @@ private class FakePersistableWalletProvider(
+@@ -358,0 +1299 @@ private class FakePersistableWalletProvider(
 +    override val writeVersion get() = writeAccess.token()
-@@ -360,3 +1272,2 @@ private class FakePersistableWalletProvider(
+@@ -360,3 +1301,2 @@ private class FakePersistableWalletProvider(
 -    override suspend fun store(persistableWallet: PersistableWallet) {
 -        walletFlow.value = persistableWallet
 -        events += "wallet"
 +    override fun retryRead() {
 +        readRetries++
-@@ -365,14 +1276,5 @@ private class FakePersistableWalletProvider(
+@@ -365,14 +1305,5 @@ private class FakePersistableWalletProvider(
 -    override suspend fun getPersistableWallet(): PersistableWallet? = walletFlow.value
 -
 -    override suspend fun requirePersistableWallet(): PersistableWallet = checkNotNull(walletFlow.value)
@@ -100766,7 +100855,7 @@ index 0bc7a1124..cf32e1476 100644
 +            write(persistableWallet)
 +            setupMode = persistableWallet.walletInitMode.takeUnless { it == WalletInitMode.ExistingWallet }
 +        }
-@@ -380 +1282,13 @@ private class WalletStoredAfterFirstReadProvider(
+@@ -380 +1311,13 @@ private class WalletStoredAfterFirstReadProvider(
 -    override val persistableWallet: Flow<PersistableWallet?> = walletFlow
 +    override suspend fun storeIfCurrent(
 +        expected: PersistableWallet,
@@ -100781,16 +100870,16 @@ index 0bc7a1124..cf32e1476 100644
 +            true
 +        }
 +    } ?: false
-@@ -382,3 +1296 @@ private class WalletStoredAfterFirstReadProvider(
+@@ -382,3 +1325 @@ private class WalletStoredAfterFirstReadProvider(
 -    override suspend fun store(persistableWallet: PersistableWallet) {
 -        walletFlow.value = persistableWallet
 -    }
 +    override suspend fun getPersistableWallet(): PersistableWallet? = walletFlow.value
-@@ -386,2 +1298 @@ private class WalletStoredAfterFirstReadProvider(
+@@ -386,2 +1327 @@ private class WalletStoredAfterFirstReadProvider(
 -    override suspend fun getPersistableWallet(): PersistableWallet? =
 -        walletFlow.value.also { walletFlow.value = storedLater }
 +    override suspend fun getSetupMode(): WalletInitMode? = setupMode
-@@ -389,0 +1301,8 @@ private class WalletStoredAfterFirstReadProvider(
+@@ -389,0 +1330,8 @@ private class WalletStoredAfterFirstReadProvider(
 +
 +    private fun write(wallet: PersistableWallet) {
 +        if (failWritesBeforePublishing) throw IOException("Cannot persist wallet")
@@ -100799,12 +100888,12 @@ index 0bc7a1124..cf32e1476 100644
 +        if (failWrites) throw IOException("Synthetic persistence failure")
 +        events += "wallet"
 +    }
-@@ -402,0 +1322,2 @@ private class RecordingPreferenceProvider(
+@@ -402,0 +1351,2 @@ private class RecordingPreferenceProvider(
 +    private val committedValues = mutableMapOf<String, String?>()
 +    var beforeStringCommit: suspend (PreferenceKey, String?) -> Unit = { _, _ -> }
-@@ -416,0 +1338 @@ private class RecordingPreferenceProvider(
+@@ -416,0 +1367 @@ private class RecordingPreferenceProvider(
 +        committedValues[key.key] = value
-@@ -418,0 +1341,7 @@ private class RecordingPreferenceProvider(
+@@ -418,0 +1370,7 @@ private class RecordingPreferenceProvider(
 +    fun committedString(key: PreferenceKey): String? = committedValues[key.key]
 +
 +    fun reopen(): RecordingPreferenceProvider =
@@ -100812,12 +100901,12 @@ index 0bc7a1124..cf32e1476 100644
 +            committedValues.forEach { (key, value) -> reopened.seed(PreferenceKey(key), value) }
 +        }
 +
-@@ -429,0 +1359,2 @@ private class RecordingPreferenceProvider(
+@@ -429,0 +1388,2 @@ private class RecordingPreferenceProvider(
 +        beforeStringCommit(key, value)
 +        committedValues[key.key] = value
-@@ -451,0 +1383 @@ private class RecordingPreferenceProvider(
+@@ -451,0 +1412 @@ private class RecordingPreferenceProvider(
 +        committedValues.remove(key.key)
-@@ -455,0 +1388 @@ private class RecordingPreferenceProvider(
+@@ -455,0 +1417 @@ private class RecordingPreferenceProvider(
 +        committedValues.clear()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ZashiProposalRepositoryTest.kt
 new file mode 100644
@@ -111492,10 +111581,10 @@ index 000000000..c81644bda
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVMTest.kt
 new file mode 100644
-index 000000000..49fbcc797
+index 000000000..25e92696a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVMTest.kt
-@@ -0,0 +1,438 @@
+@@ -0,0 +1,472 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.content.Context
@@ -111505,6 +111594,7 @@ index 000000000..49fbcc797
 +import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 +import co.electriccoin.zcash.preference.StandardPreferenceProvider
 +import co.electriccoin.zcash.preference.api.PreferenceProvider
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.datasource.GiftWalletRestartRequiredException
@@ -111535,6 +111625,7 @@ index 000000000..49fbcc797
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.cancelAndJoin
++import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.runBlocking
 +import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -111616,6 +111707,38 @@ index 000000000..49fbcc797
 +            assertTrue(restore.contains("software") && restore.contains("hardware"))
 +            assertTrue(final.contains(if (language == "en") "restore your wallets" else "restaurar tus billeteras"))
 +        }
++    }
++
++    @Test
++    fun settingsResetDeclinesApprovalAfterTheOriginalEntryIsCovered() = runBlocking {
++        createViewModel()
++        val owner = ActiveNavigationEntry("settings-reset", null)
++        val entry = MutableStateFlow<ActiveNavigationEntry?>(owner)
++        val foreground = MutableStateFlow(true)
++        val access = AppAccessSession().apply { unlock() }
++        every { navigation.activeEntry } returns entry
++        val approved = CompletableDeferred<Unit>()
++        val requested = CompletableDeferred<Unit>()
++        coEvery { biometrics.requestBiometrics(any()) } coAnswers {
++            entry.value = owner.copy(hostResumed = false)
++            requested.complete(Unit)
++            approved.await()
++        }
++        val initial = assertNotNull(vm.state.value.content)
++        val settings = vm.bindSettings(initial, owner.id, access, access.grant.value, foreground) { foreground.value }
++        settings.buttonState.onClick()
++        val sheet = assertNotNull(awaitState { it.content?.confirmationDialog != null }.content?.confirmationDialog)
++        sheet.primaryAction.onClick()
++        requested.await()
++        approved.complete(Unit)
++
++        assertTrue(awaitState { it.content?.buttonState?.isLoading == true }.content != null)
++        assertFalse(progress.isPending.value)
++        entry.value = ActiveNavigationEntry("replacement-entry", null)
++        awaitState { it.content?.buttonState?.isLoading == false }
++
++        assertFalse(progress.isPending.value)
++        coVerify(exactly = 0) { sdkData() }
 +    }
 +
 +    @Test

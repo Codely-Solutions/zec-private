@@ -30,7 +30,10 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
     fun token(): Long = generation.value
 
     internal fun permits(token: Long): Boolean =
-        !blocked && !resetting && progressStore?.isPending?.value != true && generation.value == token
+        !blocked && isCurrentOutsideReset(token)
+
+    private fun isCurrentOutsideReset(token: Long): Boolean =
+        !resetting && progressStore?.isPending?.value != true && generation.value == token
 
     suspend fun <T> write(token: Long, block: suspend () -> T): T? = mutex.withLock {
         if (permits(token)) block() else null
@@ -38,6 +41,11 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
 
     internal suspend fun <T> withSdkRecovery(token: Long, block: suspend () -> T): T? = sdkRecovery.withLock {
         if (permits(token)) block() else null
+    }
+
+    /** The recovery screen may retry an encrypted read before the next wallet opens write admission. */
+    internal suspend fun <T> withWalletReadRetry(token: Long, block: suspend () -> T): T? = sdkRecovery.withLock {
+        if (isCurrentOutsideReset(token)) block() else null
     }
 
     internal fun enrollmentToken(): WalletEnrollmentToken? {

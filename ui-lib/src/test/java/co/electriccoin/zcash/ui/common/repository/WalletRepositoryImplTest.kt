@@ -1037,6 +1037,35 @@ class WalletRepositoryImplTest {
     }
 
     @Test
+    fun authenticatedReadCanRecoverAfterResetWithoutReopeningOldWalletWrites() = runTest {
+        val access = WalletWriteAccess()
+        val availability = MutableStateFlow(StoredWalletAvailability.UNAVAILABLE)
+        val provider = mockk<PersistableWalletProvider> {
+            every { availabilityRead } returns availability.map { StoredWalletAvailabilityRead(null, it) }
+            every { writeVersion } answers { access.token() }
+            every { retryRead() } answers { availability.value = StoredWalletAvailability.ABSENT }
+            coEvery { getPersistableWallet() } returns null
+        }
+        val (repository, harness) = newRepository(OnboardingState.NONE, null, provider, walletWriteAccess = access)
+        repository.useTestScope(testScheduler)
+        val retired = access.token()
+        access.beginReset()
+        repository.retryWalletRead()
+        access.finishReset()
+
+        assertEquals(SecretState.UNAVAILABLE, repository.secretState.first { it == SecretState.UNAVAILABLE })
+        repository.retryWalletRead { false }
+        verify(exactly = 0) { provider.retryRead() }
+        repository.retryWalletRead()
+
+        assertEquals(SecretState.NONE, repository.secretState.first { it == SecretState.NONE })
+        verify(exactly = 1) { provider.retryRead() }
+        assertNull(access.write(retired) { error("Retired write was admitted") })
+        assertNull(access.write(access.token()) { error("Reset reopened writes before setup") })
+        assertTrue(harness.events.isEmpty())
+    }
+
+    @Test
     fun startupEndpointMigrationWaitsUntilAnAdmittedWalletOperationFinishes() = runTest {
         val transport = WalletTransportAccess()
         val old = LightWalletEndpoint("retired.example", 443, true)
