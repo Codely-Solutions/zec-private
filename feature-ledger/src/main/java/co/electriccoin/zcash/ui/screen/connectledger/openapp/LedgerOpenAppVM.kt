@@ -22,6 +22,9 @@ import co.electriccoin.zcash.ui.common.usecase.OpenLedgerZcashAppUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.connectledger.common.ForegroundBluetoothResult
+import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
+import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothPromptState
+import co.electriccoin.zcash.ui.screen.connectledger.common.nextAt
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerIssueSheetBuilder
 import co.electriccoin.zcash.ui.screen.connectledger.common.toEnrollmentIssue
 import co.electriccoin.zcash.ui.screen.connectledger.handshake.LedgerHandshakeArgs
@@ -112,8 +115,8 @@ class LedgerOpenAppVM(
         return LedgerOpenAppState(
             primaryButton = createPrimaryButton(internal, sheets),
             errorSheet = if (internal.isSheetShown && issue != null) sheets.sheet(issue) else null,
-            permissionRequestNonce = internal.permissionRequestNonce,
-            enableBluetoothRequestNonce = internal.enableBluetoothRequestNonce,
+            permissionRequest = internal.permissionRequest,
+            enableBluetoothRequest = internal.enableBluetoothRequest,
             onBack = ::onBack,
         )
     }
@@ -192,7 +195,9 @@ class LedgerOpenAppVM(
         startOpenApp()
     }
 
-    private fun acceptsDeviceCallback() =
+    internal val bluetoothPromptState = LedgerBluetoothPromptState()
+
+    internal fun acceptsDeviceCallback() =
         backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
 
     /**
@@ -276,7 +281,7 @@ class LedgerOpenAppVM(
             it.copy(
                 isSheetShown = false,
                 phase = LedgerOpenAppPhase.PERMISSION,
-                permissionRequestNonce = it.permissionRequestNonce + 1,
+                permissionRequest = it.permissionRequest.nextAt(navigationRouter, sourceEntryId),
             )
         }
     }
@@ -298,7 +303,7 @@ class LedgerOpenAppVM(
         internalState.update {
             it.copy(
                 isSheetShown = false,
-                enableBluetoothRequestNonce = it.enableBluetoothRequestNonce + 1,
+                enableBluetoothRequest = it.enableBluetoothRequest.nextAt(navigationRouter, sourceEntryId),
             )
         }
     }
@@ -332,8 +337,8 @@ private data class LedgerOpenAppInternalState(
     val issue: LedgerIssue? = null,
     val isSheetShown: Boolean = false,
     val canRequestPermissionsAgain: Boolean = false,
-    val permissionRequestNonce: Int = 0,
-    val enableBluetoothRequestNonce: Int = 0,
+    val permissionRequest: LedgerBluetoothRequest? = null,
+    val enableBluetoothRequest: LedgerBluetoothRequest? = null,
 )
 
 private enum class LedgerOpenAppPhase {

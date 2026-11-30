@@ -333,12 +333,12 @@ class LedgerDeviceScanVMTest {
             assertEquals(R.string.ledger_error_permissions_title, softSheet.title.resourceId())
             assertEquals(R.string.ledger_error_tryAgain, assertNotNull(softSheet.primary).text.resourceId())
 
-            val nonceBefore = soft.state.value.permissionRequestNonce
+            val nonceBefore = soft.state.value.permissionRequest?.sequence ?: 0
             assertNotNull(softSheet.primary)
                 .onClick()
             runCurrent()
             assertNull(soft.state.value.errorSheet)
-            assertEquals(nonceBefore + 1, soft.state.value.permissionRequestNonce)
+            assertEquals(nonceBefore + 1, soft.state.value.permissionRequest?.sequence)
 
             val permanent = vm()
             collect(permanent)
@@ -537,12 +537,12 @@ class LedgerDeviceScanVMTest {
             val sheet = assertNotNull(vm.state.value.errorSheet)
             assertEquals(R.string.ledger_error_bluetoothOff_title, sheet.title.resourceId())
             assertEquals(R.drawable.ic_ledger_bluetooth_off, sheet.icon)
-            assertEquals(0, vm.state.value.enableBluetoothRequestNonce)
+            assertEquals(null, vm.state.value.enableBluetoothRequest)
 
             assertNotNull(sheet.primary).onClick()
             runCurrent()
             assertNull(vm.state.value.errorSheet)
-            assertEquals(1, vm.state.value.enableBluetoothRequestNonce)
+            assertEquals(1, vm.state.value.enableBluetoothRequest?.sequence)
 
             active.value = entry.copy(hostResumed = false)
             vm.onBluetoothEnableDeclined()

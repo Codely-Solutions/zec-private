@@ -31,6 +31,9 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
 import co.electriccoin.zcash.ui.screen.connecthw.neworactive.HWNewOrActiveArgs
 import co.electriccoin.zcash.ui.screen.connectledger.common.ForegroundBluetoothResult
+import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
+import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothPromptState
+import co.electriccoin.zcash.ui.screen.connectledger.common.nextAt
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerErrorSheetState
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerIssueSheetBuilder
 import co.electriccoin.zcash.ui.screen.connectledger.common.ledgerAlreadyAddedSheet
@@ -121,8 +124,8 @@ class LedgerHandshakeVM(
             isConnecting = isConnecting,
             primaryButton = createPrimaryButton(internal, sheets),
             errorSheet = if (internal.isSheetShown) createErrorSheet(internal, sheets) else null,
-            permissionRequestNonce = internal.permissionRequestNonce,
-            enableBluetoothRequestNonce = internal.enableBluetoothRequestNonce,
+            permissionRequest = internal.permissionRequest,
+            enableBluetoothRequest = internal.enableBluetoothRequest,
             onBack = ::onBack,
         )
     }
@@ -225,7 +228,9 @@ class LedgerHandshakeVM(
         startHandshake()
     }
 
-    private fun acceptsDeviceCallback() =
+    internal val bluetoothPromptState = LedgerBluetoothPromptState()
+
+    internal fun acceptsDeviceCallback() =
         backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
 
     /**
@@ -379,7 +384,7 @@ class LedgerHandshakeVM(
             it.copy(
                 isSheetShown = false,
                 phase = LedgerHandshakePhase.PERMISSION,
-                permissionRequestNonce = it.permissionRequestNonce + 1,
+                permissionRequest = it.permissionRequest.nextAt(navigationRouter, sourceEntryId),
             )
         }
     }
@@ -401,7 +406,7 @@ class LedgerHandshakeVM(
         internalState.update {
             it.copy(
                 isSheetShown = false,
-                enableBluetoothRequestNonce = it.enableBluetoothRequestNonce + 1,
+                enableBluetoothRequest = it.enableBluetoothRequest.nextAt(navigationRouter, sourceEntryId),
             )
         }
     }
@@ -465,8 +470,8 @@ private data class LedgerHandshakeInternalState(
     val alreadyAdded: ExistingLedgerAccount? = null,
     val isSheetShown: Boolean = false,
     val canRequestPermissionsAgain: Boolean = false,
-    val permissionRequestNonce: Int = 0,
-    val enableBluetoothRequestNonce: Int = 0,
+    val permissionRequest: LedgerBluetoothRequest? = null,
+    val enableBluetoothRequest: LedgerBluetoothRequest? = null,
 )
 
 private data class ExistingLedgerAccount(val account: WalletAccount, val owner: WalletEnrollmentToken)

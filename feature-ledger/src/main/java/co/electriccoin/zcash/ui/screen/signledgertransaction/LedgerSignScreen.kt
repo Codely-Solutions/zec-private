@@ -14,8 +14,11 @@ fun LedgerSignScreen(sourceEntryId: String) {
     val state by vm.state.collectAsStateWithLifecycle()
 
     LedgerBluetoothPermissionGate(
-        permissionRequestNonce = state?.permissionRequestNonce ?: 0,
-        enableBluetoothRequestNonce = state?.enableBluetoothRequestNonce ?: 0,
+        sourceEntryId = sourceEntryId,
+        prompts = vm.bluetoothPromptState,
+        canUsePrompt = vm::acceptsDeviceCallback,
+        permissionRequest = state?.permissionRequest,
+        enableBluetoothRequest = state?.enableBluetoothRequest,
         onPermissionsGranted = vm::onPermissionsGranted,
         onPermissionsDenied = vm::onPermissionsDenied,
         onBluetoothEnabled = vm::onBluetoothEnabled,

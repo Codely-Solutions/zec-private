@@ -310,8 +310,11 @@ private fun NavController.currentErrorArgs(errors: NavigateToErrorUseCase): Erro
 @Composable
 private fun TrackActiveNavigationEntry(navController: NavController, navigationRouter: NavigationRouter) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(navController, navigationRouter, lifecycle) {
-        val stopTracking = navController.trackActiveEntry(navigationRouter, lifecycle)
+    val activity = LocalActivity.current
+    DisposableEffect(navController, navigationRouter, lifecycle, activity) {
+        val stopTracking = navController.trackActiveEntry(navigationRouter, lifecycle) {
+            activity.isChangingConfigurations
+        }
         onDispose(stopTracking)
     }
 }
@@ -319,6 +322,7 @@ private fun TrackActiveNavigationEntry(navController: NavController, navigationR
 internal fun NavController.trackActiveEntry(
     navigationRouter: NavigationRouter,
     lifecycle: Lifecycle? = null,
+    retainOnConfigurationChange: () -> Boolean = { false },
 ): () -> Unit {
     val observer = navigationRouter.registerEntryObserver()
     var contentEntryId: String? = null
@@ -335,7 +339,7 @@ internal fun NavController.trackActiveEntry(
     return {
         lifecycle?.removeObserver(lifecycleObserver)
         removeOnDestinationChangedListener(listener)
-        observer.close()
+        if (retainOnConfigurationChange()) observer.closeForConfigurationChange() else observer.close()
     }
 }
 

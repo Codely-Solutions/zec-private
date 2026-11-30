@@ -9,130 +9,203 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationRouter
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.MultiplePermissionsState
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.google.accompanist.permissions.shouldShowRationale
+import org.koin.compose.koinInject
 
-/**
- * The Bluetooth runtime permissions and the enable-Bluetooth system dialog every Ledger screen
- * needs before it can talk to a device. It renders nothing and does nothing in previews.
- *
- * A permanently denied Bluetooth permission answers the request immediately and leaves both
- * `allPermissionsGranted` and `shouldShowRationale` false, so the result callback is the only
- * signal that the user was asked at all — hence `isRequestAnswered`, without which the first
- * resume would report a denial before the request had been answered. Those same flags separate a
- * soft denial, which can be asked again in-app, from a permanent one, which only Settings can
- * undo.
- *
- * The permission state is read back through a holder because the result callback is part of its
- * own construction and cannot refer to it directly.
- *
- * Turning Bluetooth on goes through the system dialog rather than Settings; its request needs
- * `BLUETOOTH_CONNECT` on API 31+, which is always granted by the time the SDK reports Bluetooth as
- * off. The last handled nonce is saved so a configuration change does not show the dialog again.
- *
- * @param permissionRequestNonce bumped by the caller to launch the runtime request again
- * @param enableBluetoothRequestNonce bumped by the caller to launch the enable-Bluetooth dialog
- */
-@OptIn(ExperimentalPermissionsApi::class)
+/** Dispatches Bluetooth system requests only for the Ledger entry that owns them. */
 @Composable
 internal fun LedgerBluetoothPermissionGate(
-    permissionRequestNonce: Int,
-    enableBluetoothRequestNonce: Int,
+    sourceEntryId: String,
+    prompts: LedgerBluetoothPromptState,
+    canUsePrompt: () -> Boolean,
+    permissionRequest: LedgerBluetoothRequest?,
+    enableBluetoothRequest: LedgerBluetoothRequest?,
     onPermissionsGranted: () -> Unit,
     onPermissionsDenied: (canRequestAgain: Boolean) -> Unit,
     onBluetoothEnabled: () -> Unit,
     onBluetoothEnableDeclined: () -> Unit,
+    navigationRouter: NavigationRouter? = null,
 ) {
     if (LocalInspectionMode.current) return
 
-    val currentOnPermissionsGranted by rememberUpdatedState(onPermissionsGranted)
-    val currentOnPermissionsDenied by rememberUpdatedState(onPermissionsDenied)
-    val currentOnBluetoothEnabled by rememberUpdatedState(onBluetoothEnabled)
-    val currentOnBluetoothEnableDeclined by rememberUpdatedState(onBluetoothEnableDeclined)
+    val router = navigationRouter ?: koinInject<NavigationRouter>()
+    val activeEntry by router.activeEntry.collectAsState()
+    val canUse by rememberUpdatedState(canUsePrompt)
+    val granted by rememberUpdatedState(onPermissionsGranted)
+    val denied by rememberUpdatedState(onPermissionsDenied)
+    val enabled by rememberUpdatedState(onBluetoothEnabled)
+    val declined by rememberUpdatedState(onBluetoothEnableDeclined)
 
-    var isRequestAnswered by rememberSaveable { mutableStateOf(false) }
-    val permissionsHolder = remember { mutableStateOf<MultiplePermissionsState?>(null) }
+    BluetoothPermissions(router, sourceEntryId, activeEntry, prompts, permissionRequest, { canUse() }) {
+        val canAskAgain = it.canAskAgain
+        if (canAskAgain == null) granted() else denied(canAskAgain)
+    }
+    BluetoothEnable(router, sourceEntryId, activeEntry, prompts.enable, enableBluetoothRequest, { canUse() }) {
+        if (it) enabled() else declined()
+    }
+}
 
-    val permissionsState =
-        rememberMultiplePermissionsState(
-            permissions = remember { bluetoothPermissions() },
-            onPermissionsResult = { result ->
-                isRequestAnswered = true
-                if (result.values.all { it }) {
-                    currentOnPermissionsGranted()
-                } else {
-                    currentOnPermissionsDenied(permissionsHolder.value?.canRequestAgain() == true)
-                }
-            },
-        )
-    SideEffect { permissionsHolder.value = permissionsState }
+@OptIn(ExperimentalPermissionsApi::class)
+@Composable
+private fun BluetoothPermissions(
+    router: NavigationRouter,
+    sourceEntryId: String,
+    activeEntry: ActiveNavigationEntry?,
+    prompts: LedgerBluetoothPromptState,
+    request: LedgerBluetoothRequest?,
+    canUse: () -> Boolean,
+    onOutcome: (PermissionOutcome) -> Unit,
+) {
+    val prompt = prompts.permission
+    val required = remember { bluetoothPermissions() }
+    val permissions = rememberMultiplePermissionsState(
+        permissions = required,
+        onPermissionsResult = { result -> prompt.recordAnswer(required.all { result[it] == true }) },
+    )
 
-    LaunchedEffect(Unit) {
-        if (permissionsState.allPermissionsGranted) {
-            currentOnPermissionsGranted()
+    val allGranted = permissions.allPermissionsGranted
+    val denial = if (permissions.canRequestAgain()) PermissionOutcome.ASK_AGAIN else PermissionOutcome.OPEN_SETTINGS
+    LaunchedEffect(activeEntry, request, prompt.answer, allGranted, denial) {
+        val entry = router.activeEntry.value
+        val foreground = router.bluetoothLaunchOwner(sourceEntryId, null)?.takeIf { canUse() }
+        val answer = prompt.takeAnswer(entry, sourceEntryId, foreground != null)
+        if (foreground == null || prompt.isInFlight) return@LaunchedEffect
+
+        val outcome = if (answer != null) {
+            if (answer) PermissionOutcome.GRANTED else denial
+        } else if (launchPermissionsIfRequested(router, sourceEntryId, prompt, request, permissions)) {
+            null
         } else {
-            permissionsState.launchMultiplePermissionRequest()
+            changedPermission(prompts.reported, foreground.foregroundActivation, allGranted, denial)
         }
-    }
-
-    LaunchedEffect(permissionRequestNonce) {
-        if (permissionRequestNonce > 0 && !permissionsState.allPermissionsGranted) {
-            permissionsState.launchMultiplePermissionRequest()
-        }
-    }
-
-    var handledEnableBluetoothNonce by rememberSaveable { mutableIntStateOf(0) }
-    val enableBluetoothLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == Activity.RESULT_OK) {
-                currentOnBluetoothEnabled()
-            } else {
-                currentOnBluetoothEnableDeclined()
-            }
-        }
-
-    LaunchedEffect(enableBluetoothRequestNonce) {
-        val nonce = enableBluetoothRequestNonce
-        if (nonce > 0 && nonce != handledEnableBluetoothNonce) {
-            handledEnableBluetoothNonce = nonce
-            enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
-        }
-    }
-
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        if (permissionsState.allPermissionsGranted) {
-            currentOnPermissionsGranted()
-        } else if (isRequestAnswered) {
-            currentOnPermissionsDenied(permissionsState.canRequestAgain())
+        if (outcome != null) {
+            prompts.reported = PermissionObservation(outcome, foreground.foregroundActivation)
+            onOutcome(outcome)
         }
     }
 }
 
-/**
- * Whether the system will still show the runtime dialog: Android reports a rationale exactly while
- * the user has denied without choosing "don't ask again".
- */
+@OptIn(ExperimentalPermissionsApi::class)
+private fun launchPermissionsIfRequested(
+    router: NavigationRouter,
+    sourceEntryId: String,
+    prompt: PendingBluetoothPrompt,
+    request: LedgerBluetoothRequest?,
+    permissions: MultiplePermissionsState,
+): Boolean {
+    val owner = router.bluetoothLaunchOwner(sourceEntryId, request)
+    val shouldLaunch = !permissions.allPermissionsGranted && owner != null &&
+        prompt.claimLaunch(owner, request?.sequence ?: 0)
+    if (shouldLaunch) permissions.launchMultiplePermissionRequest()
+    return shouldLaunch
+}
+
+@Composable
+private fun BluetoothEnable(
+    router: NavigationRouter,
+    sourceEntryId: String,
+    activeEntry: ActiveNavigationEntry?,
+    prompt: PendingBluetoothPrompt,
+    request: LedgerBluetoothRequest?,
+    canUse: () -> Boolean,
+    onOutcome: (Boolean) -> Unit,
+) {
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        prompt.recordAnswer(result.resultCode == Activity.RESULT_OK)
+    }
+    LaunchedEffect(activeEntry, request, prompt.answer) {
+        val entry = router.activeEntry.value
+        val inForeground = router.bluetoothLaunchOwner(sourceEntryId, null) != null && canUse()
+        val answer = prompt.takeAnswer(entry, sourceEntryId, inForeground)
+        if (answer != null) {
+            onOutcome(answer)
+        } else if (inForeground && request != null) {
+            val owner = router.bluetoothLaunchOwner(sourceEntryId, request)
+            if (owner != null && prompt.claimLaunch(owner, request.sequence)) {
+                launcher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+            }
+        }
+    }
+}
+
+/** A screen ViewModel keeps launched work through Activity recreation in the same process. */
+internal class LedgerBluetoothPromptState {
+    val permission = PendingBluetoothPrompt()
+    val enable = PendingBluetoothPrompt()
+    var reported: PermissionObservation? = null
+}
+
+internal class PendingBluetoothPrompt {
+    private var lastLaunch: Pair<Long, Int>? = null
+    private var launchedAt: Long? = null
+    var answer by mutableStateOf<Boolean?>(null)
+        private set
+
+    val isInFlight get() = launchedAt != null
+
+    fun claimLaunch(owner: ActiveNavigationEntry, sequence: Int): Boolean {
+        val launch = owner.routeActivation to sequence
+        if (isInFlight || launch == lastLaunch) return false
+        launchedAt = owner.routeActivation
+        lastLaunch = launch
+        return true
+    }
+
+    fun recordAnswer(accepted: Boolean) {
+        if (isInFlight && answer == null) answer = accepted
+    }
+
+    fun takeAnswer(entry: ActiveNavigationEntry?, sourceEntryId: String, inForeground: Boolean): Boolean? {
+        val result = answer
+        if (result == null || entry == null) return null
+        val sameVisit = entry.id == sourceEntryId && entry.routeActivation == launchedAt
+        if (!sameVisit || inForeground) {
+            launchedAt = null
+            answer = null
+        }
+        return result.takeIf { sameVisit && inForeground }
+    }
+}
+
+internal enum class PermissionOutcome(val canAskAgain: Boolean?) {
+    GRANTED(null),
+    ASK_AGAIN(true),
+    OPEN_SETTINGS(false),
+}
+
+internal data class PermissionObservation(val outcome: PermissionOutcome, val foregroundActivation: Long)
+
+private fun changedPermission(
+    previous: PermissionObservation?,
+    foregroundActivation: Long,
+    allGranted: Boolean,
+    denial: PermissionOutcome,
+): PermissionOutcome? {
+    val outcome = when {
+        allGranted -> PermissionOutcome.GRANTED
+        previous?.outcome?.canAskAgain != null -> denial
+        else -> return null
+    }
+    return outcome.takeUnless { previous == PermissionObservation(it, foregroundActivation) }
+}
+
+/** Android reports a rationale for a denial that can still be requested in the app. */
 @OptIn(ExperimentalPermissionsApi::class)
 private fun MultiplePermissionsState.canRequestAgain(): Boolean =
     revokedPermissions.any { it.status.shouldShowRationale }
 
-/**
- * API 31 replaced the location-derived Bluetooth permissions with the scan/connect pair; below it
- * the BLE scan still needs fine location. minSdk is 27, so both branches ship.
- */
 private fun bluetoothPermissions(): List<String> =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         listOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)

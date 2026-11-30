@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.connectledger.scan
 
 import co.electriccoin.zcash.ledger.R
+import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -30,16 +31,8 @@ data class LedgerDeviceScanState(
     val inlineIssue: LedgerInlineIssueState?,
     val primaryButton: ButtonState,
     val errorSheet: LedgerErrorSheetState?,
-    /**
-     * Bumped whenever the view model wants the screen to launch the runtime permission request
-     * again; the screen keys its request effect on it.
-     */
-    val permissionRequestNonce: Int,
-    /**
-     * Bumped whenever the view model wants the screen to launch the system dialog that turns
-     * Bluetooth on; the screen keys its launch effect on it.
-     */
-    val enableBluetoothRequestNonce: Int,
+    val permissionRequest: LedgerBluetoothRequest?,
+    val enableBluetoothRequest: LedgerBluetoothRequest?,
     val onBack: () -> Unit,
 ) {
     companion object {
@@ -60,8 +53,8 @@ data class LedgerDeviceScanState(
                         isIconRotating = true,
                     ),
                 errorSheet = null,
-                permissionRequestNonce = 0,
-                enableBluetoothRequestNonce = 0,
+                permissionRequest = null,
+                enableBluetoothRequest = null,
                 onBack = {},
             )
 

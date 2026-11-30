@@ -8,6 +8,8 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.common.model.LedgerIssue
@@ -26,6 +28,9 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceItemState
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceRowRole
+import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
+import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothPromptState
+import co.electriccoin.zcash.ui.screen.connectledger.common.nextAt
 import co.electriccoin.zcash.ui.util.SettingsUtil
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -73,21 +78,22 @@ class LedgerSignVM(
 
     private val permissionDenial = MutableStateFlow<PermissionDenial?>(null)
 
-    private val permissionRequestNonce = MutableStateFlow(0)
+    private val permissionRequest = MutableStateFlow<LedgerBluetoothRequest?>(null)
 
-    private val enableBluetoothRequestNonce = MutableStateFlow(0)
+    private val enableBluetoothRequest = MutableStateFlow<LedgerBluetoothRequest?>(null)
 
     private val hasProposal = CompletableDeferred<Boolean>()
 
     private var repairJob: Job? = null
+    private var closing = false
 
     val state: StateFlow<LedgerSignSheetState?> =
         combine(
             observeLedgerSigningState(),
             permissionDenial,
-            permissionRequestNonce,
-            enableBluetoothRequestNonce,
-        ) { signingState, denial, permissionNonce, enableBluetoothNonce ->
+            permissionRequest,
+            enableBluetoothRequest,
+        ) { signingState, denial, permissionPrompt, enablePrompt ->
             val content = createContent(signingState, denial)
             LedgerSignSheetState(
                 content = content,
@@ -97,8 +103,8 @@ class LedgerSignVM(
                         isEnabled = signingState != LedgerSigningState.Signed,
                         onClick = ::onCancelClick,
                     ),
-                permissionRequestNonce = permissionNonce,
-                enableBluetoothRequestNonce = enableBluetoothNonce,
+                permissionRequest = permissionPrompt,
+                enableBluetoothRequest = enablePrompt,
                 onBack = { onBack(content) },
             )
         }.stateIn(
@@ -122,9 +128,13 @@ class LedgerSignVM(
      * permissions; a session already under way is left alone.
      */
     fun onPermissionsGranted() {
+        if (!acceptsDeviceCallback()) return
+        val activation = sourceEntryId?.let { navigationRouter.activeEntry.value?.routeActivation }
         permissionDenial.update { null }
         viewModelScope.launch {
-            if (!hasProposal.await()) return@launch
+            if (!hasProposal.await() || !acceptsDeviceCallback()) return@launch
+            val isSameEntry = sourceEntryId == null || navigationRouter.activeEntry.value?.routeActivation == activation
+            if (!isSameEntry) return@launch
             when (val signingState = observeLedgerSigningState().value) {
                 null -> {
                     startLedgerSigning(sourceEntryId)
@@ -141,13 +151,18 @@ class LedgerSignVM(
     }
 
     fun onPermissionsDenied(canRequestAgain: Boolean) {
+        if (!acceptsDeviceCallback()) return
         permissionDenial.update { PermissionDenial(canRequestAgain) }
     }
 
     /**
      * The system dialog turned Bluetooth on; the failed session can now look for the device again.
      */
-    fun onBluetoothEnabled() = retryLedgerSigning()
+    fun onBluetoothEnabled() = onTryAgainClick()
+
+    internal val bluetoothPromptState = LedgerBluetoothPromptState()
+
+    internal fun acceptsDeviceCallback() = !closing && navigationRouter.isForegroundAtEntry(sourceEntryId)
 
     /**
      * The user declined the system dialog; the Bluetooth issue is still on the sheet, so there is
@@ -246,7 +261,7 @@ class LedgerSignVM(
                     isSelected = false,
                     isEnabled = true,
                     role = LedgerDeviceRowRole.BUTTON,
-                    onClick = { selectLedgerSigningDevice(device.identifier) },
+                    onClick = { if (acceptsDeviceCallback()) selectLedgerSigningDevice(device.identifier) },
                 )
             },
     )
@@ -312,17 +327,19 @@ class LedgerSignVM(
             onClick = onClick,
         )
 
-    private fun onTryAgainClick() = retryLedgerSigning()
+    private fun onTryAgainClick() {
+        if (acceptsDeviceCallback()) retryLedgerSigning()
+    }
 
     /**
      * The denial stays on the sheet while the system asks again; the gate reports the answer.
      */
     private fun onRequestPermissionsAgainClick() {
-        permissionRequestNonce.update { it + 1 }
+        if (acceptsDeviceCallback()) permissionRequest.update { it.nextAt(navigationRouter, sourceEntryId) }
     }
 
     private fun onEnableBluetoothClick() {
-        enableBluetoothRequestNonce.update { it + 1 }
+        if (acceptsDeviceCallback()) enableBluetoothRequest.update { it.nextAt(navigationRouter, sourceEntryId) }
     }
 
     /**
@@ -330,13 +347,22 @@ class LedgerSignVM(
      * session.
      */
     private fun onOpenSettingsClick() {
+        if (!acceptsDeviceCallback()) return
         getApplication<Application>().startActivity(
             SettingsUtil.newSettingsIntent(getApplication<Application>().packageName)
         )
     }
 
     private fun onCancelClick() {
-        cancelLedgerSigning()
+        if (!acceptsDeviceCallback()) return
+        if (sourceEntryId == null) {
+            cancelLedgerSigning()
+        } else if (cancelLedgerSigning(navigateBack = false)) {
+            closing = true
+            viewModelScope.launch {
+                if (!navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) closing = false
+            }
+        }
     }
 
     /**
@@ -358,7 +384,7 @@ class LedgerSignVM(
      * account is ignored, so the flow opens once.
      */
     private fun onPairLedgerClick() {
-        if (repairJob?.isActive == true) return
+        if (!acceptsDeviceCallback() || repairJob?.isActive == true) return
         repairJob = viewModelScope.launch { navigateToLedgerRepair(sourceEntryId) }
     }
 }

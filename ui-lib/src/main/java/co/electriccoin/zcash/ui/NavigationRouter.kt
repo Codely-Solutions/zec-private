@@ -96,6 +96,7 @@ internal fun NavigationRouter.bindReportHandoff(allowed: () -> Boolean): () -> B
 interface ActiveNavigationEntryObserver {
     fun update(entry: ActiveNavigationEntry?)
     fun close()
+    fun closeForConfigurationChange() = close()
 }
 
 private val noActiveEntry = MutableStateFlow<ActiveNavigationEntry?>(null).asStateFlow()
@@ -276,6 +277,7 @@ class NavigationRouterImpl : NavigationRouter {
     private val channel = Channel<BaseNavigationCommand>()
     private val entryState = MutableStateFlow<ActiveNavigationEntry?>(null)
     private var entryObserver: ActiveNavigationEntryObserver? = null
+    private var configurationEntry: ActiveNavigationEntry? = null
     private var routeActivation = 0L
     private var foregroundActivation = 0L
 
@@ -291,7 +293,16 @@ class NavigationRouterImpl : NavigationRouter {
             override fun close() {
                 if (entryObserver === this) {
                     entryObserver = null
+                    configurationEntry = null
                     publishActiveEntry(null)
+                }
+            }
+
+            override fun closeForConfigurationChange() {
+                if (entryObserver === this) {
+                    val previous = entryState.value
+                    close()
+                    configurationEntry = previous
                 }
             }
         }.also {
@@ -301,13 +312,15 @@ class NavigationRouterImpl : NavigationRouter {
 
     private fun publishActiveEntry(entry: ActiveNavigationEntry?) {
         val previous = entryState.value
-        val destinationChanged = previous?.id != entry?.id
-        if (destinationChanged) routeActivation += 1
-        if (destinationChanged || previous?.hostResumed != entry?.hostResumed) foregroundActivation += 1
-        entryState.value = entry?.copy(
-            routeActivation = routeActivation,
-            foregroundActivation = foregroundActivation,
-        )
+        if (previous?.id != entry?.id || previous?.hostResumed != entry?.hostResumed) foregroundActivation += 1
+        entryState.value = entry?.let {
+            val sameVisit = (previous ?: configurationEntry)?.takeIf { old -> old.id == it.id }
+            configurationEntry = null
+            it.copy(
+                routeActivation = sameVisit?.routeActivation ?: ++routeActivation,
+                foregroundActivation = foregroundActivation,
+            )
+        }
     }
 
     override fun forward(vararg routes: Any) = navigateWithBackoff(NavigationCommand.Forward(routes.toList()))

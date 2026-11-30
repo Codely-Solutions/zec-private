@@ -762,7 +762,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             assertNotNull(sheet.primary).onClick()
             runCurrent()
             assertNull(vm.state.value.errorSheet)
-            assertEquals(1, vm.state.value.enableBluetoothRequestNonce)
+            assertEquals(1, vm.state.value.enableBluetoothRequest?.sequence)
 
             active.value = entry.copy(hostResumed = false)
             vm.onBluetoothEnableDeclined()

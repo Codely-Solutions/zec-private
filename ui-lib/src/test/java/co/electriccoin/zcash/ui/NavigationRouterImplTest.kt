@@ -220,6 +220,29 @@ class NavigationRouterImplTest {
     }
 
     @Test
+    fun configurationChangeKeepsTheRouteVisitAndRequiresFreshForegroundOwnership() {
+        val router = NavigationRouterImpl()
+        val original = ActiveNavigationEntry("ledger", null)
+        val first = router.registerEntryObserver()
+        first.update(original)
+        val before = router.activeEntry.value
+        first.closeForConfigurationChange()
+        assertEquals(null, router.activeEntry.value)
+        val recreated = router.registerEntryObserver()
+        recreated.update(original.copy(hostResumed = false))
+        recreated.update(original)
+        val after = router.activeEntry.value
+        assertEquals(before?.routeActivation, after?.routeActivation)
+        assertNotEquals(before?.foregroundActivation, after?.foregroundActivation)
+
+        recreated.close()
+        val replaced = router.registerEntryObserver()
+        replaced.update(original)
+        assertNotEquals(before?.routeActivation, router.activeEntry.value?.routeActivation)
+        replaced.close()
+    }
+
+    @Test
     fun queuedMigrationReplacementCommitsBeforeAnEarlierExternalScanner() = runTest(dispatcher) {
         val requests = LaunchNavigationRequests()
         val delivered = mutableListOf<NavigationCommand>()

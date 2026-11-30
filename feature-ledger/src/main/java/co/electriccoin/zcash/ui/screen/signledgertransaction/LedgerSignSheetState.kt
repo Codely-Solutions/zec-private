@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ModalBottomSheetState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceItemState
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerErrorContentState
 
@@ -16,16 +17,8 @@ import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerErrorContentSt
 data class LedgerSignSheetState(
     val content: LedgerSignContent,
     val cancelButton: ButtonState,
-    /**
-     * Bumped whenever the view model wants the screen to launch the runtime permission request
-     * again; the screen keys its request effect on it.
-     */
-    val permissionRequestNonce: Int,
-    /**
-     * Bumped whenever the view model wants the screen to launch the system dialog that turns
-     * Bluetooth on; the screen keys its launch effect on it.
-     */
-    val enableBluetoothRequestNonce: Int,
+    val permissionRequest: LedgerBluetoothRequest?,
+    val enableBluetoothRequest: LedgerBluetoothRequest?,
     override val onBack: () -> Unit = {},
 ) : ModalBottomSheetState {
     companion object {
@@ -43,8 +36,8 @@ data class LedgerSignSheetState(
                         status = stringRes("Looking for your Ledger"),
                     ),
                 cancelButton = previewCancel,
-                permissionRequestNonce = 0,
-                enableBluetoothRequestNonce = 0,
+                permissionRequest = null,
+                enableBluetoothRequest = null,
             )
 
         val previewOpeningZcashApp =

@@ -430,13 +430,13 @@ class LedgerSignVMTest {
             runCurrent()
             vm.onPermissionsDenied(true)
             runCurrent()
-            val nonceBefore = vm.state.value?.permissionRequestNonce ?: 0
+            val nonceBefore = vm.state.value?.permissionRequest?.sequence ?: 0
 
             val content = vm.state.value?.content as LedgerSignContent.Issue
             content.primary?.onClick?.invoke()
             runCurrent()
 
-            assertEquals(nonceBefore + 1, vm.state.value?.permissionRequestNonce)
+            assertEquals(nonceBefore + 1, vm.state.value?.permissionRequest?.sequence)
         }
 
     @Test
@@ -483,11 +483,11 @@ class LedgerSignVMTest {
             collect(vm)
             runCurrent()
 
-            val nonceBefore = vm.state.value?.enableBluetoothRequestNonce ?: 0
+            val nonceBefore = vm.state.value?.enableBluetoothRequest?.sequence ?: 0
             val content = vm.state.value?.content as LedgerSignContent.Issue
             content.primary?.onClick?.invoke()
             runCurrent()
-            assertEquals(nonceBefore + 1, vm.state.value?.enableBluetoothRequestNonce)
+            assertEquals(nonceBefore + 1, vm.state.value?.enableBluetoothRequest?.sequence)
 
             vm.onBluetoothEnabled()
             runCurrent()

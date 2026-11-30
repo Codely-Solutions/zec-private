@@ -2035,16 +2035,21 @@ index e7df245c3..a69006d0a 100644
 +> Upstream reference. Some tools, integrations and deployment instructions here are retired in ZEC Private. Use [fork maintainer guidance](../../.private/MAINTENANCE.md) for current commands and [foundation boundaries](../../docs/FOUNDATION.md) for the fork architecture.
 +
 diff --git a/feature-ledger/build.gradle.kts b/feature-ledger/build.gradle.kts
-index d6c40f3d0..1f3c96f8f 100644
+index d6c40f3d0..8c99c403d 100644
 --- a/feature-ledger/build.gradle.kts
 +++ b/feature-ledger/build.gradle.kts
 @@ -6 +5,0 @@ plugins {
 -    kotlin("android")
-@@ -25,4 +23,0 @@ android {
--    composeOptions {
--        kotlinCompilerExtensionVersion = libs.androidx.compose.compiler.get().versionConstraint.displayName
+@@ -23,4 +22 @@ android {
 -    }
 -
+-    composeOptions {
+-        kotlinCompilerExtensionVersion = libs.androidx.compose.compiler.get().versionConstraint.displayName
++        unitTests.isIncludeAndroidResources = true
+@@ -81,0 +78,3 @@ dependencies {
++    testImplementation(libs.robolectric)
++    testImplementation(libs.androidx.compose.test.junit)
++    testImplementation(libs.androidx.compose.test.manifest)
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ledger/FeatureLedgerImpls.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ledger/FeatureLedgerImpls.kt
 index e25b11096..f526eebc6 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ledger/FeatureLedgerImpls.kt
@@ -3125,8 +3130,306 @@ index 000000000..b9b493868
 +        pending = null
 +    }
 +}
+diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGate.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGate.kt
+index 957c4eaac..65d6764fd 100644
+--- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGate.kt
++++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGate.kt
+@@ -12 +12 @@ import androidx.compose.runtime.LaunchedEffect
+-import androidx.compose.runtime.SideEffect
++import androidx.compose.runtime.collectAsState
+@@ -14 +13,0 @@ import androidx.compose.runtime.getValue
+-import androidx.compose.runtime.mutableIntStateOf
+@@ -18 +16,0 @@ import androidx.compose.runtime.rememberUpdatedState
+-import androidx.compose.runtime.saveable.rememberSaveable
+@@ -21,2 +19,2 @@ import androidx.compose.ui.platform.LocalInspectionMode
+-import androidx.lifecycle.Lifecycle
+-import androidx.lifecycle.compose.LifecycleEventEffect
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationRouter
+@@ -26,0 +25 @@ import com.google.accompanist.permissions.shouldShowRationale
++import org.koin.compose.koinInject
+@@ -28,22 +27 @@ import com.google.accompanist.permissions.shouldShowRationale
+-/**
+- * The Bluetooth runtime permissions and the enable-Bluetooth system dialog every Ledger screen
+- * needs before it can talk to a device. It renders nothing and does nothing in previews.
+- *
+- * A permanently denied Bluetooth permission answers the request immediately and leaves both
+- * `allPermissionsGranted` and `shouldShowRationale` false, so the result callback is the only
+- * signal that the user was asked at all — hence `isRequestAnswered`, without which the first
+- * resume would report a denial before the request had been answered. Those same flags separate a
+- * soft denial, which can be asked again in-app, from a permanent one, which only Settings can
+- * undo.
+- *
+- * The permission state is read back through a holder because the result callback is part of its
+- * own construction and cannot refer to it directly.
+- *
+- * Turning Bluetooth on goes through the system dialog rather than Settings; its request needs
+- * `BLUETOOTH_CONNECT` on API 31+, which is always granted by the time the SDK reports Bluetooth as
+- * off. The last handled nonce is saved so a configuration change does not show the dialog again.
+- *
+- * @param permissionRequestNonce bumped by the caller to launch the runtime request again
+- * @param enableBluetoothRequestNonce bumped by the caller to launch the enable-Bluetooth dialog
+- */
+-@OptIn(ExperimentalPermissionsApi::class)
++/** Dispatches Bluetooth system requests only for the Ledger entry that owns them. */
+@@ -52,2 +30,5 @@ internal fun LedgerBluetoothPermissionGate(
+-    permissionRequestNonce: Int,
+-    enableBluetoothRequestNonce: Int,
++    sourceEntryId: String,
++    prompts: LedgerBluetoothPromptState,
++    canUsePrompt: () -> Boolean,
++    permissionRequest: LedgerBluetoothRequest?,
++    enableBluetoothRequest: LedgerBluetoothRequest?,
+@@ -57,0 +39 @@ internal fun LedgerBluetoothPermissionGate(
++    navigationRouter: NavigationRouter? = null,
+@@ -61,28 +43,14 @@ internal fun LedgerBluetoothPermissionGate(
+-    val currentOnPermissionsGranted by rememberUpdatedState(onPermissionsGranted)
+-    val currentOnPermissionsDenied by rememberUpdatedState(onPermissionsDenied)
+-    val currentOnBluetoothEnabled by rememberUpdatedState(onBluetoothEnabled)
+-    val currentOnBluetoothEnableDeclined by rememberUpdatedState(onBluetoothEnableDeclined)
+-
+-    var isRequestAnswered by rememberSaveable { mutableStateOf(false) }
+-    val permissionsHolder = remember { mutableStateOf<MultiplePermissionsState?>(null) }
+-
+-    val permissionsState =
+-        rememberMultiplePermissionsState(
+-            permissions = remember { bluetoothPermissions() },
+-            onPermissionsResult = { result ->
+-                isRequestAnswered = true
+-                if (result.values.all { it }) {
+-                    currentOnPermissionsGranted()
+-                } else {
+-                    currentOnPermissionsDenied(permissionsHolder.value?.canRequestAgain() == true)
+-                }
+-            },
+-        )
+-    SideEffect { permissionsHolder.value = permissionsState }
+-
+-    LaunchedEffect(Unit) {
+-        if (permissionsState.allPermissionsGranted) {
+-            currentOnPermissionsGranted()
+-        } else {
+-            permissionsState.launchMultiplePermissionRequest()
+-        }
++    val router = navigationRouter ?: koinInject<NavigationRouter>()
++    val activeEntry by router.activeEntry.collectAsState()
++    val canUse by rememberUpdatedState(canUsePrompt)
++    val granted by rememberUpdatedState(onPermissionsGranted)
++    val denied by rememberUpdatedState(onPermissionsDenied)
++    val enabled by rememberUpdatedState(onBluetoothEnabled)
++    val declined by rememberUpdatedState(onBluetoothEnableDeclined)
++
++    BluetoothPermissions(router, sourceEntryId, activeEntry, prompts, permissionRequest, { canUse() }) {
++        val canAskAgain = it.canAskAgain
++        if (canAskAgain == null) granted() else denied(canAskAgain)
++    }
++    BluetoothEnable(router, sourceEntryId, activeEntry, prompts.enable, enableBluetoothRequest, { canUse() }) {
++        if (it) enabled() else declined()
+@@ -89,0 +58,27 @@ internal fun LedgerBluetoothPermissionGate(
++}
++
++@OptIn(ExperimentalPermissionsApi::class)
++@Composable
++private fun BluetoothPermissions(
++    router: NavigationRouter,
++    sourceEntryId: String,
++    activeEntry: ActiveNavigationEntry?,
++    prompts: LedgerBluetoothPromptState,
++    request: LedgerBluetoothRequest?,
++    canUse: () -> Boolean,
++    onOutcome: (PermissionOutcome) -> Unit,
++) {
++    val prompt = prompts.permission
++    val required = remember { bluetoothPermissions() }
++    val permissions = rememberMultiplePermissionsState(
++        permissions = required,
++        onPermissionsResult = { result -> prompt.recordAnswer(required.all { result[it] == true }) },
++    )
++
++    val allGranted = permissions.allPermissionsGranted
++    val denial = if (permissions.canRequestAgain()) PermissionOutcome.ASK_AGAIN else PermissionOutcome.OPEN_SETTINGS
++    LaunchedEffect(activeEntry, request, prompt.answer, allGranted, denial) {
++        val entry = router.activeEntry.value
++        val foreground = router.bluetoothLaunchOwner(sourceEntryId, null)?.takeIf { canUse() }
++        val answer = prompt.takeAnswer(entry, sourceEntryId, foreground != null)
++        if (foreground == null || prompt.isInFlight) return@LaunchedEffect
+@@ -91,3 +86,10 @@ internal fun LedgerBluetoothPermissionGate(
+-    LaunchedEffect(permissionRequestNonce) {
+-        if (permissionRequestNonce > 0 && !permissionsState.allPermissionsGranted) {
+-            permissionsState.launchMultiplePermissionRequest()
++        val outcome = if (answer != null) {
++            if (answer) PermissionOutcome.GRANTED else denial
++        } else if (launchPermissionsIfRequested(router, sourceEntryId, prompt, request, permissions)) {
++            null
++        } else {
++            changedPermission(prompts.reported, foreground.foregroundActivation, allGranted, denial)
++        }
++        if (outcome != null) {
++            prompts.reported = PermissionObservation(outcome, foreground.foregroundActivation)
++            onOutcome(outcome)
+@@ -95,0 +98 @@ internal fun LedgerBluetoothPermissionGate(
++}
+@@ -97,7 +100,38 @@ internal fun LedgerBluetoothPermissionGate(
+-    var handledEnableBluetoothNonce by rememberSaveable { mutableIntStateOf(0) }
+-    val enableBluetoothLauncher =
+-        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+-            if (result.resultCode == Activity.RESULT_OK) {
+-                currentOnBluetoothEnabled()
+-            } else {
+-                currentOnBluetoothEnableDeclined()
++@OptIn(ExperimentalPermissionsApi::class)
++private fun launchPermissionsIfRequested(
++    router: NavigationRouter,
++    sourceEntryId: String,
++    prompt: PendingBluetoothPrompt,
++    request: LedgerBluetoothRequest?,
++    permissions: MultiplePermissionsState,
++): Boolean {
++    val owner = router.bluetoothLaunchOwner(sourceEntryId, request)
++    val shouldLaunch = !permissions.allPermissionsGranted && owner != null &&
++        prompt.claimLaunch(owner, request?.sequence ?: 0)
++    if (shouldLaunch) permissions.launchMultiplePermissionRequest()
++    return shouldLaunch
++}
++
++@Composable
++private fun BluetoothEnable(
++    router: NavigationRouter,
++    sourceEntryId: String,
++    activeEntry: ActiveNavigationEntry?,
++    prompt: PendingBluetoothPrompt,
++    request: LedgerBluetoothRequest?,
++    canUse: () -> Boolean,
++    onOutcome: (Boolean) -> Unit,
++) {
++    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
++        prompt.recordAnswer(result.resultCode == Activity.RESULT_OK)
++    }
++    LaunchedEffect(activeEntry, request, prompt.answer) {
++        val entry = router.activeEntry.value
++        val inForeground = router.bluetoothLaunchOwner(sourceEntryId, null) != null && canUse()
++        val answer = prompt.takeAnswer(entry, sourceEntryId, inForeground)
++        if (answer != null) {
++            onOutcome(answer)
++        } else if (inForeground && request != null) {
++            val owner = router.bluetoothLaunchOwner(sourceEntryId, request)
++            if (owner != null && prompt.claimLaunch(owner, request.sequence)) {
++                launcher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+@@ -105,0 +140,2 @@ internal fun LedgerBluetoothPermissionGate(
++    }
++}
+@@ -107,6 +143,21 @@ internal fun LedgerBluetoothPermissionGate(
+-    LaunchedEffect(enableBluetoothRequestNonce) {
+-        val nonce = enableBluetoothRequestNonce
+-        if (nonce > 0 && nonce != handledEnableBluetoothNonce) {
+-            handledEnableBluetoothNonce = nonce
+-            enableBluetoothLauncher.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+-        }
++/** A screen ViewModel keeps launched work through Activity recreation in the same process. */
++internal class LedgerBluetoothPromptState {
++    val permission = PendingBluetoothPrompt()
++    val enable = PendingBluetoothPrompt()
++    var reported: PermissionObservation? = null
++}
++
++internal class PendingBluetoothPrompt {
++    private var lastLaunch: Pair<Long, Int>? = null
++    private var launchedAt: Long? = null
++    var answer by mutableStateOf<Boolean?>(null)
++        private set
++
++    val isInFlight get() = launchedAt != null
++
++    fun claimLaunch(owner: ActiveNavigationEntry, sequence: Int): Boolean {
++        val launch = owner.routeActivation to sequence
++        if (isInFlight || launch == lastLaunch) return false
++        launchedAt = owner.routeActivation
++        lastLaunch = launch
++        return true
+@@ -115,5 +166,11 @@ internal fun LedgerBluetoothPermissionGate(
+-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+-        if (permissionsState.allPermissionsGranted) {
+-            currentOnPermissionsGranted()
+-        } else if (isRequestAnswered) {
+-            currentOnPermissionsDenied(permissionsState.canRequestAgain())
++    fun recordAnswer(accepted: Boolean) {
++        if (isInFlight && answer == null) answer = accepted
++    }
++
++    fun takeAnswer(entry: ActiveNavigationEntry?, sourceEntryId: String, inForeground: Boolean): Boolean? {
++        val result = answer
++        if (result == null || entry == null) return null
++        val sameVisit = entry.id == sourceEntryId && entry.routeActivation == launchedAt
++        if (!sameVisit || inForeground) {
++            launchedAt = null
++            answer = null
+@@ -120,0 +178,22 @@ internal fun LedgerBluetoothPermissionGate(
++        return result.takeIf { sameVisit && inForeground }
++    }
++}
++
++internal enum class PermissionOutcome(val canAskAgain: Boolean?) {
++    GRANTED(null),
++    ASK_AGAIN(true),
++    OPEN_SETTINGS(false),
++}
++
++internal data class PermissionObservation(val outcome: PermissionOutcome, val foregroundActivation: Long)
++
++private fun changedPermission(
++    previous: PermissionObservation?,
++    foregroundActivation: Long,
++    allGranted: Boolean,
++    denial: PermissionOutcome,
++): PermissionOutcome? {
++    val outcome = when {
++        allGranted -> PermissionOutcome.GRANTED
++        previous?.outcome?.canAskAgain != null -> denial
++        else -> return null
+@@ -121,0 +201 @@ internal fun LedgerBluetoothPermissionGate(
++    return outcome.takeUnless { previous == PermissionObservation(it, foregroundActivation) }
+@@ -124,4 +204 @@ internal fun LedgerBluetoothPermissionGate(
+-/**
+- * Whether the system will still show the runtime dialog: Android reports a rationale exactly while
+- * the user has denied without choosing "don't ask again".
+- */
++/** Android reports a rationale for a denial that can still be requested in the app. */
+@@ -132,4 +208,0 @@ private fun MultiplePermissionsState.canRequestAgain(): Boolean =
+-/**
+- * API 31 replaced the location-derived Bluetooth permissions with the scan/connect pair; below it
+- * the BLE scan still needs fine location. minSdk is 27, so both branches ship.
+- */
+diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothRequest.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothRequest.kt
+new file mode 100644
+index 000000000..11df3b0ec
+--- /dev/null
++++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothRequest.kt
+@@ -0,0 +1,23 @@
++package co.electriccoin.zcash.ui.screen.connectledger.common
++
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationRouter
++
++class LedgerBluetoothRequest internal constructor(
++    val sequence: Int,
++    internal val routeActivation: Long?,
++)
++
++internal fun LedgerBluetoothRequest?.nextAt(router: NavigationRouter, sourceEntryId: String?) = LedgerBluetoothRequest(
++    sequence = (this?.sequence ?: 0) + 1,
++    routeActivation = sourceEntryId?.let { id ->
++        router.activeEntry.value?.takeIf { it.id == id }?.routeActivation
++    },
++)
++
++internal fun NavigationRouter.bluetoothLaunchOwner(
++    sourceEntryId: String,
++    request: LedgerBluetoothRequest?,
++): ActiveNavigationEntry? = activeEntry.value?.takeIf {
++    it.id == sourceEntryId && it.hostResumed && (request == null || request.routeActivation == it.routeActivation)
++}
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeScreen.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeScreen.kt
-index 2e058d42f..526d1c113 100644
+index 2e058d42f..f37341d95 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeScreen.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeScreen.kt
 @@ -9,0 +10 @@ import org.koin.androidx.compose.koinViewModel
@@ -3136,8 +3439,40 @@ index 2e058d42f..526d1c113 100644
 -    val vm = koinViewModel<LedgerHandshakeVM>()
 +fun LedgerHandshakeScreen(sourceEntryId: String) {
 +    val vm = koinViewModel<LedgerHandshakeVM> { parametersOf(sourceEntryId) }
+@@ -17,2 +18,5 @@ fun LedgerHandshakeScreen() {
+-        permissionRequestNonce = state.permissionRequestNonce,
+-        enableBluetoothRequestNonce = state.enableBluetoothRequestNonce,
++        sourceEntryId = sourceEntryId,
++        prompts = vm.bluetoothPromptState,
++        canUsePrompt = vm::acceptsDeviceCallback,
++        permissionRequest = state.permissionRequest,
++        enableBluetoothRequest = state.enableBluetoothRequest,
+diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeState.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeState.kt
+index 3843550b3..8e4c43245 100644
+--- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeState.kt
++++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeState.kt
+@@ -5,0 +6 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
+@@ -22,10 +23,2 @@ data class LedgerHandshakeState(
+-    /**
+-     * Bumped whenever the view model wants the screen to launch the runtime permission request
+-     * again; the screen keys its request effect on it.
+-     */
+-    val permissionRequestNonce: Int,
+-    /**
+-     * Bumped whenever the view model wants the screen to launch the system dialog that turns
+-     * Bluetooth on; the screen keys its launch effect on it.
+-     */
+-    val enableBluetoothRequestNonce: Int,
++    val permissionRequest: LedgerBluetoothRequest?,
++    val enableBluetoothRequest: LedgerBluetoothRequest?,
+@@ -46,2 +39,2 @@ data class LedgerHandshakeState(
+-                permissionRequestNonce = 0,
+-                enableBluetoothRequestNonce = 0,
++                permissionRequest = null,
++                enableBluetoothRequest = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
-index b80b58884..18a59fef2 100644
+index b80b58884..d4377250e 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.spackle.Twig
@@ -3150,27 +3485,30 @@ index b80b58884..18a59fef2 100644
 @@ -17,0 +23,2 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentToken
-@@ -25,0 +33 @@ import co.electriccoin.zcash.ui.screen.connecthw.neworactive.HWNewOrActiveArgs
+@@ -25,0 +33,4 @@ import co.electriccoin.zcash.ui.screen.connecthw.neworactive.HWNewOrActiveArgs
 +import co.electriccoin.zcash.ui.screen.connectledger.common.ForegroundBluetoothResult
-@@ -32,0 +41 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
++import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
++import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothPromptState
++import co.electriccoin.zcash.ui.screen.connectledger.common.nextAt
+@@ -32,0 +44 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.showFrom
-@@ -41,0 +51 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -41,0 +54 @@ import kotlinx.coroutines.flow.WhileSubscribed
 +import kotlinx.coroutines.flow.first
-@@ -44,0 +55 @@ import kotlinx.coroutines.flow.update
+@@ -44,0 +58 @@ import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.job
-@@ -45,0 +57 @@ import kotlinx.coroutines.launch
+@@ -45,0 +60 @@ import kotlinx.coroutines.launch
 +import java.io.IOException
-@@ -64,0 +77,2 @@ class LedgerHandshakeVM(
+@@ -64,0 +80,2 @@ class LedgerHandshakeVM(
 +    private val walletEnrollment: WalletEnrollmentAccess,
 +    private val sourceEntryId: String? = null,
-@@ -68,0 +83,6 @@ class LedgerHandshakeVM(
+@@ -68,0 +86,6 @@ class LedgerHandshakeVM(
 +    private var selectAccountJob: Job? = null
 +    private val accountSelectionAction = MutableStateFlow<Any?>(null)
 +    private var backJob: Job? = null
 +    private val bluetoothResult =
 +        ForegroundBluetoothResult(viewModelScope, navigationRouter, sourceEntryId, ::acceptsDeviceCallback)
 +    private var automaticStart: Job? = null
-@@ -80 +100,8 @@ class LedgerHandshakeVM(
+@@ -80 +103,8 @@ class LedgerHandshakeVM(
 -        startHandshake()
 +        if (sourceEntryId == null) {
 +            startHandshake()
@@ -3180,34 +3518,41 @@ index b80b58884..18a59fef2 100644
 +                startHandshake()
 +            }
 +        }
-@@ -179,0 +207 @@ class LedgerHandshakeVM(
+@@ -97,2 +127,2 @@ class LedgerHandshakeVM(
+-            permissionRequestNonce = internal.permissionRequestNonce,
+-            enableBluetoothRequestNonce = internal.enableBluetoothRequestNonce,
++            permissionRequest = internal.permissionRequest,
++            enableBluetoothRequest = internal.enableBluetoothRequest,
+@@ -179,0 +210 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -186,0 +215 @@ class LedgerHandshakeVM(
+@@ -186,0 +218 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -195 +224,6 @@ class LedgerHandshakeVM(
+@@ -195 +227,8 @@ class LedgerHandshakeVM(
 -    fun onBluetoothEnabled() = startHandshake()
 +    fun onBluetoothEnabled() = bluetoothResult.deliver {
 +        startHandshake()
 +    }
 +
-+    private fun acceptsDeviceCallback() =
++    internal val bluetoothPromptState = LedgerBluetoothPromptState()
++
++    internal fun acceptsDeviceCallback() =
 +        backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
-@@ -200 +234 @@ class LedgerHandshakeVM(
+@@ -200 +239 @@ class LedgerHandshakeVM(
 -    fun onBluetoothEnableDeclined() {
 +    fun onBluetoothEnableDeclined() = bluetoothResult.deliver {
-@@ -210 +244 @@ class LedgerHandshakeVM(
+@@ -210 +249 @@ class LedgerHandshakeVM(
 -        if (handshakeJob?.isActive == true) return
 +        if (!acceptsDeviceCallback() || handshakeJob?.isActive == true) return
-@@ -214 +248 @@ class LedgerHandshakeVM(
+@@ -214 +253 @@ class LedgerHandshakeVM(
 -            navigationRouter.backToRoot()
 +            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -245,0 +280,5 @@ class LedgerHandshakeVM(
+@@ -245,0 +285,5 @@ class LedgerHandshakeVM(
 +        val owner = walletEnrollment.capture()
 +        if (owner == null) {
 +            showIssue(LedgerIssue.unknownWithoutRetry)
 +            return
 +        }
-@@ -249,4 +288,9 @@ class LedgerHandshakeVM(
+@@ -249,4 +293,9 @@ class LedgerHandshakeVM(
 -            when (result) {
 -                is PairLedgerDeviceResult.Paired -> {
 -                    navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger))
@@ -3221,7 +3566,7 @@ index b80b58884..18a59fef2 100644
 +            showHandshakeFailure(e)
 +        }
 +    }
-@@ -254,3 +298,14 @@ class LedgerHandshakeVM(
+@@ -254,3 +303,14 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.Rebound -> {
 -                    navigationRouter.replace(LedgerConnectedArgs)
 -                }
@@ -3239,7 +3584,7 @@ index b80b58884..18a59fef2 100644
 +            }
 +        }
 +    }
-@@ -258,3 +313,10 @@ class LedgerHandshakeVM(
+@@ -258,3 +318,10 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.AlreadyAdded -> {
 -                    showAlreadyAdded(result.account)
 -                }
@@ -3253,7 +3598,7 @@ index b80b58884..18a59fef2 100644
 +            }
 +        }
 +    }
-@@ -262,4 +324,5 @@ class LedgerHandshakeVM(
+@@ -262,4 +329,5 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.WrongLedger -> {
 -                    Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
 -                    showIssue(LedgerIssue.wrongDevice)
@@ -3263,7 +3608,7 @@ index b80b58884..18a59fef2 100644
 +            is LedgerPairingTimedOutException -> {
 +                Twig.warn { "Ledger enrollment failed: ${failure.javaClass.simpleName}" }
 +                showIssue(LedgerIssue.disconnectedDuringSetup)
-@@ -267,14 +330,12 @@ class LedgerHandshakeVM(
+@@ -267,14 +335,12 @@ class LedgerHandshakeVM(
 -        } catch (e: CancellationException) {
 -            throw e
 -        } catch (e: LedgerPairingTimedOutException) {
@@ -3290,9 +3635,9 @@ index b80b58884..18a59fef2 100644
 +                    )
 +                }
 +                navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure))
-@@ -282 +342,0 @@ class LedgerHandshakeVM(
+@@ -282 +347,0 @@ class LedgerHandshakeVM(
 -            navigateToError(ErrorArgs.General(e))
-@@ -286,4 +346,24 @@ class LedgerHandshakeVM(
+@@ -286,4 +351,24 @@ class LedgerHandshakeVM(
 -    private fun onGoToAccountClick(account: WalletAccount) =
 -        viewModelScope.launch {
 -            selectWalletAccount(account, navigateBack = false)
@@ -3321,22 +3666,28 @@ index b80b58884..18a59fef2 100644
 +            } else if (selected == null && ownsAction() && acceptsDeviceCallback()) {
 +                showIssue(LedgerIssue.unknownWithoutRetry)
 +            }
-@@ -290,0 +371 @@ class LedgerHandshakeVM(
+@@ -290,0 +376 @@ class LedgerHandshakeVM(
 +    }
-@@ -295,0 +377 @@ class LedgerHandshakeVM(
+@@ -295,0 +382 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -309,0 +392 @@ class LedgerHandshakeVM(
+@@ -300 +387 @@ class LedgerHandshakeVM(
+-                permissionRequestNonce = it.permissionRequestNonce + 1,
++                permissionRequest = it.permissionRequest.nextAt(navigationRouter, sourceEntryId),
+@@ -309,0 +397 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -316,0 +400 @@ class LedgerHandshakeVM(
+@@ -316,0 +405 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -325,0 +410 @@ class LedgerHandshakeVM(
+@@ -320 +409 @@ class LedgerHandshakeVM(
+-                enableBluetoothRequestNonce = it.enableBluetoothRequestNonce + 1,
++                enableBluetoothRequest = it.enableBluetoothRequest.nextAt(navigationRouter, sourceEntryId),
+@@ -325,0 +415 @@ class LedgerHandshakeVM(
 +        if (internalState.value.alreadyAdded != null) cancelAccountSelection()
-@@ -333,0 +419,4 @@ class LedgerHandshakeVM(
+@@ -333,0 +424,4 @@ class LedgerHandshakeVM(
 +        if (backJob?.isActive == true) return
 +        bluetoothResult.cancel()
 +        cancelAccountSelection()
 +        automaticStart?.cancel()
-@@ -335 +424,7 @@ class LedgerHandshakeVM(
+@@ -335 +429,7 @@ class LedgerHandshakeVM(
 -        navigationRouter.back()
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
@@ -3345,19 +3696,24 @@ index b80b58884..18a59fef2 100644
 +        accountSelectionAction.value = null
 +        selectAccountJob?.cancel()
 +        selectAccountJob = null
-@@ -338,0 +434 @@ class LedgerHandshakeVM(
+@@ -338,0 +439 @@ class LedgerHandshakeVM(
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -354 +450 @@ class LedgerHandshakeVM(
+@@ -354 +455 @@ class LedgerHandshakeVM(
 -    private fun showAlreadyAdded(account: WalletAccount) {
 +    private fun showAlreadyAdded(account: ExistingLedgerAccount) {
-@@ -369 +465 @@ private data class LedgerHandshakeInternalState(
+@@ -369 +470 @@ private data class LedgerHandshakeInternalState(
 -    val alreadyAdded: WalletAccount? = null,
 +    val alreadyAdded: ExistingLedgerAccount? = null,
-@@ -375,0 +472,2 @@ private data class LedgerHandshakeInternalState(
+@@ -372,2 +473,2 @@ private data class LedgerHandshakeInternalState(
+-    val permissionRequestNonce: Int = 0,
+-    val enableBluetoothRequestNonce: Int = 0,
++    val permissionRequest: LedgerBluetoothRequest? = null,
++    val enableBluetoothRequest: LedgerBluetoothRequest? = null,
+@@ -375,0 +477,2 @@ private data class LedgerHandshakeInternalState(
 +private data class ExistingLedgerAccount(val account: WalletAccount, val owner: WalletEnrollmentToken)
 +
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppScreen.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppScreen.kt
-index c6f43be81..c1ca0dac9 100644
+index c6f43be81..2266dda8a 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppScreen.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppScreen.kt
 @@ -13,2 +13,2 @@ import org.koin.core.parameter.parametersOf
@@ -3365,8 +3721,40 @@ index c6f43be81..c1ca0dac9 100644
 -    val vm = koinViewModel<LedgerOpenAppVM> { parametersOf(args) }
 +fun LedgerOpenAppScreen(args: LedgerOpenAppArgs, sourceEntryId: String) {
 +    val vm = koinViewModel<LedgerOpenAppVM> { parametersOf(args, sourceEntryId) }
+@@ -18,2 +18,5 @@ fun LedgerOpenAppScreen(args: LedgerOpenAppArgs) {
+-        permissionRequestNonce = state.permissionRequestNonce,
+-        enableBluetoothRequestNonce = state.enableBluetoothRequestNonce,
++        sourceEntryId = sourceEntryId,
++        prompts = vm.bluetoothPromptState,
++        canUsePrompt = vm::acceptsDeviceCallback,
++        permissionRequest = state.permissionRequest,
++        enableBluetoothRequest = state.enableBluetoothRequest,
+diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppState.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppState.kt
+index 9b0a96f28..ddaed6764 100644
+--- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppState.kt
++++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppState.kt
+@@ -4,0 +5 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
+@@ -14,10 +15,2 @@ data class LedgerOpenAppState(
+-    /**
+-     * Bumped whenever the view model wants the screen to launch the runtime permission request
+-     * again; the screen keys its request effect on it.
+-     */
+-    val permissionRequestNonce: Int,
+-    /**
+-     * Bumped whenever the view model wants the screen to launch the system dialog that turns
+-     * Bluetooth on; the screen keys its launch effect on it.
+-     */
+-    val enableBluetoothRequestNonce: Int,
++    val permissionRequest: LedgerBluetoothRequest?,
++    val enableBluetoothRequest: LedgerBluetoothRequest?,
+@@ -31,2 +24,2 @@ data class LedgerOpenAppState(
+-                permissionRequestNonce = 0,
+-                enableBluetoothRequestNonce = 0,
++                permissionRequest = null,
++                enableBluetoothRequest = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppVM.kt
-index 8750120f4..bca2e6a23 100644
+index 8750120f4..5916098b8 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppVM.kt
 @@ -9,0 +10 @@ import co.electriccoin.zcash.spackle.Twig
@@ -3376,20 +3764,23 @@ index 8750120f4..bca2e6a23 100644
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -18,0 +24 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -18,0 +24,4 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.connectledger.common.ForegroundBluetoothResult
-@@ -23,0 +30 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
++import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
++import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothPromptState
++import co.electriccoin.zcash.ui.screen.connectledger.common.nextAt
+@@ -23,0 +33 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.showFrom
-@@ -32,0 +40 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -32,0 +43 @@ import kotlinx.coroutines.flow.WhileSubscribed
 +import kotlinx.coroutines.flow.first
-@@ -58,0 +67 @@ class LedgerOpenAppVM(
+@@ -58,0 +70 @@ class LedgerOpenAppVM(
 +    private val sourceEntryId: String? = null,
-@@ -67,0 +77,4 @@ class LedgerOpenAppVM(
+@@ -67,0 +80,4 @@ class LedgerOpenAppVM(
 +    private var backJob: Job? = null
 +    private val bluetoothResult =
 +        ForegroundBluetoothResult(viewModelScope, navigationRouter, sourceEntryId, ::acceptsDeviceCallback)
 +    private var automaticStart: Job? = null
-@@ -79 +92,10 @@ class LedgerOpenAppVM(
+@@ -79 +95,10 @@ class LedgerOpenAppVM(
 -        if (args.autoOpen) startOpenApp()
 +        if (args.autoOpen) {
 +            if (sourceEntryId == null) {
@@ -3401,58 +3792,76 @@ index 8750120f4..bca2e6a23 100644
 +                }
 +            }
 +        }
-@@ -151,0 +174 @@ class LedgerOpenAppVM(
+@@ -93,2 +118,2 @@ class LedgerOpenAppVM(
+-            permissionRequestNonce = internal.permissionRequestNonce,
+-            enableBluetoothRequestNonce = internal.enableBluetoothRequestNonce,
++            permissionRequest = internal.permissionRequest,
++            enableBluetoothRequest = internal.enableBluetoothRequest,
+@@ -151,0 +177 @@ class LedgerOpenAppVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -158,0 +182 @@ class LedgerOpenAppVM(
+@@ -158,0 +185 @@ class LedgerOpenAppVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -167 +191,6 @@ class LedgerOpenAppVM(
+@@ -167 +194,8 @@ class LedgerOpenAppVM(
 -    fun onBluetoothEnabled() = startOpenApp()
 +    fun onBluetoothEnabled() = bluetoothResult.deliver {
 +        startOpenApp()
 +    }
 +
-+    private fun acceptsDeviceCallback() =
++    internal val bluetoothPromptState = LedgerBluetoothPromptState()
++
++    internal fun acceptsDeviceCallback() =
 +        backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
-@@ -172 +201 @@ class LedgerOpenAppVM(
+@@ -172 +206 @@ class LedgerOpenAppVM(
 -    fun onBluetoothEnableDeclined() {
 +    fun onBluetoothEnableDeclined() = bluetoothResult.deliver {
-@@ -177 +206 @@ class LedgerOpenAppVM(
+@@ -177 +211 @@ class LedgerOpenAppVM(
 -        if (openAppJob?.isActive == true) return
 +        if (!acceptsDeviceCallback() || openAppJob?.isActive == true) return
-@@ -203 +232,3 @@ class LedgerOpenAppVM(
+@@ -203 +237,3 @@ class LedgerOpenAppVM(
 -                    navigationRouter.forward(LedgerHandshakeArgs)
 +                    navigationRouter.stageResultFrom(sourceEntryId) {
 +                        NavigationCommand.Forward(listOf(LedgerHandshakeArgs))
 +                    }
-@@ -208 +239 @@ class LedgerOpenAppVM(
+@@ -208 +244 @@ class LedgerOpenAppVM(
 -                    navigationRouter.backToRoot()
 +                    navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -213,0 +245 @@ class LedgerOpenAppVM(
+@@ -213,0 +250 @@ class LedgerOpenAppVM(
 +            currentCoroutineContext().ensureActive()
-@@ -216,0 +249 @@ class LedgerOpenAppVM(
+@@ -216,0 +254 @@ class LedgerOpenAppVM(
 +            currentCoroutineContext().ensureActive()
-@@ -218,0 +252 @@ class LedgerOpenAppVM(
+@@ -218,0 +257 @@ class LedgerOpenAppVM(
 +            currentCoroutineContext().ensureActive()
-@@ -226 +260 @@ class LedgerOpenAppVM(
+@@ -226 +265 @@ class LedgerOpenAppVM(
 -            navigateToError(ErrorArgs.General(e))
 +            navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
-@@ -230,0 +265 @@ class LedgerOpenAppVM(
+@@ -230,0 +270 @@ class LedgerOpenAppVM(
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -238,0 +274 @@ class LedgerOpenAppVM(
+@@ -238,0 +279 @@ class LedgerOpenAppVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -252,0 +289 @@ class LedgerOpenAppVM(
+@@ -243 +284 @@ class LedgerOpenAppVM(
+-                permissionRequestNonce = it.permissionRequestNonce + 1,
++                permissionRequest = it.permissionRequest.nextAt(navigationRouter, sourceEntryId),
+@@ -252,0 +294 @@ class LedgerOpenAppVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -259,0 +297 @@ class LedgerOpenAppVM(
+@@ -259,0 +302 @@ class LedgerOpenAppVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -272,0 +311,3 @@ class LedgerOpenAppVM(
+@@ -263 +306 @@ class LedgerOpenAppVM(
+-                enableBluetoothRequestNonce = it.enableBluetoothRequestNonce + 1,
++                enableBluetoothRequest = it.enableBluetoothRequest.nextAt(navigationRouter, sourceEntryId),
+@@ -272,0 +316,3 @@ class LedgerOpenAppVM(
 +        if (backJob?.isActive == true) return
 +        bluetoothResult.cancel()
 +        automaticStart?.cancel()
-@@ -275 +316 @@ class LedgerOpenAppVM(
+@@ -275 +321 @@ class LedgerOpenAppVM(
 -        navigationRouter.back()
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
+@@ -294,2 +340,2 @@ private data class LedgerOpenAppInternalState(
+-    val permissionRequestNonce: Int = 0,
+-    val enableBluetoothRequestNonce: Int = 0,
++    val permissionRequest: LedgerBluetoothRequest? = null,
++    val enableBluetoothRequest: LedgerBluetoothRequest? = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanScreen.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanScreen.kt
-index 8753b5e72..ef85f6de3 100644
+index 8753b5e72..fee628972 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanScreen.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanScreen.kt
 @@ -9,0 +10 @@ import org.koin.androidx.compose.koinViewModel
@@ -3462,8 +3871,40 @@ index 8753b5e72..ef85f6de3 100644
 -    val vm = koinViewModel<LedgerDeviceScanVM>()
 +fun LedgerDeviceScanScreen(sourceEntryId: String) {
 +    val vm = koinViewModel<LedgerDeviceScanVM> { parametersOf(sourceEntryId) }
+@@ -17,2 +18,5 @@ fun LedgerDeviceScanScreen() {
+-        permissionRequestNonce = state.permissionRequestNonce,
+-        enableBluetoothRequestNonce = state.enableBluetoothRequestNonce,
++        sourceEntryId = sourceEntryId,
++        prompts = vm.bluetoothPromptState,
++        canUsePrompt = vm::acceptsDeviceCallback,
++        permissionRequest = state.permissionRequest,
++        enableBluetoothRequest = state.enableBluetoothRequest,
+diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanState.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanState.kt
+index 2b72f331d..108ca80aa 100644
+--- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanState.kt
++++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanState.kt
+@@ -3,0 +4 @@ import co.electriccoin.zcash.ledger.R
++import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
+@@ -33,10 +34,2 @@ data class LedgerDeviceScanState(
+-    /**
+-     * Bumped whenever the view model wants the screen to launch the runtime permission request
+-     * again; the screen keys its request effect on it.
+-     */
+-    val permissionRequestNonce: Int,
+-    /**
+-     * Bumped whenever the view model wants the screen to launch the system dialog that turns
+-     * Bluetooth on; the screen keys its launch effect on it.
+-     */
+-    val enableBluetoothRequestNonce: Int,
++    val permissionRequest: LedgerBluetoothRequest?,
++    val enableBluetoothRequest: LedgerBluetoothRequest?,
+@@ -63,2 +56,2 @@ data class LedgerDeviceScanState(
+-                permissionRequestNonce = 0,
+-                enableBluetoothRequestNonce = 0,
++                permissionRequest = null,
++                enableBluetoothRequest = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVM.kt
-index 38b2ec6fd..dbc642f2c 100644
+index 38b2ec6fd..0126b5a2f 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVM.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.ledger.R
@@ -3473,44 +3914,60 @@ index 38b2ec6fd..dbc642f2c 100644
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -25,0 +31 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -25,0 +31,4 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.connectledger.common.ForegroundBluetoothResult
-@@ -34,0 +41 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
++import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
++import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothPromptState
++import co.electriccoin.zcash.ui.screen.connectledger.common.nextAt
+@@ -34,0 +44 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.showFrom
-@@ -73,0 +81 @@ class LedgerDeviceScanVM(
+@@ -73,0 +84 @@ class LedgerDeviceScanVM(
 +    private val sourceEntryId: String? = null,
-@@ -79,0 +88,4 @@ class LedgerDeviceScanVM(
+@@ -79,0 +91,4 @@ class LedgerDeviceScanVM(
 +    private var backJob: Job? = null
 +    private val bluetoothResult =
 +        ForegroundBluetoothResult(viewModelScope, navigationRouter, sourceEntryId, ::acceptsDeviceCallback)
 +    private var connectionHandoffPending = false
-@@ -301,0 +314 @@ class LedgerDeviceScanVM(
+@@ -131,2 +146,2 @@ class LedgerDeviceScanVM(
+-            permissionRequestNonce = internal.permissionRequestNonce,
+-            enableBluetoothRequestNonce = internal.enableBluetoothRequestNonce,
++            permissionRequest = internal.permissionRequest,
++            enableBluetoothRequest = internal.enableBluetoothRequest,
+@@ -301,0 +317 @@ class LedgerDeviceScanVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -310,0 +324 @@ class LedgerDeviceScanVM(
+@@ -310,0 +327 @@ class LedgerDeviceScanVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -319 +333,6 @@ class LedgerDeviceScanVM(
+@@ -319 +336,8 @@ class LedgerDeviceScanVM(
 -    fun onBluetoothEnabled() = startScan()
 +    fun onBluetoothEnabled() = bluetoothResult.deliver {
 +        startScan()
 +    }
 +
-+    private fun acceptsDeviceCallback() =
++    internal val bluetoothPromptState = LedgerBluetoothPromptState()
++
++    internal fun acceptsDeviceCallback() =
 +        backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
-@@ -325 +344 @@ class LedgerDeviceScanVM(
+@@ -325 +349 @@ class LedgerDeviceScanVM(
 -    fun onBluetoothEnableDeclined() {
 +    fun onBluetoothEnableDeclined() = bluetoothResult.deliver {
-@@ -333,0 +353 @@ class LedgerDeviceScanVM(
+@@ -333,0 +358 @@ class LedgerDeviceScanVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -343,0 +364 @@ class LedgerDeviceScanVM(
+@@ -338 +363 @@ class LedgerDeviceScanVM(
+-                permissionRequestNonce = it.permissionRequestNonce + 1,
++                permissionRequest = it.permissionRequest.nextAt(navigationRouter, sourceEntryId),
+@@ -343,0 +369 @@ class LedgerDeviceScanVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -357,0 +379 @@ class LedgerDeviceScanVM(
+@@ -347 +373 @@ class LedgerDeviceScanVM(
+-                enableBluetoothRequestNonce = it.enableBluetoothRequestNonce + 1,
++                enableBluetoothRequest = it.enableBluetoothRequest.nextAt(navigationRouter, sourceEntryId),
+@@ -357,0 +384 @@ class LedgerDeviceScanVM(
 +        if (!acceptsDeviceCallback() || connectionHandoffPending) return
-@@ -402,2 +424,2 @@ class LedgerDeviceScanVM(
+@@ -402,2 +429,2 @@ class LedgerDeviceScanVM(
 -            if (isZcashAppRunning) {
 -                navigationRouter.forward(LedgerOpenAppArgs(autoOpen = false), LedgerHandshakeArgs)
 +            val routes = if (isZcashAppRunning) {
 +                listOf(LedgerOpenAppArgs(autoOpen = false), LedgerHandshakeArgs)
-@@ -405 +427,6 @@ class LedgerDeviceScanVM(
+@@ -405 +432,6 @@ class LedgerDeviceScanVM(
 -                navigationRouter.forward(LedgerOpenAppArgs())
 +                listOf(LedgerOpenAppArgs())
 +            }
@@ -3518,35 +3975,40 @@ index 38b2ec6fd..dbc642f2c 100644
 +            navigationRouter.stageResultFrom(sourceEntryId) {
 +                connectionHandoffPending = false
 +                NavigationCommand.Forward(routes)
-@@ -416,0 +444 @@ class LedgerDeviceScanVM(
+@@ -416,0 +449 @@ class LedgerDeviceScanVM(
 +            currentCoroutineContext().ensureActive()
-@@ -418,0 +447 @@ class LedgerDeviceScanVM(
+@@ -418,0 +452 @@ class LedgerDeviceScanVM(
 +            currentCoroutineContext().ensureActive()
-@@ -420 +449 @@ class LedgerDeviceScanVM(
+@@ -420 +454 @@ class LedgerDeviceScanVM(
 -            navigateToError(ErrorArgs.General(e))
 +            navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
-@@ -429,0 +459 @@ class LedgerDeviceScanVM(
+@@ -429,0 +464 @@ class LedgerDeviceScanVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -456,0 +487,2 @@ class LedgerDeviceScanVM(
+@@ -456,0 +492,2 @@ class LedgerDeviceScanVM(
 +        if (backJob?.isActive == true) return
 +        bluetoothResult.cancel()
-@@ -458 +490,5 @@ class LedgerDeviceScanVM(
+@@ -458 +495,5 @@ class LedgerDeviceScanVM(
 -        navigationRouter.back()
 +        stopScan()
 +        internalState.update {
 +            if (it.phase == LedgerScanPhase.SCANNING) it.copy(phase = LedgerScanPhase.IDLE) else it
 +        }
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
-@@ -465,0 +502,2 @@ class LedgerDeviceScanVM(
+@@ -465,0 +507,2 @@ class LedgerDeviceScanVM(
 +        connectionHandoffPending = false
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -476,0 +515 @@ class LedgerDeviceScanVM(
+@@ -476,0 +520 @@ class LedgerDeviceScanVM(
 +        if (!acceptsDeviceCallback() || connectionHandoffPending) return
-@@ -524 +563 @@ class LedgerDeviceScanVM(
+@@ -524 +568 @@ class LedgerDeviceScanVM(
 -            navigateToError(ErrorArgs.General(e))
 +            navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
+@@ -565,2 +609,2 @@ private data class LedgerScanInternalState(
+-    val permissionRequestNonce: Int = 0,
+-    val enableBluetoothRequestNonce: Int = 0,
++    val permissionRequest: LedgerBluetoothRequest? = null,
++    val enableBluetoothRequest: LedgerBluetoothRequest? = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignScreen.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignScreen.kt
-index 1e4432f09..0f2116660 100644
+index 1e4432f09..c95ba7291 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignScreen.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignScreen.kt
 @@ -8,0 +9 @@ import org.koin.androidx.compose.koinViewModel
@@ -3556,54 +4018,155 @@ index 1e4432f09..0f2116660 100644
 -    val vm = koinViewModel<LedgerSignVM>()
 +fun LedgerSignScreen(sourceEntryId: String) {
 +    val vm = koinViewModel<LedgerSignVM> { parametersOf(sourceEntryId) }
+@@ -16,2 +17,5 @@ fun LedgerSignScreen() {
+-        permissionRequestNonce = state?.permissionRequestNonce ?: 0,
+-        enableBluetoothRequestNonce = state?.enableBluetoothRequestNonce ?: 0,
++        sourceEntryId = sourceEntryId,
++        prompts = vm.bluetoothPromptState,
++        canUsePrompt = vm::acceptsDeviceCallback,
++        permissionRequest = state?.permissionRequest,
++        enableBluetoothRequest = state?.enableBluetoothRequest,
+diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignSheetState.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignSheetState.kt
+index 628b27841..bc544aa36 100644
+--- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignSheetState.kt
++++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignSheetState.kt
+@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
+@@ -19,10 +20,2 @@ data class LedgerSignSheetState(
+-    /**
+-     * Bumped whenever the view model wants the screen to launch the runtime permission request
+-     * again; the screen keys its request effect on it.
+-     */
+-    val permissionRequestNonce: Int,
+-    /**
+-     * Bumped whenever the view model wants the screen to launch the system dialog that turns
+-     * Bluetooth on; the screen keys its launch effect on it.
+-     */
+-    val enableBluetoothRequestNonce: Int,
++    val permissionRequest: LedgerBluetoothRequest?,
++    val enableBluetoothRequest: LedgerBluetoothRequest?,
+@@ -46,2 +39,2 @@ data class LedgerSignSheetState(
+-                permissionRequestNonce = 0,
+-                enableBluetoothRequestNonce = 0,
++                permissionRequest = null,
++                enableBluetoothRequest = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
-index af6a0fa1d..ecb0e29e8 100644
+index af6a0fa1d..a2c901dbf 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ledger.R
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -9,0 +11,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -9,0 +11,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.commitFrom
++import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.stageResultFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -21 +23,0 @@ import co.electriccoin.zcash.ui.common.usecase.StartLedgerSigningUseCase
+@@ -21 +25,0 @@ import co.electriccoin.zcash.ui.common.usecase.StartLedgerSigningUseCase
 -import co.electriccoin.zcash.ui.common.usecase.SubmitLedgerProposalUseCase
-@@ -35 +36,0 @@ import kotlinx.coroutines.flow.combine
+@@ -26,0 +31,3 @@ import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceRowRole
++import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
++import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothPromptState
++import co.electriccoin.zcash.ui.screen.connectledger.common.nextAt
+@@ -35 +41,0 @@ import kotlinx.coroutines.flow.combine
 -import kotlinx.coroutines.flow.filterIsInstance
-@@ -65 +65,0 @@ class LedgerSignVM(
+@@ -65 +70,0 @@ class LedgerSignVM(
 -    private val submitLedgerProposal: SubmitLedgerProposalUseCase,
-@@ -67,0 +68 @@ class LedgerSignVM(
+@@ -67,0 +73 @@ class LedgerSignVM(
 +    private val sourceEntryId: String? = null,
-@@ -68,0 +70,4 @@ class LedgerSignVM(
+@@ -68,0 +75,4 @@ class LedgerSignVM(
 +    private val contentEntryId = sourceEntryId?.let { source ->
 +        navigationRouter.activeEntry.value?.takeIf { it.id == source }?.contentEntryId
 +    }
 +
-@@ -110 +115 @@ class LedgerSignVM(
+@@ -71 +81 @@ class LedgerSignVM(
+-    private val permissionRequestNonce = MutableStateFlow(0)
++    private val permissionRequest = MutableStateFlow<LedgerBluetoothRequest?>(null)
+@@ -73 +83 @@ class LedgerSignVM(
+-    private val enableBluetoothRequestNonce = MutableStateFlow(0)
++    private val enableBluetoothRequest = MutableStateFlow<LedgerBluetoothRequest?>(null)
+@@ -77,0 +88 @@ class LedgerSignVM(
++    private var closing = false
+@@ -83,3 +94,3 @@ class LedgerSignVM(
+-            permissionRequestNonce,
+-            enableBluetoothRequestNonce,
+-        ) { signingState, denial, permissionNonce, enableBluetoothNonce ->
++            permissionRequest,
++            enableBluetoothRequest,
++        ) { signingState, denial, permissionPrompt, enablePrompt ->
+@@ -95,2 +106,2 @@ class LedgerSignVM(
+-                permissionRequestNonce = permissionNonce,
+-                enableBluetoothRequestNonce = enableBluetoothNonce,
++                permissionRequest = permissionPrompt,
++                enableBluetoothRequest = enablePrompt,
+@@ -110 +121 @@ class LedgerSignVM(
 -                navigationRouter.backToRoot()
 +                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -113,4 +117,0 @@ class LedgerSignVM(
+@@ -113,4 +123,0 @@ class LedgerSignVM(
 -        viewModelScope.launch {
 -            observeLedgerSigningState().filterIsInstance<LedgerSigningState.Signed>().first()
 -            submitLedgerProposal()
 -        }
-@@ -129 +130 @@ class LedgerSignVM(
+@@ -123,0 +131,2 @@ class LedgerSignVM(
++        if (!acceptsDeviceCallback()) return
++        val activation = sourceEntryId?.let { navigationRouter.activeEntry.value?.routeActivation }
+@@ -126 +135,3 @@ class LedgerSignVM(
+-            if (!hasProposal.await()) return@launch
++            if (!hasProposal.await() || !acceptsDeviceCallback()) return@launch
++            val isSameEntry = sourceEntryId == null || navigationRouter.activeEntry.value?.routeActivation == activation
++            if (!isSameEntry) return@launch
+@@ -129 +140 @@ class LedgerSignVM(
 -                    startLedgerSigning()
 +                    startLedgerSigning(sourceEntryId)
-@@ -136,3 +137,2 @@ class LedgerSignVM(
+@@ -136,3 +147,2 @@ class LedgerSignVM(
 -                else -> {
 -                    Unit
 -                }
 +                LedgerSigningState.Signed -> return@launch
 +                else -> startLedgerSigning(sourceEntryId)
-@@ -338 +338,3 @@ class LedgerSignVM(
+@@ -143,0 +154 @@ class LedgerSignVM(
++        if (!acceptsDeviceCallback()) return
+@@ -150 +161,5 @@ class LedgerSignVM(
+-    fun onBluetoothEnabled() = retryLedgerSigning()
++    fun onBluetoothEnabled() = onTryAgainClick()
++
++    internal val bluetoothPromptState = LedgerBluetoothPromptState()
++
++    internal fun acceptsDeviceCallback() = !closing && navigationRouter.isForegroundAtEntry(sourceEntryId)
+@@ -249 +264 @@ class LedgerSignVM(
+-                    onClick = { selectLedgerSigningDevice(device.identifier) },
++                    onClick = { if (acceptsDeviceCallback()) selectLedgerSigningDevice(device.identifier) },
+@@ -315 +330,3 @@ class LedgerSignVM(
+-    private fun onTryAgainClick() = retryLedgerSigning()
++    private fun onTryAgainClick() {
++        if (acceptsDeviceCallback()) retryLedgerSigning()
++    }
+@@ -321 +338 @@ class LedgerSignVM(
+-        permissionRequestNonce.update { it + 1 }
++        if (acceptsDeviceCallback()) permissionRequest.update { it.nextAt(navigationRouter, sourceEntryId) }
+@@ -325 +342 @@ class LedgerSignVM(
+-        enableBluetoothRequestNonce.update { it + 1 }
++        if (acceptsDeviceCallback()) enableBluetoothRequest.update { it.nextAt(navigationRouter, sourceEntryId) }
+@@ -332,0 +350 @@ class LedgerSignVM(
++        if (!acceptsDeviceCallback()) return
+@@ -338 +356,11 @@ class LedgerSignVM(
 -    private fun onCancelClick() = cancelLedgerSigning()
 +    private fun onCancelClick() {
-+        cancelLedgerSigning()
++        if (!acceptsDeviceCallback()) return
++        if (sourceEntryId == null) {
++            cancelLedgerSigning()
++        } else if (cancelLedgerSigning(navigateBack = false)) {
++            closing = true
++            viewModelScope.launch {
++                if (!navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) closing = false
++            }
++        }
 +    }
-@@ -348,0 +351 @@ class LedgerSignVM(
+@@ -348,0 +377 @@ class LedgerSignVM(
 +        navigationRouter.discardResultFrom(sourceEntryId, contentEntryId)
-@@ -359 +362 @@ class LedgerSignVM(
+@@ -358,2 +387,2 @@ class LedgerSignVM(
+-        if (repairJob?.isActive == true) return
 -        repairJob = viewModelScope.launch { navigateToLedgerRepair() }
++        if (!acceptsDeviceCallback() || repairJob?.isActive == true) return
 +        repairJob = viewModelScope.launch { navigateToLedgerRepair(sourceEntryId) }
 diff --git a/feature-ledger/src/main/res/values-es/strings.xml b/feature-ledger/src/main/res/values-es/strings.xml
 index 2657577a0..9a1311342 100644
@@ -5077,8 +5640,266 @@ index 018fa19f5..676e1bd2b 100644
 +        val nativeSubmit = mockk<suspend () -> SubmitResult>()
 @@ -136 +133,0 @@ class SubmitLedgerProposalUseCaseTest {
 -                ledgerProposalRepository = ledgerProposalRepository,
+diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGateTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGateTest.kt
+new file mode 100644
+index 000000000..b38a2f0bd
+--- /dev/null
++++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/common/LedgerBluetoothPermissionGateTest.kt
+@@ -0,0 +1,252 @@
++package co.electriccoin.zcash.ui.screen.connectledger.common
++
++import android.Manifest
++import android.app.Activity
++import android.bluetooth.BluetoothAdapter
++import android.content.Intent
++import androidx.activity.ComponentActivity
++import androidx.activity.compose.LocalActivityResultRegistryOwner
++import androidx.activity.result.ActivityResult
++import androidx.activity.result.ActivityResultRegistry
++import androidx.activity.result.ActivityResultRegistryOwner
++import androidx.activity.result.contract.ActivityResultContract
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.test.junit4.StateRestorationTester
++import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
++import androidx.core.app.ActivityOptionsCompat
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationRouterImpl
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.Shadows.shadowOf
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class LedgerBluetoothPermissionGateTest {
++    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
++
++    private val original = ActiveNavigationEntry("ledger", null)
++    private val covering = ActiveNavigationEntry("scanner", null)
++    private val router = NavigationRouterImpl()
++    private var observer = router.registerEntryObserver()
++    private val permission = mutableStateOf<LedgerBluetoothRequest?>(null)
++    private val enable = mutableStateOf<LedgerBluetoothRequest?>(null)
++    private val registry = RecordingRegistry()
++    private val prompts = LedgerBluetoothPromptState()
++    private val restoration = StateRestorationTester(compose)
++    private var allowed = true
++    private var enabled = 0
++    private var denials = 0
++    private var grants = 0
++
++    @Test
++    fun initialPermissionLaunchWaitsForItsCurrentRoute() {
++        showGate(covering)
++        compose.runOnIdle { assertEquals(emptyList(), registry.permissions) }
++        compose.runOnIdle { observer.update(original) }
++        compose.runOnIdle { assertEquals(1, registry.permissions.size) }
++    }
++
++    @Test
++    fun returningToScanCanRequestPermissionsAfterItsFirstAnswerWasRevoked() {
++        showGate(original)
++        compose.runOnIdle {
++            observer.update(covering)
++            registry.dispatchResult(registry.permissions.single(), mapOf(Manifest.permission.BLUETOOTH_SCAN to false))
++        }
++        compose.runOnIdle {
++            assertEquals(0, denials)
++            observer.update(original)
++        }
++        compose.runOnIdle {
++            assertEquals(0, denials)
++            assertEquals(2, registry.permissions.size)
++        }
++    }
++
++    @Test
++    fun coveredOrClosingRouteCannotLaunchItsOldRetry() {
++        showGate(original)
++        compose.runOnIdle {
++            registry.dispatchResult(registry.permissions.single(), mapOf(Manifest.permission.BLUETOOTH_SCAN to false))
++        }
++        compose.runOnIdle {
++            assertEquals(1, denials)
++            permission.value = permission.value.nextAt(router, original.id)
++            observer.update(covering)
++            observer.update(original)
++        }
++        compose.runOnIdle {
++            assertEquals(1, registry.permissions.size)
++            permission.value = permission.value.nextAt(router, original.id)
++            allowed = false
++        }
++        compose.runOnIdle {
++            assertEquals(1, registry.permissions.size)
++            allowed = true
++            permission.value = permission.value.nextAt(router, original.id)
++        }
++        compose.runOnIdle {
++            assertEquals(2, registry.permissions.size)
++            observer.update(original.copy(hostResumed = false))
++        }
++        val beforeResume = compose.runOnIdle { denials }
++        compose.runOnIdle { observer.update(original) }
++        compose.runOnIdle {
++            assertEquals(beforeResume, denials)
++            registry.dispatchResult(registry.permissions.last(), mapOf(Manifest.permission.BLUETOOTH_SCAN to false))
++        }
++        compose.runOnIdle { assertEquals(beforeResume + 1, denials) }
++    }
++
++    @Test
++    fun returningToScanObservesGrantedPermissionsOnTheNewVisit() {
++        showGate(original, granted = true)
++        compose.runOnIdle {
++            assertEquals(1, grants)
++            observer.update(covering)
++            observer.update(original)
++        }
++        compose.runOnIdle {
++            assertEquals(2, grants)
++            assertEquals(emptyList(), registry.permissions)
++        }
++    }
++
++    @Test
++    fun returningFromSettingsWithUnchangedDenialRestoresThePermissionUi() {
++        showGate(original)
++        compose.runOnIdle {
++            registry.dispatchResult(registry.permissions.single(), mapOf(Manifest.permission.BLUETOOTH_SCAN to false))
++        }
++        compose.runOnIdle {
++            assertEquals(1, denials)
++            observer.update(original.copy(hostResumed = false))
++        }
++        compose.runOnIdle { observer.update(original) }
++        compose.runOnIdle {
++            assertEquals(2, denials)
++            assertEquals(1, registry.permissions.size)
++        }
++    }
++
++    @Test
++    fun permissionResultRecordedBeforeRecreationIsDeliveredOnceAfterResume() {
++        showGate(original)
++        compose.runOnIdle {
++            observer.update(original.copy(hostResumed = false))
++            registry.dispatchResult(registry.permissions.single(), mapOf(Manifest.permission.BLUETOOTH_SCAN to false))
++        }
++        recreateGate()
++        compose.runOnIdle {
++            assertEquals(0, denials)
++            observer.update(original)
++        }
++        compose.runOnIdle {
++            assertEquals(1, denials)
++            assertEquals(1, registry.permissions.size)
++        }
++    }
++
++    @Test
++    fun bluetoothEnableResultWaitsForTheSameRouteAndDropsAReplacedOwner() {
++        showGate(original)
++        compose.runOnIdle {
++            registry.dispatchResult(registry.permissions.single(), mapOf(Manifest.permission.BLUETOOTH_SCAN to false))
++            enable.value = enable.value.nextAt(router, original.id)
++            observer.update(covering)
++            observer.update(original)
++        }
++        compose.runOnIdle {
++            assertEquals(emptyList(), registry.enable)
++            enable.value = enable.value.nextAt(router, original.id)
++        }
++        compose.runOnIdle {
++            observer.update(original.copy(hostResumed = false))
++        }
++        recreateGate()
++        compose.runOnIdle {
++            registry.dispatchResult(registry.enable.single(), ActivityResult(Activity.RESULT_OK, null))
++        }
++        compose.runOnIdle {
++            assertEquals(0, enabled)
++            observer.update(original)
++        }
++        compose.runOnIdle {
++            assertEquals(1, enabled)
++            enable.value = enable.value.nextAt(router, original.id)
++        }
++        compose.runOnIdle {
++            observer.update(covering)
++            observer.update(original)
++            registry.dispatchResult(registry.enable.last(), ActivityResult(Activity.RESULT_OK, null))
++        }
++        compose.runOnIdle {
++            assertEquals(2, registry.enable.size)
++            assertEquals(1, enabled)
++        }
++    }
++
++    private fun showGate(entry: ActiveNavigationEntry, granted: Boolean = false) {
++        val application = shadowOf(RuntimeEnvironment.getApplication())
++        val permissions = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
++        if (granted) application.grantPermissions(*permissions) else application.denyPermissions(*permissions)
++        val owner = object : ActivityResultRegistryOwner {
++            override val activityResultRegistry = registry
++        }
++        observer.update(entry)
++        restoration.setContent {
++            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
++                LedgerBluetoothPermissionGate(
++                    sourceEntryId = original.id,
++                    prompts = prompts,
++                    canUsePrompt = { allowed },
++                    permissionRequest = permission.value,
++                    enableBluetoothRequest = enable.value,
++                    onPermissionsGranted = { grants += 1 },
++                    onPermissionsDenied = { denials += 1 },
++                    onBluetoothEnabled = { enabled += 1 },
++                    onBluetoothEnableDeclined = {},
++                    navigationRouter = router,
++                )
++            }
++        }
++    }
++
++    private fun recreateGate() {
++        compose.runOnIdle { observer.closeForConfigurationChange() }
++        restoration.emulateSavedInstanceStateRestore()
++        compose.runOnIdle {
++            observer = router.registerEntryObserver()
++            observer.update(original.copy(hostResumed = false))
++        }
++    }
++
++    private class RecordingRegistry : ActivityResultRegistry() {
++        val permissions = mutableListOf<Int>()
++        val enable = mutableListOf<Int>()
++
++        override fun <I, O> onLaunch(
++            requestCode: Int,
++            contract: ActivityResultContract<I, O>,
++            input: I,
++            options: ActivityOptionsCompat?,
++        ) {
++            when (contract) {
++                is ActivityResultContracts.RequestMultiplePermissions -> permissions += requestCode
++                is ActivityResultContracts.StartActivityForResult -> {
++                    assertEquals(BluetoothAdapter.ACTION_REQUEST_ENABLE, (input as Intent).action)
++                    enable += requestCode
++                }
++                else -> error("Unexpected Ledger activity result contract")
++            }
++        }
++    }
++}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVMTest.kt
-index 817fc5154..5f6d5f00c 100644
+index 817fc5154..328e20a8c 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVMTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVMTest.kt
 @@ -3,0 +4 @@ import android.app.Application
@@ -5341,6 +6162,9 @@ index 817fc5154..5f6d5f00c 100644
 @@ -565 +756 @@ class LedgerHandshakeVMTest {
 -            val vm = vm(pairLedgerDevice = pairLedgerDevice)
 +            val vm = vm(pairLedgerDevice = pairLedgerDevice, navigationRouter = router, sourceEntryId = entry.id)
+@@ -574 +765 @@ class LedgerHandshakeVMTest {
+-            assertEquals(1, vm.state.value.enableBluetoothRequestNonce)
++            assertEquals(1, vm.state.value.enableBluetoothRequest?.sequence)
 @@ -575,0 +767 @@ class LedgerHandshakeVMTest {
 +            active.value = entry.copy(hostResumed = false)
 @@ -577,0 +770,3 @@ class LedgerHandshakeVMTest {
@@ -5549,11 +6373,17 @@ index ac030d47f..ca17aa0b9 100644
 @@ -154,0 +195 @@ class LedgerDeviceScanVMCancelTest {
 +                sourceEntryId = sourceEntryId,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMTest.kt
-index 8f0427611..5f0fea7d1 100644
+index 8f0427611..8aab4b479 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMTest.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ledger.R
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
+@@ -335 +336 @@ class LedgerDeviceScanVMTest {
+-            val nonceBefore = soft.state.value.permissionRequestNonce
++            val nonceBefore = soft.state.value.permissionRequest?.sequence ?: 0
+@@ -340 +341 @@ class LedgerDeviceScanVMTest {
+-            assertEquals(nonceBefore + 1, soft.state.value.permissionRequestNonce)
++            assertEquals(nonceBefore + 1, soft.state.value.permissionRequest?.sequence)
 @@ -388,0 +390 @@ class LedgerDeviceScanVMTest {
 +            runCurrent()
 @@ -514,0 +517,3 @@ class LedgerDeviceScanVMTest {
@@ -5567,6 +6397,12 @@ index 8f0427611..5f0fea7d1 100644
 +                navigationRouter = router,
 +                sourceEntryId = entry.id,
 +            )
+@@ -531 +540 @@ class LedgerDeviceScanVMTest {
+-            assertEquals(0, vm.state.value.enableBluetoothRequestNonce)
++            assertEquals(null, vm.state.value.enableBluetoothRequest)
+@@ -536 +545 @@ class LedgerDeviceScanVMTest {
+-            assertEquals(1, vm.state.value.enableBluetoothRequestNonce)
++            assertEquals(1, vm.state.value.enableBluetoothRequest?.sequence)
 @@ -537,0 +547 @@ class LedgerDeviceScanVMTest {
 +            active.value = entry.copy(hostResumed = false)
 @@ -539,0 +550,3 @@ class LedgerDeviceScanVMTest {
@@ -5585,7 +6421,7 @@ index 8f0427611..5f0fea7d1 100644
 @@ -716,0 +736 @@ class LedgerDeviceScanVMTest {
 +        sourceEntryId = sourceEntryId,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
-index c8b49c833..55697188d 100644
+index c8b49c833..b7081f4cb 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 @@ -6,0 +7 @@ import co.electriccoin.zcash.ledger.R
@@ -5633,6 +6469,18 @@ index c8b49c833..55697188d 100644
 +                cancelLedgerSigning.stopSession()
 +                router.pendingNavigation
 +            }
+@@ -447 +433 @@ class LedgerSignVMTest {
+-            val nonceBefore = vm.state.value?.permissionRequestNonce ?: 0
++            val nonceBefore = vm.state.value?.permissionRequest?.sequence ?: 0
+@@ -453 +439 @@ class LedgerSignVMTest {
+-            assertEquals(nonceBefore + 1, vm.state.value?.permissionRequestNonce)
++            assertEquals(nonceBefore + 1, vm.state.value?.permissionRequest?.sequence)
+@@ -500 +486 @@ class LedgerSignVMTest {
+-            val nonceBefore = vm.state.value?.enableBluetoothRequestNonce ?: 0
++            val nonceBefore = vm.state.value?.enableBluetoothRequest?.sequence ?: 0
+@@ -504 +490 @@ class LedgerSignVMTest {
+-            assertEquals(nonceBefore + 1, vm.state.value?.enableBluetoothRequestNonce)
++            assertEquals(nonceBefore + 1, vm.state.value?.enableBluetoothRequest?.sequence)
 @@ -625 +611,2 @@ class LedgerSignVMTest {
 -                    cancelLedgerSigning = mockk(relaxed = true),
 +                    walletEnrollment = LedgerEnrollmentFixture().access,
@@ -44238,7 +45086,7 @@ index 000000000..353229303
 +        }
 +    }.filterNotNull().first()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
-index 67c1e883c..fd00fd953 100644
+index 67c1e883c..3ab558d19 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 @@ -3,0 +4,3 @@ import androidx.navigation.NavBackStackEntry
@@ -44266,7 +45114,7 @@ index 67c1e883c..fd00fd953 100644
 +        override fun close() = Unit
 +    }
 +
-@@ -52,0 +73,132 @@ interface NavigationRouter {
+@@ -52,0 +73,99 @@ interface NavigationRouter {
 +
 +    val pendingNavigation: PendingNavigation? get() = null
 +}
@@ -44293,6 +45141,7 @@ index 67c1e883c..fd00fd953 100644
 +interface ActiveNavigationEntryObserver {
 +    fun update(entry: ActiveNavigationEntry?)
 +    fun close()
++    fun closeForConfigurationChange() = close()
 +}
 +
 +private val noActiveEntry = MutableStateFlow<ActiveNavigationEntry?>(null).asStateFlow()
@@ -44365,8 +45214,7 @@ index 67c1e883c..fd00fd953 100644
 +            pendingNavigation?.removeFor(sourceEntryId)
 +        }
 +    }
-+}
-+
+@@ -54,0 +174,96 @@ interface NavigationRouter {
 +internal suspend fun NavigationRouter.collectPendingForwards(navigator: Navigator, canCommit: () -> Boolean) {
 +    val queue = pendingNavigation ?: return
 +    combine(queue.commands, activeEntry) { commands, entry -> commands[entry?.id] }
@@ -44399,7 +45247,8 @@ index 67c1e883c..fd00fd953 100644
 +    NavigationCommand.Back -> back()
 +    NavigationCommand.BackToRoot -> backToRoot()
 +    is NavigationCommand.ForEntry -> error("A scoped command requires its source entry")
-@@ -54,0 +207,62 @@ interface NavigationRouter {
++}
++
 +/** Commits a command while the originating entry still owns navigation. */
 +suspend fun NavigationRouter.commitFrom(
 +    sourceEntryId: String?,
@@ -44462,9 +45311,10 @@ index 67c1e883c..fd00fd953 100644
 +}
 +
 +@Suppress("TooManyFunctions") // The router implements the individual navigation commands.
-@@ -62,0 +277,35 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -62,0 +278,47 @@ class NavigationRouterImpl : NavigationRouter {
 +    private val entryState = MutableStateFlow<ActiveNavigationEntry?>(null)
 +    private var entryObserver: ActiveNavigationEntryObserver? = null
++    private var configurationEntry: ActiveNavigationEntry? = null
 +    private var routeActivation = 0L
 +    private var foregroundActivation = 0L
 +
@@ -44480,7 +45330,16 @@ index 67c1e883c..fd00fd953 100644
 +            override fun close() {
 +                if (entryObserver === this) {
 +                    entryObserver = null
++                    configurationEntry = null
 +                    publishActiveEntry(null)
++                }
++            }
++
++            override fun closeForConfigurationChange() {
++                if (entryObserver === this) {
++                    val previous = entryState.value
++                    close()
++                    configurationEntry = previous
 +                }
 +            }
 +        }.also {
@@ -44490,15 +45349,17 @@ index 67c1e883c..fd00fd953 100644
 +
 +    private fun publishActiveEntry(entry: ActiveNavigationEntry?) {
 +        val previous = entryState.value
-+        val destinationChanged = previous?.id != entry?.id
-+        if (destinationChanged) routeActivation += 1
-+        if (destinationChanged || previous?.hostResumed != entry?.hostResumed) foregroundActivation += 1
-+        entryState.value = entry?.copy(
-+            routeActivation = routeActivation,
-+            foregroundActivation = foregroundActivation,
-+        )
++        if (previous?.id != entry?.id || previous?.hostResumed != entry?.hostResumed) foregroundActivation += 1
++        entryState.value = entry?.let {
++            val sameVisit = (previous ?: configurationEntry)?.takeIf { old -> old.id == it.id }
++            configurationEntry = null
++            it.copy(
++                routeActivation = sameVisit?.routeActivation ?: ++routeActivation,
++                foregroundActivation = foregroundActivation,
++            )
++        }
 +    }
-@@ -83,0 +333,7 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -83,0 +346,7 @@ class NavigationRouterImpl : NavigationRouter {
 +    // commitFrom bounds the wait and revokes the command if its caller leaves.
 +    internal suspend fun submitOwned(command: CustomNavigationCommand) = channel.send(command)
 +
@@ -44506,7 +45367,7 @@ index 67c1e883c..fd00fd953 100644
 +        scope.launch { commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
 +
-@@ -103,0 +360,8 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -103,0 +373,8 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 +    data class ForEntry(
 +        val sourceEntryId: String,
 +        val isStillAllowed: () -> Boolean,
@@ -44515,7 +45376,7 @@ index 67c1e883c..fd00fd953 100644
 +        val acknowledge: (Boolean) -> Unit,
 +    ) : NavigationCommand
 +
-@@ -105 +369 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -105 +382 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 -        val routes: List<Any>
 +        val routes: List<Any>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
@@ -44848,7 +45709,7 @@ index 36840dcc5..7c1b72a90 100644
 +    if (!popBackStack(RestoreSeedArgs, inclusive = false)) {
 +        navigate(RestoreSeedArgs) { popUpTo<Onboarding>() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
-index a93926c57..995cc29e5 100644
+index a93926c57..f913f3c8e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 @@ -4,0 +5 @@ import androidx.compose.runtime.Composable
@@ -45027,14 +45888,11 @@ index a93926c57..995cc29e5 100644
 +            secretState in setOf(SecretState.NONE, SecretState.SETTING_UP, SecretState.INCOMPLETE) &&
 @@ -132,0 +208 @@ fun RootNavGraph(
 +        if (secretState == SecretState.READY) migrationAppHooks.checkRecovery()
-@@ -135,7 +211,69 @@ fun RootNavGraph(
+@@ -135,4 +211,69 @@ fun RootNavGraph(
 -    LaunchedEffect(secretState, navController) {
 -        if (secretState != SecretState.READY) return@LaunchedEffect
 -        navController.currentBackStackEntryFlow.first {
 -            it.destination.parent?.route == MainAppGraph::class.qualifiedName
--        }
--        giftCardLinkStore.isInAppScanRequested.filter { it }.collect {
--            navigateToRedeemGiftCard.openRequestedInAppScan()
 +    CollectLaunchRequests(secretState, navController, launchNavigation, navigator, currentAccess.value)
 +}
 +
@@ -45104,7 +45962,12 @@ index a93926c57..995cc29e5 100644
 +                navigate = navigator::executeLaunchCommand,
 +                errors = errors,
 +            )
-@@ -145,0 +284,73 @@ fun RootNavGraph(
+@@ -140,2 +281,36 @@ fun RootNavGraph(
+-        giftCardLinkStore.isInAppScanRequested.filter { it }.collect {
+-            navigateToRedeemGiftCard.openRequestedInAppScan()
++    }
++}
++
 +internal suspend fun LaunchNavigationRequests.deliverOnChanges(
 +    navController: NavController,
 +    walletReady: Boolean,
@@ -45134,8 +45997,11 @@ index a93926c57..995cc29e5 100644
 +@Composable
 +private fun TrackActiveNavigationEntry(navController: NavController, navigationRouter: NavigationRouter) {
 +    val lifecycle = LocalLifecycleOwner.current.lifecycle
-+    DisposableEffect(navController, navigationRouter, lifecycle) {
-+        val stopTracking = navController.trackActiveEntry(navigationRouter, lifecycle)
++    val activity = LocalActivity.current
++    DisposableEffect(navController, navigationRouter, lifecycle, activity) {
++        val stopTracking = navController.trackActiveEntry(navigationRouter, lifecycle) {
++            activity.isChangingConfigurations
+@@ -142,0 +318,25 @@ fun RootNavGraph(
 +        onDispose(stopTracking)
 +    }
 +}
@@ -45143,6 +46009,7 @@ index a93926c57..995cc29e5 100644
 +internal fun NavController.trackActiveEntry(
 +    navigationRouter: NavigationRouter,
 +    lifecycle: Lifecycle? = null,
++    retainOnConfigurationChange: () -> Boolean = { false },
 +): () -> Unit {
 +    val observer = navigationRouter.registerEntryObserver()
 +    var contentEntryId: String? = null
@@ -45159,10 +46026,8 @@ index a93926c57..995cc29e5 100644
 +    return {
 +        lifecycle?.removeObserver(lifecycleObserver)
 +        removeOnDestinationChangedListener(listener)
-+        observer.close()
-+    }
-+}
-+
++        if (retainOnConfigurationChange()) observer.closeForConfigurationChange() else observer.close()
+@@ -145,0 +346,15 @@ fun RootNavGraph(
 +internal fun NavBackStackEntry.toActiveNavigationEntry(contentEntryId: String? = id) = ActiveNavigationEntry(
 +    contentEntryId = contentEntryId,
 +    id = id,
@@ -86690,7 +87555,7 @@ index 000000000..9b8b8c198
 +@Serializable
 +internal data class DeliveryMigrationWarning(val recoveryId: String)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
-index b983bc0a2..53247bb30 100644
+index b983bc0a2..ccd564980 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui
@@ -86734,7 +87599,7 @@ index b983bc0a2..53247bb30 100644
 -                    NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(VKDetailArgs(VKType.INCOMING)))
 +                    NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(full)),
 +                    NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(incoming)),
-@@ -78,0 +94,176 @@ class NavigationRouterImplTest {
+@@ -78,0 +94,199 @@ class NavigationRouterImplTest {
 +    @Test
 +    fun scopedBackWaitsForABusyReceiverAndAcknowledgesItsOriginalEntry() = runTest(dispatcher) {
 +        val router = NavigationRouterImpl()
@@ -86864,6 +87729,29 @@ index b983bc0a2..53247bb30 100644
 +    }
 +
 +    @Test
++    fun configurationChangeKeepsTheRouteVisitAndRequiresFreshForegroundOwnership() {
++        val router = NavigationRouterImpl()
++        val original = ActiveNavigationEntry("ledger", null)
++        val first = router.registerEntryObserver()
++        first.update(original)
++        val before = router.activeEntry.value
++        first.closeForConfigurationChange()
++        assertEquals(null, router.activeEntry.value)
++        val recreated = router.registerEntryObserver()
++        recreated.update(original.copy(hostResumed = false))
++        recreated.update(original)
++        val after = router.activeEntry.value
++        assertEquals(before?.routeActivation, after?.routeActivation)
++        assertNotEquals(before?.foregroundActivation, after?.foregroundActivation)
++
++        recreated.close()
++        val replaced = router.registerEntryObserver()
++        replaced.update(original)
++        assertNotEquals(before?.routeActivation, router.activeEntry.value?.routeActivation)
++        replaced.close()
++    }
++
++    @Test
 +    fun queuedMigrationReplacementCommitsBeforeAnEarlierExternalScanner() = runTest(dispatcher) {
 +        val requests = LaunchNavigationRequests()
 +        val delivered = mutableListOf<NavigationCommand>()
@@ -86911,7 +87799,7 @@ index b983bc0a2..53247bb30 100644
 +        assertTrue(requests.changes.value.isEmpty())
 +    }
 +
-@@ -84,0 +276,2 @@ class NavigationRouterImplTest {
+@@ -84,0 +299,2 @@ class NavigationRouterImplTest {
 +
 +    private data object TestMigrationProgress
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
