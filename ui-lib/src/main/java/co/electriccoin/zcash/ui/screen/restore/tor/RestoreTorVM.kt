@@ -30,6 +30,7 @@ class RestoreTorVM(
     private val errorStateMapper: ErrorMapperUseCase,
 ) : ViewModel() {
     private val isChecked = MutableStateFlow(false)
+    private var lastAttemptTor: Boolean? = null
     private val restoreLce = mutableLce<Unit>()
 
     val state: StateFlow<LceState<RestoreTorState>> =
@@ -59,7 +60,7 @@ class RestoreTorVM(
                 ButtonState(
                     text = stringRes(R.string.root_existingWallet_restore),
                     isLoading = isLoading,
-                    onClick = { onRestoreWalletClick(isChecked) },
+                    onClick = { onRestoreWalletClick() },
                 ),
             secondary =
                 ButtonState(
@@ -79,18 +80,20 @@ class RestoreTorVM(
         canStart: () -> Boolean,
     ): LceState<RestoreTorState> {
         val content = state.content ?: return state
-        val restore = { onRestoreWalletClick(content.checkbox.isChecked, canStart) }
+        val restore = { onRestoreWalletClick(canStart) }
+        val retry = { onRestoreWalletClick(canStart, retry = true) }
         val error = state.error?.let {
             when (it) {
                 is LceError.BottomSheet ->
-                    it.copy(state = it.state.copy(primaryAction = it.state.primaryAction.copy(onClick = restore)))
+                    it.copy(state = it.state.copy(primaryAction = it.state.primaryAction.copy(onClick = retry)))
             }
         }
         return state.copy(content = content.copy(primary = content.primary.copy(onClick = restore)), error = error)
     }
 
-    private fun onRestoreWalletClick(isChecked: Boolean, canStart: () -> Boolean = { true }) {
-        if (!canStart() || restoreLce.state.value.loading) return
+    private fun onRestoreWalletClick(canStart: () -> Boolean = { true }, retry: Boolean = false) {
+        val enableTor = if (retry) lastAttemptTor else isChecked.value
+        if (enableTor == null || !canStart() || restoreLce.state.value.loading) return
         restoreLce.execute {
             if (!canStart()) return@execute
             val seed = seedEntry.restoreSession.resolve(args.sessionId)
@@ -98,9 +101,10 @@ class RestoreTorVM(
                 navigationRouter.backTo(RestoreSeedArgs::class)
             } else {
                 try {
+                    lastAttemptTor = enableTor
                     restoreWallet(
                         seedPhrase = seed,
-                        enableTor = isChecked,
+                        enableTor = enableTor,
                         birthday = BlockHeight.new(args.blockHeight),
                         canStart = canStart,
                     )

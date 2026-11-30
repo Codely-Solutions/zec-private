@@ -5251,15 +5251,17 @@ index bed02742e..a11e40f69 100644
 +        walletEnrollment = enrollment.access,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/LedgerEnrollmentFixture.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/LedgerEnrollmentFixture.kt
 new file mode 100644
-index 000000000..58e9d8466
+index 000000000..b3f43f69c
 --- /dev/null
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/LedgerEnrollmentFixture.kt
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,28 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.Synchronizer
 +import cash.z.ecc.android.sdk.WalletCoordinator
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentAccess
++import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
++import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import io.mockk.every
 +import io.mockk.mockk
@@ -5267,9 +5269,12 @@ index 000000000..58e9d8466
 +
 +internal class LedgerEnrollmentFixture(val sdk: Synchronizer = mockk(relaxed = true)) {
 +    val wallet = WalletWriteAccess()
-+    val access = WalletEnrollmentAccess(wallet, mockk<WalletCoordinator> {
-+        every { synchronizer } returns MutableStateFlow<Synchronizer?>(sdk)
-+    })
++    val access = WalletEnrollmentAccess(
++        wallet,
++        mockk<WalletCoordinator> { every { synchronizer } returns MutableStateFlow<Synchronizer?>(sdk) },
++        WalletTransportAccess(),
++        mockk<SynchronizerProvider> { every { isCurrentEngine(sdk) } returns true },
++    )
 +    val owner = checkNotNull(access.capture())
 +
 +    suspend fun replaceWallet() {
@@ -22486,22 +22491,28 @@ index a9300de58..9b8c05014 100644
 -            assertInvalid(useCase(UfvkFixtures.MAINNET_FULL, ZcashNetwork.Mainnet))
 +            assertIs<UfvkValidation.Valid>(useCase(UfvkFixtures.MAINNET_FULL, ZcashNetwork.Mainnet))
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlyAccountFixtures.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlyAccountFixtures.kt
-index 9f98095a0..84fcc4f35 100644
+index 9f98095a0..b9e0bfcfe 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlyAccountFixtures.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlyAccountFixtures.kt
 @@ -4,0 +5,2 @@ import android.content.res.Configuration
 +import cash.z.ecc.android.sdk.Synchronizer
 +import cash.z.ecc.android.sdk.WalletCoordinator
-@@ -11,0 +14,2 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+@@ -11,0 +14,4 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentAccess
++import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
++import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -26,0 +31,8 @@ internal object ViewOnlyAccountFixtures {
+@@ -26,0 +33,12 @@ internal object ViewOnlyAccountFixtures {
 +    fun enrollmentAccess(
 +        wallet: WalletWriteAccess = WalletWriteAccess(),
 +        sdk: StateFlow<Synchronizer?> = MutableStateFlow(mockk<Synchronizer>()),
 +    ) = WalletEnrollmentAccess(
 +        wallet,
 +        mockk<WalletCoordinator> { every { synchronizer } returns sdk },
++        WalletTransportAccess(),
++        mockk<SynchronizerProvider> {
++            every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === sdk.value }
++        },
 +    )
 +
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlyEnrollmentOwnershipTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlyEnrollmentOwnershipTest.kt
@@ -53557,10 +53568,10 @@ index 000000000..38e86940c
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletEnrollmentAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletEnrollmentAccess.kt
 new file mode 100644
-index 000000000..26271095c
+index 000000000..7d4fba0bd
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletEnrollmentAccess.kt
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,54 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -53577,6 +53588,8 @@ index 000000000..26271095c
 +class WalletEnrollmentAccess(
 +    private val walletWriteAccess: WalletWriteAccess,
 +    private val walletCoordinator: WalletCoordinator,
++    private val transportAccess: WalletTransportAccess,
++    private val synchronizerProvider: SynchronizerProvider,
 +    private val transportGate: WalletSdkTransportGate? = null,
 +) {
 +    val ownershipChanges = walletWriteAccess.admissionChanges
@@ -53587,17 +53600,21 @@ index 000000000..26271095c
 +
 +    /**
 +     * The user can retry while a synchronizer is restarting. Once admitted, the native mutation and
-+     * its receipt finish on the same SDK instance, and reset or recovery waits for them.
++     * its receipt use the same SDK instance. Wallet reset and app endpoint changes wait for them.
 +     */
 +    suspend fun <T> complete(token: WalletEnrollmentToken, block: suspend (Synchronizer) -> T): T? {
-+        if (!permits(token)) return null
-+        return walletWriteAccess.withSdkRecovery(token.wallet) {
-+            if (!permits(token) || transportGate?.restartRequired?.value == true) return@withSdkRecovery null
-+            val sdk = checkNotNull(walletCoordinator.synchronizer.value) {
-+                "The wallet is connecting. Try again when it is ready."
++        if (!permits(token) || transportGate?.inputSuspended == true) return null
++        return transportAccess.whileOperating {
++            walletWriteAccess.withSdkRecovery(token.wallet) {
++                currentCoroutineContext().ensureActive()
++                withContext(NonCancellable) {
++                    val sdk = walletCoordinator.synchronizer.value?.takeIf {
++                        !transportAccess.isRetired(it) && synchronizerProvider.isCurrentEngine(it)
++                    }
++                    checkNotNull(sdk) { "The wallet is connecting. Try again when it is ready." }
++                    if (permits(token) && transportGate?.inputSuspended != true) block(sdk) else null
++                }
 +            }
-+            currentCoroutineContext().ensureActive()
-+            withContext(NonCancellable) { block(sdk) }
 +        }
 +    }
 +
@@ -73627,7 +73644,7 @@ index c8c0c3bda..6c8c09302 100644
 -    val seed: String,
 +    val sessionId: String,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt
-index e656c298f..d25ab277d 100644
+index e656c298f..cf3e10cae 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt
 @@ -5 +4,0 @@ import cash.z.ecc.android.sdk.model.BlockHeight
@@ -73641,7 +73658,9 @@ index e656c298f..d25ab277d 100644
 +import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
 @@ -23,0 +27 @@ class RestoreTorVM(
 +    private val seedEntry: RestoreSeedVM,
-@@ -34 +38,9 @@ class RestoreTorVM(
+@@ -28,0 +33 @@ class RestoreTorVM(
++    private var lastAttemptTor: Boolean? = null
+@@ -34 +39,9 @@ class RestoreTorVM(
 -        }.withLce(restoreLce, errorStateMapper::mapToState)
 +        }.withLce(restoreLce) {
 +            val message =
@@ -73652,12 +73671,15 @@ index e656c298f..d25ab277d 100644
 +                }
 +            errorStateMapper.mapToState(it, message = stringRes(message), supportWithoutDiagnostics = true)
 +        }
-@@ -44 +56 @@ class RestoreTorVM(
+@@ -44 +57 @@ class RestoreTorVM(
 -                    onClick = { this.isChecked.update { !it } }
 +                    onClick = { if (!restoreLce.state.value.loading) this.isChecked.update { !it } }
-@@ -54,0 +67 @@ class RestoreTorVM(
+@@ -50 +63 @@ class RestoreTorVM(
+-                    onClick = { onRestoreWalletClick(isChecked) },
++                    onClick = { onRestoreWalletClick() },
+@@ -54,0 +68 @@ class RestoreTorVM(
 +                    isEnabled = !isLoading,
-@@ -60 +73,18 @@ class RestoreTorVM(
+@@ -60 +74,19 @@ class RestoreTorVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        if (!restoreLce.state.value.loading) navigationRouter.back()
@@ -73668,20 +73690,22 @@ index e656c298f..d25ab277d 100644
 +        canStart: () -> Boolean,
 +    ): LceState<RestoreTorState> {
 +        val content = state.content ?: return state
-+        val restore = { onRestoreWalletClick(content.checkbox.isChecked, canStart) }
++        val restore = { onRestoreWalletClick(canStart) }
++        val retry = { onRestoreWalletClick(canStart, retry = true) }
 +        val error = state.error?.let {
 +            when (it) {
 +                is LceError.BottomSheet ->
-+                    it.copy(state = it.state.copy(primaryAction = it.state.primaryAction.copy(onClick = restore)))
++                    it.copy(state = it.state.copy(primaryAction = it.state.primaryAction.copy(onClick = retry)))
 +            }
 +        }
 +        return state.copy(content = content.copy(primary = content.primary.copy(onClick = restore)), error = error)
 +    }
-@@ -62 +92,2 @@ class RestoreTorVM(
+@@ -62 +94,3 @@ class RestoreTorVM(
 -    private fun onRestoreWalletClick(isChecked: Boolean) =
-+    private fun onRestoreWalletClick(isChecked: Boolean, canStart: () -> Boolean = { true }) {
-+        if (!canStart() || restoreLce.state.value.loading) return
-@@ -64,5 +95,18 @@ class RestoreTorVM(
++    private fun onRestoreWalletClick(canStart: () -> Boolean = { true }, retry: Boolean = false) {
++        val enableTor = if (retry) lastAttemptTor else isChecked.value
++        if (enableTor == null || !canStart() || restoreLce.state.value.loading) return
+@@ -64,5 +98,19 @@ class RestoreTorVM(
 -            restoreWallet(
 -                seedPhrase = SeedPhrase.new(args.seed.trim()),
 -                enableTor = isChecked,
@@ -73693,9 +73717,10 @@ index e656c298f..d25ab277d 100644
 +                navigationRouter.backTo(RestoreSeedArgs::class)
 +            } else {
 +                try {
++                    lastAttemptTor = enableTor
 +                    restoreWallet(
 +                        seedPhrase = seed,
-+                        enableTor = isChecked,
++                        enableTor = enableTor,
 +                        birthday = BlockHeight.new(args.blockHeight),
 +                        canStart = canStart,
 +                    )
@@ -73705,7 +73730,7 @@ index e656c298f..d25ab277d 100644
 +                    throw e
 +                }
 +            }
-@@ -69,0 +114 @@ class RestoreTorVM(
+@@ -69,0 +118 @@ class RestoreTorVM(
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt
 index 48d942fba..01ffb9963 100644
@@ -99389,6 +99414,87 @@ index 000000000..27cc3aab0
 +        assertTrue(SwapDepositNotificationOwner(wallet, wallet.token()).sendWhileCurrent {})
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletEnrollmentAccessTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletEnrollmentAccessTest.kt
+new file mode 100644
+index 000000000..728e153ab
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletEnrollmentAccessTest.kt
+@@ -0,0 +1,75 @@
++package co.electriccoin.zcash.ui.common.provider
++
++import cash.z.ecc.android.sdk.Synchronizer
++import cash.z.ecc.android.sdk.WalletCoordinator
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.async
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.test.runTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertFalse
++import kotlin.test.assertNull
++import kotlin.test.assertSame
++import kotlin.test.fail
++
++class WalletEnrollmentAccessTest {
++    private val original = mockk<Synchronizer>()
++    private val replacement = mockk<Synchronizer>()
++    private val current = MutableStateFlow<Synchronizer?>(original)
++    private var rebuilding: Synchronizer? = null
++    private val transport = WalletTransportAccess()
++    private val enrollment = WalletEnrollmentAccess(
++        WalletWriteAccess(),
++        mockk<WalletCoordinator> { every { synchronizer } returns current },
++        transport,
++        mockk<SynchronizerProvider> {
++            every { isCurrentEngine(any()) } answers {
++                val engine = firstArg<Synchronizer>()
++                engine === current.value && engine !== rebuilding
++            }
++        },
++    )
++    private val owner = checkNotNull(enrollment.capture())
++
++    @Test
++    fun enrollmentRefusesAStillPublishedEngineThatTheEndpointChangeRetired() = runTest {
++        transport.retire(original)
++        assertFailsWith<IllegalStateException> {
++            enrollment.complete(owner) { fail("The retired engine must not be used") }
++        }
++        assertSame(original, current.value)
++        current.value = replacement
++        assertSame(replacement, enrollment.complete(owner) { it })
++    }
++
++    @Test
++    fun enrollmentRefusesAnEngineMarkedForManualRebuild() = runTest {
++        rebuilding = original
++        var called = false
++        assertFailsWith<IllegalStateException> { enrollment.complete(owner) { called = true } }
++        assertFalse(called)
++        current.value = replacement
++        assertSame(replacement, enrollment.complete(owner) { it })
++    }
++
++    @Test
++    fun anEnteredEnrollmentKeepsItsEndpointUntilItFinishes() = runTest {
++        val entered = CompletableDeferred<Unit>()
++        val finish = CompletableDeferred<Unit>()
++        val running = async {
++            enrollment.complete(owner) {
++                entered.complete(Unit)
++                finish.await()
++            }
++        }
++        entered.await()
++        assertNull(transport.ifIdleSwitch { true })
++        finish.complete(Unit)
++        running.await()
++        assertEquals(true, transport.ifIdleSwitch { true })
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletSeedRecoveryFixture.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletSeedRecoveryFixture.kt
 new file mode 100644
 index 000000000..cda44aad6
@@ -104502,22 +104608,31 @@ index 000000000..ef29cc3a1
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/EditAccountFixtures.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/EditAccountFixtures.kt
-index 518ccc2f8..42e60602c 100644
+index 518ccc2f8..b7fb1145b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/EditAccountFixtures.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/EditAccountFixtures.kt
 @@ -4,0 +5,2 @@ import android.content.res.Configuration
 +import cash.z.ecc.android.sdk.Synchronizer
 +import cash.z.ecc.android.sdk.WalletCoordinator
-@@ -14,0 +17,2 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+@@ -14,0 +17,4 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentAccess
++import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
++import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -16,0 +21,2 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -16,0 +23,2 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.connecthw.KeystoneEnrollmentSession
 +import com.keystone.module.ZcashAccounts
-@@ -29,0 +36,8 @@ internal object EditAccountFixtures {
+@@ -29,0 +38,15 @@ internal object EditAccountFixtures {
 +    fun enrollmentAccess(wallet: WalletWriteAccess = WalletWriteAccess()): WalletEnrollmentAccess {
 +        val sdk = MutableStateFlow<Synchronizer?>(mockk())
-+        return WalletEnrollmentAccess(wallet, mockk<WalletCoordinator> { every { synchronizer } returns sdk })
++        return WalletEnrollmentAccess(
++            wallet,
++            mockk<WalletCoordinator> { every { synchronizer } returns sdk },
++            WalletTransportAccess(),
++            mockk<SynchronizerProvider> {
++                every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === sdk.value }
++            },
++        )
 +    }
 +
 +    fun startKeystone(session: KeystoneEnrollmentSession, accounts: ZcashAccounts): String =
@@ -121773,10 +121888,10 @@ index 000000000..f96e90d79
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVMTest.kt
 new file mode 100644
-index 000000000..829990d43
+index 000000000..002acd649
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVMTest.kt
-@@ -0,0 +1,367 @@
+@@ -0,0 +1,386 @@
 +package co.electriccoin.zcash.ui.screen.restore.tor
 +
 +import androidx.lifecycle.ViewModel
@@ -121874,6 +121989,25 @@ index 000000000..829990d43
 +        verify(exactly = 1) { navigation.backTo(RestoreSeedArgs::class) }
 +        verify(exactly = 0) { repository.restoreWallet(any(), any(), any(), any(), any()) }
 +        assertNull(vm.state.first { !it.isLoading }.error)
++    }
++
++    @Test
++    fun restoreUsesTheCurrentTorChoiceBeforeTheCheckboxRerenders() = runVmTest {
++        val seed = enteredSeed()
++        val args = enterBirthday(seed)
++        val phrase = assertNotNull(seed.restoreSession.resolve(args.sessionId))
++        val network = ZcashNetwork.fromResources(context)
++        every { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true, any()) } returns
++            CompletableDeferred(Unit)
++        val vm = tor(seed, args)
++        val rendered = assertNotNull(vm.bindSetupOwner(vm.state.value) { true }.content)
++        assertFalse(rendered.checkbox.isChecked)
++        rendered.checkbox.onClick()
++        rendered.primary.onClick()
++        runCurrent()
++
++        verify(exactly = 1) { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true, any()) }
++        verify(exactly = 0) { repository.restoreWallet(any(), any(), any(), false, any()) }
 +    }
 +
 +    @Test

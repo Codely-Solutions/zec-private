@@ -14,6 +14,8 @@ data class WalletEnrollmentToken internal constructor(internal val wallet: Long)
 class WalletEnrollmentAccess(
     private val walletWriteAccess: WalletWriteAccess,
     private val walletCoordinator: WalletCoordinator,
+    private val transportAccess: WalletTransportAccess,
+    private val synchronizerProvider: SynchronizerProvider,
     private val transportGate: WalletSdkTransportGate? = null,
 ) {
     val ownershipChanges = walletWriteAccess.admissionChanges
@@ -24,17 +26,21 @@ class WalletEnrollmentAccess(
 
     /**
      * The user can retry while a synchronizer is restarting. Once admitted, the native mutation and
-     * its receipt finish on the same SDK instance, and reset or recovery waits for them.
+     * its receipt use the same SDK instance. Wallet reset and app endpoint changes wait for them.
      */
     suspend fun <T> complete(token: WalletEnrollmentToken, block: suspend (Synchronizer) -> T): T? {
-        if (!permits(token)) return null
-        return walletWriteAccess.withSdkRecovery(token.wallet) {
-            if (!permits(token) || transportGate?.restartRequired?.value == true) return@withSdkRecovery null
-            val sdk = checkNotNull(walletCoordinator.synchronizer.value) {
-                "The wallet is connecting. Try again when it is ready."
+        if (!permits(token) || transportGate?.inputSuspended == true) return null
+        return transportAccess.whileOperating {
+            walletWriteAccess.withSdkRecovery(token.wallet) {
+                currentCoroutineContext().ensureActive()
+                withContext(NonCancellable) {
+                    val sdk = walletCoordinator.synchronizer.value?.takeIf {
+                        !transportAccess.isRetired(it) && synchronizerProvider.isCurrentEngine(it)
+                    }
+                    checkNotNull(sdk) { "The wallet is connecting. Try again when it is ready." }
+                    if (permits(token) && transportGate?.inputSuspended != true) block(sdk) else null
+                }
             }
-            currentCoroutineContext().ensureActive()
-            withContext(NonCancellable) { block(sdk) }
         }
     }
 

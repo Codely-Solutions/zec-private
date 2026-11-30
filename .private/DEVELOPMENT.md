@@ -133,6 +133,8 @@ For view-only clipboard ownership, run the viewing-key module's `*ImportVKVMTest
 
 ## Native access, storage and reset probes
 
+For wallet setup transport, hold a retired SDK engine in the coordinator while testing hardware and viewing-key enrollment. Verify refusal, retry on the replacement, and endpoint admission while an enrollment is active. For Restore Tor, invoke the toggle and Restore from the same rendered state, then verify that Retry preserves the accepted choice.
+
 For retired migration plans, run the driver, app-hook and setup tests together. Keep the notification owner and reason through restoration. Resolve the same authenticated selected account and read the SDK's unreconciled state before offering Setup. Keep Continue bound to that account. A stale notice can still open owner-scoped Progress without starting a worker.
 
 For delayed funding, select `SwapBroadcastDeadlineTest`, `SubmissionFundingGuardTest` and the affected software/Keystone/Ledger repository tests. Keep transaction creation and endpoint resolution suspended in the real submission pipeline, and check the first SDK entry after the worker is scheduled. A refused guard must reach the caller without a broadcast; once any submission starts, expiry must not discard later legs or their SDK retry plans. The fixtures mock SDK and external storage/network I/O, so they establish app ordering rather than native submission outcomes.

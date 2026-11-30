@@ -12,6 +12,8 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentAccess
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -34,6 +36,10 @@ internal object ViewOnlyAccountFixtures {
     ) = WalletEnrollmentAccess(
         wallet,
         mockk<WalletCoordinator> { every { synchronizer } returns sdk },
+        WalletTransportAccess(),
+        mockk<SynchronizerProvider> {
+            every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === sdk.value }
+        },
     )
 
     val viewOnlyUuid: AccountUuid = AccountUuid.new(ByteArray(16) { (it + 1).toByte() })

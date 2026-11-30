@@ -98,6 +98,25 @@ class RestoreTorVMTest {
     }
 
     @Test
+    fun restoreUsesTheCurrentTorChoiceBeforeTheCheckboxRerenders() = runVmTest {
+        val seed = enteredSeed()
+        val args = enterBirthday(seed)
+        val phrase = assertNotNull(seed.restoreSession.resolve(args.sessionId))
+        val network = ZcashNetwork.fromResources(context)
+        every { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true, any()) } returns
+            CompletableDeferred(Unit)
+        val vm = tor(seed, args)
+        val rendered = assertNotNull(vm.bindSetupOwner(vm.state.value) { true }.content)
+        assertFalse(rendered.checkbox.isChecked)
+        rendered.checkbox.onClick()
+        rendered.primary.onClick()
+        runCurrent()
+
+        verify(exactly = 1) { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true, any()) }
+        verify(exactly = 0) { repository.restoreWallet(any(), any(), any(), false, any()) }
+    }
+
+    @Test
     fun restoreKeepsTheSeedAfterConflictAndClearsItOnlyAfterSuccessfulRetry() = runVmTest {
         val seed = enteredSeed()
         val args = enterBirthday(seed)

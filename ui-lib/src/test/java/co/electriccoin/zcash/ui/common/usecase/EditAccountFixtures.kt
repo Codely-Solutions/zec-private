@@ -15,6 +15,8 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentAccess
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -35,7 +37,14 @@ import co.electriccoin.zcash.ui.R as UiR
 internal object EditAccountFixtures {
     fun enrollmentAccess(wallet: WalletWriteAccess = WalletWriteAccess()): WalletEnrollmentAccess {
         val sdk = MutableStateFlow<Synchronizer?>(mockk())
-        return WalletEnrollmentAccess(wallet, mockk<WalletCoordinator> { every { synchronizer } returns sdk })
+        return WalletEnrollmentAccess(
+            wallet,
+            mockk<WalletCoordinator> { every { synchronizer } returns sdk },
+            WalletTransportAccess(),
+            mockk<SynchronizerProvider> {
+                every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === sdk.value }
+            },
+        )
     }
 
     fun startKeystone(session: KeystoneEnrollmentSession, accounts: ZcashAccounts): String =
