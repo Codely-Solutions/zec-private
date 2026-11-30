@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -12,6 +13,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.navigation
 import androidx.navigation.toRoute
 import cash.z.ecc.android.sdk.fixture.WalletFixture
@@ -59,9 +61,12 @@ fun NavGraphBuilder.onboardingNavGraph(
     ) {
         composable<Onboarding> { entry ->
             val initialization by walletViewModel.walletInitialization.collectAsStateWithLifecycle()
+            val currentEntry by LocalNavController.current.currentBackStackEntryAsState()
+            val lifecycleState by entry.lifecycle.currentStateFlow.collectAsState()
             val canStart = setupActionAdmission(entry, appAccess.value)
             Onboarding(
                 initialization = initialization,
+                actionsEnabled = currentEntry === entry && lifecycleState == Lifecycle.State.RESUMED && canStart(),
                 onContinueWallet = { walletViewModel.continueWalletSetup(canStart) },
                 onRetrySetup = walletViewModel.bindWalletInitializationRetry(canStart),
                 onImportWallet = importWallet@{

@@ -9,7 +9,7 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
 
-internal suspend fun eraseInactiveSdkData(context: Context, network: ZcashNetwork) {
+internal suspend fun eraseInactiveSdkData(context: Context, network: ZcashNetwork, directorySync: DirectorySync) {
     // Slipstream guards the active wallet and acknowledges its data and submit-plan erasure.
     check(SlipstreamSynchronizer.erase(context, network)) { "Could not erase Slipstream wallet data" }
     Synchronizer.erase(context, network)
@@ -20,23 +20,36 @@ internal suspend fun eraseInactiveSdkData(context: Context, network: ZcashNetwor
     }
     // The classic SDK probes for the base before deleting a database and its sidecars.
     // Under the reset shutdown gate, retire only regular orphan sidecars of these exact names.
-    (classicWalletDatabases(context, network) + legacy)
+    val orphanSidecars = (classicWalletDatabases(context, network) + legacy)
         .filter { Files.notExists(it.toPath(), LinkOption.NOFOLLOW_LINKS) }
         .flatMap(File::sidecars)
+    val pending = pendingTransactionFiles(context, network)
+    val parents = pending.map { checkNotNull(it.parentFile) }.distinct()
+    val existingParents = parents.filterNot { Files.notExists(it.toPath(), LinkOption.NOFOLLOW_LINKS) }
+    check(existingParents.all { Files.isDirectory(it.toPath(), LinkOption.NOFOLLOW_LINKS) }) {
+        "Could not verify pending transaction storage directories"
+    }
+    (orphanSidecars + pending)
         .map(File::toPath)
         .filter { Files.isRegularFile(it, LinkOption.NOFOLLOW_LINKS) }
         .forEach { Files.deleteIfExists(it) }
-    check(classicWalletFiles(context, network).all { Files.notExists(it.toPath(), LinkOption.NOFOLLOW_LINKS) }) {
+    check((classicWalletFiles(context, network) + pending).all {
+        Files.notExists(it.toPath(), LinkOption.NOFOLLOW_LINKS)
+    }) {
         "Could not confirm classic wallet data erasure"
     }
+    // A retry must still sync these directories if the previous attempt deleted files before sync failed.
+    existingParents.forEach(directorySync::sync)
 }
 
 /** A missing app wallet record does not establish that the native wallet is absent. */
 internal fun hasInactiveSdkWalletData(context: Context, network: ZcashNetwork): Boolean {
     val preferences = File(context.dataDir, "shared_prefs")
     val submitPlan = "com.zodl.slipstream.submit_plan_${network.id}_${ZcashSdk.DEFAULT_ALIAS}.xml"
-    return (classicWalletFiles(context, network) + File(preferences, submitPlan) + File(preferences, "$submitPlan.bak"))
-        .any { !Files.notExists(it.toPath(), LinkOption.NOFOLLOW_LINKS) }
+    val planFiles = listOf(File(preferences, submitPlan), File(preferences, "$submitPlan.bak"))
+    return (classicWalletFiles(context, network) + pendingTransactionFiles(context, network) + planFiles).any {
+        !Files.notExists(it.toPath(), LinkOption.NOFOLLOW_LINKS)
+    }
 }
 
 /**
@@ -46,10 +59,10 @@ internal fun hasInactiveSdkWalletData(context: Context, network: ZcashNetwork): 
 private fun classicWalletFiles(context: Context, network: ZcashNetwork): List<File> =
     (classicWalletDatabases(context, network) + classicLegacyWalletDatabases(context, network))
         .flatMap { listOf(it) + it.sidecars() } +
-        File(context.noBackupFilesDir, "co.electricoin.zcash/zcash_sdk_${network.networkName}_fs_cache")
+        File(sdkDatabaseDirectory(context), "zcash_sdk_${network.networkName}_fs_cache")
 
 private fun classicWalletDatabases(context: Context, network: ZcashNetwork): List<File> {
-    val root = File(context.noBackupFilesDir, "co.electricoin.zcash")
+    val root = sdkDatabaseDirectory(context)
     val prefix = "zcash_sdk_${network.networkName}"
     return listOf(
         File(root, "${prefix}_data.sqlite3"),
@@ -64,5 +77,17 @@ private fun classicLegacyWalletDatabases(context: Context, network: ZcashNetwork
         context.getDatabasePath("${legacyPrefix}_Cache.db")
     )
 }
+
+/** The pinned SDK locates these databases separately from its data and cache erasers. */
+private fun pendingTransactionFiles(context: Context, network: ZcashNetwork): List<File> {
+    val root = sdkDatabaseDirectory(context)
+    val current = "${ZcashSdk.DEFAULT_ALIAS}_${network.networkName}_pending_transactions.sqlite3"
+    return listOf(File(root, current), context.getDatabasePath("PendingTransactions.db")).flatMap {
+        listOf(it) + it.sidecars()
+    }
+}
+
+// Mirrors the historical directory spelling in SDK 6.0.0 Files.NO_BACKUP_SUBDIRECTORY.
+private fun sdkDatabaseDirectory(context: Context) = File(context.noBackupFilesDir, "co.electricoin.zcash")
 
 private fun File.sidecars(): List<File> = listOf("-journal", "-wal", "-shm").map { File(path + it) }

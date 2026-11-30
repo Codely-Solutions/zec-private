@@ -14,8 +14,16 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
@@ -32,8 +40,10 @@ class ResetWalletSdkDataUseCaseTest {
 
     private val network = ZcashNetwork.Testnet
     private val synchronizer = MutableStateFlow<Synchronizer?>(null)
+    private val seedMismatch = MutableStateFlow(false)
     private val coordinator = mockk<WalletCoordinator> {
         every { synchronizer } returns this@ResetWalletSdkDataUseCaseTest.synchronizer
+        every { isSeedMismatch } returns seedMismatch
     }
     private val preferenceRecovery = mockk<SdkEncryptedPreferenceRecoveryProvider>(relaxUnitFun = true)
 
@@ -89,6 +99,66 @@ class ResetWalletSdkDataUseCaseTest {
         coVerify(exactly = 0) { Synchronizer.erase(context, network) }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun resetWaitsForTheCurrentSdkCollectorAndItsLatchedMismatch() = runTest {
+        val context = fileContext()
+        val progress = ResetProgressStore(context, DirectorySync {})
+        progress.store(ResetStage.DELETE_LOCAL_FILES)
+        progress.suppressSdkInput()
+        seedMismatch.value = true
+        coEvery { SlipstreamSynchronizer.erase(context, network) } returns true
+        coEvery { Synchronizer.erase(context, network) } returns false
+        val reset = ResetWalletSdkDataUseCase(
+            context, coordinator, preferenceRecovery, progress, DirectorySync {}, StandardTestDispatcher(testScheduler)
+        )
+        val entered = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val collector = launch {
+            progress.trackWalletInput(flowOf("obsolete wallet")).collect { wallet ->
+                check(wallet == null)
+                entered.complete(Unit)
+                resume.await()
+            }
+        }
+        entered.await()
+        val erasure = async { reset() }
+        runCurrent()
+        coVerify(exactly = 0) { preferenceRecovery.ensureReadable() }
+
+        resume.complete(Unit)
+        collector.join()
+        runCurrent()
+        coVerify(exactly = 0) { preferenceRecovery.ensureReadable() }
+
+        seedMismatch.value = false
+        erasure.await()
+        coVerify(exactly = 1) { preferenceRecovery.ensureReadable() }
+    }
+
+    @Test
+    fun newColdResetCannotReuseAnEarlierWalletInputDelivery() = runTest {
+        val context = fileContext()
+        val previous = ResetProgressStore(context, DirectorySync {})
+        previous.store(ResetStage.ERASE_SDK)
+        previous.suppressSdkInput()
+        previous.trackWalletInput(flowOf("previous wallet")).collect {}
+        assertTrue(previous.isSdkInputWithdrawn.first())
+
+        val recovered = ResetProgressStore(context, DirectorySync {})
+        val reset = ResetWalletSdkDataUseCase(
+            context, coordinator, preferenceRecovery, recovered, DirectorySync {}, StandardTestDispatcher(testScheduler)
+        )
+        assertFailsWith<IllegalStateException> { reset() }
+        coVerify(exactly = 0) { preferenceRecovery.ensureReadable() }
+
+        coEvery { SlipstreamSynchronizer.erase(context, network) } returns true
+        coEvery { Synchronizer.erase(context, network) } returns false
+        recovered.trackWalletInput(flowOf("recovered wallet")).collect {}
+        reset()
+        coVerify(exactly = 1) { preferenceRecovery.ensureReadable() }
+    }
+
     @Test
     fun resetDeletesKnownOrphanSidecarsAfterBothSdkErasers() = runBlocking {
         val context = fileContext()
@@ -108,6 +178,35 @@ class ResetWalletSdkDataUseCaseTest {
         orphaned.forEach { assertFalse(it.exists()) }
         assertTrue(unrelated.isFile)
         coVerify(exactly = 1) { Synchronizer.erase(context, network) }
+    }
+
+    @Test
+    fun resetRemovesOnlyKnownPendingTransactionDatabasesAfterSdkErasure() = runBlocking {
+        val context = fileContext()
+        val root = directory.newFolder("co.electricoin.zcash")
+        val files = listOf(
+            File(root, "zcash_sdk_${network.networkName}_pending_transactions.sqlite3"),
+            File(root, "zcash_sdk_${network.networkName}_pending_transactions.sqlite3-wal"),
+            File(directory.root, "PendingTransactions.db"),
+            File(directory.root, "PendingTransactions.db-journal"),
+        ).onEach { it.writeText("synthetic transaction residue") }
+        val otherNetwork = File(root, "zcash_sdk_mainnet_pending_transactions.sqlite3").apply {
+            writeText("unrelated fixture")
+        }
+        coEvery { SlipstreamSynchronizer.erase(context, network) } returns true
+        coEvery { Synchronizer.erase(context, network) } coAnswers {
+            assertTrue(files.all(File::isFile))
+            false
+        }
+
+        useCase(context)()
+
+        files.forEach { assertFalse(it.exists(), it.name) }
+        assertTrue(otherNetwork.isFile)
+        coVerifyOrder {
+            SlipstreamSynchronizer.erase(context, network)
+            Synchronizer.erase(context, network)
+        }
     }
 
     @Test
@@ -158,11 +257,35 @@ class ResetWalletSdkDataUseCaseTest {
         coVerify(exactly = 0) { Synchronizer.erase(context, network) }
     }
 
-    private suspend fun useCase(context: Context): ResetWalletSdkDataUseCase {
+    @Test
+    fun pendingDatabaseDirectorySyncRemainsRequiredWhenRetryFindsFilesAbsent() = runBlocking {
+        val context = fileContext()
+        val pending = File(directory.root, "PendingTransactions.db-shm").apply {
+            writeText("synthetic transaction residue")
+        }
+        coEvery { SlipstreamSynchronizer.erase(context, network) } returns true
+        coEvery { Synchronizer.erase(context, network) } returns false
+        val synced = mutableListOf<File>()
+        val reset = useCase(context, DirectorySync { parent ->
+            synced += parent
+            check(synced.size > 1) { "Synthetic first sync failure" }
+        })
+
+        assertFailsWith<IllegalStateException> { reset() }
+        assertFalse(pending.exists())
+        reset()
+        assertTrue(synced == listOf(directory.root, directory.root))
+    }
+
+    private suspend fun useCase(
+        context: Context,
+        directorySync: DirectorySync = DirectorySync {},
+    ): ResetWalletSdkDataUseCase {
         val progress = ResetProgressStore(context, DirectorySync {})
         progress.store(ResetStage.ERASE_SDK)
         progress.suppressSdkInput()
-        return ResetWalletSdkDataUseCase(context, coordinator, preferenceRecovery, progress)
+        progress.trackWalletInput(flowOf(Unit)).collect {}
+        return ResetWalletSdkDataUseCase(context, coordinator, preferenceRecovery, progress, directorySync)
     }
 
     private fun fileContext(): Context = mockk {

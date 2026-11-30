@@ -315,7 +315,7 @@ val useCaseModule =
         singleOf(::SubmitIncreaseEphemeralGapLimitUseCase)
         factoryOf(::CreateIncreaseEphemeralGapLimitProposalUseCase)
         singleOf(::ResetProgressStore)
-        singleOf(::ResetWalletSdkDataUseCase)
+        single { ResetWalletSdkDataUseCase(get(), get(), get(), get(), get()) }
         singleOf(::ResetZashiUseCase)
         factoryOf(::GetPreselectedSwapAssetUseCase)
         singleOf(::RecoverFromSeedMismatchUseCase)

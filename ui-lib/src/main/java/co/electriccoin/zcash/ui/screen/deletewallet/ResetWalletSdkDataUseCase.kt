@@ -4,9 +4,12 @@ import android.content.Context
 import cash.z.ecc.android.sdk.WalletCoordinator
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.sdk.type.fromResources
+import co.electriccoin.zcash.ui.common.provider.DirectorySync
 import co.electriccoin.zcash.ui.common.provider.SdkEncryptedPreferenceRecoveryProvider
 import co.electriccoin.zcash.ui.common.provider.eraseInactiveSdkData
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -18,20 +21,28 @@ class ResetWalletSdkDataUseCase(
     private val coordinator: WalletCoordinator,
     private val preferenceRecovery: SdkEncryptedPreferenceRecoveryProvider,
     private val progressStore: ResetProgressStore,
+    private val directorySync: DirectorySync,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     suspend operator fun invoke() {
         val network = ZcashNetwork.fromResources(context)
         val ready = withTimeoutOrNull(5.seconds) {
-            coordinator.synchronizer.first { it == null }
+            combine(
+                coordinator.synchronizer,
+                coordinator.isSeedMismatch,
+                progressStore.isSdkInputWithdrawn,
+            ) { synchronizer, seedMismatch, inputWithdrawn ->
+                synchronizer == null && !seedMismatch && inputWithdrawn
+            }.first { it }
             true
         }
         check(ready == true) { "Still waiting for the wallet SDK to close" }
-        // The public erasers enforce native instance ownership even if the flow was already null.
+        // Wallet input delivery can precede native teardown. The public erasers enforce native ownership.
         val erased = withTimeoutOrNull(30.seconds) {
-            withContext(Dispatchers.IO) {
+            withContext(ioDispatcher) {
                 progressStore.withMigrationInputStopped {
                     preferenceRecovery.ensureReadable()
-                    eraseInactiveSdkData(context, network)
+                    eraseInactiveSdkData(context, network, directorySync)
                 }
             }
             true

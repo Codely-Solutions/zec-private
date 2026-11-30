@@ -64,7 +64,8 @@ fun Onboarding(
     onCreateWallet: () -> Unit,
     onContinueWallet: () -> Unit,
     onRetrySetup: () -> Unit,
-    initialization: WalletInitializationState = WalletInitializationState.IDLE
+    initialization: WalletInitializationState = WalletInitializationState.IDLE,
+    actionsEnabled: Boolean = true,
 ) {
     Scaffold { paddingValues ->
         Box(
@@ -89,6 +90,7 @@ fun Onboarding(
         ) {
             OnboardingMainContent(
                 initialization = initialization,
+                actionsEnabled = actionsEnabled,
                 onImportWallet = onImportWallet,
                 onCreateWallet = onCreateWallet,
                 onContinueWallet = onContinueWallet,
@@ -113,6 +115,7 @@ private fun OnboardingMainContent(
     onContinueWallet: () -> Unit,
     onRetrySetup: () -> Unit,
     initialization: WalletInitializationState,
+    actionsEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -172,6 +175,7 @@ private fun OnboardingMainContent(
                 modifier = Modifier.fillMaxWidth().testTag(OnboardingTags.RESTORE_EXISTING_WALLET),
                 text = stringResource(R.string.plainOnboarding_button_restoreWallet),
                 onClick = onImportWallet,
+                enabled = actionsEnabled,
                 colors = ZashiButtonDefaults.tertiaryColors()
             )
             Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacingMd))
@@ -179,6 +183,7 @@ private fun OnboardingMainContent(
 
         OnboardingPrimaryAction(
             initialization = initialization,
+            actionsEnabled = actionsEnabled,
             onCreateWallet = onCreateWallet,
             onContinueWallet = onContinueWallet,
             onRetrySetup = onRetrySetup
@@ -189,6 +194,7 @@ private fun OnboardingMainContent(
 @Composable
 private fun OnboardingPrimaryAction(
     initialization: WalletInitializationState,
+    actionsEnabled: Boolean,
     onCreateWallet: () -> Unit,
     onContinueWallet: () -> Unit,
     onRetrySetup: () -> Unit,
@@ -202,7 +208,7 @@ private fun OnboardingPrimaryAction(
             WalletInitializationState.FAILED -> onRetrySetup
             else -> onCreateWallet
         },
-        enabled = !isWorking,
+        enabled = actionsEnabled && !isWorking,
         isLoading = isWorking,
         text = stringResource(
             when (initialization) {

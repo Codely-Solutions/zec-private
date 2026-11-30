@@ -610,6 +610,11 @@ class WalletRepositoryImplTest {
         "shared_prefs", "com.zodl.slipstream.submit_plan_0_zcash_sdk.xml.bak"
     )
 
+    @Test
+    fun walletlessInstallRetainsPendingTransactionSidecar() = verifyWalletlessRemnant(
+        "co.electricoin.zcash", "zcash_sdk_testnet_pending_transactions.sqlite3-wal"
+    )
+
     private fun verifyWalletlessRemnant(folder: String, filename: String) = runTest {
         val remnant = File(directory.newFolder(folder), filename)
         remnant.writeText("retained synthetic wallet state")

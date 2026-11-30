@@ -248,7 +248,7 @@ class ProjectReviewAppAccessTest {
             enterPin(pin)
             waitFor("Reset credential approval") { approvedBiometricRequest.get() == secondRequest }
             withTimeout(WALLET_TIMEOUT_MILLIS) { repository.secretState.first { it == SecretState.NONE } }
-            waitFor("completed reset") { !ResetProgressStore.hasPendingMarker(context) && residue.none(File::exists) }
+            waitForResetCompletion(residue, reset)
             check(wallet.getPersistableWallet() == null)
             check(onboarding.getValue(preferences) == OnboardingState.NONE.toNumber())
             waitForFreshOnboarding()
@@ -259,12 +259,43 @@ class ProjectReviewAppAccessTest {
         }
     }
 
+    private suspend fun waitForResetCompletion(residue: List<File>, reset: ResetZashiUseCase) {
+        var previous = ""
+        waitFor("completed reset") {
+            val marker = ResetProgressStore.hasPendingMarker(context)
+            val presence = residue.map(File::exists)
+            val snapshot = JSONObject()
+                .put("phase", "walletless_reset_file_state")
+                .put("marker", marker)
+                .put("pending", reset.isPending.value)
+                .put("running", reset.isRunning.value)
+                .put("present", presence.joinToString(separator = "") { if (it) "1" else "0" })
+                .toString()
+            if (snapshot != previous) {
+                android.util.Log.i("ProjectReviewAppAccess", snapshot)
+                previous = snapshot
+            }
+            !marker && !reset.isPending.value && !reset.isRunning.value && presence.none { it }
+        }
+    }
+
     private suspend fun verifySetupInResetActivity(activity: MainActivity, repository: WalletRepository) {
         val expectedProcess = android.os.Process.myPid()
         repository.markIronwoodAnnouncementShown()
         val create = context.getString(R.string.plainOnboarding_button_createNewWallet)
-        tap(waitForBounds("fresh wallet creation after Reset", requireClick = true) { matchesLabel(it, create) })
-        withTimeout(WALLET_TIMEOUT_MILLIS) { repository.secretState.first { it == SecretState.READY } }
+        waitFor("resumed onboarding entry") {
+            onMain {
+                navigationEntryResumed(activity) && activity.hasWindowFocus()
+            }
+        }
+        report("walletless_reset_setup_entry_resumed")
+        clickFocused("fresh wallet creation after Reset", create)
+        report("walletless_reset_setup_clicked")
+        try {
+            withTimeout(WALLET_TIMEOUT_MILLIS) { repository.secretState.first { it == SecretState.READY } }
+        } finally {
+            report("walletless_reset_setup_state_${repository.secretState.value.name.lowercase()}")
+        }
         val wallet = checkNotNull(dependency<PersistableWalletProvider>().getPersistableWallet())
         check(wallet.network == ZcashNetwork.Testnet)
         val preferences = dependency<StandardPreferenceProvider>()()
@@ -311,7 +342,9 @@ class ProjectReviewAppAccessTest {
         val legacy = context.getDatabasePath("ZcashSdk_testnet_Data.db")
         val orphan = context.getDatabasePath("ZcashSdk_testnet_Cache.db-wal")
         val backup = File(context.dataDir, "shared_prefs/com.zodl.slipstream.submit_plan_${network.id}_zcash_sdk.xml.bak")
-        return listOf(current, legacy, orphan, backup)
+        val pending = File(root, "zcash_sdk_testnet_pending_transactions.sqlite3-wal")
+        val legacyPending = context.getDatabasePath("PendingTransactions.db")
+        return listOf(current, legacy, orphan, backup, pending, legacyPending)
     }
 
     private fun stageWalletlessResetFixture(): List<File> =
@@ -327,12 +360,16 @@ class ProjectReviewAppAccessTest {
         val confirm = context.getString(co.electriccoin.zcash.ui.design.R.string.general_confirm)
         val erase = context.getString(R.string.deleteWallet_actionButtonTitle)
         val expected = biometricRequests.get() + 1
-        tap(waitForBounds("confirm Reset", requireClick = true, focusedWindow = true) { matchesLabel(it, confirm) })
+        clickFocused("confirm Reset", confirm)
         automation.waitForIdle(250, 5_000)
-        tap(waitForBounds("approve Reset", requireClick = true, focusedWindow = true) { matchesLabel(it, erase) })
+        clickFocused("approve Reset", erase)
         waitFor("Reset credential request $expected") { biometricRequests.get() == expected }
         waitForCredentialEntry()
         return expected
+    }
+
+    private suspend fun clickFocused(description: String, label: String) = waitFor(description) {
+        findBounds(requireClick = true, performClick = true, focusedWindow = true) { matchesLabel(it, label) } != null
     }
 
     private fun verifyBackgroundRelock(forceTimeout: Boolean) = runBlocking {
@@ -741,12 +778,11 @@ class ProjectReviewAppAccessTest {
     private suspend fun waitForBounds(
         label: String,
         requireClick: Boolean = false,
-        focusedWindow: Boolean = false,
         match: (AccessibilityNodeInfo) -> Boolean,
     ): Rect {
         var result: Rect? = null
         waitFor(label) {
-            result = findBounds(requireClick = requireClick, focusedWindow = focusedWindow, match = match)
+            result = findBounds(requireClick = requireClick, match = match)
             result != null
         }
         return checkNotNull(result)
@@ -874,6 +910,13 @@ class ProjectReviewAppAccessTest {
         val parent = destination?.javaClass?.getMethod("getParent")?.invoke(destination)
         fun route(value: Any?): String? = value?.javaClass?.getMethod("getRoute")?.invoke(value) as? String
         return route(destination) to route(parent)
+    }
+
+    private fun navigationEntryResumed(activity: MainActivity): Boolean {
+        val controller = MainActivity::class.java.getMethod("getNavControllerForTesting").invoke(activity)
+        val entry = controller.javaClass.getMethod("getCurrentBackStackEntry").invoke(controller) ?: return false
+        val lifecycle = entry.javaClass.getMethod("getLifecycle").invoke(entry) as Lifecycle
+        return lifecycle.currentState == Lifecycle.State.RESUMED
     }
 
     private inline fun <reified T : Any> dependency(): T = GlobalContext.get().get()

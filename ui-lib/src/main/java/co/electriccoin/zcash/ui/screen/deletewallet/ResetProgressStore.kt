@@ -7,8 +7,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -36,14 +38,31 @@ class ResetProgressStore(context: Context, private val directorySync: DirectoryS
         pending.value && runCatchingRecoverable { readStage() }.getOrNull() == ResetStage.CLEAR_PREFERENCES
     )
     private val sdkInputSuppressed = MutableStateFlow(pending.value)
+    private val sdkWithdrawal = MutableStateFlow(if (pending.value) SdkWithdrawal() else null)
+    private val sdkWithdrawalDelivered = MutableStateFlow<SdkWithdrawal?>(null)
     private val migrationInput = Mutex()
 
     val isPending = pending.asStateFlow()
     val isSdkInputSuppressed = sdkInputSuppressed.asStateFlow()
+    internal val isSdkInputWithdrawn = combine(sdkWithdrawal, sdkWithdrawalDelivered) { required, delivered ->
+        required != null && required === delivered
+    }
 
     internal fun suppressSdkInput() {
         check(pending.value) { "SDK input suppression requires a pending wallet reset" }
+        requestSdkWithdrawal()
+    }
+
+    private fun requestSdkWithdrawal() {
+        sdkWithdrawal.compareAndSet(expect = null, update = SdkWithdrawal())
         sdkInputSuppressed.value = true
+    }
+
+    /** Acknowledge the current Reset only after its null was delivered to the SDK's collector. */
+    internal fun <T> trackWalletInput(input: Flow<T?>): Flow<T?> = input.transform { wallet ->
+        val withdrawal = sdkWithdrawal.value
+        emit(if (withdrawal == null) wallet else null)
+        if (withdrawal != null && sdkWithdrawal.value === withdrawal) sdkWithdrawalDelivered.value = withdrawal
     }
 
     internal fun observeMigrationSyncBlock(observe: () -> Flow<Boolean>): Flow<Boolean> = flow {
@@ -69,7 +88,7 @@ class ResetProgressStore(context: Context, private val directorySync: DirectoryS
     suspend fun store(stage: ResetStage?) {
         if (stage == ResetStage.CLEAR_PREFERENCES) {
             sdkErased.value = true
-            sdkInputSuppressed.value = true
+            requestSdkWithdrawal()
         }
         withContext(Dispatchers.IO) {
             val directory = checkNotNull(file.parentFile)
@@ -94,6 +113,8 @@ class ResetProgressStore(context: Context, private val directorySync: DirectoryS
             lastStage = stage
             if (stage == null) {
                 sdkErased.value = false
+                sdkWithdrawal.value = null
+                sdkWithdrawalDelivered.value = null
                 sdkInputSuppressed.value = false
             }
             pending.value = stage != null
@@ -102,6 +123,8 @@ class ResetProgressStore(context: Context, private val directorySync: DirectoryS
 
     private fun readStage(): ResetStage? =
         if (Files.notExists(file.toPath())) null else ResetStage.valueOf(file.readText())
+
+    private class SdkWithdrawal
 
     companion object {
         fun hasPendingMarker(context: Context): Boolean = !Files.notExists(markerFile(context).toPath())
