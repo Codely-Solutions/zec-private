@@ -129,7 +129,7 @@ class MigrationDecisionBoundaryTest {
     ) = MigrationDriveOnce(
         applicationContext = mockk(relaxed = true),
         migrationNotifier = notifier,
-        isMigrationTorEnabledStorageProvider = mockk { coEvery { get(any()) } returns true },
+        isMigrationTorEnabledStorageProvider = mockk { coEvery { this@mockk.get(any<String>()) } returns true },
         pendingMigrationTorFailureStorageProvider = mockk(),
         synchronizerProvider = mockk {
             every { synchronizer } returns MutableStateFlow(sync)

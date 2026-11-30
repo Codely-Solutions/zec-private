@@ -18022,7 +18022,7 @@ index 637ea2df6..000000000
 -}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt
 new file mode 100644
-index 000000000..5931f16da
+index 000000000..08d2f99f0
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt
 @@ -0,0 +1,607 @@
@@ -18157,7 +18157,7 @@ index 000000000..5931f16da
 +    ) = MigrationDriveOnce(
 +        applicationContext = mockk(relaxed = true),
 +        migrationNotifier = notifier,
-+        isMigrationTorEnabledStorageProvider = mockk { coEvery { get(any()) } returns true },
++        isMigrationTorEnabledStorageProvider = mockk { coEvery { this@mockk.get(any<String>()) } returns true },
 +        pendingMigrationTorFailureStorageProvider = mockk(),
 +        synchronizerProvider = mockk {
 +            every { synchronizer } returns MutableStateFlow(sync)
