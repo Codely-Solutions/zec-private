@@ -18,7 +18,7 @@ class WalletEnrollmentAccess(
 ) {
     val ownershipChanges = walletWriteAccess.admissionChanges
 
-    fun capture(): WalletEnrollmentToken? = walletWriteAccess.enrollmentToken()
+    fun capture(): WalletEnrollmentToken? = WalletEnrollmentToken(walletWriteAccess.token()).takeIf(::permits)
 
     fun permits(token: WalletEnrollmentToken): Boolean = walletWriteAccess.permitsEnrollment(token)
 

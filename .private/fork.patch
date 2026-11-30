@@ -51704,7 +51704,7 @@ index 000000000..38e86940c
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletEnrollmentAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletEnrollmentAccess.kt
 new file mode 100644
-index 000000000..29a433813
+index 000000000..fa4b1acd1
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletEnrollmentAccess.kt
 @@ -0,0 +1,48 @@
@@ -51728,7 +51728,7 @@ index 000000000..29a433813
 +) {
 +    val ownershipChanges = walletWriteAccess.admissionChanges
 +
-+    fun capture(): WalletEnrollmentToken? = walletWriteAccess.enrollmentToken()
++    fun capture(): WalletEnrollmentToken? = WalletEnrollmentToken(walletWriteAccess.token()).takeIf(::permits)
 +
 +    fun permits(token: WalletEnrollmentToken): Boolean = walletWriteAccess.permitsEnrollment(token)
 +
@@ -51953,10 +51953,10 @@ index 000000000..2daf70fc6
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt
 new file mode 100644
-index 000000000..f022cb4df
+index 000000000..0eb795292
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt
-@@ -0,0 +1,91 @@
+@@ -0,0 +1,86 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
@@ -52003,11 +52003,6 @@ index 000000000..f022cb4df
 +    /** The recovery screen may retry an encrypted read before the next wallet opens write admission. */
 +    internal suspend fun <T> withWalletReadRetry(token: Long, block: suspend () -> T): T? = sdkRecovery.withLock {
 +        if (isResetInactive && generation.value == token) block() else null
-+    }
-+
-+    internal fun enrollmentToken(): WalletEnrollmentToken? {
-+        val wallet = token()
-+        return WalletEnrollmentToken(wallet).takeIf(::permitsEnrollment)
 +    }
 +
 +    internal fun permitsEnrollment(token: WalletEnrollmentToken): Boolean = permits(token.wallet)

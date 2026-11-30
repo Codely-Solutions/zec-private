@@ -46,11 +46,6 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
         if (isResetInactive && generation.value == token) block() else null
     }
 
-    internal fun enrollmentToken(): WalletEnrollmentToken? {
-        val wallet = token()
-        return WalletEnrollmentToken(wallet).takeIf(::permitsEnrollment)
-    }
-
     internal fun permitsEnrollment(token: WalletEnrollmentToken): Boolean = permits(token.wallet)
 
     internal suspend fun <T> withWalletSetup(version: Long, block: suspend () -> T): T? = setup.withLock {
