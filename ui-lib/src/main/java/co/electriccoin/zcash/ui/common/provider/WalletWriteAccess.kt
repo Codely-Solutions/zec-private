@@ -23,17 +23,15 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
     internal val admissionChanges = combine(generation, progressStore?.isPending ?: flowOf(false)) { _, _ -> Unit }
     @Volatile private var blocked = false
     @Volatile private var resetting = false
+    private val isResetInactive get() = !resetting && progressStore?.isPending?.value != true
 
     internal val setupAdmissionVersion: Long?
-        get() = setupVersion.value.takeIf { !resetting && progressStore?.isPending?.value != true }
+        get() = setupVersion.value.takeIf { isResetInactive }
 
     fun token(): Long = generation.value
 
     internal fun permits(token: Long): Boolean =
-        !blocked && isCurrentOutsideReset(token)
-
-    private fun isCurrentOutsideReset(token: Long): Boolean =
-        !resetting && progressStore?.isPending?.value != true && generation.value == token
+        !blocked && isResetInactive && generation.value == token
 
     suspend fun <T> write(token: Long, block: suspend () -> T): T? = mutex.withLock {
         if (permits(token)) block() else null
@@ -45,7 +43,7 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
 
     /** The recovery screen may retry an encrypted read before the next wallet opens write admission. */
     internal suspend fun <T> withWalletReadRetry(token: Long, block: suspend () -> T): T? = sdkRecovery.withLock {
-        if (isCurrentOutsideReset(token)) block() else null
+        if (isResetInactive && generation.value == token) block() else null
     }
 
     internal fun enrollmentToken(): WalletEnrollmentToken? {

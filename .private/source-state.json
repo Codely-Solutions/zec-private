@@ -1556,7 +1556,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletRestoringStateProvider.kt": "4abc55cf35e4949fd6526d6c0f1a3bce331a4decd16411cef92498304d2f1f1f",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletSeedRecovery.kt": "0c85b0b96e45f18e6e2a734dffcdeebbb2f5b0ec6f4dc82af0c06e813d003852",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletTransportAccess.kt": "b0deccd2ccdcc23392f66bed340848b1da43e83a562a3f66ba14ef2e3c1c5ef8",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt": "c30365217a1145c40ca706cd2c5367e69628cd70df3be24be08e4ea4961044c9",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt": "a71a2e543016e0680f53f5140e2ff3557cca20dcde1f82db539ee3663503e52e",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletlessSdkData.kt": "e979a9fe01ca020b66c121a039af49a19b13fc540ed56f72c3e25cb24cdc2542",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt": "43fe4fd7a37fae063c1cd1977f578ef2287f50d9479586fe74f29f7d920b4744",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepository.kt": "fca56a3934d418a040d0eaa87eccddf113d5cf58c489e4098e1f8e095a9c36d3",
