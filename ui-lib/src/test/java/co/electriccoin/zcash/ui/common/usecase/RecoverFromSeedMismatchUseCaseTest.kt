@@ -36,7 +36,7 @@ class RecoverFromSeedMismatchUseCaseTest {
         coVerify(exactly = 1) { sdkRecovery.reopen(any(), any()) }
         verify(exactly = 1) { provider.retryRead() }
         coVerify(exactly = 0) { provider.store(any()) }
-        coVerify(exactly = 0) { provider.storeIfCurrent(any(), any(), any()) }
+        coVerify(exactly = 0) { provider.storeIfCurrent(any(), any(), any(), any()) }
     }
 
     @Test

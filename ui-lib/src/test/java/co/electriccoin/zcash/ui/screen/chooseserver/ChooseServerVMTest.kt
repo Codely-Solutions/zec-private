@@ -389,6 +389,7 @@ class ChooseServerVMTest {
             mockk<SynchronizerProvider> {
                 coEvery { getSynchronizer() } returns this@Screen.synchronizer
                 every { synchronizer } returns MutableStateFlow(this@Screen.synchronizer)
+                every { coordinatorEngine } returns this@Screen.synchronizer
             },
             automaticEndpoint,
             transport,

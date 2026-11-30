@@ -13,8 +13,11 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
 import kotlin.test.BeforeTest
@@ -36,13 +39,15 @@ class PersistServerSelectionUseCaseTest {
     private val fastest = LightWalletEndpoint(host = "fastest.example.com", port = 443, isSecure = true)
 
     private val synchronizer = mockk<Synchronizer>()
+    private val coordinatorEngine = MutableStateFlow<Synchronizer?>(synchronizer)
     private val synchronizerProvider = mockk<SynchronizerProvider>()
     private val storage = mockk<WalletServerSelectionProvider> {
         every { writeVersion } returns 12L
         coEvery { getServerSelection() } returns WalletServerSelection(fastest, true)
         coEvery { storeServerSelection(any(), 12L, null, any(), any()) } coAnswers {
-            arg<() -> Unit>(4).invoke()
-            true
+            arg<() -> Boolean>(3).invoke().also { committed ->
+                if (committed) arg<() -> Unit>(4).invoke()
+            }
         }
     }
     private val getAutomaticEndpoint = mockk<GetAutomaticEndpointUseCase>()
@@ -60,6 +65,7 @@ class PersistServerSelectionUseCaseTest {
     fun setUp() {
         coEvery { synchronizerProvider.getSynchronizer() } returns synchronizer
         every { synchronizerProvider.synchronizer } returns MutableStateFlow(synchronizer)
+        every { synchronizerProvider.coordinatorEngine } answers { coordinatorEngine.value }
     }
 
     @Test
@@ -154,6 +160,47 @@ class PersistServerSelectionUseCaseTest {
     }
 
     @Test
+    fun endpointCommitRetiresTheCoordinatorEngineEvenBeforeTheDecoratedFlowUpdates() = runTest {
+        val replacement = mockk<Synchronizer>()
+        coEvery { getAutomaticEndpoint() } returns endpoint
+        coEvery { storage.storeServerSelection(any(), 12L, null, any(), any()) } coAnswers {
+            coordinatorEngine.value = replacement
+            assertTrue(arg<() -> Boolean>(3).invoke())
+            arg<() -> Unit>(4).invoke()
+            true
+        }
+
+        useCase.persistAutomatic()
+
+        assertTrue(transport.isRetired(replacement))
+        assertFalse(transport.isRetired(synchronizer))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun anOlderDecoratedEngineCannotStandInForTheRetiredCoordinatorEngine() = runTest {
+        val decorated = MutableStateFlow<Synchronizer?>(synchronizer)
+        every { synchronizerProvider.synchronizer } returns decorated
+        every { synchronizerProvider.isCurrentEngine(any()) } answers {
+            firstArg<Synchronizer>() === coordinatorEngine.value
+        }
+        val retired = mockk<Synchronizer>()
+        coordinatorEngine.value = retired
+        coEvery { getAutomaticEndpoint() } returns endpoint
+        useCase.persistAutomatic()
+
+        val waiting = async { transport.current(synchronizerProvider) }
+        runCurrent()
+        assertFalse(waiting.isCompleted)
+        assertTrue(transport.isRetired(retired))
+
+        val replacement = mockk<Synchronizer>()
+        coordinatorEngine.value = replacement
+        decorated.value = replacement
+        assertEquals(replacement, waiting.await())
+    }
+
+    @Test
     fun nativeServerValidationKeepsTheCurrentTransportUntilItReturns() = runTest {
         val validating = CompletableDeferred<Unit>()
         val validation = CompletableDeferred<ServerValidation>()
@@ -175,6 +222,7 @@ class PersistServerSelectionUseCaseTest {
     fun consecutiveEndpointChangesWaitForThePreviousReplacement() = runTest {
         val active = MutableStateFlow<Synchronizer?>(synchronizer)
         every { synchronizerProvider.synchronizer } returns active
+        every { synchronizerProvider.coordinatorEngine } answers { active.value }
         coEvery { synchronizer.validateServerEndpoint(any(), endpoint) } returns ServerValidation.Valid
         coEvery { getAutomaticEndpoint() } returns fastest
         useCase.persistManual(endpoint)

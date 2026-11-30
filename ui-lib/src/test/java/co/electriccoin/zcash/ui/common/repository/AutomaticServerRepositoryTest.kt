@@ -427,6 +427,7 @@ class AutomaticServerRepositoryTest {
         assertFalse(spending.isCompleted)
 
         val replacement = mockk<Synchronizer>()
+        rawEngine = replacement
         activeSynchronizer.value = replacement
         assertSame(replacement, spending.await())
     }

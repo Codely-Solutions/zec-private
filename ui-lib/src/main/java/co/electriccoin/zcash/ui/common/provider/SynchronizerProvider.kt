@@ -44,6 +44,9 @@ interface SynchronizerProvider {
 
     val synchronizer: StateFlow<Synchronizer?>
 
+    /** The SDK instance before asynchronous app-side decoration. */
+    val coordinatorEngine: Synchronizer? get() = synchronizer.value
+
     val isSeedMismatch: StateFlow<Boolean>
 
     fun isCurrentEngine(engine: Synchronizer): Boolean = synchronizer.value === engine
@@ -92,8 +95,10 @@ class SynchronizerProviderImpl(
     @Volatile
     private var rebuildingEngine: WeakReference<Synchronizer>? = null
 
+    override val coordinatorEngine get() = walletCoordinator.synchronizer.value
+
     override fun isCurrentEngine(engine: Synchronizer): Boolean =
-        walletCoordinator.synchronizer.value === engine && rebuildingEngine?.get() !== engine
+        coordinatorEngine === engine && rebuildingEngine?.get() !== engine
 
     @Volatile
     private var recordedSync: SyncObservation? = null

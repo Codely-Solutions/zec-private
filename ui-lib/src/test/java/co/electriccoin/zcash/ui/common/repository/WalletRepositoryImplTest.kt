@@ -1073,10 +1073,17 @@ class WalletRepositoryImplTest {
     @Test
     fun startupEndpointMigrationWaitsUntilAnAdmittedWalletOperationFinishes() = runTest {
         val transport = WalletTransportAccess()
+        val ready = mockk<Synchronizer>()
+        val decorated = mockk<Synchronizer>()
+        val engines = mockk<SynchronizerProvider> {
+            every { coordinatorEngine } returns ready
+            every { synchronizer } returns MutableStateFlow<Synchronizer?>(decorated)
+        }
         val old = LightWalletEndpoint("retired.example", 443, true)
         val wallet = fixtureWallet().copy(endpoint = old)
         val (repository, harness) = newRepository(
             OnboardingState.READY, wallet, decommissionedHosts = setOf(old.host), walletTransport = transport,
+            synchronizerOverride = engines,
         )
         repository.useTestScope(testScheduler)
         val release = CompletableDeferred<Unit>()
@@ -1094,6 +1101,8 @@ class WalletRepositoryImplTest {
         advanceUntilIdle()
         assertEquals(provisioning.copy(endpoint = LightWalletEndpoint("zec.rocks", 443, true)),
                      harness.walletProvider.requirePersistableWallet())
+        assertTrue(transport.isRetired(ready))
+        assertFalse(transport.isRetired(decorated))
     }
 
     @Test
@@ -1186,6 +1195,7 @@ class WalletRepositoryImplTest {
         decommissionedHosts: Set<String> = emptySet(),
         walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
         walletTransport: WalletTransportAccess = WalletTransportAccess(),
+        synchronizerOverride: SynchronizerProvider? = null,
     ): Pair<WalletRepositoryImpl, TestHarness> {
         val events = mutableListOf<String>()
 
@@ -1220,9 +1230,10 @@ class WalletRepositoryImplTest {
         val persistableWalletProvider =
             persistableWalletProviderOverride ?: FakePersistableWalletProvider(initialWallet, events)
 
-        val synchronizerProvider =
+        val synchronizerProvider = synchronizerOverride ?:
             mockk<SynchronizerProvider>(relaxed = true) {
                 every { synchronizer } returns MutableStateFlow<Synchronizer?>(null)
+                every { coordinatorEngine } returns null
             }
 
         val fakePrefs = RecordingPreferenceProvider(events)
@@ -1317,9 +1328,10 @@ private class FakePersistableWalletProvider(
         expected: PersistableWallet,
         replacement: PersistableWallet,
         version: Long,
+        isStillAllowed: () -> Boolean,
     ): Boolean = writeAccess.write(version) {
         val wallet = walletFlow.value
-        if (wallet?.copy(walletInitMode = expected.walletInitMode) != expected) {
+        if (wallet?.copy(walletInitMode = expected.walletInitMode) != expected || !isStillAllowed()) {
             false
         } else {
             write(replacement)

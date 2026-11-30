@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import android.app.Application
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.ServerValidation
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -37,17 +38,28 @@ class PersistServerSelectionUseCase(
     private suspend fun persistSelection(selection: WalletServerSelection, version: Long) {
         val saved = walletTransport.ifIdleSwitch {
             val previous = walletServerSelectionProvider.getServerSelection() ?: return@ifIdleSwitch false
-            val replaced = if (previous.endpoint != selection.endpoint) {
-                val current = synchronizerProvider.synchronizer.value
-                if (walletTransport.awaitingEndpointReplacement(current)) return@ifIdleSwitch null
-                current
-            } else {
-                null
+            val changingEndpoint = previous.endpoint != selection.endpoint
+            if (changingEndpoint &&
+                walletTransport.awaitingEndpointReplacement(synchronizerProvider.coordinatorEngine)
+            ) {
+                return@ifIdleSwitch null
+            }
+            var replaced: Synchronizer? = null
+            var awaitingReplacement = false
+            val canCommit = {
+                if (changingEndpoint) {
+                    replaced = synchronizerProvider.coordinatorEngine
+                    awaitingReplacement = walletTransport.awaitingEndpointReplacement(replaced)
+                }
+                !awaitingReplacement
             }
             currentCoroutineContext().ensureActive()
-            walletServerSelectionProvider.storeServerSelection(selection, version) {
+            val committed = walletServerSelectionProvider.storeServerSelection(
+                selection, version, isStillAllowed = canCommit,
+            ) {
                 if (replaced != null) walletTransport.retire(replaced)
             }
+            committed.takeUnless { awaitingReplacement }
         } ?: throw ServerSelectionWalletBusyException()
         if (!saved) {
             throw IOException("The wallet changed before saving the server selection")

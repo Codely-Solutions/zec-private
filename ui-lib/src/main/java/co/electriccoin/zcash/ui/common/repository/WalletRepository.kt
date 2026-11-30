@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.repository
 import android.app.Application
 import androidx.annotation.RestrictTo
 import androidx.annotation.VisibleForTesting
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.WalletInitMode
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.FastestServersResult
@@ -383,10 +384,14 @@ class WalletRepositoryImpl(
                         it.endpoint == wallet.endpoint
                     } ?: return@withSdkRecovery
                     val replacement = current.copy(endpoint = lightWalletEndpointProvider.getDefaultEndpoint())
-                    val previous = synchronizerProvider.synchronizer.value
+                    var previous: Synchronizer? = null
                     currentCoroutineContext().ensureActive()
                     withContext(NonCancellable) {
-                        if (persistableWalletProvider.storeIfCurrent(current, replacement, version)) {
+                        val committed = persistableWalletProvider.storeIfCurrent(current, replacement, version) {
+                            previous = synchronizerProvider.coordinatorEngine
+                            true
+                        }
+                        if (committed) {
                             walletTransport.retire(previous)
                         }
                     }

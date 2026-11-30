@@ -73,9 +73,9 @@ class WalletTransportAccess(private val transportGate: WalletSdkTransportGate? =
         val old = retirement?.get()
         return when {
             old == null && waitForInitial -> provider.getSynchronizer()
-            old == null -> provider.synchronizer.value
+            old == null -> provider.synchronizer.value?.takeIf(provider::isCurrentEngine)
             else -> withTimeoutOrNull(8.seconds) {
-                provider.synchronizer.first { it != null && it !== old }
+                provider.synchronizer.first { it != null && it !== old && provider.isCurrentEngine(it) }
             }.also { if (it != null) retired.compareAndSet(retirement, null) }
         }
     }
