@@ -14,6 +14,7 @@ import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.migration.MigrationGate
 import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -56,6 +57,7 @@ class SyncWorker(
     private val resetProgressStore: ResetProgressStore by inject()
     private val lastNetworkActivity: LastNetworkActivityStorageProvider by inject()
     private val transportGate: WalletSdkTransportGate by inject()
+    private val walletWriteAccess: WalletWriteAccess by inject()
 
     override suspend fun doWork(): Result {
         if (resetProgressStore.isPending.value || transportGate.inputSuspended || migrationGate.isMigrationActive()) {
@@ -68,12 +70,21 @@ class SyncWorker(
         val suspended = combine(resetProgressStore.isPending, transportGate.inputSuspension) { reset, transport ->
             reset || transport
         }
-        val observedWork = awaitBackgroundSync(synchronizerProvider.synchronizer, suspended)
+        val wallet = walletWriteAccess.token()
+        val observedEngine = awaitBackgroundSync(synchronizerProvider.synchronizer, suspended)
 
         Twig.debug { "BG Sync: terminating..." }
 
-        if (observedWork && !resetProgressStore.isPending.value && !transportGate.inputSuspended) {
-            lastNetworkActivity.stampNow()
+        if (observedEngine != null) {
+            recordBackgroundSync(
+                walletWriteAccess,
+                wallet,
+                isStillCurrent = {
+                    synchronizerProvider.isCurrentEngine(observedEngine) && !transportGate.inputSuspended &&
+                        !resetProgressStore.isPending.value
+                },
+                stamp = lastNetworkActivity::stampNow,
+            )
         }
         return Result.success()
     }
@@ -136,10 +147,10 @@ class SyncWorker(
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal suspend fun awaitBackgroundSync(synchronizers: Flow<Synchronizer?>, suspended: Flow<Boolean>): Boolean =
+internal suspend fun awaitBackgroundSync(synchronizers: Flow<Synchronizer?>, suspended: Flow<Boolean>): Synchronizer? =
     suspended.distinctUntilChanged().flatMapLatest { interrupted ->
         if (interrupted) {
-            flowOf(false)
+            flowOf(null)
         } else {
             synchronizers.flatMapLatest { synchronizer ->
                 synchronizer?.observeBackgroundSyncAttempt() ?: emptyFlow()
@@ -147,12 +158,24 @@ internal suspend fun awaitBackgroundSync(synchronizers: Flow<Synchronizer?>, sus
         }
     }.first()
 
-private fun Synchronizer.observeBackgroundSyncAttempt(): Flow<Boolean> = flow {
+internal suspend fun recordBackgroundSync(
+    walletWriteAccess: WalletWriteAccess,
+    wallet: Long,
+    isStillCurrent: () -> Boolean,
+    stamp: suspend () -> Unit,
+) {
+    walletWriteAccess.write(wallet) {
+        if (isStillCurrent()) stamp()
+    }
+}
+
+private fun Synchronizer.observeBackgroundSyncAttempt(): Flow<Synchronizer?> = flow {
     var sawWork = false
     status.collect {
         when (it) {
             Synchronizer.Status.INITIALIZING, Synchronizer.Status.SYNCING -> sawWork = true
-            Synchronizer.Status.DISCONNECTED, Synchronizer.Status.SYNCED -> emit(sawWork)
+            Synchronizer.Status.DISCONNECTED, Synchronizer.Status.SYNCED ->
+                emit(this@observeBackgroundSyncAttempt.takeIf { sawWork })
             else -> Unit
         }
     }

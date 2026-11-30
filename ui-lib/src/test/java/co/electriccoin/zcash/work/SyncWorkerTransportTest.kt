@@ -1,16 +1,20 @@
 package co.electriccoin.zcash.work
 
 import cash.z.ecc.android.sdk.Synchronizer
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SyncWorkerTransportTest {
@@ -20,7 +24,7 @@ class SyncWorkerTransportTest {
     @Test
     fun workerStartingWithSuspendedSdkReturnsWithoutCompletingSync() = runTest {
         val sync = MutableStateFlow<Synchronizer?>(null)
-        assertFalse(awaitBackgroundSync(sync, MutableStateFlow(true)))
+        assertNull(awaitBackgroundSync(sync, MutableStateFlow(true)))
     }
 
     @Test
@@ -33,14 +37,14 @@ class SyncWorkerTransportTest {
 
         suspended.value = true
         sync.value = null
-        assertFalse(waiting.await())
+        assertNull(waiting.await())
 
         sync.value = synchronizer
         suspended.value = false
         val restarted = async { awaitBackgroundSync(sync, suspended) }
         runCurrent()
         currentStatus.value = Synchronizer.Status.SYNCED
-        assertTrue(restarted.await())
+        assertSame(synchronizer, restarted.await())
     }
 
     @Test
@@ -48,7 +52,7 @@ class SyncWorkerTransportTest {
         val sync = MutableStateFlow<Synchronizer?>(synchronizer)
         for (terminal in listOf(Synchronizer.Status.SYNCED, Synchronizer.Status.DISCONNECTED)) {
             currentStatus.value = terminal
-            assertFalse(awaitBackgroundSync(sync, MutableStateFlow(false)))
+            assertNull(awaitBackgroundSync(sync, MutableStateFlow(false)))
         }
     }
 
@@ -59,7 +63,7 @@ class SyncWorkerTransportTest {
         val waiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
         runCurrent()
         currentStatus.value = Synchronizer.Status.DISCONNECTED
-        assertTrue(waiting.await())
+        assertSame(synchronizer, waiting.await())
     }
 
     @Test
@@ -69,7 +73,7 @@ class SyncWorkerTransportTest {
         val waiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
         runCurrent()
         currentStatus.value = Synchronizer.Status.DISCONNECTED
-        assertFalse(waiting.await())
+        assertNull(waiting.await())
     }
 
     @Test
@@ -80,6 +84,41 @@ class SyncWorkerTransportTest {
         sync.value = mockk {
             every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
         }
-        assertFalse(waiting.await())
+        assertNull(waiting.await())
+    }
+
+    @Test
+    fun aCompletedOldEngineCannotStampAfterReplacement() = runTest {
+        val sync = MutableStateFlow<Synchronizer?>(synchronizer)
+        val awaiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
+        runCurrent()
+        currentStatus.value = Synchronizer.Status.SYNCED
+        val observed = awaiting.await()
+        assertSame(synchronizer, observed)
+        sync.value = mockk()
+
+        val wallet = WalletWriteAccess()
+        var stamps = 0
+        recordBackgroundSync(wallet, wallet.token(), { observed === sync.value }) { stamps += 1 }
+        assertEquals(0, stamps)
+    }
+
+    @Test
+    fun activityStampQueuedBehindAWalletWriteRejectsReset() = runTest {
+        val wallet = WalletWriteAccess()
+        val generation = wallet.token()
+        val release = CompletableDeferred<Unit>()
+        val busy = async { wallet.write(generation) { release.await() } }
+        runCurrent()
+
+        var stamps = 0
+        val record = async { recordBackgroundSync(wallet, generation, { true }) { stamps += 1 } }
+        val reset = async { wallet.beginReset() }
+        runCurrent()
+        release.complete(Unit)
+        busy.await()
+        record.await()
+        reset.await()
+        assertEquals(0, stamps)
     }
 }

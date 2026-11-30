@@ -81609,37 +81609,39 @@ index 000000000..bf45e534a
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/work/SyncWorker.kt b/ui-lib/src/main/java/co/electriccoin/zcash/work/SyncWorker.kt
-index a78f2bce2..78377cb17 100644
+index a78f2bce2..99e67b648 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/work/SyncWorker.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/work/SyncWorker.kt
 @@ -12 +12 @@ import cash.z.ecc.android.sdk.Synchronizer
 -import cash.z.ecc.android.sdk.model.PercentDecimal
 +import co.electriccoin.zcash.global.WalletSdkTransportGate
-@@ -16,0 +17 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -16,0 +17,2 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
-@@ -18 +19 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -18 +20 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 -import kotlinx.coroutines.flow.collect
 +import kotlinx.coroutines.flow.Flow
-@@ -19,0 +21 @@ import kotlinx.coroutines.flow.combine
+@@ -19,0 +22 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.distinctUntilChanged
-@@ -20,0 +23 @@ import kotlinx.coroutines.flow.emptyFlow
+@@ -20,0 +24 @@ import kotlinx.coroutines.flow.emptyFlow
 +import kotlinx.coroutines.flow.first
-@@ -22 +25,2 @@ import kotlinx.coroutines.flow.flatMapLatest
+@@ -22 +26,2 @@ import kotlinx.coroutines.flow.flatMapLatest
 -import kotlinx.coroutines.flow.takeWhile
 +import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
-@@ -51,0 +56 @@ class SyncWorker(
+@@ -51,0 +57 @@ class SyncWorker(
 +    private val resetProgressStore: ResetProgressStore by inject()
-@@ -52,0 +58 @@ class SyncWorker(
+@@ -52,0 +59,2 @@ class SyncWorker(
 +    private val transportGate: WalletSdkTransportGate by inject()
-@@ -54 +59,0 @@ class SyncWorker(
++    private val walletWriteAccess: WalletWriteAccess by inject()
+@@ -54 +61,0 @@ class SyncWorker(
 -    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -56,2 +61,2 @@ class SyncWorker(
+@@ -56,2 +63,2 @@ class SyncWorker(
 -        if (migrationGate.isMigrationActive()) {
 -            Twig.debug { "BG Sync: migration active — Lane A supersedes, skipping." }
 +        if (resetProgressStore.isPending.value || transportGate.inputSuspended || migrationGate.isMigrationActive()) {
 +            Twig.debug { "BG Sync: wallet input is paused; skipping" }
-@@ -63,13 +68,4 @@ class SyncWorker(
+@@ -63,13 +70,5 @@ class SyncWorker(
 -        synchronizerProvider.synchronizer
 -            .flatMapLatest {
 -                Twig.debug { "BG Sync: synchronizer: $it" }
@@ -81656,23 +81658,32 @@ index a78f2bce2..78377cb17 100644
 +        val suspended = combine(resetProgressStore.isPending, transportGate.inputSuspension) { reset, transport ->
 +            reset || transport
 +        }
-+        val observedWork = awaitBackgroundSync(synchronizerProvider.synchronizer, suspended)
-@@ -79 +75,3 @@ class SyncWorker(
++        val wallet = walletWriteAccess.token()
++        val observedEngine = awaitBackgroundSync(synchronizerProvider.synchronizer, suspended)
+@@ -79 +78,11 @@ class SyncWorker(
 -        lastNetworkActivity.stampNow()
-+        if (observedWork && !resetProgressStore.isPending.value && !transportGate.inputSuspended) {
-+            lastNetworkActivity.stampNow()
++        if (observedEngine != null) {
++            recordBackgroundSync(
++                walletWriteAccess,
++                wallet,
++                isStillCurrent = {
++                    synchronizerProvider.isCurrentEngine(observedEngine) && !transportGate.inputSuspended &&
++                        !resetProgressStore.isPending.value
++                },
++                stamp = lastNetworkActivity::stampNow,
++            )
 +        }
-@@ -140,5 +138,22 @@ class SyncWorker(
+@@ -140,5 +149,34 @@ class SyncWorker(
 -// Enhancement to this implementation would be returning a better status information
 -private data class StatusAndProgress(
 -    val status: Synchronizer.Status,
 -    val progress: PercentDecimal
 -)
 +@OptIn(ExperimentalCoroutinesApi::class)
-+internal suspend fun awaitBackgroundSync(synchronizers: Flow<Synchronizer?>, suspended: Flow<Boolean>): Boolean =
++internal suspend fun awaitBackgroundSync(synchronizers: Flow<Synchronizer?>, suspended: Flow<Boolean>): Synchronizer? =
 +    suspended.distinctUntilChanged().flatMapLatest { interrupted ->
 +        if (interrupted) {
-+            flowOf(false)
++            flowOf(null)
 +        } else {
 +            synchronizers.flatMapLatest { synchronizer ->
 +                synchronizer?.observeBackgroundSyncAttempt() ?: emptyFlow()
@@ -81680,12 +81691,24 @@ index a78f2bce2..78377cb17 100644
 +        }
 +    }.first()
 +
-+private fun Synchronizer.observeBackgroundSyncAttempt(): Flow<Boolean> = flow {
++internal suspend fun recordBackgroundSync(
++    walletWriteAccess: WalletWriteAccess,
++    wallet: Long,
++    isStillCurrent: () -> Boolean,
++    stamp: suspend () -> Unit,
++) {
++    walletWriteAccess.write(wallet) {
++        if (isStillCurrent()) stamp()
++    }
++}
++
++private fun Synchronizer.observeBackgroundSyncAttempt(): Flow<Synchronizer?> = flow {
 +    var sawWork = false
 +    status.collect {
 +        when (it) {
 +            Synchronizer.Status.INITIALIZING, Synchronizer.Status.SYNCING -> sawWork = true
-+            Synchronizer.Status.DISCONNECTED, Synchronizer.Status.SYNCED -> emit(sawWork)
++            Synchronizer.Status.DISCONNECTED, Synchronizer.Status.SYNCED ->
++                emit(this@observeBackgroundSyncAttempt.takeIf { sawWork })
 +            else -> Unit
 +        }
 +    }
@@ -130247,23 +130270,27 @@ index 000000000..62b0800ea
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/work/SyncWorkerTransportTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/work/SyncWorkerTransportTest.kt
 new file mode 100644
-index 000000000..e73e2c894
+index 000000000..4458a426a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/work/SyncWorkerTransportTest.kt
-@@ -0,0 +1,85 @@
+@@ -0,0 +1,124 @@
 +package co.electriccoin.zcash.work
 +
 +import cash.z.ecc.android.sdk.Synchronizer
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import io.mockk.every
 +import io.mockk.mockk
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.async
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlin.test.Test
++import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
-+import kotlin.test.assertTrue
++import kotlin.test.assertNull
++import kotlin.test.assertSame
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class SyncWorkerTransportTest {
@@ -130273,7 +130300,7 @@ index 000000000..e73e2c894
 +    @Test
 +    fun workerStartingWithSuspendedSdkReturnsWithoutCompletingSync() = runTest {
 +        val sync = MutableStateFlow<Synchronizer?>(null)
-+        assertFalse(awaitBackgroundSync(sync, MutableStateFlow(true)))
++        assertNull(awaitBackgroundSync(sync, MutableStateFlow(true)))
 +    }
 +
 +    @Test
@@ -130286,14 +130313,14 @@ index 000000000..e73e2c894
 +
 +        suspended.value = true
 +        sync.value = null
-+        assertFalse(waiting.await())
++        assertNull(waiting.await())
 +
 +        sync.value = synchronizer
 +        suspended.value = false
 +        val restarted = async { awaitBackgroundSync(sync, suspended) }
 +        runCurrent()
 +        currentStatus.value = Synchronizer.Status.SYNCED
-+        assertTrue(restarted.await())
++        assertSame(synchronizer, restarted.await())
 +    }
 +
 +    @Test
@@ -130301,7 +130328,7 @@ index 000000000..e73e2c894
 +        val sync = MutableStateFlow<Synchronizer?>(synchronizer)
 +        for (terminal in listOf(Synchronizer.Status.SYNCED, Synchronizer.Status.DISCONNECTED)) {
 +            currentStatus.value = terminal
-+            assertFalse(awaitBackgroundSync(sync, MutableStateFlow(false)))
++            assertNull(awaitBackgroundSync(sync, MutableStateFlow(false)))
 +        }
 +    }
 +
@@ -130312,7 +130339,7 @@ index 000000000..e73e2c894
 +        val waiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
 +        runCurrent()
 +        currentStatus.value = Synchronizer.Status.DISCONNECTED
-+        assertTrue(waiting.await())
++        assertSame(synchronizer, waiting.await())
 +    }
 +
 +    @Test
@@ -130322,7 +130349,7 @@ index 000000000..e73e2c894
 +        val waiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
 +        runCurrent()
 +        currentStatus.value = Synchronizer.Status.DISCONNECTED
-+        assertFalse(waiting.await())
++        assertNull(waiting.await())
 +    }
 +
 +    @Test
@@ -130333,7 +130360,42 @@ index 000000000..e73e2c894
 +        sync.value = mockk {
 +            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
 +        }
-+        assertFalse(waiting.await())
++        assertNull(waiting.await())
++    }
++
++    @Test
++    fun aCompletedOldEngineCannotStampAfterReplacement() = runTest {
++        val sync = MutableStateFlow<Synchronizer?>(synchronizer)
++        val awaiting = async { awaitBackgroundSync(sync, MutableStateFlow(false)) }
++        runCurrent()
++        currentStatus.value = Synchronizer.Status.SYNCED
++        val observed = awaiting.await()
++        assertSame(synchronizer, observed)
++        sync.value = mockk()
++
++        val wallet = WalletWriteAccess()
++        var stamps = 0
++        recordBackgroundSync(wallet, wallet.token(), { observed === sync.value }) { stamps += 1 }
++        assertEquals(0, stamps)
++    }
++
++    @Test
++    fun activityStampQueuedBehindAWalletWriteRejectsReset() = runTest {
++        val wallet = WalletWriteAccess()
++        val generation = wallet.token()
++        val release = CompletableDeferred<Unit>()
++        val busy = async { wallet.write(generation) { release.await() } }
++        runCurrent()
++
++        var stamps = 0
++        val record = async { recordBackgroundSync(wallet, generation, { true }) { stamps += 1 } }
++        val reset = async { wallet.beginReset() }
++        runCurrent()
++        release.complete(Unit)
++        busy.await()
++        record.await()
++        reset.await()
++        assertEquals(0, stamps)
 +    }
 +}
 diff --git a/ui-lib/src/test/resources/swap-catalog-admission.json b/ui-lib/src/test/resources/swap-catalog-admission.json
