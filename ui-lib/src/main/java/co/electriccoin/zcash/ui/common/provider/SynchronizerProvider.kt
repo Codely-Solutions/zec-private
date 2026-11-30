@@ -186,7 +186,7 @@ class SynchronizerProviderImpl(
                     val updatedStatus = engine to status
                     val reachedSynced = previousStatus != updatedStatus && status == Synchronizer.Status.SYNCED
                     previousStatus = updatedStatus
-                    if (status == Synchronizer.Status.SYNCED && ownsObservation(observation)) {
+                    if (status == Synchronizer.Status.SYNCED && isObservationEngineCurrent(observation)) {
                         recordSyncedObservation(observation)
                         if (reachedSynced && ownsObservation(observation)) pendingReconciliation.trySend(observation)
                     }
@@ -195,13 +195,15 @@ class SynchronizerProviderImpl(
     }
 
     private fun ownsObservation(observation: SyncObservation): Boolean =
-        walletWriteAccess.permits(observation.wallet) && isCurrentEngine(observation.engine) &&
-            !transportAccess.isRetired(observation.engine)
+        walletWriteAccess.permits(observation.wallet) && isObservationEngineCurrent(observation)
+
+    private fun isObservationEngineCurrent(observation: SyncObservation): Boolean =
+        isCurrentEngine(observation.engine) && !transportAccess.isRetired(observation.engine)
 
     private suspend fun recordSyncedObservation(observation: SyncObservation) {
         val outcome = runCatchingRecoverable {
             lastNetworkActivity.stampWalletSync(walletWriteAccess, observation.wallet, observation.observedAt) {
-                ownsObservation(observation)
+                isObservationEngineCurrent(observation)
             }
         }.onFailure {
             Twig.warn { "Wallet network activity unavailable (${it.javaClass.simpleName})" }

@@ -14,6 +14,8 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
@@ -22,6 +24,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -160,6 +163,63 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         assertTrue(provider.isCurrentEngine(engine))
         assertFalse(provider.hasRecordedSync(engine))
         coVerify(exactly = 0) { hook.onSynced(any()) }
+    }
+
+    @Test
+    fun firstSyncWaitsForSetupAndSameRecordRecommitKeepsItsEngineCurrent() = runTest {
+        val status = MutableStateFlow(Synchronizer.Status.SYNCED)
+        val engine = mockk<Synchronizer>(relaxed = true) {
+            every { this@mockk.status } returns status
+            every { networkHeight } returns MutableStateFlow(BlockHeight.new(100))
+            every { fullyScannedHeight } returns MutableStateFlow(null)
+        }
+        val rawEngine = MutableStateFlow<Synchronizer?>(null)
+        val coordinator = mockk<WalletCoordinator> {
+            every { synchronizer } returns rawEngine
+            every { isSeedMismatch } returns MutableStateFlow(false)
+        }
+        val activity = mockk<LastNetworkActivityStorageProvider> {
+            coEvery { stamp(any(), any()) } coAnswers { secondArg<() -> Boolean>()() }
+        }
+        val hook = mockk<MigrationSyncedHook>(relaxed = true)
+        val wallet = WalletWriteAccess()
+        wallet.beginReset()
+        wallet.finishReset()
+        val provider = SynchronizerProviderImpl(
+            coordinator, mockk(), lazyOf(hook), WalletMigrationSyncGate(), activity,
+            wallet, WalletTransportAccess(), backgroundScope,
+        )
+        runCurrent()
+        val acceptStorage = CompletableDeferred<Unit>()
+        val attach = launch {
+            wallet.setupPublicationPending.first { it }
+            wallet.setupPublicationPending.first { !it }
+            rawEngine.value = engine
+        }
+        val store = launch {
+            wallet.replaceWallet {
+                acceptStorage.await()
+            }
+        }
+        runCurrent()
+        assertFalse(provider.hasRecordedSync(engine))
+        coVerify(exactly = 0) { activity.stamp(any(), any()) }
+        acceptStorage.complete(Unit)
+        store.join()
+        attach.join()
+        runCurrent()
+        assertTrue(provider.hasRecordedSync(engine))
+
+        val generation = wallet.token()
+        wallet.replaceWallet(advanceGeneration = false) { }
+        assertEquals(generation, wallet.token())
+        status.value = Synchronizer.Status.SYNCING
+        runCurrent()
+        status.value = Synchronizer.Status.SYNCED
+        runCurrent()
+        assertTrue(provider.hasRecordedSync(engine))
+        coVerify(exactly = 2) { activity.stamp(any(), any()) }
+        coVerify(exactly = 2) { hook.onSynced(any()) }
     }
 
     @Test

@@ -20,9 +20,11 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
     private val generation = MutableStateFlow(0L)
     private val setupGeneration = MutableStateFlow(0L)
     private val completedResets = MutableStateFlow(0L)
+    private val setupPublication = MutableStateFlow(false)
     val version = generation.asStateFlow()
     internal val setupVersion = setupGeneration.asStateFlow()
     internal val resetCompletions = completedResets.asStateFlow()
+    internal val setupPublicationPending = setupPublication.asStateFlow()
     internal val admissionChanges = combine(generation, progressStore?.isPending ?: flowOf(false)) { _, _ -> Unit }
     @Volatile private var blocked = false
     @Volatile private var resetting = false
@@ -85,14 +87,20 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
         }
     }
 
-    /** Only an explicit create/restore operation may open a new wallet session. */
-    suspend fun replaceWallet(block: suspend () -> Unit) = sdkRecovery.withLock {
+    /** An explicit setup opens write admission. A verified identical recommit keeps the existing generation. */
+    suspend fun replaceWallet(advanceGeneration: Boolean = true, block: suspend () -> Unit) = sdkRecovery.withLock {
         depositNotification.withLock {
             mutex.withLock {
                 check(!resetting && progressStore?.isPending?.value != true) { "Wallet reset is pending" }
-                block()
-                blocked = false
-                generation.value += 1
+                // Admission observes the completed generation before receiving the new SDK wallet.
+                if (advanceGeneration) setupPublication.value = true
+                try {
+                    block()
+                    blocked = false
+                    if (advanceGeneration) generation.value += 1
+                } finally {
+                    if (advanceGeneration) setupPublication.value = false
+                }
             }
         }
     }

@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -131,9 +132,10 @@ class PersistableWalletProviderImpl(
     override val sdkWalletReads = records.flatMapLatest { (generation, result) ->
         val record = result.getOrNull() ?: return@flatMapLatest flowOf(WalletSdkRead(generation, null))
         val wallet = record.wallet.withNormalizedSeed()
-        record.sdkAdmission(standardPreferences).map { admitted ->
-            WalletSdkRead(generation, wallet.takeIf { admitted })
-        }
+        val admission = record.sdkAdmission(standardPreferences)
+        combine(admission, walletWriteAccess.setupPublicationPending) { admitted, pending ->
+            WalletSdkRead(generation, wallet.takeIf { admitted }).takeUnless { pending }
+        }.filterNotNull()
     }.buffer(0).distinctUntilChanged()
 
     override val persistableWallet = records.map { (_, result) ->
@@ -158,7 +160,7 @@ class PersistableWalletProviderImpl(
     }
 
     override suspend fun recommitSetup(expected: PersistableWallet) {
-        walletWriteAccess.replaceWallet {
+        walletWriteAccess.replaceWallet(advanceGeneration = false) {
             val current = persistableWalletStorageProvider.get()
             check(current != null && current.wallet.walletInitMode == expected.walletInitMode &&
                 current.wallet.matchesPersistedSnapshot(expected)) { "Wallet setup record changed" }

@@ -16,6 +16,7 @@ import co.electriccoin.zcash.preference.AndroidPreferenceProvider
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
+import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.common.model.OnboardingState
 import co.electriccoin.zcash.ui.common.provider.DirectorySync
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProviderImpl
@@ -84,6 +85,48 @@ class WalletSdkInputCommitTest {
         val cold = provider(CommitFixture(storage.durable)).sdkWalletReads.first().wallet
         assertEquals(candidate.seedPhrase, cold?.seedPhrase)
         assertEquals(WalletInitMode.NewWallet, cold?.walletInitMode)
+    }
+
+    @Test
+    fun sdkWalletInputWaitsForTheCommittedSetupGeneration() = runTest {
+        val cached = MutableStateFlow<String?>(null)
+        val visibleInStorage = CompletableDeferred<Unit>()
+        val allowCommit = CompletableDeferred<Unit>()
+        val storageKey = PreferenceKey("persistable_wallet")
+        val backing = mockk<PreferenceProvider> {
+            every { observe(storageKey) } returns cached
+            coEvery { getString(storageKey) } answers { cached.value }
+            coEvery { putStringWithRollback(storageKey, any()) } coAnswers {
+                cached.value = secondArg()
+                visibleInStorage.complete(Unit)
+                allowCommit.await()
+            }
+        }
+        val encrypted = mockk<EncryptedPreferenceProvider> {
+            coEvery { this@mockk.invoke() } returns backing
+        }
+        val access = WalletWriteAccess()
+        val walletProvider = PersistableWalletProviderImpl(encrypted, access)
+        val openings = mutableListOf<Long>()
+        backgroundScope.launch {
+            walletProvider.sdkWalletReads.collect { if (it.wallet != null) openings += access.token() }
+        }
+        runCurrent()
+        val original = access.token()
+        val store = launch { walletProvider.store(candidate) }
+        visibleInStorage.await()
+        runCurrent()
+        assertTrue(openings.isEmpty())
+        assertEquals(original, access.token())
+
+        allowCommit.complete(Unit)
+        store.join()
+        runCurrent()
+        assertEquals(listOf(original + 1), openings)
+        walletProvider.recommitSetup(candidate)
+        runCurrent()
+        assertEquals(listOf(original + 1), openings)
+        assertEquals(original + 1, access.token())
     }
 
     @Test
