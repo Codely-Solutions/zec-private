@@ -614,7 +614,7 @@ class MigrationDriveOnce(
         migrationLog(
             "MigrationDriveOnce: engine requests Replan — the whole plan is dead, user-driven reschedule required."
         )
-        migrationNotifier.notifyRescheduleRequired(accountKeyId, 1, 0)
+        migrationNotifier.notifyRetiredPlan(accountKeyId)
     }
 
     /**

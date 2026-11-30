@@ -359,7 +359,7 @@ class MigrationHomeMessageSourceImpl(
 
             isRunActive -> navigationRouter.forward(MigrationProgressArgs(accountKeyId))
 
-            else -> navigationRouter.forward(MigrationSetupArgs)
+            else -> navigationRouter.forward(MigrationSetupArgs())
         }
     }
 

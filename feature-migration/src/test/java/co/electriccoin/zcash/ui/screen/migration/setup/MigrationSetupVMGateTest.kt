@@ -6,9 +6,11 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.migration.MigrationGateInfo
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
+import co.electriccoin.zcash.ui.common.provider.MigrationUpgradeNoticeStorageProvider
 import co.electriccoin.zcash.ui.common.repository.AutomaticServerRepository
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
@@ -16,12 +18,14 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationGateInfoUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestinationUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationReplanAccess
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.screen.migration.battery.MigrationBatteryArgs
 import co.electriccoin.zcash.ui.screen.migration.howitworks.MigrationHowItWorksArgs
 import co.electriccoin.zcash.ui.screen.migration.howitworks.MigrationHowItWorksVM
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewArgs
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -83,6 +87,9 @@ class MigrationSetupVMGateTest {
     private fun vm(
         navigation: NavigationRouter = mockk(relaxed = true),
         destination: GetMigrationPrivacyOrReviewDestinationUseCase = mockk(relaxed = true),
+        args: MigrationSetupArgs = MigrationSetupArgs(),
+        replan: MigrationReplanAccess? = null,
+        notice: MigrationUpgradeNoticeStorageProvider = mockk(relaxed = true),
         gateInfo: suspend () -> MigrationGateInfo,
     ) =
         MigrationSetupVM(
@@ -94,6 +101,7 @@ class MigrationSetupVMGateTest {
             getOrchardBalance =
                 mockk<GetOrchardBalanceUseCase> {
                     coEvery { this@mockk() } returns Zatoshi(100_000_000L)
+                    coEvery { this@mockk(any<AccountUuid>()) } returns Zatoshi(100_000_000L)
                 },
             exchangeRateRepository =
                 mockk<ExchangeRateRepository>(relaxed = true) {
@@ -106,7 +114,9 @@ class MigrationSetupVMGateTest {
                 mockk<GetMigrationGateInfoUseCase> {
                     coEvery { this@mockk() } coAnswers { gateInfo() }
                 },
-            migrationUpgradeNotice = mockk(relaxed = true),
+            migrationUpgradeNotice = notice,
+            args = args,
+            replanAccess = replan,
         )
 
     @Test
@@ -151,6 +161,36 @@ class MigrationSetupVMGateTest {
     }
 
     @Test
+    fun retiredPlanSetupKeepsTheOriginalOwnerAcrossHeldPrivacyRead() = runTest(UnconfinedTestDispatcher(scheduler)) {
+        val owner = spendable.sdkAccount.accountUuid.toStorageKeyId()
+        var allowed = true
+        val replan = mockk<MigrationReplanAccess> {
+            coEvery { capture(owner) } returns { allowed }
+        }
+        val notice = mockk<MigrationUpgradeNoticeStorageProvider>(relaxed = true)
+        val destination = MigrationReviewArgs(MigrationMode.IMMEDIATE, owner)
+        val releaseDestination = CompletableDeferred<Unit>()
+        val selectDestination = mockk<GetMigrationPrivacyOrReviewDestinationUseCase> {
+            coEvery { this@mockk(MigrationMode.IMMEDIATE, expectedOwner = owner) } coAnswers {
+                releaseDestination.await()
+                destination
+            }
+        }
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val setup = vm(router, selectDestination, MigrationSetupArgs(owner), replan, notice) { open }
+        backgroundScope.launch { setup.state.collect { } }
+        assertNotNull(setup.state.value.content).onConfirm()
+        verify(exactly = 1) { router.forward(MigrationHowItWorksArgs(owner)) }
+        assertNotNull(setup.state.value.content).onModeChange(MigrationMode.IMMEDIATE)
+        assertNotNull(setup.state.value.content).onConfirm()
+        assertTrue(assertNotNull(setup.state.value.content).isConfirming)
+        allowed = false
+        releaseDestination.complete(Unit)
+        verify(exactly = 0) { router.forward(destination) }
+        coVerify(exactly = 0) { notice.clearSelected() }
+    }
+
+    @Test
     fun delayedImmediateConfirmationHoldsModeAndNextUntilItsResult() = runTest(UnconfinedTestDispatcher(scheduler)) {
         val result = CompletableDeferred<MigrationReviewArgs>()
         val destination = mockk<GetMigrationPrivacyOrReviewDestinationUseCase> {
@@ -168,7 +208,7 @@ class MigrationSetupVMGateTest {
         confirming.onModeChange(MigrationMode.AUTOMATIC)
         confirming.onConfirm()
         assertEquals(MigrationMode.IMMEDIATE, setup.state.value.content?.mode)
-        verify(exactly = 0) { router.forward(MigrationHowItWorksArgs) }
+        verify(exactly = 0) { router.forward(MigrationHowItWorksArgs()) }
 
         val accepted = MigrationReviewArgs(MigrationMode.IMMEDIATE, "synthetic-owner")
         result.complete(accepted)
@@ -199,7 +239,7 @@ class MigrationSetupVMGateTest {
             val accepted = MigrationReviewArgs(MigrationMode.IMMEDIATE, "synthetic-owner")
             result.complete(accepted)
             verify(exactly = 1) { router.forward(accepted) }
-            verify(exactly = 0) { router.forward(MigrationHowItWorksArgs) }
+            verify(exactly = 0) { router.forward(MigrationHowItWorksArgs()) }
         }
 
     @Test

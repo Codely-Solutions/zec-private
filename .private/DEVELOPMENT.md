@@ -133,6 +133,8 @@ For view-only clipboard ownership, run the viewing-key module's `*ImportVKVMTest
 
 ## Native access, storage and reset probes
 
+For retired migration plans, run the driver, app-hook and setup tests together. Keep the notification owner and reason through restoration. Resolve the same authenticated selected account and read the SDK's unreconciled state before offering Setup. Keep Continue bound to that account. A stale notice can still open owner-scoped Progress without starting a worker.
+
 For delayed funding, select `SwapBroadcastDeadlineTest`, `SubmissionFundingGuardTest` and the affected software/Keystone/Ledger repository tests. Keep transaction creation and endpoint resolution suspended in the real submission pipeline, and check the first SDK entry after the worker is scheduled. A refused guard must reach the caller without a broadcast; once any submission starts, expiry must not discard later legs or their SDK retry plans. The fixtures mock SDK and external storage/network I/O, so they establish app ordering rather than native submission outcomes.
 
 For Ledger Bluetooth prompt changes, run `LedgerBluetoothPermissionGateTest` and the Scan, Open App, Handshake and Sign view-model suites. The recording Android result registry exercises a covered entry, configuration recreation and wallet host remount with the same ViewModel. A restored launcher can finish its original request. A replacement launcher retires the old request and ignores its answer. Check physical Ledger pairing separately when changing device interaction.
@@ -219,7 +221,7 @@ Inspect changed layouts using the synthetic production-component scenes in [Proj
 
 ## Release controller checks
 
-Run the affected Python suites offline with `PYTHONPATH=.private` from a coherent checkout. For hosted Linux validation, dispatch [automation-test.yml](../.github/workflows/automation-test.yml) on the reviewed branch. A non-main dispatch runs the offline controller suites and real disposable Git fixtures with read-only permissions. The release controllers are tested with synthetic metadata and mocked publication calls.
+Run the affected Python suites offline with `PYTHONPATH=.private` from a coherent checkout. On Windows, use a short task-owned temporary directory and child-only Git `core.longpaths=true` for patch replay fixtures. For hosted Linux validation, dispatch [automation-test.yml](../.github/workflows/automation-test.yml) on the reviewed branch. A non-main dispatch runs the offline controller suites and real disposable Git fixtures with read-only permissions. The release controllers are tested with synthetic metadata and mocked publication calls.
 
 Include `test_dev_session`, `test_notify` and `test_maintenance_watch` for controller failure changes. Run the suites with child-only `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL` pointing at a task-owned file containing either `core.autocrlf=false` or `core.autocrlf=true`. Fixtures may select their own local profile. Keep normal machine Git configuration unchanged. The checked-in predicates cover every declared prerequisite, independent cancellation and quiet whole-run cancellation. Interleaving tests cover newer diagnoses, in-flight delivery, operator edits and exact recovery identities. The notifier records each operation, candidate, run and attempt before delivery. See the [release procedure](RELEASE-WORKFLOW.md#hosted-maintenance-releases) for scope and recovery rules.
 

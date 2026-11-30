@@ -139,8 +139,8 @@ class NavigationRouterImplTest {
             runCurrent()
             val notice = launchNavigation.beginMigrationProgress("owner")
             val pending = "owner"
-            assertEquals(pending, launchNavigation.migrationNoticeToSave)
-            assertEquals(pending, launchNavigation.pendingMigrationLookup)
+            assertEquals(pending, launchNavigation.migrationNoticeToSave?.ownerKey)
+            assertEquals(pending, launchNavigation.pendingMigrationLookup?.ownerKey)
             launchNavigation.deliver(walletReady = true, hasAppAccess = { true }) { command, _ ->
                 delivered.add(command)
             }
@@ -148,7 +148,7 @@ class NavigationRouterImplTest {
 
             launchNavigation.finishMigrationProgress(notice, requestedProgress)
             assertEquals(null, launchNavigation.pendingMigrationLookup)
-            assertEquals(pending, launchNavigation.migrationNoticeToSave)
+            assertEquals(pending, launchNavigation.migrationNoticeToSave?.ownerKey)
             launchNavigation.deliver(walletReady = true, hasAppAccess = authorized) { command, _ ->
                 delivered.add(command)
             }

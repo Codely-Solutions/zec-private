@@ -27,6 +27,7 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.CheckMigrationRecoveryUseCase
 import co.electriccoin.zcash.ui.common.usecase.DebugStartMigrationE2EUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationReplanAccess
 import co.electriccoin.zcash.ui.common.usecase.OnMigrationSyncCompletedUseCase
 import co.electriccoin.zcash.ui.common.usecase.RestartMigrationUseCase
 import co.electriccoin.zcash.ui.dialogComposable
@@ -166,6 +167,7 @@ class MigrationAppHooksImpl(
     private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(resetProgress),
     private val appAccess: AppAccessSession,
     private val navigationRouter: NavigationRouter,
+    private val replanAccess: MigrationReplanAccess? = null,
 ) : MigrationAppHooks {
     override fun handleIntent(
         intent: Intent,
@@ -184,8 +186,13 @@ class MigrationAppHooksImpl(
             intent.component != ComponentName(context, MainActivity::class.java) -> false
 
             intent.getBooleanExtra(MigrationNotifier.EXTRA_OPEN_MIGRATION, false) ||
+                intent.getBooleanExtra(MigrationNotifier.EXTRA_OPEN_REPLAN, false) ||
                 intent.getBooleanExtra(MigrationNotifier.EXTRA_RUN_STEP, false) -> {
-                openNotificationProgress(intent.getStringExtra(MigrationNotifier.EXTRA_ACCOUNT_KEY_ID), scope)
+                openNotificationProgress(
+                    intent.getStringExtra(MigrationNotifier.EXTRA_ACCOUNT_KEY_ID),
+                    scope,
+                    intent.getBooleanExtra(MigrationNotifier.EXTRA_OPEN_REPLAN, false),
+                )
                 true
             }
 
@@ -194,15 +201,15 @@ class MigrationAppHooksImpl(
             }
         }
 
-    override fun restoreNotificationProgress(ownerKey: String?, scope: CoroutineScope) =
-        openNotificationProgress(ownerKey, scope)
+    override fun restoreNotificationProgress(ownerKey: String?, scope: CoroutineScope, retiredPlan: Boolean) =
+        openNotificationProgress(ownerKey, scope, retiredPlan)
 
     @Suppress("TooGenericExceptionCaught") // A failed owner lookup returns to ordinary wallet navigation.
-    private fun openNotificationProgress(ownerKey: String?, scope: CoroutineScope) {
+    private fun openNotificationProgress(ownerKey: String?, scope: CoroutineScope, retiredPlan: Boolean) {
         val key = ownerKey?.takeIf { !resetProgress.isPending.value && ACCOUNT_KEY.matches(it) } ?: return
         val generation = walletWriteAccess.token()
         val notice = MigrationAccountRetirement.admit(key) {
-            launchNavigation.beginMigrationProgress(key)
+            launchNavigation.beginMigrationProgress(key, retiredPlan)
         } ?: return
         scope.launch {
             try {
@@ -211,17 +218,12 @@ class MigrationAppHooksImpl(
                     foreground() && walletWriteAccess.token() == generation && !resetProgress.isPending.value &&
                         !MigrationAccountRetirement.blocks(key)
                 }
-                val hasOwner = permits() && accountDataSource.getAllAccounts().any {
-                    it.sdkAccount.accountUuid.toStorageKeyId() == key
-                }
-                // Progress reads by owner key. Opening the notice leaves the selected account intact.
-                val command = if (hasOwner && permits()) {
-                    NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(key)))
-                } else {
-                    null
-                }
+                val destination = notificationDestination(key, retiredPlan, permits)
+                val command = destination?.let { NavigationCommand.ReplaceAll(listOf(it.route)) }
                 val offered = MigrationAccountRetirement.admit(key) {
-                    launchNavigation.finishMigrationProgress(notice, command, permits)
+                    launchNavigation.finishMigrationProgress(notice, command) {
+                        destination?.canDeliver?.invoke() == true
+                    }
                 }
                 if (offered == null) launchNavigation.finishMigrationProgress(notice, null)
             } catch (e: CancellationException) {
@@ -233,12 +235,30 @@ class MigrationAppHooksImpl(
         }
     }
 
+    private suspend fun notificationDestination(
+        owner: String,
+        retiredPlan: Boolean,
+        permits: () -> Boolean,
+    ): NoticeDestination? {
+        val known = permits() && accountDataSource.getAllAccounts().any {
+            it.sdkAccount.accountUuid.toStorageKeyId() == owner
+        }
+        if (!known || !permits()) return null
+        val replan = if (retiredPlan) replanAccess?.capture(owner) else null
+        val route = if (replan != null) MigrationSetupArgs(owner) else MigrationProgressArgs(owner)
+        return NoticeDestination(route) { permits() && replan?.invoke() != false }
+    }
+
+    private class NoticeDestination(val route: Any, val canDeliver: () -> Boolean)
+
     private suspend fun awaitNotificationAccess(): () -> Boolean {
-        val (entryId, grant) = combine(navigationRouter.activeEntry, appAccess.authorizedGrants()) { entry, grant ->
-            entry?.takeIf { it.hostResumed && grant() }?.let { it.id to grant }
+        val (original, grant) = combine(navigationRouter.activeEntry, appAccess.authorizedGrants()) { entry, grant ->
+            entry?.takeIf { it.hostResumed && grant() }?.let { it to grant }
         }.filterNotNull().first()
         return {
-            grant() && navigationRouter.activeEntry.value?.let { it.id == entryId && it.hostResumed } == true
+            grant() && navigationRouter.activeEntry.value?.let {
+                it.id == original.id && it.routeActivation == original.routeActivation && it.hostResumed
+            } == true
         }
     }
 
@@ -373,8 +393,8 @@ class MigrationNavigatorImpl(
 class MigrationNavContributorImpl : MigrationNavContributor {
     override fun contribute(navGraphBuilder: NavGraphBuilder) {
         with(navGraphBuilder) {
-            composable<MigrationSetupArgs> { MigrationSetupScreen(it.id) }
-            composable<MigrationHowItWorksArgs> { MigrationHowItWorksScreen(it.id) }
+            composable<MigrationSetupArgs> { MigrationSetupScreen(it.toRoute(), it.id) }
+            composable<MigrationHowItWorksArgs> { MigrationHowItWorksScreen(it.toRoute(), it.id) }
             composable<MigrationReviewArgs> { MigrationReviewScreen(it.toRoute(), it.id) }
             composable<MigrationKeystoneSignArgs> { MigrationKeystoneSignScreen(it.toRoute(), it.id) }
             composable<MigrationKeystoneScanArgs> { MigrationKeystoneScanScreen(it.toRoute(), it.id) }

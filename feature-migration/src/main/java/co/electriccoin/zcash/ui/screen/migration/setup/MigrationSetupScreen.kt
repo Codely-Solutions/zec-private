@@ -74,8 +74,8 @@ import org.koin.core.parameter.parametersOf
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 @Composable
-fun MigrationSetupScreen(sourceEntryId: String) {
-    val vm = koinViewModel<MigrationSetupVM> { parametersOf(sourceEntryId) }
+fun MigrationSetupScreen(args: MigrationSetupArgs, sourceEntryId: String) {
+    val vm = koinViewModel<MigrationSetupVM> { parametersOf(sourceEntryId, args) }
     val state by vm.state.collectAsStateWithLifecycle()
     LceRenderer(
         state = state,

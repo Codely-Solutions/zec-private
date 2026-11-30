@@ -161,7 +161,7 @@ class MigrationTransferInvalidVM(
 
                 is MigrationRestartOutcome.CancelledUntilNetworkUpgrade -> {
                     navigationRouter.stageResultFrom(sourceEntryId) {
-                        NavigationCommand.Replace(listOf(MigrationSetupArgs))
+                        NavigationCommand.Replace(listOf(MigrationSetupArgs()))
                     }
                 }
             }

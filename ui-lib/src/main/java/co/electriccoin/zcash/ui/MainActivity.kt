@@ -95,12 +95,15 @@ class MainActivity : FragmentActivity() {
             savedInstanceState?.getStringArrayList(PENDING_EXTERNAL_SCANS).orEmpty(),
         )
         val migrationNotice = if (restoredInNewProcess) {
-            savedInstanceState?.getString(PENDING_MIGRATION_NOTICE)
+            savedInstanceState?.getString(PENDING_MIGRATION_NOTICE)?.let { ownerKey ->
+                val retiredPlan = savedInstanceState.getBoolean(PENDING_MIGRATION_REPLAN)
+                LaunchNavigationRequests.MigrationNotice(ownerKey, retiredPlan)
+            }
         } else {
             launchNavigation.pendingMigrationLookup
         }
         migrationNotice?.let {
-            migrationAppHooks.restoreNotificationProgress(it, lifecycleScope)
+            migrationAppHooks.restoreNotificationProgress(it.ownerKey, lifecycleScope, it.retiredPlan)
         }
 
         setAllowedScreenOrientation()
@@ -120,7 +123,8 @@ class MainActivity : FragmentActivity() {
         stampNavigationState(outState)
         outState.putStringArrayList(PENDING_EXTERNAL_SCANS, launchNavigation.saveExternalScans())
         launchNavigation.migrationNoticeToSave?.let {
-            outState.putString(PENDING_MIGRATION_NOTICE, it)
+            outState.putString(PENDING_MIGRATION_NOTICE, it.ownerKey)
+            outState.putBoolean(PENDING_MIGRATION_REPLAN, it.retiredPlan)
         }
     }
 
@@ -367,7 +371,8 @@ class MainActivity : FragmentActivity() {
         private const val NAVIGATION_STATE_VERSION_KEY = "wallet_navigation_state_version"
         private const val PENDING_EXTERNAL_SCANS = "pending_external_scans"
         private const val PENDING_MIGRATION_NOTICE = "pending_migration_notice"
-        private const val NAVIGATION_STATE_VERSION = 19
+        private const val PENDING_MIGRATION_REPLAN = "pending_migration_replan"
+        private const val NAVIGATION_STATE_VERSION = 20
 
         internal fun stampNavigationState(state: Bundle) {
             state.putInt(NAVIGATION_STATE_VERSION_KEY, NAVIGATION_STATE_VERSION)

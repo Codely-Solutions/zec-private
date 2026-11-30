@@ -42,6 +42,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationGateInfoUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestinationUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationReplanAccess
 import co.electriccoin.zcash.ui.common.usecase.LockOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationHomeMessageSourceImpl
 import co.electriccoin.zcash.ui.common.usecase.ObserveMigrationLiveReadoutUseCase
@@ -89,6 +90,7 @@ val featureMigrationModule =
         singleOf(::MigrationHomeMessageSourceImpl) bind MigrationHomeMessageSource::class
         singleOf(::MigrationGateImpl) bind MigrationGate::class
         singleOf(::MigrationSyncedHookImpl) bind MigrationSyncedHook::class
+        singleOf(::MigrationReplanAccess)
         singleOf(::MigrationAppHooksImpl) bind MigrationAppHooks::class
         singleOf(::MigrationNavigatorImpl) bind MigrationNavigator::class
         singleOf(::MigrationNavContributorImpl) bind MigrationNavContributor::class

@@ -45,11 +45,11 @@ import org.koin.core.parameter.parametersOf
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 @Serializable
-data object MigrationHowItWorksArgs
+data class MigrationHowItWorksArgs(val retiredPlanOwner: String? = null)
 
 @Composable
-fun MigrationHowItWorksScreen(sourceEntryId: String) {
-    val vm = koinViewModel<MigrationHowItWorksVM> { parametersOf(sourceEntryId) }
+fun MigrationHowItWorksScreen(args: MigrationHowItWorksArgs, sourceEntryId: String) {
+    val vm = koinViewModel<MigrationHowItWorksVM> { parametersOf(sourceEntryId, args) }
     val state by vm.state.collectAsStateWithLifecycle()
     LceRenderer(
         state = state,

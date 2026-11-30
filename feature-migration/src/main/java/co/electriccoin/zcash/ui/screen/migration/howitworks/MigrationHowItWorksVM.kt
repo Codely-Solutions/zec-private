@@ -14,6 +14,7 @@ import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestinationUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationReplanAccess
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 
@@ -22,6 +23,8 @@ class MigrationHowItWorksVM(
     private val errorStateMapper: ErrorMapperUseCase,
     private val getMigrationPrivacyOrReviewDestination: GetMigrationPrivacyOrReviewDestinationUseCase,
     private val sourceEntryId: String? = null,
+    private val args: MigrationHowItWorksArgs = MigrationHowItWorksArgs(),
+    private val replanAccess: MigrationReplanAccess? = null,
 ) : ViewModel() {
     override fun onCleared() {
         navigationRouter.discardResultFrom(sourceEntryId)
@@ -40,8 +43,14 @@ class MigrationHowItWorksVM(
 
     private fun onContinue() = lce.guardLoading {
         lce.execute {
-            val destination = getMigrationPrivacyOrReviewDestination(MigrationMode.AUTOMATIC)
-            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Forward(listOf(destination)) }
+            val owner = args.retiredPlanOwner
+            val current = owner?.let {
+                checkNotNull(replanAccess?.capture(it)) { "The migration is no longer available for this account" }
+            }
+            val destination = getMigrationPrivacyOrReviewDestination(MigrationMode.AUTOMATIC, expectedOwner = owner)
+            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { current?.invoke() != false }) {
+                NavigationCommand.Forward(listOf(destination))
+            }
         }
     }
 

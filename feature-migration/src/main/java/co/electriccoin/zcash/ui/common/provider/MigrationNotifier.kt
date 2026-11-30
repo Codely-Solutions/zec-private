@@ -45,12 +45,13 @@ class MigrationNotifier(
      * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account; carried as an
      *   Intent extra (String because Intents can't hold an `AccountUuid`) and included in the action.
      */
-    private fun mainActivityIntent(accountKeyId: String): PendingIntent {
+    private fun mainActivityIntent(accountKeyId: String, retiredPlan: Boolean = false): PendingIntent {
+        val open = if (retiredPlan) EXTRA_OPEN_REPLAN else EXTRA_OPEN_MIGRATION
         val intent =
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                action = migrationIntentAction(EXTRA_OPEN_MIGRATION, accountKeyId)
-                putExtra(EXTRA_OPEN_MIGRATION, true)
+                action = migrationIntentAction(open, accountKeyId)
+                putExtra(open, true)
                 putExtra(EXTRA_ACCOUNT_KEY_ID, accountKeyId)
             }
         return PendingIntent.getActivity(
@@ -166,7 +167,10 @@ class MigrationNotifier(
      *   [total]) a generic "blocked" copy is shown instead of a count.
      * @param total total transfers in the plan; see [transferIndex].
      */
-    fun notifyRescheduleRequired(accountKeyId: String, transferIndex: Int, total: Int) {
+    fun notifyRetiredPlan(accountKeyId: String) =
+        notifyRescheduleRequired(accountKeyId, transferIndex = 0, total = 0, retiredPlan = true)
+
+    fun notifyRescheduleRequired(accountKeyId: String, transferIndex: Int, total: Int, retiredPlan: Boolean = false) {
         val contentText =
             if (total > 0 && transferIndex > 0) {
                 context.getString(
@@ -184,7 +188,7 @@ class MigrationNotifier(
                 .setContentTitle(context.getString(R.string.migration_notification_title))
                 .setContentText(contentText)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setContentIntent(mainActivityIntent(accountKeyId))
+                .setContentIntent(mainActivityIntent(accountKeyId, retiredPlan))
                 .setAutoCancel(true)
                 .build()
 
@@ -392,6 +396,7 @@ class MigrationNotifier(
         private const val LEGACY_DEFAULT_IMPORTANCE_CHANNEL_ID = "migration_channel"
 
         const val EXTRA_OPEN_MIGRATION = "co.electriccoin.zcash.migration.open_progress"
+        const val EXTRA_OPEN_REPLAN = "co.electriccoin.zcash.migration.open_replan"
         const val EXTRA_RUN_STEP = "co.electriccoin.zcash.migration.run_step"
 
         /**

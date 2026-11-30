@@ -243,7 +243,7 @@ class MigrationTransferInvalidVMTest {
             advanceUntilIdle()
 
             coVerify(exactly = 0) { restartRepo.set(any(), any(), any()) }
-            assertEquals(listOf<Any>(MigrationSetupArgs), router.replacedRoutes.toList())
+            assertEquals(listOf<Any>(MigrationSetupArgs()), router.replacedRoutes.toList())
             collectJob.cancel()
         }
 

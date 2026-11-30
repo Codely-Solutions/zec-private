@@ -3,4 +3,4 @@ package co.electriccoin.zcash.ui.screen.migration.setup
 import kotlinx.serialization.Serializable
 
 @Serializable
-data object MigrationSetupArgs
+data class MigrationSetupArgs(val retiredPlanOwner: String? = null)

@@ -62,7 +62,7 @@ class MigrationDecisionBoundaryTest {
             val drive = drive(sync, notifier, readouts)
 
             assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
-            verify(exactly = 1) { notifier.notifyRescheduleRequired(owner, 1, 0) }
+            verify(exactly = 1) { notifier.notifyRetiredPlan(owner) }
             verify(exactly = 1) { readouts.clear(owner) }
             coVerify(exactly = priorReads + 1) { sdk.nextStep() }
             coVerify(exactly = if (priorReads == 2) 1 else 0) { sdk.executeNextPendingTransfer(any(), true) }
@@ -89,7 +89,7 @@ class MigrationDecisionBoundaryTest {
         nativeDecision.complete(MigrationAdvanceResult(MigrationAdvanceStep.Replan, null))
         work.join()
 
-        verify(exactly = 1) { notifier.notifyRescheduleRequired(owner, 1, 0) }
+        verify(exactly = 1) { notifier.notifyRetiredPlan(owner) }
         verify(exactly = 1) { readouts.clear(owner) }
         coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
     }
@@ -560,7 +560,7 @@ class MigrationDriveOnceForegroundTest {
         )
 
         assertEquals(point.result, drive.run(sdk, "cold-sync-burst-owner"))
-        verify(exactly = point.replanNotices) { notifier.notifyRescheduleRequired("cold-sync-burst-owner", 1, 0) }
+        verify(exactly = point.replanNotices) { notifier.notifyRetiredPlan("cold-sync-burst-owner") }
         drive.awaitIdle()
         coVerify(exactly = 0) { synchronizer.getSynchronizerOrNull() }
         coVerify(exactly = point.proofCalls) { sdk.finalizeReadyTransfers() }

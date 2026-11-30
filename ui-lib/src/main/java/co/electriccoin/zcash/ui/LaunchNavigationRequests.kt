@@ -56,8 +56,8 @@ class LaunchNavigationRequests {
         return true
     }
 
-    fun beginMigrationProgress(ownerKey: String): MigrationNotice =
-        MigrationNotice(ownerKey).also { notice ->
+    fun beginMigrationProgress(ownerKey: String, retiredPlan: Boolean = false): MigrationNotice =
+        MigrationNotice(ownerKey, retiredPlan).also { notice ->
             pending.update { queue ->
                 queue.filterNot { it.kind == Kind.MIGRATION_PROGRESS } + Request(Kind.MIGRATION_PROGRESS, null, notice)
             }
@@ -79,11 +79,11 @@ class LaunchNavigationRequests {
         }
     }
 
-    internal val migrationNoticeToSave: String?
-        get() = pending.value.firstNotNullOfOrNull { it.migrationNotice?.ownerKey }
+    internal val migrationNoticeToSave: MigrationNotice?
+        get() = pending.value.firstNotNullOfOrNull { it.migrationNotice }
 
-    internal val pendingMigrationLookup: String?
-        get() = resolvingMigrationNotice?.ownerKey
+    internal val pendingMigrationLookup: MigrationNotice?
+        get() = resolvingMigrationNotice
 
     fun requestMigrationRecovery(
         ownerKey: String,
@@ -138,7 +138,7 @@ class LaunchNavigationRequests {
         }
     }
 
-    class MigrationNotice internal constructor(val ownerKey: String)
+    class MigrationNotice internal constructor(val ownerKey: String, val retiredPlan: Boolean)
 
     internal data class Request(
         val kind: Kind,

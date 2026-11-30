@@ -17,6 +17,7 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.requireSpendable
 import co.electriccoin.zcash.ui.common.model.stateIn
+import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationUpgradeNoticeStorageProvider
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
@@ -24,6 +25,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationGateInfoUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestinationUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationReplanAccess
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -56,6 +58,8 @@ class MigrationSetupVM(
     private val getMigrationGateInfo: GetMigrationGateInfoUseCase,
     private val migrationUpgradeNotice: MigrationUpgradeNoticeStorageProvider,
     private val sourceEntryId: String? = null,
+    private val args: MigrationSetupArgs = MigrationSetupArgs(),
+    private val replanAccess: MigrationReplanAccess? = null,
 ) : ViewModel() {
     override fun onCleared() {
         navigationRouter.discardResultFrom(sourceEntryId)
@@ -71,11 +75,21 @@ class MigrationSetupVM(
 
     init {
         accountLce.execute {
-            getSelectedWalletAccount().requireSpendable()
-            getOrchardBalance()
+            val account = getSelectedWalletAccount().requireSpendable()
+            val original = args.retiredPlanOwner
+            if (original == null) {
+                getOrchardBalance()
+            } else {
+                val uuid = account.sdkAccount.accountUuid
+                check(uuid.toStorageKeyId() == original) { "The migration belongs to a different account" }
+                val current = requireReplanAccess(original)
+                getOrchardBalance(uuid).also { check(current()) { "Migration account changed" } }
+            }
         }
         viewModelScope.launch { refreshGateWhileSyncing() }
-        viewModelScope.launch { runCatching { migrationUpgradeNotice.clearSelected() } }
+        if (args.retiredPlanOwner == null) {
+            viewModelScope.launch { runCatching { migrationUpgradeNotice.clearSelected() } }
+        }
     }
 
     private val content: Flow<MigrationSetupState?> =
@@ -156,8 +170,10 @@ class MigrationSetupVM(
     private fun onConfirm(mode: MigrationMode) = confirmLce.guardLoading {
         val currentGate = gate.value ?: return@guardLoading
         if (effectiveMigrationMode(selectedMode.value, currentGate) != mode) return@guardLoading
-        when (mode) {
-            MigrationMode.IMMEDIATE -> {
+        val original = args.retiredPlanOwner
+        when {
+            original != null -> continueRetiredPlan(mode, original)
+            mode == MigrationMode.IMMEDIATE -> {
                 // The user confirmed Immediate even if the sync gate temporarily made it the default.
                 selectedMode.value = mode
                 confirmLce.execute {
@@ -168,11 +184,25 @@ class MigrationSetupVM(
                 }
             }
 
-            MigrationMode.AUTOMATIC -> {
-                navigationRouter.forward(MigrationHowItWorksArgs)
+            else -> {
+                navigationRouter.forward(MigrationHowItWorksArgs())
             }
         }
     }
+
+    private fun continueRetiredPlan(mode: MigrationMode, owner: String) = confirmLce.execute {
+        val current = requireReplanAccess(owner)
+        val destination = when (mode) {
+            MigrationMode.IMMEDIATE -> getMigrationPrivacyOrReviewDestination(mode, expectedOwner = owner)
+            MigrationMode.AUTOMATIC -> MigrationHowItWorksArgs(owner)
+        }
+        navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = current) {
+            NavigationCommand.Forward(listOf(destination))
+        }
+    }
+
+    private suspend fun requireReplanAccess(owner: String): () -> Boolean =
+        checkNotNull(replanAccess?.capture(owner)) { "The migration is no longer available for this account" }
 
     private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
