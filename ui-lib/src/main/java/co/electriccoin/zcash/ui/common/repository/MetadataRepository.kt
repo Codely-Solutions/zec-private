@@ -490,7 +490,7 @@ class MetadataRepositoryImpl(
             enrollment == null ->
                 updateMetadataAndAwait(account) { metadataDataSource.setAccountColor(color = color, key = it) }
 
-            walletWriteAccess.permitsEnrollment(enrollment) ->
+            walletWriteAccess.permits(enrollment.wallet) ->
                 updateMetadataLocked(account, enrollment.wallet) { metadataDataSource.setAccountColor(color, it) }
 
             else -> false

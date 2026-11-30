@@ -30,7 +30,7 @@ import co.electriccoin.zcash.ui.common.model.near.requireQuoteMatchesUserAmount
 import co.electriccoin.zcash.ui.common.model.near.requireSimpleChainRouting
 import co.electriccoin.zcash.ui.common.model.swapQuoteMismatchSignal
 import co.electriccoin.zcash.ui.common.provider.SwapAssetCacheProvider
-import co.electriccoin.zcash.ui.common.provider.SwapStatusRequestAdmission
+import co.electriccoin.zcash.ui.common.provider.SwapRequestAdmission
 import co.electriccoin.zcash.wallet.foundation.RequestGeneration
 import co.electriccoin.zcash.wallet.foundation.RequestId
 import io.ktor.client.plugins.ResponseException
@@ -601,7 +601,7 @@ class SwapRepositoryImpl(
             return if (canRequest == null) {
                 swapDataSource.checkSwapStatus(reference, tokens)
             } else {
-                withContext(SwapStatusRequestAdmission(canRequest)) {
+                withContext(SwapRequestAdmission(canSend = canRequest)) {
                     swapDataSource.checkSwapStatus(reference, tokens)
                 }
             }

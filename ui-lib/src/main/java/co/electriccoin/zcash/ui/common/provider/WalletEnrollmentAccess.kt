@@ -20,7 +20,7 @@ class WalletEnrollmentAccess(
 
     fun capture(): WalletEnrollmentToken? = WalletEnrollmentToken(walletWriteAccess.token()).takeIf(::permits)
 
-    fun permits(token: WalletEnrollmentToken): Boolean = walletWriteAccess.permitsEnrollment(token)
+    fun permits(token: WalletEnrollmentToken): Boolean = walletWriteAccess.permits(token.wallet)
 
     /**
      * The user can retry while a synchronizer is restarting. Once admitted, the native mutation and

@@ -88,9 +88,12 @@ class KtorNearApiProviderTest {
     @Test
     fun submitDepositTransactionDoesNotSendAuthorizationHeader() =
         runBlocking {
-            provider.submitDepositTransaction(
-                SubmitDepositTransactionRequest(txHash = "hash", depositAddress = "deposit")
-            )
+            val wallet = WalletWriteAccess()
+            withContext(SwapRequestAdmission(depositOwner = SwapDepositNotificationOwner(wallet, wallet.token()))) {
+                provider.submitDepositTransaction(
+                    SubmitDepositTransactionRequest(txHash = "hash", depositAddress = "deposit")
+                )
+            }
 
             val request = requests.single()
             assertEquals(HttpMethod.Post, request.method)
@@ -120,7 +123,7 @@ class KtorNearApiProviderTest {
         beforeClientCreated = { wallet.beginReset() }
 
         val refused = assertFailsWith<IllegalStateException> {
-            withContext(SwapStatusRequestAdmission { wallet.permits(token) }) {
+            withContext(SwapRequestAdmission { wallet.permits(token) }) {
                 provider.checkSwapStatus("synthetic-deposit")
             }
         }
@@ -128,6 +131,31 @@ class KtorNearApiProviderTest {
         assertTrue(requests.isEmpty())
         assertRespectsTorPreference()
         assertTrue(diagnosticEvents.any { it.startsWith("stage=CLIENT_CLOSE ") })
+    }
+
+    @Test
+    fun depositNotificationRechecksTheOriginalWalletAfterClientAcquisition() = runBlocking {
+        val wallet = WalletWriteAccess()
+        val token = wallet.token()
+        beforeClientCreated = { wallet.beginReset() }
+        val request = SubmitDepositTransactionRequest(txHash = "synthetic-hash", depositAddress = "synthetic-deposit")
+        val refused = assertFailsWith<IllegalStateException> {
+            withContext(SwapRequestAdmission(depositOwner = SwapDepositNotificationOwner(wallet, token))) {
+                provider.submitDepositTransaction(request)
+            }
+        }
+        assertEquals("Swap deposit notification is no longer active", refused.message)
+        assertTrue(requests.isEmpty())
+        assertRespectsTorPreference()
+        assertTrue(diagnosticEvents.any { it.startsWith("stage=CLIENT_CLOSE ") })
+    }
+
+    @Test
+    fun unownedDepositNotificationCannotOpenTheClient() = runBlocking {
+        val request = SubmitDepositTransactionRequest(txHash = "synthetic-hash", depositAddress = "synthetic-deposit")
+        assertFailsWith<IllegalStateException> { provider.submitDepositTransaction(request) }
+        assertTrue(requests.isEmpty())
+        assertTrue(diagnosticEvents.isEmpty())
     }
 
     @Test

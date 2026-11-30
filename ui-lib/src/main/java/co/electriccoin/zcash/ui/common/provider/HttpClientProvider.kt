@@ -45,7 +45,7 @@ class HttpClientProviderImpl(
     private val transportGate: WalletSdkTransportGate? = null,
 ) : HttpClientProvider {
     override suspend fun create(): HttpClient =
-        if (requiresTor()) createTor() else createDirect(currentCoroutineContext()[SwapStatusRequestAdmission.Key])
+        if (requiresTor()) createTor() else createDirect(currentCoroutineContext()[SwapRequestAdmission.Key])
 
     override suspend fun supportsKtorTimeouts(): Boolean = !requiresTor()
 
@@ -55,17 +55,17 @@ class HttpClientProviderImpl(
     override suspend fun createTor(): HttpClient {
         transportGate?.checkTransportAvailable()
         val context = currentCoroutineContext()
-        val status = context[SwapStatusRequestAdmission.Key]
+        val admission = context[SwapRequestAdmission.Key]
         val torOnly = context[TorOnlyRequest.Key]
         return synchronizerProvider.getSynchronizer().getTorHttpClient {
             configureHttpClient(installTimeouts = false)
-            if (status != null || torOnly != null) {
+            if (admission != null || torOnly != null) {
                 followRedirects = false
                 install(createClientPlugin("WalletTorRequestAdmission") {
                     on(SendingRequest) { _, _ ->
                         transportGate?.checkTransportAvailable()
-                        if (status?.permits?.invoke() == false || torOnly?.canRequest?.invoke() == false) {
-                            throw IOException("Swap status request is no longer active")
+                        if (admission?.permits() == false || torOnly?.canRequest?.invoke() == false) {
+                            throw IOException("Swap request is no longer active")
                         }
                     }
                 })
@@ -73,7 +73,7 @@ class HttpClientProviderImpl(
         }
     }
 
-    private fun createDirect(admission: SwapStatusRequestAdmission?) =
+    private fun createDirect(admission: SwapRequestAdmission?) =
         HttpClient(OkHttp) {
             configureHttpClient(installTimeouts = true)
             if (admission != null) followRedirects = false
@@ -86,7 +86,7 @@ class HttpClientProviderImpl(
                     }
                     addNetworkInterceptor { chain ->
                         if (!admission.beginDirectAttempt()) {
-                            throw IOException("Swap status request admission is closed")
+                            throw IOException("Swap request admission is closed")
                         }
                         transportGate?.requireDirectHttpAllowed()
                         chain.proceed(chain.request())
@@ -98,8 +98,8 @@ class HttpClientProviderImpl(
                 // request — this interceptor is a backstop that fails loudly if a future caller regresses
                 // to create(), rather than silently leaking the user's IP / request timing.
                 addInterceptor { chain ->
-                    if (admission?.permits?.invoke() == false) {
-                        throw IOException("Swap status request is no longer active")
+                    if (admission?.permits() == false) {
+                        throw IOException("Swap request is no longer active")
                     }
                     transportGate?.requireDirectHttpAllowed()
                     if (chain
@@ -112,22 +112,22 @@ class HttpClientProviderImpl(
                     chain.proceed(chain.request())
                 }
             }
-            // Status polling and lookup retries re-enter through the wallet admission check.
-            if (admission == null) installStandardRetries()
+            // The network interceptor checks the original wallet before every allowed retry.
+            if (admission?.allowsRetries != false) installStandardRetries { admission?.permits() != false }
         }
 
     @Suppress("MagicNumber")
-    private fun HttpClientConfig<*>.installStandardRetries() {
+    private fun HttpClientConfig<*>.installStandardRetries(canRetry: () -> Boolean) {
         install(HttpRequestRetry) {
             maxRetries = MAX_RETRIES
             retryIf { request, response ->
-                !request.url.toString().isVotingHelperPath() &&
+                canRetry() && !request.url.toString().isVotingHelperPath() &&
                     !request.url.host.isExchangeRateHost() &&
                     response.status.value in 500..599
             }
             retryOnExceptionIf { request, failure ->
-                failure !is DirectHttpTransportUnavailable && !request.url.toString().isVotingHelperPath() &&
-                    !request.url.host.isExchangeRateHost()
+                canRetry() && failure !is DirectHttpTransportUnavailable &&
+                    !request.url.toString().isVotingHelperPath() && !request.url.host.isExchangeRateHost()
             }
             exponentialDelay()
         }

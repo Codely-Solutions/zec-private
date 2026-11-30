@@ -6,6 +6,8 @@ import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.near.NearSwapQuote
 import co.electriccoin.zcash.ui.common.model.near.reviewedIdentity
+import co.electriccoin.zcash.ui.common.provider.SwapDepositNotificationOwner
+import co.electriccoin.zcash.ui.common.provider.SwapRequestAdmission
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
@@ -17,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import java.lang.ref.WeakReference
 import java.time.Instant
 import java.util.concurrent.atomic.AtomicReference
 
@@ -28,18 +31,11 @@ class ProcessSwapTransactionUseCase(
 ) {
     private val fundingMutex = Mutex()
     // Keep successful reservations in memory for the lifetime of the funding pipeline.
-    private val reservedReferences = mutableSetOf<String>()
-
-    suspend fun reserveFunding(
-        transactionProposal: SwapTransactionProposal,
-        validateFunding: () -> Unit,
-    ) {
-        reserveFunding(transactionProposal, null, validateFunding)
-    }
+    private val reservedReferences = mutableMapOf<String, FundingReservation>()
 
     private suspend fun reserveFunding(
         transactionProposal: SwapTransactionProposal,
-        walletWriteToken: Long?,
+        walletWriteToken: Long,
         validateFunding: () -> Unit,
     ): Instant = fundingMutex.withLock {
         validateFunding()
@@ -52,12 +48,8 @@ class ProcessSwapTransactionUseCase(
         }
         validateFunding()
         val createdAt = Instant.now()
-        if (walletWriteToken == null) {
-            writePendingTracking(transactionProposal)
-        } else {
-            writeFundingReservation(transactionProposal, walletWriteToken, createdAt)
-        }
-        reservedReferences += reference
+        writeFundingReservation(transactionProposal, walletWriteToken, createdAt)
+        reservedReferences[reference] = FundingReservation(WeakReference(transactionProposal), walletWriteToken)
         val selectedSwapAsset = transactionProposal.quote.destinationAsset
         metadataRepository.addSwapAssetToHistory(
             tokenTicker = selectedSwapAsset.tokenTicker,
@@ -100,6 +92,7 @@ class ProcessSwapTransactionUseCase(
     }
 
     private enum class FundingAdmission { RESERVED, SDK_ENTERED, ENDPOINT_ENTERED, CLOSED }
+    private data class FundingReservation(val proposal: WeakReference<SwapTransactionProposal>, val generation: Long)
 
     private suspend fun writeFundingReservation(
         proposal: SwapTransactionProposal,
@@ -140,16 +133,11 @@ class ProcessSwapTransactionUseCase(
     }
 
     suspend operator fun invoke(transactionProposal: SwapTransactionProposal, result: SubmitResult) {
-        fundingMutex.withLock {
-            val reference = transactionProposal.destination.address
-            if (reference !in reservedReferences &&
-                metadataRepository.getSwapMetadata(reference, transactionProposal.fundingAccount) == null
-            ) {
-                writePendingTracking(transactionProposal)
-            }
-        }
-        // invalidateEphemeralAddress(result)
-        submitDepositTransactions(transactionProposal, result)
+        val generation = fundingMutex.withLock {
+            reservedReferences[transactionProposal.destination.address]
+                ?.takeIf { it.proposal.get() === transactionProposal }?.generation
+        } ?: return
+        submitDepositTransactions(transactionProposal, result, generation)
     }
 
     // private suspend fun invalidateEphemeralAddress(result: SubmitResult) {
@@ -166,8 +154,8 @@ class ProcessSwapTransactionUseCase(
 
     private suspend fun writePendingTracking(
         transactionProposal: SwapTransactionProposal,
-        walletWriteToken: Long? = null,
-        reservationCreatedAt: Instant? = null,
+        walletWriteToken: Long,
+        reservationCreatedAt: Instant,
     ) {
         check(metadataRepository.markTxAsSwap(
             depositAddress = transactionProposal.destination.address,
@@ -187,12 +175,20 @@ class ProcessSwapTransactionUseCase(
         )) { "Unable to save swap tracking before funding" }
     }
 
-    private suspend fun submitDepositTransactions(transactionProposal: SwapTransactionProposal, result: SubmitResult) {
+    private suspend fun submitDepositTransactions(
+        transactionProposal: SwapTransactionProposal,
+        result: SubmitResult,
+        generation: Long,
+    ) {
+        val owner = SwapDepositNotificationOwner(walletWriteAccess, generation)
         result.txIds
             .filter { it.isNotEmpty() }
             .forEach { txId ->
+                if (!owner.permits()) return
                 runCatchingRecoverable {
-                    swapRepository.submitDepositTransaction(txId, transactionProposal)
+                    withContext(SwapRequestAdmission(depositOwner = owner)) {
+                        swapRepository.submitDepositTransaction(txId, transactionProposal)
+                    }
                 }.onFailure {
                     Twig.warn { "Unable to notify swap provider of deposit" }
                 }

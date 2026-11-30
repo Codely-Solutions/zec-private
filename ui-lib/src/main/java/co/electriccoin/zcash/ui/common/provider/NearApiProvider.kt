@@ -32,12 +32,25 @@ import kotlinx.coroutines.withContext
 
 typealias GetNearSupportedTokensResponse = List<NearTokenDto>
 
-internal class SwapStatusRequestAdmission(val permits: () -> Boolean) : AbstractCoroutineContextElement(Key) {
+internal class SwapRequestAdmission(
+    val depositOwner: SwapDepositNotificationOwner? = null,
+    private val canSend: () -> Boolean = { true },
+) : AbstractCoroutineContextElement(Key) {
     private val directAttemptEntered = AtomicBoolean(false)
 
-    fun beginDirectAttempt(): Boolean = permits() && directAttemptEntered.compareAndSet(false, true)
+    val allowsRetries get() = depositOwner != null
 
-    object Key : CoroutineContext.Key<SwapStatusRequestAdmission>
+    fun permits() = (depositOwner?.permits() != false) && canSend()
+
+    fun beginDirectAttempt(): Boolean = permits() && (allowsRetries || directAttemptEntered.compareAndSet(false, true))
+
+    object Key : CoroutineContext.Key<SwapRequestAdmission>
+}
+
+internal class SwapDepositNotificationOwner(private val wallet: WalletWriteAccess, private val generation: Long) {
+    fun permits() = wallet.permits(generation)
+
+    suspend fun sendWhileCurrent(send: suspend () -> Unit) = wallet.withDepositNotification(generation, send)
 }
 
 interface NearApiProvider {
@@ -88,18 +101,27 @@ class KtorNearApiProvider(
         }
 
     override suspend fun submitDepositTransaction(request: SubmitDepositTransactionRequest) {
+        val admission = checkNotNull(currentCoroutineContext()[SwapRequestAdmission.Key]) {
+            "Swap deposit notification is no longer active"
+        }
+        val owner = checkNotNull(admission.depositOwner) { "Swap deposit notification is no longer active" }
+        check(admission.permits()) { "Swap deposit notification is no longer active" }
         execute {
-            post("https://1click.chaindefuser.com/v0/deposit/submit") {
-                contentType(ContentType.Application.Json)
-                setBody(request)
+            val sent = owner.sendWhileCurrent {
+                check(admission.permits()) { "Swap deposit notification is no longer active" }
+                post("https://1click.chaindefuser.com/v0/deposit/submit") {
+                    contentType(ContentType.Application.Json)
+                    setBody(request)
+                }
             }
+            check(sent) { "Swap deposit notification is no longer active" }
         }
     }
 
     override suspend fun checkSwapStatus(depositAddress: String): SwapStatusResponseDto =
         execute {
             val context = currentCoroutineContext()
-            check(context[SwapStatusRequestAdmission.Key]?.permits?.invoke() != false &&
+            check(context[SwapRequestAdmission.Key]?.permits() != false &&
                 context[TorOnlyRequest.Key]?.canRequest?.invoke() != false) {
                 "Swap status request is no longer active"
             }

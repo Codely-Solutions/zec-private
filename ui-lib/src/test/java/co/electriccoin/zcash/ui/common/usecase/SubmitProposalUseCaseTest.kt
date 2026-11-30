@@ -253,7 +253,7 @@ class SubmitProposalUseCaseTest {
             fx.ledgerProposalPipeline.approveForSigning(proposal, refEq(publication), any())
         }
         verify(exactly = 2) { fx.ledgerNavigator.forwardToSign(null, any()) }
-        coVerify(exactly = 0) { fx.processSwapTransaction.reserveFunding(any(), any()) }
+        coVerify(exactly = 0) { fx.processSwapTransaction.submitReservedFunding(any(), any(), any()) }
         coVerify(exactly = 0) { fx.processSwapTransaction(any(), any()) }
     }
 

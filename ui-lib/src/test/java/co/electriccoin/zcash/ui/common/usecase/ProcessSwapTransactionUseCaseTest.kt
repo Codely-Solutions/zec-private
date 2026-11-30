@@ -10,6 +10,8 @@ import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.provider.SwapRequestAdmission
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
@@ -20,6 +22,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -32,10 +35,9 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 
 /**
- * [ProcessSwapTransactionUseCase] records a freshly-submitted swap: it writes the swap metadata
- * (deposit address + quote details, status PENDING) and then forwards each broadcast transaction id
- * to the swap provider as a deposit. Empty tx ids are skipped, and a per-deposit submission failure
- * is logged and swallowed so the remaining deposits still go out.
+ * [ProcessSwapTransactionUseCase] writes pending swap tracking before funding. After funding it
+ * forwards each nonempty transaction ID for the original reservation and wallet. A provider failure
+ * preserves tracking and allows subsequent deposits to be reported.
  *
  * Runs under Robolectric because the swallowed-failure path logs via `Twig` (android.util.Log).
  */
@@ -48,12 +50,14 @@ class ProcessSwapTransactionUseCaseTest {
     @Test
     fun existingTrackingIsPreservedWhenProcessingSubmission() = runTest {
         val fx = Fixtures()
-        coEvery { fx.metadataRepository.getSwapMetadata(any(), any()) } returns mockk<TransactionSwapMetadata>()
         val proposal = swapProposal()
+        fx.reserve(proposal) {}
+        coEvery { fx.metadataRepository.getSwapMetadata(any(), any()) } returns mockk<TransactionSwapMetadata>()
         fx.useCase(proposal, SubmitResult.Success(listOf("tx1")))
-        coVerify(exactly = 0) {
+        coVerify(exactly = 1) {
             fx.metadataRepository.markTxAsSwap(
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), account = any(),
+                walletWriteToken = any(), reservationCreatedAt = any(),
             )
         }
         coVerify(exactly = 1) { fx.swapRepository.submitDepositTransaction("tx1", proposal) }
@@ -65,16 +69,18 @@ class ProcessSwapTransactionUseCaseTest {
         coEvery {
             fx.metadataRepository.markTxAsSwap(
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), account = any(),
+                walletWriteToken = any(), reservationCreatedAt = any(),
             )
         } returns false
         val proposal = swapProposal()
-        assertFailsWith<IllegalStateException> { fx.useCase.reserveFunding(proposal) {} }
+        assertFailsWith<IllegalStateException> { fx.reserve(proposal) {} }
         coEvery {
             fx.metadataRepository.markTxAsSwap(
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), account = any(),
+                walletWriteToken = any(), reservationCreatedAt = any(),
             )
         } returns true
-        fx.useCase.reserveFunding(proposal) {}
+        fx.reserve(proposal) {}
     }
 
     @Test
@@ -85,6 +91,7 @@ class ProcessSwapTransactionUseCaseTest {
         coEvery {
             fx.metadataRepository.markTxAsSwap(
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), account = any(),
+                walletWriteToken = any(), reservationCreatedAt = any(),
             )
         } coAnswers {
             firstWriteStarted.complete(Unit)
@@ -92,10 +99,10 @@ class ProcessSwapTransactionUseCaseTest {
             true
         }
 
-        val first = async { fx.useCase.reserveFunding(swapProposal()) {} }
+        val first = async { fx.reserve(swapProposal()) {} }
         firstWriteStarted.await()
         val duplicate = async {
-            assertFailsWith<IllegalStateException> { fx.useCase.reserveFunding(swapProposal()) {} }
+            assertFailsWith<IllegalStateException> { fx.reserve(swapProposal()) {} }
         }
         finishFirstWrite.complete(Unit)
         first.await()
@@ -104,6 +111,7 @@ class ProcessSwapTransactionUseCaseTest {
         coVerify(exactly = 1) {
             fx.metadataRepository.markTxAsSwap(
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), account = any(),
+                walletWriteToken = any(), reservationCreatedAt = any(),
             )
         }
     }
@@ -113,11 +121,12 @@ class ProcessSwapTransactionUseCaseTest {
         val fx = Fixtures()
         coEvery { fx.metadataRepository.getSwapMetadata(any(), any()) } returns mockk<TransactionSwapMetadata>()
 
-        assertFailsWith<IllegalStateException> { fx.useCase.reserveFunding(swapProposal()) {} }
+        assertFailsWith<IllegalStateException> { fx.reserve(swapProposal()) {} }
 
         coVerify(exactly = 0) {
             fx.metadataRepository.markTxAsSwap(
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), account = any(),
+                walletWriteToken = any(), reservationCreatedAt = any(),
             )
         }
     }
@@ -135,7 +144,7 @@ class ProcessSwapTransactionUseCaseTest {
         }
         val reservation = async {
             assertFailsWith<IllegalStateException> {
-                fx.useCase.reserveFunding(swapProposal()) { check(stillReviewed) }
+                fx.reserve(swapProposal()) { check(stillReviewed) }
             }
         }
 
@@ -147,6 +156,7 @@ class ProcessSwapTransactionUseCaseTest {
         coVerify(exactly = 0) {
             fx.metadataRepository.markTxAsSwap(
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), account = any(),
+                walletWriteToken = any(), reservationCreatedAt = any(),
             )
         }
     }
@@ -158,6 +168,7 @@ class ProcessSwapTransactionUseCaseTest {
             val reviewedAccount = mockk<WalletAccount>()
             val proposal = swapProposal(reviewedAccount)
 
+            fx.reserve(proposal) {}
             fx.useCase(proposal, SubmitResult.Success(listOf("tx1")))
 
             coVerify(exactly = 1) { fx.metadataRepository.getSwapMetadata("deposit-address", reviewedAccount) }
@@ -173,6 +184,7 @@ class ProcessSwapTransactionUseCaseTest {
                     mode = SwapMode.EXACT_INPUT,
                     status = SwapStatus.PENDING,
                     account = reviewedAccount,
+                    walletWriteToken = any(), reservationCreatedAt = any(),
                 )
             }
         }
@@ -183,6 +195,7 @@ class ProcessSwapTransactionUseCaseTest {
             val fx = Fixtures()
             val proposal = swapProposal()
 
+            fx.reserve(proposal) {}
             fx.useCase(proposal, SubmitResult.Success(listOf("tx1", "tx2")))
 
             coVerify(exactly = 1) {
@@ -198,8 +211,10 @@ class ProcessSwapTransactionUseCaseTest {
     fun skipsEmptyTxIds() =
         runTest {
             val fx = Fixtures()
+            val proposal = swapProposal()
 
-            fx.useCase(swapProposal(), SubmitResult.Success(listOf("tx1", "", "tx2")))
+            fx.reserve(proposal) {}
+            fx.useCase(proposal, SubmitResult.Success(listOf("tx1", "", "tx2")))
 
             coVerify(exactly = 2) { fx.swapRepository.submitDepositTransaction(any(), any()) }
             coVerify(exactly = 0) { fx.swapRepository.submitDepositTransaction(txId = "", transactionProposal = any()) }
@@ -209,8 +224,10 @@ class ProcessSwapTransactionUseCaseTest {
     fun savesMetadataButSubmitsNothingWhenThereAreNoTxIds() =
         runTest {
             val fx = Fixtures()
+            val proposal = swapProposal()
 
-            fx.useCase(swapProposal(), SubmitResult.Success(emptyList()))
+            fx.reserve(proposal) {}
+            fx.useCase(proposal, SubmitResult.Success(emptyList()))
 
             coVerify(exactly = 1) {
                 fx.metadataRepository.markTxAsSwap(
@@ -224,6 +241,7 @@ class ProcessSwapTransactionUseCaseTest {
                     any(),
                     any(),
                     account = any(),
+                    walletWriteToken = any(), reservationCreatedAt = any(),
                 )
             }
             coVerify(exactly = 0) { fx.swapRepository.submitDepositTransaction(any(), any()) }
@@ -239,6 +257,7 @@ class ProcessSwapTransactionUseCaseTest {
                 fx.swapRepository.submitDepositTransaction(txId = "tx1", transactionProposal = any())
             } throws RuntimeException("Notification failed", IllegalStateException(providerDetail))
 
+            fx.reserve(proposal) {}
             ShadowLog.clear()
             fx.useCase(proposal, SubmitResult.Success(listOf("tx1", "tx2")))
 
@@ -262,6 +281,7 @@ class ProcessSwapTransactionUseCaseTest {
         val proposal = swapProposal()
         coEvery { fx.swapRepository.submitDepositTransaction("tx1", proposal) } throws CancellationException()
 
+        fx.reserve(proposal) {}
         assertFailsWith<CancellationException> {
             fx.useCase(proposal, SubmitResult.Success(listOf("tx1", "tx2")))
         }
@@ -269,8 +289,46 @@ class ProcessSwapTransactionUseCaseTest {
         coVerify(exactly = 1) {
             fx.metadataRepository.markTxAsSwap(
                 any(), any(), any(), any(), any(), any(), any(), any(), any(), account = any(),
+                walletWriteToken = any(), reservationCreatedAt = any(),
             )
         }
+        coVerify(exactly = 0) { fx.swapRepository.submitDepositTransaction("tx2", proposal) }
+    }
+
+    @Test
+    fun submissionAfterWalletReplacementCannotNotifyForAStoredOldReservation() = runTest {
+        val fx = Fixtures()
+        val proposal = swapProposal()
+        val result = fx.useCase.submitReservedFunding(proposal, {}) { enterSdk, enterEndpoint ->
+            enterSdk()
+            enterEndpoint()
+            SubmitResult.Success(listOf("tx1"))
+        }
+        fx.wallet.beginReset()
+        fx.wallet.finishReset()
+        fx.wallet.replaceWallet {}
+        fx.useCase(proposal, result)
+
+        coVerify(exactly = 0) { fx.swapRepository.submitDepositTransaction(any(), any()) }
+        coVerify(exactly = 0) { fx.metadataRepository.markSwapFundingNotSubmitted(any(), any(), any(), any(), any()) }
+        assertEquals(listOf("tx1"), result.txIds)
+    }
+
+    @Test
+    fun notificationCarriesTheOriginalWalletThroughTheProviderBoundary() = runTest {
+        val fx = Fixtures()
+        val proposal = swapProposal()
+        fx.reserve(proposal) {}
+        fx.useCase(swapProposal(), SubmitResult.Success(listOf("unowned")))
+        coVerify(exactly = 0) { fx.swapRepository.submitDepositTransaction(any(), any()) }
+        coEvery { fx.swapRepository.submitDepositTransaction("tx1", proposal) } coAnswers {
+            val admission = checkNotNull(currentCoroutineContext()[SwapRequestAdmission.Key])
+            assertEquals(true, admission.permits())
+            fx.wallet.beginReset()
+            assertFalse(admission.permits())
+        }
+        fx.useCase(proposal, SubmitResult.Success(listOf("tx1", "tx2")))
+        coVerify(exactly = 1) { fx.swapRepository.submitDepositTransaction("tx1", proposal) }
         coVerify(exactly = 0) { fx.swapRepository.submitDepositTransaction("tx2", proposal) }
     }
 
@@ -296,13 +354,23 @@ class ProcessSwapTransactionUseCaseTest {
     private class Fixtures {
         val metadataRepository = mockk<MetadataRepository>(relaxed = true)
         val swapRepository = mockk<SwapRepository>(relaxed = true)
-        val useCase = ProcessSwapTransactionUseCase(metadataRepository, swapRepository)
+        val wallet = WalletWriteAccess()
+        val useCase = ProcessSwapTransactionUseCase(metadataRepository, swapRepository, wallet)
+
+        suspend fun reserve(proposal: SwapTransactionProposal, validate: () -> Unit) {
+            useCase.submitReservedFunding(proposal, validate) { enterSdk, enterEndpoint ->
+                enterSdk()
+                enterEndpoint()
+                SubmitResult.Success(emptyList())
+            }
+        }
 
         init {
             coEvery { metadataRepository.getSwapMetadata(any(), any()) } returns null
             coEvery {
                 metadataRepository.markTxAsSwap(
                     any(), any(), any(), any(), any(), any(), any(), any(), any(), account = any(),
+                    walletWriteToken = any(), reservationCreatedAt = any(),
                 )
             } returns true
         }

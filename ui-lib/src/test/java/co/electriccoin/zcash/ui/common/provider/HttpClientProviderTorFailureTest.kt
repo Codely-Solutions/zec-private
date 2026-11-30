@@ -13,6 +13,8 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.ServerResponseException
 import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -28,8 +30,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.InetAddress
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
@@ -49,7 +53,7 @@ class HttpClientProviderTorFailureTest {
             server.enqueue(MockResponse(code = 503))
             val url = server.url("/v0/status?depositAddress=synthetic-reference").toString()
 
-            withContext(SwapStatusRequestAdmission { true }) {
+            withContext(SwapRequestAdmission { true }) {
                 clients.create().use { client ->
                     assertFailsWith<ServerResponseException> { client.get(url) }
                 }
@@ -57,7 +61,7 @@ class HttpClientProviderTorFailureTest {
             assertEquals(1, server.requestCount)
 
             val active = AtomicBoolean(true)
-            withContext(SwapStatusRequestAdmission(active::get)) {
+            withContext(SwapRequestAdmission(canSend = active::get)) {
                 clients.create().use { client ->
                     active.set(false)
                     assertFailsWith<IOException> { client.get(url) }
@@ -67,13 +71,46 @@ class HttpClientProviderTorFailureTest {
 
             server.enqueue(MockResponse.Builder().code(503).addHeader("Retry-After", "0").build())
             server.enqueue(MockResponse(code = 200))
-            withContext(SwapStatusRequestAdmission { true }) {
+            withContext(SwapRequestAdmission { true }) {
                 clients.create().use { client ->
                     val refused = assertFailsWith<IOException> { client.get(url) }
-                    assertEquals("Swap status request admission is closed", refused.message)
+                    assertEquals("Swap request admission is closed", refused.message)
                 }
             }
             assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun depositNotificationRetriesOnlyWhileTheOriginalWalletRemainsActive() = runBlocking {
+        val preference = mockk<IsTorEnabledStorageProvider> { coEvery { get() } returns false }
+        val clients = HttpClientProviderImpl(mockk(), preference)
+        for (revokedAfterFirstPost in listOf(false, true)) {
+            val owned = AtomicBoolean(true)
+            val attempts = AtomicInteger()
+            val wallet = WalletWriteAccess()
+            val owner = SwapDepositNotificationOwner(wallet, wallet.token())
+            MockWebServer().use { server ->
+                server.dispatcher = object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        if (attempts.incrementAndGet() > 1) return MockResponse(code = 200)
+                        if (revokedAfterFirstPost) owned.set(false)
+                        return MockResponse(code = 503)
+                    }
+                }
+                server.start(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), 0)
+                val url = server.url("/v0/deposit/submit").toString()
+                withContext(SwapRequestAdmission(depositOwner = owner, canSend = owned::get)) {
+                    clients.create().use { client ->
+                        val submit: suspend () -> Int = {
+                            client.post(url) { setBody("synthetic-reference") }.status.value
+                        }
+                        if (revokedAfterFirstPost) assertFailsWith<ServerResponseException> { submit() }
+                        else assertEquals(200, submit())
+                    }
+                }
+                assertEquals(if (revokedAfterFirstPost) 1 else 2, server.requestCount)
+            }
         }
     }
 
@@ -87,7 +124,7 @@ class HttpClientProviderTorFailureTest {
             server.start(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), 0)
             server.enqueue(MockResponse(code = 200))
             val url = server.url("/v0/status?depositAddress=synthetic-reference").toString()
-            withContext(SwapStatusRequestAdmission {
+            withContext(SwapRequestAdmission {
                 if (checks.incrementAndGet() == 2) transport.recordCommittedMode(true)
                 true
             }) {
@@ -251,11 +288,17 @@ class HttpClientProviderTorFailureTest {
         try {
             every { OkHttp.create(any()) } throws AssertionError("Direct HTTP engine is forbidden in this test")
             val api = KtorNearApiProvider(HttpClientProviderImpl(synchronizerProvider, preference))
+            val wallet = WalletWriteAccess()
+            val owner = SwapDepositNotificationOwner(wallet, wallet.token())
             val requests = listOf<suspend () -> Unit>(
                 { api.getSupportedTokens() },
                 { api.requestQuote(mockk()) },
                 { api.checkSwapStatus("isolated-unfunded-reference") },
-                { api.submitDepositTransaction(mockk()) }
+                {
+                    withContext(SwapRequestAdmission(depositOwner = owner)) {
+                        api.submitDepositTransaction(mockk())
+                    }
+                }
             )
             for (request in requests) {
                 val actual = assertFailsWith<IOException> { request() }

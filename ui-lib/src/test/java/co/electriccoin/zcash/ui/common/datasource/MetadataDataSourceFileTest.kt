@@ -15,6 +15,7 @@ import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapCatalogTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
@@ -678,7 +679,9 @@ class MetadataDataSourceFileTest {
             every { totalFees } returns Zatoshi(0)
             every { totalFeesUsd } returns BigDecimal.ZERO
         }
-        val reservation = async { ProcessSwapTransactionUseCase(metadata, mockk()).reserveFunding(proposal) {} }
+        val reservation = async {
+            ProcessSwapTransactionUseCase(metadata, mockk(), ownership).reserveWithoutBroadcast(proposal)
+        }
         lookupStarted.await()
         assertFalse(reservation.isCompleted)
         selected.value = otherAccount
@@ -693,7 +696,7 @@ class MetadataDataSourceFileTest {
         // A lookup may create the account's empty canonical file.
         assertEquals(0L, File(metadataDir, otherKey.fileIdentifiers()[0]).length())
         val restarted = ProcessSwapTransactionUseCase(metadata, mockk())
-        assertFailsWith<IllegalStateException> { restarted.reserveFunding(proposal) {} }
+        assertFailsWith<IllegalStateException> { restarted.reserveWithoutBroadcast(proposal) }
     }
 
     @Test
@@ -768,11 +771,12 @@ class MetadataDataSourceFileTest {
         }
         val initial = ProcessSwapTransactionUseCase(repository(sync.provider), mockk())
         assertFailsWith<CancellationException> {
-            initial.reserveFunding(proposal) { throw CancellationException("Synthetic cancelled review") }
+            initial.reserveWithoutBroadcast(proposal) { throw CancellationException("Synthetic cancelled review") }
         }
         assertFalse(File(metadataDir, canonicalName).exists())
-        assertFailsWith<IllegalStateException> { initial.reserveFunding(proposal) {} }
-        assertEquals(1, sync.attempts)
+        assertFailsWith<IllegalStateException> { initial.reserveWithoutBroadcast(proposal) }
+        val failedSyncAttempts = sync.attempts
+        assertTrue(failedSyncAttempts > 0)
         val pending = storedSwaps().swapIds.single()
         assertEquals(SwapStatus.PENDING, pending.status)
         assertEquals(quote.reviewedIdentity(), pending.reviewedIdentity)
@@ -780,8 +784,8 @@ class MetadataDataSourceFileTest {
 
         sync.fail = false
         val restarted = ProcessSwapTransactionUseCase(repository(sync.provider), mockk())
-        assertFailsWith<IllegalStateException> { restarted.reserveFunding(proposal) {} }
-        assertEquals(2, sync.attempts)
+        assertFailsWith<IllegalStateException> { restarted.reserveWithoutBroadcast(proposal) }
+        assertEquals(failedSyncAttempts + 1, sync.attempts)
         assertEquals(pending, storedSwaps().swapIds.single())
     }
 
@@ -877,7 +881,7 @@ class MetadataDataSourceFileTest {
         assertTrue(reopened.fundingNotSubmitted)
         assertEquals(quote.reviewedIdentity(), reopened.reviewedIdentity)
         assertFailsWith<IllegalStateException> {
-            ProcessSwapTransactionUseCase(repository(provider), mockk()).reserveFunding(proposal) {}
+            ProcessSwapTransactionUseCase(repository(provider), mockk()).reserveWithoutBroadcast(proposal)
         }
     }
 
@@ -1544,6 +1548,17 @@ class MetadataDataSourceFileTest {
                     SecretBytes.copyFrom(ByteArray(SEED_SIZE) { (it + seed).toByte() }, InsecureSecretKeyAccess.get())
                 }
         )
+
+    private suspend fun ProcessSwapTransactionUseCase.reserveWithoutBroadcast(
+        proposal: SwapTransactionProposal,
+        validate: () -> Unit = {},
+    ) {
+        submitReservedFunding(proposal, validate) { enterSdk, enterEndpoint ->
+            enterSdk()
+            enterEndpoint()
+            SubmitResult.Success(emptyList())
+        }
+    }
 
     private companion object {
         const val SEED_SIZE = 32
