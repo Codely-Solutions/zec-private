@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -27,6 +28,7 @@ import co.electriccoin.zcash.ui.design.component.ZashiIconButton
 import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
 import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarBackNavigation
 import co.electriccoin.zcash.ui.design.component.ZashiYearMonthWheelDatePicker
+import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
 import co.electriccoin.zcash.ui.design.component.zashiFrostSource
 import co.electriccoin.zcash.ui.design.component.zashiFrostedHeader
@@ -75,6 +77,8 @@ private fun Content(
     state: BirthdayPickerState,
     modifier: Modifier = Modifier,
 ) {
+    val confirmation = remember { YearMonthWheelConfirmation() }
+    val stillSelected = { confirmation.permits(state.selection) }
     Column(modifier = modifier) {
         state.logo?.let { logo ->
             Image(
@@ -103,6 +107,7 @@ private fun Content(
             selection = state.selection,
             onSelectionChange = state.onYearMonthChange,
             modifier = Modifier.fillMaxWidth(),
+            confirmation = confirmation,
         )
 
         Spacer(Modifier.weight(1f))
@@ -122,7 +127,10 @@ private fun Content(
         }
 
         ZashiButton(
-            state = state.primaryButton,
+            state = state.primaryButton.copy(
+                isEnabled = state.primaryButton.isEnabled && stillSelected(),
+                onClick = { if (stillSelected()) state.confirmSelection(stillSelected) },
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
     }

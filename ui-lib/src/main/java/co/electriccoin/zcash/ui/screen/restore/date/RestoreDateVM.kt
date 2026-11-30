@@ -67,8 +67,8 @@ class RestoreDateVM(
                 ButtonState(
                     text = stringRes(R.string.general_next),
                     isLoading = isLoading,
-                    onClick = { onEstimateClick(selection) },
                 ),
+            confirmSelection = { onEstimateClick(selection, it) },
             secondaryButton = null,
             dialogButton =
                 IconButtonState(
@@ -81,10 +81,11 @@ class RestoreDateVM(
             selection = selection
         )
 
-    private fun onEstimateClick(yearMonth: YearMonth) {
-        if (yearMonth != selection.value || backJob?.isActive == true) return
+    private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) {
+        val canEstimate = { yearMonth == selection.value && backJob?.isActive != true && stillSelected() }
+        if (!canEstimate()) return
         estimateLce.execute {
-            if (yearMonth != selection.value || backJob?.isActive == true) return@execute
+            if (!canEstimate()) return@execute
             val instant =
                 yearMonth
                     .atDay(1)
@@ -99,7 +100,7 @@ class RestoreDateVM(
                     network = VersionInfo.NETWORK
                 )
             currentCoroutineContext().ensureActive()
-            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { selection.value == yearMonth }) {
+            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = canEstimate) {
                 NavigationCommand.Forward(
                     listOf(RestoreEstimationArgs(sessionId = args.sessionId, blockHeight = bday.value))
                 )

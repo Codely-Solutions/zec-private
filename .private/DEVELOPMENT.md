@@ -80,8 +80,9 @@ external proposal preparation and advancing dismissal with virtual time. Include
 sheet visibility alone cannot authorize terminal callbacks. Pair it with `RequestSwapQuoteUseCaseTest` and the HTTP provider
 checks when changing quote dispatch. Suspend the provider port, then revoke the form, app grant or wallet. Check rebinding
 at client creation and direct retries, plus the Tor Ktor send boundary. The synthetic Tor engine does not exercise native retry.
-Select `RestoreHeightBoundaryReviewTest` for the production
-number parser and all three birthday consumers, including retained callbacks and the SDK range boundaries.
+Select `RestoreHeightBoundaryReviewTest` for the number parser and all three birthday consumers. Pair it with
+`BirthdayPickerSelectionTest` to hold screen acknowledgement while the laid-out wheel changes. Confirm that the original
+Next action is revoked through estimate delivery and the acknowledged month can proceed.
 Select `*ProposalPreparationCancellationTest` in both UI and Ledger release JVM tasks for the real software/Keystone/Ledger
 repository guards. The external preparation port deliberately completes independently of cancellation: late success or
 failure must preserve the replacement proposal, and late hardware PCZT creation must preserve the newer preparation

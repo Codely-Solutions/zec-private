@@ -15,6 +15,7 @@ data class BirthdayPickerState(
     val selection: YearMonth,
     val onYearMonthChange: (YearMonth) -> Unit,
     val primaryButton: ButtonState,
+    val confirmSelection: (isStillSelected: () -> Boolean) -> Unit,
     val secondaryButton: ButtonState?,
     val dialogButton: IconButtonState?,
     val onBack: () -> Unit,

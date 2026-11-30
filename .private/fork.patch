@@ -37368,6 +37368,27 @@ index 000000000..34c15c27d
 +        )
 +    }
 +}
+diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/YearMonthWheelConfirmation.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/YearMonthWheelConfirmation.kt
+new file mode 100644
+index 000000000..df00165fa
+--- /dev/null
++++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/YearMonthWheelConfirmation.kt
+@@ -0,0 +1,15 @@
++package co.electriccoin.zcash.ui.design.component
++
++import androidx.compose.runtime.Stable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.setValue
++import java.time.YearMonth
++
++/** Checks the live wheels while their settled value is still reaching the screen state. */
++@Stable
++class YearMonthWheelConfirmation {
++    internal var reader by mutableStateOf<((YearMonth) -> Boolean)?>(null)
++
++    fun permits(selection: YearMonth): Boolean = reader?.invoke(selection) == true
++}
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiAddressTextField.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiAddressTextField.kt
 index c084feebb..5271cedc7 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiAddressTextField.kt
@@ -38051,6 +38072,126 @@ index 930560c21..9484de023 100644
 @@ -420 +424 @@ private fun DecorationBox(
 -            )
 +            ).then(contentModifier)
+diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
+index 89bb46240..b2ef8983d 100644
+--- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
++++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
+@@ -19,0 +20 @@ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.DisposableEffect
+@@ -25 +25,0 @@ import androidx.compose.runtime.remember
+-import androidx.compose.runtime.rememberCoroutineScope
+@@ -36 +35,0 @@ import androidx.compose.ui.text.style.TextAlign
+-import androidx.compose.ui.unit.Dp
+@@ -43,0 +43 @@ import kotlinx.coroutines.flow.drop
++import kotlinx.coroutines.flow.filterNotNull
+@@ -60,0 +61 @@ fun ZashiYearMonthWheelDatePicker(
++    confirmation: YearMonthWheelConfirmation? = null,
+@@ -73,0 +75,14 @@ fun ZashiYearMonthWheelDatePicker(
++    val monthList = rememberLazyListState(state.selectedMonthIndex)
++    val yearList = rememberLazyListState(state.selectedYearIndex)
++    val currentCheck by rememberUpdatedState<(YearMonth) -> Boolean> { expected ->
++        state.selectedDate == expected && monthList.isSettledAt(state.selectedMonthIndex) &&
++            yearList.isSettledAt(state.selectedYearIndex)
++    }
++    DisposableEffect(confirmation) {
++        val checkSelection = { expected: YearMonth -> currentCheck(expected) }
++        confirmation?.reader = checkSelection
++        onDispose {
++            confirmation?.takeIf { it.reader === checkSelection }?.reader = null
++        }
++    }
++
+@@ -108,0 +124,2 @@ fun ZashiYearMonthWheelDatePicker(
++                state = monthList,
++                domain = state.months,
+@@ -110 +126,0 @@ fun ZashiYearMonthWheelDatePicker(
+-                itemCount = state.months.size,
+@@ -112 +127,0 @@ fun ZashiYearMonthWheelDatePicker(
+-                isInfiniteScroll = false,
+@@ -132,0 +148,2 @@ fun ZashiYearMonthWheelDatePicker(
++                state = yearList,
++                domain = state.years,
+@@ -134 +150,0 @@ fun ZashiYearMonthWheelDatePicker(
+-                itemCount = state.years.size,
+@@ -136 +151,0 @@ fun ZashiYearMonthWheelDatePicker(
+-                isInfiniteScroll = false,
+@@ -247 +262,2 @@ private fun WheelLazyList(
+-    itemCount: Int,
++    state: LazyListState,
++    domain: List<*>,
+@@ -251 +266,0 @@ private fun WheelLazyList(
+-    isInfiniteScroll: Boolean,
+@@ -256 +270,0 @@ private fun WheelLazyList(
+-    val coroutineScope = rememberCoroutineScope()
+@@ -258 +271,0 @@ private fun WheelLazyList(
+-    val count = if (isInfiniteScroll) itemCount else itemCount + 2 * itemVerticalOffset
+@@ -261,2 +274 @@ private fun WheelLazyList(
+-    val startIndex = if (isInfiniteScroll) selection + (itemCount * 1000) - itemVerticalOffset else selection
+-    val state = rememberLazyListState(startIndex)
++    val count = domain.size + 2 * rowOffsetCount
+@@ -265,4 +277,2 @@ private fun WheelLazyList(
+-    val isScrollInProgress = state.isScrollInProgress
+-
+-    LaunchedEffect(itemCount) {
+-        state.scrollToItem(startIndex)
++    LaunchedEffect(domain) {
++        state.scrollToItem(selection)
+@@ -271,17 +281,9 @@ private fun WheelLazyList(
+-    LaunchedEffect(key1 = isScrollInProgress) {
+-        if (!isScrollInProgress) {
+-            calculateIndexToFocus(state, height).let {
+-                val indexToFocus =
+-                    if (isInfiniteScroll) {
+-                        (it + rowOffsetCount) % itemCount
+-                    } else {
+-                        ((it + rowOffsetCount) % count) - itemVerticalOffset
+-                    }
+-
+-                latestOnFocusItem(indexToFocus)
+-
+-                if (state.firstVisibleItemScrollOffset != 0) {
+-                    coroutineScope.launch {
+-                        state.animateScrollToItem(it, 0)
+-                    }
+-                }
++    LaunchedEffect(state, domain) {
++        snapshotFlow {
++            if (state.isScrollInProgress || state.layoutInfo.visibleItemsInfo.isEmpty()) null else {
++                calculateIndexToFocus(state)
++            }
++        }.filterNotNull().collect { index ->
++            if (index in domain.indices) {
++                latestOnFocusItem(index)
++                if (state.firstVisibleItemScrollOffset != 0) launch { state.animateScrollToItem(index, 0) }
+@@ -312 +314 @@ private fun WheelLazyList(
+-            items(if (isInfiniteScroll) Int.MAX_VALUE else count) { index ->
++            items(count) { index ->
+@@ -347,4 +349,2 @@ private fun WheelLazyList(
+-                    if (isInfiniteScroll) {
+-                        itemContent(index % itemCount)
+-                    } else if (index >= rowOffsetCount && index < itemCount + rowOffsetCount) {
+-                        itemContent((index - rowOffsetCount) % itemCount)
++                    if (index - rowOffsetCount in domain.indices) {
++                        itemContent(index - rowOffsetCount)
+@@ -387,4 +387 @@ private fun calculateTranslationY(
+-private fun calculateIndexToFocus(
+-    listState: LazyListState,
+-    height: Dp
+-): Int {
++private fun calculateIndexToFocus(listState: LazyListState): Int {
+@@ -392,5 +389,2 @@ private fun calculateIndexToFocus(
+-    var index = currentItem?.index ?: 0
+-    if (currentItem?.offset != 0 && currentItem != null && currentItem.offset <= -height.value * 3 / 10) {
+-        index++
+-    }
+-    return index
++    val index = currentItem?.index ?: 0
++    return if (currentItem != null && -currentItem.offset * 2 >= currentItem.size) index + 1 else index
+@@ -398,0 +393,4 @@ private fun calculateIndexToFocus(
++private fun LazyListState.isSettledAt(index: Int): Boolean =
++    !isScrollInProgress && firstVisibleItemIndex == index && firstVisibleItemScrollOffset == 0 &&
++        layoutInfo.visibleItemsInfo.isNotEmpty()
++
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZodlAccountAvatar.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZodlAccountAvatar.kt
 index 09dae9748..cade7164e 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZodlAccountAvatar.kt
@@ -66700,6 +66841,31 @@ index 000000000..c12c22a84
 +        null
 +    }
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerState.kt
+index 24ed2eb4d..53ce0492a 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerState.kt
+@@ -17,0 +18 @@ data class BirthdayPickerState(
++    val confirmSelection: (isStillSelected: () -> Boolean) -> Unit,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerView.kt
+index 61d54cff3..b9728c4d3 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerView.kt
+@@ -16,0 +17 @@ import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
+@@ -29,0 +31 @@ import co.electriccoin.zcash.ui.design.component.ZashiYearMonthWheelDatePicker
++import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
+@@ -77,0 +80,2 @@ private fun Content(
++    val confirmation = remember { YearMonthWheelConfirmation() }
++    val stillSelected = { confirmation.permits(state.selection) }
+@@ -105,0 +110 @@ private fun Content(
++            confirmation = confirmation,
+@@ -125 +130,4 @@ private fun Content(
+-            state = state.primaryButton,
++            state = state.primaryButton.copy(
++                isEnabled = state.primaryButton.isEnabled && stillSelected(),
++                onClick = { if (stillSelected()) state.confirmSelection(stillSelected) },
++            ),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/UnavailableWalletAction.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/UnavailableWalletAction.kt
 new file mode 100644
 index 000000000..22983379d
@@ -66954,7 +67120,7 @@ index 2fbf91395..9d6925699 100644
 +            EnrollmentFinalizationView(committed, it.onBack)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
-index 32493930f..5b51f4bc8 100644
+index 32493930f..417255d29 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.ViewModel
@@ -67002,9 +67168,14 @@ index 32493930f..5b51f4bc8 100644
 +        combine(selection, estimateLce.state, finalizationLce.state) { yearMonth, estimate, finish ->
 +            createState(yearMonth, estimate.loading || finish.loading)
 +        }.withLce(groupLce(estimateLce, finalizationLce), errorStateMapper::mapToState)
+@@ -74 +95,0 @@ class HWDateVM(
+-                    onClick = { onEstimateClick(yearMonth) },
+@@ -75,0 +97 @@ class HWDateVM(
++            confirmSelection = { onEstimateClick(yearMonth, it) },
 @@ -83,0 +106 @@ class HWDateVM(
 +                    contentDescription = stringRes(DesignR.string.accessibility_wallet_birthday_help),
-@@ -92,19 +115,28 @@ class HWDateVM(
+@@ -91,20 +114,29 @@ class HWDateVM(
+-    private fun onEstimateClick(yearMonth: YearMonth) =
 -        estimateLce.execute {
 -            val instant =
 -                yearMonth
@@ -67024,22 +67195,23 @@ index 32493930f..5b51f4bc8 100644
 -                    enrollment = args.enrollment,
 -                    blockHeight = bday.value,
 -                )
++    private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) =
 +        estimateLce.guardLoading {
-+            if (yearMonth != selection.value) return@guardLoading
++            if (yearMonth != selection.value || !stillSelected()) return@guardLoading
 +            if (backJob?.isActive == true || finalizationLce.state.value.loading ||
 +                createHWWalletAccount.committedBirthday(args.enrollment) != null
 +            ) {
 +                return@guardLoading
 +            }
-+            estimateLce.execute { estimateBirthday(yearMonth) }
++            estimateLce.execute { estimateBirthday(yearMonth, stillSelected) }
 +        }
 +
-+    private suspend fun estimateBirthday(yearMonth: YearMonth) {
-+        if (yearMonth != selection.value || backJob?.isActive == true ||
-+            createHWWalletAccount.committedBirthday(args.enrollment) != null
-+        ) {
-+            return
++    private suspend fun estimateBirthday(yearMonth: YearMonth, stillSelected: () -> Boolean) {
++        val canEstimate = {
++            yearMonth == selection.value && backJob?.isActive != true && stillSelected() &&
++                createHWWalletAccount.committedBirthday(args.enrollment) == null
 +        }
++        if (!canEstimate()) return
 +        val instant =
 +            yearMonth
 +                .atDay(1)
@@ -67052,14 +67224,13 @@ index 32493930f..5b51f4bc8 100644
 +                context = application,
 +                date = instant,
 +                network = VersionInfo.NETWORK,
-@@ -111,0 +144,4 @@ class HWDateVM(
+@@ -111,0 +144,3 @@ class HWDateVM(
 +        currentCoroutineContext().ensureActive()
-+        if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return
-+        navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { selection.value == yearMonth }) {
++        navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = canEstimate) {
 +            NavigationCommand.Forward(listOf(HWEstimationArgs(args.enrollment, bday.value)))
-@@ -112,0 +149 @@ class HWDateVM(
+@@ -112,0 +148 @@ class HWDateVM(
 +    }
-@@ -114 +151,6 @@ class HWDateVM(
+@@ -114 +150,6 @@ class HWDateVM(
 -    private fun onEnterBlockHeightClick() = navigationRouter.forward(HWHeightArgs(args.enrollment))
 +    private fun onEnterBlockHeightClick() =
 +        estimateLce.guardLoading {
@@ -67067,7 +67238,7 @@ index 32493930f..5b51f4bc8 100644
 +                navigationRouter.forward(HWHeightArgs(args.enrollment))
 +            }
 +        }
-@@ -116 +158,6 @@ class HWDateVM(
+@@ -116 +157,6 @@ class HWDateVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        if (finalizationLce.state.value.loading || backJob?.isActive == true) return
@@ -67075,12 +67246,12 @@ index 32493930f..5b51f4bc8 100644
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
-@@ -118 +165,3 @@ class HWDateVM(
+@@ -118 +164,3 @@ class HWDateVM(
 -    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
 +    private fun onInfoClick() {
 +        if (createHWWalletAccount.committedBirthday(args.enrollment) == null) navigationRouter.forward(HeightInfoArgs)
 +    }
-@@ -120 +169,7 @@ class HWDateVM(
+@@ -120 +168,7 @@ class HWDateVM(
 -    private fun onYearMonthChange(yearMonth: YearMonth) = selection.update { yearMonth }
 +    private fun onYearMonthChange(yearMonth: YearMonth) {
 +        if (selection.value != yearMonth && createHWWalletAccount.committedBirthday(args.enrollment) == null) {
@@ -73398,7 +73569,7 @@ index 8d15e2f2b..1ec139d02 100644
 -    val seed: String
 +    val sessionId: String
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
-index a6d2baca8..9fcb01c27 100644
+index a6d2baca8..735ea6740 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.ViewModel
@@ -73431,31 +73602,33 @@ index a6d2baca8..9fcb01c27 100644
 @@ -42 +58 @@ class RestoreDateVM(
 -        }.withLce(estimateLce, errorStateMapper::mapToState)
 +        }.withLce(estimateLce) { errorStateMapper.mapToState(it, supportWithoutDiagnostics = true) }
-@@ -54 +70 @@ class RestoreDateVM(
+@@ -54 +69,0 @@ class RestoreDateVM(
 -                    onClick = ::onEstimateClick,
-+                    onClick = { onEstimateClick(selection) },
+@@ -55,0 +71 @@ class RestoreDateVM(
++            confirmSelection = { onEstimateClick(selection, it) },
 @@ -59,0 +76 @@ class RestoreDateVM(
 +                    contentDescription = stringRes(DesignR.string.accessibility_wallet_birthday_help),
-@@ -67 +84,2 @@ class RestoreDateVM(
+@@ -67 +84,3 @@ class RestoreDateVM(
 -    private fun onEstimateClick() =
-+    private fun onEstimateClick(yearMonth: YearMonth) {
-+        if (yearMonth != selection.value || backJob?.isActive == true) return
-@@ -68,0 +87 @@ class RestoreDateVM(
-+            if (yearMonth != selection.value || backJob?.isActive == true) return@execute
-@@ -70 +89 @@ class RestoreDateVM(
++    private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) {
++        val canEstimate = { yearMonth == selection.value && backJob?.isActive != true && stillSelected() }
++        if (!canEstimate()) return
+@@ -68,0 +88 @@ class RestoreDateVM(
++            if (!canEstimate()) return@execute
+@@ -70 +90 @@ class RestoreDateVM(
 -                selection.value
 +                yearMonth
-@@ -82 +101,6 @@ class RestoreDateVM(
+@@ -82 +102,6 @@ class RestoreDateVM(
 -            navigationRouter.forward(RestoreEstimationArgs(seed = args.seed, blockHeight = bday.value))
 +            currentCoroutineContext().ensureActive()
-+            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { selection.value == yearMonth }) {
++            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = canEstimate) {
 +                NavigationCommand.Forward(
 +                    listOf(RestoreEstimationArgs(sessionId = args.sessionId, blockHeight = bday.value))
 +                )
 +            }
-@@ -83,0 +108 @@ class RestoreDateVM(
+@@ -83,0 +109 @@ class RestoreDateVM(
 +    }
-@@ -85 +110,6 @@ class RestoreDateVM(
+@@ -85 +111,6 @@ class RestoreDateVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        if (backJob?.isActive == true) return
@@ -73463,7 +73636,7 @@ index a6d2baca8..9fcb01c27 100644
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
-@@ -89 +119,6 @@ class RestoreDateVM(
+@@ -89 +120,6 @@ class RestoreDateVM(
 -    private fun onYearMonthChange(yearMonth: YearMonth) = selection.update { yearMonth }
 +    private fun onYearMonthChange(yearMonth: YearMonth) {
 +        if (selection.value == yearMonth) return
@@ -73913,7 +74086,7 @@ index 225b37df9..ef023c73d 100644
 +fun ResyncDateScreen(args: ResyncDateArgs, sourceEntryId: String) {
 +    val vm = koinViewModel<ResyncDateVM> { parametersOf(args, sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
-index d54443e9d..37b195c5c 100644
+index d54443e9d..4f521f641 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.ViewModel
@@ -73943,26 +74116,31 @@ index d54443e9d..37b195c5c 100644
 +
 @@ -39,0 +55 @@ class ResyncDateVM(
 +    private var navigationJob: Job? = null
+@@ -69 +84,0 @@ class ResyncDateVM(
+-                onClick = { onEstimateClick(selection) },
+@@ -70,0 +86 @@ class ResyncDateVM(
++        confirmSelection = { onEstimateClick(selection, it) },
 @@ -78,0 +95 @@ class ResyncDateVM(
 +                contentDescription = stringRes(DesignR.string.accessibility_wallet_birthday_help),
-@@ -86 +103,2 @@ class ResyncDateVM(
+@@ -86 +103,3 @@ class ResyncDateVM(
 -    private fun onEstimateClick(yearMonth: YearMonth) =
-+    private fun onEstimateClick(yearMonth: YearMonth) {
-+        if (yearMonth != selectedMonth() || navigationJob?.isActive == true) return
-@@ -87,0 +106 @@ class ResyncDateVM(
-+            if (yearMonth != selectedMonth() || navigationJob?.isActive == true) return@execute
-@@ -101 +120,4 @@ class ResyncDateVM(
++    private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) {
++        val canEstimate = { yearMonth == selectedMonth() && navigationJob?.isActive != true && stillSelected() }
++        if (!canEstimate()) return
+@@ -87,0 +107 @@ class ResyncDateVM(
++            if (!canEstimate()) return@execute
+@@ -101 +121,4 @@ class ResyncDateVM(
 -            navigationRouter.forward(ResyncEstimationArgs(uuid = args.uuid, blockHeight = height.value))
 +            currentCoroutineContext().ensureActive()
-+            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { selectedMonth() == yearMonth }) {
++            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = canEstimate) {
 +                NavigationCommand.Forward(listOf(ResyncEstimationArgs(uuid = args.uuid, blockHeight = height.value)))
 +            }
-@@ -102,0 +125 @@ class ResyncDateVM(
+@@ -102,0 +126 @@ class ResyncDateVM(
 +    }
-@@ -104 +127 @@ class ResyncDateVM(
+@@ -104 +128 @@ class ResyncDateVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() = leaveEstimate(NavigationCommand.Back)
-@@ -106 +129,8 @@ class ResyncDateVM(
+@@ -106 +130,8 @@ class ResyncDateVM(
 -    private fun onEnterBlockHeightClick() = navigationRouter.forward(ResyncHeightArgs)
 +    private fun onEnterBlockHeightClick() = leaveEstimate(NavigationCommand.Forward(listOf(ResyncHeightArgs)))
 +
@@ -73972,7 +74150,7 @@ index d54443e9d..37b195c5c 100644
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        navigationJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { command } }
 +    }
-@@ -110 +140,8 @@ class ResyncDateVM(
+@@ -110 +141,8 @@ class ResyncDateVM(
 -    private fun onYearMonthChange(yearMonth: YearMonth) = selectionOverride.update { yearMonth }
 +    private fun onYearMonthChange(yearMonth: YearMonth) {
 +        if (selectedMonth() == yearMonth) return
@@ -113626,8 +113804,88 @@ index b110e1944..ec8456617 100644
 @@ -10 +10 @@ import androidx.compose.ui.test.hasText
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerSelectionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerSelectionTest.kt
+new file mode 100644
+index 000000000..0ee0761f7
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerSelectionTest.kt
+@@ -0,0 +1,74 @@
++package co.electriccoin.zcash.ui.screen.common
++
++import androidx.activity.ComponentActivity
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertIsNotEnabled
++import androidx.compose.ui.test.hasScrollToIndexAction
++import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollToIndex
++import co.electriccoin.zcash.ui.design.component.ButtonState
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import java.time.YearMonth
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNotNull
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class BirthdayPickerSelectionTest {
++    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
++
++    @Test
++    fun measuredWheelChangeRevokesConfirmationBeforeTheScreenAcceptsItsDate() {
++        val initial = YearMonth.of(2020, 4)
++        val changed = initial.plusMonths(1)
++        val selected = mutableStateOf(initial)
++        var proposed = initial
++        var confirmed: (() -> Boolean)? = null
++        compose.setContent {
++            ZcashTheme {
++                BirthdayPickerView(
++                    BirthdayPickerState(
++                        title = null,
++                        message = stringRes("Choose a month"),
++                        logo = null,
++                        selection = selected.value,
++                        onYearMonthChange = { proposed = it },
++                        primaryButton = ButtonState(stringRes("Next")),
++                        confirmSelection = { confirmed = it },
++                        secondaryButton = null,
++                        dialogButton = null,
++                        onBack = {},
++                    )
++                )
++            }
++        }
++        val next = compose.onNodeWithText("Next")
++        next.assertIsEnabled().performClick()
++        val original = compose.runOnIdle { assertNotNull(confirmed) }
++        compose.runOnIdle { assertTrue(original()) }
++
++        compose.onAllNodes(hasScrollToIndexAction())[0].performScrollToIndex(4)
++        next.assertIsNotEnabled()
++        compose.runOnIdle {
++            assertEquals(changed, proposed)
++            assertFalse(original())
++            selected.value = proposed
++        }
++        next.assertIsEnabled().performClick()
++        compose.runOnIdle {
++            assertTrue(assertNotNull(confirmed)())
++            assertFalse(original())
++        }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
-index 34f86a64f..b2fc35276 100644
+index 34f86a64f..673cb3135 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.connecthw
@@ -113678,7 +113936,7 @@ index 34f86a64f..b2fc35276 100644
 +            }
 +            val vm = dateVM(HWWalletEnrollment.Ledger, createAccount, router)
 +            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
-+            assertNotNull(vm.state.value.content).primaryButton.onClick()
++            assertNotNull(vm.state.value.content).confirmSelection { true }
 +            runCurrent()
 +            coVerify(exactly = 1) { SdkSynchronizer.estimateBirthdayHeight(any(), any(), VersionInfo.NETWORK) }
 +            assertNotNull(vm.state.value.content).onBack()
@@ -121568,10 +121826,10 @@ index 8a8f44aa3..a9696976f 100644
 +        return vm
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
 new file mode 100644
-index 000000000..e0b798835
+index 000000000..1e0ebba18
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,420 @@
 +package co.electriccoin.zcash.ui.screen.restore.height
 +
 +import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
@@ -121741,7 +121999,7 @@ index 000000000..e0b798835
 +                estimate.await()
 +            }
 +            observe(date, date.state) {
-+                assertNotNull(date.state.value.content).primaryButton.onClick()
++                assertNotNull(date.state.value.content).confirmSelection { true }
 +                runCurrent()
 +                coVerify(exactly = 1) { SdkSynchronizer.estimateBirthdayHeight(any(), any(), VersionInfo.NETWORK) }
 +                assertNotNull(date.state.value.content?.secondaryButton).onClick()
@@ -121800,11 +122058,14 @@ index 000000000..e0b798835
 +                    state().onYearMonthChange(initial)
 +                    runCurrent()
 +                    val original = state()
-+                    original.primaryButton.onClick()
++                    original.confirmSelection { false }
++                    runCurrent()
++                    assertFalse(state().primaryButton.isLoading)
++                    original.confirmSelection { true }
 +                    runCurrent()
 +                    assertTrue(state().primaryButton.isLoading)
 +                    original.onYearMonthChange(earlier)
-+                    original.primaryButton.onClick()
++                    original.confirmSelection { true }
 +                    delayed.complete(BlockHeight.new(target))
 +                    runCurrent()
 +
@@ -121814,11 +122075,14 @@ index 000000000..e0b798835
 +
 +                    coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) } returns
 +                        BlockHeight.new(earlierHeight)
-+                    state().primaryButton.onClick()
++                    var wheelsConfirmSelection = true
++                    state().confirmSelection { wheelsConfirmSelection }
 +                    runCurrent()
 +                    val staged = assertNotNull(queue.commands.value[entry])
 +                    assertTrue(staged.isStillAllowed())
 +                    assertEquals(listOf(expected), assertIs<NavigationCommand.Forward>(staged.buildCommand()).routes)
++                    wheelsConfirmSelection = false
++                    assertFalse(staged.isStillAllowed())
 +                    state().onYearMonthChange(nextSelection)
 +                    runCurrent()
 +                    assertNull(queue.commands.value[entry])
@@ -122207,7 +122471,7 @@ index 000000000..f96e90d79
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVMTest.kt
 new file mode 100644
-index 000000000..002acd649
+index 000000000..031f9a61a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVMTest.kt
 @@ -0,0 +1,386 @@
@@ -122470,7 +122734,7 @@ index 000000000..002acd649
 +                .also { viewModels += it }
 +            assertNotNull(date.state.value.content).onYearMonthChange(month)
 +            val picked = assertNotNull(date.state.first { it.content?.selection == month }.content)
-+            picked.primaryButton.onClick()
++            picked.confirmSelection { true }
 +
 +            val failed = date.state.first { it.error != null }
 +            assertEquals(month, failed.content?.selection)
@@ -122533,7 +122797,7 @@ index 000000000..002acd649
 +                ErrorMapperUseCase(mockk(), mockk(), mockk(relaxed = true)),
 +            ).also { viewModels += it }
 +            val state = assertNotNull(date.state.value.content)
-+            state.primaryButton.onClick()
++            state.confirmSelection { true }
 +            started.await()
 +
 +            state.onBack()

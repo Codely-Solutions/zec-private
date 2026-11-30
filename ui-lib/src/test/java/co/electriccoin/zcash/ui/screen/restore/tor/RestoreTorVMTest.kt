@@ -257,7 +257,7 @@ class RestoreTorVMTest {
                 .also { viewModels += it }
             assertNotNull(date.state.value.content).onYearMonthChange(month)
             val picked = assertNotNull(date.state.first { it.content?.selection == month }.content)
-            picked.primaryButton.onClick()
+            picked.confirmSelection { true }
 
             val failed = date.state.first { it.error != null }
             assertEquals(month, failed.content?.selection)
@@ -320,7 +320,7 @@ class RestoreTorVMTest {
                 ErrorMapperUseCase(mockk(), mockk(), mockk(relaxed = true)),
             ).also { viewModels += it }
             val state = assertNotNull(date.state.value.content)
-            state.primaryButton.onClick()
+            state.confirmSelection { true }
             started.await()
 
             state.onBack()

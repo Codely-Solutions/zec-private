@@ -93,8 +93,8 @@ class HWDateVM(
                     text = stringRes(R.string.general_next),
                     isLoading = isLoading,
                     isEnabled = !isLoading,
-                    onClick = { onEstimateClick(yearMonth) },
                 ),
+            confirmSelection = { onEstimateClick(yearMonth, it) },
             secondaryButton =
                 ButtonState(
                     text = branding.enterBlockHeightManually,
@@ -111,23 +111,23 @@ class HWDateVM(
             secondaryButtonTestTag = branding.enterManuallyTestTag,
         )
 
-    private fun onEstimateClick(yearMonth: YearMonth) =
+    private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) =
         estimateLce.guardLoading {
-            if (yearMonth != selection.value) return@guardLoading
+            if (yearMonth != selection.value || !stillSelected()) return@guardLoading
             if (backJob?.isActive == true || finalizationLce.state.value.loading ||
                 createHWWalletAccount.committedBirthday(args.enrollment) != null
             ) {
                 return@guardLoading
             }
-            estimateLce.execute { estimateBirthday(yearMonth) }
+            estimateLce.execute { estimateBirthday(yearMonth, stillSelected) }
         }
 
-    private suspend fun estimateBirthday(yearMonth: YearMonth) {
-        if (yearMonth != selection.value || backJob?.isActive == true ||
-            createHWWalletAccount.committedBirthday(args.enrollment) != null
-        ) {
-            return
+    private suspend fun estimateBirthday(yearMonth: YearMonth, stillSelected: () -> Boolean) {
+        val canEstimate = {
+            yearMonth == selection.value && backJob?.isActive != true && stillSelected() &&
+                createHWWalletAccount.committedBirthday(args.enrollment) == null
         }
+        if (!canEstimate()) return
         val instant =
             yearMonth
                 .atDay(1)
@@ -142,8 +142,7 @@ class HWDateVM(
                 network = VersionInfo.NETWORK,
             )
         currentCoroutineContext().ensureActive()
-        if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return
-        navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { selection.value == yearMonth }) {
+        navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = canEstimate) {
             NavigationCommand.Forward(listOf(HWEstimationArgs(args.enrollment, bday.value)))
         }
     }

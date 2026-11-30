@@ -121,7 +121,7 @@ class HWEnrollmentVMTest {
             }
             val vm = dateVM(HWWalletEnrollment.Ledger, createAccount, router)
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
-            assertNotNull(vm.state.value.content).primaryButton.onClick()
+            assertNotNull(vm.state.value.content).confirmSelection { true }
             runCurrent()
             coVerify(exactly = 1) { SdkSynchronizer.estimateBirthdayHeight(any(), any(), VersionInfo.NETWORK) }
             assertNotNull(vm.state.value.content).onBack()

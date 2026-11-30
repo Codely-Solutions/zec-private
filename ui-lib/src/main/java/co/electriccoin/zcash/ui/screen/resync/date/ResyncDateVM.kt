@@ -82,8 +82,8 @@ class ResyncDateVM(
             ButtonState(
                 text = stringRes(R.string.general_next),
                 isLoading = isLoading,
-                onClick = { onEstimateClick(selection) },
             ),
+        confirmSelection = { onEstimateClick(selection, it) },
         secondaryButton =
             ButtonState(
                 text = stringRes(R.string.keystone_addHWWallet_enterManually),
@@ -100,10 +100,11 @@ class ResyncDateVM(
         selection = selection
     )
 
-    private fun onEstimateClick(yearMonth: YearMonth) {
-        if (yearMonth != selectedMonth() || navigationJob?.isActive == true) return
+    private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) {
+        val canEstimate = { yearMonth == selectedMonth() && navigationJob?.isActive != true && stillSelected() }
+        if (!canEstimate()) return
         estimateLce.execute {
-            if (yearMonth != selectedMonth() || navigationJob?.isActive == true) return@execute
+            if (!canEstimate()) return@execute
             val instant =
                 yearMonth
                     .atDay(1)
@@ -118,7 +119,7 @@ class ResyncDateVM(
                     network = VersionInfo.NETWORK
                 )
             currentCoroutineContext().ensureActive()
-            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { selectedMonth() == yearMonth }) {
+            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = canEstimate) {
                 NavigationCommand.Forward(listOf(ResyncEstimationArgs(uuid = args.uuid, blockHeight = height.value)))
             }
         }

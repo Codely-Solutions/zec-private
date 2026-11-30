@@ -167,7 +167,7 @@ class RestoreHeightBoundaryReviewTest {
                 estimate.await()
             }
             observe(date, date.state) {
-                assertNotNull(date.state.value.content).primaryButton.onClick()
+                assertNotNull(date.state.value.content).confirmSelection { true }
                 runCurrent()
                 coVerify(exactly = 1) { SdkSynchronizer.estimateBirthdayHeight(any(), any(), VersionInfo.NETWORK) }
                 assertNotNull(date.state.value.content?.secondaryButton).onClick()
@@ -226,11 +226,14 @@ class RestoreHeightBoundaryReviewTest {
                     state().onYearMonthChange(initial)
                     runCurrent()
                     val original = state()
-                    original.primaryButton.onClick()
+                    original.confirmSelection { false }
+                    runCurrent()
+                    assertFalse(state().primaryButton.isLoading)
+                    original.confirmSelection { true }
                     runCurrent()
                     assertTrue(state().primaryButton.isLoading)
                     original.onYearMonthChange(earlier)
-                    original.primaryButton.onClick()
+                    original.confirmSelection { true }
                     delayed.complete(BlockHeight.new(target))
                     runCurrent()
 
@@ -240,11 +243,14 @@ class RestoreHeightBoundaryReviewTest {
 
                     coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) } returns
                         BlockHeight.new(earlierHeight)
-                    state().primaryButton.onClick()
+                    var wheelsConfirmSelection = true
+                    state().confirmSelection { wheelsConfirmSelection }
                     runCurrent()
                     val staged = assertNotNull(queue.commands.value[entry])
                     assertTrue(staged.isStillAllowed())
                     assertEquals(listOf(expected), assertIs<NavigationCommand.Forward>(staged.buildCommand()).routes)
+                    wheelsConfirmSelection = false
+                    assertFalse(staged.isStillAllowed())
                     state().onYearMonthChange(nextSelection)
                     runCurrent()
                     assertNull(queue.commands.value[entry])

@@ -1,0 +1,74 @@
+package co.electriccoin.zcash.ui.screen.common
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import co.electriccoin.zcash.ui.design.component.ButtonState
+import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.design.util.stringRes
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.YearMonth
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class BirthdayPickerSelectionTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun measuredWheelChangeRevokesConfirmationBeforeTheScreenAcceptsItsDate() {
+        val initial = YearMonth.of(2020, 4)
+        val changed = initial.plusMonths(1)
+        val selected = mutableStateOf(initial)
+        var proposed = initial
+        var confirmed: (() -> Boolean)? = null
+        compose.setContent {
+            ZcashTheme {
+                BirthdayPickerView(
+                    BirthdayPickerState(
+                        title = null,
+                        message = stringRes("Choose a month"),
+                        logo = null,
+                        selection = selected.value,
+                        onYearMonthChange = { proposed = it },
+                        primaryButton = ButtonState(stringRes("Next")),
+                        confirmSelection = { confirmed = it },
+                        secondaryButton = null,
+                        dialogButton = null,
+                        onBack = {},
+                    )
+                )
+            }
+        }
+        val next = compose.onNodeWithText("Next")
+        next.assertIsEnabled().performClick()
+        val original = compose.runOnIdle { assertNotNull(confirmed) }
+        compose.runOnIdle { assertTrue(original()) }
+
+        compose.onAllNodes(hasScrollToIndexAction())[0].performScrollToIndex(4)
+        next.assertIsNotEnabled()
+        compose.runOnIdle {
+            assertEquals(changed, proposed)
+            assertFalse(original())
+            selected.value = proposed
+        }
+        next.assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertTrue(assertNotNull(confirmed)())
+            assertFalse(original())
+        }
+    }
+}
