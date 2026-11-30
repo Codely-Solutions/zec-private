@@ -33,6 +33,7 @@ import co.electriccoin.zcash.ui.MainAppGraph
 import co.electriccoin.zcash.ui.BiometricActivity
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiUseCase
 import co.electriccoin.zcash.ui.common.model.OnboardingState
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
@@ -79,6 +80,8 @@ class ProjectReviewAppAccessTest {
     private val copyLabel get() = context.getString(R.string.recovery_copy_phrase)
     private val biometricCreations = AtomicInteger()
     private val biometricRequests = AtomicInteger()
+    private val cancelledBiometricRequest = AtomicInteger()
+    private val approvedBiometricRequest = AtomicInteger()
     private var actualBiometrics: BiometricRepository? = null
     private var diagnosticMode = false
     private var diagnosticFallbackUsed = false
@@ -99,10 +102,14 @@ class ProjectReviewAppAccessTest {
                 report("biometric_request_$number")
                 try {
                     actual.requestBiometrics(request)
+                    approvedBiometricRequest.set(number)
                     report("biometric_request_${number}_approved")
                 } catch (error: Exception) {
                     val outcome = when (error) {
-                        is BiometricsCancelledException -> "cancelled"
+                        is BiometricsCancelledException -> {
+                            cancelledBiometricRequest.set(number)
+                            "cancelled"
+                        }
                         is BiometricsFailureException -> "failed"
                         is kotlinx.coroutines.CancellationException -> "coroutine_cancelled"
                         else -> "error"
@@ -223,13 +230,23 @@ class ProjectReviewAppAccessTest {
             check(!hasLabel(resetLabel) && residue.all(File::isFile))
             enterPin(pin)
             tap(waitForBounds("recovery Reset", requireClick = true) { matchesLabel(it, resetLabel) })
-            requestWalletlessResetApproval()
+            val reset = dependency<ResetZashiUseCase>()
+            val firstRequest = requestWalletlessResetApproval()
             cancelCredentialEntry()
+            waitFor("Reset cancellation and original window") {
+                cancelledBiometricRequest.get() == firstRequest && !reset.isRunning.value &&
+                    !hasFocusedCredentialEntry() && onMain {
+                        activity.lifecycle.currentState == Lifecycle.State.RESUMED && activity.hasWindowFocus()
+                    }
+            }
             check(!ResetProgressStore.hasPendingMarker(context) && residue.all(File::isFile))
             report("walletless_reset_cancelled")
 
-            requestWalletlessResetApproval()
+            val secondRequest = requestWalletlessResetApproval()
+            check(secondRequest == firstRequest + 1)
+            check(!ResetProgressStore.hasPendingMarker(context) && residue.all(File::isFile))
             enterPin(pin)
+            waitFor("Reset credential approval") { approvedBiometricRequest.get() == secondRequest }
             withTimeout(WALLET_TIMEOUT_MILLIS) { repository.secretState.first { it == SecretState.NONE } }
             waitFor("completed reset") { !ResetProgressStore.hasPendingMarker(context) && residue.none(File::exists) }
             check(wallet.getPersistableWallet() == null)
@@ -306,12 +323,16 @@ class ProjectReviewAppAccessTest {
             check(file.isFile)
         }
 
-    private suspend fun requestWalletlessResetApproval() {
+    private suspend fun requestWalletlessResetApproval(): Int {
         val confirm = context.getString(co.electriccoin.zcash.ui.design.R.string.general_confirm)
         val erase = context.getString(R.string.deleteWallet_actionButtonTitle)
-        tap(waitForBounds("confirm Reset", requireClick = true) { matchesLabel(it, confirm) })
-        tap(waitForBounds("approve Reset", requireClick = true) { matchesLabel(it, erase) })
+        val expected = biometricRequests.get() + 1
+        tap(waitForBounds("confirm Reset", requireClick = true, focusedWindow = true) { matchesLabel(it, confirm) })
+        automation.waitForIdle(250, 5_000)
+        tap(waitForBounds("approve Reset", requireClick = true, focusedWindow = true) { matchesLabel(it, erase) })
+        waitFor("Reset credential request $expected") { biometricRequests.get() == expected }
         waitForCredentialEntry()
+        return expected
     }
 
     private fun verifyBackgroundRelock(forceTimeout: Boolean) = runBlocking {
@@ -720,11 +741,12 @@ class ProjectReviewAppAccessTest {
     private suspend fun waitForBounds(
         label: String,
         requireClick: Boolean = false,
+        focusedWindow: Boolean = false,
         match: (AccessibilityNodeInfo) -> Boolean,
     ): Rect {
         var result: Rect? = null
         waitFor(label) {
-            result = findBounds(requireClick = requireClick, match = match)
+            result = findBounds(requireClick = requireClick, focusedWindow = focusedWindow, match = match)
             result != null
         }
         return checkNotNull(result)
@@ -743,6 +765,7 @@ class ProjectReviewAppAccessTest {
     private fun findBounds(
         requireClick: Boolean = false,
         performClick: Boolean = false,
+        focusedWindow: Boolean = false,
         match: (AccessibilityNodeInfo) -> Boolean
     ): Rect? {
         fun clickBounds(node: AccessibilityNodeInfo): Rect? {
@@ -784,6 +807,11 @@ class ProjectReviewAppAccessTest {
             node.recycle()
         }
 
+        if (focusedWindow) {
+            return automation.windows.firstNotNullOfOrNull { window ->
+                if (window.isActive && window.isFocused) window.root?.let(::search) else null
+            }
+        }
         return automation.windows.firstNotNullOfOrNull { it.root?.let(::search) }
             ?: automation.rootInActiveWindow?.let(::search)
     }
