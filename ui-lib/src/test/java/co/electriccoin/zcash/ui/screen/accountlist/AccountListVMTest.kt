@@ -39,6 +39,7 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -47,6 +48,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -298,7 +300,7 @@ class AccountListVMTest {
     }
 
     @Test
-    fun openingWalletOptionsRevokesAQueuedSelectionBeforeTheWrite() = runTest {
+    fun returningFromWalletOptionsDoesNotReviveAQueuedSelection() = runTest {
         val entry = ActiveNavigationEntry("account-picker", null)
         val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
         val navigation = mockk<NavigationRouter>(relaxed = true) {
@@ -312,9 +314,11 @@ class AccountListVMTest {
             coEvery { selectAccountIfAllowed(target, any()) } coAnswers {
                 val canCommit = secondArg<() -> Boolean>()
                 assertTrue(canCommit())
-                releaseWrite.await()
-                assertFalse(canCommit())
-                false
+                withContext(NonCancellable) {
+                    releaseWrite.await()
+                    assertFalse(canCommit())
+                    false
+                }
             }
         }
         val vm = vm(accounts, SelectWalletAccountUseCase(data, navigation), navigation, sourceEntryId = entry.id)
@@ -326,9 +330,9 @@ class AccountListVMTest {
 
         assertNotNull(row.trailingAction).onClick()
         active.value = ActiveNavigationEntry("wallet-options", null)
-        releaseWrite.complete(Unit)
         runCurrent()
         active.value = entry
+        releaseWrite.complete(Unit)
         runCurrent()
 
         assertTrue(assertNotNull(vm.state.value.sections).first().items.single().isSelected)

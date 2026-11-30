@@ -63905,7 +63905,7 @@ index 9e30ea23f..8d19fc756 100644
 - */
 +/** The wallet sections, in display order. */
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
-index cf6e70098..873e26a18 100644
+index cf6e70098..27a49fcf2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
@@ -63951,7 +63951,36 @@ index cf6e70098..873e26a18 100644
 -                    onAccountClick(account.sdkAccount.accountUuid)
 +                account.sdkAccount.accountUuid.let { uuid ->
 +                    onAccountClicks.getOrPut(uuid) { { selectAccount(uuid) } }
-@@ -117,8 +139,20 @@ class AccountListVM(
+@@ -94,8 +116,8 @@ class AccountListVM(
+-                when (account) {
+-                    is ZodlAccount -> {
+-                        null
+-                    }
+-
+-                    is KeystoneAccount, is LedgerAccount -> {
+-                        onOptionsClicks.getOrPut(account.sdkAccount.accountUuid) {
+-                            onHardwareWalletOptionsClick(account.sdkAccount.accountUuid)
++                if (account is ZodlAccount) {
++                    null
++                } else {
++                    onOptionsClicks.getOrPut(account.sdkAccount.accountUuid) {
++                        val key = account.sdkAccount.accountUuid.toStorageKeyId()
++                        val route = when (account) {
++                            is ViewOnlyAccount -> EditAccountArgs(accountKeyId = key)
++                            else -> WalletOptionsArgs(accountKeyId = key)
+@@ -102,0 +125,2 @@ class AccountListVM(
++                        val open: () -> Unit = { openOtherAction { navigationRouter.forward(route) } }
++                        open
+@@ -104,7 +128 @@ class AccountListVM(
+-
+-                    is ViewOnlyAccount -> {
+-                        onOptionsClicks.getOrPut(account.sdkAccount.accountUuid) {
+-                            onEditClick(account.sdkAccount.accountUuid)
+-                        }
+-                    }
+-                },
++                }
+@@ -117,8 +135,20 @@ class AccountListVM(
 -    private fun onAccountClick(accountUuid: AccountUuid): () -> Unit =
 -        {
 -            viewModelScope.launch {
@@ -63980,9 +64009,21 @@ index cf6e70098..873e26a18 100644
 +                }
 +            } catch (_: IOException) {
 +                if (selection.isActive && accountStillAvailable()) showSelectionError(accountUuid)
-@@ -126,0 +161,15 @@ class AccountListVM(
+@@ -126,0 +157 @@ class AccountListVM(
 +    }
-+
+@@ -128,12 +159,13 @@ class AccountListVM(
+-    private fun onHardwareWalletOptionsClick(accountUuid: AccountUuid): () -> Unit =
+-        { navigationRouter.forward(WalletOptionsArgs(accountKeyId = accountUuid.toStorageKeyId())) }
+-
+-    /** Opens Edit Account, which changes a view-only account's colour and name. */
+-    private fun onEditClick(accountUuid: AccountUuid): () -> Unit =
+-        { navigationRouter.forward(EditAccountArgs(accountKeyId = accountUuid.toStorageKeyId())) }
+-
+-    /**
+-     * Opens the Keystone shop in the in-app browser on top of this screen, so closing the browser
+-     * returns to the wallet list.
+-     */
+-    private fun onKeystonePromoClick() = navigationRouter.forward(ExternalUrl(KEYSTONE_PROMO_URL))
 +    private fun showSelectionError(accountUuid: AccountUuid) {
 +        val dismiss = { mutableSelectionError.value = null }
 +        mutableSelectionError.value = AlertDialogState(
@@ -63996,24 +64037,29 @@ index cf6e70098..873e26a18 100644
 +            onDismissRequest = dismiss,
 +        )
 +    }
-@@ -135,6 +183,0 @@ class AccountListVM(
--    /**
--     * Opens the Keystone shop in the in-app browser on top of this screen, so closing the browser
--     * returns to the wallet list.
--     */
--    private fun onKeystonePromoClick() = navigationRouter.forward(ExternalUrl(KEYSTONE_PROMO_URL))
--
-@@ -147,4 +190,5 @@ class AccountListVM(
+@@ -145 +177 @@ class AccountListVM(
+-    private fun onAddAccountClick() = viewOnlyNavigator.forwardToAddAccount()
++    private fun onAddAccountClick() = openOtherAction(viewOnlyNavigator::forwardToAddAccount)
+@@ -147 +179,5 @@ class AccountListVM(
 -    private fun onBack() = navigationRouter.back()
--
++    private fun openOtherAction(action: () -> Unit) {
++        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
++        cancelSelection()
++        action()
++    }
+@@ -149,2 +185,3 @@ class AccountListVM(
 -    companion object {
 -        const val KEYSTONE_PROMO_URL = "https://keyst.one/shop/products/keystone-3-pro?discount=Zodl"
 +    private fun onBack() {
++        cancelSelection()
++        navigationRouter.backFrom(sourceEntryId)
+@@ -151,0 +189,7 @@ class AccountListVM(
++
++    private fun cancelSelection() {
 +        selectionJob?.cancel()
 +        mutableSelectionError.value = null
 +        navigationRouter.discardResultFrom(sourceEntryId)
-+        navigationRouter.backFrom(sourceEntryId)
-@@ -151,0 +196 @@ class AccountListVM(
++    }
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListView.kt
 index 9f381262b..6d970b7ba 100644
@@ -110048,7 +110094,7 @@ index 000000000..d111ace9b
 +    fun encoded(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
-index 708658383..1e979ef19 100644
+index 708658383..08047e8b8 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 @@ -7,0 +8 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -110061,14 +110107,17 @@ index 708658383..1e979ef19 100644
 +import io.mockk.coEvery
 @@ -36,0 +39 @@ import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
-@@ -46,0 +50 @@ import kotlinx.coroutines.test.setMain
+@@ -38,0 +42 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.NonCancellable
+@@ -46,0 +51,2 @@ import kotlinx.coroutines.test.setMain
++import kotlinx.coroutines.withContext
 +import java.io.IOException
-@@ -50,0 +55 @@ import kotlin.test.assertEquals
+@@ -50,0 +57 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
-@@ -260 +265 @@ class AccountListVMTest {
+@@ -260 +267 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(ledger, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(ledger, any()) }
-@@ -262,0 +268,70 @@ class AccountListVMTest {
+@@ -262,0 +270,72 @@ class AccountListVMTest {
 +    @Test
 +    fun aRejectedSelectionKeepsTheCurrentWalletUntilRetrySucceeds() = runTest {
 +        val current = zodl(id = 1, isSelected = true)
@@ -110102,7 +110151,7 @@ index 708658383..1e979ef19 100644
 +    }
 +
 +    @Test
-+    fun openingWalletOptionsRevokesAQueuedSelectionBeforeTheWrite() = runTest {
++    fun returningFromWalletOptionsDoesNotReviveAQueuedSelection() = runTest {
 +        val entry = ActiveNavigationEntry("account-picker", null)
 +        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
 +        val navigation = mockk<NavigationRouter>(relaxed = true) {
@@ -110116,9 +110165,11 @@ index 708658383..1e979ef19 100644
 +            coEvery { selectAccountIfAllowed(target, any()) } coAnswers {
 +                val canCommit = secondArg<() -> Boolean>()
 +                assertTrue(canCommit())
-+                releaseWrite.await()
-+                assertFalse(canCommit())
-+                false
++                withContext(NonCancellable) {
++                    releaseWrite.await()
++                    assertFalse(canCommit())
++                    false
++                }
 +            }
 +        }
 +        val vm = vm(accounts, SelectWalletAccountUseCase(data, navigation), navigation, sourceEntryId = entry.id)
@@ -110130,28 +110181,28 @@ index 708658383..1e979ef19 100644
 +
 +        assertNotNull(row.trailingAction).onClick()
 +        active.value = ActiveNavigationEntry("wallet-options", null)
-+        releaseWrite.complete(Unit)
 +        runCurrent()
 +        active.value = entry
++        releaseWrite.complete(Unit)
 +        runCurrent()
 +
 +        assertTrue(assertNotNull(vm.state.value.sections).first().items.single().isSelected)
 +        verify(exactly = 0) { navigation.back() }
 +    }
 +
-@@ -321 +396 @@ class AccountListVMTest {
+@@ -321 +400 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(updated, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(updated, any()) }
-@@ -358 +433 @@ class AccountListVMTest {
+@@ -358 +437 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(zodl, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(zodl, any()) }
-@@ -373 +448 @@ class AccountListVMTest {
+@@ -373 +452 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(zodl, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(zodl, any()) }
-@@ -402 +477 @@ class AccountListVMTest {
+@@ -402 +481 @@ class AccountListVMTest {
 -            coVerify(exactly = 0) { selectWalletAccount.invoke(any(), any()) }
 +            coVerify(exactly = 0) { selectWalletAccount.selectIfAllowed(any(), any()) }
-@@ -425,45 +500 @@ class AccountListVMTest {
+@@ -425,45 +504 @@ class AccountListVMTest {
 -            coVerify(exactly = 0) { selectWalletAccount.invoke(any(), any()) }
 -        }
 -
@@ -110198,11 +110249,11 @@ index 708658383..1e979ef19 100644
 -            }
 -            verify(exactly = 0) { navigationRouter.replace(*anyVararg()) }
 +            coVerify(exactly = 0) { selectWalletAccount.selectIfAllowed(any(), any()) }
-@@ -500 +530,0 @@ class AccountListVMTest {
+@@ -500 +534,0 @@ class AccountListVMTest {
 -            assertNull(state.keystonePromo)
-@@ -606,0 +637 @@ class AccountListVMTest {
+@@ -606,0 +641 @@ class AccountListVMTest {
 +        sourceEntryId: String? = null,
-@@ -623,0 +655 @@ class AccountListVMTest {
+@@ -623,0 +659 @@ class AccountListVMTest {
 +        sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt
 index db3854016..f6ec2dc90 100644

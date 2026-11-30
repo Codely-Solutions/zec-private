@@ -113,23 +113,19 @@ class AccountListVM(
                     onAccountClicks.getOrPut(uuid) { { selectAccount(uuid) } }
                 },
             onOptionsClick =
-                when (account) {
-                    is ZodlAccount -> {
-                        null
-                    }
-
-                    is KeystoneAccount, is LedgerAccount -> {
-                        onOptionsClicks.getOrPut(account.sdkAccount.accountUuid) {
-                            onHardwareWalletOptionsClick(account.sdkAccount.accountUuid)
+                if (account is ZodlAccount) {
+                    null
+                } else {
+                    onOptionsClicks.getOrPut(account.sdkAccount.accountUuid) {
+                        val key = account.sdkAccount.accountUuid.toStorageKeyId()
+                        val route = when (account) {
+                            is ViewOnlyAccount -> EditAccountArgs(accountKeyId = key)
+                            else -> WalletOptionsArgs(accountKeyId = key)
                         }
+                        val open: () -> Unit = { openOtherAction { navigationRouter.forward(route) } }
+                        open
                     }
-
-                    is ViewOnlyAccount -> {
-                        onOptionsClicks.getOrPut(account.sdkAccount.accountUuid) {
-                            onEditClick(account.sdkAccount.accountUuid)
-                        }
-                    }
-                },
+                }
         )
 
     /**
@@ -174,24 +170,27 @@ class AccountListVM(
         )
     }
 
-    private fun onHardwareWalletOptionsClick(accountUuid: AccountUuid): () -> Unit =
-        { navigationRouter.forward(WalletOptionsArgs(accountKeyId = accountUuid.toStorageKeyId())) }
-
-    /** Opens Edit Account, which changes a view-only account's colour and name. */
-    private fun onEditClick(accountUuid: AccountUuid): () -> Unit =
-        { navigationRouter.forward(EditAccountArgs(accountKeyId = accountUuid.toStorageKeyId())) }
-
     /**
      * Opens the "Add Account" options, which offer a hardware wallet only while a vendor is still
      * unconnected and always offer importing a viewing key.
      */
-    private fun onAddAccountClick() = viewOnlyNavigator.forwardToAddAccount()
+    private fun onAddAccountClick() = openOtherAction(viewOnlyNavigator::forwardToAddAccount)
+
+    private fun openOtherAction(action: () -> Unit) {
+        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
+        cancelSelection()
+        action()
+    }
 
     private fun onBack() {
+        cancelSelection()
+        navigationRouter.backFrom(sourceEntryId)
+    }
+
+    private fun cancelSelection() {
         selectionJob?.cancel()
         mutableSelectionError.value = null
         navigationRouter.discardResultFrom(sourceEntryId)
-        navigationRouter.backFrom(sourceEntryId)
     }
 
 }
