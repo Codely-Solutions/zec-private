@@ -28,6 +28,7 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveLedgerDevicesUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.TextFieldState
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.connectledger.common.ForegroundBluetoothResult
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceItemState
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceRowRole
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerInlineIssueState
@@ -85,6 +86,8 @@ class LedgerDeviceScanVM(
 
     private var connectJob: Job? = null
     private var backJob: Job? = null
+    private val bluetoothResult =
+        ForegroundBluetoothResult(viewModelScope, navigationRouter, sourceEntryId, ::acceptsDeviceCallback)
     private var connectionHandoffPending = false
 
     private var scanTimeoutJob: Job? = null
@@ -327,8 +330,8 @@ class LedgerDeviceScanVM(
     /**
      * The system dialog turned Bluetooth on; nothing but a fresh scan can find the device now.
      */
-    fun onBluetoothEnabled() {
-        if (acceptsDeviceCallback()) startScan()
+    fun onBluetoothEnabled() = bluetoothResult.deliver {
+        startScan()
     }
 
     private fun acceptsDeviceCallback() =
@@ -338,8 +341,7 @@ class LedgerDeviceScanVM(
      * The user declined the system dialog. The inline issue stayed on the page throughout, so only
      * the sheet has to come back.
      */
-    fun onBluetoothEnableDeclined() {
-        if (!acceptsDeviceCallback()) return
+    fun onBluetoothEnableDeclined() = bluetoothResult.deliver {
         internalState.update { it.copy(isSheetShown = it.issue != null) }
     }
 
@@ -483,6 +485,7 @@ class LedgerDeviceScanVM(
      */
     private fun onBack() {
         if (backJob?.isActive == true) return
+        bluetoothResult.cancel()
         cancelConnect()
         stopScan()
         internalState.update {

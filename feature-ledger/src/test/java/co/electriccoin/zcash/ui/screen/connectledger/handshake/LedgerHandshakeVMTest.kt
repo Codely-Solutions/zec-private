@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.ledger.LedgerBluetoothDevice
 import cash.z.ecc.android.sdk.ledger.LedgerDeviceModel
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ledger.R
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.LedgerPairingTimedOutException
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -31,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -438,6 +440,35 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
         }
 
     @Test
+    fun accountSelectionWaitingForWalletWriteStopsOnBack() = runTest(dispatcher) {
+        val entry = ActiveNavigationEntry("handshake", null)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns active }
+        val existing = mockk<WalletAccount>(relaxed = true)
+        val select = mockk<SelectWalletAccountUseCase>(relaxed = true)
+        val pair = mockk<PairLedgerDeviceUseCase> {
+            coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
+        }
+        val vm = vm(pair, select, navigationRouter = router, sourceEntryId = entry.id)
+        collect(vm)
+        runCurrent()
+
+        val releaseWrite = CompletableDeferred<Unit>()
+        backgroundScope.launch { enrollment.access.write(enrollment.owner) { releaseWrite.await() } }
+        runCurrent()
+        assertNotNull(vm.state.value.errorSheet?.primary).onClick()
+        runCurrent()
+        coVerify(exactly = 0) { select.invoke(any(), any()) }
+
+        vm.state.value.onBack()
+        runCurrent()
+        active.value = ActiveNavigationEntry("picker", null)
+        releaseWrite.complete(Unit)
+        runCurrent()
+        coVerify(exactly = 0) { select.invoke(any(), any()) }
+    }
+
+    @Test
     fun deniedPermissionsShowThePermissionsSheetAndGrantingThemRestartsTheHandshake() =
         runTest(dispatcher) {
             val pending = CompletableDeferred<PairLedgerDeviceResult>()
@@ -559,6 +590,9 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
     @Test
     fun bluetoothOffAsksTheSystemToTurnItOnAndRetriesOnceItIs() =
         runTest(dispatcher) {
+            val entry = ActiveNavigationEntry("handshake", null)
+            val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+            val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns active }
             var attempts = 0
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
@@ -570,7 +604,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
                         CompletableDeferred<PairLedgerDeviceResult>().await()
                     }
                 }
-            val vm = vm(pairLedgerDevice = pairLedgerDevice)
+            val vm = vm(pairLedgerDevice = pairLedgerDevice, navigationRouter = router, sourceEntryId = entry.id)
             collect(vm)
             runCurrent()
 
@@ -581,11 +615,20 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             assertNull(vm.state.value.errorSheet)
             assertEquals(1, vm.state.value.enableBluetoothRequestNonce)
 
+            active.value = entry.copy(hostResumed = false)
             vm.onBluetoothEnableDeclined()
+            runCurrent()
+            assertNull(vm.state.value.errorSheet)
+            active.value = entry
             runCurrent()
             assertNotNull(vm.state.value.errorSheet)
 
+            assertNotNull(vm.state.value.errorSheet?.primary).onClick()
+            active.value = entry.copy(hostResumed = false)
             vm.onBluetoothEnabled()
+            runCurrent()
+            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account) }
+            active.value = entry
             runCurrent()
             assertTrue(vm.state.value.isConnecting)
             coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account) }
@@ -617,6 +660,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             val vm = failingWith(mockk<LedgerException.UserRejected>(relaxed = true), navigationRouter)
 
             vm.state.value.onBack()
+            runCurrent()
 
             verify(exactly = 1) { navigationRouter.back() }
         }
@@ -793,6 +837,7 @@ abstract class LedgerHandshakeVMFixture {
         navigateToError: NavigateToErrorUseCase = mockk(relaxed = true),
         navigationRouter: NavigationRouter = mockk(relaxed = true),
         selectedDevice: LedgerBluetoothDevice? = device,
+        sourceEntryId: String? = null,
     ) = LedgerHandshakeVM(
         application = mockk<Application>(relaxed = true),
         pairLedgerDevice = pairLedgerDevice,
@@ -805,6 +850,7 @@ abstract class LedgerHandshakeVMFixture {
             },
         navigateToError = navigateToError,
         navigationRouter = navigationRouter,
+        sourceEntryId = sourceEntryId,
     )
 }
 

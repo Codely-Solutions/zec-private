@@ -21,6 +21,7 @@ import co.electriccoin.zcash.ui.common.usecase.OpenLedgerZcashAppResult
 import co.electriccoin.zcash.ui.common.usecase.OpenLedgerZcashAppUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.connectledger.common.ForegroundBluetoothResult
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerIssueSheetBuilder
 import co.electriccoin.zcash.ui.screen.connectledger.common.toEnrollmentIssue
 import co.electriccoin.zcash.ui.screen.connectledger.handshake.LedgerHandshakeArgs
@@ -74,6 +75,8 @@ class LedgerOpenAppVM(
 
     private var openAppJob: Job? = null
     private var backJob: Job? = null
+    private val bluetoothResult =
+        ForegroundBluetoothResult(viewModelScope, navigationRouter, sourceEntryId, ::acceptsDeviceCallback)
     private var automaticStart: Job? = null
 
     val state: StateFlow<LedgerOpenAppState> =
@@ -185,8 +188,8 @@ class LedgerOpenAppVM(
     /**
      * The system dialog turned Bluetooth on, so the request can be tried again.
      */
-    fun onBluetoothEnabled() {
-        if (acceptsDeviceCallback()) startOpenApp()
+    fun onBluetoothEnabled() = bluetoothResult.deliver {
+        startOpenApp()
     }
 
     private fun acceptsDeviceCallback() =
@@ -195,8 +198,7 @@ class LedgerOpenAppVM(
     /**
      * The user declined the system dialog, so the Bluetooth sheet it was opened from comes back.
      */
-    fun onBluetoothEnableDeclined() {
-        if (!acceptsDeviceCallback()) return
+    fun onBluetoothEnableDeclined() = bluetoothResult.deliver {
         internalState.update { it.copy(isSheetShown = it.issue != null) }
     }
 
@@ -307,6 +309,7 @@ class LedgerOpenAppVM(
 
     private fun onBack() {
         if (backJob?.isActive == true) return
+        bluetoothResult.cancel()
         automaticStart?.cancel()
         cancelOpenApp()
         internalState.update { it.copy(phase = LedgerOpenAppPhase.IDLE) }

@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
 import co.electriccoin.zcash.ui.screen.connecthw.neworactive.HWNewOrActiveArgs
+import co.electriccoin.zcash.ui.screen.connectledger.common.ForegroundBluetoothResult
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerErrorSheetState
 import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerIssueSheetBuilder
 import co.electriccoin.zcash.ui.screen.connectledger.common.ledgerAlreadyAddedSheet
@@ -77,7 +78,10 @@ class LedgerHandshakeVM(
     private val internalState = MutableStateFlow(LedgerHandshakeInternalState())
 
     private var handshakeJob: Job? = null
+    private var selectAccountJob: Job? = null
     private var backJob: Job? = null
+    private val bluetoothResult =
+        ForegroundBluetoothResult(viewModelScope, navigationRouter, sourceEntryId, ::acceptsDeviceCallback)
     private var automaticStart: Job? = null
 
     val state: StateFlow<LedgerHandshakeState> =
@@ -214,8 +218,8 @@ class LedgerHandshakeVM(
     /**
      * The system dialog turned Bluetooth on, so the handshake can be tried again.
      */
-    fun onBluetoothEnabled() {
-        if (acceptsDeviceCallback()) startHandshake()
+    fun onBluetoothEnabled() = bluetoothResult.deliver {
+        startHandshake()
     }
 
     private fun acceptsDeviceCallback() =
@@ -224,8 +228,7 @@ class LedgerHandshakeVM(
     /**
      * The user declined the system dialog, so the Bluetooth sheet it was opened from comes back.
      */
-    fun onBluetoothEnableDeclined() {
-        if (!acceptsDeviceCallback()) return
+    fun onBluetoothEnableDeclined() = bluetoothResult.deliver {
         internalState.update { it.copy(isSheetShown = it.issue != null) }
     }
 
@@ -337,9 +340,11 @@ class LedgerHandshakeVM(
         }
     }
 
-    private fun onGoToAccountClick(existing: ExistingLedgerAccount) =
-        viewModelScope.launch {
+    private fun onGoToAccountClick(existing: ExistingLedgerAccount) {
+        if (!acceptsDeviceCallback() || selectAccountJob?.isActive == true) return
+        selectAccountJob = viewModelScope.launch {
             val selected = walletEnrollment.write(existing.owner) {
+                if (!acceptsDeviceCallback() || internalState.value.alreadyAdded != existing) return@write false
                 selectWalletAccount(existing.account, navigateBack = false)
                 true
             }
@@ -347,15 +352,17 @@ class LedgerHandshakeVM(
                 navigationRouter.stageResultFrom(sourceEntryId, { walletEnrollment.permits(existing.owner) }) {
                     NavigationCommand.BackToRoot
                 }
-            } else {
+            } else if (acceptsDeviceCallback() && internalState.value.alreadyAdded == existing) {
                 showIssue(LedgerIssue.unknownWithoutRetry)
             }
         }
+    }
 
     /**
      * Re-launches the runtime request the screen owns.
      */
     private fun onRequestPermissionsAgainClick() {
+        if (!acceptsDeviceCallback()) return
         internalState.update {
             it.copy(
                 isSheetShown = false,
@@ -370,6 +377,7 @@ class LedgerHandshakeVM(
      * granted restarts the handshake through the screen's ON_RESUME hook.
      */
     private fun onOpenSettingsClick() {
+        if (!acceptsDeviceCallback()) return
         internalState.update { it.copy(isSheetShown = false, phase = LedgerHandshakePhase.PERMISSION) }
         getApplication<Application>().startActivity(
             SettingsUtil.newSettingsIntent(getApplication<Application>().packageName)
@@ -377,6 +385,7 @@ class LedgerHandshakeVM(
     }
 
     private fun onEnableBluetoothClick() {
+        if (!acceptsDeviceCallback()) return
         internalState.update {
             it.copy(
                 isSheetShown = false,
@@ -395,6 +404,8 @@ class LedgerHandshakeVM(
      */
     private fun onBack() {
         if (backJob?.isActive == true) return
+        bluetoothResult.cancel()
+        selectAccountJob?.cancel()
         automaticStart?.cancel()
         cancelHandshake()
         backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }

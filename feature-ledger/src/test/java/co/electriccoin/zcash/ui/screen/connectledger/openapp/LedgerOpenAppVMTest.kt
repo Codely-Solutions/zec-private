@@ -340,8 +340,25 @@ class LedgerOpenAppVMTest {
         coVerify(exactly = 0) { open.invoke() }
         assertNull(vm.state.value.errorSheet)
 
-        active.value = ActiveNavigationEntry("open", null)
+        val entry = ActiveNavigationEntry("open", null)
+        active.value = entry.copy(hostResumed = false)
         vm.onBluetoothEnabled()
+        runCurrent()
+        coVerify(exactly = 0) { open.invoke() }
+        active.value = ActiveNavigationEntry("replacement", null)
+        runCurrent()
+        active.value = entry
+        runCurrent()
+        coVerify(exactly = 0) { open.invoke() }
+
+        active.value = entry.copy(hostResumed = false)
+        vm.onBluetoothEnabled()
+        active.value = entry
+        runCurrent()
+        coVerify(exactly = 1) { open.invoke() }
+        active.value = entry.copy(hostResumed = false)
+        runCurrent()
+        active.value = entry
         runCurrent()
         coVerify(exactly = 1) { open.invoke() }
     }

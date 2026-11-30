@@ -5,6 +5,7 @@ import cash.z.ecc.android.sdk.exception.LedgerException
 import cash.z.ecc.android.sdk.ledger.LedgerBluetoothDevice
 import cash.z.ecc.android.sdk.ledger.LedgerDeviceModel
 import co.electriccoin.zcash.ledger.R
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.provider.LEDGER_SCAN_TIMEOUT
 import co.electriccoin.zcash.ui.common.repository.LedgerPairingRepository
@@ -513,6 +514,9 @@ class LedgerDeviceScanVMTest {
     @Test
     fun bluetoothOffAsksTheSystemToTurnItOnAndScansOnceItIs() =
         runTest(dispatcher) {
+            val entry = ActiveNavigationEntry("scan", null)
+            val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+            val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns active }
             val observeLedgerDevices =
                 mockk<ObserveLedgerDevicesUseCase>(relaxed = true) {
                     every { this@mockk.invoke() } returnsMany
@@ -521,7 +525,11 @@ class LedgerDeviceScanVMTest {
                             devices,
                         )
                 }
-            val vm = vm(observeLedgerDevices = observeLedgerDevices)
+            val vm = vm(
+                observeLedgerDevices = observeLedgerDevices,
+                navigationRouter = router,
+                sourceEntryId = entry.id,
+            )
             collect(vm)
 
             vm.onPermissionsGranted()
@@ -536,7 +544,11 @@ class LedgerDeviceScanVMTest {
             assertNull(vm.state.value.errorSheet)
             assertEquals(1, vm.state.value.enableBluetoothRequestNonce)
 
+            active.value = entry.copy(hostResumed = false)
             vm.onBluetoothEnableDeclined()
+            runCurrent()
+            assertNull(vm.state.value.errorSheet)
+            active.value = entry
             runCurrent()
             assertSheetTitle(vm, R.string.ledger_error_bluetoothOff_title)
             assertEquals(
@@ -544,7 +556,12 @@ class LedgerDeviceScanVMTest {
                 assertNotNull(vm.state.value.inlineIssue).title.resourceId()
             )
 
+            assertNotNull(vm.state.value.errorSheet?.primary).onClick()
+            active.value = entry.copy(hostResumed = false)
             vm.onBluetoothEnabled()
+            runCurrent()
+            verify(exactly = 1) { observeLedgerDevices.invoke() }
+            active.value = entry
             runCurrent()
             verify(exactly = 2) { observeLedgerDevices.invoke() }
             assertTrue(vm.state.value.isScanning)
@@ -706,6 +723,7 @@ class LedgerDeviceScanVMTest {
         ledgerRepairTargetRepository: LedgerRepairTargetRepository = LedgerRepairTargetRepositoryImpl(),
         navigateToError: NavigateToErrorUseCase = mockk(relaxed = true),
         navigationRouter: NavigationRouter = mockk(relaxed = true),
+        sourceEntryId: String? = null,
     ) = LedgerDeviceScanVM(
         application = mockk<Application>(relaxed = true),
         observeLedgerDevices = observeLedgerDevices,
@@ -715,5 +733,6 @@ class LedgerDeviceScanVMTest {
         ledgerRepairTargetRepository = ledgerRepairTargetRepository,
         navigateToError = navigateToError,
         navigationRouter = navigationRouter,
+        sourceEntryId = sourceEntryId,
     )
 }
