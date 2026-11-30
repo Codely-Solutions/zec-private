@@ -129,15 +129,15 @@ fun ZashiYearMonthWheelDatePicker(
                 rowOffset = rowOffset,
                 onFocusItem = { measuredMonths, index ->
                     if (measuredMonths == state.months) {
-                        state = state.copy(selectedDate = state.selectedDate.withMonth(state.months[index].value))
+                        state = state.copy(selectedDate = state.selectedDate.withMonth(measuredMonths[index].value))
                         true
                     } else {
                         false
                     }
                 },
-                itemContent = {
+                itemContent = { month ->
                     Text(
-                        text = DateFormatSymbols().months[state.months[it].value - 1],
+                        text = DateFormatSymbols().months[month.value - 1],
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillParentMaxWidth(),
                         style = ZashiTypography.header6,
@@ -153,8 +153,8 @@ fun ZashiYearMonthWheelDatePicker(
                 domain = state.years,
                 selection = state.selectedYearIndex,
                 rowOffset = rowOffset,
-                onFocusItem = { _, index ->
-                    val year = state.years[index]
+                onFocusItem = { measuredYears, index ->
+                    val year = measuredYears[index]
                     val normalizedSelectedMonth =
                         getSelectedMonthForYear(
                             year = year,
@@ -171,9 +171,9 @@ fun ZashiYearMonthWheelDatePicker(
                         )
                     true
                 },
-                itemContent = {
+                itemContent = { year ->
                     Text(
-                        text = state.years[it].toString(),
+                        text = year.toString(),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillParentMaxWidth(),
                         style = ZashiTypography.header6,
@@ -263,14 +263,14 @@ private fun List<Month>.findClosest(target: Month): Month {
 
 @Suppress("MagicNumber", "ContentSlotReused")
 @Composable
-private fun WheelLazyList(
+private fun <T : Any> WheelLazyList(
     state: LazyListState,
-    domain: List<*>,
+    domain: List<T>,
     selection: Int,
     rowOffset: Int,
-    onFocusItem: (List<*>, Int) -> Boolean,
+    onFocusItem: (List<T>, Int) -> Boolean,
     modifier: Modifier = Modifier,
-    itemContent: @Composable LazyItemScope.(index: Int) -> Unit,
+    itemContent: @Composable LazyItemScope.(T) -> Unit,
 ) {
     val latestOnFocusItem by rememberUpdatedState(onFocusItem)
     val haptic = LocalHapticFeedback.current
@@ -357,9 +357,7 @@ private fun WheelLazyList(
                             },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (index - rowOffset in domain.indices) {
-                        itemContent(index - rowOffset)
-                    }
+                    domain.getOrNull(index - rowOffset)?.let { itemContent(it) }
                 }
             }
         }

@@ -89,8 +89,8 @@ class ShieldFundsUseCase(
             scope.launch {
                 walletTransport.whileOperating {
                     val selection = accountDataSource.confirmSelection(account) ?: return@whileOperating
-                    val approval = newApproval(account) { sameSession() && selection.canOperate() }
-                    val canShowResult = { sameSession() && selection.isSameSelection() }
+                    val approval = newApproval(account, isStillOrigin) { sameSession() && selection.canOperate() }
+                    val canShowResult = { sameSession() && selection.isSameSelection() && isStillOrigin() }
                     if (!canStartShield(approval, canStartHere)) return@whileOperating
                     messageAvailabilityDataSource.onShieldingInitiated()
 
@@ -137,7 +137,11 @@ class ShieldFundsUseCase(
         }
     }
 
-    private fun newApproval(account: WalletAccount, isCurrent: () -> Boolean): ShieldingApproval =
+    private fun newApproval(
+        account: WalletAccount,
+        canStartProposal: () -> Boolean,
+        isCurrent: () -> Boolean,
+    ): ShieldingApproval =
         ShieldingApproval(
             account = account,
             hasShieldableBalance = {
@@ -145,6 +149,7 @@ class ShieldFundsUseCase(
                     it.sdkAccount.accountUuid == account.sdkAccount.accountUuid && it.isShieldingAvailable == true
                 } == true
             },
+            canStartProposal = canStartProposal,
             remainsCurrent = isCurrent,
         )
 
@@ -184,11 +189,14 @@ class ShieldFundsUseCase(
         var created: ShieldTransactionProposal? = null
         try {
             val proposal = keystoneProposalRepository.createShieldProposal(approval).also { created = it }
+            requireShieldResultOwner(canShowResult)
             keystoneProposalRepository.createPCZTFromProposal(approval.account)
             approval.requireCurrent()
+            requireShieldResultOwner(canShowResult)
             keystoneProposalRepository.approveForSigning(proposal)
             navigationRouter.stageResultFrom(sourceEntryId, {
-                approval.isCurrent() && keystoneProposalRepository.transactionProposal.value === proposal
+                canShowResult() && approval.isCurrent() &&
+                    keystoneProposalRepository.transactionProposal.value === proposal
             }) {
                 NavigationCommand.Forward(listOf(SignKeystoneTransactionArgs))
             }
@@ -218,11 +226,13 @@ class ShieldFundsUseCase(
         var created: ShieldTransactionProposal? = null
         try {
             val proposal = ledgerProposalPipeline.createShieldProposal(approval).also { created = it }
+            requireShieldResultOwner(canShowResult)
             ledgerProposalPipeline.createPCZTFromProposal()
             approval.requireCurrent()
+            requireShieldResultOwner(canShowResult)
             ledgerProposalPipeline.approveForSigning(proposal)
             ledgerNavigator.forwardToSign(sourceEntryId) {
-                approval.isCurrent() && ledgerProposalPipeline.transactionProposal.value === proposal
+                canShowResult() && approval.isCurrent() && ledgerProposalPipeline.transactionProposal.value === proposal
             }
         } catch (e: CancellationException) {
             clearOwnedShield(
@@ -247,6 +257,10 @@ class ShieldFundsUseCase(
             }
         }
     }
+}
+
+private fun requireShieldResultOwner(canShowResult: () -> Boolean) {
+    if (!canShowResult()) throw CancellationException("The shielding action no longer owns this visit.")
 }
 
 private fun clearOwnedShield(

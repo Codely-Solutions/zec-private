@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -62,6 +63,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -222,6 +224,8 @@ class AccountDataSourceImpl(
         AccountSelectionAvailability(read?.generation ?: accountPreferenceReads.value, state)
     }.distinctUntilChanged()
 
+    private val accountRows = MutableStateFlow<List<WalletAccount>?>(null)
+
     /**
      * A null balances snapshot from the synchronizer propagates as null all the way through each
      * account's balance fields (never suppressed, never defaulted to zero) — a fresh wallet's
@@ -268,13 +272,15 @@ class AccountDataSourceImpl(
                     ?: flowOf(null)
             }.retainWhileWalletExists(persistableWalletProvider)
             .combine(currentSelection) { snapshot, read -> applyAccountSelection(snapshot, read) }
+            // A verified selection can immediately start work that reads the account rows.
+            .onEach { accountRows.value = it.rows }
             .stateIn(
                 scope = scope,
                 started = SharingStarted.Eagerly,
                 initialValue = AccountDisplay(null, SelectedAccountDisplay.Checking)
             )
 
-    override val allAccounts = accountDisplay.map { it.rows }.stateIn(scope, SharingStarted.Eagerly, null)
+    override val allAccounts = accountRows.asStateFlow()
     override val selectedAccountDisplay = accountDisplay.map { it.selection }.distinctUntilChanged()
 
     override val selectedAccount: Flow<WalletAccount?> =

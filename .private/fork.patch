@@ -38073,7 +38073,7 @@ index 930560c21..9484de023 100644
 -            )
 +            ).then(contentModifier)
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
-index 89bb46240..b22e8e94a 100644
+index 89bb46240..e68897802 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
 +++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
 @@ -19,0 +20 @@ import androidx.compose.runtime.Composable
@@ -38118,11 +38118,17 @@ index 89bb46240..b22e8e94a 100644
 +                rowOffset = rowOffset,
 +                onFocusItem = { measuredMonths, index ->
 +                    if (measuredMonths == state.months) {
-+                        state = state.copy(selectedDate = state.selectedDate.withMonth(state.months[index].value))
++                        state = state.copy(selectedDate = state.selectedDate.withMonth(measuredMonths[index].value))
 +                        true
 +                    } else {
 +                        false
 +                    }
+@@ -119 +138 @@ fun ZashiYearMonthWheelDatePicker(
+-                itemContent = {
++                itemContent = { month ->
+@@ -121 +140 @@ fun ZashiYearMonthWheelDatePicker(
+-                        text = DateFormatSymbols().months[state.months[it].value - 1],
++                        text = DateFormatSymbols().months[month.value - 1],
 @@ -132,0 +152,2 @@ fun ZashiYearMonthWheelDatePicker(
 +                state = yearList,
 +                domain = state.years,
@@ -38133,20 +38139,31 @@ index 89bb46240..b22e8e94a 100644
 -                onFocusItem = {
 -                    val year = state.years[it]
 +                rowOffset = rowOffset,
-+                onFocusItem = { _, index ->
-+                    val year = state.years[index]
++                onFocusItem = { measuredYears, index ->
++                    val year = measuredYears[index]
 @@ -152,0 +172 @@ fun ZashiYearMonthWheelDatePicker(
 +                    true
-@@ -247 +267,2 @@ private fun WheelLazyList(
+@@ -154 +174 @@ fun ZashiYearMonthWheelDatePicker(
+-                itemContent = {
++                itemContent = { year ->
+@@ -156 +176 @@ fun ZashiYearMonthWheelDatePicker(
+-                        text = state.years[it].toString(),
++                        text = year.toString(),
+@@ -246,2 +266,3 @@ private fun List<Month>.findClosest(target: Month): Month {
+-private fun WheelLazyList(
 -    itemCount: Int,
++private fun <T : Any> WheelLazyList(
 +    state: LazyListState,
-+    domain: List<*>,
++    domain: List<T>,
 @@ -249,3 +270,2 @@ private fun WheelLazyList(
 -    itemVerticalOffset: Int,
 -    onFocusItem: (Int) -> Unit,
 -    isInfiniteScroll: Boolean,
 +    rowOffset: Int,
-+    onFocusItem: (List<*>, Int) -> Boolean,
++    onFocusItem: (List<T>, Int) -> Boolean,
+@@ -253 +273 @@ private fun WheelLazyList(
+-    itemContent: @Composable LazyItemScope.(index: Int) -> Unit,
++    itemContent: @Composable LazyItemScope.(T) -> Unit,
 @@ -256 +275,0 @@ private fun WheelLazyList(
 -    val coroutineScope = rememberCoroutineScope()
 @@ -258,11 +277,9 @@ private fun WheelLazyList(
@@ -38210,20 +38227,20 @@ index 89bb46240..b22e8e94a 100644
 @@ -337 +350 @@ private fun WheelLazyList(
 -                            .height(height / rowCount)
 +                            .height(rowHeight)
-@@ -347,4 +360,2 @@ private fun WheelLazyList(
+@@ -347,5 +360 @@ private fun WheelLazyList(
 -                    if (isInfiniteScroll) {
 -                        itemContent(index % itemCount)
 -                    } else if (index >= rowOffsetCount && index < itemCount + rowOffsetCount) {
 -                        itemContent((index - rowOffsetCount) % itemCount)
-+                    if (index - rowOffset in domain.indices) {
-+                        itemContent(index - rowOffset)
-@@ -387,4 +398 @@ private fun calculateTranslationY(
+-                    }
++                    domain.getOrNull(index - rowOffset)?.let { itemContent(it) }
+@@ -387,4 +396 @@ private fun calculateTranslationY(
 -private fun calculateIndexToFocus(
 -    listState: LazyListState,
 -    height: Dp
 -): Int {
 +private fun calculateIndexToFocus(listState: LazyListState): Int {
-@@ -392,5 +400,2 @@ private fun calculateIndexToFocus(
+@@ -392,5 +398,2 @@ private fun calculateIndexToFocus(
 -    var index = currentItem?.index ?: 0
 -    if (currentItem?.offset != 0 && currentItem != null && currentItem.offset <= -height.value * 3 / 10) {
 -        index++
@@ -38231,7 +38248,7 @@ index 89bb46240..b22e8e94a 100644
 -    return index
 +    val index = currentItem?.index ?: 0
 +    return if (currentItem != null && -currentItem.offset * 2 >= currentItem.size) index + 1 else index
-@@ -398,0 +404,4 @@ private fun calculateIndexToFocus(
+@@ -398,0 +402,4 @@ private fun calculateIndexToFocus(
 +private fun LazyListState.isSettledAt(index: Int, rowOffset: Int, centerKey: String): Boolean =
 +    !isScrollInProgress && firstVisibleItemIndex == index && firstVisibleItemScrollOffset == 0 &&
 +        layoutInfo.visibleItemsInfo.any { it.index == index + rowOffset && it.key == centerKey }
@@ -46930,7 +46947,7 @@ index a6896cfd7..61a711eb6 100644
 -                    color = ZashiColors.Text.textLightSupport,
 +                    color = ZashiColors.HintTooltips.defaultFg,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
-index 4d388e80f..d030e299d 100644
+index 4d388e80f..5b12fc3e3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 @@ -14,0 +15 @@ import cash.z.ecc.android.sdk.model.UnifiedFullViewingKey
@@ -46949,7 +46966,11 @@ index 4d388e80f..d030e299d 100644
 -import kotlinx.coroutines.channels.ClosedSendChannelException
 @@ -45,0 +52 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -70,0 +78,11 @@ interface AccountDataSource {
+@@ -47,0 +55 @@ import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
+@@ -57,0 +66 @@ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.onEach
+@@ -70,0 +80,11 @@ interface AccountDataSource {
 +    val selectedAccountDisplay: Flow<SelectedAccountDisplay>
 +        get() = selectedAccount.map { account ->
 +            if (account == null) SelectedAccountDisplay.Checking
@@ -46961,27 +46982,27 @@ index 4d388e80f..d030e299d 100644
 +    val accountSelectionReadState: Flow<AccountSelectionAvailability>
 +        get() = flowOf(AccountSelectionAvailability(null, AccountSelectionReadState.VERIFIED))
 +
-@@ -76,0 +95,3 @@ interface AccountDataSource {
+@@ -76,0 +97,3 @@ interface AccountDataSource {
 +    /** Verifies the selected account against the SDK before approving an operation. */
 +    suspend fun confirmSelection(account: WalletAccount): ConfirmedAccountSelection?
 +
-@@ -82,0 +104,2 @@ interface AccountDataSource {
+@@ -82,0 +106,2 @@ interface AccountDataSource {
 +    suspend fun selectAccountIfAllowed(account: WalletAccount, canCommit: () -> Boolean): Boolean
 +
-@@ -83,0 +107 @@ interface AccountDataSource {
+@@ -83,0 +109 @@ interface AccountDataSource {
 +        synchronizer: Synchronizer,
-@@ -94,0 +119 @@ interface AccountDataSource {
+@@ -94,0 +121 @@ interface AccountDataSource {
 +        synchronizer: Synchronizer,
-@@ -113,0 +139 @@ interface AccountDataSource {
+@@ -113,0 +141 @@ interface AccountDataSource {
 +        synchronizer: Synchronizer,
-@@ -119 +145,5 @@ interface AccountDataSource {
+@@ -119 +147,5 @@ interface AccountDataSource {
 -    suspend fun requestNextShieldedAddress(): String
 +    /**
 +     * A best-effort request uses the selected account if it is ready, or returns null while it
 +     * loads. A strict request throws when it cannot obtain a fresh address from the requested account.
 +     */
 +    suspend fun requestNextShieldedAddress(requireFresh: Boolean = false, account: WalletAccount? = null): String?
-@@ -135,0 +166,17 @@ interface AccountDataSource {
+@@ -135,0 +168,17 @@ interface AccountDataSource {
 +data class AccountSelectionAvailability(val generation: Long?, val state: AccountSelectionReadState)
 +
 +enum class AccountSelectionReadState { CHECKING, VERIFIED, UNAVAILABLE }
@@ -46999,15 +47020,15 @@ index 4d388e80f..d030e299d 100644
 +    fun canOperate(): Boolean = isSameSelection() && usesCurrentSynchronizer()
 +}
 +
-@@ -143,0 +191,5 @@ class AccountDataSourceImpl(
+@@ -143,0 +193,5 @@ class AccountDataSourceImpl(
 +    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
 +    private val accountPreferenceReads: StateFlow<Long> = MutableStateFlow(0L),
 +    accountWalletAvailability: Flow<StoredWalletAvailabilityRead> =
 +        flowOf(StoredWalletAvailabilityRead(null, StoredWalletAvailability.PRESENT)),
 +    private val walletTransport: WalletTransportAccess,
-@@ -146 +197,0 @@ class AccountDataSourceImpl(
+@@ -146 +199,0 @@ class AccountDataSourceImpl(
 -    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-@@ -149,0 +201,24 @@ class AccountDataSourceImpl(
+@@ -149,0 +203,26 @@ class AccountDataSourceImpl(
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    private val selectedAccountRead = combine(accountWalletAvailability, accountPreferenceReads, ::Pair)
 +        .flatMapLatest { (wallet, generation) ->
@@ -47032,33 +47053,37 @@ index 4d388e80f..d030e299d 100644
 +        AccountSelectionAvailability(read?.generation ?: accountPreferenceReads.value, state)
 +    }.distinctUntilChanged()
 +
-@@ -157 +232 @@ class AccountDataSourceImpl(
++    private val accountRows = MutableStateFlow<List<WalletAccount>?>(null)
++
+@@ -157 +236 @@ class AccountDataSourceImpl(
 -    override val allAccounts: StateFlow<List<WalletAccount>?> =
 +    private val accountDisplay =
-@@ -160,0 +236 @@ class AccountDataSourceImpl(
+@@ -160,0 +240 @@ class AccountDataSourceImpl(
 +                val generation = accountPreferenceReads.value
-@@ -173 +248,0 @@ class AccountDataSourceImpl(
+@@ -173 +252,0 @@ class AccountDataSourceImpl(
 -                                        observeIsSelected(sdkAccount, allSdkAccounts),
-@@ -179 +253,0 @@ class AccountDataSourceImpl(
+@@ -179 +257,0 @@ class AccountDataSourceImpl(
 -                                        isSelected,
-@@ -186 +259,0 @@ class AccountDataSourceImpl(
+@@ -186 +263,0 @@ class AccountDataSourceImpl(
 -                                            isSelected = isSelected,
-@@ -193 +266 @@ class AccountDataSourceImpl(
+@@ -193 +270 @@ class AccountDataSourceImpl(
 -                            }.combineToFlow()
 +                            }.combineToFlow().map { AccountRows(generation, it) }
-@@ -196,2 +269,2 @@ class AccountDataSourceImpl(
+@@ -196,2 +273,4 @@ class AccountDataSourceImpl(
 -            }.map { it?.sortedDescending() }
 -            .retainWhileWalletExists(persistableWalletProvider)
 +            }.retainWhileWalletExists(persistableWalletProvider)
 +            .combine(currentSelection) { snapshot, read -> applyAccountSelection(snapshot, read) }
-@@ -201 +274 @@ class AccountDataSourceImpl(
++            // A verified selection can immediately start work that reads the account rows.
++            .onEach { accountRows.value = it.rows }
+@@ -201 +280 @@ class AccountDataSourceImpl(
 -                initialValue = null
 +                initialValue = AccountDisplay(null, SelectedAccountDisplay.Checking)
-@@ -203,0 +277,3 @@ class AccountDataSourceImpl(
-+    override val allAccounts = accountDisplay.map { it.rows }.stateIn(scope, SharingStarted.Eagerly, null)
+@@ -203,0 +283,3 @@ class AccountDataSourceImpl(
++    override val allAccounts = accountRows.asStateFlow()
 +    override val selectedAccountDisplay = accountDisplay.map { it.selection }.distinctUntilChanged()
 +
-@@ -209,0 +286,7 @@ class AccountDataSourceImpl(
+@@ -209,0 +292,7 @@ class AccountDataSourceImpl(
 +    override val signingAuthorityChanges: Flow<*>
 +        get() = combine(
 +            selectedAccountUUIDProvider.selectionChanges,
@@ -47066,7 +47091,7 @@ index 4d388e80f..d030e299d 100644
 +            walletTransport.authorityChanges,
 +        ) { _, synchronizer, _ -> synchronizer }
 +
-@@ -219,0 +303,18 @@ class AccountDataSourceImpl(
+@@ -219,0 +309,18 @@ class AccountDataSourceImpl(
 +    override suspend fun confirmSelection(account: WalletAccount) = withContext(Dispatchers.IO) {
 +        val sync = walletTransport.current(synchronizerProvider, waitForInitial = false) ?: return@withContext null
 +        runCatchingRecoverable {
@@ -47085,15 +47110,15 @@ index 4d388e80f..d030e299d 100644
 +        }.getOrNull()
 +    }
 +
-@@ -228,0 +330,5 @@ class AccountDataSourceImpl(
+@@ -228,0 +336,5 @@ class AccountDataSourceImpl(
 +    override suspend fun selectAccountIfAllowed(account: WalletAccount, canCommit: () -> Boolean): Boolean =
 +        withContext(Dispatchers.IO) {
 +            selectedAccountUUIDProvider.setUUIDIfAllowed(account.sdkAccount.accountUuid, canCommit)
 +        }
 +
-@@ -230,0 +337 @@ class AccountDataSourceImpl(
+@@ -230,0 +343 @@ class AccountDataSourceImpl(
 +        synchronizer: Synchronizer,
-@@ -237,15 +344,13 @@ class AccountDataSourceImpl(
+@@ -237,15 +350,13 @@ class AccountDataSourceImpl(
 -            synchronizerProvider
 -                .getSynchronizer()
 -                .importAccountByUfvk(
@@ -47122,18 +47147,18 @@ index 4d388e80f..d030e299d 100644
 +                    birthday = birthday,
 +                ),
 +            )
-@@ -262,0 +368 @@ class AccountDataSourceImpl(
+@@ -262,0 +374 @@ class AccountDataSourceImpl(
 +        synchronizer: Synchronizer,
-@@ -267 +372,0 @@ class AccountDataSourceImpl(
+@@ -267 +378,0 @@ class AccountDataSourceImpl(
 -            val synchronizer = synchronizerProvider.getSynchronizer()
-@@ -284 +389 @@ class AccountDataSourceImpl(
+@@ -284 +395 @@ class AccountDataSourceImpl(
 -                        .onFailure { log("failed to roll back the Ledger account import", it) }
 +                        .onFailure { log("failed to roll back the Ledger account import (${it.javaClass.simpleName})") }
-@@ -303,0 +409 @@ class AccountDataSourceImpl(
+@@ -303,0 +415 @@ class AccountDataSourceImpl(
 +        synchronizer: Synchronizer,
-@@ -309 +414,0 @@ class AccountDataSourceImpl(
+@@ -309 +420,0 @@ class AccountDataSourceImpl(
 -            val synchronizer = synchronizerProvider.getSynchronizer()
-@@ -354,0 +460,10 @@ class AccountDataSourceImpl(
+@@ -354,0 +466,10 @@ class AccountDataSourceImpl(
 +    override suspend fun requestNextShieldedAddress(requireFresh: Boolean, account: WalletAccount?): String? {
 +        val requestedAccount = account ?: allAccounts.value?.firstOrNull { it.isSelected }
 +        val address = requestedAccount?.let { rotateShieldedAddress(it) }
@@ -47144,7 +47169,7 @@ index 4d388e80f..d030e299d 100644
 +        }
 +    }
 +
-@@ -356,22 +471,17 @@ class AccountDataSourceImpl(
+@@ -356,22 +477,17 @@ class AccountDataSourceImpl(
 -    override suspend fun requestNextShieldedAddress(): String {
 -        var result: String? = null
 -        scope
@@ -47184,7 +47209,7 @@ index 4d388e80f..d030e299d 100644
 +            null
 +        } finally {
 +            responseChannel.close()
-@@ -391,7 +501,3 @@ class AccountDataSourceImpl(
+@@ -391,7 +507,3 @@ class AccountDataSourceImpl(
 -     * Between the cleared selection and the caller's next one there is a short window in which no
 -     * account UUID is stored and the selection falls back to the default account. DisconnectUseCase
 -     * and RemoveViewOnlyAccountUseCase close it by selecting the Zodl account right after this
@@ -47195,43 +47220,43 @@ index 4d388e80f..d030e299d 100644
 +     * With no surviving selected UUID, the account flow falls back to the default account.
 +     * Clearing the deleted UUID and explicit account selections serialize so a newer selection
 +     * survives account removal.
-@@ -415,3 +521 @@ class AccountDataSourceImpl(
+@@ -415,3 +527 @@ class AccountDataSourceImpl(
 -                if (selectedAccountUUIDProvider.getUUID() == accountUuid) {
 -                    selectedAccountUUIDProvider.clearUUID()
 -                }
 +                selectedAccountUUIDProvider.clearIfSelected(accountUuid)
-@@ -446 +550 @@ class AccountDataSourceImpl(
+@@ -446 +556 @@ class AccountDataSourceImpl(
 -            log(failureMessage, e)
 +            log("$failureMessage (${e.javaClass.simpleName})")
-@@ -483 +587 @@ class AccountDataSourceImpl(
+@@ -483 +593 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -487 +591 @@ class AccountDataSourceImpl(
+@@ -487 +597 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    isSelected = false,
-@@ -497 +601 @@ class AccountDataSourceImpl(
+@@ -497 +607 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -501 +605 @@ class AccountDataSourceImpl(
+@@ -501 +611 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    isSelected = false,
-@@ -515 +619 @@ class AccountDataSourceImpl(
+@@ -515 +625 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    isSelected = false,
-@@ -526 +630 @@ class AccountDataSourceImpl(
+@@ -526 +636 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -532 +636 @@ class AccountDataSourceImpl(
+@@ -532 +642 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    isSelected = false,
-@@ -536,0 +641 @@ class AccountDataSourceImpl(
+@@ -536,0 +647 @@ class AccountDataSourceImpl(
 +    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -539 +644,3 @@ class AccountDataSourceImpl(
+@@ -539 +650,3 @@ class AccountDataSourceImpl(
 -            ledgerAccountBindingProvider.observe(sdkAccount.accountUuid)
 +            accountPreferenceReads.flatMapLatest {
 +                ledgerAccountBindingProvider.observe(sdkAccount.accountUuid).recoverableReads().map { it.getOrNull() }
 +            }
-@@ -549,12 +656,30 @@ class AccountDataSourceImpl(
+@@ -549,12 +662,30 @@ class AccountDataSourceImpl(
 -    private fun observeIsSelected(sdkAccount: Account, allAccounts: List<Account>) =
 -        selectedAccountUUIDProvider
 -            .uuid
@@ -47274,13 +47299,13 @@ index 4d388e80f..d030e299d 100644
 +    private fun isSelected(sdkAccount: Account, uuid: AccountUuid?, count: Int, currentAccountList: Boolean) =
 +        sdkAccount.accountUuid == uuid ||
 +            (currentAccountList && (count == 1 || (uuid == null && !isOrchardOnlyAccount(sdkAccount))))
-@@ -565 +690 @@ class AccountDataSourceImpl(
+@@ -565 +696 @@ class AccountDataSourceImpl(
 -            log("deriving unified address for ${sdkAccount.accountUuid}")
 +            log("deriving a unified address")
-@@ -576 +701 @@ class AccountDataSourceImpl(
+@@ -576 +707 @@ class AccountDataSourceImpl(
 -            log("derived address $address for ${sdkAccount.accountUuid}")
 +            log("derived a unified address")
-@@ -598,6 +723,2 @@ class AccountDataSourceImpl(
+@@ -598,6 +729,2 @@ class AccountDataSourceImpl(
 -                        try {
 -                            it.responseChannel.send(address)
 -                            it.responseChannel.close()
@@ -47289,14 +47314,14 @@ index 4d388e80f..d030e299d 100644
 -                        }
 +                        it.responseChannel.trySend(address)
 +                        it.responseChannel.close()
-@@ -610,2 +731 @@ class AccountDataSourceImpl(
+@@ -610,2 +737 @@ class AccountDataSourceImpl(
 -                "retrying address derivation for ${sdkAccount.accountUuid}, attempt $attempt",
 -                cause as? Exception
 +                "retrying address derivation (${cause.javaClass.simpleName}), attempt $attempt"
-@@ -626 +746 @@ class AccountDataSourceImpl(
+@@ -626 +752 @@ class AccountDataSourceImpl(
 -    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String> =
 +    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String?> =
-@@ -628 +748,12 @@ class AccountDataSourceImpl(
+@@ -628 +754,12 @@ class AccountDataSourceImpl(
 -            emit(synchronizer.getTransparentAddress(sdkAccount))
 +            emit(resolveTransparentReceiver(
 +                mayOmit = isViewOnlyAccount(sdkAccount),
@@ -47310,7 +47335,7 @@ index 4d388e80f..d030e299d 100644
 +                    components.hasP2pkh
 +                },
 +            ))
-@@ -655,0 +787,13 @@ private data class AddressRequest(
+@@ -655,0 +793,13 @@ private data class AddressRequest(
 +private data class SelectedAccountRead(val generation: Long, val result: Result<AccountUuid?>)
 +
 +private data class AccountRows(val generation: Long, val accounts: List<WalletAccount>)
@@ -47324,12 +47349,12 @@ index 4d388e80f..d030e299d 100644
 +        is ViewOnlyAccount -> copy(isSelected = selected)
 +    }
 +
-@@ -659 +803 @@ private data class AccountSnapshot(
+@@ -659 +809 @@ private data class AccountSnapshot(
 -    val transparentAddress: String,
 +    val transparentAddress: String?,
-@@ -661 +804,0 @@ private data class AccountSnapshot(
+@@ -661 +810,0 @@ private data class AccountSnapshot(
 -    val isSelected: Boolean,
-@@ -665,0 +809,15 @@ private const val RETRY_DELAY = 3L
+@@ -665,0 +815,15 @@ private const val RETRY_DELAY = 3L
 +/** Omit only a receiver the SDK confirms the view-only key does not contain. */
 +// The public SDK has no typed missing-receiver exception; confirm the key components before omitting it.
 +@Suppress("TooGenericExceptionCaught")
@@ -47345,7 +47370,7 @@ index 4d388e80f..d030e299d 100644
 +    if (mayOmit && !hasTransparentReceiver()) null else throw failure
 +}
 +
-@@ -667,5 +825,2 @@ private const val RETRY_DELAY = 3L
+@@ -667,5 +831,2 @@ private const val RETRY_DELAY = 3L
 - * Upper bound on how long [AccountDataSourceImpl.requestNextShieldedAddress] waits for
 - * [AccountDataSourceImpl.observeUnifiedAddress]'s collector to deliver a rotated address. The
 - * collector can be unsubscribed during a [kotlinx.coroutines.flow.retryWhen] backoff, so an
@@ -47353,7 +47378,7 @@ index 4d388e80f..d030e299d 100644
 - * address.
 + * Bounds both submission to the rotation collector and delivery of the address. Receive can
 + * use the current address on timeout. A swap that requires a new address must get one first.
-@@ -720,0 +876,3 @@ class AccountDeletionException(
+@@ -720,0 +882,3 @@ class AccountDeletionException(
 +
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
@@ -48575,7 +48600,7 @@ index 000000000..c5b33634f
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
-index bf147a8b5..60e226179 100644
+index bf147a8b5..de1e1bcd1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/ProposalDataSource.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -48877,10 +48902,11 @@ index bf147a8b5..60e226179 100644
 -
 @@ -464,0 +549 @@ sealed interface SwapTransactionProposal : SendTransactionProposal {
 +    val fundingAccount: WalletAccount
-@@ -472,0 +558,18 @@ sealed interface SwapTransactionProposal : SendTransactionProposal {
+@@ -472,0 +558,19 @@ sealed interface SwapTransactionProposal : SendTransactionProposal {
 +class ShieldingApproval(
 +    val account: WalletAccount,
 +    private val hasShieldableBalance: () -> Boolean = { true },
++    private val canStartProposal: () -> Boolean = { true },
 +    private val remainsCurrent: () -> Boolean,
 +) {
 +    fun isCurrent(): Boolean = remainsCurrent()
@@ -48889,33 +48915,33 @@ index bf147a8b5..60e226179 100644
 +        check(isCurrent()) { "The shielding account changed. Review the current balance before shielding." }
 +    }
 +
-+    fun isReadyToPropose() = isCurrent() && hasShieldableBalance()
++    fun isReadyToPropose() = isCurrent() && hasShieldableBalance() && canStartProposal()
 +
 +    fun requireReadyToPropose() {
 +        check(isReadyToPropose()) { "Shielding requires the current account and an available transparent balance." }
 +    }
 +}
 +
-@@ -474,0 +578 @@ data class ShieldTransactionProposal(
+@@ -474,0 +579 @@ data class ShieldTransactionProposal(
 +    val approval: ShieldingApproval? = null,
-@@ -476,0 +581,4 @@ data class ShieldTransactionProposal(
+@@ -476,0 +582,4 @@ data class ShieldTransactionProposal(
 +fun TransactionProposal.requireCurrentShieldingApproval() {
 +    if (this is ShieldTransactionProposal) checkNotNull(approval).requireCurrent()
 +}
 +
-@@ -481 +589,2 @@ data class RegularTransactionProposal(
+@@ -481 +590,2 @@ data class RegularTransactionProposal(
 -    override val proposal: Proposal
 +    override val proposal: Proposal,
 +    val isDonation: Boolean = false,
-@@ -488 +597,2 @@ data class Zip321TransactionProposal(
+@@ -488 +598,2 @@ data class Zip321TransactionProposal(
 -    override val proposal: Proposal
 +    override val proposal: Proposal,
 +    val binaryMemoByteCount: Int? = null,
-@@ -496,0 +607 @@ data class ExactInputSwapTransactionProposal(
+@@ -496,0 +608 @@ data class ExactInputSwapTransactionProposal(
 +    override val fundingAccount: WalletAccount,
-@@ -504,0 +616 @@ data class ExactOutputSwapTransactionProposal(
+@@ -504,0 +617 @@ data class ExactOutputSwapTransactionProposal(
 +    override val fundingAccount: WalletAccount,
-@@ -519 +630,0 @@ data class MigrationSweepTransactionProposal(
+@@ -519 +631,0 @@ data class MigrationSweepTransactionProposal(
 -    val amount: Zatoshi,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/RestoreTimestampDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/RestoreTimestampDataSource.kt
 index 73bd49184..30ba47461 100644
@@ -64289,7 +64315,7 @@ index 73da2bea1..a8db96233 100644
 +                shieldFunds.confirm(account, closeCurrentScreen = false, sourceEntryId, stillCurrent).invoke()
 +            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
-index c6e75900c..3b72cb526 100644
+index c6e75900c..b1c1396a5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -64378,8 +64404,8 @@ index c6e75900c..3b72cb526 100644
 -                    }
 +                walletTransport.whileOperating {
 +                    val selection = accountDataSource.confirmSelection(account) ?: return@whileOperating
-+                    val approval = newApproval(account) { sameSession() && selection.canOperate() }
-+                    val canShowResult = { sameSession() && selection.isSameSelection() }
++                    val approval = newApproval(account, isStillOrigin) { sameSession() && selection.canOperate() }
++                    val canShowResult = { sameSession() && selection.isSameSelection() && isStillOrigin() }
 +                    if (!canStartShield(approval, canStartHere)) return@whileOperating
 +                    messageAvailabilityDataSource.onShieldingInitiated()
 +
@@ -64424,8 +64450,12 @@ index c6e75900c..3b72cb526 100644
 +                shieldZashiFunds(approval, outcomeEntryId, canShowResult)
 @@ -70,0 +137 @@ class ShieldFundsUseCase(
 +        }
-@@ -72,0 +140,11 @@ class ShieldFundsUseCase(
-+    private fun newApproval(account: WalletAccount, isCurrent: () -> Boolean): ShieldingApproval =
+@@ -72,0 +140,16 @@ class ShieldFundsUseCase(
++    private fun newApproval(
++        account: WalletAccount,
++        canStartProposal: () -> Boolean,
++        isCurrent: () -> Boolean,
++    ): ShieldingApproval =
 +        ShieldingApproval(
 +            account = account,
 +            hasShieldableBalance = {
@@ -64433,33 +64463,34 @@ index c6e75900c..3b72cb526 100644
 +                    it.sdkAccount.accountUuid == account.sdkAccount.accountUuid && it.isShieldingAvailable == true
 +                } == true
 +            },
++            canStartProposal = canStartProposal,
 +            remainsCurrent = isCurrent,
 +        )
 +
-@@ -74 +152,5 @@ class ShieldFundsUseCase(
+@@ -74 +157,5 @@ class ShieldFundsUseCase(
 -    private suspend fun shieldZashiFunds() {
 +    private suspend fun shieldZashiFunds(
 +        approval: ShieldingApproval,
 +        outcomeEntryId: String?,
 +        canShowResult: () -> Boolean,
 +    ) {
-@@ -76,2 +158,2 @@ class ShieldFundsUseCase(
+@@ -76,2 +163,2 @@ class ShieldFundsUseCase(
 -            zashiProposalRepository.createShieldProposal()
 -            when (val result = zashiProposalRepository.submit()) {
 +            val proposal = zashiProposalRepository.createShieldProposal(approval)
 +            when (val result = zashiProposalRepository.submit(proposal)) {
-@@ -82 +164 @@ class ShieldFundsUseCase(
+@@ -82 +169 @@ class ShieldFundsUseCase(
 -                    navigateToError(ErrorArgs.ShieldingError(result))
 +                    showShieldError(ErrorArgs.ShieldingError(result), outcomeEntryId, canShowResult)
-@@ -88,0 +171,2 @@ class ShieldFundsUseCase(
+@@ -88,0 +176,2 @@ class ShieldFundsUseCase(
 +        } catch (e: CancellationException) {
 +            throw e
-@@ -90,3 +174 @@ class ShieldFundsUseCase(
+@@ -90,3 +179 @@ class ShieldFundsUseCase(
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
 -        } finally {
 -            zashiProposalRepository.clear()
 +            showShieldError(ErrorArgs.ShieldingGeneralError(e), outcomeEntryId, canShowResult)
-@@ -97 +179,6 @@ class ShieldFundsUseCase(
+@@ -97 +184,6 @@ class ShieldFundsUseCase(
 -    private suspend fun createKeystoneShieldProposal() {
 +    private suspend fun createKeystoneShieldProposal(
 +        approval: ShieldingApproval,
@@ -64467,16 +64498,19 @@ index c6e75900c..3b72cb526 100644
 +        canShowResult: () -> Boolean,
 +    ) {
 +        var created: ShieldTransactionProposal? = null
-@@ -99,3 +186,14 @@ class ShieldFundsUseCase(
+@@ -99,3 +191,17 @@ class ShieldFundsUseCase(
 -            keystoneProposalRepository.createShieldProposal()
 -            keystoneProposalRepository.createPCZTFromProposal()
 -            navigationRouter.forward(SignKeystoneTransactionArgs)
 +            val proposal = keystoneProposalRepository.createShieldProposal(approval).also { created = it }
++            requireShieldResultOwner(canShowResult)
 +            keystoneProposalRepository.createPCZTFromProposal(approval.account)
 +            approval.requireCurrent()
++            requireShieldResultOwner(canShowResult)
 +            keystoneProposalRepository.approveForSigning(proposal)
 +            navigationRouter.stageResultFrom(sourceEntryId, {
-+                approval.isCurrent() && keystoneProposalRepository.transactionProposal.value === proposal
++                canShowResult() && approval.isCurrent() &&
++                    keystoneProposalRepository.transactionProposal.value === proposal
 +            }) {
 +                NavigationCommand.Forward(listOf(SignKeystoneTransactionArgs))
 +            }
@@ -64485,14 +64519,14 @@ index c6e75900c..3b72cb526 100644
 +                created, { keystoneProposalRepository.transactionProposal.value }, keystoneProposalRepository::clear
 +            )
 +            throw e
-@@ -103,2 +201,4 @@ class ShieldFundsUseCase(
+@@ -103,2 +209,4 @@ class ShieldFundsUseCase(
 -            keystoneProposalRepository.clear()
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
 +            clearOwnedShield(
 +                created, { keystoneProposalRepository.transactionProposal.value }, keystoneProposalRepository::clear
 +            )
 +            showShieldError(ErrorArgs.ShieldingGeneralError(e), sourceEntryId, canShowResult)
-@@ -113 +213,6 @@ class ShieldFundsUseCase(
+@@ -113 +221,6 @@ class ShieldFundsUseCase(
 -    private suspend fun createLedgerShieldProposal() {
 +    private suspend fun createLedgerShieldProposal(
 +        approval: ShieldingApproval,
@@ -64500,30 +64534,31 @@ index c6e75900c..3b72cb526 100644
 +        canShowResult: () -> Boolean,
 +    ) {
 +        var created: ShieldTransactionProposal? = null
-@@ -115 +220 @@ class ShieldFundsUseCase(
+@@ -115 +228,2 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.createShieldProposal()
 +            val proposal = ledgerProposalPipeline.createShieldProposal(approval).also { created = it }
-@@ -117 +222,5 @@ class ShieldFundsUseCase(
++            requireShieldResultOwner(canShowResult)
+@@ -117 +231,6 @@ class ShieldFundsUseCase(
 -            ledgerNavigator.forwardToSign()
 +            approval.requireCurrent()
++            requireShieldResultOwner(canShowResult)
 +            ledgerProposalPipeline.approveForSigning(proposal)
 +            ledgerNavigator.forwardToSign(sourceEntryId) {
-+                approval.isCurrent() && ledgerProposalPipeline.transactionProposal.value === proposal
++                canShowResult() && approval.isCurrent() && ledgerProposalPipeline.transactionProposal.value === proposal
 +            }
-@@ -119 +228,3 @@ class ShieldFundsUseCase(
+@@ -119 +238,3 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.clear()
 +            clearOwnedShield(
 +                created, { ledgerProposalPipeline.transactionProposal.value }, ledgerProposalPipeline::clear
 +            )
-@@ -122,2 +233,15 @@ class ShieldFundsUseCase(
+@@ -122,2 +243,4 @@ class ShieldFundsUseCase(
 -            ledgerProposalPipeline.clear()
 -            navigateToError(ErrorArgs.ShieldingGeneralError(e))
 +            clearOwnedShield(
 +                created, { ledgerProposalPipeline.transactionProposal.value }, ledgerProposalPipeline::clear
 +            )
 +            showShieldError(ErrorArgs.ShieldingGeneralError(e), sourceEntryId, canShowResult)
-+        }
-+    }
+@@ -125,0 +249,23 @@ class ShieldFundsUseCase(
 +    private fun showShieldError(args: ErrorArgs, outcomeEntryId: String?, canShowResult: () -> Boolean) {
 +        if (canShowResult()) {
 +            if (outcomeEntryId == null) {
@@ -64533,7 +64568,13 @@ index c6e75900c..3b72cb526 100644
 +                    NavigationCommand.Forward(listOf(navigateToError.stage(args)))
 +                }
 +            }
-@@ -126,0 +251,8 @@ class ShieldFundsUseCase(
++        }
++    }
++}
++
++private fun requireShieldResultOwner(canShowResult: () -> Boolean) {
++    if (!canShowResult()) throw CancellationException("The shielding action no longer owns this visit.")
++}
 +
 +private fun clearOwnedShield(
 +    created: ShieldTransactionProposal?,
@@ -64541,7 +64582,6 @@ index c6e75900c..3b72cb526 100644
 +    clear: () -> Unit,
 +) {
 +    if (created != null && current() === created) clear()
-+}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmissionProgressStore.kt
 new file mode 100644
 index 000000000..729032d8e
@@ -90258,7 +90298,7 @@ index 4e28ba3d9..7ffa64524 100644
 -                coEvery { isFlexaAvailable() } returns false
 -            },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
-index 5c72d78d5..761725b38 100644
+index 5c72d78d5..8f534f0a5 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 @@ -10,0 +11,4 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -90289,33 +90329,34 @@ index 5c72d78d5..761725b38 100644
 +import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
-@@ -32,0 +52,3 @@ import kotlinx.coroutines.runBlocking
+@@ -32,0 +52,4 @@ import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.test.UnconfinedTestDispatcher
 +import kotlinx.coroutines.test.advanceTimeBy
 +import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
-@@ -72,0 +95,5 @@ class AccountDataSourceImplTest {
+@@ -72,0 +96,5 @@ class AccountDataSourceImplTest {
 +        scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
 +        storedSelection: Flow<AccountUuid?> = flowOf(null),
 +        accountPreferenceReads: StateFlow<Long> = MutableStateFlow(0L),
 +        synchronizerFlow: MutableStateFlow<Synchronizer?>? = null,
 +        deriveAddress: suspend () -> String = { "unified-address" },
-@@ -78 +105 @@ class AccountDataSourceImplTest {
+@@ -78 +106 @@ class AccountDataSourceImplTest {
 -                coEvery { getCustomUnifiedAddress(any(), any()) } returns "unified-address"
 +                coEvery { getCustomUnifiedAddress(any(), any()) } coAnswers { deriveAddress() }
-@@ -81,0 +109 @@ class AccountDataSourceImplTest {
+@@ -81,0 +110 @@ class AccountDataSourceImplTest {
 +        val activeSynchronizer = synchronizerFlow?.also { it.value = synchronizer } ?: MutableStateFlow(synchronizer)
-@@ -84 +112 @@ class AccountDataSourceImplTest {
+@@ -84 +113 @@ class AccountDataSourceImplTest {
 -                every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
 +                every { this@mockk.synchronizer } returns activeSynchronizer
-@@ -88 +116 @@ class AccountDataSourceImplTest {
+@@ -88 +117 @@ class AccountDataSourceImplTest {
 -                every { uuid } returns MutableStateFlow(null)
 +                every { uuid } returns storedSelection
-@@ -98,0 +127 @@ class AccountDataSourceImplTest {
+@@ -98,0 +128 @@ class AccountDataSourceImplTest {
 +            walletTransport = WalletTransportAccess(),
-@@ -104,0 +134,2 @@ class AccountDataSourceImplTest {
+@@ -104,0 +135,2 @@ class AccountDataSourceImplTest {
 +            scope = scope,
 +            accountPreferenceReads = accountPreferenceReads,
-@@ -107,0 +139,142 @@ class AccountDataSourceImplTest {
+@@ -107,0 +140,155 @@ class AccountDataSourceImplTest {
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    @Test
 +    fun retryWithholdsPreviousSelectionWhileTheCurrentReadIsPendingOrFails() = runTest {
@@ -90334,8 +90375,20 @@ index 5c72d78d5..761725b38 100644
 +            accountPreferenceReads = readGeneration,
 +            synchronizerFlow = liveSynchronizer,
 +        )
++        val readyOwners = mutableListOf<AccountUuid>()
++        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
++            source.selectedAccountDisplay.collect { display ->
++                display.account?.sdkAccount?.accountUuid?.let { readyOwner ->
++                    val rows = assertNotNull(source.allAccounts.value)
++                    assertEquals(readyOwner, rows.single { it.isSelected }.sdkAccount.accountUuid)
++                    readyOwners += readyOwner
++                }
++            }
++        }
 +        runCurrent()
 +        assertTrue(assertNotNull(source.allAccounts.value).single().isSelected)
++        assertTrue(readyOwners.isNotEmpty())
++        val initialReadyCount = readyOwners.size
 +
 +        val pending = CompletableDeferred<Unit>()
 +        mayRead = pending
@@ -90368,6 +90421,7 @@ index 5c72d78d5..761725b38 100644
 +        val display = source.selectedAccountDisplay.first()
 +        assertEquals(AccountSelectionReadState.VERIFIED, display.state)
 +        assertEquals(accountUuid, assertNotNull(display.account).sdkAccount.accountUuid)
++        assertTrue(readyOwners.size > initialReadyCount)
 +    }
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
@@ -90458,21 +90512,21 @@ index 5c72d78d5..761725b38 100644
 +        }
 +    }
 +
-@@ -303 +476 @@ class AccountDataSourceImplTest {
+@@ -303 +490 @@ class AccountDataSourceImplTest {
 -                    dataSource.importLedgerAccount(pairing = mockk(relaxed = true), birthday = null)
 +                    dataSource.importLedgerAccount(synchronizer, pairing = mockk(relaxed = true), birthday = null)
-@@ -341 +514,3 @@ class AccountDataSourceImplTest {
+@@ -341 +528,3 @@ class AccountDataSourceImplTest {
 -            val import = launch { dataSource.importLedgerAccount(pairing = mockk(relaxed = true), birthday = null) }
 +            val import = launch {
 +                dataSource.importLedgerAccount(synchronizer, pairing = mockk(relaxed = true), birthday = null)
 +            }
-@@ -374 +549 @@ class AccountDataSourceImplTest {
+@@ -374 +563 @@ class AccountDataSourceImplTest {
 -                    dataSource.importLedgerAccount(pairing = mockk(relaxed = true), birthday = null)
 +                    dataSource.importLedgerAccount(synchronizer, pairing = mockk(relaxed = true), birthday = null)
-@@ -405 +580 @@ class AccountDataSourceImplTest {
+@@ -405 +594 @@ class AccountDataSourceImplTest {
 -                .importLedgerAccount(pairing = pairing, birthday = null)
 +                .importLedgerAccount(synchronizer, pairing = pairing, birthday = null)
-@@ -483,0 +659,32 @@ class AccountDataSourceImplTest {
+@@ -483,0 +673,32 @@ class AccountDataSourceImplTest {
 +    @Test
 +    fun aPersistedSelectionOverridesStaleAccountRowsAtApprovalAndRevokesExistingApproval() = runTest {
 +        val second = Account.new(AccountUuid.new(ByteArray(16) { 7 }))
@@ -90505,9 +90559,9 @@ index 5c72d78d5..761725b38 100644
 +        assertTrue(assertNotNull(source.confirmSelection(stale.copy(sdkAccount = second))).canOperate())
 +    }
 +
-@@ -495,0 +703 @@ class AccountDataSourceImplTest {
+@@ -495,0 +717 @@ class AccountDataSourceImplTest {
 +}
-@@ -497,25 +705,26 @@ class AccountDataSourceImplTest {
+@@ -497,25 +719,26 @@ class AccountDataSourceImplTest {
 -    private fun dataSource(
 -        synchronizer: Synchronizer,
 -        ledgerAccountBindingProvider: LedgerAccountBindingProvider,
@@ -110301,18 +110355,20 @@ index 000000000..b8c618ed9
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt
 new file mode 100644
-index 000000000..944633e4c
+index 000000000..cf666864e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,176 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
++import cash.z.ecc.android.sdk.Synchronizer
 +import cash.z.ecc.android.sdk.model.Zatoshi
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouterImpl
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
++import co.electriccoin.zcash.ui.common.datasource.ProposalDataSourceImpl
 +import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.SubmitResult
@@ -110389,7 +110445,7 @@ index 000000000..944633e4c
 +    }
 +
 +    @Test
-+    fun homeWithoutAnExplainerRechecksTheVisitBeforeRequestingAShieldProposal() = runTest {
++    fun homeWithoutAnExplainerRechecksTheVisitAfterSelectionAndAtTheSdkBoundary() = runTest {
 +        val account = EditAccountFixtures.zodl().copy(transparentBalance = Zatoshi(200_000))
 +        val router = NavigationRouterImpl()
 +        val observer = router.registerEntryObserver()
@@ -110397,10 +110453,36 @@ index 000000000..944633e4c
 +        observer.update(home)
 +        val selectionStarted = CompletableDeferred<Unit>()
 +        val releaseSelection = CompletableDeferred<Unit>()
-+        val proposal = mockk<ShieldTransactionProposal>()
++        val sdkLookupStarted = CompletableDeferred<Unit>()
++        val releaseSdkLookup = CompletableDeferred<Unit>()
++        val firstProposalFinished = CompletableDeferred<Unit>()
++        val submissionFinished = CompletableDeferred<Unit>()
++        val synchronizer = mockk<Synchronizer> {
++            coEvery { proposeShielding(any(), any(), any(), any()) } returns mockk()
++        }
++        val proposalSource = ProposalDataSourceImpl(
++            synchronizerProvider = mockk {
++                coEvery { getSynchronizer() } coAnswers {
++                    sdkLookupStarted.complete(Unit)
++                    releaseSdkLookup.await()
++                    synchronizer
++                }
++            },
++            lightWalletEndpointProvider = mockk(),
++            walletServerSelectionProvider = mockk(),
++        )
 +        val proposals = mockk<ZashiProposalRepository> {
-+            coEvery { createShieldProposal(any()) } returns proposal
-+            coEvery { submit(proposal) } returns SubmitResult.Success(listOf("fixture"))
++            coEvery { createShieldProposal(any()) } coAnswers {
++                try {
++                    proposalSource.createShieldProposal(firstArg())
++                } finally {
++                    firstProposalFinished.complete(Unit)
++                }
++            }
++            coEvery { submit(any<ShieldTransactionProposal>()) } coAnswers {
++                submissionFinished.complete(Unit)
++                SubmitResult.Success(listOf("fixture"))
++            }
 +        }
 +        val accounts = mockk<AccountDataSource> {
 +            every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(listOf(account))
@@ -110435,9 +110517,21 @@ index 000000000..944633e4c
 +        coVerify(exactly = 0) { proposals.createShieldProposal(any()) }
 +
 +        click()
++        sdkLookupStarted.await()
++        observer.update(ActiveNavigationEntry("account-list", null))
++        observer.update(home)
++        releaseSdkLookup.complete(Unit)
++        firstProposalFinished.await()
 +        runCurrent()
-+        coVerify(exactly = 1) { proposals.createShieldProposal(any()) }
-+        coVerify(exactly = 1) { proposals.submit(proposal) }
++        coVerify(exactly = 0) { synchronizer.proposeShielding(any(), any(), any(), any()) }
++        coVerify(exactly = 0) { proposals.submit(any<ShieldTransactionProposal>()) }
++        assertTrue(router.pendingNavigation.commands.value.isEmpty())
++
++        click()
++        submissionFinished.await()
++        runCurrent()
++        coVerify(exactly = 1) { synchronizer.proposeShielding(account.sdkAccount, any(), any(), any()) }
++        coVerify(exactly = 1) { proposals.submit(any<ShieldTransactionProposal>()) }
 +        observer.close()
 +    }
 +}
@@ -114145,24 +114239,23 @@ index b110e1944..ec8456617 100644
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerSelectionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerSelectionTest.kt
 new file mode 100644
-index 000000000..474ce8df3
+index 000000000..71a7c3cba
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerSelectionTest.kt
-@@ -0,0 +1,112 @@
+@@ -0,0 +1,117 @@
 +package co.electriccoin.zcash.ui.screen.common
 +
 +import androidx.activity.ComponentActivity
-+import androidx.compose.runtime.CompositionLocalProvider
 +import androidx.compose.runtime.mutableStateOf
-+import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.assertIsEnabled
 +import androidx.compose.ui.test.assertIsNotEnabled
 +import androidx.compose.ui.test.hasScrollToIndexAction
 +import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performScrollTo
 +import androidx.compose.ui.test.performScrollToIndex
-+import androidx.compose.ui.unit.Density
 +import co.electriccoin.zcash.ui.design.component.ButtonState
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.design.util.stringRes
@@ -114227,38 +114320,44 @@ index 000000000..474ce8df3
 +    }
 +
 +    @Test
++    @Config(qualifiers = "w400dp-h840dp-411dpi")
 +    fun finalMonthAndTruncatedYearCanBeConfirmedAtFractionalDensity() {
 +        val selected = mutableStateOf(YearMonth.of(2020, 4))
-+        val fraction = Density(density = 411f / 160f)
++        val confirmed = mutableListOf<YearMonth>()
 +        compose.setContent {
-+            CompositionLocalProvider(LocalDensity provides fraction) {
-+                ZcashTheme {
-+                    BirthdayPickerView(
-+                        BirthdayPickerState(
-+                            title = null,
-+                            message = stringRes("Choose a month"),
-+                            logo = null,
-+                            selection = selected.value,
-+                            onYearMonthChange = { selected.value = it },
-+                            primaryButton = ButtonState(stringRes("Next")),
-+                            confirmSelection = { assertTrue(it()) },
-+                            secondaryButton = null,
-+                            dialogButton = null,
-+                            onBack = {},
-+                        )
++            ZcashTheme {
++                BirthdayPickerView(
++                    BirthdayPickerState(
++                        title = null,
++                        message = stringRes("Choose a month"),
++                        logo = null,
++                        selection = selected.value,
++                        onYearMonthChange = { selected.value = it },
++                        primaryButton = ButtonState(stringRes("Next")),
++                        confirmSelection = {
++                            assertTrue(it())
++                            confirmed += selected.value
++                        },
++                        secondaryButton = null,
++                        dialogButton = null,
++                        onBack = {},
 +                    )
-+                }
++                )
 +            }
 +        }
++        assertEquals(411, compose.activity.resources.displayMetrics.densityDpi)
 +        val next = compose.onNodeWithText("Next")
 +        val wheels = compose.onAllNodes(hasScrollToIndexAction())
 +        wheels[0].performScrollToIndex(11)
 +        compose.runOnIdle { assertEquals(YearMonth.of(2020, 12), selected.value) }
-+        next.assertIsEnabled().performClick()
++        next.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
 +
 +        wheels[1].performScrollToIndex(0)
 +        compose.runOnIdle { assertEquals(YearMonth.of(2018, 12), selected.value) }
-+        next.assertIsEnabled().performClick()
++        next.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
++        compose.runOnIdle {
++            assertEquals(listOf(YearMonth.of(2020, 12), YearMonth.of(2018, 12)), confirmed)
++        }
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt

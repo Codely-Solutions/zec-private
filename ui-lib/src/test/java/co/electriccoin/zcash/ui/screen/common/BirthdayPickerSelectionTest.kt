@@ -1,17 +1,16 @@
 package co.electriccoin.zcash.ui.screen.common
 
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.unit.Density
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -76,37 +75,43 @@ class BirthdayPickerSelectionTest {
     }
 
     @Test
+    @Config(qualifiers = "w400dp-h840dp-411dpi")
     fun finalMonthAndTruncatedYearCanBeConfirmedAtFractionalDensity() {
         val selected = mutableStateOf(YearMonth.of(2020, 4))
-        val fraction = Density(density = 411f / 160f)
+        val confirmed = mutableListOf<YearMonth>()
         compose.setContent {
-            CompositionLocalProvider(LocalDensity provides fraction) {
-                ZcashTheme {
-                    BirthdayPickerView(
-                        BirthdayPickerState(
-                            title = null,
-                            message = stringRes("Choose a month"),
-                            logo = null,
-                            selection = selected.value,
-                            onYearMonthChange = { selected.value = it },
-                            primaryButton = ButtonState(stringRes("Next")),
-                            confirmSelection = { assertTrue(it()) },
-                            secondaryButton = null,
-                            dialogButton = null,
-                            onBack = {},
-                        )
+            ZcashTheme {
+                BirthdayPickerView(
+                    BirthdayPickerState(
+                        title = null,
+                        message = stringRes("Choose a month"),
+                        logo = null,
+                        selection = selected.value,
+                        onYearMonthChange = { selected.value = it },
+                        primaryButton = ButtonState(stringRes("Next")),
+                        confirmSelection = {
+                            assertTrue(it())
+                            confirmed += selected.value
+                        },
+                        secondaryButton = null,
+                        dialogButton = null,
+                        onBack = {},
                     )
-                }
+                )
             }
         }
+        assertEquals(411, compose.activity.resources.displayMetrics.densityDpi)
         val next = compose.onNodeWithText("Next")
         val wheels = compose.onAllNodes(hasScrollToIndexAction())
         wheels[0].performScrollToIndex(11)
         compose.runOnIdle { assertEquals(YearMonth.of(2020, 12), selected.value) }
-        next.assertIsEnabled().performClick()
+        next.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
 
         wheels[1].performScrollToIndex(0)
         compose.runOnIdle { assertEquals(YearMonth.of(2018, 12), selected.value) }
-        next.assertIsEnabled().performClick()
+        next.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(YearMonth.of(2020, 12), YearMonth.of(2018, 12)), confirmed)
+        }
     }
 }

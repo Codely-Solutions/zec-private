@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -154,8 +155,20 @@ class AccountDataSourceImplTest {
             accountPreferenceReads = readGeneration,
             synchronizerFlow = liveSynchronizer,
         )
+        val readyOwners = mutableListOf<AccountUuid>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            source.selectedAccountDisplay.collect { display ->
+                display.account?.sdkAccount?.accountUuid?.let { readyOwner ->
+                    val rows = assertNotNull(source.allAccounts.value)
+                    assertEquals(readyOwner, rows.single { it.isSelected }.sdkAccount.accountUuid)
+                    readyOwners += readyOwner
+                }
+            }
+        }
         runCurrent()
         assertTrue(assertNotNull(source.allAccounts.value).single().isSelected)
+        assertTrue(readyOwners.isNotEmpty())
+        val initialReadyCount = readyOwners.size
 
         val pending = CompletableDeferred<Unit>()
         mayRead = pending
@@ -188,6 +201,7 @@ class AccountDataSourceImplTest {
         val display = source.selectedAccountDisplay.first()
         assertEquals(AccountSelectionReadState.VERIFIED, display.state)
         assertEquals(accountUuid, assertNotNull(display.account).sdkAccount.accountUuid)
+        assertTrue(readyOwners.size > initialReadyCount)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

@@ -558,6 +558,7 @@ sealed interface SwapTransactionProposal : SendTransactionProposal {
 class ShieldingApproval(
     val account: WalletAccount,
     private val hasShieldableBalance: () -> Boolean = { true },
+    private val canStartProposal: () -> Boolean = { true },
     private val remainsCurrent: () -> Boolean,
 ) {
     fun isCurrent(): Boolean = remainsCurrent()
@@ -566,7 +567,7 @@ class ShieldingApproval(
         check(isCurrent()) { "The shielding account changed. Review the current balance before shielding." }
     }
 
-    fun isReadyToPropose() = isCurrent() && hasShieldableBalance()
+    fun isReadyToPropose() = isCurrent() && hasShieldableBalance() && canStartProposal()
 
     fun requireReadyToPropose() {
         check(isReadyToPropose()) { "Shielding requires the current account and an available transparent balance." }
