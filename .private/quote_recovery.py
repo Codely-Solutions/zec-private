@@ -413,9 +413,11 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
             diagnostic = verify_delta(root, source, original, controller, preclaim_stage=preclaim.stage)
             if diagnostic:
                 outputs['preclaim_diagnostic'] = diagnostic
-        elif not signing:
+        if not signing:
             reservations = metadata.api('/git/matching-refs/' + ref.removeprefix('refs/'))
-            require(not any(row['ref'] in (ref, ref + '-preclaim-recovery') for row in reservations),
+            linked = ref + '-preclaim-recovery'
+            forbidden = (linked,) if preclaim_run else (ref, linked)
+            require(not any(row['ref'] in forbidden for row in reservations),
                     'This release already has a protected funding reservation')
         outputs['run_missing_core'] = 'true'
     if same and not original_quote and quote_result == 'failure':

@@ -605,7 +605,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         wallet = self.recovery_run(9, wallet_controller, dict(admit_hosted='success', publish='failure', **{
             WALLET: 'success', PREPARE: 'success', RESERVE: 'success',
         }), ('hosted-core-receipt', 'core-direct-candidate'))
-        metadata = self.recovery_metadata(original, failed_rerun, quote, wallet, reservation=reservation)
+        metadata = self.recovery_metadata(original, failed_rerun, quote, wallet, reservation=reservation, refs=[])
         preparation_fix = b'.private/prepare_direct_core.py\0'
         with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
                 patch('release_inputs.version_code', return_value=42), \
@@ -1217,6 +1217,32 @@ class QuoteRecoveryTests(unittest.TestCase):
                 if receipt is None:
                     self.assertNotIn('core_receipt_id', result)
 
+
+    def test_linked_preclaim_requires_a_fresh_reservation_before_preparation(self):
+        states = dict(BUILD_JOBS, publish='skipped', **{
+            WALLET: 'failure', RESERVE: 'success', PREPARE: 'success', QUOTE: 'success',
+        })
+        producer = self.recovery_run(7, OLD, states, [*BUILD_ARTIFACTS, 'hosted-quote-receipt'])
+        primary = 'refs/heads/testnet-claims/release-42'
+        linked = primary + '-preclaim-recovery'
+        for refs, signing, blocked in (
+            ([primary], False, False),
+            ([primary, linked], False, True),
+            ([primary, linked], True, False),
+        ):
+            with self.subTest(refs=refs, signing=signing), \
+                    patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+                    patch('quote_recovery.unused_reservation',
+                          return_value=PreclaimReservation('e' * 40, 'networkTargets')), \
+                    patch('release_inputs.version_code', return_value=42):
+                metadata = self.recovery_metadata(producer, refs=[{'ref': ref} for ref in refs])
+                if blocked:
+                    with self.assertRaisesRegex(ValueError, 'already has a protected funding reservation'):
+                        resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run='7')
+                else:
+                    result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run='7', signing=signing)
+                    self.assertEqual(result['previous_reservation'], 'e' * 40)
+                    self.assertEqual(result['run_missing_core'], 'true')
 
     def test_unpublished_maintenance_requires_proven_producer_and_current_cadence(self):
         states = dict(BUILD_JOBS, publish='failure', **{WALLET: 'success', QUOTE: 'success'})

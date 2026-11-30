@@ -269,7 +269,7 @@ def resume_draft(run_id, attempt, artifact_id):
             (dist / NOTES).write_text(notes, encoding='utf-8')
         require(digest(signed) == proof['apk_sha256'] and apk_payload(unsigned) == apk_payload(signed),
                 'Retained signed APK differs from the original candidate or attestation')
-        expose_release(proof, dist, controller=controller, existing=draft)
+        expose_release(proof, dist, controller=controller, existing=draft, attestation_id=output['attestation_id'])
     return output
 
 

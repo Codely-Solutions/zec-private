@@ -1,5 +1,6 @@
 """Release display metadata checks; no signing, build or publication."""
 from contextlib import ExitStack, chdir
+from datetime import datetime, timezone
 import importlib.util
 import io
 import hashlib
@@ -22,6 +23,38 @@ with patch_environment({'GITHUB_REPOSITORY':'example/zec-private'}):
 
 
 class DirectUpgradeBaselineTest(unittest.TestCase):
+    def test_original_unsigned_archive_must_outlive_the_exact_attestation(self):
+        tag = 'v3.19.0-private.35'
+        original = dict(id=5, digest='sha256:' + 'e' * 64, size_in_bytes=16)
+        proof = dict(production_artifact=original, artifact_run_id='7', versionCode=3234038,
+                     release_tag=tag, publisher={'run': '8', 'attempt': '1'}, controller_sha='b' * 40)
+        unsigned = dict(original, name='validated-unsigned-apk', expired=False,
+                        workflow_run={'id': 7}, expires_at='2026-12-07T10:00:00Z')
+        receipt = dict(id=53, name=f'release-attestation-1-3234038-{tag}', expired=False,
+                       workflow_run={'id': 8, 'head_sha': 'b' * 40}, expires_at='2026-12-06T10:30:00Z')
+        now = datetime(2026, 12, 6, 10, tzinfo=timezone.utc)
+        cases = (
+            ({}, {}, None),
+            ({'expires_at': receipt['expires_at']}, {}, None),
+            ({'expires_at': '2026-12-06T10:15:00Z'}, {}, 'expires before'),
+            ({'expires_at': None}, {}, 'did not report'),
+            ({'digest': 'sha256:' + 'f' * 64}, {}, 'original verified unsigned archive'),
+            ({}, {'expired': True}, 'exact publication attestation'),
+            ({}, {'expires_at': '2026-12-06T09:59:59Z'}, 'expires before'),
+            ({}, {'workflow_run': {'id': 9, 'head_sha': 'b' * 40}}, 'exact publication attestation'),
+        )
+        for unsigned_delta, receipt_delta, error in cases:
+            with self.subTest(unsigned=unsigned_delta, receipt=receipt_delta):
+                meta = MagicMock()
+                data = {'/actions/artifacts/5': dict(unsigned, **unsigned_delta),
+                        '/actions/artifacts/53': dict(receipt, **receipt_delta)}
+                meta.api.side_effect = data.__getitem__
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        publish.require_original_through_attestation(proof, '53', meta, now=now)
+                else:
+                    publish.require_original_through_attestation(proof, '53', meta, now=now)
+
     def test_pending_publication_uses_attested_installed_upgrade_when_present(self):
         fixture = dict(release='v3.19.0-private.30', source_sha='a' * 40, version_code=330,
                        candidate_apk_sha256='d' * 64, instrumentation_apk_sha256='e' * 64)
@@ -807,6 +840,23 @@ class PublishMetadataTest(unittest.TestCase):
                 publish.expose_release(proof, Path(scratch), controller=controller, existing=draft)
             api.assert_not_called()
 
+    def test_new_attestation_holds_a_complete_draft_private_if_original_expires_first(self):
+        proof = dict(release_tag='v3.19.0-private.35', source_sha='a' * 40, versionCode=3234038,
+                     apk_sha256='c' * 64, retain_original_through_attestation=True)
+        draft = dict(self.draft(proof), assets=self.assets(proof))
+        with tempfile.TemporaryDirectory() as scratch, \
+                patch.object(publish, 'release_for_tag', return_value=draft), \
+                patch.object(publish, 'require_current_controller'), patch.object(publish, 'verify_release_identity'), \
+                patch.object(publish, 'require_advancing_version'), patch.object(publish, 'require_publication_baseline'), \
+                patch.object(publish, 'verify_tag', return_value={'type': 'commit', 'sha': proof['source_sha']}), \
+                patch.object(publish, 'require_original_through_attestation',
+                             side_effect=ValueError('Original archive expires before the attestation')) as retention, \
+                patch.object(publish, 'release_api') as api:
+            with self.assertRaisesRegex(ValueError, 'expires before'):
+                publish.expose_release(proof, Path(scratch), controller='b' * 40, existing=draft, attestation_id='53')
+            self.assertEqual(retention.call_args.args[:2], (proof, '53'))
+            api.assert_not_called()
+
     def test_draft_missing_apk_requires_byte_exact_protected_signing(self):
         import reconcile_release as reconcile
 
@@ -851,7 +901,8 @@ class PublishMetadataTest(unittest.TestCase):
                         if scenario == 'failed-smoke':
                             raise subprocess.CalledProcessError(1, command)
 
-                with patch_environment(env), patch.object(reconcile, 'lookup', return_value=({}, retained, draft)), \
+                with patch_environment(env), \
+                        patch.object(reconcile, 'lookup', return_value=({'attestation_id': '53'}, retained, draft)), \
                         patch.object(reconcile, 'unsigned_proof', return_value=(unsigned, proof, {}, 11)), \
                         patch.object(reconcile, 'verify_tag'), patch.object(reconcile, 'expose_release') as expose, \
                         patch.object(reconcile.subprocess, 'run', side_effect=run), \
@@ -865,6 +916,7 @@ class PublishMetadataTest(unittest.TestCase):
                     if scenario in ('matching-digest', 'already-uploaded'):
                         reconcile.resume_draft('7', '1', '53')
                         expose.assert_called_once()
+                        self.assertEqual(expose.call_args.kwargs['attestation_id'], '53')
                     elif scenario == 'already-public':
                         reconcile.resume_draft('7', '1', '53')
                         baseline.assert_not_called()
@@ -1050,6 +1102,23 @@ class PublishMetadataTest(unittest.TestCase):
                     patch.object(verify.subprocess, 'check_output', return_value=raw) as download:
                 self.assertEqual(verify.unsigned_proof(attestation), (apk, proof, binding(original), 11))
                 self.assertTrue(download.call_args.args[0][-1].endswith('/actions/artifacts/53/zip'))
+
+        recovery = dict(exact, controller_sha='d' * 40, quote_recovery={'original_controller': controller})
+        for label in ('build / unsigned', 'discover / build / unsigned'):
+            recovered_jobs = [dict(job, name=label) for job in jobs]
+            with self.subTest(recovered_job_label=label), \
+                    patch.object(verify, 'gh', side_effect=[run, [{'jobs': recovered_jobs}],
+                                                           [{'artifacts': artifacts}], first_attempt]), \
+                    patch.object(verify.subprocess, 'check_output', return_value=raw):
+                self.assertEqual(verify.unsigned_proof(recovery), (apk, proof, binding(original), 11))
+
+        wrong_controller = dict(recovery, quote_recovery={'original_controller': recovery['controller_sha']})
+        with patch.object(verify, 'gh', return_value=run) as gh, \
+                patch.object(verify.subprocess, 'check_output') as download:
+            with self.assertRaisesRegex(ValueError, 'main-branch release producer'):
+                verify.unsigned_proof(wrong_controller)
+            gh.assert_called_once_with('actions/runs/7')
+            download.assert_not_called()
 
         bad_creator = dict(original, workflow_run={'id': 7, 'head_sha': 'c' * 40})
         unbound_legacy = {key: value for key, value in legacy.items() if key != 'production_artifact'}

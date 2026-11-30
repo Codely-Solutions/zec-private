@@ -1,5 +1,6 @@
 """Signing controller; never imports or executes candidate source/build scripts."""
 import base64, hashlib, importlib.util, json, os, re, shutil, subprocess, tempfile, zipfile
+from datetime import datetime, timezone
 from unittest.mock import patch
 from pathlib import Path
 from apk_architecture import check_apk
@@ -384,7 +385,8 @@ def main():
                            upstream=proof['upstream'], source_sha=expected, controller_sha=controller,
                            publisher={'run': os.environ['GITHUB_RUN_ID'], 'attempt': os.environ['GITHUB_RUN_ATTEMPT']},
                            artifact_run_id=proof['workflow_run_id'], apk_sha256=proof['apk_sha256'], core=core,
-                           production_quotes=quote, production_arm_executed=False, real_funds_used=False)
+                           production_quotes=quote, production_arm_executed=False, real_funds_used=False,
+                           retain_original_through_attestation=True)
         attestation.update(origin, **archive_binding)
         if reused_evidence:
             attestation.update(reused_evidence[0])
@@ -521,7 +523,31 @@ def require_attested_upgrade(upgrade, fixture):
             'The attested upgrade baseline differs from the latest public release fixture')
 
 
-def expose_release(proof, dist, *, controller, existing=None):
+def require_original_through_attestation(proof, attestation_id, metadata, *, now=None):
+    require(re.fullmatch(r'[1-9][0-9]*', str(attestation_id)), 'Expected the exact publication attestation ID')
+    original = proof['production_artifact']
+    unsigned = metadata.api('/actions/artifacts/' + str(original['id']))
+    receipt = metadata.api('/actions/artifacts/' + str(attestation_id))
+    publisher = proof['publisher']
+    receipt_name = f'release-attestation-{publisher["attempt"]}-{proof["versionCode"]}-{proof["release_tag"]}'
+    require(unsigned['name'] == 'validated-unsigned-apk' and unsigned['expired'] is False
+            and all(unsigned[key] == original[key] for key in ('id', 'digest', 'size_in_bytes'))
+            and unsigned['workflow_run']['id'] == int(proof['artifact_run_id']),
+            'The original verified unsigned archive is unavailable')
+    require(receipt['id'] == int(attestation_id) and receipt['name'] == receipt_name and receipt['expired'] is False
+            and receipt['workflow_run']['id'] == int(publisher['run'])
+            and receipt['workflow_run']['head_sha'] == proof['controller_sha'],
+            'The exact publication attestation archive is unavailable')
+    dates = (unsigned.get('expires_at'), receipt.get('expires_at'))
+    utc = r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z'
+    require(all(isinstance(value, str) and re.fullmatch(utc, value) for value in dates),
+            'GitHub did not report original and attestation expiry times')
+    unsigned_expiry, receipt_expiry = map(datetime.fromisoformat, dates)
+    require(unsigned_expiry >= receipt_expiry > (now or datetime.now(timezone.utc)),
+            'Original unsigned archive expires before the publication attestation')
+
+
+def expose_release(proof, dist, *, controller, existing=None, attestation_id=None):
     tag = proof['release_tag']
     source = proof['source_sha']
     verify_release_identity(proof, source)
@@ -568,6 +594,8 @@ def expose_release(proof, dist, *, controller, existing=None):
     exact_assets(final, proof, complete=True)
     require(verify_tag(tag, source) is not None, 'Release tag disappeared before publication')
     require_publication_baseline(proof)
+    if proof.get('retain_original_through_attestation'):
+        require_original_through_attestation(proof, attestation_id, Metadata(repo=REPO))
     require_current_controller(controller)
     result = release_api(f'releases/{final["id"]}', method='PATCH', data={'draft': False, 'make_latest': 'true'})
     require(result['id'] == final['id'] and result['draft'] is False, 'Expected the exact release to be public')
@@ -578,7 +606,8 @@ def expose_release(proof, dist, *, controller, existing=None):
 def publish_release():
     dist = ROOT / 'dist'
     proof = read_attestation(dist / 'release-attestation.json', os.environ['ATTESTATION_DIGEST'])
-    expose_release(proof, dist, controller=proof['controller_sha'])
+    require(proof.get('retain_original_through_attestation'), 'Expected the current publication evidence policy')
+    expose_release(proof, dist, controller=proof['controller_sha'], attestation_id=os.environ['ATTESTATION_ID'])
 
 
 if __name__=='__main__':
