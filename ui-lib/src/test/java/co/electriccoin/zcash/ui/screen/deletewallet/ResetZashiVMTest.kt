@@ -81,6 +81,7 @@ class ResetZashiVMTest {
     private val diagnostics = mockk<GetSupportUseCase>()
     private lateinit var reportAccess: WalletReportAccess
     private lateinit var progress: ResetProgressStore
+    private lateinit var reset: ResetZashiUseCase
     private lateinit var newViewModel: () -> ResetZashiVM
     private lateinit var vm: ResetZashiVM
 
@@ -120,6 +121,18 @@ class ResetZashiVMTest {
             assertTrue(restore.contains("software") && restore.contains("hardware"))
             assertTrue(final.contains(if (language == "en") "restore your wallets" else "restaurar tus billeteras"))
         }
+    }
+
+    @Test
+    fun resetStageLookupRechecksOwnershipBeforePrompting() = runBlocking {
+        createViewModel()
+        var checks = 0
+        reset(keepFiles = true, permitsNewReset = { ++checks == 1 })
+
+        assertEquals(2, checks)
+        assertFalse(progress.isPending.value)
+        coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
+        coVerify(exactly = 0) { sdkData() }
     }
 
     @Test
@@ -441,7 +454,7 @@ class ResetZashiVMTest {
         reportAccess = WalletReportAccess(AppAccessSession().apply { unlock() }, writeAccess, mockk(), mockk())
         assertEquals(!progress.isPending.value, reportAccess.captureWallet()())
         val preferences = mockk<PreferenceProvider> { coEvery { clearPreferences() } returns true }
-        val reset = ResetZashiUseCase(
+        reset = ResetZashiUseCase(
             resetWalletSdkData = sdkData,
             standardPreferenceProvider = mockk<StandardPreferenceProvider> {
                 coEvery { this@mockk.invoke() } returns preferences

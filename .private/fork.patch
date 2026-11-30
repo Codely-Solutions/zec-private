@@ -65542,7 +65542,7 @@ index d50537e7f..b25ce7683 100644
 +    val isPending: Boolean = false,
 +    val requiresRestart: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt
-index eb47e1885..c1b3bb813 100644
+index eb47e1885..c2413d301 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt
 @@ -3,2 +2,0 @@ package co.electriccoin.zcash.ui.screen.deletewallet
@@ -65600,7 +65600,7 @@ index eb47e1885..c1b3bb813 100644
 +        if (!resetMutex.tryLock()) return
 +        running.value = true
 +        pendingFailure.value = null
-@@ -41,12 +64,26 @@ class ResetZashiUseCase(
+@@ -41,12 +64,27 @@ class ResetZashiUseCase(
 -            requestBiometrics()
 -            // Migration workers are self-rechaining OneTimeWork — a wallet wipe that leaves them
 -            // scheduled produces zombie retries against a wallet that no longer exists (Milan,
@@ -65617,6 +65617,7 @@ index eb47e1885..c1b3bb813 100644
 +                .onFailure(::reportPendingFailure)
 +                .getOrThrow()
 +            if (stage == null) {
++                if (!permitsNewReset()) return
 +                requestBiometrics()
 +                if (!awaitConfirmationHost()) return
 +            }
@@ -65639,10 +65640,10 @@ index eb47e1885..c1b3bb813 100644
 +                    walletWriteAccess.finishReset()
 +                }.onFailure(::reportPendingFailure).getOrThrow()
 +            }
-@@ -54 +91 @@ class ResetZashiUseCase(
+@@ -54 +92 @@ class ResetZashiUseCase(
 -            // do nothing
 +            // Wait for another confirmation.
-@@ -56 +93,29 @@ class ResetZashiUseCase(
+@@ -56 +94,29 @@ class ResetZashiUseCase(
 -            // do nothing
 +            // Wait for another confirmation.
 +        } finally {
@@ -65673,9 +65674,9 @@ index eb47e1885..c1b3bb813 100644
 +                progressStore.store(ResetStage.ERASE_SDK)
 +            }
 +            true
-@@ -57,0 +123 @@ class ResetZashiUseCase(
+@@ -57,0 +124 @@ class ResetZashiUseCase(
 +        check(prepared == true) { "Timed out preparing wallet reset" }
-@@ -72,23 +137,0 @@ class ResetZashiUseCase(
+@@ -72,23 +138,0 @@ class ResetZashiUseCase(
 -    /**
 -     * Waits for a synchronizer to close, bounded by [CLOSE_SYNCHRONIZER_TIMEOUT]. A latched seed
 -     * mismatch ([WalletCoordinator.isSeedMismatch]) keeps [SynchronizerProvider.getSynchronizer]'s
@@ -65699,7 +65700,7 @@ index eb47e1885..c1b3bb813 100644
 -        walletCoordinator.deleteSdkDataFlow().first()
 -    }
 -
-@@ -96,7 +139,4 @@ class ResetZashiUseCase(
+@@ -96,7 +140,4 @@ class ResetZashiUseCase(
 -        standardPreferenceProvider().clearPreferences()
 -        encryptedPreferenceProvider().clearPreferences()
 -        encryptedPreferenceProvider.purgeQuarantine()
@@ -65711,7 +65712,7 @@ index eb47e1885..c1b3bb813 100644
 +        check(encryptedPreferenceProvider.purgeQuarantine()) { "Could not remove encrypted preference quarantine" }
 +        check(encryptedPreferences.clearPreferences()) { "Could not clear encrypted wallet preferences" }
 +        check(standardPreferenceProvider().clearPreferences()) { "Could not clear wallet settings" }
-@@ -106 +146 @@ class ResetZashiUseCase(
+@@ -106 +147 @@ class ResetZashiUseCase(
 -        private val CLOSE_SYNCHRONIZER_TIMEOUT = 5.seconds
 +        private val PREPARE_RESET_TIMEOUT = 30.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt
@@ -111773,10 +111774,10 @@ index 000000000..c81644bda
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVMTest.kt
 new file mode 100644
-index 000000000..25e92696a
+index 000000000..6b417925e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVMTest.kt
-@@ -0,0 +1,472 @@
+@@ -0,0 +1,485 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.content.Context
@@ -111860,6 +111861,7 @@ index 000000000..25e92696a
 +    private val diagnostics = mockk<GetSupportUseCase>()
 +    private lateinit var reportAccess: WalletReportAccess
 +    private lateinit var progress: ResetProgressStore
++    private lateinit var reset: ResetZashiUseCase
 +    private lateinit var newViewModel: () -> ResetZashiVM
 +    private lateinit var vm: ResetZashiVM
 +
@@ -111899,6 +111901,18 @@ index 000000000..25e92696a
 +            assertTrue(restore.contains("software") && restore.contains("hardware"))
 +            assertTrue(final.contains(if (language == "en") "restore your wallets" else "restaurar tus billeteras"))
 +        }
++    }
++
++    @Test
++    fun resetStageLookupRechecksOwnershipBeforePrompting() = runBlocking {
++        createViewModel()
++        var checks = 0
++        reset(keepFiles = true, permitsNewReset = { ++checks == 1 })
++
++        assertEquals(2, checks)
++        assertFalse(progress.isPending.value)
++        coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
++        coVerify(exactly = 0) { sdkData() }
 +    }
 +
 +    @Test
@@ -112220,7 +112234,7 @@ index 000000000..25e92696a
 +        reportAccess = WalletReportAccess(AppAccessSession().apply { unlock() }, writeAccess, mockk(), mockk())
 +        assertEquals(!progress.isPending.value, reportAccess.captureWallet()())
 +        val preferences = mockk<PreferenceProvider> { coEvery { clearPreferences() } returns true }
-+        val reset = ResetZashiUseCase(
++        reset = ResetZashiUseCase(
 +            resetWalletSdkData = sdkData,
 +            standardPreferenceProvider = mockk<StandardPreferenceProvider> {
 +                coEvery { this@mockk.invoke() } returns preferences

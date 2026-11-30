@@ -65,6 +65,7 @@ class ResetZashiUseCase(
                 .onFailure(::reportPendingFailure)
                 .getOrThrow()
             if (stage == null) {
+                if (!permitsNewReset()) return
                 requestBiometrics()
                 if (!awaitConfirmationHost()) return
             }
