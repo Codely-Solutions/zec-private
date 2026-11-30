@@ -1101,7 +1101,7 @@ class WalletRepositoryImplTest {
         advanceUntilIdle()
         assertEquals(provisioning.copy(endpoint = LightWalletEndpoint("zec.rocks", 443, true)),
                      harness.walletProvider.requirePersistableWallet())
-        assertTrue(transport.isRetired(ready))
+        assertFalse(transport.isRetired(ready))
         assertFalse(transport.isRetired(decorated))
     }
 
@@ -1328,10 +1328,9 @@ private class FakePersistableWalletProvider(
         expected: PersistableWallet,
         replacement: PersistableWallet,
         version: Long,
-        isStillAllowed: () -> Boolean,
     ): Boolean = writeAccess.write(version) {
         val wallet = walletFlow.value
-        if (wallet?.copy(walletInitMode = expected.walletInitMode) != expected || !isStillAllowed()) {
+        if (wallet?.copy(walletInitMode = expected.walletInitMode) != expected) {
             false
         } else {
             write(replacement)

@@ -4,6 +4,7 @@ import android.app.Application
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.ServerValidation
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
+import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletServerSelection
 import co.electriccoin.zcash.ui.common.provider.WalletServerSelectionProvider
@@ -27,6 +28,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import co.electriccoin.zcash.ui.design.R as DesignR
 
 /**
  * Persisting the user's server selection (MOB-1144): a manual selection is validated before it is
@@ -37,6 +39,7 @@ import kotlin.test.assertTrue
 class PersistServerSelectionUseCaseTest {
     private val endpoint = LightWalletEndpoint(host = "manual.example.com", port = 443, isSecure = true)
     private val fastest = LightWalletEndpoint(host = "fastest.example.com", port = 443, isSecure = true)
+    private val retired = LightWalletEndpoint(host = "RETIRED.example.", port = 443, isSecure = true)
 
     private val synchronizer = mockk<Synchronizer>()
     private val coordinatorEngine = MutableStateFlow<Synchronizer?>(synchronizer)
@@ -54,11 +57,17 @@ class PersistServerSelectionUseCaseTest {
     private val transport = WalletTransportAccess()
     private val useCase =
         PersistServerSelectionUseCase(
-            application = mockk<Application>(),
+            application = mockk<Application> {
+                every { getString(DesignR.string.choose_server_retired) } returns "This server has been retired."
+            },
             walletServerSelectionProvider = storage,
             synchronizerProvider = synchronizerProvider,
             getAutomaticEndpoint = getAutomaticEndpoint,
             walletTransport = transport,
+            lightWalletEndpointProvider = mockk<LightWalletEndpointProvider> {
+                every { getDecommissionedHosts() } returns setOf("retired.example")
+                every { getDefaultEndpoint() } returns fastest
+            },
         )
 
     @BeforeTest
@@ -91,6 +100,33 @@ class PersistServerSelectionUseCaseTest {
             assertEquals("bad host", exception.message)
             coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any(), any()) }
         }
+
+    @Test
+    fun aRetiredHostCannotBeSavedManuallyOrPickedByAutomaticFallback() = runTest {
+        val exception = assertFailsWith<PersistEndpointException> { useCase.persistManual(retired) }
+        assertEquals("This server has been retired.", exception.message)
+        coVerify(exactly = 0) { synchronizer.validateServerEndpoint(any(), retired) }
+        coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any(), any()) }
+
+        coEvery { getAutomaticEndpoint() } returns retired
+        useCase.persistAutomatic()
+        coVerify(exactly = 1) {
+            storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any(), any())
+        }
+    }
+
+    @Test
+    fun choosingTheProjectedDefaultDoesNotRetireTheExistingEngine() = runTest {
+        coEvery { storage.getServerSelection() } returns WalletServerSelection(retired, false)
+        coEvery { getAutomaticEndpoint() } returns fastest
+
+        useCase.persistAutomatic()
+
+        coVerify(exactly = 1) {
+            storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any(), any())
+        }
+        assertFalse(transport.isRetired(synchronizer))
+    }
 
     @Test
     fun manualWhileValidationRunningThrowsAndDoesNotPersist() =

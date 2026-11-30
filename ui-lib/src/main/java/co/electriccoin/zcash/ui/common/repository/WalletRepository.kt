@@ -3,7 +3,6 @@ package co.electriccoin.zcash.ui.common.repository
 import android.app.Application
 import androidx.annotation.RestrictTo
 import androidx.annotation.VisibleForTesting
-import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.WalletInitMode
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.FastestServersResult
@@ -25,6 +24,7 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import co.electriccoin.zcash.ui.common.provider.IsIronwoodAnnouncementShownStorageProvider
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
+import co.electriccoin.zcash.ui.common.provider.replacementForRetiredEndpoint
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailability
 import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailabilityRead
@@ -377,24 +377,16 @@ class WalletRepositoryImpl(
 
     private suspend fun migrateDecommissionedEndpointIfNeeded(wallet: PersistableWallet?, version: Long) {
         if (wallet == null) return
-        if (wallet.endpoint.host in lightWalletEndpointProvider.getDecommissionedHosts()) {
-            walletTransport.switchWhenIdle {
-                walletWriteAccess.withSdkRecovery(version) {
-                    val current = persistableWalletProvider.getPersistableWallet()?.takeIf {
-                        it.endpoint == wallet.endpoint
-                    } ?: return@withSdkRecovery
-                    val replacement = current.copy(endpoint = lightWalletEndpointProvider.getDefaultEndpoint())
-                    var previous: Synchronizer? = null
-                    currentCoroutineContext().ensureActive()
-                    withContext(NonCancellable) {
-                        val committed = persistableWalletProvider.storeIfCurrent(current, replacement, version) {
-                            previous = synchronizerProvider.coordinatorEngine
-                            true
-                        }
-                        if (committed) {
-                            walletTransport.retire(previous)
-                        }
-                    }
+        val endpoint = lightWalletEndpointProvider.replacementForRetiredEndpoint(wallet.endpoint) ?: return
+        walletTransport.switchWhenIdle {
+            walletWriteAccess.withSdkRecovery(version) {
+                val current = persistableWalletProvider.getPersistableWallet()?.takeIf {
+                    it.endpoint == wallet.endpoint
+                } ?: return@withSdkRecovery
+                currentCoroutineContext().ensureActive()
+                withContext(NonCancellable) {
+                    // The SDK input already maps this retired host to the same effective endpoint.
+                    persistableWalletProvider.storeIfCurrent(current, current.copy(endpoint = endpoint), version)
                 }
             }
         }

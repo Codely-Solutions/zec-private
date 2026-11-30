@@ -4,10 +4,14 @@ import android.app.Application
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.ServerValidation
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
+import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletServerSelection
 import co.electriccoin.zcash.ui.common.provider.WalletServerSelectionProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.effectiveEndpoint
+import co.electriccoin.zcash.ui.common.provider.replacementForRetiredEndpoint
+import co.electriccoin.zcash.ui.design.R as DesignR
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import java.io.IOException
@@ -18,11 +22,13 @@ class PersistServerSelectionUseCase(
     private val synchronizerProvider: SynchronizerProvider,
     private val getAutomaticEndpoint: GetAutomaticEndpointUseCase,
     private val walletTransport: WalletTransportAccess,
+    private val lightWalletEndpointProvider: LightWalletEndpointProvider,
 ) {
     suspend fun persistAutomatic() {
         val version = walletServerSelectionProvider.writeVersion
         val endpoint = getAutomaticEndpoint()
-        persistSelection(WalletServerSelection(endpoint, isAutomatic = true), version)
+        val effective = lightWalletEndpointProvider.effectiveEndpoint(endpoint)
+        persistSelection(WalletServerSelection(effective, isAutomatic = true), version)
     }
 
     @Throws(PersistEndpointException::class)
@@ -38,7 +44,8 @@ class PersistServerSelectionUseCase(
     private suspend fun persistSelection(selection: WalletServerSelection, version: Long) {
         val saved = walletTransport.ifIdleSwitch {
             val previous = walletServerSelectionProvider.getServerSelection() ?: return@ifIdleSwitch false
-            val changingEndpoint = previous.endpoint != selection.endpoint
+            val currentEndpoint = lightWalletEndpointProvider.effectiveEndpoint(previous.endpoint)
+            val changingEndpoint = currentEndpoint != selection.endpoint
             if (changingEndpoint &&
                 walletTransport.awaitingEndpointReplacement(synchronizerProvider.coordinatorEngine)
             ) {
@@ -66,12 +73,17 @@ class PersistServerSelectionUseCase(
         }
     }
 
-    private suspend fun validateServerEndpoint(endpoint: LightWalletEndpoint) =
-        walletTransport.whileOperating {
+    private suspend fun validateServerEndpoint(endpoint: LightWalletEndpoint): ServerValidation {
+        if (lightWalletEndpointProvider.replacementForRetiredEndpoint(endpoint) != null) {
+            val message = application.getString(DesignR.string.choose_server_retired)
+            return ServerValidation.InValid(IllegalArgumentException(message))
+        }
+        return walletTransport.whileOperating {
             val synchronizer =
                 walletTransport.current(synchronizerProvider) ?: throw ServerSelectionWalletBusyException()
             synchronizer.validateServerEndpoint(application, endpoint)
         }
+    }
 }
 
 internal class ServerSelectionWalletBusyException : IOException("A wallet operation is still running")

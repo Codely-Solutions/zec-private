@@ -208,6 +208,7 @@
     <string name="choose_server_save_error_title">No se pudo guardar la selección del servidor</string>
     <string name="choose_server_save_error_text">Toca Guardar selección para intentarlo de nuevo.</string>
     <string name="choose_server_validation_dialog_error_title">Punto final del servidor no válido</string>
+    <string name="choose_server_retired">Este servidor ya no está en servicio.</string>
     <string name="choose_server_validation_dialog_error_text">Error: El intento de cambiar el punto final falló.
         Verifique que el nombre del host y el puerto sean correctos, y estén formateados como &lt;nombre del host&gt;:&lt;puerto&gt;.</string>
     <string name="choose_server_save_success_dialog_title">Servidor guardado</string>

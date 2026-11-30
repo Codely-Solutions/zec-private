@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.common.datasource.resolveIsServerSelectionAutoma
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
+import co.electriccoin.zcash.ui.common.provider.effectiveEndpoint
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletServerSelection
@@ -173,13 +174,14 @@ class AutomaticServerRepositoryImpl(
         if (candidates.isEmpty()) return null
         val synchronizer = synchronizerProvider.getSynchronizerOrNull() ?: return null
         if (isAppInTransactionState) return null
+        val effective = lightWalletEndpointProvider.effectiveEndpoint(current.endpoint)
         return try {
             synchronizer.evaluateServerSwitch(
-                current = current.endpoint,
+                current = effective,
                 candidates = candidates,
                 fetchThreshold = 5.seconds,
                 blocksToFetch = 1
-            )?.let { ServerSwitchCandidate(it, current, version, synchronizer) }
+            )?.takeUnless { it == effective }?.let { ServerSwitchCandidate(it, current, version, synchronizer) }
         } finally {
             evaluationInterval.markAttempted()
         }

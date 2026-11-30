@@ -56,12 +56,7 @@ interface PersistableWalletProvider {
     suspend fun recommitSetup(expected: PersistableWallet) = store(expected)
 
     /** Writes only while the persisted snapshot and wallet generation match. */
-    suspend fun storeIfCurrent(
-        expected: PersistableWallet,
-        replacement: PersistableWallet,
-        version: Long,
-        isStillAllowed: () -> Boolean = { true },
-    ): Boolean
+    suspend fun storeIfCurrent(expected: PersistableWallet, replacement: PersistableWallet, version: Long): Boolean
 
     suspend fun getPersistableWallet(): PersistableWallet?
 
@@ -177,7 +172,6 @@ class PersistableWalletProviderImpl(
         expected: PersistableWallet,
         replacement: PersistableWallet,
         version: Long,
-        isStillAllowed: () -> Boolean,
     ): Boolean {
         return walletWriteAccess.write(version) {
             val current = persistableWalletStorageProvider.get()
@@ -187,7 +181,7 @@ class PersistableWalletProviderImpl(
                 false
             } else {
                 persistableWalletStorageProvider.storeIfAllowed(current.copy(wallet = replacement)) {
-                    walletWriteAccess.permits(version) && isStillAllowed()
+                    walletWriteAccess.permits(version)
                 }
             }
         } ?: false

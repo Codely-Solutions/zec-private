@@ -379,6 +379,7 @@ class ChooseServerVMTest {
         private val endpoints = mockk<LightWalletEndpointProvider> {
             every { getEndpoints() } returns listOf(bundled)
             every { getDefaultEndpoint() } returns bundled
+            every { getDecommissionedHosts() } returns emptySet()
         }
         private val application = RuntimeEnvironment.getApplication()
         private val automaticEndpoint =
@@ -393,6 +394,7 @@ class ChooseServerVMTest {
             },
             automaticEndpoint,
             transport,
+            endpoints,
         )
         val vm = ChooseServerVM(
             application,

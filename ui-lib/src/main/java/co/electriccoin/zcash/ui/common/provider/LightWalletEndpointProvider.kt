@@ -35,3 +35,13 @@ class LightWalletEndpointProvider(
             "eu2.zec.stardust.rest",
         )
 }
+
+internal fun LightWalletEndpointProvider.replacementForRetiredEndpoint(endpoint: LightWalletEndpoint) =
+    if (getDecommissionedHosts().any { it.equals(endpoint.host.trimEnd('.'), ignoreCase = true) }) {
+        getDefaultEndpoint()
+    } else {
+        null
+    }
+
+internal fun LightWalletEndpointProvider.effectiveEndpoint(endpoint: LightWalletEndpoint) =
+    replacementForRetiredEndpoint(endpoint) ?: endpoint

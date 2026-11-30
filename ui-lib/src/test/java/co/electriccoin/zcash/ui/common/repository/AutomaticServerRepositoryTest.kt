@@ -70,7 +70,11 @@ class AutomaticServerRepositoryTest {
     private val persistableWalletProvider =
         mockk<PersistableWalletProvider>(relaxed = true) { every { persistableWallet } returns persistedWallet }
     private val lightWalletEndpointProvider =
-        mockk<LightWalletEndpointProvider>(relaxed = true) { every { getEndpoints() } returns known }
+        mockk<LightWalletEndpointProvider>(relaxed = true) {
+            every { getEndpoints() } returns known
+            every { getDefaultEndpoint() } returns default
+            every { getDecommissionedHosts() } returns setOf("retired.example")
+        }
     private val localBalances = MutableStateFlow<Map<AccountUuid, AccountBalance>?>(null)
     private val synchronizer = mockk<Synchronizer>(relaxed = true) { every { walletBalances } returns localBalances }
     private val activeSynchronizer = MutableStateFlow<Synchronizer?>(synchronizer)
@@ -588,6 +592,17 @@ class AutomaticServerRepositoryTest {
 
             coVerify(exactly = 1) { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) }
         }
+
+    @Test
+    fun automaticEvaluationUsesTheProjectedDefaultBeforeStartupPersistence() = runTest {
+        selectServer(true, endpoint("retired.example"))
+        coEvery { synchronizer.evaluateServerSwitch(any(), any(), any(), any()) } returns default
+
+        assertNull(repository.evaluateServerSwitch())
+
+        coVerify(exactly = 1) { synchronizer.evaluateServerSwitch(default, known, any(), any()) }
+        coVerify(exactly = 0) { serverSelectionProvider.storeServerSelection(any(), any(), any(), any(), any()) }
+    }
 
     private fun stubSwitchDecision(balances: Map<AccountUuid, AccountBalance>?) {
         val wallet = wallet(known.first())

@@ -7,11 +7,15 @@ import cash.z.ecc.android.sdk.model.PersistableWallet
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.provider.IsExchangeRateEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
+import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.provider.WalletSdkRead
+import co.electriccoin.zcash.ui.common.provider.replacementForRetiredEndpoint
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -24,10 +28,12 @@ internal operator fun WalletCoordinator.Companion.invoke(
     resetProgressStore: ResetProgressStore,
     migrationSyncGate: WalletMigrationSyncGate,
     transportGate: WalletSdkTransportGate,
+    endpoints: LightWalletEndpointProvider,
 ): WalletCoordinator {
     val generation = persistableWalletProvider.readGeneration
+    val sdkWallets = persistableWalletProvider.sdkWalletReads.replaceRetiredWalletEndpoints(endpoints)
     val walletDecisions = transportGate.walletDecisions(
-        persistableWalletProvider.sdkWalletReads.hideResetWallet(resetProgressStore),
+        sdkWallets.hideResetWallet(resetProgressStore),
         generation,
     )
     return WalletCoordinator(
@@ -45,6 +51,14 @@ internal operator fun WalletCoordinator.Companion.invoke(
         ),
     )
 }
+
+/** The SDK must never start an engine for an endpoint the app already retires at startup. */
+internal fun Flow<WalletSdkRead>.replaceRetiredWalletEndpoints(endpoints: LightWalletEndpointProvider) =
+    map { read ->
+        val wallet = read.wallet ?: return@map read
+        val endpoint = endpoints.replacementForRetiredEndpoint(wallet.endpoint) ?: return@map read
+        read.copy(wallet = wallet.copy(endpoint = endpoint))
+    }.distinctUntilChanged()
 
 /**
  * Reset withdraws wallet input after draining admitted recovery. During a cold resume, keep it out

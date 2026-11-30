@@ -215,6 +215,7 @@
     <string name="choose_server_save_error_title">Unable to save server selection</string>
     <string name="choose_server_save_error_text">Tap Save selection to try again.</string>
     <string name="choose_server_validation_dialog_error_title">Invalid server endpoint</string>
+    <string name="choose_server_retired">This server has been retired.</string>
     <string name="choose_server_validation_dialog_error_text">Error: The attempt to switch endpoints failed.
         Check that the hostname and port are correct, and are formatted as &lt;hostname&gt;:&lt;port&gt;.</string>
     <string name="choose_server_save_success_dialog_title">Server saved</string>

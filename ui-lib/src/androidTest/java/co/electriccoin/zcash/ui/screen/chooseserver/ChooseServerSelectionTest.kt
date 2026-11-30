@@ -226,6 +226,7 @@ private fun createViewModel(
                 synchronizerProvider = FakeSynchronizerProvider(),
                 getAutomaticEndpoint = getAutomaticEndpoint,
                 walletTransport = WalletTransportAccess(),
+                lightWalletEndpointProvider = lightWalletEndpointProvider,
             ),
         navigationRouter = FakeNavigationRouter,
         getAutomaticEndpoint = getAutomaticEndpoint
@@ -282,7 +283,6 @@ private class FakePersistableWalletProvider(
         expected: PersistableWallet,
         replacement: PersistableWallet,
         version: Long,
-        isStillAllowed: () -> Boolean,
     ): Boolean = error("This server selection fixture does not run seed-mismatch recovery")
 
     override suspend fun getPersistableWallet() = mutablePersistableWallet.value
