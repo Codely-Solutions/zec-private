@@ -56,6 +56,7 @@ interface TransactionRepository {
     suspend fun getMemos(transaction: Transaction): List<String>
 
     fun observeTransaction(txId: String): Flow<Transaction?>
+    fun observeSelectedTransactions(accountUuid: AccountUuid): Flow<List<Transaction>?>
 
     fun observeTransactionsByMemo(memo: String): Flow<List<TransactionId>?>
 
@@ -72,9 +73,9 @@ class TransactionRepositoryImpl(
     private val synchronizerProvider: SynchronizerProvider,
     context: Context? = null,
     private val metadataRepository: MetadataRepository? = null,
+    scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
 ) : TransactionRepository {
     private val donationPreferences = context?.let(::DonationPreferences)
-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
     /**
      * Outputs/recipients are only immutable once a transaction is fully enhanced (raw != null), so only enhanced txs
@@ -85,24 +86,35 @@ class TransactionRepositoryImpl(
 
     private val ownAddressCache = ConcurrentHashMap<AccountUuid, String>()
 
-    override val transactions: Flow<List<Transaction>?> =
-        observeTransactions(
-            accountDataSource.selectedAccount.map { it?.sdkAccount?.accountUuid }.distinctUntilChanged()
-        )
-            .retryWhen { cause, attempt ->
-                if (cause is CancellationException) {
-                    false
-                } else {
-                    Twig.error(cause) { "Transactions flow failed; retrying" }
-                    emit(null)
-                    delay(attempt.coerceAtMost(TRANSACTIONS_RETRY_DELAY_CAP).seconds)
-                    true
-                }
-            }.stateIn(
-                scope = scope,
-                started = SharingStarted.Lazily,
-                initialValue = null
-            )
+    private data class AccountHistory(val owner: AccountUuid, val items: List<Transaction>)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val selectedHistory = accountDataSource.selectedAccount
+        .map { it?.sdkAccount?.accountUuid }
+        .distinctUntilChanged()
+        .flatMapLatest { owner ->
+            if (owner == null) {
+                flowOf(null)
+            } else {
+                observeTransactions(flowOf(owner))
+                    .map { transactions -> transactions?.let { AccountHistory(owner, it) } }
+                    .onStart { emit(null) }
+            }
+        }.retryWhen { cause, attempt ->
+            if (cause is CancellationException) {
+                false
+            } else {
+                Twig.error(cause) { "Transactions flow failed; retrying" }
+                emit(null)
+                delay(attempt.coerceAtMost(TRANSACTIONS_RETRY_DELAY_CAP).seconds)
+                true
+            }
+        }.stateIn(scope, SharingStarted.Lazily, null)
+
+    override val transactions: Flow<List<Transaction>?> = selectedHistory.map { it?.items }
+
+    override fun observeSelectedTransactions(accountUuid: AccountUuid): Flow<List<Transaction>?> =
+        selectedHistory.map { history -> history?.takeIf { it.owner == accountUuid }?.items }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Suppress("CyclomaticComplexMethod", "TooGenericExceptionCaught") // Shared transaction mapping and enrichment.

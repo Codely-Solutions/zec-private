@@ -29,6 +29,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 import co.electriccoin.zcash.ui.common.usecase.GetTransactionDetailByIdUseCase
+import co.electriccoin.zcash.ui.common.usecase.TransactionDetailRead
 import co.electriccoin.zcash.ui.common.usecase.ReloadHandle
 import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
@@ -56,6 +57,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -109,8 +111,8 @@ class TransactionDetailVMTest {
     @Test
     fun ordinarySentDetailKeepsLocalAmountFeeAndTransactionId() = runTest(dispatcher) {
         val state = state(data(sent))
-        assertEquals(stringRes(R.string.transaction_sent), state.header.title)
-        assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount)
+        assertEquals(stringRes(R.string.transaction_sent), state.header?.title)
+        assertEquals(stringRes(sent.amount, HIDDEN), state.header?.amount)
         val info = assertIs<SendShieldedState>(state.info)
         assertFalse(info.isPending)
         assertEquals(stringRes(Zatoshi(10_000)), info.fee)
@@ -152,8 +154,8 @@ class TransactionDetailVMTest {
             0, emptyList(), overview, null, accountUuid = cash.z.ecc.android.sdk.model.AccountUuid.new(ByteArray(16))
         )
         val state = state(data(received))
-        assertEquals(stringRes(R.string.transaction_received), state.header.title)
-        assertEquals(stringRes(received.amount, HIDDEN), state.header.amount)
+        assertEquals(stringRes(R.string.transaction_received), state.header?.title)
+        assertEquals(stringRes(received.amount, HIDDEN), state.header?.amount)
         val info = assertIs<ReceiveTransparentState>(state.info)
         assertFalse(info.isPending)
         assertEquals(stringResByTransactionId(received.id.txIdString(), abbreviated = true), info.transactionId)
@@ -168,8 +170,8 @@ class TransactionDetailVMTest {
             sent.id, sent.amount, null, 0, sent.fee, emptyList(), overview, sent.recipient
         )
         val state = state(data(failed))
-        assertEquals(stringRes(R.string.transaction_history_sending_failed), state.header.title)
-        assertEquals(stringRes(failed.amount, HIDDEN), state.header.amount)
+        assertEquals(stringRes(R.string.transaction_history_sending_failed), state.header?.title)
+        assertEquals(stringRes(failed.amount, HIDDEN), state.header?.amount)
         assertIs<SendShieldedState>(state.info)
         assertNull(state.errorFooter)
         assertNull(state.primaryButton)
@@ -191,7 +193,7 @@ class TransactionDetailVMTest {
             val detail = state(data(failed, saved, SwapQuoteStatusData(status, isLoading = false)))
             val info = assertIs<SendSwapState>(detail.info)
             val title = if (unsubmitted) R.string.private_swap_funding_not_sent else R.string.swapStatus_swapFailed
-            assertEquals(stringRes(title), detail.header.title)
+            assertEquals(stringRes(title), detail.header?.title)
             assertEquals(if (unsubmitted) SwapStatus.PENDING else SwapStatus.FAILED, info.statusRow.status)
             assertEquals(unsubmitted, info.statusRow.fundingNotSubmitted)
             assertEquals(stringRes(R.string.private_swap_funding_status), info.statusRow.title)
@@ -211,8 +213,8 @@ class TransactionDetailVMTest {
                 )
             )
         )
-        assertEquals(stringRes(R.string.swapStatus_swapping), state.header.title)
-        assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount)
+        assertEquals(stringRes(R.string.swapStatus_swapping), state.header?.title)
+        assertEquals(stringRes(sent.amount, HIDDEN), state.header?.amount)
         val info = assertIs<SendSwapState>(state.info)
         assertEquals(SwapStatus.PENDING, info.statusRow.status)
         assertEquals(stringRes(R.string.private_swap_saved_status), info.statusRow.title)
@@ -431,7 +433,7 @@ class TransactionDetailVMTest {
         val source = MutableStateFlow(opened)
         val vm = viewModel(opened, source)
         val before = vm.state.first { it.info is SendSwapState }
-        assertEquals(stringRes(R.string.swapStatus_swapping), before.header.title)
+        assertEquals(stringRes(R.string.swapStatus_swapping), before.header?.title)
         assertEquals(SwapStatus.PENDING, assertIs<SendSwapState>(before.info).statusRow.status)
 
         source.value = opened.copy(
@@ -443,7 +445,7 @@ class TransactionDetailVMTest {
             )
         )
         val after = withTimeout(10_000) {
-            vm.state.first { it.header.title == stringRes(R.string.swapStatus_swapped) }
+            vm.state.first { it.header?.title == stringRes(R.string.swapStatus_swapped) }
         }
         val visible = assertIs<SendSwapState>(after.info).statusRow
         assertEquals(stringRes(R.string.private_swap_saved_status), visible.title)
@@ -484,8 +486,8 @@ class TransactionDetailVMTest {
     fun actualProviderFailureShowsFailureAndRoutesToSwapSupport() = runTest(dispatcher) {
         val remote = status(SwapStatus.FAILED, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
         val state = state(data(sent, swapMetadata(SwapStatus.PENDING), SwapQuoteStatusData(remote, false)))
-        assertEquals(stringRes(R.string.swapStatus_swapFailed), state.header.title)
-        assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount)
+        assertEquals(stringRes(R.string.swapStatus_swapFailed), state.header?.title)
+        assertEquals(stringRes(sent.amount, HIDDEN), state.header?.amount)
         val info = assertIs<SendSwapState>(state.info)
         assertEquals(SwapStatus.FAILED, info.statusRow.status)
         assertEquals(stringRes(R.string.swapAndPay_failedTitle), info.message?.title)
@@ -526,7 +528,7 @@ class TransactionDetailVMTest {
         for (provider in listOf(live, sparse, null)) {
             val detail = state(data(sent, saved, SwapQuoteStatusData(provider, false, savedMetadata = saved)))
             val info = assertIs<SendSwapState>(detail.info)
-            assertEquals(stringRes(R.string.private_payment_shortfall), detail.header.title)
+            assertEquals(stringRes(R.string.private_payment_shortfall), detail.header?.title)
             assertEquals(SwapStatus.PAYMENT_SHORTFALL, info.statusRow.status)
             assertEquals(stringRes(R.string.private_payment_shortfall), info.message?.title)
             if (provider == null) {
@@ -598,7 +600,7 @@ class TransactionDetailVMTest {
     }
 
     private fun assertLocalFunding(state: TransactionDetailState, assetId: String) {
-        assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount, assetId)
+        assertEquals(stringRes(sent.amount, HIDDEN), state.header?.amount, assetId)
         val info = assertIs<SendSwapState>(state.info, assetId)
         assertEquals(stringRes(Zatoshi(10_000)), info.totalFees, assetId)
         assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = true), info.transactionId, assetId)
@@ -660,6 +662,13 @@ class TransactionDetailVMTest {
         withTimeout(10_000) { viewModel(data, flowOf(data)).state.first { it.info != null } }
 
     private fun viewModel(data: DetailedTransactionData, upstream: Flow<DetailedTransactionData>): TransactionDetailVM {
+        return viewModelForRead(data, upstream.map { TransactionDetailRead.Ready(it) })
+    }
+
+    private fun viewModelForRead(
+        data: DetailedTransactionData,
+        upstream: Flow<TransactionDetailRead>,
+    ): TransactionDetailVM {
         val details = mockk<GetTransactionDetailByIdUseCase> {
             every { observe(data.transaction.id.txIdString()) } returns upstream
         }
@@ -677,5 +686,13 @@ class TransactionDetailVMTest {
         )
         store.put("detail", vm)
         return vm
+    }
+
+    @Test
+    fun unavailableDetailRemovesTheLoadingHeaderAndKeepsTheRecoveryMessage() = runTest {
+        val vm = viewModelForRead(data(sent), flowOf(TransactionDetailRead.Unavailable))
+        val unavailable = withTimeout(10_000) { vm.state.first { it.errorFooter != null } }
+        assertNull(unavailable.header)
+        assertNull(unavailable.info)
     }
 }

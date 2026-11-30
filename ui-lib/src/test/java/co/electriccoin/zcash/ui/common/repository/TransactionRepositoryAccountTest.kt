@@ -16,6 +16,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -25,6 +26,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TransactionRepositoryAccountTest {
@@ -36,6 +38,54 @@ class TransactionRepositoryAccountTest {
     @Test
     fun emptyApprovedAccountRemainsEmptyWhenAnotherAccountHasTransactions() = runTest {
         assertApprovedAccountSnapshot(emptyList())
+    }
+
+    @Test
+    fun selectedHistorySharesTheSdkQueryAndOnlyReportsLoadedRowsForTheirOwner() = runTest {
+        val first = EditAccountFixtures.zodl()
+        val second = EditAccountFixtures.keystone()
+        val firstId = first.sdkAccount.accountUuid
+        val secondId = second.sdkAccount.accountUuid
+        val selected = MutableStateFlow<WalletAccount?>(first)
+        val firstRows = MutableSharedFlow<List<TransactionOverview>>(replay = 1)
+        val secondRows = MutableSharedFlow<List<TransactionOverview>>(replay = 1)
+        val sdk = mockk<Synchronizer> {
+            coEvery { getTransactions(firstId) } returns firstRows
+            coEvery { getTransactions(secondId) } returns secondRows
+            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
+            coEvery { getTransactionOutputs() } returns emptyMap()
+            coEvery { getRecipients() } returns emptyMap()
+        }
+        val accounts = mockk<AccountDataSource> { every { selectedAccount } returns selected }
+        val provider = mockk<SynchronizerProvider> {
+            every { synchronizer } returns MutableStateFlow<Synchronizer?>(sdk)
+        }
+        val repository = TransactionRepositoryImpl(accounts, provider, scope = backgroundScope)
+        val home = MutableStateFlow<List<Transaction>?>(null)
+        val firstHistory = MutableStateFlow<List<Transaction>?>(null)
+        val secondHistory = MutableStateFlow<List<Transaction>?>(null)
+        backgroundScope.launch { repository.transactions.collect { home.value = it } }
+        backgroundScope.launch { repository.observeSelectedTransactions(firstId).collect { firstHistory.value = it } }
+        backgroundScope.launch { repository.observeSelectedTransactions(secondId).collect { secondHistory.value = it } }
+        val row = transaction(3)
+        firstRows.emit(listOf(row))
+        runCurrent()
+        assertEquals(listOf(row.txId), firstHistory.value?.map { it.id })
+        assertEquals(firstHistory.value, home.value)
+        assertNull(secondHistory.value)
+        coVerify(exactly = 1) { sdk.getTransactions(firstId) }
+
+        selected.value = second
+        runCurrent()
+        assertNull(firstHistory.value)
+        assertNull(secondHistory.value)
+        assertNull(home.value)
+        secondRows.emit(emptyList())
+        runCurrent()
+        assertEquals(emptyList(), secondHistory.value)
+        assertEquals(secondHistory.value, home.value)
+        assertNull(firstHistory.value)
+        coVerify(exactly = 1) { sdk.getTransactions(secondId) }
     }
 
     private suspend fun TestScope.assertApprovedAccountSnapshot(approvedRows: List<TransactionOverview>) {

@@ -56889,57 +56889,72 @@ index 36d947b49..b8245732e 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
-index 26bf877f4..d7cb1f713 100644
+index 26bf877f4..de7d8981c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/TransactionRepository.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.repository
 +import android.content.Context
 +import co.electriccoin.zcash.ui.screen.donation.DonationPreferences
 +import co.electriccoin.zcash.ui.common.model.zcash.DonationPolicy
-@@ -60,0 +64,2 @@ interface TransactionRepository {
+@@ -55,0 +59 @@ interface TransactionRepository {
++    fun observeSelectedTransactions(accountUuid: AccountUuid): Flow<List<Transaction>?>
+@@ -60,0 +65,2 @@ interface TransactionRepository {
 +    suspend fun getTransactions(accountUuid: AccountUuid): List<Transaction>
 +
-@@ -63,0 +69 @@ interface TransactionRepository {
+@@ -63,0 +70 @@ interface TransactionRepository {
 +@Suppress("TooManyFunctions") // The selected-account feed and explicit snapshots share one repository.
-@@ -66,0 +73,2 @@ class TransactionRepositoryImpl(
+@@ -66,0 +74,3 @@ class TransactionRepositoryImpl(
 +    context: Context? = null,
 +    private val metadataRepository: MetadataRepository? = null,
-@@ -67,0 +76 @@ class TransactionRepositoryImpl(
++    scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
+@@ -68 +78 @@ class TransactionRepositoryImpl(
+-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 +    private val donationPreferences = context?.let(::DonationPreferences)
-@@ -79,2 +87,0 @@ class TransactionRepositoryImpl(
--    @OptIn(ExperimentalCoroutinesApi::class)
+@@ -78,0 +89,2 @@ class TransactionRepositoryImpl(
++    private data class AccountHistory(val owner: AccountUuid, val items: List<Transaction>)
++
+@@ -80,6 +92,31 @@ class TransactionRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
-@@ -82,4 +89,22 @@ class TransactionRepositoryImpl(
+-    override val transactions: Flow<List<Transaction>?> =
 -        accountDataSource
 -            .selectedAccount
 -            .map { it?.sdkAccount?.accountUuid }
 -            .distinctUntilChanged()
-+        observeTransactions(
-+            accountDataSource.selectedAccount.map { it?.sdkAccount?.accountUuid }.distinctUntilChanged()
-+        )
-+            .retryWhen { cause, attempt ->
-+                if (cause is CancellationException) {
-+                    false
-+                } else {
-+                    Twig.error(cause) { "Transactions flow failed; retrying" }
-+                    emit(null)
-+                    delay(attempt.coerceAtMost(TRANSACTIONS_RETRY_DELAY_CAP).seconds)
-+                    true
-+                }
-+            }.stateIn(
-+                scope = scope,
-+                started = SharingStarted.Lazily,
-+                initialValue = null
-+            )
++    private val selectedHistory = accountDataSource.selectedAccount
++        .map { it?.sdkAccount?.accountUuid }
++        .distinctUntilChanged()
++        .flatMapLatest { owner ->
++            if (owner == null) {
++                flowOf(null)
++            } else {
++                observeTransactions(flowOf(owner))
++                    .map { transactions -> transactions?.let { AccountHistory(owner, it) } }
++                    .onStart { emit(null) }
++            }
++        }.retryWhen { cause, attempt ->
++            if (cause is CancellationException) {
++                false
++            } else {
++                Twig.error(cause) { "Transactions flow failed; retrying" }
++                emit(null)
++                delay(attempt.coerceAtMost(TRANSACTIONS_RETRY_DELAY_CAP).seconds)
++                true
++            }
++        }.stateIn(scope, SharingStarted.Lazily, null)
++
++    override val transactions: Flow<List<Transaction>?> = selectedHistory.map { it?.items }
++
++    override fun observeSelectedTransactions(accountUuid: AccountUuid): Flow<List<Transaction>?> =
++        selectedHistory.map { history -> history?.takeIf { it.owner == accountUuid }?.items }
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    @Suppress("CyclomaticComplexMethod", "TooGenericExceptionCaught") // Shared transaction mapping and enrichment.
 +    private fun observeTransactions(accountUuids: Flow<AccountUuid?>): Flow<List<Transaction>?> =
 +        accountUuids
-@@ -138,0 +164,2 @@ class TransactionRepositoryImpl(
+@@ -138,0 +176,2 @@ class TransactionRepositoryImpl(
 +                                                            val recipients =
 +                                                                batchedRecipients[transaction.txId].orEmpty()
-@@ -144,14 +171,7 @@ class TransactionRepositoryImpl(
+@@ -144,14 +183,7 @@ class TransactionRepositoryImpl(
 -                                                                        batchedRecipients[transaction.txId]
 -                                                                            .orEmpty()
 -                                                                            .let { recipients ->
@@ -56961,7 +56976,7 @@ index 26bf877f4..d7cb1f713 100644
 +                                                                                ownUnifiedAddress(synchronizer, it)
 +                                                                            },
 +                                                                    recipients = recipients,
-@@ -183 +203,20 @@ class TransactionRepositoryImpl(
+@@ -183 +215,20 @@ class TransactionRepositoryImpl(
 -                                                createTransaction(transaction, details)
 +                                                createTransaction(transaction, details, uuid).also { mapped ->
 +                                                    val recipient = mapped.recipient
@@ -56983,7 +56998,7 @@ index 26bf877f4..d7cb1f713 100644
 +                                                        }
 +                                                    }
 +                                                }
-@@ -191,14 +230 @@ class TransactionRepositoryImpl(
+@@ -191,14 +242 @@ class TransactionRepositoryImpl(
 -            }.retryWhen { cause, attempt ->
 -                if (cause is CancellationException) {
 -                    false
@@ -56999,76 +57014,76 @@ index 26bf877f4..d7cb1f713 100644
 -                initialValue = null
 -            )
 +            }
-@@ -206 +232,5 @@ class TransactionRepositoryImpl(
+@@ -206 +244,5 @@ class TransactionRepositoryImpl(
 -    private fun createTransaction(transaction: TransactionOverview, details: TxDetails): Transaction =
 +    private fun createTransaction(
 +        transaction: TransactionOverview,
 +        details: TxDetails,
 +        accountUuid: AccountUuid,
 +    ): Transaction =
-@@ -218,0 +249 @@ class TransactionRepositoryImpl(
+@@ -218,0 +261 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -232 +263,3 @@ class TransactionRepositoryImpl(
+@@ -232 +275,3 @@ class TransactionRepositoryImpl(
 -                            recipient = details.recipient
 +                            accountUuid = accountUuid,
 +                            recipient = details.recipient,
 +                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
-@@ -243,0 +277 @@ class TransactionRepositoryImpl(
+@@ -243,0 +289 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -260,0 +295 @@ class TransactionRepositoryImpl(
+@@ -260,0 +307 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -274 +309,3 @@ class TransactionRepositoryImpl(
+@@ -274 +321,3 @@ class TransactionRepositoryImpl(
 -                            recipient = details.recipient
 +                            accountUuid = accountUuid,
 +                            recipient = details.recipient,
 +                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
-@@ -285,0 +323 @@ class TransactionRepositoryImpl(
+@@ -285,0 +335 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -302,0 +341 @@ class TransactionRepositoryImpl(
+@@ -302,0 +353 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -316 +355,3 @@ class TransactionRepositoryImpl(
+@@ -316 +367,3 @@ class TransactionRepositoryImpl(
 -                            recipient = details.recipient
 +                            accountUuid = accountUuid,
 +                            recipient = details.recipient,
 +                            canRepeatPayment = hasOneExternalPayment(details.recipients, accountUuid),
-@@ -327,0 +369 @@ class TransactionRepositoryImpl(
+@@ -327,0 +381 @@ class TransactionRepositoryImpl(
 +                            accountUuid = accountUuid,
-@@ -377,0 +420,3 @@ class TransactionRepositoryImpl(
+@@ -377,0 +432,3 @@ class TransactionRepositoryImpl(
 +    override suspend fun getTransactions(accountUuid: AccountUuid): List<Transaction> =
 +        observeTransactions(flowOf(accountUuid)).filterNotNull().first()
 +
-@@ -413,0 +459 @@ sealed interface Transaction {
+@@ -413,0 +471 @@ sealed interface Transaction {
 +    val accountUuid: AccountUuid?
-@@ -423,0 +470,2 @@ sealed interface SendTransaction : Transaction {
+@@ -423,0 +482,2 @@ sealed interface SendTransaction : Transaction {
 +    val canRepeatPayment: Boolean
 +
-@@ -432,0 +481,2 @@ sealed interface SendTransaction : Transaction {
+@@ -432,0 +493,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val canRepeatPayment: Boolean = false,
-@@ -443,0 +494,2 @@ sealed interface SendTransaction : Transaction {
+@@ -443,0 +506,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val canRepeatPayment: Boolean = false,
-@@ -454,0 +507,2 @@ sealed interface SendTransaction : Transaction {
+@@ -454,0 +519,2 @@ sealed interface SendTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
 +        override val canRepeatPayment: Boolean = false,
-@@ -469,0 +524 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -469,0 +536 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -479,0 +535 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -479,0 +547 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -489,0 +546 @@ sealed interface ReceiveTransaction : Transaction {
+@@ -489,0 +558 @@ sealed interface ReceiveTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -502,0 +560 @@ sealed interface ShieldTransaction : Transaction {
+@@ -502,0 +572 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -513,0 +572 @@ sealed interface ShieldTransaction : Transaction {
+@@ -513,0 +584 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -524,0 +584 @@ sealed interface ShieldTransaction : Transaction {
+@@ -524,0 +596 @@ sealed interface ShieldTransaction : Transaction {
 +        override val accountUuid: AccountUuid? = null,
-@@ -533,0 +594 @@ private data class TxDetails(
+@@ -533,0 +606 @@ private data class TxDetails(
 +    val recipients: List<TransactionRecipient> = emptyList(),
-@@ -556 +617 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
+@@ -556 +629 @@ internal fun sentTransactionAmount(transaction: TransactionOverview): Zatoshi =
 -    if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
 +    transaction.poolCrossingValue ?: if ((transaction.sentNoteCount == 0 && transaction.receivedNoteCount == 0) ||
-@@ -576,0 +638,5 @@ internal fun selectDisplayRecipient(recipients: List<TransactionRecipient>): Str
+@@ -576,0 +650,5 @@ internal fun selectDisplayRecipient(recipients: List<TransactionRecipient>): Str
 +internal fun hasOneExternalPayment(recipients: List<TransactionRecipient>, owner: AccountUuid): Boolean =
 +    recipients.filter { it.accountUuid != owner }.singleOrNull()?.let {
 +        it.accountUuid == null && !it.addressValue.isNullOrBlank()
@@ -60346,33 +60361,44 @@ index a33c847ad..71744c3d9 100644
 +            executedAmountOut == other.executedAmountOut && quotedAmountOut == other.quotedAmountOut &&
 +            observedRefundAmount == other.observedRefundAmount
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
-index fbae02e04..523b6e9f0 100644
+index fbae02e04..d3e99635f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
-@@ -3,0 +4,3 @@ import cash.z.ecc.android.sdk.model.WalletAddress
+@@ -3,0 +4,4 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.datasource.AccountSelectionReadState
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
-@@ -6,0 +10 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+@@ -6,0 +11 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 +import co.electriccoin.zcash.ui.common.repository.SendTransaction
-@@ -19,0 +24 @@ import kotlinx.coroutines.flow.filterNotNull
-+import kotlinx.coroutines.flow.filter
+@@ -19 +24 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
+-import kotlinx.coroutines.flow.filterNotNull
++import kotlinx.coroutines.flow.mapNotNull
 @@ -33 +38,2 @@ class GetTransactionDetailByIdUseCase(
 -    private val getSwapStatus: GetSwapStatusUseCase
 +    private val getSwapStatus: GetSwapStatusUseCase,
 +    private val accountDataSource: AccountDataSource,
-@@ -36,2 +42,31 @@ class GetTransactionDetailByIdUseCase(
+@@ -36,2 +42,40 @@ class GetTransactionDetailByIdUseCase(
 -    fun observe(txId: String) =
 -        channelFlow {
-+    fun observe(txId: String, accountKeyId: String? = null): Flow<DetailedTransactionData?> =
-+        accountDataSource.selectedAccount
-+            .distinctUntilChangedBy { it?.sdkAccount?.accountUuid }
-+            .flatMapLatest { account ->
++    fun observe(txId: String, accountKeyId: String? = null): Flow<TransactionDetailRead> =
++        kotlinx.coroutines.flow.combine(accountDataSource.allAccounts, accountDataSource.accountSelectionReadState) {
++            accounts, availability ->
++            val selected = accounts?.firstOrNull { it.isSelected }
++            val phase = when {
++                availability.state == AccountSelectionReadState.UNAVAILABLE -> AccountSelectionReadState.UNAVAILABLE
++                accounts == null -> AccountSelectionReadState.CHECKING
++                else -> availability.state
++            }
++            selected to phase
++        }.distinctUntilChangedBy { (account, phase) -> account?.sdkAccount?.accountUuid to phase }
++            .flatMapLatest { (account, phase) ->
 +                val key = account?.sdkAccount?.accountUuid?.toStorageKeyId()
-+                if (account != null && (accountKeyId == null || accountKeyId == key)) {
-+                    observeForAccount(txId, account)
-+                } else {
-+                    flowOf(null)
++                when {
++                    phase == AccountSelectionReadState.CHECKING -> flowOf(TransactionDetailRead.Loading)
++                    phase == AccountSelectionReadState.UNAVAILABLE || account == null ||
++                        (accountKeyId != null && accountKeyId != key) -> flowOf(TransactionDetailRead.Unavailable)
++                    else -> observeForAccount(txId, account)
 +                }
 +            }.distinctUntilChanged()
 +
@@ -60393,35 +60419,46 @@ index fbae02e04..523b6e9f0 100644
 +            }.distinctUntilChanged()
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
-+    private fun observeForAccount(txId: String, account: WalletAccount): Flow<DetailedTransactionData?> =
-+        channelFlow<DetailedTransactionData?> {
-@@ -49,5 +84,6 @@ class GetTransactionDetailByIdUseCase(
++    private fun observeForAccount(txId: String, account: WalletAccount): Flow<TransactionDetailRead> =
++        channelFlow<TransactionDetailRead> {
+@@ -49,5 +93,17 @@ class GetTransactionDetailByIdUseCase(
 -            val transactionFlow =
 -                transactionRepository
 -                    .observeTransaction(txId)
 -                    .filterNotNull()
 -                    .stateIn(this)
 +            val owner = account.sdkAccount.accountUuid
-+            val scopedTransaction = transactionRepository.observeTransaction(txId)
-+                .map { transaction -> transaction?.takeIf { it.accountUuid == owner } }
++            val scopedTransaction = transactionRepository.observeSelectedTransactions(owner)
++                .map { history ->
++                    history?.let { items ->
++                        LoadedTransaction(items.firstOrNull { it.accountUuid == owner && it.id.txIdString() == txId })
++                    }
++                }
 +                .stateIn(this)
-+            val transactionFlow = scopedTransaction.filterNotNull()
-+            launch { scopedTransaction.filter { it == null }.collect { send(null) } }
-@@ -63 +99 @@ class GetTransactionDetailByIdUseCase(
++            val transactionFlow = scopedTransaction.mapNotNull { it?.transaction }
++            launch {
++                scopedTransaction.collect { read ->
++                    when {
++                        read == null -> send(TransactionDetailRead.Loading)
++                        read.transaction == null -> send(TransactionDetailRead.Unavailable)
++                    }
++                }
++            }
+@@ -63 +119 @@ class GetTransactionDetailByIdUseCase(
 -                    .distinctUntilChangedBy { it.id to it.recipient }
 +                    .distinctUntilChangedBy { Triple(it.id, it.recipient, it.accountUuid) }
-@@ -83,2 +119,3 @@ class GetTransactionDetailByIdUseCase(
+@@ -83,2 +139,3 @@ class GetTransactionDetailByIdUseCase(
 -                        metadataFlow
 -                            .map { it.swapMetadata != null }
 +                        kotlinx.coroutines.flow.combine(metadataFlow, scopedTransaction) { metadata, current ->
-+                            current?.recipient?.takeIf { it == metadata.swapMetadata?.depositAddress }
++                            current?.transaction?.recipient?.takeIf { it == metadata.swapMetadata?.depositAddress }
 +                        }
-@@ -86,2 +123,2 @@ class GetTransactionDetailByIdUseCase(
+@@ -86,2 +143,2 @@ class GetTransactionDetailByIdUseCase(
 -                            .flatMapLatest { hasMetadata ->
 -                                if (!hasMetadata) {
 +                            .flatMapLatest { depositAddress ->
 +                                if (depositAddress == null) {
-@@ -90,10 +127 @@ class GetTransactionDetailByIdUseCase(
+@@ -90,10 +147 @@ class GetTransactionDetailByIdUseCase(
 -                                    transactionFlow
 -                                        .map { it.recipient }
 -                                        .distinctUntilChanged()
@@ -60433,10 +60470,19 @@ index fbae02e04..523b6e9f0 100644
 -                                            }
 -                                        }
 +                                    getSwapStatus.observeForAccount(depositAddress, account)
-@@ -128 +156 @@ class GetTransactionDetailByIdUseCase(
+@@ -128 +176 @@ class GetTransactionDetailByIdUseCase(
 -                send(it)
-+                if (scopedTransaction.value != null) send(it)
-@@ -145 +173,8 @@ data class DetailedTransactionData(
++                if (scopedTransaction.value?.transaction === it.transaction) send(TransactionDetailRead.Ready(it))
+@@ -136,0 +185,8 @@ class GetTransactionDetailByIdUseCase(
++private data class LoadedTransaction(val transaction: Transaction?)
++
++sealed interface TransactionDetailRead {
++    data object Loading : TransactionDetailRead
++    data object Unavailable : TransactionDetailRead
++    data class Ready(val details: DetailedTransactionData) : TransactionDetailRead
++}
++
+@@ -145 +201,8 @@ data class DetailedTransactionData(
 -)
 +) {
 +    val canSendAgain: Boolean
@@ -60446,7 +60492,7 @@ index fbae02e04..523b6e9f0 100644
 +                fee != null && sent.amount > fee
 +        } == true
 +}
-@@ -149,0 +185,2 @@ interface ReloadHandle {
+@@ -149,0 +213,2 @@ interface ReloadHandle {
 +
 +internal class ActivityDetailUnavailableException : IllegalStateException("Activity details are unavailable")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionMetadataUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionMetadataUseCase.kt
@@ -63889,16 +63935,19 @@ index a893e714e..7c28a8ef9 100644
 @@ -66,0 +68 @@ class ShareQRUseCase(
 +            isAllowed = isAllowed,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
-index 73da2bea1..8b71a6a1f 100644
+index 73da2bea1..2e320735c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -3,0 +5,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.isAtEntry
+@@ -3,0 +5,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.stageResultFrom
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
-@@ -12,5 +16,12 @@ class ShieldFundsFromMessageUseCase(
+@@ -4,0 +8 @@ import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
++import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
+@@ -10,0 +15 @@ class ShieldFundsFromMessageUseCase(
++    private val walletActionAccess: WalletActionAccess,
+@@ -12,5 +17,22 @@ class ShieldFundsFromMessageUseCase(
 -    suspend operator fun invoke() {
 -        if (shieldFundsInfoProvider.get()) {
 -            navigationRouter.forward(ShieldFundsInfo)
@@ -63906,15 +63955,25 @@ index 73da2bea1..8b71a6a1f 100644
 -            shieldFunds(closeCurrentScreen = false)
 +    fun action(account: WalletAccount, sourceEntryId: String?): suspend () -> Unit {
 +        val confirm = shieldFunds.confirm(account, closeCurrentScreen = false, sourceEntryId)
-+        return {
-+            if (navigationRouter.isAtEntry(sourceEntryId)) {
-+                if (shieldFundsInfoProvider.get()) {
-+                    navigationRouter.stageResultFrom(sourceEntryId) {
-+                        NavigationCommand.Forward(listOf(ShieldFundsInfo))
-+                    }
-+                } else {
-+                    confirm()
++        return shield@{
++            val original = sourceEntryId?.let { source ->
++                navigationRouter.activeEntry.value?.takeIf { it.id == source && it.hostResumed } ?: return@shield
++            }
++            val access = walletActionAccess.capture(account) ?: return@shield
++            val stillCurrent = {
++                access() && (original == null || navigationRouter.activeEntry.value?.let {
++                    it.id == original.id && it.routeActivation == original.routeActivation
++                } == true)
++            }
++            if (!stillCurrent()) return@shield
++            val showExplainer = shieldFundsInfoProvider.get()
++            if (!stillCurrent()) return@shield
++            if (showExplainer) {
++                navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = stillCurrent) {
++                    NavigationCommand.Forward(listOf(ShieldFundsInfo))
 +                }
++            } else {
++                confirm()
 +            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCase.kt
 index c6e75900c..5a035ab97 100644
@@ -79533,13 +79592,16 @@ index 1cb13ac3e..b24cbce44 100644
 +    val transactionId: String,
 +    val accountKeyId: String? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailState.kt
-index a7daa6d5b..fa86faf35 100644
+index a7daa6d5b..0db064000 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailState.kt
+@@ -11 +11 @@ data class TransactionDetailState(
+-    val header: TransactionDetailHeaderState,
++    val header: TransactionDetailHeaderState?,
 @@ -15,0 +16 @@ data class TransactionDetailState(
 +    val explorerLinks: List<TransactionExplorerLink> = emptyList(),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
-index 00fe60557..09b884c3c 100644
+index 00fe60557..570bec64f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
@@ -79555,44 +79617,54 @@ index 00fe60557..09b884c3c 100644
 @@ -28 +32 @@ import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 -import co.electriccoin.zcash.ui.common.usecase.FlipTransactionBookmarkUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ActivityDetailUnavailableException
-@@ -31,0 +36 @@ import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
+@@ -29,0 +34 @@ import co.electriccoin.zcash.ui.common.usecase.GetTransactionDetailByIdUseCase
++import co.electriccoin.zcash.ui.common.usecase.TransactionDetailRead
+@@ -31,0 +37 @@ import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SetTransactionBookmarkUseCase
-@@ -33 +37,0 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
+@@ -33 +38,0 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 -import co.electriccoin.zcash.ui.design.component.IconButtonState
-@@ -48,0 +53 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwapState
+@@ -48,0 +54 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwapState
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.toDetailStatusRow
-@@ -56 +60,0 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
+@@ -56 +61,0 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 -import co.electriccoin.zcash.ui.util.loggableNot
-@@ -58,0 +63 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -58,0 +64 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.Job
-@@ -64,0 +70 @@ import kotlinx.coroutines.flow.stateIn
+@@ -61 +67 @@ import kotlinx.coroutines.flow.WhileSubscribed
+-import kotlinx.coroutines.flow.filterNotNull
++import kotlinx.coroutines.flow.filterIsInstance
+@@ -64,0 +71 @@ import kotlinx.coroutines.flow.stateIn
 +import kotlinx.coroutines.flow.shareIn
-@@ -76 +82 @@ class TransactionDetailVM(
+@@ -76 +83 @@ class TransactionDetailVM(
 -    private val flipTransactionBookmark: FlipTransactionBookmarkUseCase,
 +    private val setTransactionBookmark: SetTransactionBookmarkUseCase,
-@@ -78,0 +85 @@ class TransactionDetailVM(
+@@ -78,0 +86 @@ class TransactionDetailVM(
 +    private val sourceEntryId: String,
-@@ -80 +87 @@ class TransactionDetailVM(
+@@ -80 +88 @@ class TransactionDetailVM(
 -    val log = loggableNot("TransactionDetailVM")
 +    private var bookmarkJob: Job? = null
-@@ -83,2 +90,2 @@ class TransactionDetailVM(
+@@ -83,2 +91,2 @@ class TransactionDetailVM(
 -            .observe(transactionDetailArgs.transactionId)
 -            .stateIn(
 +            .observe(transactionDetailArgs.transactionId, transactionDetailArgs.accountKeyId)
 +            .shareIn(
-@@ -86,2 +93,2 @@ class TransactionDetailVM(
+@@ -86,2 +94,2 @@ class TransactionDetailVM(
 -                started = SharingStarted.WhileSubscribed(),
 -                initialValue = null
 +                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
 +                replay = 1,
-@@ -93,3 +100,22 @@ class TransactionDetailVM(
+@@ -93,3 +101,27 @@ class TransactionDetailVM(
 -            .filterNotNull()
 -            .mapLatest { transaction ->
 -                var info = createTransactionInfoState(transaction)
-+            .mapLatest { snapshot ->
-+                if (snapshot == null) return@mapLatest createEmptyState().copy(
-+                    errorFooter = mapper.createTransactionDetailErrorFooter(ActivityDetailUnavailableException()),
-+                )
++            .mapLatest { read ->
++                val snapshot = when (read) {
++                    TransactionDetailRead.Loading -> return@mapLatest createEmptyState()
++                    TransactionDetailRead.Unavailable -> return@mapLatest createEmptyState().copy(
++                        header = null,
++                        errorFooter = mapper.createTransactionDetailErrorFooter(ActivityDetailUnavailableException()),
++                    )
++                    is TransactionDetailRead.Ready -> read.details
++                }
 +                val recorded = snapshot.metadata.swapMetadata
 +                val transaction = if (recorded != null && snapshot.swap?.savedMetadata != null) {
 +                    snapshot.copy(swap = snapshot.swap.withSavedObservation(recorded))
@@ -79611,9 +79683,9 @@ index 00fe60557..09b884c3c 100644
 +                }
 +                val refresh = retry ?: transaction.swap?.settlementCheckButton(transaction.reloadHandle)
 +                val support = createSwapSupportButton(transaction)
-@@ -96,0 +123 @@ class TransactionDetailVM(
+@@ -96,0 +129 @@ class TransactionDetailVM(
 +                    explorerLinks = createExplorerLinks(transaction),
-@@ -100,22 +127,17 @@ class TransactionDetailVM(
+@@ -100,22 +133,17 @@ class TransactionDetailVM(
 -                    primaryButton = createPrimaryButtonState(transaction),
 -                    secondaryButton = createSecondaryButtonState(transaction),
 -                    bookmarkButton =
@@ -79653,19 +79725,21 @@ index 00fe60557..09b884c3c 100644
 +                                sendSwap?.statusRow?.status == PENDING && !sendSwap.statusRow.fundingNotSubmitted
 +                        }
 +                    }
-@@ -125 +147,3 @@ class TransactionDetailVM(
+@@ -125 +153,3 @@ class TransactionDetailVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +                started = SharingStarted.WhileSubscribed(
 +                    ANDROID_STATE_FLOW_TIMEOUT, replayExpiration = kotlin.time.Duration.ZERO
 +                ),
-@@ -133,2 +157,4 @@ class TransactionDetailVM(
+@@ -132,3 +162,5 @@ class TransactionDetailVM(
+-                val transaction = transaction.filterNotNull().first()
 -                if (transaction.transaction.memoCount > 0) {
 -                    markTxMemoAsRead(transactionDetailArgs.transactionId)
++                val transaction = transaction.filterIsInstance<TransactionDetailRead.Ready>().first().details
 +                val accountUuid = transaction.transaction.accountUuid
 +                val token = transaction.metadata.bookmarkWriteToken
 +                if (transaction.transaction.memoCount > 0 && accountUuid != null && token != null) {
 +                    markTxMemoAsRead(transactionDetailArgs.transactionId, accountUuid, token)
-@@ -162,2 +188,29 @@ class TransactionDetailVM(
+@@ -162,2 +194,29 @@ class TransactionDetailVM(
 -    private fun onAddOrEditNoteClick() {
 -        navigationRouter.forward(TransactionNote(transactionDetailArgs.transactionId))
 +    private fun createExplorerLinks(data: DetailedTransactionData): List<TransactionExplorerLink> {
@@ -79697,9 +79771,9 @@ index 00fe60557..09b884c3c 100644
 +            testnet = testnet,
 +            router = navigationRouter
 +        )
-@@ -168 +220,0 @@ class TransactionDetailVM(
+@@ -168 +226,0 @@ class TransactionDetailVM(
 -        log("createTransactionInfoState ${transaction.transaction}")
-@@ -176,0 +229,13 @@ class TransactionDetailVM(
+@@ -176,0 +235,13 @@ class TransactionDetailVM(
 +                        val saved = transaction.swap.savedMetadata ?: transaction.metadata.swapMetadata
 +                        val statusOverride = saved?.outgoingStatus(
 +                            transaction.transaction,
@@ -79713,7 +79787,7 @@ index 00fe60557..09b884c3c 100644
 +                            destinationAsset = transaction.swap.destinationAsset,
 +                            savedMetadata = transaction.swap.savedMetadata,
 +                        )
-@@ -178,8 +243,13 @@ class TransactionDetailVM(
+@@ -178,8 +249,13 @@ class TransactionDetailVM(
 -                            status = transaction.swap.status?.status,
 -                            message = getSwapMessage.getMessage(transaction.swap.status),
 -                            quoteHeader =
@@ -79735,11 +79809,11 @@ index 00fe60557..09b884c3c 100644
 +                            }?.executedAmountOut?.let {
 +                                stringResByCurrencyNumber(it, saved.destination.tokenTicker, minDecimals = 0)
 +                            },
-@@ -191,2 +261 @@ class TransactionDetailVM(
+@@ -191,2 +267 @@ class TransactionDetailVM(
 -                                transaction.metadata.swapMetadata
 -                                    ?.totalFees
 +                                transaction.transaction.fee
-@@ -200,8 +269,2 @@ class TransactionDetailVM(
+@@ -200,8 +275,2 @@ class TransactionDetailVM(
 -                            refundedAmount =
 -                                transaction.swap.status
 -                                    ?.refundedFormatted
@@ -79750,11 +79824,11 @@ index 00fe60557..09b884c3c 100644
 -                                    },
 +                            refundedAmount = (saved?.observedRefundAmount ?: transaction.swap.status?.positiveRefund)
 +                                ?.let { stringResByCurrencyNumber(amount = it, ticker = CURRENCY_TICKER) },
-@@ -211,3 +273,0 @@ class TransactionDetailVM(
+@@ -211,3 +279,0 @@ class TransactionDetailVM(
 -                            onDepositAddressClick = {
 -                                onCopyToClipboard(transaction.recipient?.address.orEmpty())
 -                            },
-@@ -227,0 +288,10 @@ class TransactionDetailVM(
+@@ -227,0 +294,10 @@ class TransactionDetailVM(
 +                            donationBasisZec = transaction.transaction.fee?.let { fee ->
 +                                (transaction.transaction.amount - fee).value
 +                                    .toBigDecimal().movePointLeft(ZEC_DECIMAL_PLACES)
@@ -79765,7 +79839,7 @@ index 00fe60557..09b884c3c 100644
 +                                            co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
 +                                    }?.toPlainString()
 +                            },
-@@ -370,16 +440,10 @@ class TransactionDetailVM(
+@@ -370,16 +446,10 @@ class TransactionDetailVM(
 -    private fun createPrimaryButtonState(data: DetailedTransactionData): ButtonState? {
 -        val supportButton =
 -            getSwapMessage.getButton(data.swap?.status) {
@@ -79792,26 +79866,26 @@ index 00fe60557..09b884c3c 100644
 +        return getSwapMessage.getButton(swap.status, contactSupport)
 +            ?: (swap.savedMetadata ?: data.metadata.swapMetadata)?.savedSwapSupportButton(contactSupport)
 +    }
-@@ -387,3 +451,3 @@ class TransactionDetailVM(
+@@ -387,3 +457,3 @@ class TransactionDetailVM(
 -            data.swap != null -> {
 -                null
 -            }
 +    private fun createPrimaryButtonState(data: DetailedTransactionData, support: ButtonState?): ButtonState? =
 +        when {
 +            data.swap != null -> support
-@@ -392 +456 @@ class TransactionDetailVM(
+@@ -392 +462 @@ class TransactionDetailVM(
 -                if (data.transaction is SendTransaction) {
 +                if (data.transaction is SendTransaction && data.recipient != null) {
-@@ -403 +467 @@ class TransactionDetailVM(
+@@ -403 +473 @@ class TransactionDetailVM(
 -                if (data.transaction is SendTransaction) {
 +                if (data.canSendAgain) {
-@@ -413,5 +476,0 @@ class TransactionDetailVM(
+@@ -413,5 +482,0 @@ class TransactionDetailVM(
 -    }
 -
 -    private fun onContactSupport(depositAddress: String) {
 -        navigationRouter.forward(SwapSupportArgs(depositAddress))
 -    }
-@@ -420,2 +479,5 @@ class TransactionDetailVM(
+@@ -420,2 +485,5 @@ class TransactionDetailVM(
 -        fun createAddNoteButtonState() =
 -            ButtonState(
 +        fun createAddNoteButtonState(): ButtonState? {
@@ -79819,19 +79893,19 @@ index 00fe60557..09b884c3c 100644
 +            val token = transaction.metadata.bookmarkWriteToken
 +            if (accountUuid == null || token == null) return null
 +            return ButtonState(
-@@ -428 +490,5 @@ class TransactionDetailVM(
+@@ -428 +496,5 @@ class TransactionDetailVM(
 -                onClick = ::onAddOrEditNoteClick
 +                onClick = {
 +                    navigationRouter.forward(
 +                        TransactionNote(transactionDetailArgs.transactionId, accountUuid.toStorageKeyId(), token)
 +                    )
 +                }
-@@ -429,0 +496 @@ class TransactionDetailVM(
+@@ -429,0 +502 @@ class TransactionDetailVM(
 +        }
-@@ -450 +517 @@ class TransactionDetailVM(
+@@ -450 +523 @@ class TransactionDetailVM(
 -        viewModelScope.launch { sendTransactionAgain(transaction) }
 +        viewModelScope.launch { sendTransactionAgain(transaction, sourceEntryId) }
-@@ -520,12 +587,15 @@ class TransactionDetailVM(
+@@ -520,12 +593,15 @@ class TransactionDetailVM(
 -                            if (transaction is SendTransaction.Failed) {
 -                                when (data.metadata.swapMetadata.mode) {
 -                                    EXACT_INPUT -> stringRes(R.string.swapStatus_swapFailed)
@@ -79859,26 +79933,26 @@ index 00fe60557..09b884c3c 100644
 +                                                R.string.swapStatus_swapping
 +                                            }
 +                                        )
-@@ -533 +603 @@ class TransactionDetailVM(
+@@ -533 +609 @@ class TransactionDetailVM(
 -                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
 +                                        INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
-@@ -535 +605,2 @@ class TransactionDetailVM(
+@@ -535 +611,2 @@ class TransactionDetailVM(
 -                                            SUCCESS -> stringRes(R.string.swapStatus_swapped)
 +                                        SUCCESS -> stringRes(R.string.swapStatus_swapped)
 +                                        PAYMENT_SHORTFALL -> stringRes(R.string.private_payment_shortfall)
-@@ -537 +608 @@ class TransactionDetailVM(
+@@ -537 +614 @@ class TransactionDetailVM(
 -                                            REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
 +                                        REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
-@@ -539 +610 @@ class TransactionDetailVM(
+@@ -539 +616 @@ class TransactionDetailVM(
 -                                            FAILED -> stringRes(R.string.swapStatus_swapFailed)
 +                                        FAILED -> stringRes(R.string.swapStatus_swapFailed)
-@@ -541,2 +612 @@ class TransactionDetailVM(
+@@ -541,2 +618 @@ class TransactionDetailVM(
 -                                            EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
 -                                        }
 +                                        EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
-@@ -543,0 +614 @@ class TransactionDetailVM(
+@@ -543,0 +620 @@ class TransactionDetailVM(
 +                                }
-@@ -545,4 +616,3 @@ class TransactionDetailVM(
+@@ -545,4 +622,3 @@ class TransactionDetailVM(
 -                                    EXACT_OUTPUT -> {
 -                                        when (data.metadata.swapMetadata.status) {
 -                                            PROCESSING,
@@ -79886,7 +79960,7 @@ index 00fe60557..09b884c3c 100644
 +                                EXACT_OUTPUT -> {
 +                                    when (swapStatus) {
 +                                        PROCESSING -> stringRes(R.string.swapStatus_paying)
-@@ -550 +620,7 @@ class TransactionDetailVM(
+@@ -550 +626,7 @@ class TransactionDetailVM(
 -                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
 +                                        PENDING -> stringRes(
 +                                            if (saved.fundingNotSubmitted) {
@@ -79895,31 +79969,31 @@ index 00fe60557..09b884c3c 100644
 +                                                R.string.swapStatus_paying
 +                                            }
 +                                        )
-@@ -552 +628 @@ class TransactionDetailVM(
+@@ -552 +634 @@ class TransactionDetailVM(
 -                                            SUCCESS -> stringRes(R.string.swapStatus_paid)
 +                                        INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
-@@ -554 +630,2 @@ class TransactionDetailVM(
+@@ -554 +636,2 @@ class TransactionDetailVM(
 -                                            REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
 +                                        SUCCESS -> stringRes(R.string.swapStatus_paid)
 +                                        PAYMENT_SHORTFALL -> stringRes(R.string.private_payment_shortfall)
-@@ -556 +633 @@ class TransactionDetailVM(
+@@ -556 +639 @@ class TransactionDetailVM(
 -                                            FAILED -> stringRes(R.string.swapStatus_paymentFailed)
 +                                        REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
-@@ -558,3 +635 @@ class TransactionDetailVM(
+@@ -558,3 +641 @@ class TransactionDetailVM(
 -                                            EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
 -                                        }
 -                                    }
 +                                        FAILED -> stringRes(R.string.swapStatus_paymentFailed)
-@@ -562,2 +637 @@ class TransactionDetailVM(
+@@ -562,2 +643 @@ class TransactionDetailVM(
 -                                    FLEX_INPUT -> {
 -                                        throw UnsupportedOperationException("FLEX_INPUT not supported")
 +                                        EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
-@@ -565,0 +640,4 @@ class TransactionDetailVM(
+@@ -565,0 +646,4 @@ class TransactionDetailVM(
 +
 +                                FLEX_INPUT -> {
 +                                    throw UnsupportedOperationException("FLEX_INPUT not supported")
 +                                }
-@@ -626,3 +704,9 @@ class TransactionDetailVM(
+@@ -626,3 +710,9 @@ class TransactionDetailVM(
 -    private fun onBookmarkClick() =
 -        viewModelScope.launch {
 -            flipTransactionBookmark(transactionDetailArgs.transactionId)
@@ -79932,13 +80006,13 @@ index 00fe60557..09b884c3c 100644
 +                    data.transaction.id.txIdString(), !data.metadata.isBookmarked, accountUuid, token
 +                )
 +            }
-@@ -629,0 +714 @@ class TransactionDetailVM(
+@@ -629,0 +720 @@ class TransactionDetailVM(
 +    }
-@@ -630,0 +716,2 @@ class TransactionDetailVM(
+@@ -630,0 +722,2 @@ class TransactionDetailVM(
 +
 +private const val ZEC_DECIMAL_PLACES = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt
-index 9c9ef5fc6..f24b1d931 100644
+index 9c9ef5fc6..4b82037a7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt
 @@ -4,0 +5 @@ import androidx.compose.foundation.background
@@ -79947,12 +80021,39 @@ index 9c9ef5fc6..f24b1d931 100644
 +import androidx.compose.foundation.layout.BoxWithConstraints
 @@ -21,0 +24 @@ import androidx.compose.ui.graphics.ColorFilter
 +import androidx.compose.ui.platform.LocalDensity
-@@ -185,0 +189,4 @@ fun TransactionDetailView(
+@@ -124,12 +127,14 @@ fun TransactionDetailView(
+-                TransactionDetailHeader(
+-                    modifier =
+-                        Modifier
+-                            .fillMaxWidth()
+-                            .scaffoldPadding(
+-                                paddingValues = paddingValues,
+-                                bottom = 0.dp,
+-                                start = 0.dp,
+-                                end = 0.dp
+-                            ),
+-                    state = state.header
+-                )
++                state.header?.let { header ->
++                    TransactionDetailHeader(
++                        modifier =
++                            Modifier
++                                .fillMaxWidth()
++                                .scaffoldPadding(
++                                    paddingValues = paddingValues,
++                                    bottom = 0.dp,
++                                    start = 0.dp,
++                                    end = 0.dp
++                                ),
++                        state = header
++                    )
++                }
+@@ -185,0 +191,4 @@ fun TransactionDetailView(
 +                    if (state.explorerLinks.isNotEmpty()) {
 +                        Spacer(8.dp)
 +                        TransactionExplorerLinks(state.explorerLinks)
 +                    }
-@@ -216,18 +223,19 @@ private fun BottomBar(
+@@ -216,18 +225,19 @@ private fun BottomBar(
 -        Row(
 -            modifier = Modifier.fillMaxWidth()
 -        ) {
@@ -102208,10 +102309,10 @@ index 000000000..41fb2a3f4
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt
 new file mode 100644
-index 000000000..4d8a0b33b
+index 000000000..95584453b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/TransactionRepositoryAccountTest.kt
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,152 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -102230,6 +102331,7 @@ index 000000000..4d8a0b33b
 +import io.mockk.mockk
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.async
++import kotlinx.coroutines.launch
 +import kotlinx.coroutines.flow.MutableSharedFlow
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.flowOf
@@ -102239,6 +102341,7 @@ index 000000000..4d8a0b33b
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
++import kotlin.test.assertNull
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class TransactionRepositoryAccountTest {
@@ -102250,6 +102353,54 @@ index 000000000..4d8a0b33b
 +    @Test
 +    fun emptyApprovedAccountRemainsEmptyWhenAnotherAccountHasTransactions() = runTest {
 +        assertApprovedAccountSnapshot(emptyList())
++    }
++
++    @Test
++    fun selectedHistorySharesTheSdkQueryAndOnlyReportsLoadedRowsForTheirOwner() = runTest {
++        val first = EditAccountFixtures.zodl()
++        val second = EditAccountFixtures.keystone()
++        val firstId = first.sdkAccount.accountUuid
++        val secondId = second.sdkAccount.accountUuid
++        val selected = MutableStateFlow<WalletAccount?>(first)
++        val firstRows = MutableSharedFlow<List<TransactionOverview>>(replay = 1)
++        val secondRows = MutableSharedFlow<List<TransactionOverview>>(replay = 1)
++        val sdk = mockk<Synchronizer> {
++            coEvery { getTransactions(firstId) } returns firstRows
++            coEvery { getTransactions(secondId) } returns secondRows
++            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
++            coEvery { getTransactionOutputs() } returns emptyMap()
++            coEvery { getRecipients() } returns emptyMap()
++        }
++        val accounts = mockk<AccountDataSource> { every { selectedAccount } returns selected }
++        val provider = mockk<SynchronizerProvider> {
++            every { synchronizer } returns MutableStateFlow<Synchronizer?>(sdk)
++        }
++        val repository = TransactionRepositoryImpl(accounts, provider, scope = backgroundScope)
++        val home = MutableStateFlow<List<Transaction>?>(null)
++        val firstHistory = MutableStateFlow<List<Transaction>?>(null)
++        val secondHistory = MutableStateFlow<List<Transaction>?>(null)
++        backgroundScope.launch { repository.transactions.collect { home.value = it } }
++        backgroundScope.launch { repository.observeSelectedTransactions(firstId).collect { firstHistory.value = it } }
++        backgroundScope.launch { repository.observeSelectedTransactions(secondId).collect { secondHistory.value = it } }
++        val row = transaction(3)
++        firstRows.emit(listOf(row))
++        runCurrent()
++        assertEquals(listOf(row.txId), firstHistory.value?.map { it.id })
++        assertEquals(firstHistory.value, home.value)
++        assertNull(secondHistory.value)
++        coVerify(exactly = 1) { sdk.getTransactions(firstId) }
++
++        selected.value = second
++        runCurrent()
++        assertNull(firstHistory.value)
++        assertNull(secondHistory.value)
++        assertNull(home.value)
++        secondRows.emit(emptyList())
++        runCurrent()
++        assertEquals(emptyList(), secondHistory.value)
++        assertEquals(secondHistory.value, home.value)
++        assertNull(firstHistory.value)
++        coVerify(exactly = 1) { sdk.getTransactions(secondId) }
 +    }
 +
 +    private suspend fun TestScope.assertApprovedAccountSnapshot(approvedRows: List<TransactionOverview>) {
@@ -109631,6 +109782,82 @@ index 000000000..b8c618ed9
 +
 +    private fun pczt(text: String): Pczt = mockk { every { toByteArray() } returns text.toByteArray() }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt
+new file mode 100644
+index 000000000..fa705f1fd
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt
+@@ -0,0 +1,70 @@
++package co.electriccoin.zcash.ui.common.usecase
++
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationRouterImpl
++import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
++import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
++import io.mockk.coEvery
++import io.mockk.mockk
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNotNull
++import kotlin.test.assertTrue
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class ShieldFundsFromMessageUseCaseTest {
++    @BeforeTest
++    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
++
++    @AfterTest
++    fun tearDown() = Dispatchers.resetMain()
++
++    @Test
++    fun shieldExplainerCannotFollowAReplacedHomeVisitOrWalletGrant() = runTest {
++        val account = EditAccountFixtures.zodl()
++        val router = NavigationRouterImpl()
++        val observer = router.registerEntryObserver()
++        val home = ActiveNavigationEntry("home", null)
++        observer.update(home)
++        val started = CompletableDeferred<Unit>()
++        val releasePreference = CompletableDeferred<Unit>()
++        val preference = mockk<ShieldFundsInfoProvider> {
++            coEvery { get() } coAnswers {
++                started.complete(Unit)
++                releasePreference.await()
++                true
++            }
++        }
++        var allowed = true
++        val access = mockk<WalletActionAccess> { coEvery { capture(account) } returns { allowed } }
++        val useCase = ShieldFundsFromMessageUseCase(mockk(relaxed = true), router, preference, access)
++        val click = useCase.action(account, home.id)
++        val pending = async { click() }
++        started.await()
++        observer.update(ActiveNavigationEntry("account-list", null))
++        observer.update(home)
++        releasePreference.complete(Unit)
++        pending.await()
++        assertTrue(router.pendingNavigation.commands.value.isEmpty())
++
++        click()
++        val offered = assertNotNull(router.pendingNavigation.commands.value[home.id])
++        assertEquals(NavigationCommand.Forward(listOf(ShieldFundsInfo)), offered.buildCommand())
++        allowed = false
++        assertFalse(offered.isStillAllowed())
++        observer.close()
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
 index 0efedffb4..9764912e0 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsUseCaseTest.kt
@@ -110585,10 +110812,10 @@ index 2c3089d4f..66009c54d 100644
 -    private inline fun <reified T : WalletAccount> spendable(): T = mockk<T> { every { isSpendable } returns true }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
 new file mode 100644
-index 000000000..e0279487e
+index 000000000..8b5569c1c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
-@@ -0,0 +1,518 @@
+@@ -0,0 +1,540 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -110599,6 +110826,8 @@ index 000000000..e0279487e
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.datasource.AccountSelectionAvailability
++import co.electriccoin.zcash.ui.common.datasource.AccountSelectionReadState
 +import co.electriccoin.zcash.ui.common.datasource.MetadataReadUnavailableException
 +import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 +import co.electriccoin.zcash.ui.common.mapper.ActivityMapper
@@ -110637,6 +110866,7 @@ index 000000000..e0279487e
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.filterIsInstance
 +import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.onEach
 +import kotlinx.coroutines.flow.take
@@ -110695,7 +110925,7 @@ index 000000000..e0279487e
 +            }
 +        }
 +        val transactions = mockk<TransactionRepository> {
-+            every { observeTransaction(id.txIdString()) } returns flowOf(failed)
++            every { observeSelectedTransactions(owner.sdkAccount.accountUuid) } returns flowOf(listOf(failed))
 +            coEvery { getMemos(failed) } returns emptyList()
 +            coEvery { resolveWalletAddress(deposit) } returns null
 +        }
@@ -110706,10 +110936,11 @@ index 000000000..e0279487e
 +            coEvery { checkSwapStatus(storedSwap, any()) } returns remote
 +        }
 +        assertFailed(activity(failed, metadata.value.swapMetadata), stringRes(R.string.swapStatus_swapFailed))
-+        val accounts = mockk<AccountDataSource> { every { selectedAccount } returns flowOf(owner) }
-+        val details = assertNotNull(GetTransactionDetailByIdUseCase(
++        val accounts = detailAccounts(MutableStateFlow(listOf(owner)))
++        val details = GetTransactionDetailByIdUseCase(
 +            transactions, contacts, metadataRepository, GetSwapStatusUseCase(metadataRepository, swaps), accounts,
-+        ).observe(id.txIdString()).first { it?.swap?.status != null })
++        ).observe(id.txIdString()).filterIsInstance<TransactionDetailRead.Ready>()
++            .first { it.details.swap?.status != null }.details
 +
 +        assertEquals(SwapStatus.SUCCESS, details.swap?.status?.status)
 +        assertEquals(SwapStatus.SUCCESS, storedSwap.outgoingStatus(failed, details.swap?.status?.status))
@@ -110845,7 +111076,7 @@ index 000000000..e0279487e
 +
 +    @Test
 +    fun accountChangeHidesOldTransactionsAndRefusesOldDetailRoutes() = runTest {
-+        val nextOwner = EditAccountFixtures.keystone()
++        val nextOwner = EditAccountFixtures.keystone(isSelected = true)
 +        val selection = MutableStateFlow<WalletAccount?>(owner)
 +        val history = MutableStateFlow<List<Transaction>?>(listOf(confirmed))
 +        val shown = MutableStateFlow(listOf(swap(SwapStatus.PENDING)))
@@ -110856,11 +111087,13 @@ index 000000000..e0279487e
 +            every { observeSwapMetadata() } returns shown
 +            every { observeTransactionMetadata(confirmed) } returns flowOf(TransactionMetadata(false, true, null, null))
 +        }
-+        val accounts = mockk<AccountDataSource> { every { selectedAccount } returns selection }
++        val detailsSelection = MutableStateFlow<List<WalletAccount>?>(listOf(owner))
++        val accounts = detailAccounts(detailsSelection).also { every { it.selectedAccount } returns selection }
 +        val activities = GetActivitiesUseCase(transactions, metadata, accounts).observe()
 +        assertEquals(2, activities.first()?.size)
 +
 +        selection.value = nextOwner
++        detailsSelection.value = listOf(nextOwner)
 +        shown.value = listOf(swap(SwapStatus.PENDING).copy(ownerAccount = nextOwner))
 +        val current = assertIs<ActivityData.BySwap>(activities.first()?.single())
 +        assertEquals(nextOwner, current.swap.ownerAccount)
@@ -110868,7 +111101,7 @@ index 000000000..e0279487e
 +
 +        val firstOwnerKey = owner.sdkAccount.accountUuid.toStorageKeyId()
 +        val details = GetTransactionDetailByIdUseCase(transactions, mockk(), metadata, mockk(), accounts)
-+        assertNull(details.observe(id.txIdString(), firstOwnerKey).first())
++        assertEquals(TransactionDetailRead.Unavailable, details.observe(id.txIdString(), firstOwnerKey).first())
 +        val swapStatus = mockk<GetSwapStatusUseCase>()
 +        val swaps = GetReloadableSwapQuoteUseCase(swapStatus, metadata, accounts)
 +        assertIs<ActivityDetailUnavailableException>(swaps.observe(deposit, firstOwnerKey).first().error)
@@ -110878,9 +111111,10 @@ index 000000000..e0279487e
 +    @Test
 +    fun loadedTransactionDetailClearsWhenItsTransactionDisappears() = runTest {
 +        val accountId = owner.sdkAccount.accountUuid.toStorageKeyId()
-+        val observed = MutableStateFlow<Transaction?>(confirmed)
++        val observed = MutableStateFlow<List<Transaction>?>(null)
++        val hydrated = MutableStateFlow<List<WalletAccount>?>(null)
 +        val transactions = mockk<TransactionRepository> {
-+            every { observeTransaction(id.txIdString()) } returns observed
++            every { observeSelectedTransactions(owner.sdkAccount.accountUuid) } returns observed
 +            coEvery { getMemos(confirmed) } returns emptyList()
 +            coEvery { resolveWalletAddress(deposit) } returns null
 +        }
@@ -110888,18 +111122,33 @@ index 000000000..e0279487e
 +        val metadata = mockk<MetadataRepository> {
 +            every { observeTransactionMetadata(confirmed) } returns flowOf(TransactionMetadata(false, true, null, null))
 +        }
-+        val accounts = mockk<AccountDataSource> { every { selectedAccount } returns flowOf(owner) }
++        val accounts = detailAccounts(hydrated)
 +        val details = GetTransactionDetailByIdUseCase(transactions, contacts, metadata, mockk(), accounts)
++        assertEquals(TransactionDetailRead.Loading, details.observe(id.txIdString(), accountId).first())
++        hydrated.value = listOf(owner)
++        assertEquals(TransactionDetailRead.Loading, details.observe(id.txIdString(), accountId).first())
 +
 +        // The production observer maps on Dispatchers.Default. Bound the real work in its dispatcher.
 +        val stages = withContext(Dispatchers.Default) {
 +            withTimeout(2_000) {
-+                details.observe(id.txIdString(), accountId).onEach { if (it != null) observed.value = null }
-+                    .take(2).toList()
++                details.observe(id.txIdString(), accountId).onEach {
++                    when (it) {
++                        TransactionDetailRead.Loading -> observed.value = listOf(confirmed)
++                        is TransactionDetailRead.Ready -> observed.value = emptyList()
++                        TransactionDetailRead.Unavailable -> Unit
++                    }
++                }.take(3).toList()
 +            }
 +        }
-+        assertEquals(confirmed, stages.first()?.transaction)
-+        assertNull(stages.last())
++        assertEquals(TransactionDetailRead.Loading, stages.first())
++        assertEquals(confirmed, assertIs<TransactionDetailRead.Ready>(stages[1]).details.transaction)
++        assertEquals(TransactionDetailRead.Unavailable, stages.last())
++    }
++
++    private fun detailAccounts(hydrated: MutableStateFlow<List<WalletAccount>?>) = mockk<AccountDataSource> {
++        every { allAccounts } returns hydrated
++        every { accountSelectionReadState } returns
++            flowOf(AccountSelectionAvailability(null, AccountSelectionReadState.VERIFIED))
 +    }
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
@@ -129325,10 +129574,10 @@ index 000000000..2beed7535
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..f7c0d83ba
+index 000000000..2ec82ab51
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,681 @@
+@@ -0,0 +1,698 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -129360,6 +129609,7 @@ index 000000000..f7c0d83ba
 +import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 +import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 +import co.electriccoin.zcash.ui.common.usecase.GetTransactionDetailByIdUseCase
++import co.electriccoin.zcash.ui.common.usecase.TransactionDetailRead
 +import co.electriccoin.zcash.ui.common.usecase.ReloadHandle
 +import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
 +import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
@@ -129387,6 +129637,7 @@ index 000000000..f7c0d83ba
 +import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.resetMain
@@ -129440,8 +129691,8 @@ index 000000000..f7c0d83ba
 +    @Test
 +    fun ordinarySentDetailKeepsLocalAmountFeeAndTransactionId() = runTest(dispatcher) {
 +        val state = state(data(sent))
-+        assertEquals(stringRes(R.string.transaction_sent), state.header.title)
-+        assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount)
++        assertEquals(stringRes(R.string.transaction_sent), state.header?.title)
++        assertEquals(stringRes(sent.amount, HIDDEN), state.header?.amount)
 +        val info = assertIs<SendShieldedState>(state.info)
 +        assertFalse(info.isPending)
 +        assertEquals(stringRes(Zatoshi(10_000)), info.fee)
@@ -129483,8 +129734,8 @@ index 000000000..f7c0d83ba
 +            0, emptyList(), overview, null, accountUuid = cash.z.ecc.android.sdk.model.AccountUuid.new(ByteArray(16))
 +        )
 +        val state = state(data(received))
-+        assertEquals(stringRes(R.string.transaction_received), state.header.title)
-+        assertEquals(stringRes(received.amount, HIDDEN), state.header.amount)
++        assertEquals(stringRes(R.string.transaction_received), state.header?.title)
++        assertEquals(stringRes(received.amount, HIDDEN), state.header?.amount)
 +        val info = assertIs<ReceiveTransparentState>(state.info)
 +        assertFalse(info.isPending)
 +        assertEquals(stringResByTransactionId(received.id.txIdString(), abbreviated = true), info.transactionId)
@@ -129499,8 +129750,8 @@ index 000000000..f7c0d83ba
 +            sent.id, sent.amount, null, 0, sent.fee, emptyList(), overview, sent.recipient
 +        )
 +        val state = state(data(failed))
-+        assertEquals(stringRes(R.string.transaction_history_sending_failed), state.header.title)
-+        assertEquals(stringRes(failed.amount, HIDDEN), state.header.amount)
++        assertEquals(stringRes(R.string.transaction_history_sending_failed), state.header?.title)
++        assertEquals(stringRes(failed.amount, HIDDEN), state.header?.amount)
 +        assertIs<SendShieldedState>(state.info)
 +        assertNull(state.errorFooter)
 +        assertNull(state.primaryButton)
@@ -129522,7 +129773,7 @@ index 000000000..f7c0d83ba
 +            val detail = state(data(failed, saved, SwapQuoteStatusData(status, isLoading = false)))
 +            val info = assertIs<SendSwapState>(detail.info)
 +            val title = if (unsubmitted) R.string.private_swap_funding_not_sent else R.string.swapStatus_swapFailed
-+            assertEquals(stringRes(title), detail.header.title)
++            assertEquals(stringRes(title), detail.header?.title)
 +            assertEquals(if (unsubmitted) SwapStatus.PENDING else SwapStatus.FAILED, info.statusRow.status)
 +            assertEquals(unsubmitted, info.statusRow.fundingNotSubmitted)
 +            assertEquals(stringRes(R.string.private_swap_funding_status), info.statusRow.title)
@@ -129542,8 +129793,8 @@ index 000000000..f7c0d83ba
 +                )
 +            )
 +        )
-+        assertEquals(stringRes(R.string.swapStatus_swapping), state.header.title)
-+        assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount)
++        assertEquals(stringRes(R.string.swapStatus_swapping), state.header?.title)
++        assertEquals(stringRes(sent.amount, HIDDEN), state.header?.amount)
 +        val info = assertIs<SendSwapState>(state.info)
 +        assertEquals(SwapStatus.PENDING, info.statusRow.status)
 +        assertEquals(stringRes(R.string.private_swap_saved_status), info.statusRow.title)
@@ -129762,7 +130013,7 @@ index 000000000..f7c0d83ba
 +        val source = MutableStateFlow(opened)
 +        val vm = viewModel(opened, source)
 +        val before = vm.state.first { it.info is SendSwapState }
-+        assertEquals(stringRes(R.string.swapStatus_swapping), before.header.title)
++        assertEquals(stringRes(R.string.swapStatus_swapping), before.header?.title)
 +        assertEquals(SwapStatus.PENDING, assertIs<SendSwapState>(before.info).statusRow.status)
 +
 +        source.value = opened.copy(
@@ -129774,7 +130025,7 @@ index 000000000..f7c0d83ba
 +            )
 +        )
 +        val after = withTimeout(10_000) {
-+            vm.state.first { it.header.title == stringRes(R.string.swapStatus_swapped) }
++            vm.state.first { it.header?.title == stringRes(R.string.swapStatus_swapped) }
 +        }
 +        val visible = assertIs<SendSwapState>(after.info).statusRow
 +        assertEquals(stringRes(R.string.private_swap_saved_status), visible.title)
@@ -129815,8 +130066,8 @@ index 000000000..f7c0d83ba
 +    fun actualProviderFailureShowsFailureAndRoutesToSwapSupport() = runTest(dispatcher) {
 +        val remote = status(SwapStatus.FAILED, SwapAssetTestFixture.zecAsset(), SwapAssetTestFixture.asset())
 +        val state = state(data(sent, swapMetadata(SwapStatus.PENDING), SwapQuoteStatusData(remote, false)))
-+        assertEquals(stringRes(R.string.swapStatus_swapFailed), state.header.title)
-+        assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount)
++        assertEquals(stringRes(R.string.swapStatus_swapFailed), state.header?.title)
++        assertEquals(stringRes(sent.amount, HIDDEN), state.header?.amount)
 +        val info = assertIs<SendSwapState>(state.info)
 +        assertEquals(SwapStatus.FAILED, info.statusRow.status)
 +        assertEquals(stringRes(R.string.swapAndPay_failedTitle), info.message?.title)
@@ -129857,7 +130108,7 @@ index 000000000..f7c0d83ba
 +        for (provider in listOf(live, sparse, null)) {
 +            val detail = state(data(sent, saved, SwapQuoteStatusData(provider, false, savedMetadata = saved)))
 +            val info = assertIs<SendSwapState>(detail.info)
-+            assertEquals(stringRes(R.string.private_payment_shortfall), detail.header.title)
++            assertEquals(stringRes(R.string.private_payment_shortfall), detail.header?.title)
 +            assertEquals(SwapStatus.PAYMENT_SHORTFALL, info.statusRow.status)
 +            assertEquals(stringRes(R.string.private_payment_shortfall), info.message?.title)
 +            if (provider == null) {
@@ -129929,7 +130180,7 @@ index 000000000..f7c0d83ba
 +    }
 +
 +    private fun assertLocalFunding(state: TransactionDetailState, assetId: String) {
-+        assertEquals(stringRes(sent.amount, HIDDEN), state.header.amount, assetId)
++        assertEquals(stringRes(sent.amount, HIDDEN), state.header?.amount, assetId)
 +        val info = assertIs<SendSwapState>(state.info, assetId)
 +        assertEquals(stringRes(Zatoshi(10_000)), info.totalFees, assetId)
 +        assertEquals(stringResByTransactionId(sent.id.txIdString(), abbreviated = true), info.transactionId, assetId)
@@ -129991,6 +130242,13 @@ index 000000000..f7c0d83ba
 +        withTimeout(10_000) { viewModel(data, flowOf(data)).state.first { it.info != null } }
 +
 +    private fun viewModel(data: DetailedTransactionData, upstream: Flow<DetailedTransactionData>): TransactionDetailVM {
++        return viewModelForRead(data, upstream.map { TransactionDetailRead.Ready(it) })
++    }
++
++    private fun viewModelForRead(
++        data: DetailedTransactionData,
++        upstream: Flow<TransactionDetailRead>,
++    ): TransactionDetailVM {
 +        val details = mockk<GetTransactionDetailByIdUseCase> {
 +            every { observe(data.transaction.id.txIdString()) } returns upstream
 +        }
@@ -130008,6 +130266,14 @@ index 000000000..f7c0d83ba
 +        )
 +        store.put("detail", vm)
 +        return vm
++    }
++
++    @Test
++    fun unavailableDetailRemovesTheLoadingHeaderAndKeepsTheRecoveryMessage() = runTest {
++        val vm = viewModelForRead(data(sent), flowOf(TransactionDetailRead.Unavailable))
++        val unavailable = withTimeout(10_000) { vm.state.first { it.errorFooter != null } }
++        assertNull(unavailable.header)
++        assertNull(unavailable.info)
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLinksTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionExplorerLinksTest.kt

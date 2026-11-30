@@ -8,6 +8,8 @@ import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.AccountSelectionAvailability
+import co.electriccoin.zcash.ui.common.datasource.AccountSelectionReadState
 import co.electriccoin.zcash.ui.common.datasource.MetadataReadUnavailableException
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.mapper.ActivityMapper
@@ -46,6 +48,7 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
@@ -104,7 +107,7 @@ class SwapActivityStatusTest {
             }
         }
         val transactions = mockk<TransactionRepository> {
-            every { observeTransaction(id.txIdString()) } returns flowOf(failed)
+            every { observeSelectedTransactions(owner.sdkAccount.accountUuid) } returns flowOf(listOf(failed))
             coEvery { getMemos(failed) } returns emptyList()
             coEvery { resolveWalletAddress(deposit) } returns null
         }
@@ -115,10 +118,11 @@ class SwapActivityStatusTest {
             coEvery { checkSwapStatus(storedSwap, any()) } returns remote
         }
         assertFailed(activity(failed, metadata.value.swapMetadata), stringRes(R.string.swapStatus_swapFailed))
-        val accounts = mockk<AccountDataSource> { every { selectedAccount } returns flowOf(owner) }
-        val details = assertNotNull(GetTransactionDetailByIdUseCase(
+        val accounts = detailAccounts(MutableStateFlow(listOf(owner)))
+        val details = GetTransactionDetailByIdUseCase(
             transactions, contacts, metadataRepository, GetSwapStatusUseCase(metadataRepository, swaps), accounts,
-        ).observe(id.txIdString()).first { it?.swap?.status != null })
+        ).observe(id.txIdString()).filterIsInstance<TransactionDetailRead.Ready>()
+            .first { it.details.swap?.status != null }.details
 
         assertEquals(SwapStatus.SUCCESS, details.swap?.status?.status)
         assertEquals(SwapStatus.SUCCESS, storedSwap.outgoingStatus(failed, details.swap?.status?.status))
@@ -254,7 +258,7 @@ class SwapActivityStatusTest {
 
     @Test
     fun accountChangeHidesOldTransactionsAndRefusesOldDetailRoutes() = runTest {
-        val nextOwner = EditAccountFixtures.keystone()
+        val nextOwner = EditAccountFixtures.keystone(isSelected = true)
         val selection = MutableStateFlow<WalletAccount?>(owner)
         val history = MutableStateFlow<List<Transaction>?>(listOf(confirmed))
         val shown = MutableStateFlow(listOf(swap(SwapStatus.PENDING)))
@@ -265,11 +269,13 @@ class SwapActivityStatusTest {
             every { observeSwapMetadata() } returns shown
             every { observeTransactionMetadata(confirmed) } returns flowOf(TransactionMetadata(false, true, null, null))
         }
-        val accounts = mockk<AccountDataSource> { every { selectedAccount } returns selection }
+        val detailsSelection = MutableStateFlow<List<WalletAccount>?>(listOf(owner))
+        val accounts = detailAccounts(detailsSelection).also { every { it.selectedAccount } returns selection }
         val activities = GetActivitiesUseCase(transactions, metadata, accounts).observe()
         assertEquals(2, activities.first()?.size)
 
         selection.value = nextOwner
+        detailsSelection.value = listOf(nextOwner)
         shown.value = listOf(swap(SwapStatus.PENDING).copy(ownerAccount = nextOwner))
         val current = assertIs<ActivityData.BySwap>(activities.first()?.single())
         assertEquals(nextOwner, current.swap.ownerAccount)
@@ -277,7 +283,7 @@ class SwapActivityStatusTest {
 
         val firstOwnerKey = owner.sdkAccount.accountUuid.toStorageKeyId()
         val details = GetTransactionDetailByIdUseCase(transactions, mockk(), metadata, mockk(), accounts)
-        assertNull(details.observe(id.txIdString(), firstOwnerKey).first())
+        assertEquals(TransactionDetailRead.Unavailable, details.observe(id.txIdString(), firstOwnerKey).first())
         val swapStatus = mockk<GetSwapStatusUseCase>()
         val swaps = GetReloadableSwapQuoteUseCase(swapStatus, metadata, accounts)
         assertIs<ActivityDetailUnavailableException>(swaps.observe(deposit, firstOwnerKey).first().error)
@@ -287,9 +293,10 @@ class SwapActivityStatusTest {
     @Test
     fun loadedTransactionDetailClearsWhenItsTransactionDisappears() = runTest {
         val accountId = owner.sdkAccount.accountUuid.toStorageKeyId()
-        val observed = MutableStateFlow<Transaction?>(confirmed)
+        val observed = MutableStateFlow<List<Transaction>?>(null)
+        val hydrated = MutableStateFlow<List<WalletAccount>?>(null)
         val transactions = mockk<TransactionRepository> {
-            every { observeTransaction(id.txIdString()) } returns observed
+            every { observeSelectedTransactions(owner.sdkAccount.accountUuid) } returns observed
             coEvery { getMemos(confirmed) } returns emptyList()
             coEvery { resolveWalletAddress(deposit) } returns null
         }
@@ -297,18 +304,33 @@ class SwapActivityStatusTest {
         val metadata = mockk<MetadataRepository> {
             every { observeTransactionMetadata(confirmed) } returns flowOf(TransactionMetadata(false, true, null, null))
         }
-        val accounts = mockk<AccountDataSource> { every { selectedAccount } returns flowOf(owner) }
+        val accounts = detailAccounts(hydrated)
         val details = GetTransactionDetailByIdUseCase(transactions, contacts, metadata, mockk(), accounts)
+        assertEquals(TransactionDetailRead.Loading, details.observe(id.txIdString(), accountId).first())
+        hydrated.value = listOf(owner)
+        assertEquals(TransactionDetailRead.Loading, details.observe(id.txIdString(), accountId).first())
 
         // The production observer maps on Dispatchers.Default. Bound the real work in its dispatcher.
         val stages = withContext(Dispatchers.Default) {
             withTimeout(2_000) {
-                details.observe(id.txIdString(), accountId).onEach { if (it != null) observed.value = null }
-                    .take(2).toList()
+                details.observe(id.txIdString(), accountId).onEach {
+                    when (it) {
+                        TransactionDetailRead.Loading -> observed.value = listOf(confirmed)
+                        is TransactionDetailRead.Ready -> observed.value = emptyList()
+                        TransactionDetailRead.Unavailable -> Unit
+                    }
+                }.take(3).toList()
             }
         }
-        assertEquals(confirmed, stages.first()?.transaction)
-        assertNull(stages.last())
+        assertEquals(TransactionDetailRead.Loading, stages.first())
+        assertEquals(confirmed, assertIs<TransactionDetailRead.Ready>(stages[1]).details.transaction)
+        assertEquals(TransactionDetailRead.Unavailable, stages.last())
+    }
+
+    private fun detailAccounts(hydrated: MutableStateFlow<List<WalletAccount>?>) = mockk<AccountDataSource> {
+        every { allAccounts } returns hydrated
+        every { accountSelectionReadState } returns
+            flowOf(AccountSelectionAvailability(null, AccountSelectionReadState.VERIFIED))
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

@@ -31,6 +31,7 @@ import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 import co.electriccoin.zcash.ui.common.usecase.ActivityDetailUnavailableException
 import co.electriccoin.zcash.ui.common.usecase.GetTransactionDetailByIdUseCase
+import co.electriccoin.zcash.ui.common.usecase.TransactionDetailRead
 import co.electriccoin.zcash.ui.common.usecase.MarkTxMemoAsReadUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
 import co.electriccoin.zcash.ui.common.usecase.SetTransactionBookmarkUseCase
@@ -63,7 +64,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
-import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -97,10 +98,15 @@ class TransactionDetailVM(
     @OptIn(ExperimentalCoroutinesApi::class)
     val state =
         transaction
-            .mapLatest { snapshot ->
-                if (snapshot == null) return@mapLatest createEmptyState().copy(
-                    errorFooter = mapper.createTransactionDetailErrorFooter(ActivityDetailUnavailableException()),
-                )
+            .mapLatest { read ->
+                val snapshot = when (read) {
+                    TransactionDetailRead.Loading -> return@mapLatest createEmptyState()
+                    TransactionDetailRead.Unavailable -> return@mapLatest createEmptyState().copy(
+                        header = null,
+                        errorFooter = mapper.createTransactionDetailErrorFooter(ActivityDetailUnavailableException()),
+                    )
+                    is TransactionDetailRead.Ready -> read.details
+                }
                 val recorded = snapshot.metadata.swapMetadata
                 val transaction = if (recorded != null && snapshot.swap?.savedMetadata != null) {
                     snapshot.copy(swap = snapshot.swap.withSavedObservation(recorded))
@@ -153,7 +159,7 @@ class TransactionDetailVM(
     init {
         viewModelScope.launch {
             withContext(Dispatchers.Default) {
-                val transaction = transaction.filterNotNull().first()
+                val transaction = transaction.filterIsInstance<TransactionDetailRead.Ready>().first().details
                 val accountUuid = transaction.transaction.accountUuid
                 val token = transaction.metadata.bookmarkWriteToken
                 if (transaction.transaction.memoCount > 0 && accountUuid != null && token != null) {

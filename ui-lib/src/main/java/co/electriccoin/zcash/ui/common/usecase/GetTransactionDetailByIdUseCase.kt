@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.model.WalletAddress
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.AccountSelectionReadState
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
@@ -20,8 +21,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -39,15 +39,24 @@ class GetTransactionDetailByIdUseCase(
     private val accountDataSource: AccountDataSource,
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun observe(txId: String, accountKeyId: String? = null): Flow<DetailedTransactionData?> =
-        accountDataSource.selectedAccount
-            .distinctUntilChangedBy { it?.sdkAccount?.accountUuid }
-            .flatMapLatest { account ->
+    fun observe(txId: String, accountKeyId: String? = null): Flow<TransactionDetailRead> =
+        kotlinx.coroutines.flow.combine(accountDataSource.allAccounts, accountDataSource.accountSelectionReadState) {
+            accounts, availability ->
+            val selected = accounts?.firstOrNull { it.isSelected }
+            val phase = when {
+                availability.state == AccountSelectionReadState.UNAVAILABLE -> AccountSelectionReadState.UNAVAILABLE
+                accounts == null -> AccountSelectionReadState.CHECKING
+                else -> availability.state
+            }
+            selected to phase
+        }.distinctUntilChangedBy { (account, phase) -> account?.sdkAccount?.accountUuid to phase }
+            .flatMapLatest { (account, phase) ->
                 val key = account?.sdkAccount?.accountUuid?.toStorageKeyId()
-                if (account != null && (accountKeyId == null || accountKeyId == key)) {
-                    observeForAccount(txId, account)
-                } else {
-                    flowOf(null)
+                when {
+                    phase == AccountSelectionReadState.CHECKING -> flowOf(TransactionDetailRead.Loading)
+                    phase == AccountSelectionReadState.UNAVAILABLE || account == null ||
+                        (accountKeyId != null && accountKeyId != key) -> flowOf(TransactionDetailRead.Unavailable)
+                    else -> observeForAccount(txId, account)
                 }
             }.distinctUntilChanged()
 
@@ -68,8 +77,8 @@ class GetTransactionDetailByIdUseCase(
             }.distinctUntilChanged()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun observeForAccount(txId: String, account: WalletAccount): Flow<DetailedTransactionData?> =
-        channelFlow<DetailedTransactionData?> {
+    private fun observeForAccount(txId: String, account: WalletAccount): Flow<TransactionDetailRead> =
+        channelFlow<TransactionDetailRead> {
             val requestSwipeReloadPipeline = MutableSharedFlow<Unit>()
 
             val reloadHandle =
@@ -82,11 +91,22 @@ class GetTransactionDetailByIdUseCase(
                 }
 
             val owner = account.sdkAccount.accountUuid
-            val scopedTransaction = transactionRepository.observeTransaction(txId)
-                .map { transaction -> transaction?.takeIf { it.accountUuid == owner } }
+            val scopedTransaction = transactionRepository.observeSelectedTransactions(owner)
+                .map { history ->
+                    history?.let { items ->
+                        LoadedTransaction(items.firstOrNull { it.accountUuid == owner && it.id.txIdString() == txId })
+                    }
+                }
                 .stateIn(this)
-            val transactionFlow = scopedTransaction.filterNotNull()
-            launch { scopedTransaction.filter { it == null }.collect { send(null) } }
+            val transactionFlow = scopedTransaction.mapNotNull { it?.transaction }
+            launch {
+                scopedTransaction.collect { read ->
+                    when {
+                        read == null -> send(TransactionDetailRead.Loading)
+                        read.transaction == null -> send(TransactionDetailRead.Unavailable)
+                    }
+                }
+            }
 
             val memosFlow: Flow<List<String>?> =
                 transactionFlow
@@ -117,7 +137,7 @@ class GetTransactionDetailByIdUseCase(
                     .onStart { emit(Unit) }
                     .flatMapLatest {
                         kotlinx.coroutines.flow.combine(metadataFlow, scopedTransaction) { metadata, current ->
-                            current?.recipient?.takeIf { it == metadata.swapMetadata?.depositAddress }
+                            current?.transaction?.recipient?.takeIf { it == metadata.swapMetadata?.depositAddress }
                         }
                             .distinctUntilChanged()
                             .flatMapLatest { depositAddress ->
@@ -153,13 +173,21 @@ class GetTransactionDetailByIdUseCase(
                     reloadHandle = reloadHandle,
                 )
             }.collect {
-                if (scopedTransaction.value != null) send(it)
+                if (scopedTransaction.value?.transaction === it.transaction) send(TransactionDetailRead.Ready(it))
             }
 
             awaitClose {
                 // do nothing
             }
         }.distinctUntilChanged().flowOn(Dispatchers.Default)
+}
+
+private data class LoadedTransaction(val transaction: Transaction?)
+
+sealed interface TransactionDetailRead {
+    data object Loading : TransactionDetailRead
+    data object Unavailable : TransactionDetailRead
+    data class Ready(val details: DetailedTransactionData) : TransactionDetailRead
 }
 
 data class DetailedTransactionData(

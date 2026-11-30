@@ -124,18 +124,20 @@ fun TransactionDetailView(
                         .fillMaxSize()
                         .verticalScroll(scrollState)
             ) {
-                TransactionDetailHeader(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .scaffoldPadding(
-                                paddingValues = paddingValues,
-                                bottom = 0.dp,
-                                start = 0.dp,
-                                end = 0.dp
-                            ),
-                    state = state.header
-                )
+                state.header?.let { header ->
+                    TransactionDetailHeader(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .scaffoldPadding(
+                                    paddingValues = paddingValues,
+                                    bottom = 0.dp,
+                                    start = 0.dp,
+                                    end = 0.dp
+                                ),
+                        state = header
+                    )
+                }
                 Column(
                     modifier = Modifier.scaffoldPadding(paddingValues, top = 24.dp),
                 ) {

@@ -8,7 +8,7 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.info.TransactionDetailI
 data class TransactionDetailState(
     val onBack: () -> Unit,
     val bookmarkButton: IconButtonState?,
-    val header: TransactionDetailHeaderState,
+    val header: TransactionDetailHeaderState?,
     val info: TransactionDetailInfoState?,
     val errorFooter: ErrorFooter?,
     val infoFooter: StringResource?,
