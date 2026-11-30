@@ -413,7 +413,9 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
     fun goToAccountSelectsTheExistingAccountAndUnwindsToTheRoot() =
         runTest(dispatcher) {
             val existing = mockk<WalletAccount>(relaxed = true)
-            val selectWalletAccount = mockk<SelectWalletAccountUseCase>(relaxed = true)
+            val selectWalletAccount = mockk<SelectWalletAccountUseCase> {
+                coEvery { selectIfAllowed(existing, any()) } coAnswers { secondArg<() -> Boolean>()() }
+            }
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
@@ -434,7 +436,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
             ).onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { selectWalletAccount.invoke(existing, false) }
+            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(existing, any()) }
             verify(exactly = 0) { navigationRouter.back() }
             verify(exactly = 1) { navigationRouter.backToRoot() }
         }
@@ -458,14 +460,77 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
         runCurrent()
         assertNotNull(vm.state.value.errorSheet?.primary).onClick()
         runCurrent()
-        coVerify(exactly = 0) { select.invoke(any(), any()) }
+        coVerify(exactly = 0) { select.selectIfAllowed(any(), any()) }
 
         vm.state.value.onBack()
         runCurrent()
         active.value = ActiveNavigationEntry("picker", null)
         releaseWrite.complete(Unit)
         runCurrent()
-        coVerify(exactly = 0) { select.invoke(any(), any()) }
+        coVerify(exactly = 0) { select.selectIfAllowed(any(), any()) }
+    }
+
+    @Test
+    fun accountSelectionRechecksOwnershipWhenDeferredPersistenceStarts() = runTest(dispatcher) {
+        val entry = ActiveNavigationEntry("handshake", null)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns active }
+        val existing = mockk<WalletAccount>(relaxed = true)
+        val pair = mockk<PairLedgerDeviceUseCase> {
+            coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
+        }
+        val releaseWrite = CompletableDeferred<Unit>()
+        val select = mockk<SelectWalletAccountUseCase> {
+            coEvery { selectIfAllowed(existing, any()) } coAnswers {
+                val canCommit = secondArg<() -> Boolean>()
+                assertTrue(canCommit())
+                releaseWrite.await()
+                assertFalse(canCommit())
+                false
+            }
+        }
+        val vm = vm(pair, select, navigationRouter = router, sourceEntryId = entry.id)
+        collect(vm)
+        runCurrent()
+
+        assertNotNull(vm.state.value.errorSheet?.primary).onClick()
+        runCurrent()
+        coVerify(exactly = 1) { select.selectIfAllowed(existing, any()) }
+        active.value = entry.copy(hostResumed = false)
+        releaseWrite.complete(Unit)
+        runCurrent()
+        active.value = entry
+        runCurrent()
+
+        assertNotNull(vm.state.value.errorSheet?.primary)
+        verify(exactly = 0) { router.backToRoot() }
+    }
+
+    @Test
+    fun accountSelectionWriteFailureReportsErrorAndKeepsRetry() = runTest(dispatcher) {
+        val existing = mockk<WalletAccount>(relaxed = true)
+        val failure = IOException("Synthetic account write failure")
+        val pair = mockk<PairLedgerDeviceUseCase> {
+            coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
+        }
+        val select = mockk<SelectWalletAccountUseCase> {
+            coEvery { selectIfAllowed(existing, any()) } throws failure andThen true
+        }
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val error = mockk<NavigateToErrorUseCase>(relaxed = true)
+        val vm = vm(pair, select, navigationRouter = router, navigateToError = error)
+        collect(vm)
+        runCurrent()
+
+        assertNotNull(vm.state.value.errorSheet?.primary).onClick()
+        runCurrent()
+        verify(exactly = 1) { error.invoke(ErrorArgs.General(failure), any()) }
+        verify(exactly = 0) { router.backToRoot() }
+
+        assertNotNull(vm.state.value.errorSheet?.primary).onClick()
+        runCurrent()
+        coVerify(exactly = 2) { select.selectIfAllowed(existing, any()) }
+        verify(exactly = 1) { router.backToRoot() }
     }
 
     @Test

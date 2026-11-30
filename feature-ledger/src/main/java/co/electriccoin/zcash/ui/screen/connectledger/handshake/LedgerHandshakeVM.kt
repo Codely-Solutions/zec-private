@@ -52,7 +52,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 /**
  * Asks the Ledger the scan screen bonded with for its account, over a fresh link, once the user
@@ -343,16 +345,22 @@ class LedgerHandshakeVM(
     private fun onGoToAccountClick(existing: ExistingLedgerAccount) {
         if (!acceptsDeviceCallback() || selectAccountJob?.isActive == true) return
         selectAccountJob = viewModelScope.launch {
-            val selected = walletEnrollment.write(existing.owner) {
-                if (!acceptsDeviceCallback() || internalState.value.alreadyAdded != existing) return@write false
-                selectWalletAccount(existing.account, navigateBack = false)
-                true
+            val selectionJob = currentCoroutineContext().job
+            val ownsAction = { acceptsDeviceCallback() && internalState.value.alreadyAdded == existing }
+            val canSelect = { selectionJob.isActive && ownsAction() && walletEnrollment.permits(existing.owner) }
+            val selected = try {
+                walletEnrollment.write(existing.owner) {
+                    selectWalletAccount.selectIfAllowed(existing.account, canSelect)
+                }
+            } catch (failure: IOException) {
+                if (canSelect()) navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure))
+                return@launch
             }
             if (selected == true) {
                 navigationRouter.stageResultFrom(sourceEntryId, { walletEnrollment.permits(existing.owner) }) {
                     NavigationCommand.BackToRoot
                 }
-            } else if (acceptsDeviceCallback() && internalState.value.alreadyAdded == existing) {
+            } else if (selected == null && ownsAction()) {
                 showIssue(LedgerIssue.unknownWithoutRetry)
             }
         }

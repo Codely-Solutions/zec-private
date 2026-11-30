@@ -25,4 +25,8 @@ class SelectWalletAccountUseCase(
             navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
         }
     }
+
+    /** Persists the selection only while its initiating action remains current. */
+    suspend fun selectIfAllowed(account: WalletAccount, canCommit: () -> Boolean): Boolean =
+        accountDataSource.selectAccountIfAllowed(account, canCommit)
 }

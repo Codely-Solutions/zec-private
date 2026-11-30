@@ -29,6 +29,7 @@ interface SelectedAccountUUIDProvider {
     fun isCurrent(selection: SelectedAccountSelection): Boolean
 
     suspend fun setUUID(uuid: AccountUuid)
+    suspend fun setUUIDIfAllowed(uuid: AccountUuid, canCommit: () -> Boolean): Boolean
 
     suspend fun clearUUID()
 
@@ -64,6 +65,16 @@ class SelectedAccountUUIDProviderImpl(
         default.putValue(encryptedPreferenceProvider(), uuid)
     }
 
+    override suspend fun setUUIDIfAllowed(uuid: AccountUuid, canCommit: () -> Boolean): Boolean =
+        selectionWrites.withLock {
+            if (!canCommit()) return@withLock false
+            default.putValueIfAllowed(encryptedPreferenceProvider(), uuid) {
+                if (!canCommit()) return@putValueIfAllowed false
+                selectionVersion.update { it + 1 }
+                true
+            }
+        }
+
     override suspend fun clearUUID() = selectionWrites.withLock {
         selectionVersion.update { it + 1 }
         default.putValue(encryptedPreferenceProvider(), null)
@@ -92,6 +103,9 @@ private class SelectedAccountUUIDPreferenceDefault : PreferenceDefault<AccountUu
         preferenceProvider: PreferenceProvider,
         newValue: AccountUuid?
     ) = preferenceProvider.putStringWithRollback(key, newValue?.value?.encode())
+
+    suspend fun putValueIfAllowed(preferences: PreferenceProvider, uuid: AccountUuid, canCommit: () -> Boolean) =
+        preferences.putStringWithRollbackIfAllowed(key, uuid.value.encode(), canCommit)
 
     @OptIn(ExperimentalEncodingApi::class)
     private fun ByteArray.encode() = Base64.encode(this)

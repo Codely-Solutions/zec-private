@@ -95,6 +95,8 @@ interface AccountDataSource {
 
     suspend fun selectAccount(account: WalletAccount)
 
+    suspend fun selectAccountIfAllowed(account: WalletAccount, canCommit: () -> Boolean): Boolean
+
     suspend fun importKeystoneAccount(
         synchronizer: Synchronizer,
         ufvk: String,
@@ -309,6 +311,11 @@ class AccountDataSourceImpl(
         }
 
     override suspend fun selectAccount(account: WalletAccount) = selectAccount(account.sdkAccount)
+
+    override suspend fun selectAccountIfAllowed(account: WalletAccount, canCommit: () -> Boolean): Boolean =
+        withContext(Dispatchers.IO) {
+            selectedAccountUUIDProvider.setUUIDIfAllowed(account.sdkAccount.accountUuid, canCommit)
+        }
 
     @OptIn(ExperimentalStdlibApi::class)
     override suspend fun importKeystoneAccount(

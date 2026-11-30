@@ -91,4 +91,42 @@ class SelectedAccountUUIDProviderTest {
         assertTrue(provider.isCurrent(current))
     }
 
+    @Test
+    fun deferredSelectionRechecksTheOriginalOwnerAtThePreferenceCommit() = runTest {
+        val original = AccountUuid.new(ByteArray(16))
+        val replacement = AccountUuid.new(ByteArray(16) { 3 })
+        val reachedStore = CompletableDeferred<Unit>()
+        val resumeStore = CompletableDeferred<Unit>()
+        val key = PreferenceKey("selected_account_uuid")
+        var stored: String? = null
+        val preferences = mockk<PreferenceProvider> {
+            coEvery { putStringWithRollback(key, any()) } coAnswers { stored = secondArg<String?>() }
+            coEvery { getString(key) } coAnswers { stored }
+            coEvery { putStringWithRollbackIfAllowed(key, any(), any()) } coAnswers {
+                reachedStore.complete(Unit)
+                resumeStore.await()
+                val admitted = thirdArg<() -> Boolean>()()
+                if (admitted) stored = secondArg<String?>()
+                admitted
+            }
+        }
+        val provider = SelectedAccountUUIDProviderImpl(
+            mockk<EncryptedPreferenceProvider> { coEvery { this@mockk() } returns preferences }
+        )
+        provider.setUUID(original)
+        val before = provider.captureSelection()
+        var ownsAction = true
+        val write = async { provider.setUUIDIfAllowed(replacement) { ownsAction } }
+        reachedStore.await()
+        ownsAction = false
+        resumeStore.complete(Unit)
+
+        assertFalse(write.await())
+        assertEquals(original, provider.getUUID())
+        assertTrue(provider.isCurrent(before))
+
+        assertTrue(provider.setUUIDIfAllowed(replacement) { true })
+        assertEquals(replacement, provider.getUUID())
+        assertFalse(provider.isCurrent(before))
+    }
 }
