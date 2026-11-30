@@ -6579,16 +6579,21 @@ index c8b49c833..b7081f4cb 100644
 @@ -751,0 +738 @@ class LedgerSignVMTest {
 +        sourceEntryId = sourceEntryId,
 diff --git a/feature-migration/build.gradle.kts b/feature-migration/build.gradle.kts
-index 459ac8e4e..6d1aa04df 100644
+index 459ac8e4e..d6e9cae44 100644
 --- a/feature-migration/build.gradle.kts
 +++ b/feature-migration/build.gradle.kts
 @@ -6 +5,0 @@ plugins {
 -    kotlin("android")
-@@ -28,4 +26,0 @@ android {
--    composeOptions {
--        kotlinCompilerExtensionVersion = libs.androidx.compose.compiler.get().versionConstraint.displayName
+@@ -26,4 +25 @@ android {
 -    }
 -
+-    composeOptions {
+-        kotlinCompilerExtensionVersion = libs.androidx.compose.compiler.get().versionConstraint.displayName
++        unitTests.isIncludeAndroidResources = true
+@@ -87,0 +84,3 @@ dependencies {
++    testImplementation(libs.robolectric)
++    testImplementation(libs.androidx.compose.test.junit)
++    testImplementation(libs.androidx.compose.test.manifest)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 index 294506ed1..8b872c5e4 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
@@ -12231,7 +12236,7 @@ index d5099d301..3404d0066 100644
 -data object MigrationSetupArgs
 +data class MigrationSetupArgs(val retiredPlanOwner: String? = null)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupScreen.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupScreen.kt
-index a0ac021c1..58490c3c1 100644
+index a0ac021c1..1359427d7 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupScreen.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupScreen.kt
 @@ -72,0 +73 @@ import org.koin.androidx.compose.koinViewModel
@@ -12254,6 +12259,9 @@ index a0ac021c1..58490c3c1 100644
 @@ -270 +275 @@ private fun MigrationModeSelector(
 -            isEnabled = true,
 +            isEnabled = isEnabled,
+@@ -288 +293 @@ private fun MigrationModeOption(
+-    val isSelected = mode == selected && isEnabled
++    val isSelected = mode == selected
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupState.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupState.kt
 index 414f1efe9..06cf14d8c 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupState.kt
@@ -19574,6 +19582,68 @@ index 69d513f3e..d3c5248af 100644
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVMViewOnlyTest.kt
 @@ -82,0 +83 @@ class MigrationSetupVMViewOnlyTest {
 +                            reportAccess = mockk(relaxed = true),
+diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupViewTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupViewTest.kt
+new file mode 100644
+index 000000000..2dc1ef854
+--- /dev/null
++++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupViewTest.kt
+@@ -0,0 +1,56 @@
++package co.electriccoin.zcash.ui.screen.migration.setup
++
++import androidx.activity.ComponentActivity
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.test.assertIsEnabled
++import androidx.compose.ui.test.assertIsNotEnabled
++import androidx.compose.ui.test.assertIsNotSelected
++import androidx.compose.ui.test.assertIsSelected
++import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.StringResource
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import co.electriccoin.zcash.ui.design.R as DesignR
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class MigrationSetupViewTest {
++    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
++
++    @Test
++    fun selectedModeStaysCheckedWhileConfirmationDisablesBothOptions() {
++        val state = mutableStateOf(
++            MigrationSetupState(
++                orchardBalance = StringResource.ByString("1 ZEC"),
++                fiatBalance = null,
++                isKeystone = false,
++                mode = MigrationMode.IMMEDIATE,
++                onModeChange = {},
++                onFindOutMore = {},
++                onConfirm = {},
++                onBack = {},
++            )
++        )
++        compose.setContent {
++            ZcashTheme { MigrationSetupView(state.value) }
++        }
++        val immediate = compose.onNodeWithText(compose.activity.getString(DesignR.string.migrationSetup_immediateTitle))
++        val automatic = compose.onNodeWithText(compose.activity.getString(DesignR.string.migrationSetup_automaticTitle))
++        immediate.assertIsEnabled().assertIsSelected()
++        automatic.assertIsEnabled().assertIsNotSelected()
++
++        compose.runOnIdle { state.value = state.value.copy(isConfirming = true) }
++        immediate.assertIsNotEnabled().assertIsSelected()
++        automatic.assertIsNotEnabled().assertIsNotSelected()
++
++        compose.runOnIdle { state.value = state.value.copy(mode = MigrationMode.AUTOMATIC) }
++        immediate.assertIsNotEnabled().assertIsNotSelected()
++        automatic.assertIsNotEnabled().assertIsSelected()
++    }
++}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureVMTest.kt
 index 957c26bc1..150c45a70 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureVMTest.kt

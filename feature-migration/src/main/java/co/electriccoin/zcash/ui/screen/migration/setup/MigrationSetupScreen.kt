@@ -290,7 +290,7 @@ private fun MigrationModeOption(
     selected: MigrationMode,
     onSelect: (MigrationMode) -> Unit,
 ) {
-    val isSelected = mode == selected && isEnabled
+    val isSelected = mode == selected
     val isWarningSelected = isSelected && isWarning
     val warningBorder = ZashiColors.Utility.WarningYellow.utilityOrange500
     val warningRing = ZashiColors.Utility.WarningYellow.utilityOrange200
