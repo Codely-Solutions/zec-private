@@ -164,6 +164,7 @@ class AccountDataSourceImplTest {
         readGeneration.value++
         runCurrent()
         assertEquals(AccountSelectionReadState.CHECKING, source.accountSelectionReadState.first().state)
+        assertEquals(SelectedAccountDisplay.Checking, source.selectedAccountDisplay.first())
         assertFalse(assertNotNull(source.allAccounts.value).single().isSelected)
         assertNull(source.selectedAccount.first())
 
@@ -171,15 +172,22 @@ class AccountDataSourceImplTest {
         pending.complete(Unit)
         runCurrent()
         assertEquals(AccountSelectionReadState.UNAVAILABLE, source.accountSelectionReadState.first().state)
+        assertEquals(AccountSelectionReadState.UNAVAILABLE, source.selectedAccountDisplay.first().state)
         assertNull(source.selectedAccount.first())
 
         isReadable = true
         mayRead = null
         readGeneration.value++
-        liveSynchronizer.value = synchronizer
         runCurrent()
         assertEquals(AccountSelectionReadState.VERIFIED, source.accountSelectionReadState.first().state)
+        assertEquals(SelectedAccountDisplay.Checking, source.selectedAccountDisplay.first())
+
+        liveSynchronizer.value = synchronizer
+        runCurrent()
         assertEquals(accountUuid, assertNotNull(source.selectedAccount.first()).sdkAccount.accountUuid)
+        val display = source.selectedAccountDisplay.first()
+        assertEquals(AccountSelectionReadState.VERIFIED, display.state)
+        assertEquals(accountUuid, assertNotNull(display.account).sdkAccount.accountUuid)
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -692,32 +700,32 @@ class AccountDataSourceImplTest {
             deviceIdentity = "tpk0-deadbeef",
             zip32AccountIndex = Zip32AccountIndex.new(0L),
         )
+}
 
-    private fun dataSource(
-        synchronizer: Synchronizer,
-        ledgerAccountBindingProvider: LedgerAccountBindingProvider,
-        selection: SelectedAccountUUIDProvider = mockk {
-            every { uuid } returns MutableStateFlow(null)
-            coEvery { getUUID() } returns null
-        },
-    ): AccountDataSourceImpl {
-        val synchronizerProvider =
-            mockk<SynchronizerProvider> {
-                every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
-                coEvery { getSynchronizer() } returns synchronizer
-                every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === synchronizer }
-            }
-        return AccountDataSourceImpl(
-            walletTransport = WalletTransportAccess(),
-            synchronizerProvider = synchronizerProvider,
-            selectedAccountUUIDProvider = selection,
-            persistableWalletProvider =
-                mockk {
-                    every { persistableWallet } returns MutableStateFlow(mockk(relaxed = true))
-                },
-            ledgerAccountBindingProvider = ledgerAccountBindingProvider,
-            viewOnlyContent = viewOnlyContent,
-            context = mockk(relaxed = true),
-        )
-    }
+private fun dataSource(
+    synchronizer: Synchronizer,
+    ledgerAccountBindingProvider: LedgerAccountBindingProvider,
+    selection: SelectedAccountUUIDProvider = mockk {
+        every { uuid } returns MutableStateFlow(null)
+        coEvery { getUUID() } returns null
+    },
+): AccountDataSourceImpl {
+    val synchronizerProvider =
+        mockk<SynchronizerProvider> {
+            every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
+            coEvery { getSynchronizer() } returns synchronizer
+            every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === synchronizer }
+        }
+    return AccountDataSourceImpl(
+        walletTransport = WalletTransportAccess(),
+        synchronizerProvider = synchronizerProvider,
+        selectedAccountUUIDProvider = selection,
+        persistableWalletProvider =
+            mockk {
+                every { persistableWallet } returns MutableStateFlow(mockk(relaxed = true))
+            },
+        ledgerAccountBindingProvider = ledgerAccountBindingProvider,
+        viewOnlyContent = mockk(relaxed = true),
+        context = mockk(relaxed = true),
+    )
 }

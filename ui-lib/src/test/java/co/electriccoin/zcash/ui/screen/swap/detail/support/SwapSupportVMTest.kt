@@ -9,6 +9,8 @@ import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.AccountSelectionReadState
+import co.electriccoin.zcash.ui.common.datasource.SelectedAccountDisplay
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
@@ -43,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -419,6 +422,9 @@ class SwapSupportVMTest {
 
     private fun accountSource(selection: MutableStateFlow<out ZodlAccount?>) = mockk<AccountDataSource> {
         every { selectedAccount } returns selection
+        every { selectedAccountDisplay } returns selection.map {
+            SelectedAccountDisplay(AccountSelectionReadState.VERIFIED, it)
+        }
     }
 
     private class QuoteSupportFixture(

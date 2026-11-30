@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.AccountSelectionReadState
 import co.electriccoin.zcash.ui.common.datasource.MetadataReadUnavailableException
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -31,13 +32,16 @@ class GetReloadableSwapQuoteUseCase(
         if (accountKeyId == null) {
             observeForAccount(depositAddress, null)
         } else {
-            requireNotNull(accountDataSource).selectedAccount
-                .distinctUntilChangedBy { it?.sdkAccount?.accountUuid }
-                .flatMapLatest { account ->
-                    if (account != null && account.sdkAccount.accountUuid.toStorageKeyId() == accountKeyId) {
-                        observeForAccount(depositAddress, account)
-                    } else {
-                        flowOf(SwapData(
+            requireNotNull(accountDataSource).selectedAccountDisplay
+                .distinctUntilChangedBy { it.state to it.account?.sdkAccount?.accountUuid }
+                .flatMapLatest { (phase, account) ->
+                    when {
+                        phase == AccountSelectionReadState.CHECKING ->
+                            flowOf(SwapData(SwapQuoteStatusData(isLoading = true), UnavailableReload))
+                        phase == AccountSelectionReadState.VERIFIED && account != null &&
+                            account.sdkAccount.accountUuid.toStorageKeyId() == accountKeyId ->
+                            observeForAccount(depositAddress, account)
+                        else -> flowOf(SwapData(
                             SwapQuoteStatusData(isLoading = false, error = ActivityDetailUnavailableException()),
                             UnavailableReload,
                         ))

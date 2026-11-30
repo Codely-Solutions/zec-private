@@ -110,6 +110,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -921,7 +922,12 @@ class MetadataDataSourceFileTest {
         val otherId = AccountUuid.new(ByteArray(16) { 7 })
         val other = mockk<ZodlAccount> { every { sdkAccount } returns Account.new(otherId) }
         val selection = MutableStateFlow<WalletAccount?>(owner)
-        val accounts = mockk<AccountDataSource> { every { selectedAccount } returns selection }
+        val accounts = mockk<AccountDataSource> {
+            every { selectedAccount } returns selection
+            every { selectedAccountDisplay } returns selection.map { account ->
+                SelectedAccountDisplay(AccountSelectionReadState.VERIFIED, account)
+            }
+        }
         val metadata = repository(metadataProvider, storage = storage)
         val swaps = mockk<SwapRepository> {
             coEvery { checkSwapStatus(any(), any()) } throws IOException("Synthetic offline status")
@@ -939,7 +945,7 @@ class MetadataDataSourceFileTest {
         advanceTimeBy(1_000)
         runCurrent()
         assertEquals("deposit", observed.last().savedMetadata?.depositAddress)
-        assertEquals(owner, observed.last().savedMetadata?.ownerAccount)
+        assertEquals(ownerId, observed.last().savedMetadata?.ownerAccount?.sdkAccount?.accountUuid)
         coVerify(exactly = 1) { swaps.checkSwapStatus(any(), any()) }
 
         selection.value = other
@@ -959,6 +965,9 @@ class MetadataDataSourceFileTest {
         val accounts = mockk<AccountDataSource> {
             every { selectedAccount } returns selected
             every { allAccounts } returns MutableStateFlow(listOf(owner))
+            every { selectedAccountDisplay } returns selected.map { account ->
+                SelectedAccountDisplay(AccountSelectionReadState.VERIFIED, account)
+            }
         }
         val repository = MetadataRepositoryImpl(
             accountDataSource = accounts,

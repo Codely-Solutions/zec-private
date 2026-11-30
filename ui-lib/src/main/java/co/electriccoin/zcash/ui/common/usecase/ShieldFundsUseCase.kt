@@ -51,27 +51,34 @@ class ShieldFundsUseCase(
 
     private var job: Job? = null
 
-    fun confirm(account: WalletAccount, closeCurrentScreen: Boolean, sourceEntryId: String? = null): () -> Unit {
+    fun confirm(
+        account: WalletAccount,
+        closeCurrentScreen: Boolean,
+        sourceEntryId: String? = null,
+        isStillOrigin: () -> Boolean = { true },
+    ): () -> Unit {
         val wallet = walletWriteAccess.token()
         return {
             val grant = appAccessSession.grant.value
-            shield(account, closeCurrentScreen, sourceEntryId) {
+            shield(account, closeCurrentScreen, sourceEntryId, isStillOrigin) {
                 appAccessSession.permits(grant) && walletWriteAccess.permits(wallet)
             }
         }
     }
 
-    private fun canStartShield(approval: ShieldingApproval, sourceEntryId: String?): Boolean =
-        navigationRouter.isAtEntry(sourceEntryId) &&
+    private fun canStartShield(approval: ShieldingApproval, canStartHere: () -> Boolean): Boolean =
+        canStartHere() &&
             if (approval.account is ViewOnlyAccount) approval.isCurrent() else approval.isReadyToPropose()
 
     private fun shield(
         account: WalletAccount,
         closeCurrentScreen: Boolean,
         sourceEntryId: String?,
+        isStillOrigin: () -> Boolean,
         sameSession: () -> Boolean,
     ) {
-        if (job?.isActive == true || !sameSession() || !navigationRouter.isAtEntry(sourceEntryId)) return
+        val canStartHere = { isStillOrigin() && navigationRouter.isAtEntry(sourceEntryId) }
+        if (job?.isActive == true || !sameSession() || !canStartHere()) return
         val outcomeEntryId =
             if (closeCurrentScreen && sourceEntryId != null) {
                 navigationRouter.activeEntry.value?.contentEntryId ?: sourceEntryId
@@ -84,10 +91,10 @@ class ShieldFundsUseCase(
                     val selection = accountDataSource.confirmSelection(account) ?: return@whileOperating
                     val approval = newApproval(account) { sameSession() && selection.canOperate() }
                     val canShowResult = { sameSession() && selection.isSameSelection() }
-                    if (!canStartShield(approval, sourceEntryId)) return@whileOperating
+                    if (!canStartShield(approval, canStartHere)) return@whileOperating
                     messageAvailabilityDataSource.onShieldingInitiated()
 
-                    if (!canStartShield(approval, sourceEntryId)) return@whileOperating
+                    if (!canStartShield(approval, canStartHere)) return@whileOperating
                     performShield(approval, closeCurrentScreen, sourceEntryId, outcomeEntryId, canShowResult)
                 }
             }

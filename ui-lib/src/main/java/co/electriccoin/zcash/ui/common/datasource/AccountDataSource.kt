@@ -75,6 +75,12 @@ interface AccountDataSource {
 
     val selectedAccount: Flow<WalletAccount?>
 
+    val selectedAccountDisplay: Flow<SelectedAccountDisplay>
+        get() = selectedAccount.map { account ->
+            if (account == null) SelectedAccountDisplay.Checking
+            else SelectedAccountDisplay(AccountSelectionReadState.VERIFIED, account)
+        }
+
     val signingAuthorityChanges: Flow<*> get() = flowOf(Unit)
 
     val accountSelectionReadState: Flow<AccountSelectionAvailability>
@@ -161,6 +167,12 @@ data class AccountSelectionAvailability(val generation: Long?, val state: Accoun
 
 enum class AccountSelectionReadState { CHECKING, VERIFIED, UNAVAILABLE }
 
+data class SelectedAccountDisplay(val state: AccountSelectionReadState, val account: WalletAccount?) {
+    companion object {
+        val Checking = SelectedAccountDisplay(AccountSelectionReadState.CHECKING, null)
+    }
+}
+
 class ConfirmedAccountSelection internal constructor(
     val isSameSelection: () -> Boolean,
     private val usesCurrentSynchronizer: () -> Boolean,
@@ -217,7 +229,7 @@ class AccountDataSourceImpl(
      * them. Zero is only ever a real reported value, never a stand-in for "not loaded yet".
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    override val allAccounts: StateFlow<List<WalletAccount>?> =
+    private val accountDisplay =
         synchronizerProvider
             .synchronizer
             .flatMapLatest { synchronizer ->
@@ -259,8 +271,11 @@ class AccountDataSourceImpl(
             .stateIn(
                 scope = scope,
                 started = SharingStarted.Eagerly,
-                initialValue = null
+                initialValue = AccountDisplay(null, SelectedAccountDisplay.Checking)
             )
+
+    override val allAccounts = accountDisplay.map { it.rows }.stateIn(scope, SharingStarted.Eagerly, null)
+    override val selectedAccountDisplay = accountDisplay.map { it.selection }.distinctUntilChanged()
 
     override val selectedAccount: Flow<WalletAccount?> =
         allAccounts
@@ -641,18 +656,28 @@ class AccountDataSourceImpl(
     private fun applyAccountSelection(
         snapshot: AccountRows?,
         read: SelectedAccountRead?,
-    ): List<WalletAccount>? = snapshot?.let { (generation, rows) ->
-        val verified = read?.takeIf { it.generation == accountPreferenceReads.value }?.result
+    ): AccountDisplay {
+        val generation = accountPreferenceReads.value
+        val verified = read?.takeIf { it.generation == generation }?.result
         val storedUuid = verified?.getOrNull()
-        val currentAccountList = generation == accountPreferenceReads.value
+        val currentAccountList = snapshot?.generation == generation
+        val rows = snapshot?.accounts
         val uuid = storedUuid?.takeIf { stored ->
-            !currentAccountList || rows.any { it.sdkAccount.accountUuid == stored }
+            !currentAccountList || rows.orEmpty().any { it.sdkAccount.accountUuid == stored }
         }
-        rows.map { account ->
+        val visibleRows = rows?.map { account ->
             account.withSelection(
                 verified?.isSuccess == true && isSelected(account.sdkAccount, uuid, rows.size, currentAccountList)
             )
-        }.sortedDescending()
+        }?.sortedDescending()
+        val selection = when {
+            verified?.isFailure == true -> SelectedAccountDisplay(AccountSelectionReadState.UNAVAILABLE, null)
+            verified == null || !currentAccountList -> SelectedAccountDisplay.Checking
+            else -> SelectedAccountDisplay(
+                AccountSelectionReadState.VERIFIED, visibleRows?.firstOrNull { it.isSelected },
+            )
+        }
+        return AccountDisplay(visibleRows, selection)
     }
 
     private fun isSelected(sdkAccount: Account, uuid: AccountUuid?, count: Int, currentAccountList: Boolean) =
@@ -762,6 +787,7 @@ private data class AddressRequest(
 private data class SelectedAccountRead(val generation: Long, val result: Result<AccountUuid?>)
 
 private data class AccountRows(val generation: Long, val accounts: List<WalletAccount>)
+private data class AccountDisplay(val rows: List<WalletAccount>?, val selection: SelectedAccountDisplay)
 
 private fun WalletAccount.withSelection(selected: Boolean): WalletAccount =
     if (isSelected == selected) this else when (this) {

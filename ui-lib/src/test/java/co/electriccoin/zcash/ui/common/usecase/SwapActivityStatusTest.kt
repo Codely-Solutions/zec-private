@@ -8,9 +8,9 @@ import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
-import co.electriccoin.zcash.ui.common.datasource.AccountSelectionAvailability
 import co.electriccoin.zcash.ui.common.datasource.AccountSelectionReadState
 import co.electriccoin.zcash.ui.common.datasource.MetadataReadUnavailableException
+import co.electriccoin.zcash.ui.common.datasource.SelectedAccountDisplay
 import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.mapper.ActivityMapper
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
@@ -46,10 +46,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -313,7 +315,7 @@ class SwapActivityStatusTest {
         // The production observer maps on Dispatchers.Default. Bound the real work in its dispatcher.
         val stages = withContext(Dispatchers.Default) {
             withTimeout(2_000) {
-                details.observe(id.txIdString(), accountId).onEach {
+                details.observe(id.txIdString(), accountId).distinctUntilChangedBy { it::class }.onEach {
                     when (it) {
                         TransactionDetailRead.Loading -> observed.value = listOf(confirmed)
                         is TransactionDetailRead.Ready -> observed.value = emptyList()
@@ -328,9 +330,10 @@ class SwapActivityStatusTest {
     }
 
     private fun detailAccounts(hydrated: MutableStateFlow<List<WalletAccount>?>) = mockk<AccountDataSource> {
-        every { allAccounts } returns hydrated
-        every { accountSelectionReadState } returns
-            flowOf(AccountSelectionAvailability(null, AccountSelectionReadState.VERIFIED))
+        every { selectedAccountDisplay } returns hydrated.map { rows ->
+            if (rows == null) SelectedAccountDisplay.Checking
+            else SelectedAccountDisplay(AccountSelectionReadState.VERIFIED, rows.firstOrNull { it.isSelected })
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

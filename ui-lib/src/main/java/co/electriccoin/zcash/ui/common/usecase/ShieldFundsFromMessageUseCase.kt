@@ -15,7 +15,6 @@ class ShieldFundsFromMessageUseCase(
     private val walletActionAccess: WalletActionAccess,
 ) {
     fun action(account: WalletAccount, sourceEntryId: String?): suspend () -> Unit {
-        val confirm = shieldFunds.confirm(account, closeCurrentScreen = false, sourceEntryId)
         return shield@{
             val original = sourceEntryId?.let { source ->
                 navigationRouter.activeEntry.value?.takeIf { it.id == source && it.hostResumed } ?: return@shield
@@ -34,7 +33,7 @@ class ShieldFundsFromMessageUseCase(
                     NavigationCommand.Forward(listOf(ShieldFundsInfo))
                 }
             } else {
-                confirm()
+                shieldFunds.confirm(account, closeCurrentScreen = false, sourceEntryId, stillCurrent).invoke()
             }
         }
     }

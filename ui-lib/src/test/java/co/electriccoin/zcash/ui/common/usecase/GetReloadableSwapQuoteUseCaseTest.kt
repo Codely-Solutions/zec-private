@@ -2,7 +2,9 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.AccountSelectionReadState
 import co.electriccoin.zcash.ui.common.datasource.MetadataReadUnavailableException
+import co.electriccoin.zcash.ui.common.datasource.SelectedAccountDisplay
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
@@ -26,7 +28,9 @@ import java.math.BigDecimal
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * [GetReloadableSwapQuoteUseCase] wraps [GetSwapStatusUseCase.observe] into a [SwapData] that also
@@ -141,7 +145,11 @@ class GetReloadableSwapQuoteUseCaseTest {
         val metadata = mockk<MetadataRepository> {
             every { observeSwapMetadata() } returns flowOf(listOf(partial))
         }
-        val accounts = mockk<AccountDataSource> { every { selectedAccount } returns flowOf(owner) }
+        val accounts = mockk<AccountDataSource> {
+            every { selectedAccountDisplay } returns flowOf(
+                SelectedAccountDisplay(AccountSelectionReadState.VERIFIED, owner)
+            )
+        }
         val observed = mutableListOf<SwapData>()
         backgroundScope.launch {
             GetReloadableSwapQuoteUseCase(status, metadata, accounts)
@@ -155,5 +163,37 @@ class GetReloadableSwapQuoteUseCaseTest {
         runCurrent()
         assertNull(observed.last().displayedMetadata)
         assertEquals("No record", observed.last().error?.message)
+    }
+
+    @Test
+    fun restoredSwapWaitsForTheAccountReadAndRejectsAConfirmedMismatch() = runTest {
+        val owner = EditAccountFixtures.zodl()
+        val different = EditAccountFixtures.keystone(isSelected = true)
+        val selected = MutableStateFlow(SelectedAccountDisplay.Checking)
+        val accounts = mockk<AccountDataSource> { every { selectedAccountDisplay } returns selected }
+        val ownerStatus = SwapQuoteStatusData(isLoading = false)
+        val getStatus = mockk<GetSwapStatusUseCase> {
+            every { observeForAccount(depositAddress, owner, any()) } returns flowOf(ownerStatus)
+        }
+        val observed = mutableListOf<SwapData>()
+        backgroundScope.launch {
+            GetReloadableSwapQuoteUseCase(getStatus, accountDataSource = accounts)
+                .observe(depositAddress, owner.sdkAccount.accountUuid.toStorageKeyId())
+                .collect { observed += it }
+        }
+        runCurrent()
+        assertTrue(observed.last().isLoading)
+        assertNull(observed.last().error)
+        verify(exactly = 0) { getStatus.observeForAccount(any(), any(), any()) }
+
+        selected.value = SelectedAccountDisplay(AccountSelectionReadState.VERIFIED, different)
+        runCurrent()
+        assertIs<ActivityDetailUnavailableException>(observed.last().error)
+        verify(exactly = 0) { getStatus.observeForAccount(any(), any(), any()) }
+
+        selected.value = SelectedAccountDisplay(AccountSelectionReadState.VERIFIED, owner)
+        runCurrent()
+        assertEquals(ownerStatus, observed.last().data)
+        verify(exactly = 1) { getStatus.observeForAccount(depositAddress, owner, any()) }
     }
 }

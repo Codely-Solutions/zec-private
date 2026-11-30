@@ -40,17 +40,9 @@ class GetTransactionDetailByIdUseCase(
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observe(txId: String, accountKeyId: String? = null): Flow<TransactionDetailRead> =
-        kotlinx.coroutines.flow.combine(accountDataSource.allAccounts, accountDataSource.accountSelectionReadState) {
-            accounts, availability ->
-            val selected = accounts?.firstOrNull { it.isSelected }
-            val phase = when {
-                availability.state == AccountSelectionReadState.UNAVAILABLE -> AccountSelectionReadState.UNAVAILABLE
-                accounts == null -> AccountSelectionReadState.CHECKING
-                else -> availability.state
-            }
-            selected to phase
-        }.distinctUntilChangedBy { (account, phase) -> account?.sdkAccount?.accountUuid to phase }
-            .flatMapLatest { (account, phase) ->
+        accountDataSource.selectedAccountDisplay
+            .distinctUntilChangedBy { it.state to it.account?.sdkAccount?.accountUuid }
+            .flatMapLatest { (phase, account) ->
                 val key = account?.sdkAccount?.accountUuid?.toStorageKeyId()
                 when {
                     phase == AccountSelectionReadState.CHECKING -> flowOf(TransactionDetailRead.Loading)

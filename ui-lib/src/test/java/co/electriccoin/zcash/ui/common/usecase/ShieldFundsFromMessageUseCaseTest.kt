@@ -1,19 +1,32 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouterImpl
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
+import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.model.SubmitResult
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
 import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
 import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
 import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
@@ -65,6 +78,59 @@ class ShieldFundsFromMessageUseCaseTest {
         assertEquals(NavigationCommand.Forward(listOf(ShieldFundsInfo)), offered.buildCommand())
         allowed = false
         assertFalse(offered.isStillAllowed())
+        observer.close()
+    }
+
+    @Test
+    fun homeWithoutAnExplainerRechecksTheVisitBeforeRequestingAShieldProposal() = runTest {
+        val account = EditAccountFixtures.zodl().copy(transparentBalance = Zatoshi(200_000))
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val home = ActiveNavigationEntry("home", null)
+        observer.update(home)
+        val selectionStarted = CompletableDeferred<Unit>()
+        val releaseSelection = CompletableDeferred<Unit>()
+        val proposal = mockk<ShieldTransactionProposal>()
+        val proposals = mockk<ZashiProposalRepository> {
+            coEvery { createShieldProposal(any()) } returns proposal
+            coEvery { submit(proposal) } returns SubmitResult.Success(listOf("fixture"))
+        }
+        val accounts = mockk<AccountDataSource> {
+            every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(listOf(account))
+            coEvery { confirmSelection(account) } coAnswers {
+                selectionStarted.complete(Unit)
+                releaseSelection.await()
+                ConfirmedAccountSelection({ true }, { true })
+            }
+        }
+        val shield = ShieldFundsUseCase(
+            keystoneProposalRepository = mockk(),
+            ledgerProposalPipeline = mockk(),
+            ledgerNavigator = mockk(),
+            zashiProposalRepository = proposals,
+            navigationRouter = router,
+            accountDataSource = accounts,
+            navigateToError = mockk(),
+            messageAvailabilityDataSource = mockk(relaxed = true),
+            walletWriteAccess = WalletWriteAccess(),
+            appAccessSession = AppAccessSession().apply { unlock() },
+        )
+        val preference = mockk<ShieldFundsInfoProvider> { coEvery { get() } returns false }
+        val access = mockk<WalletActionAccess> { coEvery { capture(account) } returns { true } }
+        val click = ShieldFundsFromMessageUseCase(shield, router, preference, access).action(account, home.id)
+
+        click()
+        selectionStarted.await()
+        observer.update(ActiveNavigationEntry("account-list", null))
+        observer.update(home)
+        releaseSelection.complete(Unit)
+        runCurrent()
+        coVerify(exactly = 0) { proposals.createShieldProposal(any()) }
+
+        click()
+        runCurrent()
+        coVerify(exactly = 1) { proposals.createShieldProposal(any()) }
+        coVerify(exactly = 1) { proposals.submit(proposal) }
         observer.close()
     }
 }

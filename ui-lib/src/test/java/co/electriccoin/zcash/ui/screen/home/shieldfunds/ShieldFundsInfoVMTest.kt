@@ -42,7 +42,7 @@ class ShieldFundsInfoVMTest {
             val info = mockk<ShieldFundsInfoProvider> { every { observe() } returns MutableStateFlow(true) }
             val eligible = wallet.copy(transparentBalance = Zatoshi(200_000))
             val shield = mockk<ShieldFundsUseCase> {
-                every { confirm(eligible, true, "shield-info") } returns {}
+                every { confirm(eligible, true, "shield-info", any()) } returns {}
             }
             val vm = ShieldFundsInfoVM(GetSelectedWalletAccountUseCase(accounts), info, mockk(), shield, "shield-info")
             val collecting = backgroundScope.launch(dispatcher) { vm.state.collect {} }
