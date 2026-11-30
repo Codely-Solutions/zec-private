@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
@@ -134,6 +135,7 @@ class AccountListVM(
      */
     private fun selectAccount(accountUuid: AccountUuid) {
         if (selectionJob?.isActive == true || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
+        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
         mutableSelectionError.value = null
         val account = getWalletAccounts.observe().value
             ?.firstOrNull { it.sdkAccount.accountUuid == accountUuid } ?: return
@@ -142,16 +144,17 @@ class AccountListVM(
             val accountStillAvailable = {
                 getWalletAccounts.observe().value?.any { it.sdkAccount.accountUuid == accountUuid } == true
             }
+            val ownsResult = { navigationRouter.isAtActivation(origin) && accountStillAvailable() }
             try {
                 if (selectWalletAccount.selectIfAllowed(account) {
-                        selection.isActive && navigationRouter.isForegroundAtEntry(sourceEntryId) &&
-                            accountStillAvailable()
+                        selection.isActive && accountStillAvailable() &&
+                            navigationRouter.isAtActivation(origin, continuousForeground = true)
                     }
                 ) {
-                    navigationRouter.stageResultFrom(sourceEntryId, accountStillAvailable) { NavigationCommand.Back }
+                    navigationRouter.stageResultFrom(sourceEntryId, ownsResult) { NavigationCommand.Back }
                 }
             } catch (_: IOException) {
-                if (selection.isActive && accountStillAvailable()) showSelectionError(accountUuid)
+                if (selection.isActive && ownsResult()) showSelectionError(accountUuid)
             }
         }
     }

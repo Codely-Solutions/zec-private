@@ -7,6 +7,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationRouterImpl
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -300,43 +301,58 @@ class AccountListVMTest {
     }
 
     @Test
-    fun returningFromWalletOptionsDoesNotReviveAQueuedSelection() = runTest {
+    fun leavingAndReturningCannotReviveAnUncommittedAccountSelection() = runTest {
         val entry = ActiveNavigationEntry("account-picker", null)
-        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
-        val navigation = mockk<NavigationRouter>(relaxed = true) {
-            every { activeEntry } returns active
-        }
-        val original = zodl(id = 1, isSelected = true)
-        val target = ledger(id = 2, isSelected = false)
-        val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(original, target))
-        val releaseWrite = CompletableDeferred<Unit>()
-        val data = mockk<AccountDataSource> {
-            coEvery { selectAccountIfAllowed(target, any()) } coAnswers {
-                val canCommit = secondArg<() -> Boolean>()
-                assertTrue(canCommit())
-                withContext(NonCancellable) {
-                    releaseWrite.await()
-                    assertFalse(canCommit())
-                    false
+        val interruptions = listOf(
+            ActiveNavigationEntry("wallet-options", null),
+            ActiveNavigationEntry("external-scanner", null),
+            entry.copy(hostResumed = false),
+        )
+        for (interruption in interruptions) {
+            val navigation = NavigationRouterImpl()
+            val observer = navigation.registerEntryObserver()
+            observer.update(entry)
+            val original = zodl(id = 1, isSelected = true)
+            val target = ledger(id = 2, isSelected = false)
+            val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(original, target))
+            val releaseWrite = CompletableDeferred<Unit>()
+            val data = mockk<AccountDataSource> {
+                coEvery { selectAccountIfAllowed(target, any()) } coAnswers {
+                    val canCommit = secondArg<() -> Boolean>()
+                    assertTrue(canCommit())
+                    withContext(NonCancellable) {
+                        releaseWrite.await()
+                        canCommit().also {
+                            if (it) {
+                                accounts.value = listOf(
+                                    original.copy(isSelected = false), target.copy(isSelected = true)
+                                )
+                            }
+                        }
+                    }
                 }
             }
+            val vm = vm(accounts, SelectWalletAccountUseCase(data, navigation), navigation, sourceEntryId = entry.id)
+            collect(vm)
+            val row = assertNotNull(vm.state.value.sections).last().items.single()
+            row.onClick()
+            runCurrent()
+            coVerify(exactly = 1) { data.selectAccountIfAllowed(target, any()) }
+
+            if (interruption.id == "wallet-options") assertNotNull(row.trailingAction).onClick()
+            observer.update(interruption)
+            observer.update(entry)
+            releaseWrite.complete(Unit)
+            runCurrent()
+
+            assertTrue(assertNotNull(vm.state.value.sections).first().items.single().isSelected)
+            assertTrue(navigation.pendingNavigation.commands.value.isEmpty())
+            row.onClick()
+            runCurrent()
+            assertTrue(assertNotNull(vm.state.value.sections).last().items.single().isSelected)
+            assertTrue(entry.id in navigation.pendingNavigation.commands.value)
+            observer.close()
         }
-        val vm = vm(accounts, SelectWalletAccountUseCase(data, navigation), navigation, sourceEntryId = entry.id)
-        collect(vm)
-        val row = assertNotNull(vm.state.value.sections).last().items.single()
-        row.onClick()
-        runCurrent()
-        coVerify(exactly = 1) { data.selectAccountIfAllowed(target, any()) }
-
-        assertNotNull(row.trailingAction).onClick()
-        active.value = ActiveNavigationEntry("wallet-options", null)
-        runCurrent()
-        active.value = entry
-        releaseWrite.complete(Unit)
-        runCurrent()
-
-        assertTrue(assertNotNull(vm.state.value.sections).first().items.single().isSelected)
-        verify(exactly = 0) { navigation.back() }
     }
 
     @Test

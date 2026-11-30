@@ -44198,10 +44198,10 @@ index d3bb1ef01..7441e84b5 100644
 -    const val WHATS_NEW = "whats_new"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt
 new file mode 100644
-index 000000000..bc0502379
+index 000000000..353229303
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,35 @@
 +package co.electriccoin.zcash.ui
 +
 +import kotlinx.coroutines.flow.Flow
@@ -44211,6 +44211,12 @@ index 000000000..bc0502379
 +
 +fun NavigationRouter.isForegroundAtEntry(sourceEntryId: String?): Boolean =
 +    sourceEntryId == null || activeEntry.value?.let { it.id == sourceEntryId && it.hostResumed } == true
++
++internal fun NavigationRouter.isAtActivation(origin: ActiveNavigationEntry?, continuousForeground: Boolean = false) =
++    origin == null || activeEntry.value?.takeIf { it.id == origin.id }?.let {
++        if (continuousForeground) it.hostResumed && it.foregroundActivation == origin.foregroundActivation
++        else it.routeActivation == origin.routeActivation
++    } == true
 +
 +/** Waits for the owning entry after a system activity returns, or stops when that entry is replaced. */
 +suspend fun NavigationRouter.awaitForegroundAtEntry(sourceEntryId: String?): Boolean =
@@ -44232,7 +44238,7 @@ index 000000000..bc0502379
 +        }
 +    }.filterNotNull().first()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
-index 67c1e883c..80c1b23ed 100644
+index 67c1e883c..fd00fd953 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 @@ -3,0 +4,3 @@ import androidx.navigation.NavBackStackEntry
@@ -44260,7 +44266,7 @@ index 67c1e883c..80c1b23ed 100644
 +        override fun close() = Unit
 +    }
 +
-@@ -52,0 +73,128 @@ interface NavigationRouter {
+@@ -52,0 +73,132 @@ interface NavigationRouter {
 +
 +    val pendingNavigation: PendingNavigation? get() = null
 +}
@@ -44273,6 +44279,10 @@ index 67c1e883c..80c1b23ed 100644
 +    val contentEntryId: String? = id,
 +    val hostResumed: Boolean = true,
 +    val submissionProgressId: String? = null,
++    /** A route returning to the top gets a new activation even if its entry ID is unchanged. */
++    val routeActivation: Long = 0,
++    /** Also advances when the host pauses or resumes. */
++    val foregroundActivation: Long = 0,
 +)
 +
 +internal fun NavigationRouter.bindReportHandoff(allowed: () -> Boolean): () -> Boolean {
@@ -44389,7 +44399,7 @@ index 67c1e883c..80c1b23ed 100644
 +    NavigationCommand.Back -> back()
 +    NavigationCommand.BackToRoot -> backToRoot()
 +    is NavigationCommand.ForEntry -> error("A scoped command requires its source entry")
-@@ -54,0 +203,62 @@ interface NavigationRouter {
+@@ -54,0 +207,62 @@ interface NavigationRouter {
 +/** Commits a command while the originating entry still owns navigation. */
 +suspend fun NavigationRouter.commitFrom(
 +    sourceEntryId: String?,
@@ -44452,9 +44462,11 @@ index 67c1e883c..80c1b23ed 100644
 +}
 +
 +@Suppress("TooManyFunctions") // The router implements the individual navigation commands.
-@@ -62,0 +273,22 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -62,0 +277,35 @@ class NavigationRouterImpl : NavigationRouter {
 +    private val entryState = MutableStateFlow<ActiveNavigationEntry?>(null)
 +    private var entryObserver: ActiveNavigationEntryObserver? = null
++    private var routeActivation = 0L
++    private var foregroundActivation = 0L
 +
 +    override val activeEntry = entryState.asStateFlow()
 +    override val pendingNavigation = PendingNavigation()
@@ -44462,20 +44474,31 @@ index 67c1e883c..80c1b23ed 100644
 +    override fun registerEntryObserver(): ActiveNavigationEntryObserver =
 +        object : ActiveNavigationEntryObserver {
 +            override fun update(entry: ActiveNavigationEntry?) {
-+                if (entryObserver === this) entryState.value = entry
++                if (entryObserver === this) publishActiveEntry(entry)
 +            }
 +
 +            override fun close() {
 +                if (entryObserver === this) {
 +                    entryObserver = null
-+                    entryState.value = null
++                    publishActiveEntry(null)
 +                }
 +            }
 +        }.also {
 +            entryObserver = it
-+            entryState.value = null
++            publishActiveEntry(null)
 +        }
-@@ -83,0 +316,7 @@ class NavigationRouterImpl : NavigationRouter {
++
++    private fun publishActiveEntry(entry: ActiveNavigationEntry?) {
++        val previous = entryState.value
++        val destinationChanged = previous?.id != entry?.id
++        if (destinationChanged) routeActivation += 1
++        if (destinationChanged || previous?.hostResumed != entry?.hostResumed) foregroundActivation += 1
++        entryState.value = entry?.copy(
++            routeActivation = routeActivation,
++            foregroundActivation = foregroundActivation,
++        )
++    }
+@@ -83,0 +333,7 @@ class NavigationRouterImpl : NavigationRouter {
 +    // commitFrom bounds the wait and revokes the command if its caller leaves.
 +    internal suspend fun submitOwned(command: CustomNavigationCommand) = channel.send(command)
 +
@@ -44483,7 +44506,7 @@ index 67c1e883c..80c1b23ed 100644
 +        scope.launch { commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
 +
-@@ -103,0 +343,8 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -103,0 +360,8 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 +    data class ForEntry(
 +        val sourceEntryId: String,
 +        val isStillAllowed: () -> Boolean,
@@ -44492,7 +44515,7 @@ index 67c1e883c..80c1b23ed 100644
 +        val acknowledge: (Boolean) -> Unit,
 +    ) : NavigationCommand
 +
-@@ -105 +352 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -105 +369 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 -        val routes: List<Any>
 +        val routes: List<Any>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
@@ -63905,53 +63928,54 @@ index 9e30ea23f..8d19fc756 100644
 - */
 +/** The wallet sections, in display order. */
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
-index cf6e70098..27a49fcf2 100644
+index cf6e70098..830fd3b67 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -7,0 +9,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +9,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.backFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
++import co.electriccoin.zcash.ui.isAtActivation
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -19,0 +25,2 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
+@@ -19,0 +26,2 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
 +import co.electriccoin.zcash.ui.design.component.AlertDialogState
 +import co.electriccoin.zcash.ui.design.component.ButtonState
-@@ -21 +28 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
+@@ -21 +29 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
 -import co.electriccoin.zcash.ui.screen.ExternalUrl
 +import co.electriccoin.zcash.ui.design.util.stringRes
-@@ -23,0 +31,3 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
+@@ -23,0 +32,3 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -24,0 +35 @@ import kotlinx.coroutines.flow.StateFlow
+@@ -24,0 +36 @@ import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.flow.asStateFlow
-@@ -25,0 +37 @@ import kotlinx.coroutines.flow.combine
+@@ -25,0 +38 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.job
-@@ -26,0 +39,3 @@ import kotlinx.coroutines.launch
+@@ -26,0 +40,3 @@ import kotlinx.coroutines.launch
 +import java.io.IOException
 +import co.electriccoin.zcash.ui.R as UiR
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -34,0 +50 @@ class AccountListVM(
+@@ -34,0 +51 @@ class AccountListVM(
 +    private val sourceEntryId: String? = null,
-@@ -35,0 +52,4 @@ class AccountListVM(
+@@ -35,0 +53,4 @@ class AccountListVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
-@@ -43,0 +64,3 @@ class AccountListVM(
+@@ -43,0 +65,3 @@ class AccountListVM(
 +    private var selectionJob: Job? = null
 +    private val mutableSelectionError = MutableStateFlow<AlertDialogState?>(null)
 +    val selectionError = mutableSelectionError.asStateFlow()
-@@ -61 +83,0 @@ class AccountListVM(
+@@ -61 +84,0 @@ class AccountListVM(
 -            onKeystonePromoClick = ::onKeystonePromoClick,
-@@ -90,2 +112,2 @@ class AccountListVM(
+@@ -90,2 +113,2 @@ class AccountListVM(
 -                onAccountClicks.getOrPut(account.sdkAccount.accountUuid) {
 -                    onAccountClick(account.sdkAccount.accountUuid)
 +                account.sdkAccount.accountUuid.let { uuid ->
 +                    onAccountClicks.getOrPut(uuid) { { selectAccount(uuid) } }
-@@ -94,8 +116,8 @@ class AccountListVM(
+@@ -94,8 +117,8 @@ class AccountListVM(
 -                when (account) {
 -                    is ZodlAccount -> {
 -                        null
@@ -63968,10 +63992,10 @@ index cf6e70098..27a49fcf2 100644
 +                        val route = when (account) {
 +                            is ViewOnlyAccount -> EditAccountArgs(accountKeyId = key)
 +                            else -> WalletOptionsArgs(accountKeyId = key)
-@@ -102,0 +125,2 @@ class AccountListVM(
+@@ -102,0 +126,2 @@ class AccountListVM(
 +                        val open: () -> Unit = { openOtherAction { navigationRouter.forward(route) } }
 +                        open
-@@ -104,7 +128 @@ class AccountListVM(
+@@ -104,7 +129 @@ class AccountListVM(
 -
 -                    is ViewOnlyAccount -> {
 -                        onOptionsClicks.getOrPut(account.sdkAccount.accountUuid) {
@@ -63980,7 +64004,7 @@ index cf6e70098..27a49fcf2 100644
 -                    }
 -                },
 +                }
-@@ -117,8 +135,20 @@ class AccountListVM(
+@@ -117,8 +136,22 @@ class AccountListVM(
 -    private fun onAccountClick(accountUuid: AccountUuid): () -> Unit =
 -        {
 -            viewModelScope.launch {
@@ -63991,6 +64015,7 @@ index cf6e70098..27a49fcf2 100644
 -                    ?.let { selectWalletAccount(it) }
 +    private fun selectAccount(accountUuid: AccountUuid) {
 +        if (selectionJob?.isActive == true || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
++        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
 +        mutableSelectionError.value = null
 +        val account = getWalletAccounts.observe().value
 +            ?.firstOrNull { it.sdkAccount.accountUuid == accountUuid } ?: return
@@ -63999,19 +64024,20 @@ index cf6e70098..27a49fcf2 100644
 +            val accountStillAvailable = {
 +                getWalletAccounts.observe().value?.any { it.sdkAccount.accountUuid == accountUuid } == true
 +            }
++            val ownsResult = { navigationRouter.isAtActivation(origin) && accountStillAvailable() }
 +            try {
 +                if (selectWalletAccount.selectIfAllowed(account) {
-+                        selection.isActive && navigationRouter.isForegroundAtEntry(sourceEntryId) &&
-+                            accountStillAvailable()
++                        selection.isActive && accountStillAvailable() &&
++                            navigationRouter.isAtActivation(origin, continuousForeground = true)
 +                    }
 +                ) {
-+                    navigationRouter.stageResultFrom(sourceEntryId, accountStillAvailable) { NavigationCommand.Back }
++                    navigationRouter.stageResultFrom(sourceEntryId, ownsResult) { NavigationCommand.Back }
 +                }
 +            } catch (_: IOException) {
-+                if (selection.isActive && accountStillAvailable()) showSelectionError(accountUuid)
-@@ -126,0 +157 @@ class AccountListVM(
++                if (selection.isActive && ownsResult()) showSelectionError(accountUuid)
+@@ -126,0 +160 @@ class AccountListVM(
 +    }
-@@ -128,12 +159,13 @@ class AccountListVM(
+@@ -128,12 +162,13 @@ class AccountListVM(
 -    private fun onHardwareWalletOptionsClick(accountUuid: AccountUuid): () -> Unit =
 -        { navigationRouter.forward(WalletOptionsArgs(accountKeyId = accountUuid.toStorageKeyId())) }
 -
@@ -64037,23 +64063,23 @@ index cf6e70098..27a49fcf2 100644
 +            onDismissRequest = dismiss,
 +        )
 +    }
-@@ -145 +177 @@ class AccountListVM(
+@@ -145 +180 @@ class AccountListVM(
 -    private fun onAddAccountClick() = viewOnlyNavigator.forwardToAddAccount()
 +    private fun onAddAccountClick() = openOtherAction(viewOnlyNavigator::forwardToAddAccount)
-@@ -147 +179,5 @@ class AccountListVM(
+@@ -147 +182,5 @@ class AccountListVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun openOtherAction(action: () -> Unit) {
 +        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
 +        cancelSelection()
 +        action()
 +    }
-@@ -149,2 +185,3 @@ class AccountListVM(
+@@ -149,2 +188,3 @@ class AccountListVM(
 -    companion object {
 -        const val KEYSTONE_PROMO_URL = "https://keyst.one/shop/products/keystone-3-pro?discount=Zodl"
 +    private fun onBack() {
 +        cancelSelection()
 +        navigationRouter.backFrom(sourceEntryId)
-@@ -151,0 +189,7 @@ class AccountListVM(
+@@ -151,0 +192,7 @@ class AccountListVM(
 +
 +    private fun cancelSelection() {
 +        selectionJob?.cancel()
@@ -86583,7 +86609,7 @@ index 000000000..9b8b8c198
 +@Serializable
 +internal data class DeliveryMigrationWarning(val recoveryId: String)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
-index b983bc0a2..80ce70e1f 100644
+index b983bc0a2..53247bb30 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationRouterImplTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui
@@ -86597,36 +86623,37 @@ index b983bc0a2..80ce70e1f 100644
 @@ -7,0 +14,2 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.async
 +import kotlinx.coroutines.cancelAndJoin
-@@ -20,0 +29,3 @@ import kotlin.test.assertEquals
+@@ -20,0 +29,4 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
++import kotlin.test.assertNotEquals
 +import kotlin.test.assertIs
 +import kotlin.test.assertTrue
-@@ -46,0 +58 @@ class NavigationRouterImplTest {
+@@ -46,0 +59 @@ class NavigationRouterImplTest {
 +            val detail = VKDetailArgs(VKType.FULL, "full-review")
-@@ -48 +60 @@ class NavigationRouterImplTest {
+@@ -48 +61 @@ class NavigationRouterImplTest {
 -            router.replaceFrom(ExportVKArgs::class, VKDetailArgs(VKType.FULL))
 +            router.replaceFrom(ExportVKArgs::class, detail)
-@@ -52 +64 @@ class NavigationRouterImplTest {
+@@ -52 +65 @@ class NavigationRouterImplTest {
 -                listOf(NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(VKDetailArgs(VKType.FULL)))),
 +                listOf(NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(detail))),
-@@ -61,0 +74,2 @@ class NavigationRouterImplTest {
+@@ -61,0 +75,2 @@ class NavigationRouterImplTest {
 +            val full = VKDetailArgs(VKType.FULL, "full-review")
 +            val incoming = VKDetailArgs(VKType.INCOMING, "incoming-review")
-@@ -63 +77 @@ class NavigationRouterImplTest {
+@@ -63 +78 @@ class NavigationRouterImplTest {
 -            router.replaceFrom(ExportVKArgs::class, VKDetailArgs(VKType.FULL))
 +            router.replaceFrom(ExportVKArgs::class, full)
-@@ -65 +79 @@ class NavigationRouterImplTest {
+@@ -65 +80 @@ class NavigationRouterImplTest {
 -            router.replaceFrom(ExportVKArgs::class, VKDetailArgs(VKType.INCOMING))
 +            router.replaceFrom(ExportVKArgs::class, incoming)
-@@ -67 +81 @@ class NavigationRouterImplTest {
+@@ -67 +82 @@ class NavigationRouterImplTest {
 -            router.replaceFrom(ExportVKArgs::class, VKDetailArgs(VKType.INCOMING))
 +            router.replaceFrom(ExportVKArgs::class, incoming)
-@@ -72,2 +86,2 @@ class NavigationRouterImplTest {
+@@ -72,2 +87,2 @@ class NavigationRouterImplTest {
 -                    NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(VKDetailArgs(VKType.FULL))),
 -                    NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(VKDetailArgs(VKType.INCOMING)))
 +                    NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(full)),
 +                    NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(incoming)),
-@@ -78,0 +93,172 @@ class NavigationRouterImplTest {
+@@ -78,0 +94,176 @@ class NavigationRouterImplTest {
 +    @Test
 +    fun scopedBackWaitsForABusyReceiverAndAcknowledgesItsOriginalEntry() = runTest(dispatcher) {
 +        val router = NavigationRouterImpl()
@@ -86741,12 +86768,16 @@ index b983bc0a2..80ce70e1f 100644
 +        val router = NavigationRouterImpl()
 +        val first = router.registerEntryObserver()
 +        first.update(ActiveNavigationEntry("old", null))
++        val oldActivation = router.activeEntry.value?.routeActivation
 +        val replacement = router.registerEntryObserver()
 +        val newEntry = ActiveNavigationEntry("new", null)
 +        replacement.update(newEntry)
++        val active = router.activeEntry.value
 +        first.update(ActiveNavigationEntry("late", null))
 +        first.close()
-+        assertEquals(newEntry, router.activeEntry.value)
++        assertEquals(newEntry.id, active?.id)
++        assertNotEquals(oldActivation, active?.routeActivation)
++        assertEquals(active, router.activeEntry.value)
 +        replacement.close()
 +        assertEquals(null, router.activeEntry.value)
 +    }
@@ -86799,7 +86830,7 @@ index b983bc0a2..80ce70e1f 100644
 +        assertTrue(requests.changes.value.isEmpty())
 +    }
 +
-@@ -84,0 +271,2 @@ class NavigationRouterImplTest {
+@@ -84,0 +276,2 @@ class NavigationRouterImplTest {
 +
 +    private data object TestMigrationProgress
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
@@ -110094,30 +110125,31 @@ index 000000000..d111ace9b
 +    fun encoded(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
-index 708658383..08047e8b8 100644
+index 708658383..e11d96e5f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 @@ -7,0 +8 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
-@@ -8,0 +10 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -8,0 +10,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.NavigationRouterImpl
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
-@@ -30 +31,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -30 +32,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 -import co.electriccoin.zcash.ui.screen.ExternalUrl
-@@ -32,0 +34 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
+@@ -32,0 +35 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
 +import io.mockk.coEvery
-@@ -36,0 +39 @@ import io.mockk.verify
+@@ -36,0 +40 @@ import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
-@@ -38,0 +42 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -38,0 +43 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.NonCancellable
-@@ -46,0 +51,2 @@ import kotlinx.coroutines.test.setMain
+@@ -46,0 +52,2 @@ import kotlinx.coroutines.test.setMain
 +import kotlinx.coroutines.withContext
 +import java.io.IOException
-@@ -50,0 +57 @@ import kotlin.test.assertEquals
+@@ -50,0 +58 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
-@@ -260 +267 @@ class AccountListVMTest {
+@@ -260 +268 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(ledger, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(ledger, any()) }
-@@ -262,0 +270,72 @@ class AccountListVMTest {
+@@ -262,0 +271,87 @@ class AccountListVMTest {
 +    @Test
 +    fun aRejectedSelectionKeepsTheCurrentWalletUntilRetrySucceeds() = runTest {
 +        val current = zodl(id = 1, isSelected = true)
@@ -110151,58 +110183,73 @@ index 708658383..08047e8b8 100644
 +    }
 +
 +    @Test
-+    fun returningFromWalletOptionsDoesNotReviveAQueuedSelection() = runTest {
++    fun leavingAndReturningCannotReviveAnUncommittedAccountSelection() = runTest {
 +        val entry = ActiveNavigationEntry("account-picker", null)
-+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
-+        val navigation = mockk<NavigationRouter>(relaxed = true) {
-+            every { activeEntry } returns active
-+        }
-+        val original = zodl(id = 1, isSelected = true)
-+        val target = ledger(id = 2, isSelected = false)
-+        val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(original, target))
-+        val releaseWrite = CompletableDeferred<Unit>()
-+        val data = mockk<AccountDataSource> {
-+            coEvery { selectAccountIfAllowed(target, any()) } coAnswers {
-+                val canCommit = secondArg<() -> Boolean>()
-+                assertTrue(canCommit())
-+                withContext(NonCancellable) {
-+                    releaseWrite.await()
-+                    assertFalse(canCommit())
-+                    false
++        val interruptions = listOf(
++            ActiveNavigationEntry("wallet-options", null),
++            ActiveNavigationEntry("external-scanner", null),
++            entry.copy(hostResumed = false),
++        )
++        for (interruption in interruptions) {
++            val navigation = NavigationRouterImpl()
++            val observer = navigation.registerEntryObserver()
++            observer.update(entry)
++            val original = zodl(id = 1, isSelected = true)
++            val target = ledger(id = 2, isSelected = false)
++            val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(original, target))
++            val releaseWrite = CompletableDeferred<Unit>()
++            val data = mockk<AccountDataSource> {
++                coEvery { selectAccountIfAllowed(target, any()) } coAnswers {
++                    val canCommit = secondArg<() -> Boolean>()
++                    assertTrue(canCommit())
++                    withContext(NonCancellable) {
++                        releaseWrite.await()
++                        canCommit().also {
++                            if (it) {
++                                accounts.value = listOf(
++                                    original.copy(isSelected = false), target.copy(isSelected = true)
++                                )
++                            }
++                        }
++                    }
 +                }
 +            }
++            val vm = vm(accounts, SelectWalletAccountUseCase(data, navigation), navigation, sourceEntryId = entry.id)
++            collect(vm)
++            val row = assertNotNull(vm.state.value.sections).last().items.single()
++            row.onClick()
++            runCurrent()
++            coVerify(exactly = 1) { data.selectAccountIfAllowed(target, any()) }
++
++            if (interruption.id == "wallet-options") assertNotNull(row.trailingAction).onClick()
++            observer.update(interruption)
++            observer.update(entry)
++            releaseWrite.complete(Unit)
++            runCurrent()
++
++            assertTrue(assertNotNull(vm.state.value.sections).first().items.single().isSelected)
++            assertTrue(navigation.pendingNavigation.commands.value.isEmpty())
++            row.onClick()
++            runCurrent()
++            assertTrue(assertNotNull(vm.state.value.sections).last().items.single().isSelected)
++            assertTrue(entry.id in navigation.pendingNavigation.commands.value)
++            observer.close()
 +        }
-+        val vm = vm(accounts, SelectWalletAccountUseCase(data, navigation), navigation, sourceEntryId = entry.id)
-+        collect(vm)
-+        val row = assertNotNull(vm.state.value.sections).last().items.single()
-+        row.onClick()
-+        runCurrent()
-+        coVerify(exactly = 1) { data.selectAccountIfAllowed(target, any()) }
-+
-+        assertNotNull(row.trailingAction).onClick()
-+        active.value = ActiveNavigationEntry("wallet-options", null)
-+        runCurrent()
-+        active.value = entry
-+        releaseWrite.complete(Unit)
-+        runCurrent()
-+
-+        assertTrue(assertNotNull(vm.state.value.sections).first().items.single().isSelected)
-+        verify(exactly = 0) { navigation.back() }
 +    }
 +
-@@ -321 +400 @@ class AccountListVMTest {
+@@ -321 +416 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(updated, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(updated, any()) }
-@@ -358 +437 @@ class AccountListVMTest {
+@@ -358 +453 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(zodl, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(zodl, any()) }
-@@ -373 +452 @@ class AccountListVMTest {
+@@ -373 +468 @@ class AccountListVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(zodl, true) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(zodl, any()) }
-@@ -402 +481 @@ class AccountListVMTest {
+@@ -402 +497 @@ class AccountListVMTest {
 -            coVerify(exactly = 0) { selectWalletAccount.invoke(any(), any()) }
 +            coVerify(exactly = 0) { selectWalletAccount.selectIfAllowed(any(), any()) }
-@@ -425,45 +504 @@ class AccountListVMTest {
+@@ -425,45 +520 @@ class AccountListVMTest {
 -            coVerify(exactly = 0) { selectWalletAccount.invoke(any(), any()) }
 -        }
 -
@@ -110249,11 +110296,11 @@ index 708658383..08047e8b8 100644
 -            }
 -            verify(exactly = 0) { navigationRouter.replace(*anyVararg()) }
 +            coVerify(exactly = 0) { selectWalletAccount.selectIfAllowed(any(), any()) }
-@@ -500 +534,0 @@ class AccountListVMTest {
+@@ -500 +550,0 @@ class AccountListVMTest {
 -            assertNull(state.keystonePromo)
-@@ -606,0 +641 @@ class AccountListVMTest {
+@@ -606,0 +657 @@ class AccountListVMTest {
 +        sourceEntryId: String? = null,
-@@ -623,0 +659 @@ class AccountListVMTest {
+@@ -623,0 +675 @@ class AccountListVMTest {
 +        sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt
 index db3854016..f6ec2dc90 100644

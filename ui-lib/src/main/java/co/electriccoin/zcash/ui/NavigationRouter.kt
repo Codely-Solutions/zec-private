@@ -82,6 +82,10 @@ data class ActiveNavigationEntry(
     val contentEntryId: String? = id,
     val hostResumed: Boolean = true,
     val submissionProgressId: String? = null,
+    /** A route returning to the top gets a new activation even if its entry ID is unchanged. */
+    val routeActivation: Long = 0,
+    /** Also advances when the host pauses or resumes. */
+    val foregroundActivation: Long = 0,
 )
 
 internal fun NavigationRouter.bindReportHandoff(allowed: () -> Boolean): () -> Boolean {
@@ -272,6 +276,8 @@ class NavigationRouterImpl : NavigationRouter {
     private val channel = Channel<BaseNavigationCommand>()
     private val entryState = MutableStateFlow<ActiveNavigationEntry?>(null)
     private var entryObserver: ActiveNavigationEntryObserver? = null
+    private var routeActivation = 0L
+    private var foregroundActivation = 0L
 
     override val activeEntry = entryState.asStateFlow()
     override val pendingNavigation = PendingNavigation()
@@ -279,19 +285,30 @@ class NavigationRouterImpl : NavigationRouter {
     override fun registerEntryObserver(): ActiveNavigationEntryObserver =
         object : ActiveNavigationEntryObserver {
             override fun update(entry: ActiveNavigationEntry?) {
-                if (entryObserver === this) entryState.value = entry
+                if (entryObserver === this) publishActiveEntry(entry)
             }
 
             override fun close() {
                 if (entryObserver === this) {
                     entryObserver = null
-                    entryState.value = null
+                    publishActiveEntry(null)
                 }
             }
         }.also {
             entryObserver = it
-            entryState.value = null
+            publishActiveEntry(null)
         }
+
+    private fun publishActiveEntry(entry: ActiveNavigationEntry?) {
+        val previous = entryState.value
+        val destinationChanged = previous?.id != entry?.id
+        if (destinationChanged) routeActivation += 1
+        if (destinationChanged || previous?.hostResumed != entry?.hostResumed) foregroundActivation += 1
+        entryState.value = entry?.copy(
+            routeActivation = routeActivation,
+            foregroundActivation = foregroundActivation,
+        )
+    }
 
     override fun forward(vararg routes: Any) = navigateWithBackoff(NavigationCommand.Forward(routes.toList()))
 

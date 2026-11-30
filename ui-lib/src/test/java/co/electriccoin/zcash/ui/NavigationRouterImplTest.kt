@@ -27,6 +27,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -204,12 +205,16 @@ class NavigationRouterImplTest {
         val router = NavigationRouterImpl()
         val first = router.registerEntryObserver()
         first.update(ActiveNavigationEntry("old", null))
+        val oldActivation = router.activeEntry.value?.routeActivation
         val replacement = router.registerEntryObserver()
         val newEntry = ActiveNavigationEntry("new", null)
         replacement.update(newEntry)
+        val active = router.activeEntry.value
         first.update(ActiveNavigationEntry("late", null))
         first.close()
-        assertEquals(newEntry, router.activeEntry.value)
+        assertEquals(newEntry.id, active?.id)
+        assertNotEquals(oldActivation, active?.routeActivation)
+        assertEquals(active, router.activeEntry.value)
         replacement.close()
         assertEquals(null, router.activeEntry.value)
     }
