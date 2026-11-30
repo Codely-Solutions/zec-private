@@ -4,9 +4,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
@@ -26,10 +29,12 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.accountlist.options.WalletOptionsArgs
 import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.io.IOException
 import co.electriccoin.zcash.ui.R as UiR
@@ -132,15 +137,25 @@ class AccountListVM(
      * so the selection always uses its current state.
      */
     private fun selectAccount(accountUuid: AccountUuid) {
-        if (selectionJob?.isActive == true) return
+        if (selectionJob?.isActive == true || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
         mutableSelectionError.value = null
         val account = getWalletAccounts.observe().value
             ?.firstOrNull { it.sdkAccount.accountUuid == accountUuid } ?: return
         selectionJob = viewModelScope.launch {
+            val selection = currentCoroutineContext().job
+            val accountStillAvailable = {
+                getWalletAccounts.observe().value?.any { it.sdkAccount.accountUuid == accountUuid } == true
+            }
             try {
-                selectWalletAccount(account, sourceEntryId = sourceEntryId)
+                if (selectWalletAccount.selectIfAllowed(account) {
+                        selection.isActive && navigationRouter.isForegroundAtEntry(sourceEntryId) &&
+                            accountStillAvailable()
+                    }
+                ) {
+                    navigationRouter.stageResultFrom(sourceEntryId, accountStillAvailable) { NavigationCommand.Back }
+                }
             } catch (_: IOException) {
-                showSelectionError(accountUuid)
+                if (selection.isActive && accountStillAvailable()) showSelectionError(accountUuid)
             }
         }
     }
@@ -172,6 +187,11 @@ class AccountListVM(
      */
     private fun onAddAccountClick() = viewOnlyNavigator.forwardToAddAccount()
 
-    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
+    private fun onBack() {
+        selectionJob?.cancel()
+        mutableSelectionError.value = null
+        navigationRouter.discardResultFrom(sourceEntryId)
+        navigationRouter.backFrom(sourceEntryId)
+    }
 
 }

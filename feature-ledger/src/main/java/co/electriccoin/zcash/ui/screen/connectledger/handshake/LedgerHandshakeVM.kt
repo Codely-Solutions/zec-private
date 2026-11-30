@@ -81,6 +81,7 @@ class LedgerHandshakeVM(
 
     private var handshakeJob: Job? = null
     private var selectAccountJob: Job? = null
+    private val accountSelectionAction = MutableStateFlow<Any?>(null)
     private var backJob: Job? = null
     private val bluetoothResult =
         ForegroundBluetoothResult(viewModelScope, navigationRouter, sourceEntryId, ::acceptsDeviceCallback)
@@ -344,23 +345,26 @@ class LedgerHandshakeVM(
 
     private fun onGoToAccountClick(existing: ExistingLedgerAccount) {
         if (!acceptsDeviceCallback() || selectAccountJob?.isActive == true) return
+        val action = Any()
+        accountSelectionAction.value = action
+        val ownsAction = { accountSelectionAction.value === action && internalState.value.alreadyAdded == existing }
+        val canDeliver = { ownsAction() && walletEnrollment.permits(existing.owner) }
         selectAccountJob = viewModelScope.launch {
             val selectionJob = currentCoroutineContext().job
-            val ownsAction = { acceptsDeviceCallback() && internalState.value.alreadyAdded == existing }
-            val canSelect = { selectionJob.isActive && ownsAction() && walletEnrollment.permits(existing.owner) }
+            val canSelect = { selectionJob.isActive && acceptsDeviceCallback() && canDeliver() }
             val selected = try {
                 walletEnrollment.write(existing.owner) {
                     selectWalletAccount.selectIfAllowed(existing.account, canSelect)
                 }
             } catch (failure: IOException) {
-                if (canSelect()) navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure))
+                navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure), isStillAllowed = canDeliver)
                 return@launch
             }
             if (selected == true) {
-                navigationRouter.stageResultFrom(sourceEntryId, { walletEnrollment.permits(existing.owner) }) {
+                navigationRouter.stageResultFrom(sourceEntryId, canDeliver) {
                     NavigationCommand.BackToRoot
                 }
-            } else if (selected == null && ownsAction()) {
+            } else if (selected == null && ownsAction() && acceptsDeviceCallback()) {
                 showIssue(LedgerIssue.unknownWithoutRetry)
             }
         }
@@ -403,6 +407,7 @@ class LedgerHandshakeVM(
     }
 
     private fun onSheetDismissed() {
+        if (internalState.value.alreadyAdded != null) cancelAccountSelection()
         internalState.update { it.copy(isSheetShown = false) }
     }
 
@@ -413,10 +418,16 @@ class LedgerHandshakeVM(
     private fun onBack() {
         if (backJob?.isActive == true) return
         bluetoothResult.cancel()
-        selectAccountJob?.cancel()
+        cancelAccountSelection()
         automaticStart?.cancel()
         cancelHandshake()
         backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
+    }
+
+    private fun cancelAccountSelection() {
+        accountSelectionAction.value = null
+        selectAccountJob?.cancel()
+        selectAccountJob = null
     }
 
     private fun cancelHandshake() {

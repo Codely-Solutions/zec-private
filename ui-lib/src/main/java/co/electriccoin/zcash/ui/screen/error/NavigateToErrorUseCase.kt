@@ -86,12 +86,18 @@ class NavigateToErrorUseCase(
     }
 }
 
-fun NavigateToErrorUseCase.showFrom(sourceEntryId: String?, args: ErrorArgs, replace: Boolean = false) {
+fun NavigateToErrorUseCase.showFrom(
+    sourceEntryId: String?,
+    args: ErrorArgs,
+    replace: Boolean = false,
+    isStillAllowed: () -> Boolean = { true },
+) {
+    if (!isStillAllowed()) return
     if (sourceEntryId == null) {
         invoke(args)
     } else {
         invoke(args) { route ->
-            stageResultFrom(sourceEntryId) {
+            stageResultFrom(sourceEntryId, isStillAllowed) {
                 if (replace) NavigationCommand.Replace(listOf(route)) else NavigationCommand.Forward(listOf(route))
             }
         }

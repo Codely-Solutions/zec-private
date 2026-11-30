@@ -1,12 +1,14 @@
 package co.electriccoin.zcash.ui.screen.connectledger.handshake
 
 import android.app.Application
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.exception.LedgerException
 import cash.z.ecc.android.sdk.ledger.LedgerBluetoothDevice
 import cash.z.ecc.android.sdk.ledger.LedgerDeviceModel
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.LedgerPairingTimedOutException
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -48,6 +50,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -531,6 +534,87 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
         runCurrent()
         coVerify(exactly = 2) { select.selectIfAllowed(existing, any()) }
         verify(exactly = 1) { router.backToRoot() }
+    }
+
+    @Test
+    fun cancellingTheAlreadyAddedSheetRevokesItsQueuedSelection() = runTest(dispatcher) {
+        val existing = mockk<WalletAccount>(relaxed = true)
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val pair = mockk<PairLedgerDeviceUseCase> {
+            coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
+        }
+        val finishWrite = CompletableDeferred<Unit>()
+        val select = mockk<SelectWalletAccountUseCase> {
+            coEvery { selectIfAllowed(existing, any()) } coAnswers {
+                val canCommit = secondArg<() -> Boolean>()
+                assertTrue(canCommit())
+                withContext(NonCancellable) {
+                    finishWrite.await()
+                    assertFalse(canCommit())
+                    false
+                }
+            }
+        }
+        val vm = vm(pair, select, navigationRouter = router)
+        collect(vm)
+        runCurrent()
+
+        val sheet = assertNotNull(vm.state.value.errorSheet)
+        assertNotNull(sheet.primary).onClick()
+        runCurrent()
+        coVerify(exactly = 1) { select.selectIfAllowed(existing, any()) }
+        assertNotNull(sheet.secondary).onClick()
+        finishWrite.complete(Unit)
+        runCurrent()
+
+        assertNull(vm.state.value.errorSheet)
+        assertTrue(vm.state.value.primaryButton.isEnabled)
+        verify(exactly = 0) { router.backToRoot() }
+    }
+
+    @Test
+    fun pausedHostKeepsTheFailureForTheOriginalActionUntilThatActionIsDismissed() = runTest(dispatcher) {
+        val entry = ActiveNavigationEntry("handshake", null)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val commands = mutableListOf<NavigationCommand>()
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns active
+            every { pendingNavigation } returns null
+            every { custom(any()) } answers {
+                firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(null)?.let(commands::add)
+            }
+        }
+        val existing = mockk<WalletAccount>(relaxed = true)
+        val pair = mockk<PairLedgerDeviceUseCase> {
+            coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
+        }
+        val finishWrite = CompletableDeferred<Unit>()
+        val select = mockk<SelectWalletAccountUseCase> {
+            coEvery { selectIfAllowed(existing, any()) } coAnswers {
+                assertTrue(secondArg<() -> Boolean>()())
+                finishWrite.await()
+                throw IOException("Synthetic failed commit after pause")
+            }
+        }
+        val error = NavigateToErrorUseCase(router)
+        val vm = vm(pair, select, navigationRouter = router, navigateToError = error, sourceEntryId = entry.id)
+        collect(vm)
+        runCurrent()
+
+        val sheet = assertNotNull(vm.state.value.errorSheet)
+        assertNotNull(sheet.primary).onClick()
+        runCurrent()
+        active.value = entry.copy(hostResumed = false)
+        finishWrite.complete(Unit)
+        runCurrent()
+
+        val pending = assertIs<NavigationCommand.ForEntry>(commands.single())
+        assertEquals(entry.id, pending.sourceEntryId)
+        active.value = entry
+        assertTrue(pending.isStillAllowed())
+        sheet.onBack()
+        runCurrent()
+        assertFalse(pending.isStillAllowed())
     }
 
     @Test
