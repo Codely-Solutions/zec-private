@@ -27,6 +27,8 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.contentType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.withContext
 
@@ -34,11 +36,12 @@ typealias GetNearSupportedTokensResponse = List<NearTokenDto>
 
 internal class SwapRequestAdmission(
     val depositOwner: SwapDepositNotificationOwner? = null,
+    val quoteParent: Job? = null,
     private val canSend: () -> Boolean = { true },
 ) : AbstractCoroutineContextElement(Key) {
     private val directAttemptEntered = AtomicBoolean(false)
 
-    val allowsRetries get() = depositOwner != null
+    val allowsRetries get() = depositOwner != null || quoteParent != null
 
     fun permits() = (depositOwner?.permits() != false) && canSend()
 
@@ -85,6 +88,9 @@ class KtorNearApiProvider(
 
     override suspend fun requestQuote(request: QuoteRequest): QuoteResponseDto =
         execute {
+            if (currentCoroutineContext()[SwapRequestAdmission.Key]?.permits() == false) {
+                throw CancellationException("Swap quote request is no longer active")
+            }
             val response = diagnostics.trace(QuoteRequestStage.HTTP_REQUEST) {
                 post("https://1click.chaindefuser.com/v0/quote") {
                     contentType(ContentType.Application.Json)

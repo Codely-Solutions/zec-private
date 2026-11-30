@@ -24,6 +24,7 @@ import co.electriccoin.zcash.ui.common.datasource.SwapDataSource
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.FakeSwapQuote
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.SwapAsset
@@ -36,6 +37,8 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.SwapAssetCacheProvider
+import co.electriccoin.zcash.ui.common.provider.SwapRequestAdmission
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.SwapAssetsData
 import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
@@ -55,9 +58,12 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -66,6 +72,7 @@ import java.math.BigDecimal
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /**
  * Coverage of [RequestSwapQuoteUseCase]'s orchestration: for each public request method, both account
@@ -91,6 +98,7 @@ class RequestSwapQuoteUseCaseTest {
     private val swapRepository = mockk<SwapRepository>(relaxed = true)
     private val accountDataSource = mockk<AccountDataSource>()
     private val synchronizer = mockk<Synchronizer>()
+    private val access = AppAccessSession().apply { unlock() }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val dispatcher = StandardTestDispatcher()
@@ -119,7 +127,7 @@ class RequestSwapQuoteUseCaseTest {
             )
         }
         runCurrent()
-        verify(exactly = 1) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
         active.value = ActiveNavigationEntry("scanner", "Scanner")
         runCurrent()
         responses.value = result
@@ -128,6 +136,67 @@ class RequestSwapQuoteUseCaseTest {
         coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
         verify(exactly = 0) { swapRepository.consumeReview(any()) }
         verify(exactly = 0) { navigationRouter.custom(any()) }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun repositoryQuoteStopsAtTheOriginalFormGrantAndWalletBoundaries() = runTest(dispatcher) {
+        for (mode in SwapMode.entries) {
+            val wallet = WalletWriteAccess()
+            val source = ActiveNavigationEntry("quote-form", "Swap", routeActivation = 4L)
+            val active = MutableStateFlow<ActiveNavigationEntry?>(source)
+            val started = CompletableDeferred<Unit>()
+            val resumeTransport = CompletableDeferred<Unit>()
+            var attempted = false
+            every { navigationRouter.activeEntry } returns active
+            val data = mockk<SwapDataSource> {
+                coEvery { requestQuote(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+                    val admission = checkNotNull(currentCoroutineContext()[SwapRequestAdmission.Key])
+                    withContext(NonCancellable) {
+                        started.complete(Unit)
+                        resumeTransport.await()
+                        attempted = admission.permits()
+                    }
+                    error("Synthetic quote transport ended")
+                }
+            }
+            val repository = SwapRepositoryImpl(data, mockk()).apply {
+                scope = backgroundScope
+                assets.value = SwapAssetsData(data = listOf(btc), zecAsset = zec)
+            }
+            val instance = useCase(SwapQuoteData.Success(flexQuote()), repository = repository, wallet = wallet)
+            val recipient = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
+            val request = launch {
+                when (mode) {
+                    SwapMode.EXACT_INPUT -> instance.requestExactInput(
+                        BigDecimal.ONE, recipient, btc, BigDecimal.ONE, { true }, sourceEntryId = source.id
+                    )
+                    SwapMode.EXACT_OUTPUT -> instance.requestExactOutput(
+                        BigDecimal.ONE, recipient, btc, BigDecimal.ONE, { true }, sourceEntryId = source.id
+                    )
+                    SwapMode.FLEX_INPUT -> instance.requestFlexInputIntoZec(
+                        BigDecimal.ONE, recipient, btc, BigDecimal.ONE, { true }, sourceEntryId = source.id
+                    )
+                }
+            }
+            started.await()
+            assertEquals(SwapQuoteData.Loading, repository.quote.value)
+            when (mode) {
+                SwapMode.EXACT_INPUT -> {
+                    active.value = ActiveNavigationEntry("other", "Other", routeActivation = 5L)
+                    active.value = source.copy(routeActivation = 6L)
+                }
+                SwapMode.EXACT_OUTPUT -> {
+                    access.lock()
+                    access.unlock()
+                }
+                SwapMode.FLEX_INPUT -> wallet.beginReset()
+            }
+            resumeTransport.complete(Unit)
+            request.join()
+            assertFalse(attempted, "$mode must not dispatch from a revoked form")
+            assertEquals(null, repository.quote.value)
+        }
     }
 
     @Test
@@ -140,8 +209,8 @@ class RequestSwapQuoteUseCaseTest {
         }
 
         coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any(), any()) }
-        verify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
-        verify(exactly = 0) { swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -164,6 +233,32 @@ class RequestSwapQuoteUseCaseTest {
         verify(exactly = 1) { swapRepository.consumeReview(result) }
     }
 
+    @Test
+    fun aReadyQuoteCanResumeItsFormButCannotCrossAnAppRelock() = runTest(dispatcher) {
+        val result = SwapQuoteData.Success(flexQuote())
+        val instance = useCase(result)
+        val source = ActiveNavigationEntry("swap-entry", "Swap", routeActivation = 4L)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(source)
+        val pending = PendingNavigation()
+        every { navigationRouter.activeEntry } returns active
+        every { navigationRouter.pendingNavigation } returns pending
+
+        instance.requestFlexInputIntoZec(
+            BigDecimal.ONE, "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", btc, BigDecimal.ONE,
+            canNavigateToSwapQuote = { true }, sourceEntryId = source.id
+        )
+
+        val command = pending.commands.value.getValue(source.id)
+        active.value = source.copy(hostResumed = false)
+        assertTrue(command.isStillAllowed())
+        active.value = source
+        assertTrue(command.isStillAllowed())
+        access.lock()
+        access.unlock()
+        assertFalse(command.isStillAllowed())
+        verify(exactly = 0) { swapRepository.consumeReview(any()) }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun dismissalWaitsForProposalAndNavigationIsConsumedOnce() = runTest(dispatcher) {
@@ -180,10 +275,10 @@ class RequestSwapQuoteUseCaseTest {
         }
         every { swapRepository.consumeReview(any()) } answers { readiness.consumeReview(firstArg()) }
         every { swapRepository.isReviewCurrent(any()) } answers { readiness.isReviewCurrent(firstArg()) }
-        every { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) } answers {
+        coEvery { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) } coAnswers {
             quoteFlow.value = SwapQuoteData.Success(quote)
         }
-        every { swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any()) } answers {
+        coEvery { swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any()) } coAnswers {
             quoteFlow.value = SwapQuoteData.Success(quote)
         }
         val router = NavigationRouterImpl()
@@ -677,7 +772,7 @@ class RequestSwapQuoteUseCaseTest {
             instance.exactInput()
             instance.exactOutput()
             instance.flex()
-            verify(exactly = 0) {
+            coVerify(exactly = 0) {
                 swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
                 swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
                 swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
@@ -713,7 +808,7 @@ class RequestSwapQuoteUseCaseTest {
         instance.requestExactOutput(BigDecimal.ONE, "invalid private value", btc, BigDecimal.ONE, { true })
         instance.requestFlexInputIntoZec(BigDecimal.ONE, "invalid private value", btc, BigDecimal.ONE, { true })
         coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
-        verify(exactly = 0) {
+        coVerify(exactly = 0) {
             swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
             swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
             swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
@@ -733,7 +828,7 @@ class RequestSwapQuoteUseCaseTest {
             contactNetwork = "eth"
         )
         coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
-        verify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
         assertNavigatedToError()
     }
 
@@ -743,7 +838,7 @@ class RequestSwapQuoteUseCaseTest {
         instance.requestExactOutput(
             BigDecimal("0.75"), "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=0.5", btc, BigDecimal.ONE, { true }
         )
-        verify {
+        coVerify {
             swapRepository.requestExactOutputQuote(
                 BigDecimal("0.75"), "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "deposit", btc, BigDecimal.ONE
             )
@@ -758,7 +853,7 @@ class RequestSwapQuoteUseCaseTest {
         instance.requestExactInput(BigDecimal.ONE, request, btc, BigDecimal.ONE, { true })
         instance.requestFlexInputIntoZec(BigDecimal.ONE, request, btc, BigDecimal.ONE, { true })
         coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
-        verify(exactly = 0) {
+        coVerify(exactly = 0) {
             swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
             swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
             swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
@@ -771,7 +866,7 @@ class RequestSwapQuoteUseCaseTest {
         instance.requestExactInput(
             BigDecimal.ONE, " bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT ", btc, BigDecimal.ONE, { true }
         )
-        verify {
+        coVerify {
             swapRepository.requestExactInputQuote(
                 BigDecimal.ONE, "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "deposit", btc, BigDecimal.ONE
             )
@@ -798,7 +893,7 @@ class RequestSwapQuoteUseCaseTest {
         instance.requestExactInput(BigDecimal.ONE, recipient, zec, BigDecimal.ONE, { true })
         coVerify(exactly = 1) { synchronizer.validateAddress(recipient) }
         coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
-        verify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
         assertNavigatedToError()
     }
 
@@ -960,6 +1055,7 @@ class RequestSwapQuoteUseCaseTest {
         quoteData: SwapQuoteData,
         selectedAccount: WalletAccount = zodl(),
         repository: SwapRepository = swapRepository,
+        wallet: WalletWriteAccess = WalletWriteAccess(),
     ): RequestSwapQuoteUseCase {
         every { swapRepository.quote } returns MutableStateFlow(quoteData)
         every { swapRepository.markReviewReady(any()) } returns true
@@ -985,7 +1081,9 @@ class RequestSwapQuoteUseCaseTest {
             keystoneProposalRepository = keystoneProposalRepository,
             ledgerProposalPipeline = ledgerProposalPipeline,
             accountDataSource = accountDataSource,
-            synchronizerProvider = synchronizerProvider
+            synchronizerProvider = synchronizerProvider,
+            appAccessSession = access,
+            walletWriteAccess = wallet,
         )
     }
 

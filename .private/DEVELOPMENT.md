@@ -75,7 +75,10 @@ Start the [22efbb9a checks](core-coverage.md#corrections-after-22efbb9a) with re
 For the five findings after `16c74516`, use the eight-area matrix in [core coverage](core-coverage.md#review-transition-regressions).
 Run `SwapRequestCancellationTest` through the real Pay/Swap mapper, VM, repository and request/cancel use cases, holding
 external proposal preparation and advancing dismissal with virtual time. Include fresh-address and replaced-request ownership;
-sheet visibility alone cannot authorize terminal callbacks. Select `RestoreHeightBoundaryReviewTest` for the production
+sheet visibility alone cannot authorize terminal callbacks. Pair it with `RequestSwapQuoteUseCaseTest` and the HTTP provider
+checks when changing quote dispatch. Suspend the provider port, then revoke the form, app grant or wallet. Check rebinding
+at client creation and direct retries, plus the Tor Ktor send boundary. The synthetic Tor engine does not exercise native retry.
+Select `RestoreHeightBoundaryReviewTest` for the production
 number parser and all three birthday consumers, including retained callbacks and the SDK range boundaries.
 Select `*ProposalPreparationCancellationTest` in both UI and Ledger release JVM tasks for the real software/Keystone/Ledger
 repository guards. The external preparation port deliberately completes independently of cancellation: late success or

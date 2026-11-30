@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.pay
 
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.Synchronizer
@@ -216,6 +218,7 @@ class SwapRequestCancellationTest {
                 synchronizerProvider = mockk<SynchronizerProvider> {
                     coEvery { getSynchronizer() } returns synchronizer
                 },
+                appAccessSession = AppAccessSession().apply { unlock() },
             )
             val curated = mockk<GetCuratedSwapAssetsUseCase> {
                 every { observe() } returns flowOf(assets)

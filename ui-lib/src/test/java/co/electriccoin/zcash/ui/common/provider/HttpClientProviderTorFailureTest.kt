@@ -82,10 +82,12 @@ class HttpClientProviderTorFailureTest {
     }
 
     @Test
-    fun depositNotificationRetriesOnlyWhileTheOriginalWalletRemainsActive() = runBlocking {
+    fun ownedQuoteAndDepositNotificationRetryOnlyWhileAdmitted() = runBlocking {
         val preference = mockk<IsTorEnabledStorageProvider> { coEvery { get() } returns false }
         val clients = HttpClientProviderImpl(mockk(), preference)
-        for (revokedAfterFirstPost in listOf(false, true)) {
+        val parent = checkNotNull(coroutineContext[kotlinx.coroutines.Job])
+        val cases = listOf(false to false, false to true, true to false, true to true)
+        for ((isQuote, revokedAfterFirstPost) in cases) {
             val owned = AtomicBoolean(true)
             val attempts = AtomicInteger()
             val wallet = WalletWriteAccess()
@@ -99,8 +101,11 @@ class HttpClientProviderTorFailureTest {
                     }
                 }
                 server.start(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), 0)
-                val url = server.url("/v0/deposit/submit").toString()
-                withContext(SwapRequestAdmission(depositOwner = owner, canSend = owned::get)) {
+                val path = if (isQuote) "/v0/quote" else "/v0/deposit/submit"
+                val url = server.url(path).toString()
+                val admission = if (isQuote) SwapRequestAdmission(quoteParent = parent, canSend = owned::get)
+                else SwapRequestAdmission(depositOwner = owner, canSend = owned::get)
+                withContext(admission) {
                     clients.create().use { client ->
                         val submit: suspend () -> Int = {
                             client.post(url) { setBody("synthetic-reference") }.status.value
@@ -237,18 +242,27 @@ class HttpClientProviderTorFailureTest {
                 val configure = firstArg<HttpClientConfig<*>.() -> Unit>()
                 HttpClient(MockEngine {
                     requests.incrementAndGet()
-                    error("A withdrawn status request must not enter the engine")
+                    error("A withdrawn request must not enter the engine")
                 }) { configure() }
             }
         }
         val provider = mockk<SynchronizerProvider> {
             coEvery { getSynchronizer() } returns synchronizer
         }
-        val clients = HttpClientProviderImpl(provider, mockk())
+        val preference = mockk<IsTorEnabledStorageProvider> { coEvery { get() } returns true }
+        val clients = HttpClientProviderImpl(provider, preference)
+        val parent = checkNotNull(coroutineContext[kotlinx.coroutines.Job])
         withContext(TorOnlyRequest(active::get)) {
             clients.create().use { client ->
                 active.set(false)
                 assertFailsWith<IOException> { client.get("https://example.invalid/status") }
+            }
+        }
+        active.set(true)
+        withContext(SwapRequestAdmission(quoteParent = parent, canSend = active::get)) {
+            clients.create().use { client ->
+                active.set(false)
+                assertFailsWith<IOException> { client.post("https://example.invalid/quote") }
             }
         }
         assertEquals(0, requests.get())
@@ -292,7 +306,10 @@ class HttpClientProviderTorFailureTest {
             val owner = SwapDepositNotificationOwner(wallet, wallet.token())
             val requests = listOf<suspend () -> Unit>(
                 { api.getSupportedTokens() },
-                { api.requestQuote(mockk()) },
+                {
+                    val parent = checkNotNull(kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job])
+                    withContext(SwapRequestAdmission(quoteParent = parent)) { api.requestQuote(mockk()) }
+                },
                 { api.checkSwapStatus("isolated-unfunded-reference") },
                 {
                     withContext(SwapRequestAdmission(depositOwner = owner)) {

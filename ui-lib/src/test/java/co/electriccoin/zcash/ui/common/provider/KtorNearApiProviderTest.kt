@@ -19,6 +19,8 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.JsonConvertException
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -84,6 +86,20 @@ class KtorNearApiProviderTest {
             assertNoAuthorization(request)
             assertRespectsTorPreference()
         }
+
+    @Test
+    fun revokedQuoteDoesNotPostAfterClientAcquisition() = runBlocking {
+        var active = true
+        beforeClientCreated = { active = false }
+        val admission = SwapRequestAdmission(quoteParent = coroutineContext.job, canSend = { active })
+
+        assertFailsWith<CancellationException> {
+            withContext(admission) { provider.requestQuote(quoteRequest()) }
+        }
+        assertTrue(requests.isEmpty())
+        assertRespectsTorPreference()
+        assertTrue(diagnosticEvents.any { it.startsWith("stage=CLIENT_CLOSE ") })
+    }
 
     @Test
     fun submitDepositTransactionDoesNotSendAuthorizationHeader() =

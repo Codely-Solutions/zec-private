@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
 import cash.z.ecc.android.sdk.ext.Conversions.ZEC_FORMATTER
 import cash.z.ecc.android.sdk.type.AddressType
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.forwardFrom
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -14,6 +15,7 @@ import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.SwapAsset
@@ -30,6 +32,7 @@ import co.electriccoin.zcash.ui.common.model.RecipientAddressPolicy
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.provider.QuoteRequestDiagnostics
 import co.electriccoin.zcash.ui.common.provider.QuoteRequestStage
+import co.electriccoin.zcash.ui.common.provider.SwapRequestAdmission
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.IncomingSwapOwner
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
@@ -53,6 +56,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,6 +74,7 @@ class RequestSwapQuoteUseCase(
     private val ledgerProposalPipeline: LedgerProposalPipeline,
     private val accountDataSource: AccountDataSource,
     private val synchronizerProvider: SynchronizerProvider,
+    private val appAccessSession: AppAccessSession,
     private val diagnostics: QuoteRequestDiagnostics = QuoteRequestDiagnostics(),
     private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) {
@@ -77,38 +82,70 @@ class RequestSwapQuoteUseCase(
 
     internal fun captureNavigationOwnership(caller: Job?): () -> Boolean {
         val request = latestRequest.get()
-        return { request != null && request.caller === caller && latestRequest.get() === request }
+        return { request != null && request.caller === caller && ownsRequest(request) }
     }
 
     private suspend fun runRequest(sourceEntryId: String?, block: suspend QuoteNavigation.() -> Unit) {
-        if (sourceEntryId != null && navigationRouter.activeEntry.value?.id != sourceEntryId) return
+        val entry = sourceEntryId?.let { source ->
+            navigationRouter.activeEntry.value?.takeIf { it.id == source && it.hostResumed }
+        }
+        val grant = appAccessSession.grant.value ?: return
+        val walletToken = walletWriteAccess.token()
+        if ((sourceEntryId != null && entry == null) || !walletWriteAccess.permits(walletToken)) return
         val caller = currentCoroutineContext().job
         coroutineScope {
-            val request = RequestOwner(caller, coroutineContext.job)
+            val request = RequestOwner(caller, coroutineContext.job, entry, grant, walletToken)
             latestRequest.getAndSet(request)?.let { previous ->
                 previous.child.cancel()
-                // Provider work is repository-owned. Retire its quote before the successor's
-                // recipient/address checks can suspend and expose the previous result to Continue.
+                // Retire the previous review before the successor can suspend during validation.
                 swapRepository.clearQuote()
             }
-            val monitor = sourceEntryId?.let { source ->
-                launch {
-                    navigationRouter.activeEntry.first { it?.id != source }
-                    request.child.cancel()
+            val monitor = launch {
+                val accessChanges = combine(appAccessSession.grant, walletWriteAccess.admissionChanges) { _, _ -> Unit }
+                val ownershipChanges = if (entry == null) accessChanges else {
+                    combine(accessChanges, navigationRouter.activeEntry) { _, _ -> Unit }
                 }
+                ownershipChanges.first { !ownsRequest(request) }
+                request.child.cancel()
             }
             try {
                 QuoteNavigation(sourceEntryId, request).block()
             } finally {
-                monitor?.cancel()
+                monitor.cancel()
             }
         }
     }
 
-    private class RequestOwner(val caller: Job, val child: Job)
+    private class RequestOwner(
+        val caller: Job,
+        val child: Job,
+        val entry: ActiveNavigationEntry?,
+        val grant: AppAccessSession.Grant,
+        val walletToken: Long,
+    )
+
+    private fun ownsRequest(request: RequestOwner): Boolean =
+        latestRequest.get() === request && appAccessSession.permits(request.grant) &&
+            walletWriteAccess.permits(request.walletToken) && request.entry?.let { original ->
+                navigationRouter.activeEntry.value?.let {
+                    it.id == original.id && it.routeActivation == original.routeActivation
+                } == true
+            } != false
 
     private inner class QuoteNavigation(private val sourceEntryId: String?, private val request: RequestOwner) {
-        private fun isCurrent() = latestRequest.get() === request && !request.child.isCancelled
+        val walletToken get() = request.walletToken
+        private fun isCurrent() = ownsRequest(request) && !request.child.isCancelled
+
+        suspend fun dispatch(block: suspend () -> Unit) {
+            val admission = SwapRequestAdmission(
+                canSend = { isCurrent() && request.child.isActive },
+                quoteParent = request.child,
+            )
+            withContext(admission) {
+                if (!admission.permits()) throw CancellationException("Swap quote owner changed")
+                block()
+            }
+        }
 
         fun forward(route: () -> Any?) = navigationRouter.forwardFrom(sourceEntryId, ::isCurrent, route)
 
@@ -132,7 +169,7 @@ class RequestSwapQuoteUseCase(
         val recipient = validatedRecipient(
             address, selectedAsset, contactNetwork, canNavigateToSwapQuote, allowPaymentAmount = false
         ) ?: return@runRequest
-        val owner = fundingOwner()
+        val owner = FundingOwner(accountDataSource.getSelectedAccount(), walletToken)
         val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest
         if (!walletWriteAccess.permits(owner.writeToken)) return@runRequest
         requestQuote(
@@ -162,7 +199,7 @@ class RequestSwapQuoteUseCase(
         if (!isValidQuoteAmount(amount, selectedAsset.decimals, canNavigateToSwapQuote)) return@runRequest
         val recipient = validatedRecipient(address, selectedAsset, contactNetwork, canNavigateToSwapQuote)
             ?: return@runRequest
-        val owner = fundingOwner()
+        val owner = FundingOwner(accountDataSource.getSelectedAccount(), walletToken)
         val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest
         if (!walletWriteAccess.permits(owner.writeToken)) return@runRequest
         requestQuote(
@@ -193,7 +230,7 @@ class RequestSwapQuoteUseCase(
         val refund = validatedRecipient(
             refundAddress, selectedAsset, contactNetwork, canNavigateToSwapQuote, allowPaymentAmount = false
         ) ?: return@runRequest
-        val token = walletWriteAccess.token()
+        val token = walletToken
         val owner = IncomingSwapOwner(accountDataSource.getSelectedAccount(), token)
         val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest
         if (!walletWriteAccess.permits(token)) return@runRequest
@@ -211,11 +248,6 @@ class RequestSwapQuoteUseCase(
             },
             canNavigateToSwapQuote = { canNavigateToSwapQuote() && walletWriteAccess.permits(token) }
         )
-    }
-
-    private suspend fun fundingOwner(): FundingOwner {
-        val token = walletWriteAccess.token()
-        return FundingOwner(accountDataSource.getSelectedAccount(), token)
     }
 
     private suspend fun QuoteNavigation.isValidQuoteAmount(
@@ -278,7 +310,7 @@ class RequestSwapQuoteUseCase(
         fundingOwner: FundingOwner? = null,
     ) {
         currentCoroutineContext().ensureActive()
-        requestQuote()
+        dispatch(requestQuote)
 
         val result = swapRepository.quote.filterNotNull().first { it != SwapQuoteData.Loading }
         currentCoroutineContext().ensureActive()

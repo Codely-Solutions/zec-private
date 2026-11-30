@@ -55758,7 +55758,7 @@ index 000000000..15ea036e2
 +class UnsupportedSwapRecoveryException :
 +    IllegalArgumentException("This swap provider is not supported for recovery; the saved record has been preserved")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt
-index 36d947b49..c7ad31cd5 100644
+index 36d947b49..b8245732e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/SwapRepository.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.repository
@@ -55792,23 +55792,33 @@ index 36d947b49..c7ad31cd5 100644
 +import kotlinx.coroutines.currentCoroutineContext
 @@ -32,0 +49 @@ import kotlinx.coroutines.delay
 +import kotlinx.coroutines.ensureActive
-@@ -38,2 +55 @@ import kotlinx.coroutines.launch
+@@ -38,2 +55,2 @@ import kotlinx.coroutines.launch
 -import java.math.BigDecimal
 -import kotlin.time.Duration.Companion.seconds
 +import kotlinx.coroutines.withContext
-@@ -40,0 +57 @@ import kotlin.time.Duration.Companion.seconds
++import kotlin.coroutines.EmptyCoroutineContext
+@@ -40,0 +58 @@ import kotlin.time.Duration.Companion.seconds
 +@Suppress("TooManyFunctions")
-@@ -71 +88,2 @@ interface SwapRepository {
+@@ -50 +68 @@ interface SwapRepository {
+-    fun requestExactInputQuote(
++    suspend fun requestExactInputQuote(
+@@ -58 +76 @@ interface SwapRepository {
+-    fun requestExactOutputQuote(
++    suspend fun requestExactOutputQuote(
+@@ -66 +84 @@ interface SwapRepository {
+-    fun requestFlexInputIntoZec(
++    suspend fun requestFlexInputIntoZec(
+@@ -71 +89,2 @@ interface SwapRepository {
 -        slippage: BigDecimal
 +        slippage: BigDecimal,
 +        owner: IncomingSwapOwner? = null,
-@@ -83 +101,4 @@ interface SwapRepository {
+@@ -83 +102,4 @@ interface SwapRepository {
 -    suspend fun checkSwapStatus(swapMetadata: TransactionSwapMetadata): SwapQuoteStatus
 +    suspend fun checkSwapStatus(
 +        swapMetadata: TransactionSwapMetadata,
 +        canRequest: (() -> Boolean)? = null,
 +    ): SwapQuoteStatus
-@@ -87 +108,12 @@ interface SwapRepository {
+@@ -87 +109,12 @@ interface SwapRepository {
 -    fun clearQuote()
 +    fun clearIfCurrent(expected: SwapQuoteData.Success): Boolean
 +
@@ -55822,10 +55832,10 @@ index 36d947b49..c7ad31cd5 100644
 +
 +    /** Recheck after suspending between a navigation claim and opening Review. */
 +    fun isReviewCurrent(result: SwapQuoteData): Boolean
-@@ -89,0 +122,2 @@ interface SwapRepository {
+@@ -89,0 +123,2 @@ interface SwapRepository {
 +data class IncomingSwapOwner(val account: WalletAccount, val walletWriteToken: Long)
 +
-@@ -92,2 +126,22 @@ sealed interface SwapQuoteData {
+@@ -92,2 +127,22 @@ sealed interface SwapQuoteData {
 -        val quote: SwapQuote
 -    ) : SwapQuoteData
 +        val quote: SwapQuote,
@@ -55850,32 +55860,32 @@ index 36d947b49..c7ad31cd5 100644
 +            return !fundingExpired
 +        }
 +    }
-@@ -107,0 +162,6 @@ sealed interface SwapQuoteData {
+@@ -107,0 +163,6 @@ sealed interface SwapQuoteData {
 +fun SwapTransactionProposal.requireFundingApproval(publication: SwapQuoteData.Success?) {
 +    check(publication != null && publication.quote === quote && publication.canFund()) {
 +        "The reviewed swap quote is unavailable or expired. Request a fresh quote before sending."
 +    }
 +}
 +
-@@ -112,0 +173 @@ data class SwapAssetsData(
+@@ -112,0 +174 @@ data class SwapAssetsData(
 +    val recoveryAssets: List<SwapAsset>? = null,
-@@ -117,0 +179,4 @@ data class SwapAssetsData(
+@@ -117,0 +180,4 @@ data class SwapAssetsData(
 +
 +    internal fun shouldRetryPrices(selectedAsset: SwapAsset?): Boolean =
 +        error != null || !isLoading && data != null &&
 +            (!hasUsableLivePrices || selectedAsset != null && selectedAsset.usdPrice?.signum() != 1)
-@@ -143,0 +209,4 @@ class SwapRepositoryImpl(
+@@ -143,0 +210,4 @@ class SwapRepositoryImpl(
 +    private val quoteGeneration = RequestGeneration()
 +    private var readyReview: SwapQuoteData? = null
 +    private var consumedReview: SwapQuoteData? = null
 +
-@@ -213,2 +281,0 @@ class SwapRepositoryImpl(
+@@ -213,2 +282,0 @@ class SwapRepositoryImpl(
 -        fun findZecSwapAsset(assets: List<SwapAsset>) = assets.find { asset -> asset.isZCashAsset }
 -
-@@ -221 +288 @@ class SwapRepositoryImpl(
+@@ -221 +289 @@ class SwapRepositoryImpl(
 -                        it.isZCashAsset || usdPrice == null || usdPrice == BigDecimal.ZERO
 +                        it.isZCashAsset || usdPrice == null || usdPrice <= BigDecimal.ZERO
-@@ -228,2 +295,6 @@ class SwapRepositoryImpl(
+@@ -228,2 +296,6 @@ class SwapRepositoryImpl(
 -            val filtered = filterSwapAssets(tokens)
 -            val zecAsset = findZecSwapAsset(tokens)
 +            // Price filtering must not turn an ambiguous raw ID into a selectable identity.
@@ -55884,27 +55894,36 @@ index 36d947b49..c7ad31cd5 100644
 +            val selectable = tokens.filter { it.assetId in uniqueIds }
 +            val filtered = filterSwapAssets(selectable)
 +            val zecAsset = SwapPriceMarkets.findNativeZec(selectable)
-@@ -231,4 +302,2 @@ class SwapRepositoryImpl(
+@@ -231,4 +303,2 @@ class SwapRepositoryImpl(
 -                // Persist only assets that the live path can actually offer. Prices themselves are
 -                // stripped by the cache provider, but a cached selection will still exist in the
 -                // next live catalog instead of becoming a permanently disabled orphan.
 -                swapAssetCacheProvider.store(tokens.filter { it.isZCashAsset || it in filtered })
 +                // Historical identities must remain resolvable when a price or offer disappears.
 +                swapAssetCacheProvider.store(mergeRecoveryAssets(tokens, assets.value.recoveryAssets.orEmpty()))
-@@ -245 +314,2 @@ class SwapRepositoryImpl(
+@@ -245 +315,2 @@ class SwapRepositoryImpl(
 -                    isLoading = false
 +                    isLoading = false,
 +                    recoveryAssets = mergeRecoveryAssets(tokens, it.recoveryAssets.orEmpty()),
-@@ -269 +339 @@ class SwapRepositoryImpl(
+@@ -269 +340 @@ class SwapRepositoryImpl(
 -                zecAsset = cachedAssets.find(SwapAsset::isZCashAsset),
 +                zecAsset = SwapPriceMarkets.findNativeZec(cachedAssets),
-@@ -271,0 +342 @@ class SwapRepositoryImpl(
+@@ -271,0 +343 @@ class SwapRepositoryImpl(
 +                recoveryAssets = cachedAssets,
-@@ -316 +387,2 @@ class SwapRepositoryImpl(
+@@ -276 +348 @@ class SwapRepositoryImpl(
+-    override fun requestExactInputQuote(
++    override suspend fun requestExactInputQuote(
+@@ -293 +365 @@ class SwapRepositoryImpl(
+-    override fun requestExactOutputQuote(
++    override suspend fun requestExactOutputQuote(
+@@ -311 +383 @@ class SwapRepositoryImpl(
+-    override fun requestFlexInputIntoZec(
++    override suspend fun requestFlexInputIntoZec(
+@@ -316 +388,2 @@ class SwapRepositoryImpl(
 -        slippage: BigDecimal
 +        slippage: BigDecimal,
 +        owner: IncomingSwapOwner?,
-@@ -318,42 +390,19 @@ class SwapRepositoryImpl(
+@@ -318,42 +391,19 @@ class SwapRepositoryImpl(
 -        requestQuoteJob?.cancel()
 -        requestQuoteJob =
 -            scope.launch {
@@ -55966,7 +55985,7 @@ index 36d947b49..c7ad31cd5 100644
 +                        destinationAddress = destinationAddress,
 +                        destinationAsset = destinationAsset,
 +                        slippage = slippage
-@@ -361,5 +410,41 @@ class SwapRepositoryImpl(
+@@ -361,5 +411,41 @@ class SwapRepositoryImpl(
 -                    requireMatchingAddress(
 -                        name = "destinationAddress",
 -                        type = SwapQuoteMismatchType.RECIPIENT_ADDRESS,
@@ -56013,7 +56032,7 @@ index 36d947b49..c7ad31cd5 100644
 +                    SwapQuoteData.Error(
 +                        mode = FLEX_INPUT,
 +                        exception = e.withQuoteReportContext(receivedQuote, originAsset, destinationAsset)
-@@ -367,14 +452,5 @@ class SwapRepositoryImpl(
+@@ -367,14 +453,5 @@ class SwapRepositoryImpl(
 -                    quote.update { SwapQuoteData.Success(quote = result) }
 -                } catch (e: SwapQuoteMismatchException) {
 -                    GlobalCrashReporter.reportCaughtException(swapQuoteMismatchSignal(e))
@@ -56033,9 +56052,12 @@ index 36d947b49..c7ad31cd5 100644
 +                throw e
 +            } catch (e: Exception) {
 +                publishQuote(generation, SwapQuoteData.Error(FLEX_INPUT, e))
-@@ -381,0 +458 @@ class SwapRepositoryImpl(
+@@ -381,0 +459 @@ class SwapRepositoryImpl(
 +        }
-@@ -393,17 +470,29 @@ class SwapRepositoryImpl(
+@@ -385 +463 @@ class SwapRepositoryImpl(
+-    private fun requestSwapFromZecQuote(
++    private suspend fun requestSwapFromZecQuote(
+@@ -393,17 +471,29 @@ class SwapRepositoryImpl(
 -        requestQuoteJob?.cancel()
 -        requestQuoteJob =
 -            scope.launch {
@@ -56082,7 +56104,7 @@ index 36d947b49..c7ad31cd5 100644
 +                            quoted = result.amountInFormatted,
 +                            requested = amount,
 +                            decimals = result.originAsset.decimals
-@@ -411,18 +499,0 @@ class SwapRepositoryImpl(
+@@ -411,18 +500,0 @@ class SwapRepositoryImpl(
 -                    receivedQuote = result
 -                    when (mode) {
 -                        EXACT_INPUT,
@@ -56101,7 +56123,7 @@ index 36d947b49..c7ad31cd5 100644
 -                                decimals = result.destinationAsset.decimals
 -                            )
 -                        }
-@@ -430,32 +501,6 @@ class SwapRepositoryImpl(
+@@ -430,32 +502,6 @@ class SwapRepositoryImpl(
 -                    requireExpectedAsset(
 -                        name = "originAsset",
 -                        type = SwapQuoteMismatchType.ORIGIN_ASSET,
@@ -56140,12 +56162,12 @@ index 36d947b49..c7ad31cd5 100644
 +                            quoted = result.amountOutFormatted,
 +                            requested = amount,
 +                            decimals = result.destinationAsset.decimals
-@@ -464,4 +508,0 @@ class SwapRepositoryImpl(
+@@ -464,4 +509,0 @@ class SwapRepositoryImpl(
 -                } catch (e: CancellationException) {
 -                    throw e
 -                } catch (e: Exception) {
 -                    quote.update { SwapQuoteData.Error(mode, e) }
-@@ -468,0 +510,40 @@ class SwapRepositoryImpl(
+@@ -468,0 +511,40 @@ class SwapRepositoryImpl(
 +                requireExpectedAsset(
 +                    name = "originAsset",
 +                    type = SwapQuoteMismatchType.ORIGIN_ASSET,
@@ -56186,9 +56208,9 @@ index 36d947b49..c7ad31cd5 100644
 +                throw e
 +            } catch (e: Exception) {
 +                publishQuote(generation, SwapQuoteData.Error(mode, e))
-@@ -469,0 +551 @@ class SwapRepositoryImpl(
+@@ -469,0 +552 @@ class SwapRepositoryImpl(
 +        }
-@@ -479,6 +561,16 @@ class SwapRepositoryImpl(
+@@ -479,6 +562,16 @@ class SwapRepositoryImpl(
 -    override suspend fun checkSwapStatus(swapMetadata: TransactionSwapMetadata): SwapQuoteStatus {
 -        val result =
 -            swapDataSource.checkSwapStatus(
@@ -56211,7 +56233,7 @@ index 36d947b49..c7ad31cd5 100644
 +                require(result.quotedAmountOut.compareTo(approved) == 0) { "Swap status quoted output mismatch" }
 +            }
 +        }
-@@ -501,0 +594,24 @@ class SwapRepositoryImpl(
+@@ -501,0 +595,24 @@ class SwapRepositoryImpl(
 +    private suspend fun checkStatusUsingCatalog(
 +        reference: String,
 +        canRequest: (() -> Boolean)?,
@@ -56236,20 +56258,20 @@ index 36d947b49..c7ad31cd5 100644
 +        }
 +    }
 +
-@@ -509,4 +625 @@ class SwapRepositoryImpl(
+@@ -509,4 +626 @@ class SwapRepositoryImpl(
 -        val loaded = assets.value
 -        if (loaded.data != null && loaded.zecAsset != null) {
 -            return loaded.data + loaded.zecAsset
 -        }
 +        assets.value.statusAssets()?.let { return it }
-@@ -515,5 +628 @@ class SwapRepositoryImpl(
+@@ -515,5 +629 @@ class SwapRepositoryImpl(
 -        if (refreshed?.data != null && refreshed.zecAsset != null) {
 -            return refreshed.data + refreshed.zecAsset
 -        }
 -        refreshed?.error?.let { throw it }
 -        throw SwapAssetsUnavailableException()
 +        return refreshed?.statusAssets() ?: throw (refreshed?.error ?: SwapAssetsUnavailableException())
-@@ -533,4 +642,70 @@ class SwapRepositoryImpl(
+@@ -533,4 +643,91 @@ class SwapRepositoryImpl(
 -    override fun clearQuote() {
 -        requestQuoteJob?.cancel()
 -        requestQuoteJob = null
@@ -56261,7 +56283,10 @@ index 36d947b49..c7ad31cd5 100644
 +    }
 +
 +    /** Loading is visible before callers collect a result; old jobs cannot publish into a new request. */
-+    private fun launchQuoteRequest(block: suspend (RequestId) -> Unit) {
++    private suspend fun launchQuoteRequest(block: suspend (RequestId) -> Unit) {
++        val admission = currentCoroutineContext()[SwapRequestAdmission.Key]
++        val parent = admission?.quoteParent
++        val context = if (admission != null && parent != null) admission + parent else EmptyCoroutineContext
 +        val job =
 +            synchronized(this) {
 +                val generation = quoteGeneration.advance()
@@ -56269,12 +56294,30 @@ index 36d947b49..c7ad31cd5 100644
 +                quote.value = SwapQuoteData.Loading
 +                readyReview = null
 +                consumedReview = null
-+                scope.launch(start = CoroutineStart.LAZY) { block(generation) }.also { requestQuoteJob = it }
++                scope.launch(context, start = CoroutineStart.LAZY) { block(generation) }.also { request ->
++                    requestQuoteJob = request
++                    if (parent != null) {
++                        request.invokeOnCompletion { failure ->
++                            if (failure is CancellationException) retireCancelledQuote(generation, parent)
++                        }
++                    }
++                }
 +            }
 +        job.start()
 +    }
 +
-+    private fun publishQuote(generation: RequestId, result: SwapQuoteData) {
++    private fun retireCancelledQuote(generation: RequestId, parent: Job) {
++        synchronized(this) {
++            if (quoteGeneration.isCurrent(generation) && consumedReview == null) clearQuote()
++        }
++        parent.cancel()
++    }
++
++    private suspend fun publishQuote(generation: RequestId, result: SwapQuoteData) {
++        currentCoroutineContext().ensureActive()
++        if (currentCoroutineContext()[SwapRequestAdmission.Key]?.permits() == false) {
++            throw CancellationException("Swap quote owner changed")
++        }
 +        if (result is SwapQuoteData.Success) result.canFund(kotlin.time.Clock.System.now())
 +        synchronized(this) {
 +            if (quoteGeneration.isCurrent(generation)) {
@@ -56324,7 +56367,7 @@ index 36d947b49..c7ad31cd5 100644
 +            is SwapQuoteData.Error -> true
 +            SwapQuoteData.Loading -> false
 +        }
-@@ -539,0 +715,20 @@ class SwapRepositoryImpl(
+@@ -539,0 +737,20 @@ class SwapRepositoryImpl(
 +private fun SwapAssetsData.admits(quote: SwapQuote): Boolean =
 +    admits(quote.originAsset) && admits(quote.destinationAsset)
 +
@@ -56345,23 +56388,23 @@ index 36d947b49..c7ad31cd5 100644
 +    recoveryAssets?.takeIf { tokens -> tokens.any { it.isZCashAsset } }
 +        ?: data?.let { tokens -> zecAsset?.let { tokens + it } }
 +
-@@ -566,3 +761,2 @@ private fun requireExpectedAsset(
+@@ -566,3 +783,2 @@ private fun requireExpectedAsset(
 - * Looks the user-selected asset up in the currently-supported assets by id (requiring it to still be
 - * supported) and matches the quote against that canonical record — catching a stale/unknown selection
 - * and a selection whose ticker/chain disagrees with the supported record.
 + * Rechecks both sides against the current catalog before accepting the response, then checks the
 + * response's asset against the selected route.
-@@ -576 +770 @@ private fun requireSupportedSelectedAsset(
+@@ -576 +792 @@ private fun requireSupportedSelectedAsset(
 -    supportedAssets: List<SwapAsset>?,
 +    catalog: SwapAssetsData,
-@@ -580,4 +774,2 @@ private fun requireSupportedSelectedAsset(
+@@ -580,4 +796,2 @@ private fun requireSupportedSelectedAsset(
 -    val supported = supportedAssets?.firstOrNull { it.assetId == selectedAsset.assetId }
 -    requireNotNull(supported) {
 -        "Swap quote asset mismatch: $name=${selectedAsset.assetId} is not a currently-supported swap asset"
 -    }
 +    require(catalog.zecAsset?.isCanonicalNativeZec == true) { "Swap quote requires native ZEC" }
 +    val supported = requireSelectableAsset(catalog.data, selectedAsset)
-@@ -592,0 +785,9 @@ private fun requireSupportedSelectedAsset(
+@@ -592,0 +807,9 @@ private fun requireSupportedSelectedAsset(
 +private fun requireSelectableAsset(supportedAssets: List<SwapAsset>?, selectedAsset: SwapAsset): SwapAsset {
 +    require(SwapPriceMarkets.reference(selectedAsset) != null && !selectedAsset.isZCashAsset) {
 +        "Swap quote selection does not match a pinned counter-asset"
@@ -62143,86 +62186,125 @@ index a3cd22c34..f3ae7d1b9 100644
 -        navigationRouter.backToRoot()
 +        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCase.kt
-index 76c590a49..6d1c15ead 100644
+index 76c590a49..3e7c3144d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCase.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.ZecSend
 +import cash.z.ecc.android.sdk.ext.Conversions.ZEC_FORMATTER
-@@ -8,0 +10 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +9 @@ import cash.z.ecc.android.sdk.type.AddressType
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
+@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.forwardFrom
-@@ -9,0 +12 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+@@ -9,0 +13 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
-@@ -20,0 +24 @@ import co.electriccoin.zcash.ui.common.model.SwapQuote
+@@ -13,0 +18 @@ import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedExceptio
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -20,0 +26 @@ import co.electriccoin.zcash.ui.common.model.SwapQuote
 +import co.electriccoin.zcash.ui.common.model.ZecSwapComposition
-@@ -22,0 +27 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
+@@ -22,0 +29 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 +import co.electriccoin.zcash.ui.common.model.near.toExactNearQuoteAmountOrNull
-@@ -23,0 +29,4 @@ import co.electriccoin.zcash.ui.common.model.requireSpendable
+@@ -23,0 +31,5 @@ import co.electriccoin.zcash.ui.common.model.requireSpendable
 +import co.electriccoin.zcash.ui.common.model.RecipientAddressPolicy
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 +import co.electriccoin.zcash.ui.common.provider.QuoteRequestDiagnostics
 +import co.electriccoin.zcash.ui.common.provider.QuoteRequestStage
-@@ -24,0 +34 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.provider.SwapRequestAdmission
+@@ -24,0 +37 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.repository.IncomingSwapOwner
-@@ -25,0 +36,2 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
+@@ -25,0 +39,2 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
-@@ -26,0 +39 @@ import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
+@@ -26,0 +42 @@ import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 +import co.electriccoin.zcash.ui.common.repository.SwapAssetsUnavailableException
-@@ -35,0 +49,5 @@ import kotlinx.coroutines.Dispatchers
+@@ -35,0 +52,5 @@ import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.coroutineScope
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -36,0 +55,3 @@ import kotlinx.coroutines.flow.first
+@@ -36,0 +58,4 @@ import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.filterNotNull
++import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.job
 +import kotlinx.coroutines.launch
-@@ -38,0 +60 @@ import java.math.BigDecimal
+@@ -38,0 +64 @@ import java.math.BigDecimal
 +import java.util.concurrent.atomic.AtomicReference
-@@ -39,0 +62,2 @@ import java.math.BigDecimal
+@@ -39,0 +66,2 @@ import java.math.BigDecimal
 +// Keeps the three request modes and their common admission and proposal paths together.
 +@Suppress("TooManyFunctions")
-@@ -48,0 +73,2 @@ class RequestSwapQuoteUseCase(
+@@ -48,0 +77,3 @@ class RequestSwapQuoteUseCase(
++    private val appAccessSession: AppAccessSession,
 +    private val diagnostics: QuoteRequestDiagnostics = QuoteRequestDiagnostics(),
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -49,0 +76,46 @@ class RequestSwapQuoteUseCase(
+@@ -49,0 +81,78 @@ class RequestSwapQuoteUseCase(
 +    private val latestRequest = AtomicReference<RequestOwner?>()
 +
 +    internal fun captureNavigationOwnership(caller: Job?): () -> Boolean {
 +        val request = latestRequest.get()
-+        return { request != null && request.caller === caller && latestRequest.get() === request }
++        return { request != null && request.caller === caller && ownsRequest(request) }
 +    }
 +
 +    private suspend fun runRequest(sourceEntryId: String?, block: suspend QuoteNavigation.() -> Unit) {
-+        if (sourceEntryId != null && navigationRouter.activeEntry.value?.id != sourceEntryId) return
++        val entry = sourceEntryId?.let { source ->
++            navigationRouter.activeEntry.value?.takeIf { it.id == source && it.hostResumed }
++        }
++        val grant = appAccessSession.grant.value ?: return
++        val walletToken = walletWriteAccess.token()
++        if ((sourceEntryId != null && entry == null) || !walletWriteAccess.permits(walletToken)) return
 +        val caller = currentCoroutineContext().job
 +        coroutineScope {
-+            val request = RequestOwner(caller, coroutineContext.job)
++            val request = RequestOwner(caller, coroutineContext.job, entry, grant, walletToken)
 +            latestRequest.getAndSet(request)?.let { previous ->
 +                previous.child.cancel()
-+                // Provider work is repository-owned. Retire its quote before the successor's
-+                // recipient/address checks can suspend and expose the previous result to Continue.
++                // Retire the previous review before the successor can suspend during validation.
 +                swapRepository.clearQuote()
 +            }
-+            val monitor = sourceEntryId?.let { source ->
-+                launch {
-+                    navigationRouter.activeEntry.first { it?.id != source }
-+                    request.child.cancel()
++            val monitor = launch {
++                val accessChanges = combine(appAccessSession.grant, walletWriteAccess.admissionChanges) { _, _ -> Unit }
++                val ownershipChanges = if (entry == null) accessChanges else {
++                    combine(accessChanges, navigationRouter.activeEntry) { _, _ -> Unit }
 +                }
++                ownershipChanges.first { !ownsRequest(request) }
++                request.child.cancel()
 +            }
 +            try {
 +                QuoteNavigation(sourceEntryId, request).block()
 +            } finally {
-+                monitor?.cancel()
++                monitor.cancel()
 +            }
 +        }
 +    }
 +
-+    private class RequestOwner(val caller: Job, val child: Job)
++    private class RequestOwner(
++        val caller: Job,
++        val child: Job,
++        val entry: ActiveNavigationEntry?,
++        val grant: AppAccessSession.Grant,
++        val walletToken: Long,
++    )
++
++    private fun ownsRequest(request: RequestOwner): Boolean =
++        latestRequest.get() === request && appAccessSession.permits(request.grant) &&
++            walletWriteAccess.permits(request.walletToken) && request.entry?.let { original ->
++                navigationRouter.activeEntry.value?.let {
++                    it.id == original.id && it.routeActivation == original.routeActivation
++                } == true
++            } != false
 +
 +    private inner class QuoteNavigation(private val sourceEntryId: String?, private val request: RequestOwner) {
-+        private fun isCurrent() = latestRequest.get() === request && !request.child.isCancelled
++        val walletToken get() = request.walletToken
++        private fun isCurrent() = ownsRequest(request) && !request.child.isCancelled
++
++        suspend fun dispatch(block: suspend () -> Unit) {
++            val admission = SwapRequestAdmission(
++                canSend = { isCurrent() && request.child.isActive },
++                quoteParent = request.child,
++            )
++            withContext(admission) {
++                if (!admission.permits()) throw CancellationException("Swap quote owner changed")
++                block()
++            }
++        }
 +
 +        fun forward(route: () -> Any?) = navigationRouter.forwardFrom(sourceEntryId, ::isCurrent, route)
 +
@@ -62233,7 +62315,7 @@ index 76c590a49..6d1c15ead 100644
 +
 +    private data class FundingOwner(val account: WalletAccount, val writeToken: Long)
 +
-@@ -55,3 +127,11 @@ class RequestSwapQuoteUseCase(
+@@ -55,3 +164,11 @@ class RequestSwapQuoteUseCase(
 -        canNavigateToSwapQuote: () -> Boolean
 -    ) {
 -        val newAddress = accountDataSource.requestNextShieldedAddress()
@@ -62245,16 +62327,16 @@ index 76c590a49..6d1c15ead 100644
 +        val recipient = validatedRecipient(
 +            address, selectedAsset, contactNetwork, canNavigateToSwapQuote, allowPaymentAmount = false
 +        ) ?: return@runRequest
-+        val owner = fundingOwner()
++        val owner = FundingOwner(accountDataSource.getSelectedAccount(), walletToken)
 +        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest
 +        if (!walletWriteAccess.permits(owner.writeToken)) return@runRequest
-@@ -62 +142 @@ class RequestSwapQuoteUseCase(
+@@ -62 +179 @@ class RequestSwapQuoteUseCase(
 -                    address = address,
 +                    address = recipient,
-@@ -68 +148 @@ class RequestSwapQuoteUseCase(
+@@ -68 +185 @@ class RequestSwapQuoteUseCase(
 -            createProposal = true,
 +            fundingOwner = owner,
-@@ -78,3 +158,10 @@ class RequestSwapQuoteUseCase(
+@@ -78,3 +195,10 @@ class RequestSwapQuoteUseCase(
 -        canNavigateToSwapQuote: () -> Boolean
 -    ) {
 -        val newAddress = accountDataSource.requestNextShieldedAddress()
@@ -62265,16 +62347,16 @@ index 76c590a49..6d1c15ead 100644
 +        if (!isValidQuoteAmount(amount, selectedAsset.decimals, canNavigateToSwapQuote)) return@runRequest
 +        val recipient = validatedRecipient(address, selectedAsset, contactNetwork, canNavigateToSwapQuote)
 +            ?: return@runRequest
-+        val owner = fundingOwner()
++        val owner = FundingOwner(accountDataSource.getSelectedAccount(), walletToken)
 +        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest
 +        if (!walletWriteAccess.permits(owner.writeToken)) return@runRequest
-@@ -85 +172 @@ class RequestSwapQuoteUseCase(
+@@ -85 +209 @@ class RequestSwapQuoteUseCase(
 -                    address = address,
 +                    address = recipient,
-@@ -91 +178 @@ class RequestSwapQuoteUseCase(
+@@ -91 +215 @@ class RequestSwapQuoteUseCase(
 -            createProposal = true,
 +            fundingOwner = owner,
-@@ -101,3 +188,12 @@ class RequestSwapQuoteUseCase(
+@@ -101,3 +225,12 @@ class RequestSwapQuoteUseCase(
 -        canNavigateToSwapQuote: () -> Boolean
 -    ) {
 -        val newAddress = accountDataSource.requestNextShieldedAddress()
@@ -62286,29 +62368,24 @@ index 76c590a49..6d1c15ead 100644
 +        val refund = validatedRecipient(
 +            refundAddress, selectedAsset, contactNetwork, canNavigateToSwapQuote, allowPaymentAmount = false
 +        ) ?: return@runRequest
-+        val token = walletWriteAccess.token()
++        val token = walletToken
 +        val owner = IncomingSwapOwner(accountDataSource.getSelectedAccount(), token)
 +        val newAddress = requestFreshAddress(canNavigateToSwapQuote, owner.account) ?: return@runRequest
 +        if (!walletWriteAccess.permits(token)) return@runRequest
-@@ -109 +205 @@ class RequestSwapQuoteUseCase(
+@@ -109 +242 @@ class RequestSwapQuoteUseCase(
 -                        refundAddress = refundAddress,
 +                        refundAddress = refund,
-@@ -112 +208,2 @@ class RequestSwapQuoteUseCase(
+@@ -112 +245,2 @@ class RequestSwapQuoteUseCase(
 -                        slippage = slippage
 +                        slippage = slippage,
 +                        owner = owner,
-@@ -115,2 +212 @@ class RequestSwapQuoteUseCase(
+@@ -115,2 +249 @@ class RequestSwapQuoteUseCase(
 -            createProposal = false,
 -            canNavigateToSwapQuote = canNavigateToSwapQuote
 +            canNavigateToSwapQuote = { canNavigateToSwapQuote() && walletWriteAccess.permits(token) }
-@@ -120,2 +216,60 @@ class RequestSwapQuoteUseCase(
+@@ -120,2 +253,55 @@ class RequestSwapQuoteUseCase(
 -    @Suppress("TooGenericExceptionCaught")
 -    private suspend fun requestQuote(
-+    private suspend fun fundingOwner(): FundingOwner {
-+        val token = walletWriteAccess.token()
-+        return FundingOwner(accountDataSource.getSelectedAccount(), token)
-+    }
-+
 +    private suspend fun QuoteNavigation.isValidQuoteAmount(
 +        amount: BigDecimal,
 +        decimals: Int,
@@ -62364,19 +62441,21 @@ index 76c590a49..6d1c15ead 100644
 +    }
 +
 +    private suspend fun QuoteNavigation.requestQuote(
-@@ -123,3 +277,4 @@ class RequestSwapQuoteUseCase(
+@@ -123,4 +309,5 @@ class RequestSwapQuoteUseCase(
 -        createProposal: Boolean,
 -        canNavigateToSwapQuote: () -> Boolean
 -    ) = withContext(Dispatchers.Default) {
+-        requestQuote()
 +        canNavigateToSwapQuote: suspend () -> Boolean,
 +        fundingOwner: FundingOwner? = null,
 +    ) {
 +        currentCoroutineContext().ensureActive()
-@@ -128 +283,2 @@ class RequestSwapQuoteUseCase(
++        dispatch(requestQuote)
+@@ -128 +315,2 @@ class RequestSwapQuoteUseCase(
 -        val result = swapRepository.quote.first { it !in listOf(null, SwapQuoteData.Loading) }
 +        val result = swapRepository.quote.filterNotNull().first { it != SwapQuoteData.Loading }
 +        currentCoroutineContext().ensureActive()
-@@ -133,2 +289,6 @@ class RequestSwapQuoteUseCase(
+@@ -133,2 +321,6 @@ class RequestSwapQuoteUseCase(
 -                swapRepository.clearQuote()
 -                navigationRouter.forward(mismatchArgs)
 +                forward {
@@ -62385,10 +62464,10 @@ index 76c590a49..6d1c15ead 100644
 +                        mismatchArgs
 +                    }
 +                }
-@@ -136 +296 @@ class RequestSwapQuoteUseCase(
+@@ -136 +328 @@ class RequestSwapQuoteUseCase(
 -            return@withContext
 +            return
-@@ -139,19 +299,33 @@ class RequestSwapQuoteUseCase(
+@@ -139,19 +331,33 @@ class RequestSwapQuoteUseCase(
 -        if (result is SwapQuoteData.Success && createProposal) {
 -            try {
 -                createProposal(result.quote)
@@ -62441,16 +62520,16 @@ index 76c590a49..6d1c15ead 100644
 +            true
 +        } catch (e: IllegalArgumentException) {
 +            if (canNavigate() && swapRepository.quote.value === result) {
-@@ -159,5 +333 @@ class RequestSwapQuoteUseCase(
+@@ -159,5 +365 @@ class RequestSwapQuoteUseCase(
 -                zashiProposalRepository.clear()
 -                keystoneProposalRepository.clear()
 -                ledgerProposalPipeline.clear()
 -                navigateToErrorUseCase(ErrorArgs.General(e))
 -                return@withContext
 +                error(ErrorArgs.General(e))
-@@ -164,0 +335 @@ class RequestSwapQuoteUseCase(
+@@ -164,0 +367 @@ class RequestSwapQuoteUseCase(
 +            false
-@@ -167,2 +338,63 @@ class RequestSwapQuoteUseCase(
+@@ -167,2 +370,25 @@ class RequestSwapQuoteUseCase(
 -        if (canNavigateToSwapQuote()) {
 -            navigationRouter.forward(SwapQuoteArgs)
 +    @Suppress("TooGenericExceptionCaught")
@@ -62478,7 +62557,7 @@ index 76c590a49..6d1c15ead 100644
 +        } catch (e: Exception) {
 +            onPreparationFailure(result, canNavigate) { error(ErrorArgs.General(e)) }
 +            false
-+        }
+@@ -169,0 +396,11 @@ class RequestSwapQuoteUseCase(
 +
 +    private suspend fun onPreparationFailure(
 +        result: SwapQuoteData,
@@ -62490,8 +62569,11 @@ index 76c590a49..6d1c15ead 100644
 +        discardPreparedSwap(result, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline)
 +        swapRepository.clearQuote(result as? SwapQuoteData.Success)
 +        if (canNavigate()) navigate()
-+    }
-+
+@@ -172,4 +409,39 @@ class RequestSwapQuoteUseCase(
+-    /**
+-     * Spends from the selected account, so an account that cannot spend is refused before anything
+-     * is derived from the quote.
+-     */
 +    private suspend fun QuoteNavigation.navigateToPreparedReview(
 +        result: SwapQuoteData,
 +        owner: FundingOwner?,
@@ -62516,11 +62598,9 @@ index 76c590a49..6d1c15ead 100644
 +                val ownerMatches = result !is SwapQuoteData.Success || owner?.matchesCurrentSelection() != false
 +                if (ownerMatches && swapRepository.consumeReview(result) != null) SwapQuoteArgs else null
 +            }
-@@ -172,4 +404,12 @@ class RequestSwapQuoteUseCase(
--    /**
--     * Spends from the selected account, so an account that cannot spend is refused before anything
--     * is derived from the quote.
--     */
++        }
++    }
++
 +    private suspend fun FundingOwner.requireCurrent() {
 +        check(walletWriteAccess.permits(writeToken)) { QUOTE_ACCOUNT_CHANGED }
 +        check(matches(accountDataSource.getSelectedAccount())) { QUOTE_ACCOUNT_CHANGED }
@@ -62533,30 +62613,30 @@ index 76c590a49..6d1c15ead 100644
 +        current != null && walletWriteAccess.permits(writeToken) &&
 +            (current === account || current.sdkAccount.accountUuid == account.sdkAccount.accountUuid)
 +
-@@ -177,2 +417,2 @@ class RequestSwapQuoteUseCase(
+@@ -177,2 +449,2 @@ class RequestSwapQuoteUseCase(
 -    private suspend fun createProposal(quote: SwapQuote) {
 -        val account = accountDataSource.getSelectedAccount().requireSpendable()
 +    private suspend fun createProposal(quote: SwapQuote, account: WalletAccount) {
 +        account.requireSpendable()
-@@ -190,2 +430,2 @@ class RequestSwapQuoteUseCase(
+@@ -190,2 +462,2 @@ class RequestSwapQuoteUseCase(
 -                    EXACT_INPUT -> keystoneProposalRepository.createExactInputSwapProposal(send, quote)
 -                    EXACT_OUTPUT -> keystoneProposalRepository.createExactOutputSwapProposal(send, quote)
 +                    EXACT_INPUT -> keystoneProposalRepository.createExactInputSwapProposal(send, quote, account)
 +                    EXACT_OUTPUT -> keystoneProposalRepository.createExactOutputSwapProposal(send, quote, account)
-@@ -194 +434 @@ class RequestSwapQuoteUseCase(
+@@ -194 +466 @@ class RequestSwapQuoteUseCase(
 -                keystoneProposalRepository.createPCZTFromProposal()
 +                keystoneProposalRepository.createPCZTFromProposal(account)
-@@ -199,2 +439,2 @@ class RequestSwapQuoteUseCase(
+@@ -199,2 +471,2 @@ class RequestSwapQuoteUseCase(
 -                    EXACT_INPUT -> ledgerProposalPipeline.createExactInputSwapProposal(send, quote)
 -                    EXACT_OUTPUT -> ledgerProposalPipeline.createExactOutputSwapProposal(send, quote)
 +                    EXACT_INPUT -> ledgerProposalPipeline.createExactInputSwapProposal(send, quote, account)
 +                    EXACT_OUTPUT -> ledgerProposalPipeline.createExactOutputSwapProposal(send, quote, account)
-@@ -212,2 +452,2 @@ class RequestSwapQuoteUseCase(
+@@ -212,2 +484,2 @@ class RequestSwapQuoteUseCase(
 -                    EXACT_INPUT -> zashiProposalRepository.createExactInputSwapProposal(send, quote)
 -                    EXACT_OUTPUT -> zashiProposalRepository.createExactOutputSwapProposal(send, quote)
 +                    EXACT_INPUT -> zashiProposalRepository.createExactInputSwapProposal(send, quote, account)
 +                    EXACT_OUTPUT -> zashiProposalRepository.createExactOutputSwapProposal(send, quote, account)
-@@ -229,0 +470,2 @@ class RequestSwapQuoteUseCase(
+@@ -229,0 +502,2 @@ class RequestSwapQuoteUseCase(
 +private const val QUOTE_ACCOUNT_CHANGED = "The wallet account for this quote changed. Request a new quote."
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RescanQrUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RescanQrUseCase.kt
@@ -90764,7 +90844,7 @@ index 000000000..cd3bbbf96
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
-index aa5a81f8c..931a89749 100644
+index aa5a81f8c..d49178616 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 @@ -3,0 +4,6 @@ import android.content.Context
@@ -90774,25 +90854,26 @@ index aa5a81f8c..931a89749 100644
 +import cash.z.ecc.android.sdk.model.FiatCurrency
 +import cash.z.ecc.android.sdk.model.TransactionId
 +import cash.z.ecc.android.sdk.model.WalletAddress
-@@ -4,0 +11,5 @@ import cash.z.ecc.android.sdk.model.Zatoshi
+@@ -4,0 +11,6 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.mapper.ActivityMapper
 +import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 +import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
-@@ -5,0 +17,3 @@ import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -5,0 +18,3 @@ import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
 +import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 +import co.electriccoin.zcash.ui.common.model.SubmitResult
 +import co.electriccoin.zcash.ui.common.model.SwapCatalogTestFixture
-@@ -6,0 +21 @@ import co.electriccoin.zcash.ui.common.model.SwapMode
+@@ -6,0 +22 @@ import co.electriccoin.zcash.ui.common.model.SwapMode
 +import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
-@@ -7,0 +23,3 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus
+@@ -7,0 +24,3 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.model.ZecSimpleSwapAsset
 +import co.electriccoin.zcash.ui.common.model.ZodlAccount
-@@ -11,0 +30 @@ import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
+@@ -11,0 +31 @@ import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 +import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
-@@ -12,0 +32,11 @@ import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
+@@ -12,0 +33,11 @@ import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
 +import co.electriccoin.zcash.ui.common.model.near.NearSignedQuoteEvidence
 +import co.electriccoin.zcash.ui.common.model.near.NearSwapQuote
 +import co.electriccoin.zcash.ui.common.model.near.NearSwapQuoteStatus
@@ -90804,9 +90885,9 @@ index aa5a81f8c..931a89749 100644
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.provider.DirectorySync
 +import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
-@@ -13,0 +44 @@ import co.electriccoin.zcash.ui.common.provider.MetadataProviderImpl
+@@ -13,0 +45 @@ import co.electriccoin.zcash.ui.common.provider.MetadataProviderImpl
 +import co.electriccoin.zcash.ui.common.provider.MetadataStorageProvider
-@@ -15,0 +47,8 @@ import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
+@@ -15,0 +48,8 @@ import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.repository.MetadataRepositoryImpl
 +import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
@@ -90815,7 +90896,7 @@ index aa5a81f8c..931a89749 100644
 +import co.electriccoin.zcash.ui.common.repository.SwapRepository
 +import co.electriccoin.zcash.ui.common.repository.SwapRepositoryImpl
 +import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
-@@ -18,0 +58,20 @@ import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataSerializer
+@@ -18,0 +59,20 @@ import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataSerializer
 +import co.electriccoin.zcash.ui.common.usecase.ActivityData
 +import co.electriccoin.zcash.ui.common.usecase.GetReloadableSwapQuoteUseCase
 +import co.electriccoin.zcash.ui.common.usecase.GetSwapStatusUseCase
@@ -90836,10 +90917,10 @@ index aa5a81f8c..931a89749 100644
 +import co.electriccoin.zcash.ui.screen.swap.detail.SwapDetailVM
 +import co.electriccoin.zcash.ui.screen.swap.quote.SwapQuoteArgs
 +import co.electriccoin.zcash.ui.screen.transactiondetail.CommonTransactionDetailMapper
-@@ -20,0 +80,2 @@ import com.google.crypto.tink.util.SecretBytes
+@@ -20,0 +81,2 @@ import com.google.crypto.tink.util.SecretBytes
 +import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -23,8 +84,4 @@ import io.mockk.mockk
+@@ -23,8 +85,4 @@ import io.mockk.mockk
 -import kotlinx.coroutines.ExperimentalCoroutinesApi
 -import kotlinx.coroutines.flow.drop
 -import kotlinx.coroutines.flow.first
@@ -90852,14 +90933,14 @@ index aa5a81f8c..931a89749 100644
 +import io.mockk.spyk
 +import io.mockk.unmockkObject
 +import io.mockk.verify
-@@ -31,0 +89 @@ import java.io.File
+@@ -31,0 +90 @@ import java.io.File
 +import java.io.IOException
-@@ -37,0 +96 @@ import kotlin.test.assertEquals
+@@ -37,0 +97 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFailsWith
-@@ -38,0 +98,2 @@ import kotlin.test.assertFalse
+@@ -38,0 +99,2 @@ import kotlin.test.assertFalse
 +import kotlin.test.assertIs
 +import kotlin.test.assertNotNull
-@@ -40,0 +102,22 @@ import kotlin.test.assertTrue
+@@ -40,0 +103,22 @@ import kotlin.test.assertTrue
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.CoroutineStart
@@ -90882,11 +90963,11 @@ index aa5a81f8c..931a89749 100644
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
 +import kotlinx.serialization.json.Json
-@@ -47,0 +131 @@ import kotlin.test.assertTrue
+@@ -47,0 +132 @@ import kotlin.test.assertTrue
 +@Suppress("LargeClass") // Quote retention uses the same encrypted file, restart, and tracking fixture.
-@@ -55,0 +140 @@ class MetadataDataSourceFileTest {
+@@ -55,0 +141 @@ class MetadataDataSourceFileTest {
 +            directorySync = DirectorySync {},
-@@ -76,0 +162,887 @@ class MetadataDataSourceFileTest {
+@@ -76,0 +163,888 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun anOpenDetailReloadsSettlementAfterAnotherObserverSavedSuccess() = runTest {
 +        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
@@ -91340,6 +91421,7 @@ index aa5a81f8c..931a89749 100644
 +        val router = mockk<NavigationRouter>(relaxed = true)
 +        val request = RequestSwapQuoteUseCase(
 +            router, NavigateToErrorUseCase(router), swaps, mockk(), mockk(), mockk(), accounts, mockk(),
++            appAccessSession = AppAccessSession().apply { unlock() },
 +            walletWriteAccess = ownership,
 +        )
 +        val pending = async {
@@ -91774,13 +91856,13 @@ index aa5a81f8c..931a89749 100644
 +        assertEquals(listOf(later), edited?.accountMetadata?.annotations)
 +    }
 +
-@@ -83 +1055 @@ class MetadataDataSourceFileTest {
+@@ -83 +1057 @@ class MetadataDataSourceFileTest {
 -            val result = dataSource().observe(key).first { it != null }
 +            val result = dataSource().observeContent(key).first { it != null }
-@@ -95 +1067 @@ class MetadataDataSourceFileTest {
+@@ -95 +1069 @@ class MetadataDataSourceFileTest {
 -            assertEquals(expected, dataSource().observe(key).first { it != null })
 +            assertEquals(expected, dataSource().observeContent(key).first { it != null })
-@@ -99,6 +1071,5 @@ class MetadataDataSourceFileTest {
+@@ -99,6 +1073,5 @@ class MetadataDataSourceFileTest {
 -    fun anUndecodableCanonicalFileIsSetAsideThenAFreshOneIsWrittenAndTheOldOneMergedBack() =
 -        runTest {
 -            val otherKey = metadataKey(9)
@@ -91792,14 +91874,14 @@ index aa5a81f8c..931a89749 100644
 +        val original = metadata(lastUpdated = 1, annotations = listOf(note("tx", "original note", 1)))
 +        write(canonicalName, original, otherKey)
 +        val source = dataSource()
-@@ -106,3 +1077,3 @@ class MetadataDataSourceFileTest {
+@@ -106,3 +1079,3 @@ class MetadataDataSourceFileTest {
 -            assertEquals(listOf(emptyList()), emitted.map { it?.accountMetadata?.read })
 -            val setAsideName = fileNames().single()
 -            assertTrue(setAsideName.startsWith("$canonicalName.undecodable-"))
 +        assertIs<MetadataObservation.Unavailable>(source.observe(key).first { it != null })
 +        val setAsideName = fileNames().single()
 +        assertTrue(setAsideName.startsWith("$canonicalName.undecodable-"))
-@@ -110,2 +1081,5 @@ class MetadataDataSourceFileTest {
+@@ -110,2 +1083,5 @@ class MetadataDataSourceFileTest {
 -            dataSource.markTxMemoAsRead("new", key)
 -            runCurrent()
 +        assertFailsWith<MetadataReadUnavailableException> { source.read(key) }
@@ -91807,7 +91889,7 @@ index aa5a81f8c..931a89749 100644
 +        assertFalse(source.createOrUpdateTxNote("tx", "overwrite", key))
 +        assertTrue(File(metadataDir, setAsideName).isFile)
 +        assertEquals(0L, File(metadataDir, canonicalName).length())
-@@ -113,10 +1087,7 @@ class MetadataDataSourceFileTest {
+@@ -113,10 +1089,7 @@ class MetadataDataSourceFileTest {
 -            assertEquals(listOf(listOf("new")), emitted.drop(1).map { it?.accountMetadata?.read })
 -            assertEquals(listOf(canonicalName, setAsideName), fileNames())
 -            assertEquals(listOf("new"), read(canonicalName).accountMetadata.read)
@@ -91825,28 +91907,28 @@ index aa5a81f8c..931a89749 100644
 +        assertTrue(source.createOrUpdateTxNote("tx", "edited", recoveryKey))
 +        assertEquals("edited", source.readTxNote("tx", recoveryKey))
 +    }
-@@ -125 +1096 @@ class MetadataDataSourceFileTest {
+@@ -125 +1098 @@ class MetadataDataSourceFileTest {
 -    fun deleteWipesEveryFileOfTheKeyAndEmitsNull() =
 +    fun deleteWipesEveryOwnedFileAndEmitsNullToEveryAccount() =
-@@ -129,0 +1101,3 @@ class MetadataDataSourceFileTest {
+@@ -129,0 +1103,3 @@ class MetadataDataSourceFileTest {
 +            val removedKey = metadataKey(9)
 +            write(removedKey.fileIdentifier(), metadata(lastUpdated = 1), removedKey)
 +            val removedEmissions = collectEmissions(dataSource, removedKey)
-@@ -135 +1109 @@ class MetadataDataSourceFileTest {
+@@ -135 +1111 @@ class MetadataDataSourceFileTest {
 -            dataSource.delete(key)
 +            dataSource.delete()
-@@ -139,0 +1114 @@ class MetadataDataSourceFileTest {
+@@ -139,0 +1116 @@ class MetadataDataSourceFileTest {
 +            assertNull(removedEmissions.last())
-@@ -143 +1118 @@ class MetadataDataSourceFileTest {
+@@ -143 +1120 @@ class MetadataDataSourceFileTest {
 -    fun flippingABookmarkTwiceKeepsAnUnbookmarkedEntry() =
 +    fun removingABookmarkKeepsAnUnbookmarkedEntry() =
-@@ -147 +1122 @@ class MetadataDataSourceFileTest {
+@@ -147 +1124 @@ class MetadataDataSourceFileTest {
 -            dataSource.flipTxAsBookmarked("tx1", key)
 +            dataSource.setTxBookmark("tx1", true, key)
-@@ -150 +1125 @@ class MetadataDataSourceFileTest {
+@@ -150 +1127 @@ class MetadataDataSourceFileTest {
 -            dataSource.flipTxAsBookmarked("tx1", key)
 +            dataSource.setTxBookmark("tx1", false, key)
-@@ -154,0 +1130,38 @@ class MetadataDataSourceFileTest {
+@@ -154,0 +1132,38 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun repeatedBookmarkActionsFinishTheRequestedChangeAfterAnUnacknowledgedRename() = runTest {
 +        val sync = TrackingSync().apply { fail = false }
@@ -91885,7 +91967,7 @@ index aa5a81f8c..931a89749 100644
 +        verify(exactly = 2) { showError(any()) }
 +    }
 +
-@@ -167,0 +1181,58 @@ class MetadataDataSourceFileTest {
+@@ -167,0 +1183,58 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun noteAndMemoEditsStayWithTheDisplayedAccountAfterSelectionChanges() = runTest {
 +        val owner = AccountUuid.new(ByteArray(16))
@@ -91944,11 +92026,11 @@ index aa5a81f8c..931a89749 100644
 +        assertTrue(otherMetadata.read.isEmpty())
 +    }
 +
-@@ -193 +1264,2 @@ class MetadataDataSourceFileTest {
+@@ -193 +1266,2 @@ class MetadataDataSourceFileTest {
 -                amountOutFormatted = BigDecimal.TEN,
 +                amountOutFormatted = BigDecimal.ONE,
 +                executedAmountOut = BigDecimal.TEN,
-@@ -219,0 +1292,45 @@ class MetadataDataSourceFileTest {
+@@ -219,0 +1294,45 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun restartedStorageKeepsReviewedIdentityAndRejectsStaleStatus() = runTest {
 +        val reviewedIdentity = "synthetic-reviewed-identity"
@@ -91994,22 +92076,22 @@ index aa5a81f8c..931a89749 100644
 +        assertEquals(saved, storedSwaps().swapIds.single())
 +    }
 +
-@@ -253 +1370 @@ class MetadataDataSourceFileTest {
+@@ -253 +1372 @@ class MetadataDataSourceFileTest {
 -            dataSource().observe(key).first { it != null }
 +            dataSource().observeContent(key).first { it != null }
-@@ -259 +1376,5 @@ class MetadataDataSourceFileTest {
+@@ -259 +1378,5 @@ class MetadataDataSourceFileTest {
 -    private fun TestScope.dataSource() =
 +    private fun TestScope.dataSource(
 +        provider: MetadataProviderImpl = metadataProvider,
 +        ownership: WalletWriteAccess = WalletWriteAccess(),
 +        storage: MetadataStorageProvider = storageProvider,
 +    ) =
-@@ -261,2 +1382,2 @@ class MetadataDataSourceFileTest {
+@@ -261,2 +1384,2 @@ class MetadataDataSourceFileTest {
 -            metadataStorageProvider = storageProvider,
 -            metadataProvider = metadataProvider,
 +            metadataStorageProvider = storage,
 +            metadataProvider = provider,
-@@ -264 +1385,23 @@ class MetadataDataSourceFileTest {
+@@ -264 +1387,23 @@ class MetadataDataSourceFileTest {
 -            ioDispatcher = StandardTestDispatcher(testScheduler)
 +            ioDispatcher = StandardTestDispatcher(testScheduler),
 +            walletWriteAccess = ownership
@@ -92034,7 +92116,7 @@ index aa5a81f8c..931a89749 100644
 +            persistableWalletProvider = mockk(),
 +            simpleSwapAssetProvider = simpleSwapAssetProvider,
 +            walletWriteAccess = ownership
-@@ -265,0 +1409,53 @@ class MetadataDataSourceFileTest {
+@@ -265,0 +1411,53 @@ class MetadataDataSourceFileTest {
 +    }
 +
 +    private fun fundingQuote(
@@ -92088,10 +92170,10 @@ index aa5a81f8c..931a89749 100644
 +            }
 +        )
 +    }
-@@ -274 +1470 @@ class MetadataDataSourceFileTest {
+@@ -274 +1472 @@ class MetadataDataSourceFileTest {
 -            dataSource.observe(key).drop(1).collect { emitted += it }
 +            dataSource.observeContent(key).drop(1).collect { emitted += it }
-@@ -280 +1476,8 @@ class MetadataDataSourceFileTest {
+@@ -280 +1478,8 @@ class MetadataDataSourceFileTest {
 -    private suspend fun markSwap(dataSource: MetadataDataSourceImpl, provider: String, mode: SwapMode) =
 +    private suspend fun markSwap(
 +        dataSource: MetadataDataSourceImpl,
@@ -92101,15 +92183,15 @@ index aa5a81f8c..931a89749 100644
 +        signedQuoteEvidence: NearSignedQuoteEvidence? = null,
 +        depositAddress: String = "deposit",
 +    ) =
-@@ -282 +1485 @@ class MetadataDataSourceFileTest {
+@@ -282 +1487 @@ class MetadataDataSourceFileTest {
 -            depositAddress = "deposit",
 +            depositAddress = depositAddress,
-@@ -291 +1494,3 @@ class MetadataDataSourceFileTest {
+@@ -291 +1496,3 @@ class MetadataDataSourceFileTest {
 -            key = key
 +            key = key,
 +            reviewedIdentity = reviewedIdentity,
 +            signedQuoteEvidence = signedQuoteEvidence,
-@@ -309,3 +1514,5 @@ class MetadataDataSourceFileTest {
+@@ -309,3 +1516,5 @@ class MetadataDataSourceFileTest {
 -            mockk<SimpleSwapAsset> {
 -                every { tokenTicker } returns token
 -                every { chainTicker } returns chain
@@ -92118,7 +92200,7 @@ index aa5a81f8c..931a89749 100644
 +                ZecSimpleSwapAsset(token, asset.tokenName, asset.tokenIcon, asset.blockchain)
 +            } else {
 +                SwapAssetTestFixture.simpleAsset(token, chain)
-@@ -344,0 +1552,11 @@ class MetadataDataSourceFileTest {
+@@ -344,0 +1554,11 @@ class MetadataDataSourceFileTest {
 +    private suspend fun ProcessSwapTransactionUseCase.reserveWithoutBroadcast(
 +        proposal: SwapTransactionProposal,
 +        validate: () -> Unit = {},
@@ -96921,10 +97003,10 @@ index 000000000..5558e4710
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/HttpClientProviderTorFailureTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/HttpClientProviderTorFailureTest.kt
 new file mode 100644
-index 000000000..1a3a90d24
+index 000000000..07fdff0ad
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/HttpClientProviderTorFailureTest.kt
-@@ -0,0 +1,314 @@
+@@ -0,0 +1,331 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -97009,10 +97091,12 @@ index 000000000..1a3a90d24
 +    }
 +
 +    @Test
-+    fun depositNotificationRetriesOnlyWhileTheOriginalWalletRemainsActive() = runBlocking {
++    fun ownedQuoteAndDepositNotificationRetryOnlyWhileAdmitted() = runBlocking {
 +        val preference = mockk<IsTorEnabledStorageProvider> { coEvery { get() } returns false }
 +        val clients = HttpClientProviderImpl(mockk(), preference)
-+        for (revokedAfterFirstPost in listOf(false, true)) {
++        val parent = checkNotNull(coroutineContext[kotlinx.coroutines.Job])
++        val cases = listOf(false to false, false to true, true to false, true to true)
++        for ((isQuote, revokedAfterFirstPost) in cases) {
 +            val owned = AtomicBoolean(true)
 +            val attempts = AtomicInteger()
 +            val wallet = WalletWriteAccess()
@@ -97026,8 +97110,11 @@ index 000000000..1a3a90d24
 +                    }
 +                }
 +                server.start(InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1)), 0)
-+                val url = server.url("/v0/deposit/submit").toString()
-+                withContext(SwapRequestAdmission(depositOwner = owner, canSend = owned::get)) {
++                val path = if (isQuote) "/v0/quote" else "/v0/deposit/submit"
++                val url = server.url(path).toString()
++                val admission = if (isQuote) SwapRequestAdmission(quoteParent = parent, canSend = owned::get)
++                else SwapRequestAdmission(depositOwner = owner, canSend = owned::get)
++                withContext(admission) {
 +                    clients.create().use { client ->
 +                        val submit: suspend () -> Int = {
 +                            client.post(url) { setBody("synthetic-reference") }.status.value
@@ -97164,18 +97251,27 @@ index 000000000..1a3a90d24
 +                val configure = firstArg<HttpClientConfig<*>.() -> Unit>()
 +                HttpClient(MockEngine {
 +                    requests.incrementAndGet()
-+                    error("A withdrawn status request must not enter the engine")
++                    error("A withdrawn request must not enter the engine")
 +                }) { configure() }
 +            }
 +        }
 +        val provider = mockk<SynchronizerProvider> {
 +            coEvery { getSynchronizer() } returns synchronizer
 +        }
-+        val clients = HttpClientProviderImpl(provider, mockk())
++        val preference = mockk<IsTorEnabledStorageProvider> { coEvery { get() } returns true }
++        val clients = HttpClientProviderImpl(provider, preference)
++        val parent = checkNotNull(coroutineContext[kotlinx.coroutines.Job])
 +        withContext(TorOnlyRequest(active::get)) {
 +            clients.create().use { client ->
 +                active.set(false)
 +                assertFailsWith<IOException> { client.get("https://example.invalid/status") }
++            }
++        }
++        active.set(true)
++        withContext(SwapRequestAdmission(quoteParent = parent, canSend = active::get)) {
++            clients.create().use { client ->
++                active.set(false)
++                assertFailsWith<IOException> { client.post("https://example.invalid/quote") }
 +            }
 +        }
 +        assertEquals(0, requests.get())
@@ -97219,7 +97315,10 @@ index 000000000..1a3a90d24
 +            val owner = SwapDepositNotificationOwner(wallet, wallet.token())
 +            val requests = listOf<suspend () -> Unit>(
 +                { api.getSupportedTokens() },
-+                { api.requestQuote(mockk()) },
++                {
++                    val parent = checkNotNull(kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job])
++                    withContext(SwapRequestAdmission(quoteParent = parent)) { api.requestQuote(mockk()) }
++                },
 +                { api.checkSwapStatus("isolated-unfunded-reference") },
 +                {
 +                    withContext(SwapRequestAdmission(depositOwner = owner)) {
@@ -97602,7 +97701,7 @@ index 000000000..3b5add4c0
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/KtorNearApiProviderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/KtorNearApiProviderTest.kt
-index cffe4775f..90f8f8013 100644
+index cffe4775f..892206c78 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/KtorNearApiProviderTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/KtorNearApiProviderTest.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.provider
@@ -97614,39 +97713,55 @@ index cffe4775f..90f8f8013 100644
 +import io.ktor.http.content.TextContent
 @@ -16,0 +19 @@ import io.ktor.http.headersOf
 +import io.ktor.serialization.JsonConvertException
-@@ -18,0 +22,3 @@ import kotlinx.coroutines.runBlocking
+@@ -18,0 +22,5 @@ import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.job
 +import kotlinx.coroutines.withContext
 +import kotlinx.serialization.json.Json
 +import kotlinx.serialization.json.jsonObject
-@@ -24 +29,0 @@ import kotlin.test.assertFalse
+@@ -24 +31,0 @@ import kotlin.test.assertFalse
 -import kotlin.test.assertNotNull
-@@ -31,2 +36 @@ import kotlin.time.Instant
+@@ -31,2 +38 @@ import kotlin.time.Instant
 - * privileged endpoints (quote, deposit submit, status) must carry the `Authorization: Bearer …`
 - * credential, the public token list must NOT, and a NEAR error body must be lifted into a typed
 + * swap endpoints and the public token list must omit Authorization, and a NEAR error body must be lifted into a typed
-@@ -40,0 +45,2 @@ class KtorNearApiProviderTest {
+@@ -40,0 +47,2 @@ class KtorNearApiProviderTest {
 +    private var responseDate: String? = null
 +    private var responseAge: String? = null
-@@ -41,0 +48 @@ class KtorNearApiProviderTest {
+@@ -41,0 +50 @@ class KtorNearApiProviderTest {
 +    private var beforeClientCreated: suspend () -> Unit = {}
-@@ -45 +52,3 @@ class KtorNearApiProviderTest {
+@@ -45 +54,3 @@ class KtorNearApiProviderTest {
 -    private val provider = KtorNearApiProvider(RecordingHttpClientProvider())
 +    private val diagnosticEvents = mutableListOf<String>()
 +    private val provider =
 +        KtorNearApiProvider(RecordingHttpClientProvider(), QuoteRequestDiagnostics(diagnosticEvents::add))
-@@ -63 +72 @@ class KtorNearApiProviderTest {
+@@ -63 +74 @@ class KtorNearApiProviderTest {
 -    fun requestQuoteSendsBearerAuthorizationHeader() =
 +    fun requestQuoteDoesNotSendAuthorizationHeader() =
-@@ -72 +81,4 @@ class KtorNearApiProviderTest {
+@@ -72 +83,4 @@ class KtorNearApiProviderTest {
 -            assertBearerAuthorization(request)
 +            val body = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
 +            assertEquals("[]", body["appFees"].toString())
 +            assertNull(body["referral"])
 +            assertNoAuthorization(request)
-@@ -77 +89 @@ class KtorNearApiProviderTest {
+@@ -77 +91,15 @@ class KtorNearApiProviderTest {
 -    fun submitDepositTransactionSendsBearerAuthorizationHeader() =
++    fun revokedQuoteDoesNotPostAfterClientAcquisition() = runBlocking {
++        var active = true
++        beforeClientCreated = { active = false }
++        val admission = SwapRequestAdmission(quoteParent = coroutineContext.job, canSend = { active })
++
++        assertFailsWith<CancellationException> {
++            withContext(admission) { provider.requestQuote(quoteRequest()) }
++        }
++        assertTrue(requests.isEmpty())
++        assertRespectsTorPreference()
++        assertTrue(diagnosticEvents.any { it.startsWith("stage=CLIENT_CLOSE ") })
++    }
++
++    @Test
 +    fun submitDepositTransactionDoesNotSendAuthorizationHeader() =
-@@ -79,3 +91,6 @@ class KtorNearApiProviderTest {
+@@ -79,3 +107,6 @@ class KtorNearApiProviderTest {
 -            provider.submitDepositTransaction(
 -                SubmitDepositTransactionRequest(txHash = "hash", depositAddress = "deposit")
 -            )
@@ -97656,16 +97771,16 @@ index cffe4775f..90f8f8013 100644
 +                    SubmitDepositTransactionRequest(txHash = "hash", depositAddress = "deposit")
 +                )
 +            }
-@@ -86 +101 @@ class KtorNearApiProviderTest {
+@@ -86 +117 @@ class KtorNearApiProviderTest {
 -            assertBearerAuthorization(request)
 +            assertNoAuthorization(request)
-@@ -91 +106 @@ class KtorNearApiProviderTest {
+@@ -91 +122 @@ class KtorNearApiProviderTest {
 -    fun checkSwapStatusSendsBearerAuthorizationHeaderAndDepositAddressParameter() =
 +    fun checkSwapStatusDoesNotSendAuthorizationHeaderAndDepositAddressParameter() =
-@@ -100 +115 @@ class KtorNearApiProviderTest {
+@@ -100 +131 @@ class KtorNearApiProviderTest {
 -            assertBearerAuthorization(request)
 +            assertNoAuthorization(request)
-@@ -103,0 +119,110 @@ class KtorNearApiProviderTest {
+@@ -103,0 +135,110 @@ class KtorNearApiProviderTest {
 +    @Test
 +    fun statusAdmissionIsRecheckedAfterClientAcquisitionWithoutChangingItsRoute() = runBlocking {
 +        val wallet = WalletWriteAccess()
@@ -97776,26 +97891,26 @@ index cffe4775f..90f8f8013 100644
 +        }
 +    }
 +
-@@ -116,0 +242,6 @@ class KtorNearApiProviderTest {
+@@ -116,0 +258,6 @@ class KtorNearApiProviderTest {
 +            assertEquals(3, diagnosticEvents.size)
 +            assertTrue(diagnosticEvents[0].startsWith("stage=CLIENT_CREATE "))
 +            assertTrue(diagnosticEvents[1].startsWith("stage=HTTP_REQUEST "))
 +            assertTrue(diagnosticEvents[1].endsWith("status=400"))
 +            assertTrue(diagnosticEvents[2].startsWith("stage=CLIENT_CLOSE "))
 +            assertFalse(diagnosticEvents.any { "boom" in it || "recipient" in it || "refund" in it })
-@@ -138,4 +269,2 @@ class KtorNearApiProviderTest {
+@@ -138,4 +285,2 @@ class KtorNearApiProviderTest {
 -    private fun assertBearerAuthorization(request: HttpRequestData) {
 -        val authorization = request.headers[HttpHeaders.Authorization]
 -        assertNotNull(authorization, "Authorization header must be present")
 -        assertTrue(authorization.startsWith("Bearer "), "Authorization header must be a Bearer token")
 +    private fun assertNoAuthorization(request: HttpRequestData) {
 +        assertNull(request.headers[HttpHeaders.Authorization])
-@@ -155 +284 @@ class KtorNearApiProviderTest {
+@@ -155 +300 @@ class KtorNearApiProviderTest {
 -            appFees = listOf(AppFee(recipient = "affiliate", fee = 75))
 +            appFees = emptyList()
-@@ -172,0 +302 @@ class KtorNearApiProviderTest {
+@@ -172,0 +318 @@ class KtorNearApiProviderTest {
 +            beforeClientCreated()
-@@ -179 +309,5 @@ class KtorNearApiProviderTest {
+@@ -179 +325,5 @@ class KtorNearApiProviderTest {
 -                        headers = headersOf(HttpHeaders.ContentType, responseContentType)
 +                        headers = headersOf(*listOfNotNull(
 +                            HttpHeaders.ContentType to listOf(responseContentType),
@@ -100486,7 +100601,7 @@ index 000000000..5de6d8c86
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapAssetAdmissionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapAssetAdmissionTest.kt
 new file mode 100644
-index 000000000..939a5a4e5
+index 000000000..c9314f7cb
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapAssetAdmissionTest.kt
 @@ -0,0 +1,156 @@
@@ -100612,7 +100727,7 @@ index 000000000..939a5a4e5
 +            }
 +        }
 +        val repository = SwapRepositoryImpl(source, mockk(relaxed = true)).also { it.scope = backgroundScope }
-+        fun quote() = repository.requestFlexInputIntoZec(
++        suspend fun quote() = repository.requestFlexInputIntoZec(
 +            BigDecimal.ONE, "refund", "destination", asset, BigDecimal.ONE
 +        )
 +        repository.requestRefreshAssetsOnce()
@@ -100648,7 +100763,7 @@ index 000000000..939a5a4e5
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapQuoteLifecycleTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapQuoteLifecycleTest.kt
 new file mode 100644
-index 000000000..d09ec4c79
+index 000000000..1010f2cce
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapQuoteLifecycleTest.kt
 @@ -0,0 +1,291 @@
@@ -100901,7 +101016,7 @@ index 000000000..d09ec4c79
 +        assertEquals(3, repository.assets.value.recoveryAssets?.size)
 +    }
 +
-+    private fun requestIncoming(repository: SwapRepositoryImpl, recipient: String = "destination") =
++    private suspend fun requestIncoming(repository: SwapRepositoryImpl, recipient: String = "destination") =
 +        repository.requestFlexInputIntoZec(
 +            amount = BigDecimal("2"),
 +            refundAddress = "refund",
@@ -100910,7 +101025,7 @@ index 000000000..d09ec4c79
 +            slippage = BigDecimal("2")
 +        )
 +
-+    private fun requestOutgoing(repository: SwapRepositoryImpl, destinationAsset: SwapAsset) =
++    private suspend fun requestOutgoing(repository: SwapRepositoryImpl, destinationAsset: SwapAsset) =
 +        repository.requestExactInputQuote(
 +            amount = BigDecimal("2"),
 +            address = "recipient",
@@ -107588,7 +107703,7 @@ index 000000000..bc0e490ee
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCaseTest.kt
-index c01988b65..4c18b93bb 100644
+index c01988b65..4d070c0b1 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCaseTest.kt
 @@ -4,0 +5,14 @@ import cash.z.ecc.android.sdk.type.AddressType
@@ -107610,19 +107725,30 @@ index c01988b65..4c18b93bb 100644
 +import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
 @@ -7,0 +23 @@ import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 +import co.electriccoin.zcash.ui.common.datasource.SwapDataSource
-@@ -21,0 +38 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -10,0 +27 @@ import co.electriccoin.zcash.ui.common.model.FakeSwapQuote
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -21,0 +39,3 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.SwapAssetCacheProvider
-@@ -25,0 +43 @@ import co.electriccoin.zcash.ui.common.repository.SwapRepository
++import co.electriccoin.zcash.ui.common.provider.SwapRequestAdmission
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+@@ -25,0 +46 @@ import co.electriccoin.zcash.ui.common.repository.SwapRepository
 +import co.electriccoin.zcash.ui.common.repository.SwapRepositoryImpl
-@@ -27,0 +46 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
+@@ -27,0 +49 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.ErrorArgs
-@@ -37,0 +57 @@ import kotlinx.coroutines.Dispatchers
+@@ -37,0 +60,2 @@ import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.CancellationException
-@@ -47,0 +68 @@ import kotlin.test.BeforeTest
++import kotlinx.coroutines.NonCancellable
+@@ -38,0 +63 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.currentCoroutineContext
+@@ -40,0 +66 @@ import kotlinx.coroutines.runBlocking
++import kotlinx.coroutines.withContext
+@@ -47,0 +74,2 @@ import kotlin.test.BeforeTest
 +import kotlin.test.assertFailsWith
-@@ -71,0 +93 @@ class RequestSwapQuoteUseCaseTest {
++import kotlin.test.assertTrue
+@@ -71,0 +100,2 @@ class RequestSwapQuoteUseCaseTest {
 +    private val synchronizer = mockk<Synchronizer>()
-@@ -83,0 +106,183 @@ class RequestSwapQuoteUseCaseTest {
++    private val access = AppAccessSession().apply { unlock() }
+@@ -83,0 +114,270 @@ class RequestSwapQuoteUseCaseTest {
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    @Test
 +    fun quoteFinishingAfterExternalNavigationCannotPrepareOrConsumeReview() = runTest(dispatcher) {
@@ -107639,7 +107765,7 @@ index c01988b65..4c18b93bb 100644
 +            )
 +        }
 +        runCurrent()
-+        verify(exactly = 1) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
++        coVerify(exactly = 1) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
 +        active.value = ActiveNavigationEntry("scanner", "Scanner")
 +        runCurrent()
 +        responses.value = result
@@ -107648,6 +107774,67 @@ index c01988b65..4c18b93bb 100644
 +        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
 +        verify(exactly = 0) { swapRepository.consumeReview(any()) }
 +        verify(exactly = 0) { navigationRouter.custom(any()) }
++    }
++
++    @OptIn(ExperimentalCoroutinesApi::class)
++    @Test
++    fun repositoryQuoteStopsAtTheOriginalFormGrantAndWalletBoundaries() = runTest(dispatcher) {
++        for (mode in SwapMode.entries) {
++            val wallet = WalletWriteAccess()
++            val source = ActiveNavigationEntry("quote-form", "Swap", routeActivation = 4L)
++            val active = MutableStateFlow<ActiveNavigationEntry?>(source)
++            val started = CompletableDeferred<Unit>()
++            val resumeTransport = CompletableDeferred<Unit>()
++            var attempted = false
++            every { navigationRouter.activeEntry } returns active
++            val data = mockk<SwapDataSource> {
++                coEvery { requestQuote(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
++                    val admission = checkNotNull(currentCoroutineContext()[SwapRequestAdmission.Key])
++                    withContext(NonCancellable) {
++                        started.complete(Unit)
++                        resumeTransport.await()
++                        attempted = admission.permits()
++                    }
++                    error("Synthetic quote transport ended")
++                }
++            }
++            val repository = SwapRepositoryImpl(data, mockk()).apply {
++                scope = backgroundScope
++                assets.value = SwapAssetsData(data = listOf(btc), zecAsset = zec)
++            }
++            val instance = useCase(SwapQuoteData.Success(flexQuote()), repository = repository, wallet = wallet)
++            val recipient = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
++            val request = launch {
++                when (mode) {
++                    SwapMode.EXACT_INPUT -> instance.requestExactInput(
++                        BigDecimal.ONE, recipient, btc, BigDecimal.ONE, { true }, sourceEntryId = source.id
++                    )
++                    SwapMode.EXACT_OUTPUT -> instance.requestExactOutput(
++                        BigDecimal.ONE, recipient, btc, BigDecimal.ONE, { true }, sourceEntryId = source.id
++                    )
++                    SwapMode.FLEX_INPUT -> instance.requestFlexInputIntoZec(
++                        BigDecimal.ONE, recipient, btc, BigDecimal.ONE, { true }, sourceEntryId = source.id
++                    )
++                }
++            }
++            started.await()
++            assertEquals(SwapQuoteData.Loading, repository.quote.value)
++            when (mode) {
++                SwapMode.EXACT_INPUT -> {
++                    active.value = ActiveNavigationEntry("other", "Other", routeActivation = 5L)
++                    active.value = source.copy(routeActivation = 6L)
++                }
++                SwapMode.EXACT_OUTPUT -> {
++                    access.lock()
++                    access.unlock()
++                }
++                SwapMode.FLEX_INPUT -> wallet.beginReset()
++            }
++            resumeTransport.complete(Unit)
++            request.join()
++            assertFalse(attempted, "$mode must not dispatch from a revoked form")
++            assertEquals(null, repository.quote.value)
++        }
 +    }
 +
 +    @Test
@@ -107660,8 +107847,8 @@ index c01988b65..4c18b93bb 100644
 +        }
 +
 +        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any(), any()) }
-+        verify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
-+        verify(exactly = 0) { swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any()) }
++        coVerify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
++        coVerify(exactly = 0) { swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any()) }
 +    }
 +
 +    @Test
@@ -107684,6 +107871,32 @@ index c01988b65..4c18b93bb 100644
 +        verify(exactly = 1) { swapRepository.consumeReview(result) }
 +    }
 +
++    @Test
++    fun aReadyQuoteCanResumeItsFormButCannotCrossAnAppRelock() = runTest(dispatcher) {
++        val result = SwapQuoteData.Success(flexQuote())
++        val instance = useCase(result)
++        val source = ActiveNavigationEntry("swap-entry", "Swap", routeActivation = 4L)
++        val active = MutableStateFlow<ActiveNavigationEntry?>(source)
++        val pending = PendingNavigation()
++        every { navigationRouter.activeEntry } returns active
++        every { navigationRouter.pendingNavigation } returns pending
++
++        instance.requestFlexInputIntoZec(
++            BigDecimal.ONE, "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", btc, BigDecimal.ONE,
++            canNavigateToSwapQuote = { true }, sourceEntryId = source.id
++        )
++
++        val command = pending.commands.value.getValue(source.id)
++        active.value = source.copy(hostResumed = false)
++        assertTrue(command.isStillAllowed())
++        active.value = source
++        assertTrue(command.isStillAllowed())
++        access.lock()
++        access.unlock()
++        assertFalse(command.isStillAllowed())
++        verify(exactly = 0) { swapRepository.consumeReview(any()) }
++    }
++
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    @Test
 +    fun dismissalWaitsForProposalAndNavigationIsConsumedOnce() = runTest(dispatcher) {
@@ -107700,10 +107913,10 @@ index c01988b65..4c18b93bb 100644
 +        }
 +        every { swapRepository.consumeReview(any()) } answers { readiness.consumeReview(firstArg()) }
 +        every { swapRepository.isReviewCurrent(any()) } answers { readiness.isReviewCurrent(firstArg()) }
-+        every { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) } answers {
++        coEvery { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) } coAnswers {
 +            quoteFlow.value = SwapQuoteData.Success(quote)
 +        }
-+        every { swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any()) } answers {
++        coEvery { swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any()) } coAnswers {
 +            quoteFlow.value = SwapQuoteData.Success(quote)
 +        }
 +        val router = NavigationRouterImpl()
@@ -107806,89 +108019,89 @@ index c01988b65..4c18b93bb 100644
 +        }
 +    }
 +
-@@ -90 +295 @@ class RequestSwapQuoteUseCaseTest {
+@@ -90 +390 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify { zashiProposalRepository.createExactInputSwapProposal(any(), any()) }
 +            coVerify { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
-@@ -98,2 +303,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -98,2 +398,2 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) }
 -            coVerify { keystoneProposalRepository.createPCZTFromProposal() }
 +            coVerify { keystoneProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
 +            coVerify { keystoneProposalRepository.createPCZTFromProposal(any()) }
-@@ -107 +312 @@ class RequestSwapQuoteUseCaseTest {
+@@ -107 +407 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) }
 +            coVerify { ledgerProposalPipeline.createExactInputSwapProposal(any(), any(), any()) }
-@@ -115 +320 @@ class RequestSwapQuoteUseCaseTest {
+@@ -115 +415 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any()) } throws
 +            coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) } throws
-@@ -124 +329 @@ class RequestSwapQuoteUseCaseTest {
+@@ -124 +424 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) } throws
 +            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any(), any()) } throws
-@@ -133 +338 @@ class RequestSwapQuoteUseCaseTest {
+@@ -133 +433 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) } throws
 +            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any(), any()) } throws
-@@ -137,3 +342,3 @@ class RequestSwapQuoteUseCaseTest {
+@@ -137,3 +437,3 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
 -            coVerify(exactly = 1) { keystoneProposalRepository.clear() }
 -            coVerify(exactly = 1) { zashiProposalRepository.clear() }
 +            coVerify(exactly = 0) { ledgerProposalPipeline.clear(any()) }
 +            coVerify(exactly = 0) { keystoneProposalRepository.clear(any()) }
 +            coVerify(exactly = 0) { zashiProposalRepository.clear(any()) }
-@@ -145 +350 @@ class RequestSwapQuoteUseCaseTest {
+@@ -145 +445 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) } throws
 +            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any(), any()) } throws
-@@ -154 +359 @@ class RequestSwapQuoteUseCaseTest {
+@@ -154 +454 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) } throws
 +            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any(), any()) } throws
-@@ -158 +363 @@ class RequestSwapQuoteUseCaseTest {
+@@ -158 +458 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
 +            coVerify(exactly = 0) { ledgerProposalPipeline.clear(any()) }
-@@ -164 +369 @@ class RequestSwapQuoteUseCaseTest {
+@@ -164 +464 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any()) } throws TestException()
 +            coEvery { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) } throws TestException()
-@@ -172 +377,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -172 +472,2 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) } throws TestException()
 +            coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), any(), any()) } throws
 +                TestException()
-@@ -180 +386 @@ class RequestSwapQuoteUseCaseTest {
+@@ -180 +481 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) } throws TestException()
 +            coEvery { ledgerProposalPipeline.createExactInputSwapProposal(any(), any(), any()) } throws TestException()
-@@ -183 +389 @@ class RequestSwapQuoteUseCaseTest {
+@@ -183 +484 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
 +            coVerify(exactly = 0) { ledgerProposalPipeline.clear(any()) }
-@@ -202 +408 @@ class RequestSwapQuoteUseCaseTest {
+@@ -202 +503 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify { zashiProposalRepository.createExactOutputSwapProposal(any(), any()) }
 +            coVerify { zashiProposalRepository.createExactOutputSwapProposal(any(), any(), any()) }
-@@ -210,2 +416,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -210,2 +511,2 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify { keystoneProposalRepository.createExactOutputSwapProposal(any(), any()) }
 -            coVerify { keystoneProposalRepository.createPCZTFromProposal() }
 +            coVerify { keystoneProposalRepository.createExactOutputSwapProposal(any(), any(), any()) }
 +            coVerify { keystoneProposalRepository.createPCZTFromProposal(any()) }
-@@ -219 +425 @@ class RequestSwapQuoteUseCaseTest {
+@@ -219 +520 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify { ledgerProposalPipeline.createExactOutputSwapProposal(any(), any()) }
 +            coVerify { ledgerProposalPipeline.createExactOutputSwapProposal(any(), any(), any()) }
-@@ -227 +433 @@ class RequestSwapQuoteUseCaseTest {
+@@ -227 +528 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any()) } throws
 +            coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any(), any()) } throws
-@@ -236 +442 @@ class RequestSwapQuoteUseCaseTest {
+@@ -236 +537 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any()) } throws
 +            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any(), any()) } throws
-@@ -245 +451 @@ class RequestSwapQuoteUseCaseTest {
+@@ -245 +546 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any()) } throws
 +            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any(), any()) } throws
-@@ -254 +460,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -254 +555,2 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any()) } throws TestException()
 +            coEvery { zashiProposalRepository.createExactOutputSwapProposal(any(), any(), any()) } throws
 +                TestException()
-@@ -262 +469,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -262 +564,2 @@ class RequestSwapQuoteUseCaseTest {
 -            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any()) } throws TestException()
 +            coEvery { keystoneProposalRepository.createExactOutputSwapProposal(any(), any(), any()) } throws
 +                TestException()
-@@ -281,2 +489,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -281,2 +584,2 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any()) }
 -            coVerify(exactly = 0) { keystoneProposalRepository.createExactInputSwapProposal(any(), any()) }
 +            coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
 +            coVerify(exactly = 0) { keystoneProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
-@@ -297,4 +505,4 @@ class RequestSwapQuoteUseCaseTest {
+@@ -297,4 +600,4 @@ class RequestSwapQuoteUseCaseTest {
 -            coVerify(exactly = 0) { ledgerProposalPipeline.createExactInputSwapProposal(any(), any()) }
 -            coVerify(exactly = 1) { ledgerProposalPipeline.clear() }
 -            coVerify(exactly = 1) { keystoneProposalRepository.clear() }
@@ -107897,16 +108110,16 @@ index c01988b65..4c18b93bb 100644
 +            coVerify(exactly = 0) { ledgerProposalPipeline.clear(any()) }
 +            coVerify(exactly = 0) { keystoneProposalRepository.clear(any()) }
 +            coVerify(exactly = 0) { zashiProposalRepository.clear(any()) }
-@@ -308 +516 @@ class RequestSwapQuoteUseCaseTest {
+@@ -308 +611 @@ class RequestSwapQuoteUseCaseTest {
 -            verify(exactly = 1) { swapRepository.clearQuote() }
 +            verify(exactly = 1) { swapRepository.clearQuote(any()) }
-@@ -361 +569 @@ class RequestSwapQuoteUseCaseTest {
+@@ -361 +664 @@ class RequestSwapQuoteUseCaseTest {
 -                    address = "destination",
 +                    address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -367 +575 @@ class RequestSwapQuoteUseCaseTest {
+@@ -367 +670 @@ class RequestSwapQuoteUseCaseTest {
 -            verify(exactly = 0) { swapRepository.clearQuote() }
 +            verify(exactly = 0) { swapRepository.clearQuote(any()) }
-@@ -404,0 +613,94 @@ class RequestSwapQuoteUseCaseTest {
+@@ -404,0 +708,94 @@ class RequestSwapQuoteUseCaseTest {
 +    @Test
 +    fun incomingQuotesUseIndependentShieldedRecipients() =
 +        runBlocking {
@@ -107974,7 +108187,7 @@ index c01988b65..4c18b93bb 100644
 +            instance.exactInput()
 +            instance.exactOutput()
 +            instance.flex()
-+            verify(exactly = 0) {
++            coVerify(exactly = 0) {
 +                swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
 +                swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
 +                swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
@@ -108001,7 +108214,7 @@ index c01988b65..4c18b93bb 100644
 +        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
 +    }
 +
-@@ -406,0 +709,96 @@ class RequestSwapQuoteUseCaseTest {
+@@ -406,0 +804,96 @@ class RequestSwapQuoteUseCaseTest {
 +    @Test
 +    fun invalidRecipientsStopEveryModeBeforeFreshAddressOrProvider() = runBlocking {
 +        val instance = useCase(SwapQuoteData.Error(SwapMode.EXACT_INPUT, TestException()))
@@ -108009,7 +108222,7 @@ index c01988b65..4c18b93bb 100644
 +        instance.requestExactOutput(BigDecimal.ONE, "invalid private value", btc, BigDecimal.ONE, { true })
 +        instance.requestFlexInputIntoZec(BigDecimal.ONE, "invalid private value", btc, BigDecimal.ONE, { true })
 +        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
-+        verify(exactly = 0) {
++        coVerify(exactly = 0) {
 +            swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
 +            swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
 +            swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
@@ -108029,7 +108242,7 @@ index c01988b65..4c18b93bb 100644
 +            contactNetwork = "eth"
 +        )
 +        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
-+        verify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
++        coVerify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
 +        assertNavigatedToError()
 +    }
 +
@@ -108039,7 +108252,7 @@ index c01988b65..4c18b93bb 100644
 +        instance.requestExactOutput(
 +            BigDecimal("0.75"), "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=0.5", btc, BigDecimal.ONE, { true }
 +        )
-+        verify {
++        coVerify {
 +            swapRepository.requestExactOutputQuote(
 +                BigDecimal("0.75"), "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "deposit", btc, BigDecimal.ONE
 +            )
@@ -108054,7 +108267,7 @@ index c01988b65..4c18b93bb 100644
 +        instance.requestExactInput(BigDecimal.ONE, request, btc, BigDecimal.ONE, { true })
 +        instance.requestFlexInputIntoZec(BigDecimal.ONE, request, btc, BigDecimal.ONE, { true })
 +        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
-+        verify(exactly = 0) {
++        coVerify(exactly = 0) {
 +            swapRepository.requestExactOutputQuote(any(), any(), any(), any(), any())
 +            swapRepository.requestExactInputQuote(any(), any(), any(), any(), any())
 +            swapRepository.requestFlexInputIntoZec(any(), any(), any(), any(), any(), any())
@@ -108067,7 +108280,7 @@ index c01988b65..4c18b93bb 100644
 +        instance.requestExactInput(
 +            BigDecimal.ONE, " bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT ", btc, BigDecimal.ONE, { true }
 +        )
-+        verify {
++        coVerify {
 +            swapRepository.requestExactInputQuote(
 +                BigDecimal.ONE, "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "deposit", btc, BigDecimal.ONE
 +            )
@@ -108094,11 +108307,11 @@ index c01988b65..4c18b93bb 100644
 +        instance.requestExactInput(BigDecimal.ONE, recipient, zec, BigDecimal.ONE, { true })
 +        coVerify(exactly = 1) { synchronizer.validateAddress(recipient) }
 +        coVerify(exactly = 0) { accountDataSource.requestNextShieldedAddress(any()) }
-+        verify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
++        coVerify(exactly = 0) { swapRepository.requestExactInputQuote(any(), any(), any(), any(), any()) }
 +        assertNavigatedToError()
 +    }
 +
-@@ -445 +843,73 @@ class RequestSwapQuoteUseCaseTest {
+@@ -445 +938,73 @@ class RequestSwapQuoteUseCaseTest {
 -    private fun zodl(): WalletAccount = mockk<ZodlAccount> { every { isSpendable } returns true }
 +    @Test
 +    fun providerDelayCannotBindAnOutgoingRefundToOneAccountAndDebitAnother() = runTest {
@@ -108173,35 +108386,36 @@ index c01988b65..4c18b93bb 100644
 +        every { isSpendable } returns true
 +        every { isSelected } returns true
 +    }
-@@ -447 +917,4 @@ class RequestSwapQuoteUseCaseTest {
+@@ -447 +1012,4 @@ class RequestSwapQuoteUseCaseTest {
 -    private fun keystone(): WalletAccount = mockk<KeystoneAccount> { every { isSpendable } returns true }
 +    private fun keystone(): WalletAccount = mockk<KeystoneAccount> {
 +        every { isSpendable } returns true
 +        every { isSelected } returns true
 +    }
-@@ -449 +922,4 @@ class RequestSwapQuoteUseCaseTest {
+@@ -449 +1017,4 @@ class RequestSwapQuoteUseCaseTest {
 -    private fun ledger(): WalletAccount = mockk<LedgerAccount> { every { isSpendable } returns true }
 +    private fun ledger(): WalletAccount = mockk<LedgerAccount> {
 +        every { isSpendable } returns true
 +        every { isSelected } returns true
 +    }
-@@ -454 +930 @@ class RequestSwapQuoteUseCaseTest {
+@@ -454 +1025 @@ class RequestSwapQuoteUseCaseTest {
 -            address = "destination",
 +            address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -463 +939 @@ class RequestSwapQuoteUseCaseTest {
+@@ -463 +1034 @@ class RequestSwapQuoteUseCaseTest {
 -            address = "destination",
 +            address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -472 +948 @@ class RequestSwapQuoteUseCaseTest {
+@@ -472 +1043 @@ class RequestSwapQuoteUseCaseTest {
 -            refundAddress = "refund",
 +            refundAddress = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -485 +961,2 @@ class RequestSwapQuoteUseCaseTest {
+@@ -485 +1056,3 @@ class RequestSwapQuoteUseCaseTest {
 -        selectedAccount: WalletAccount = zodl()
 +        selectedAccount: WalletAccount = zodl(),
 +        repository: SwapRepository = swapRepository,
-@@ -487,0 +965,2 @@ class RequestSwapQuoteUseCaseTest {
++        wallet: WalletWriteAccess = WalletWriteAccess(),
+@@ -487,0 +1061,2 @@ class RequestSwapQuoteUseCaseTest {
 +        every { swapRepository.markReviewReady(any()) } returns true
 +        every { swapRepository.consumeReview(any()) } returns quoteData
-@@ -492,3 +971,7 @@ class RequestSwapQuoteUseCaseTest {
+@@ -492,3 +1067,7 @@ class RequestSwapQuoteUseCaseTest {
 -        val synchronizer = mockk<Synchronizer> { coEvery { validateAddress(any()) } returns AddressType.Unified }
 -        val synchronizerProvider = mockk<SynchronizerProvider> { coEvery { getSynchronizer() } returns synchronizer }
 -        coEvery { accountDataSource.requestNextShieldedAddress() } returns shieldedAddress
@@ -108212,18 +108426,23 @@ index c01988b65..4c18b93bb 100644
 +        coEvery {
 +            accountDataSource.requestNextShieldedAddress(requireFresh = true, account = any())
 +        } returns shieldedAddress
-@@ -495,0 +979 @@ class RequestSwapQuoteUseCaseTest {
+@@ -495,0 +1075 @@ class RequestSwapQuoteUseCaseTest {
 +        every { accountDataSource.allAccounts } returns MutableStateFlow(listOf(selectedAccount))
-@@ -499 +983 @@ class RequestSwapQuoteUseCaseTest {
+@@ -499 +1079 @@ class RequestSwapQuoteUseCaseTest {
 -            swapRepository = swapRepository,
 +            swapRepository = repository,
-@@ -518 +1002 @@ class RequestSwapQuoteUseCaseTest {
+@@ -504 +1084,3 @@ class RequestSwapQuoteUseCaseTest {
+-            synchronizerProvider = synchronizerProvider
++            synchronizerProvider = synchronizerProvider,
++            appAccessSession = access,
++            walletWriteAccess = wallet,
+@@ -518 +1100 @@ class RequestSwapQuoteUseCaseTest {
 -        destinationAddress: String = "destination",
 +        destinationAddress: String = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -541 +1025 @@ class RequestSwapQuoteUseCaseTest {
+@@ -541 +1123 @@ class RequestSwapQuoteUseCaseTest {
 -        destinationAddress: String = "destination",
 +        destinationAddress: String = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -559 +1043 @@ class RequestSwapQuoteUseCaseTest {
+@@ -559 +1141 @@ class RequestSwapQuoteUseCaseTest {
 -        refundAddress: String = "refund",
 +        refundAddress: String = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SaveORSwapUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SaveORSwapUseCaseTest.kt
@@ -110280,7 +110499,7 @@ index 9e55e6f64..8d0846800 100644
 +        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
-index 1d445dd11..2bff5b64f 100644
+index 1d445dd11..c88e87876 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
 @@ -6 +6 @@ import cash.z.ecc.android.sdk.type.AddressType
@@ -110380,42 +110599,44 @@ index 1d445dd11..2bff5b64f 100644
 +        check(requireNotNull(errors.argsFor(route.captured)).isViewOnlyError())
 +        assertNoProposalCreated()
 +    }
-@@ -173,2 +172,2 @@ class ViewOnlySpendGuardTest {
+@@ -168,0 +168 @@ class ViewOnlySpendGuardTest {
++                    appAccessSession = AppAccessSession().apply { unlock() },
+@@ -173,2 +173,2 @@ class ViewOnlySpendGuardTest {
 -                address = "address",
 -                selectedAsset = mockk(relaxed = true),
 +                address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
 +                selectedAsset = SwapAssetTestFixture.asset(),
-@@ -195,0 +195,2 @@ class ViewOnlySpendGuardTest {
+@@ -195,0 +196,2 @@ class ViewOnlySpendGuardTest {
 +                    walletWriteAccess = WalletWriteAccess(),
 +                    appAccessSession = AppAccessSession().apply { unlock() },
-@@ -198 +199 @@ class ViewOnlySpendGuardTest {
+@@ -198 +200 @@ class ViewOnlySpendGuardTest {
 -            useCase(closeCurrentScreen = true)
 +            useCase.confirm(viewOnly, closeCurrentScreen = true)()
-@@ -201,3 +202,3 @@ class ViewOnlySpendGuardTest {
+@@ -201,3 +203,3 @@ class ViewOnlySpendGuardTest {
 -            coVerify(exactly = 0) { zashiProposalRepository.createShieldProposal() }
 -            coVerify(exactly = 0) { keystoneProposalRepository.createShieldProposal() }
 -            coVerify(exactly = 0) { ledgerProposalPipeline.createShieldProposal() }
 +            coVerify(exactly = 0) { zashiProposalRepository.createShieldProposal(any()) }
 +            coVerify(exactly = 0) { keystoneProposalRepository.createShieldProposal(any()) }
 +            coVerify(exactly = 0) { ledgerProposalPipeline.createShieldProposal(any()) }
-@@ -234,0 +236 @@ class ViewOnlySpendGuardTest {
+@@ -234,0 +237 @@ class ViewOnlySpendGuardTest {
 +                    keystoneProposalRepository = mockk(relaxed = true),
-@@ -254 +255,0 @@ class ViewOnlySpendGuardTest {
+@@ -254 +256,0 @@ class ViewOnlySpendGuardTest {
 -                    metadataRepository = mockk(relaxed = true),
-@@ -257,0 +259,2 @@ class ViewOnlySpendGuardTest {
+@@ -257,0 +260,2 @@ class ViewOnlySpendGuardTest {
 +                    appAccess = co.electriccoin.zcash.ui.common.model.AppAccessSession().apply { unlock() },
 +                    wallet = co.electriccoin.zcash.ui.common.provider.WalletWriteAccess(),
-@@ -260 +263 @@ class ViewOnlySpendGuardTest {
+@@ -260 +264 @@ class ViewOnlySpendGuardTest {
 -            useCase()
 +            useCase(null)
-@@ -263 +266 @@ class ViewOnlySpendGuardTest {
+@@ -263 +267 @@ class ViewOnlySpendGuardTest {
 -            coVerify(exactly = 0) { zashiProposalRepository.getTransactionProposal() }
 +            verify(exactly = 0) { zashiProposalRepository.transactionProposal }
-@@ -342 +345,2 @@ class ViewOnlySpendGuardTest {
+@@ -342 +346,2 @@ class ViewOnlySpendGuardTest {
 -                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError)
 +                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError),
 +                review = mockk(),
-@@ -351,2 +355,8 @@ class ViewOnlySpendGuardTest {
+@@ -351,2 +356,8 @@ class ViewOnlySpendGuardTest {
 -                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError)
 -            )(mockk())
 +                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError),
@@ -110426,25 +110647,25 @@ index 1d445dd11..2bff5b64f 100644
 +                every { canSendAgain } returns true
 +                every { transaction } returns mockk { every { accountUuid } returns null }
 +            }, "fixture-send")
-@@ -357 +367 @@ class ViewOnlySpendGuardTest {
+@@ -357 +368 @@ class ViewOnlySpendGuardTest {
 -            verify(exactly = 0) { prefillSend.requestFromTransactionDetail(any()) }
 +            verify(exactly = 0) { prefillSend.requestFromTransactionDetail(any(), any()) }
-@@ -368,2 +378 @@ class ViewOnlySpendGuardTest {
+@@ -368,2 +379 @@ class ViewOnlySpendGuardTest {
 -                    isServerSelectionAutomaticProvider = mockk(),
 -                    persistableWalletProvider = mockk(),
 +                    walletServerSelectionProvider = mockk(),
-@@ -373 +382 @@ class ViewOnlySpendGuardTest {
+@@ -373 +383 @@ class ViewOnlySpendGuardTest {
 -            assertViewOnly(assertFailsWith { dataSource.createShieldProposal(viewOnly) })
 +            assertViewOnly(assertFailsWith { dataSource.createShieldProposal(ShieldingApproval(viewOnly) { true }) })
-@@ -387,2 +396 @@ class ViewOnlySpendGuardTest {
+@@ -387,2 +397 @@ class ViewOnlySpendGuardTest {
 -                    isServerSelectionAutomaticProvider = mockk(),
 -                    persistableWalletProvider = mockk(),
 +                    walletServerSelectionProvider = mockk(),
-@@ -416,0 +425,3 @@ class ViewOnlySpendGuardTest {
+@@ -416,0 +426,3 @@ class ViewOnlySpendGuardTest {
 +        coVerify(exactly = 0) { zashiProposalRepository.preparePayment(any(), any()) }
 +        coVerify(exactly = 0) { keystoneProposalRepository.preparePayment(any(), any()) }
 +        coVerify(exactly = 0) { ledgerProposalPipeline.preparePayment(any(), any()) }
-@@ -419 +430 @@ class ViewOnlySpendGuardTest {
+@@ -419 +431 @@ class ViewOnlySpendGuardTest {
 -        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any()) }
 +        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt
@@ -117096,11 +117317,13 @@ index 000000000..1aa299e4a
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayAtomicAmountTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayAtomicAmountTest.kt
 new file mode 100644
-index 000000000..22205756b
+index 000000000..c58566ea2
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayAtomicAmountTest.kt
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,225 @@
 +package co.electriccoin.zcash.ui.screen.pay
++
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +
 +import androidx.lifecycle.viewModelScope
 +import cash.z.ecc.android.sdk.model.FiatCurrency
@@ -117207,6 +117430,7 @@ index 000000000..22205756b
 +                ledgerProposalPipeline = mockk(),
 +                accountDataSource = accountDataSource,
 +                synchronizerProvider = mockk(),
++                appAccessSession = AppAccessSession().apply { unlock() },
 +            )
 +            val vm = PayVM(
 +                getCuratedSwapAssetsUseCase = mockk<GetCuratedSwapAssetsUseCase> {
@@ -117324,11 +117548,13 @@ index 000000000..22205756b
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayCatalogDriftReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayCatalogDriftReviewTest.kt
 new file mode 100644
-index 000000000..20231c37d
+index 000000000..281378519
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/CrossPayCatalogDriftReviewTest.kt
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,186 @@
 +package co.electriccoin.zcash.ui.screen.pay
++
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +
 +import androidx.lifecycle.viewModelScope
 +import cash.z.ecc.android.sdk.model.FiatCurrency
@@ -117441,6 +117667,7 @@ index 000000000..20231c37d
 +                        "synthetic-refund-address"
 +                },
 +                synchronizerProvider = mockk(),
++                appAccessSession = AppAccessSession().apply { unlock() },
 +            )
 +            val vm = PayVM(
 +                getCuratedSwapAssetsUseCase = curated,
@@ -118389,11 +118616,13 @@ index 73415ae6a..da2391308 100644
 +                requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/SwapRequestCancellationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/SwapRequestCancellationTest.kt
 new file mode 100644
-index 000000000..5609b1160
+index 000000000..80e4910f6
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/pay/SwapRequestCancellationTest.kt
-@@ -0,0 +1,444 @@
+@@ -0,0 +1,447 @@
 +package co.electriccoin.zcash.ui.screen.pay
++
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +
 +import androidx.compose.ui.text.TextRange
 +import androidx.lifecycle.viewModelScope
@@ -118611,6 +118840,7 @@ index 000000000..5609b1160
 +                synchronizerProvider = mockk<SynchronizerProvider> {
 +                    coEvery { getSynchronizer() } returns synchronizer
 +                },
++                appAccessSession = AppAccessSession().apply { unlock() },
 +            )
 +            val curated = mockk<GetCuratedSwapAssetsUseCase> {
 +                every { observe() } returns flowOf(assets)

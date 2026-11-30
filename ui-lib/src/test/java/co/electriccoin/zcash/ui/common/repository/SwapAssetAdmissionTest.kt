@@ -120,7 +120,7 @@ class SwapAssetAdmissionTest {
             }
         }
         val repository = SwapRepositoryImpl(source, mockk(relaxed = true)).also { it.scope = backgroundScope }
-        fun quote() = repository.requestFlexInputIntoZec(
+        suspend fun quote() = repository.requestFlexInputIntoZec(
             BigDecimal.ONE, "refund", "destination", asset, BigDecimal.ONE
         )
         repository.requestRefreshAssetsOnce()

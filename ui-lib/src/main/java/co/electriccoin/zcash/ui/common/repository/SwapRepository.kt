@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 @Suppress("TooManyFunctions")
 interface SwapRepository {
@@ -64,7 +65,7 @@ interface SwapRepository {
 
     suspend fun requestRefreshAssetsOnce()
 
-    fun requestExactInputQuote(
+    suspend fun requestExactInputQuote(
         amount: BigDecimal,
         address: String,
         refundAddress: String,
@@ -72,7 +73,7 @@ interface SwapRepository {
         slippage: BigDecimal
     )
 
-    fun requestExactOutputQuote(
+    suspend fun requestExactOutputQuote(
         amount: BigDecimal,
         address: String,
         refundAddress: String,
@@ -80,7 +81,7 @@ interface SwapRepository {
         slippage: BigDecimal
     )
 
-    fun requestFlexInputIntoZec(
+    suspend fun requestFlexInputIntoZec(
         amount: BigDecimal,
         refundAddress: String,
         destinationAddress: String,
@@ -344,7 +345,7 @@ class SwapRepositoryImpl(
         }
     }
 
-    override fun requestExactInputQuote(
+    override suspend fun requestExactInputQuote(
         amount: BigDecimal,
         address: String,
         refundAddress: String,
@@ -361,7 +362,7 @@ class SwapRepositoryImpl(
         )
     }
 
-    override fun requestExactOutputQuote(
+    override suspend fun requestExactOutputQuote(
         amount: BigDecimal,
         address: String,
         refundAddress: String,
@@ -379,7 +380,7 @@ class SwapRepositoryImpl(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    override fun requestFlexInputIntoZec(
+    override suspend fun requestFlexInputIntoZec(
         amount: BigDecimal,
         refundAddress: String,
         destinationAddress: String,
@@ -459,7 +460,7 @@ class SwapRepositoryImpl(
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun requestSwapFromZecQuote(
+    private suspend fun requestSwapFromZecQuote(
         amount: BigDecimal,
         address: String,
         mode: SwapMode,
@@ -646,7 +647,10 @@ class SwapRepositoryImpl(
     }
 
     /** Loading is visible before callers collect a result; old jobs cannot publish into a new request. */
-    private fun launchQuoteRequest(block: suspend (RequestId) -> Unit) {
+    private suspend fun launchQuoteRequest(block: suspend (RequestId) -> Unit) {
+        val admission = currentCoroutineContext()[SwapRequestAdmission.Key]
+        val parent = admission?.quoteParent
+        val context = if (admission != null && parent != null) admission + parent else EmptyCoroutineContext
         val job =
             synchronized(this) {
                 val generation = quoteGeneration.advance()
@@ -654,12 +658,30 @@ class SwapRepositoryImpl(
                 quote.value = SwapQuoteData.Loading
                 readyReview = null
                 consumedReview = null
-                scope.launch(start = CoroutineStart.LAZY) { block(generation) }.also { requestQuoteJob = it }
+                scope.launch(context, start = CoroutineStart.LAZY) { block(generation) }.also { request ->
+                    requestQuoteJob = request
+                    if (parent != null) {
+                        request.invokeOnCompletion { failure ->
+                            if (failure is CancellationException) retireCancelledQuote(generation, parent)
+                        }
+                    }
+                }
             }
         job.start()
     }
 
-    private fun publishQuote(generation: RequestId, result: SwapQuoteData) {
+    private fun retireCancelledQuote(generation: RequestId, parent: Job) {
+        synchronized(this) {
+            if (quoteGeneration.isCurrent(generation) && consumedReview == null) clearQuote()
+        }
+        parent.cancel()
+    }
+
+    private suspend fun publishQuote(generation: RequestId, result: SwapQuoteData) {
+        currentCoroutineContext().ensureActive()
+        if (currentCoroutineContext()[SwapRequestAdmission.Key]?.permits() == false) {
+            throw CancellationException("Swap quote owner changed")
+        }
         if (result is SwapQuoteData.Success) result.canFund(kotlin.time.Clock.System.now())
         synchronized(this) {
             if (quoteGeneration.isCurrent(generation)) {

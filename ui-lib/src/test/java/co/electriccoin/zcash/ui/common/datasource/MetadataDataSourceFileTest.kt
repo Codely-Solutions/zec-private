@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.ActivityMapper
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SubmitResult
@@ -612,6 +613,7 @@ class MetadataDataSourceFileTest {
         val router = mockk<NavigationRouter>(relaxed = true)
         val request = RequestSwapQuoteUseCase(
             router, NavigateToErrorUseCase(router), swaps, mockk(), mockk(), mockk(), accounts, mockk(),
+            appAccessSession = AppAccessSession().apply { unlock() },
             walletWriteAccess = ownership,
         )
         val pending = async {

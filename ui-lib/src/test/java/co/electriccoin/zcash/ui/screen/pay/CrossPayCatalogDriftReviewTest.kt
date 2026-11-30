@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.pay
 
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -111,6 +113,7 @@ class CrossPayCatalogDriftReviewTest {
                         "synthetic-refund-address"
                 },
                 synchronizerProvider = mockk(),
+                appAccessSession = AppAccessSession().apply { unlock() },
             )
             val vm = PayVM(
                 getCuratedSwapAssetsUseCase = curated,

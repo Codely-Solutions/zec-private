@@ -165,6 +165,7 @@ class ViewOnlySpendGuardTest {
                     ledgerProposalPipeline = ledgerProposalPipeline,
                     accountDataSource = accountDataSource,
                     synchronizerProvider = mockk(),
+                    appAccessSession = AppAccessSession().apply { unlock() },
                 )
 
             useCase.requestExactInput(

@@ -247,7 +247,7 @@ class SwapQuoteLifecycleTest {
         assertEquals(3, repository.assets.value.recoveryAssets?.size)
     }
 
-    private fun requestIncoming(repository: SwapRepositoryImpl, recipient: String = "destination") =
+    private suspend fun requestIncoming(repository: SwapRepositoryImpl, recipient: String = "destination") =
         repository.requestFlexInputIntoZec(
             amount = BigDecimal("2"),
             refundAddress = "refund",
@@ -256,7 +256,7 @@ class SwapQuoteLifecycleTest {
             slippage = BigDecimal("2")
         )
 
-    private fun requestOutgoing(repository: SwapRepositoryImpl, destinationAsset: SwapAsset) =
+    private suspend fun requestOutgoing(repository: SwapRepositoryImpl, destinationAsset: SwapAsset) =
         repository.requestExactInputQuote(
             amount = BigDecimal("2"),
             address = "recipient",
