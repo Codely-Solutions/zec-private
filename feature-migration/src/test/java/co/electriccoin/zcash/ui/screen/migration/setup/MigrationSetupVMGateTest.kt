@@ -243,6 +243,36 @@ class MigrationSetupVMGateTest {
         }
 
     @Test
+    fun retiredPlanKeepsItsConfirmedImmediateModeWhenTheFirstTipArrives() =
+        runTest(UnconfinedTestDispatcher(scheduler)) {
+            val owner = spendable.sdkAccount.accountUuid.toStorageKeyId()
+            val finished = CompletableDeferred<Unit>()
+            val expected = MigrationReviewArgs(MigrationMode.IMMEDIATE, owner)
+            val destination = mockk<GetMigrationPrivacyOrReviewDestinationUseCase> {
+                coEvery { this@mockk(MigrationMode.IMMEDIATE, expectedOwner = owner) } coAnswers {
+                    finished.await()
+                    expected
+                }
+            }
+            val replan = mockk<MigrationReplanAccess> { coEvery { capture(owner) } returns { true } }
+            val router = mockk<NavigationRouter>(relaxed = true)
+            val gateChanges = ArrayDeque(listOf(unsynced, open))
+            val setup = vm(router, destination, MigrationSetupArgs(owner), replan) {
+                if (gateChanges.size > 1) gateChanges.removeFirst() else gateChanges.first()
+            }
+            backgroundScope.launch { setup.state.collect { } }
+            assertNotNull(setup.state.value.content).onConfirm()
+            advanceTimeBy(3_001L)
+
+            val confirming = assertNotNull(setup.state.value.content)
+            assertEquals(MigrationSetupGate.Open, confirming.gate)
+            assertEquals(MigrationMode.IMMEDIATE, confirming.mode)
+            assertTrue(confirming.isConfirming)
+            finished.complete(Unit)
+            verify(exactly = 1) { router.forward(expected) }
+        }
+
+    @Test
     fun aTapFromTheOldChoiceCannotConfirmADifferentModeAfterTheGateOpens() =
         runTest(UnconfinedTestDispatcher(scheduler)) {
             val router = mockk<NavigationRouter>(relaxed = true)

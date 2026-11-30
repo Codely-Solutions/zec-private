@@ -12256,7 +12256,7 @@ index 414f1efe9..06cf14d8c 100644
 @@ -15,0 +16 @@ data class MigrationSetupState(
 +    val isConfirming: Boolean = false,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVM.kt
-index e84eff32e..f63436dc3 100644
+index e84eff32e..0272b078f 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
@@ -12341,12 +12341,12 @@ index e84eff32e..f63436dc3 100644
 +    private fun onConfirm(mode: MigrationMode) = confirmLce.guardLoading {
 +        val currentGate = gate.value ?: return@guardLoading
 +        if (effectiveMigrationMode(selectedMode.value, currentGate) != mode) return@guardLoading
++        // Keep the confirmed choice if the first synced tip changes what the gate offers.
++        if (mode == MigrationMode.IMMEDIATE) selectedMode.value = mode
 +        val original = args.retiredPlanOwner
 +        when {
 +            original != null -> continueRetiredPlan(mode, original)
 +            mode == MigrationMode.IMMEDIATE -> {
-+                // The user confirmed Immediate even if the sync gate temporarily made it the default.
-+                selectedMode.value = mode
 +                confirmLce.execute {
 +                    val destination = getMigrationPrivacyOrReviewDestination(mode)
 +                    navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { selectedMode.value == mode }) {
@@ -14024,7 +14024,7 @@ index 5a7def039..bdf7782ba 100644
 +        this == expected
 +    }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/di/MigrationKoinGraphSmokeTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/di/MigrationKoinGraphSmokeTest.kt
-index 698a60fbd..66791cab1 100644
+index 698a60fbd..d8c5fedfc 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/di/MigrationKoinGraphSmokeTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/di/MigrationKoinGraphSmokeTest.kt
 @@ -32,0 +33 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -14041,83 +14041,86 @@ index 698a60fbd..66791cab1 100644
 @@ -64,0 +67,2 @@ import co.electriccoin.zcash.ui.common.usecase.ViewTransactionDetailAfterSuccess
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 +import co.electriccoin.zcash.ui.screen.migration.battery.MigrationBatteryArgs
-@@ -70,0 +75 @@ import co.electriccoin.zcash.ui.screen.migration.howitworks.MigrationHowItWorksV
+@@ -70,0 +75,2 @@ import co.electriccoin.zcash.ui.screen.migration.howitworks.MigrationHowItWorksV
++import co.electriccoin.zcash.ui.screen.migration.howitworks.MigrationHowItWorksArgs
 +import co.electriccoin.zcash.ui.screen.migration.invalid.MigrationTransferInvalidArgs
-@@ -76,0 +82 @@ import co.electriccoin.zcash.ui.screen.migration.lockexplainer.MigrationLockExpl
+@@ -76,0 +83 @@ import co.electriccoin.zcash.ui.screen.migration.lockexplainer.MigrationLockExpl
 +import co.electriccoin.zcash.ui.screen.migration.notification.MigrationNotificationArgs
-@@ -79,0 +86 @@ import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyVM
+@@ -79,0 +87 @@ import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyVM
 +import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
-@@ -82,0 +90 @@ import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewVM
+@@ -82,0 +91 @@ import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewVM
 +import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledArgs
-@@ -83,0 +92 @@ import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledVM
+@@ -83,0 +93 @@ import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledVM
 +import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingArgs
-@@ -87,0 +97 @@ import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessVM
+@@ -85,0 +96 @@ import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupVM
++import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
+@@ -87,0 +99 @@ import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessVM
 +import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureArgs
-@@ -89,0 +100 @@ import co.electriccoin.zcash.work.MigrationScheduler
+@@ -89,0 +102 @@ import co.electriccoin.zcash.work.MigrationScheduler
 +import co.electriccoin.zcash.work.MigrationDriveOnce
-@@ -96,0 +108 @@ import org.koin.core.KoinApplication
+@@ -96,0 +110 @@ import org.koin.core.KoinApplication
 +import org.koin.core.parameter.parametersOf
-@@ -133,0 +146 @@ class MigrationKoinGraphSmokeTest {
+@@ -133,0 +148 @@ class MigrationKoinGraphSmokeTest {
 +                single<ResetProgressStore> { mockk(relaxed = true) }
-@@ -153,0 +167 @@ class MigrationKoinGraphSmokeTest {
+@@ -153,0 +169 @@ class MigrationKoinGraphSmokeTest {
 +                factory { mockk<MigrationDriveOnce>(relaxed = true) }
-@@ -156 +169,0 @@ class MigrationKoinGraphSmokeTest {
+@@ -156 +171,0 @@ class MigrationKoinGraphSmokeTest {
 -                single<PendingMigrationTorFailureDecisionRepository> { mockk(relaxed = true) }
-@@ -162,0 +176 @@ class MigrationKoinGraphSmokeTest {
+@@ -162,0 +178 @@ class MigrationKoinGraphSmokeTest {
 +                single<AccountDataSource> { mockk(relaxed = true) }
-@@ -167,0 +182 @@ class MigrationKoinGraphSmokeTest {
+@@ -167,0 +184 @@ class MigrationKoinGraphSmokeTest {
 +                single { WalletActionAccess(AppAccessSession(), WalletWriteAccess(), get()) }
-@@ -173 +187,0 @@ class MigrationKoinGraphSmokeTest {
+@@ -173 +189,0 @@ class MigrationKoinGraphSmokeTest {
 -                single<HasLockedOrchardDustStorageProvider> { mockk(relaxed = true) }
-@@ -183 +197 @@ class MigrationKoinGraphSmokeTest {
+@@ -183 +199 @@ class MigrationKoinGraphSmokeTest {
 -                factory { MigrationCustomServerTorArgs(mode = MigrationMode.AUTOMATIC) }
 +                factory { MigrationCustomServerTorArgs(MigrationMode.AUTOMATIC, "review-account") }
-@@ -186 +200,3 @@ class MigrationKoinGraphSmokeTest {
+@@ -186 +202,3 @@ class MigrationKoinGraphSmokeTest {
 -                factory { MigrationPrivacyArgs(mode = MigrationMode.AUTOMATIC) }
 +                factory { MigrationBatteryArgs("review-account", useTor = true) }
 +                factory { MigrationNotificationArgs("review-account", useTor = true) }
 +                factory { MigrationPrivacyArgs(MigrationMode.AUTOMATIC, "review-account") }
-@@ -211 +227 @@ class MigrationKoinGraphSmokeTest {
+@@ -211 +229 @@ class MigrationKoinGraphSmokeTest {
 -        koin.koin.get<MigrationSetupVM>()
-+        koin.koin.get<MigrationSetupVM> { parametersOf("fixture-entry") }
-@@ -216 +232 @@ class MigrationKoinGraphSmokeTest {
++        koin.koin.get<MigrationSetupVM> { parametersOf("fixture-entry", MigrationSetupArgs()) }
+@@ -216 +234 @@ class MigrationKoinGraphSmokeTest {
 -        koin.koin.get<MigrationHowItWorksVM>()
-+        koin.koin.get<MigrationHowItWorksVM> { parametersOf("fixture-entry") }
-@@ -227 +243 @@ class MigrationKoinGraphSmokeTest {
++        koin.koin.get<MigrationHowItWorksVM> { parametersOf("fixture-entry", MigrationHowItWorksArgs()) }
+@@ -227 +245 @@ class MigrationKoinGraphSmokeTest {
 -        koin.koin.get<MigrationProgressVM>()
 +        koin.koin.get<MigrationProgressVM> { parametersOf(MigrationProgressArgs("fixture-owner"), "fixture-entry") }
-@@ -232 +248,3 @@ class MigrationKoinGraphSmokeTest {
+@@ -232 +250,3 @@ class MigrationKoinGraphSmokeTest {
 -        koin.koin.get<MigrationReviewVM>()
 +        koin.koin.get<MigrationReviewVM> {
 +            parametersOf(MigrationReviewArgs(mode = MigrationMode.AUTOMATIC), "fixture-entry")
 +        }
-@@ -237 +255,3 @@ class MigrationKoinGraphSmokeTest {
+@@ -237 +257,3 @@ class MigrationKoinGraphSmokeTest {
 -        koin.koin.get<MigrationKeystoneSignVM>()
 +        koin.koin.get<MigrationKeystoneSignVM> {
 +            parametersOf(MigrationKeystoneSignArgs(mode = MigrationMode.AUTOMATIC), "fixture-entry")
 +        }
-@@ -242 +262,3 @@ class MigrationKoinGraphSmokeTest {
+@@ -242 +264,3 @@ class MigrationKoinGraphSmokeTest {
 -        koin.koin.get<MigrationKeystoneScanVM>()
 +        koin.koin.get<MigrationKeystoneScanVM> {
 +            parametersOf(MigrationKeystoneScanArgs(mode = MigrationMode.AUTOMATIC), "fixture-entry")
 +        }
-@@ -247 +269 @@ class MigrationKoinGraphSmokeTest {
+@@ -247 +271 @@ class MigrationKoinGraphSmokeTest {
 -        koin.koin.get<MigrationSendingVM>()
 +        koin.koin.get<MigrationSendingVM> { parametersOf(MigrationSendingArgs("fixture-owner"), "fixture-entry") }
-@@ -257 +279,3 @@ class MigrationKoinGraphSmokeTest {
+@@ -257 +281,3 @@ class MigrationKoinGraphSmokeTest {
 -        koin.koin.get<MigrationScheduledVM>()
 +        koin.koin.get<MigrationScheduledVM> {
 +            parametersOf(MigrationScheduledArgs("fixture-owner"), "fixture-scheduled-entry")
 +        }
-@@ -262 +286 @@ class MigrationKoinGraphSmokeTest {
+@@ -262 +288 @@ class MigrationKoinGraphSmokeTest {
 -        koin.koin.get<MigrationCompleteVM>()
 +        koin.koin.get<MigrationCompleteVM> { parametersOf(MigrationCompleteArgs(), "fixture-entry") }
-@@ -292 +316,3 @@ class MigrationKoinGraphSmokeTest {
+@@ -292 +318,3 @@ class MigrationKoinGraphSmokeTest {
 -        koin.koin.get<MigrationTorFailureVM>()
 +        koin.koin.get<MigrationTorFailureVM> {
 +            parametersOf(MigrationTorFailureArgs("fixture-owner"), "fixture-entry")
 +        }
-@@ -297 +323,3 @@ class MigrationKoinGraphSmokeTest {
+@@ -297 +325,3 @@ class MigrationKoinGraphSmokeTest {
 -        koin.koin.get<MigrationTransferInvalidVM>()
 +        koin.koin.get<MigrationTransferInvalidVM> {
 +            parametersOf(MigrationTransferInvalidArgs("fixture-owner"), "fixture-entry")
@@ -14764,10 +14767,10 @@ index e4d6b2159..df0541669 100644
 +            assertEquals(BroadcastPreflight.BROADCAST, preflight(PRIVACY_BUFFER_SECONDS))
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationNotificationIdentityTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationNotificationIdentityTest.kt
 new file mode 100644
-index 000000000..1db133bf9
+index 000000000..f2b25904b
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationNotificationIdentityTest.kt
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,59 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import android.app.Notification
@@ -14795,8 +14798,12 @@ index 000000000..1db133bf9
 +
 +        val progress = MigrationNotifier.EXTRA_OPEN_MIGRATION
 +        val runStep = MigrationNotifier.EXTRA_RUN_STEP
++        val replan = MigrationNotifier.EXTRA_OPEN_REPLAN
 +        assertNotEquals(migrationIntentAction(progress, first), migrationIntentAction(progress, second))
 +        assertNotEquals(migrationIntentAction(runStep, first), migrationIntentAction(progress, first))
++        assertNotEquals(migrationIntentAction(replan, first), migrationIntentAction(progress, first))
++        assertNotEquals(migrationIntentAction(replan, first), migrationIntentAction(runStep, first))
++        assertEquals("$replan.$first", migrationIntentAction(replan, first))
 +        assertEquals("$runStep.$first", migrationIntentAction(runStep, first))
 +    }
 +
@@ -19325,7 +19332,7 @@ index 1918e57fa..25233c305 100644
 +            replacedRoutes.addAll(routes.toList())
 +        }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVMGateTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVMGateTest.kt
-index 2d92f403b..bc5624eb7 100644
+index 2d92f403b..d4d88e86d 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVMGateTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVMGateTest.kt
 @@ -3,0 +4,2 @@ import cash.z.ecc.android.sdk.MigrationAvailability
@@ -19386,7 +19393,7 @@ index 2d92f403b..bc5624eb7 100644
 +            migrationUpgradeNotice = notice,
 +            args = args,
 +            replanAccess = replan,
-@@ -89,0 +122,139 @@ class MigrationSetupVMGateTest {
+@@ -89,0 +122,169 @@ class MigrationSetupVMGateTest {
 +    @Test
 +    fun bothModesKeepTheirScreenAndRetryAfterUnavailableTor() = runTest(UnconfinedTestDispatcher(scheduler)) {
 +        var torAvailable = false
@@ -19508,6 +19515,36 @@ index 2d92f403b..bc5624eb7 100644
 +            result.complete(accepted)
 +            verify(exactly = 1) { router.forward(accepted) }
 +            verify(exactly = 0) { router.forward(MigrationHowItWorksArgs()) }
++        }
++
++    @Test
++    fun retiredPlanKeepsItsConfirmedImmediateModeWhenTheFirstTipArrives() =
++        runTest(UnconfinedTestDispatcher(scheduler)) {
++            val owner = spendable.sdkAccount.accountUuid.toStorageKeyId()
++            val finished = CompletableDeferred<Unit>()
++            val expected = MigrationReviewArgs(MigrationMode.IMMEDIATE, owner)
++            val destination = mockk<GetMigrationPrivacyOrReviewDestinationUseCase> {
++                coEvery { this@mockk(MigrationMode.IMMEDIATE, expectedOwner = owner) } coAnswers {
++                    finished.await()
++                    expected
++                }
++            }
++            val replan = mockk<MigrationReplanAccess> { coEvery { capture(owner) } returns { true } }
++            val router = mockk<NavigationRouter>(relaxed = true)
++            val gateChanges = ArrayDeque(listOf(unsynced, open))
++            val setup = vm(router, destination, MigrationSetupArgs(owner), replan) {
++                if (gateChanges.size > 1) gateChanges.removeFirst() else gateChanges.first()
++            }
++            backgroundScope.launch { setup.state.collect { } }
++            assertNotNull(setup.state.value.content).onConfirm()
++            advanceTimeBy(3_001L)
++
++            val confirming = assertNotNull(setup.state.value.content)
++            assertEquals(MigrationSetupGate.Open, confirming.gate)
++            assertEquals(MigrationMode.IMMEDIATE, confirming.mode)
++            assertTrue(confirming.isConfirming)
++            finished.complete(Unit)
++            verify(exactly = 1) { router.forward(expected) }
 +        }
 +
 +    @Test

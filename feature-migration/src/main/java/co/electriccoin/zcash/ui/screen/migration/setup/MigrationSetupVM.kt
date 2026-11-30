@@ -170,12 +170,12 @@ class MigrationSetupVM(
     private fun onConfirm(mode: MigrationMode) = confirmLce.guardLoading {
         val currentGate = gate.value ?: return@guardLoading
         if (effectiveMigrationMode(selectedMode.value, currentGate) != mode) return@guardLoading
+        // Keep the confirmed choice if the first synced tip changes what the gate offers.
+        if (mode == MigrationMode.IMMEDIATE) selectedMode.value = mode
         val original = args.retiredPlanOwner
         when {
             original != null -> continueRetiredPlan(mode, original)
             mode == MigrationMode.IMMEDIATE -> {
-                // The user confirmed Immediate even if the sync gate temporarily made it the default.
-                selectedMode.value = mode
                 confirmLce.execute {
                     val destination = getMigrationPrivacyOrReviewDestination(mode)
                     navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { selectedMode.value == mode }) {

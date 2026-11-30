@@ -72,6 +72,7 @@ import co.electriccoin.zcash.ui.screen.migration.complete.MigrationCompleteVM
 import co.electriccoin.zcash.ui.screen.migration.customservertor.MigrationCustomServerTorArgs
 import co.electriccoin.zcash.ui.screen.migration.customservertor.MigrationCustomServerTorVM
 import co.electriccoin.zcash.ui.screen.migration.howitworks.MigrationHowItWorksVM
+import co.electriccoin.zcash.ui.screen.migration.howitworks.MigrationHowItWorksArgs
 import co.electriccoin.zcash.ui.screen.migration.invalid.MigrationTransferInvalidArgs
 import co.electriccoin.zcash.ui.screen.migration.invalid.MigrationTransferInvalidVM
 import co.electriccoin.zcash.ui.screen.migration.keystonescan.MigrationKeystoneScanArgs
@@ -92,6 +93,7 @@ import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledVM
 import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingArgs
 import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingVM
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupVM
+import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessVM
 import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureArgs
@@ -224,12 +226,12 @@ class MigrationKoinGraphSmokeTest {
 
     @Test
     fun migrationSetupVM_resolvesFromKoin() {
-        koin.koin.get<MigrationSetupVM> { parametersOf("fixture-entry") }
+        koin.koin.get<MigrationSetupVM> { parametersOf("fixture-entry", MigrationSetupArgs()) }
     }
 
     @Test
     fun migrationHowItWorksVM_resolvesFromKoin() {
-        koin.koin.get<MigrationHowItWorksVM> { parametersOf("fixture-entry") }
+        koin.koin.get<MigrationHowItWorksVM> { parametersOf("fixture-entry", MigrationHowItWorksArgs()) }
     }
 
     /**

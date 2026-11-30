@@ -25,8 +25,12 @@ class MigrationNotificationIdentityTest {
 
         val progress = MigrationNotifier.EXTRA_OPEN_MIGRATION
         val runStep = MigrationNotifier.EXTRA_RUN_STEP
+        val replan = MigrationNotifier.EXTRA_OPEN_REPLAN
         assertNotEquals(migrationIntentAction(progress, first), migrationIntentAction(progress, second))
         assertNotEquals(migrationIntentAction(runStep, first), migrationIntentAction(progress, first))
+        assertNotEquals(migrationIntentAction(replan, first), migrationIntentAction(progress, first))
+        assertNotEquals(migrationIntentAction(replan, first), migrationIntentAction(runStep, first))
+        assertEquals("$replan.$first", migrationIntentAction(replan, first))
         assertEquals("$runStep.$first", migrationIntentAction(runStep, first))
     }
 
