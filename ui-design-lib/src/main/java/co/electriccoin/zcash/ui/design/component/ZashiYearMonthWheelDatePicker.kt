@@ -74,9 +74,11 @@ fun ZashiYearMonthWheelDatePicker(
 
     val monthList = rememberLazyListState(state.selectedMonthIndex)
     val yearList = rememberLazyListState(state.selectedYearIndex)
+    val rowOffset = verticallyVisibleItems.coerceIn(1, 4)
     val currentCheck by rememberUpdatedState<(YearMonth) -> Boolean> { expected ->
-        state.selectedDate == expected && monthList.isSettledAt(state.selectedMonthIndex) &&
-            yearList.isSettledAt(state.selectedYearIndex)
+        state.selectedDate == expected &&
+            monthList.isSettledAt(state.selectedMonthIndex, rowOffset, expected.month.toString()) &&
+            yearList.isSettledAt(state.selectedYearIndex, rowOffset, expected.year.toString())
     }
     DisposableEffect(confirmation) {
         val checkSelection = { expected: YearMonth -> currentCheck(expected) }
@@ -124,12 +126,14 @@ fun ZashiYearMonthWheelDatePicker(
                 state = monthList,
                 domain = state.months,
                 selection = state.selectedMonthIndex,
-                itemVerticalOffset = verticallyVisibleItems,
-                onFocusItem = {
-                    state =
-                        state.copy(
-                            selectedDate = state.selectedDate.withMonth(state.months[it].value)
-                        )
+                rowOffset = rowOffset,
+                onFocusItem = { measuredMonths, index ->
+                    if (measuredMonths == state.months) {
+                        state = state.copy(selectedDate = state.selectedDate.withMonth(state.months[index].value))
+                        true
+                    } else {
+                        false
+                    }
                 },
                 itemContent = {
                     Text(
@@ -148,9 +152,9 @@ fun ZashiYearMonthWheelDatePicker(
                 state = yearList,
                 domain = state.years,
                 selection = state.selectedYearIndex,
-                itemVerticalOffset = verticallyVisibleItems,
-                onFocusItem = {
-                    val year = state.years[it]
+                rowOffset = rowOffset,
+                onFocusItem = { _, index ->
+                    val year = state.years[index]
                     val normalizedSelectedMonth =
                         getSelectedMonthForYear(
                             year = year,
@@ -165,6 +169,7 @@ fun ZashiYearMonthWheelDatePicker(
                             selectedDate = selectedDate,
                             months = months
                         )
+                    true
                 },
                 itemContent = {
                     Text(
@@ -262,18 +267,20 @@ private fun WheelLazyList(
     state: LazyListState,
     domain: List<*>,
     selection: Int,
-    itemVerticalOffset: Int,
-    onFocusItem: (Int) -> Unit,
+    rowOffset: Int,
+    onFocusItem: (List<*>, Int) -> Boolean,
     modifier: Modifier = Modifier,
     itemContent: @Composable LazyItemScope.(index: Int) -> Unit,
 ) {
     val latestOnFocusItem by rememberUpdatedState(onFocusItem)
     val haptic = LocalHapticFeedback.current
-    val rowOffsetCount = maxOf(1, minOf(itemVerticalOffset, 4))
-    val rowCount = (rowOffsetCount * 2) + 1
-    val count = domain.size + 2 * rowOffsetCount
-    val itemHeightPx = with(LocalDensity.current) { 27.dp.toPx() }
-    val height = 32.dp * rowCount
+    val rowCount = (rowOffset * 2) + 1
+    val count = domain.size + 2 * rowOffset
+    val density = LocalDensity.current
+    val itemHeightPx = with(density) { 27.dp.toPx() }
+    val rowHeight = 32.dp
+    // The tail spacer rows must occupy exactly the remaining viewport pixels after rounding.
+    val height = with(density) { (rowHeight.roundToPx() * rowCount).toDp() }
     LaunchedEffect(domain) {
         state.scrollToItem(selection)
     }
@@ -284,9 +291,10 @@ private fun WheelLazyList(
                 calculateIndexToFocus(state)
             }
         }.filterNotNull().collect { index ->
-            if (index in domain.indices) {
-                latestOnFocusItem(index)
-                if (state.firstVisibleItemScrollOffset != 0) launch { state.animateScrollToItem(index, 0) }
+            if (index in domain.indices && latestOnFocusItem(domain, index) &&
+                state.firstVisibleItemScrollOffset != 0
+            ) {
+                launch { state.animateScrollToItem(index, 0) }
             }
         }
     }
@@ -311,9 +319,12 @@ private fun WheelLazyList(
                     .fillMaxWidth(),
             state = state,
         ) {
-            items(count) { index ->
+            items(
+                count,
+                key = { index -> domain.getOrNull(index - rowOffset)?.toString() ?: "spacer-$index" },
+            ) { index ->
                 val (scale, alpha, translationY) =
-                    remember {
+                    remember(index, itemHeightPx) {
                         derivedStateOf {
                             val info = state.layoutInfo
                             val middleOffset = info.viewportSize.height / 2
@@ -336,7 +347,7 @@ private fun WheelLazyList(
                 Box(
                     modifier =
                         Modifier
-                            .height(height / rowCount)
+                            .height(rowHeight)
                             .fillMaxWidth()
                             .graphicsLayer {
                                 this.alpha = alpha
@@ -346,8 +357,8 @@ private fun WheelLazyList(
                             },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (index - rowOffsetCount in domain.indices) {
-                        itemContent(index - rowOffsetCount)
+                    if (index - rowOffset in domain.indices) {
+                        itemContent(index - rowOffset)
                     }
                 }
             }
@@ -390,9 +401,9 @@ private fun calculateIndexToFocus(listState: LazyListState): Int {
     return if (currentItem != null && -currentItem.offset * 2 >= currentItem.size) index + 1 else index
 }
 
-private fun LazyListState.isSettledAt(index: Int): Boolean =
+private fun LazyListState.isSettledAt(index: Int, rowOffset: Int, centerKey: String): Boolean =
     !isScrollInProgress && firstVisibleItemIndex == index && firstVisibleItemScrollOffset == 0 &&
-        layoutInfo.visibleItemsInfo.isNotEmpty()
+        layoutInfo.visibleItemsInfo.any { it.index == index + rowOffset && it.key == centerKey }
 
 private data class InternalState(
     val selectedDate: YearMonth,

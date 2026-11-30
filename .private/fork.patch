@@ -38073,7 +38073,7 @@ index 930560c21..9484de023 100644
 -            )
 +            ).then(contentModifier)
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
-index 89bb46240..b2ef8983d 100644
+index 89bb46240..b22e8e94a 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
 +++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiYearMonthWheelDatePicker.kt
 @@ -19,0 +20 @@ import androidx.compose.runtime.Composable
@@ -38086,12 +38086,14 @@ index 89bb46240..b2ef8983d 100644
 +import kotlinx.coroutines.flow.filterNotNull
 @@ -60,0 +61 @@ fun ZashiYearMonthWheelDatePicker(
 +    confirmation: YearMonthWheelConfirmation? = null,
-@@ -73,0 +75,14 @@ fun ZashiYearMonthWheelDatePicker(
+@@ -73,0 +75,16 @@ fun ZashiYearMonthWheelDatePicker(
 +    val monthList = rememberLazyListState(state.selectedMonthIndex)
 +    val yearList = rememberLazyListState(state.selectedYearIndex)
++    val rowOffset = verticallyVisibleItems.coerceIn(1, 4)
 +    val currentCheck by rememberUpdatedState<(YearMonth) -> Boolean> { expected ->
-+        state.selectedDate == expected && monthList.isSettledAt(state.selectedMonthIndex) &&
-+            yearList.isSettledAt(state.selectedYearIndex)
++        state.selectedDate == expected &&
++            monthList.isSettledAt(state.selectedMonthIndex, rowOffset, expected.month.toString()) &&
++            yearList.isSettledAt(state.selectedYearIndex, rowOffset, expected.year.toString())
 +    }
 +    DisposableEffect(confirmation) {
 +        val checkSelection = { expected: YearMonth -> currentCheck(expected) }
@@ -38101,42 +38103,74 @@ index 89bb46240..b2ef8983d 100644
 +        }
 +    }
 +
-@@ -108,0 +124,2 @@ fun ZashiYearMonthWheelDatePicker(
+@@ -108,0 +126,2 @@ fun ZashiYearMonthWheelDatePicker(
 +                state = monthList,
 +                domain = state.months,
-@@ -110 +126,0 @@ fun ZashiYearMonthWheelDatePicker(
+@@ -110,8 +129,8 @@ fun ZashiYearMonthWheelDatePicker(
 -                itemCount = state.months.size,
-@@ -112 +127,0 @@ fun ZashiYearMonthWheelDatePicker(
+-                itemVerticalOffset = verticallyVisibleItems,
 -                isInfiniteScroll = false,
-@@ -132,0 +148,2 @@ fun ZashiYearMonthWheelDatePicker(
+-                onFocusItem = {
+-                    state =
+-                        state.copy(
+-                            selectedDate = state.selectedDate.withMonth(state.months[it].value)
+-                        )
++                rowOffset = rowOffset,
++                onFocusItem = { measuredMonths, index ->
++                    if (measuredMonths == state.months) {
++                        state = state.copy(selectedDate = state.selectedDate.withMonth(state.months[index].value))
++                        true
++                    } else {
++                        false
++                    }
+@@ -132,0 +152,2 @@ fun ZashiYearMonthWheelDatePicker(
 +                state = yearList,
 +                domain = state.years,
-@@ -134 +150,0 @@ fun ZashiYearMonthWheelDatePicker(
+@@ -134,5 +155,3 @@ fun ZashiYearMonthWheelDatePicker(
 -                itemCount = state.years.size,
-@@ -136 +151,0 @@ fun ZashiYearMonthWheelDatePicker(
+-                itemVerticalOffset = verticallyVisibleItems,
 -                isInfiniteScroll = false,
-@@ -247 +262,2 @@ private fun WheelLazyList(
+-                onFocusItem = {
+-                    val year = state.years[it]
++                rowOffset = rowOffset,
++                onFocusItem = { _, index ->
++                    val year = state.years[index]
+@@ -152,0 +172 @@ fun ZashiYearMonthWheelDatePicker(
++                    true
+@@ -247 +267,2 @@ private fun WheelLazyList(
 -    itemCount: Int,
 +    state: LazyListState,
 +    domain: List<*>,
-@@ -251 +266,0 @@ private fun WheelLazyList(
+@@ -249,3 +270,2 @@ private fun WheelLazyList(
+-    itemVerticalOffset: Int,
+-    onFocusItem: (Int) -> Unit,
 -    isInfiniteScroll: Boolean,
-@@ -256 +270,0 @@ private fun WheelLazyList(
++    rowOffset: Int,
++    onFocusItem: (List<*>, Int) -> Boolean,
+@@ -256 +275,0 @@ private fun WheelLazyList(
 -    val coroutineScope = rememberCoroutineScope()
-@@ -258 +271,0 @@ private fun WheelLazyList(
+@@ -258,11 +277,9 @@ private fun WheelLazyList(
 -    val count = if (isInfiniteScroll) itemCount else itemCount + 2 * itemVerticalOffset
-@@ -261,2 +274 @@ private fun WheelLazyList(
+-    val rowOffsetCount = maxOf(1, minOf(itemVerticalOffset, 4))
+-    val rowCount = (rowOffsetCount * 2) + 1
 -    val startIndex = if (isInfiniteScroll) selection + (itemCount * 1000) - itemVerticalOffset else selection
 -    val state = rememberLazyListState(startIndex)
-+    val count = domain.size + 2 * rowOffsetCount
-@@ -265,4 +277,2 @@ private fun WheelLazyList(
+-    val itemHeightPx = with(LocalDensity.current) { 27.dp.toPx() }
+-    val height = 32.dp * rowCount
 -    val isScrollInProgress = state.isScrollInProgress
 -
 -    LaunchedEffect(itemCount) {
 -        state.scrollToItem(startIndex)
++    val rowCount = (rowOffset * 2) + 1
++    val count = domain.size + 2 * rowOffset
++    val density = LocalDensity.current
++    val itemHeightPx = with(density) { 27.dp.toPx() }
++    val rowHeight = 32.dp
++    // The tail spacer rows must occupy exactly the remaining viewport pixels after rounding.
++    val height = with(density) { (rowHeight.roundToPx() * rowCount).toDp() }
 +    LaunchedEffect(domain) {
 +        state.scrollToItem(selection)
-@@ -271,17 +281,9 @@ private fun WheelLazyList(
+@@ -271,17 +288,10 @@ private fun WheelLazyList(
 -    LaunchedEffect(key1 = isScrollInProgress) {
 -        if (!isScrollInProgress) {
 -            calculateIndexToFocus(state, height).let {
@@ -38160,26 +38194,36 @@ index 89bb46240..b2ef8983d 100644
 +                calculateIndexToFocus(state)
 +            }
 +        }.filterNotNull().collect { index ->
-+            if (index in domain.indices) {
-+                latestOnFocusItem(index)
-+                if (state.firstVisibleItemScrollOffset != 0) launch { state.animateScrollToItem(index, 0) }
-@@ -312 +314 @@ private fun WheelLazyList(
++            if (index in domain.indices && latestOnFocusItem(domain, index) &&
++                state.firstVisibleItemScrollOffset != 0
++            ) {
++                launch { state.animateScrollToItem(index, 0) }
+@@ -312 +322,4 @@ private fun WheelLazyList(
 -            items(if (isInfiniteScroll) Int.MAX_VALUE else count) { index ->
-+            items(count) { index ->
-@@ -347,4 +349,2 @@ private fun WheelLazyList(
++            items(
++                count,
++                key = { index -> domain.getOrNull(index - rowOffset)?.toString() ?: "spacer-$index" },
++            ) { index ->
+@@ -314 +327 @@ private fun WheelLazyList(
+-                    remember {
++                    remember(index, itemHeightPx) {
+@@ -337 +350 @@ private fun WheelLazyList(
+-                            .height(height / rowCount)
++                            .height(rowHeight)
+@@ -347,4 +360,2 @@ private fun WheelLazyList(
 -                    if (isInfiniteScroll) {
 -                        itemContent(index % itemCount)
 -                    } else if (index >= rowOffsetCount && index < itemCount + rowOffsetCount) {
 -                        itemContent((index - rowOffsetCount) % itemCount)
-+                    if (index - rowOffsetCount in domain.indices) {
-+                        itemContent(index - rowOffsetCount)
-@@ -387,4 +387 @@ private fun calculateTranslationY(
++                    if (index - rowOffset in domain.indices) {
++                        itemContent(index - rowOffset)
+@@ -387,4 +398 @@ private fun calculateTranslationY(
 -private fun calculateIndexToFocus(
 -    listState: LazyListState,
 -    height: Dp
 -): Int {
 +private fun calculateIndexToFocus(listState: LazyListState): Int {
-@@ -392,5 +389,2 @@ private fun calculateIndexToFocus(
+@@ -392,5 +400,2 @@ private fun calculateIndexToFocus(
 -    var index = currentItem?.index ?: 0
 -    if (currentItem?.offset != 0 && currentItem != null && currentItem.offset <= -height.value * 3 / 10) {
 -        index++
@@ -38187,10 +38231,10 @@ index 89bb46240..b2ef8983d 100644
 -    return index
 +    val index = currentItem?.index ?: 0
 +    return if (currentItem != null && -currentItem.offset * 2 >= currentItem.size) index + 1 else index
-@@ -398,0 +393,4 @@ private fun calculateIndexToFocus(
-+private fun LazyListState.isSettledAt(index: Int): Boolean =
+@@ -398,0 +404,4 @@ private fun calculateIndexToFocus(
++private fun LazyListState.isSettledAt(index: Int, rowOffset: Int, centerKey: String): Boolean =
 +    !isScrollInProgress && firstVisibleItemIndex == index && firstVisibleItemScrollOffset == 0 &&
-+        layoutInfo.visibleItemsInfo.isNotEmpty()
++        layoutInfo.visibleItemsInfo.any { it.index == index + rowOffset && it.key == centerKey }
 +
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZodlAccountAvatar.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZodlAccountAvatar.kt
 index 09dae9748..cade7164e 100644
@@ -114101,14 +114145,16 @@ index b110e1944..ec8456617 100644
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerSelectionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerSelectionTest.kt
 new file mode 100644
-index 000000000..0ee0761f7
+index 000000000..474ce8df3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayPickerSelectionTest.kt
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,112 @@
 +package co.electriccoin.zcash.ui.screen.common
 +
 +import androidx.activity.ComponentActivity
++import androidx.compose.runtime.CompositionLocalProvider
 +import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.platform.LocalDensity
 +import androidx.compose.ui.test.assertIsEnabled
 +import androidx.compose.ui.test.assertIsNotEnabled
 +import androidx.compose.ui.test.hasScrollToIndexAction
@@ -114116,6 +114162,7 @@ index 000000000..0ee0761f7
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
 +import androidx.compose.ui.test.performScrollToIndex
++import androidx.compose.ui.unit.Density
 +import co.electriccoin.zcash.ui.design.component.ButtonState
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.design.util.stringRes
@@ -114177,6 +114224,41 @@ index 000000000..0ee0761f7
 +            assertTrue(assertNotNull(confirmed)())
 +            assertFalse(original())
 +        }
++    }
++
++    @Test
++    fun finalMonthAndTruncatedYearCanBeConfirmedAtFractionalDensity() {
++        val selected = mutableStateOf(YearMonth.of(2020, 4))
++        val fraction = Density(density = 411f / 160f)
++        compose.setContent {
++            CompositionLocalProvider(LocalDensity provides fraction) {
++                ZcashTheme {
++                    BirthdayPickerView(
++                        BirthdayPickerState(
++                            title = null,
++                            message = stringRes("Choose a month"),
++                            logo = null,
++                            selection = selected.value,
++                            onYearMonthChange = { selected.value = it },
++                            primaryButton = ButtonState(stringRes("Next")),
++                            confirmSelection = { assertTrue(it()) },
++                            secondaryButton = null,
++                            dialogButton = null,
++                            onBack = {},
++                        )
++                    )
++                }
++            }
++        }
++        val next = compose.onNodeWithText("Next")
++        val wheels = compose.onAllNodes(hasScrollToIndexAction())
++        wheels[0].performScrollToIndex(11)
++        compose.runOnIdle { assertEquals(YearMonth.of(2020, 12), selected.value) }
++        next.assertIsEnabled().performClick()
++
++        wheels[1].performScrollToIndex(0)
++        compose.runOnIdle { assertEquals(YearMonth.of(2018, 12), selected.value) }
++        next.assertIsEnabled().performClick()
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
