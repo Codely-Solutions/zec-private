@@ -7,6 +7,7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
@@ -44,6 +45,11 @@ class TaxExportViewModel(
     private var exportJob: Job? = null
     private var leaving = false
     private class Selection(val account: WalletAccount?)
+
+    override fun onCleared() {
+        navigationRouter.discardResultFrom(sourceEntryId)
+        super.onCleared()
+    }
 
     private val selectedAccount = getSelectedWalletAccount.observe()
         .distinctUntilChangedBy { it?.sdkAccount?.accountUuid }

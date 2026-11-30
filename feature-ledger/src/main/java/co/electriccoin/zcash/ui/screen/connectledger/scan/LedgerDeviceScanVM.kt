@@ -12,7 +12,7 @@ import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
-import co.electriccoin.zcash.ui.isAtEntry
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.LedgerIssue
@@ -85,6 +85,7 @@ class LedgerDeviceScanVM(
 
     private var connectJob: Job? = null
     private var backJob: Job? = null
+    private var connectionHandoffPending = false
 
     private var scanTimeoutJob: Job? = null
 
@@ -331,7 +332,7 @@ class LedgerDeviceScanVM(
     }
 
     private fun acceptsDeviceCallback() =
-        backJob?.isActive != true && navigationRouter.isAtEntry(sourceEntryId)
+        backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
 
     /**
      * The user declined the system dialog. The inline issue stayed on the page throughout, so only
@@ -347,6 +348,7 @@ class LedgerDeviceScanVM(
      * deserves another in-app prompt rather than a trip through Settings.
      */
     private fun onRequestPermissionsAgainClick() {
+        if (!acceptsDeviceCallback()) return
         internalState.update {
             it.copy(
                 isSheetShown = false,
@@ -357,6 +359,7 @@ class LedgerDeviceScanVM(
     }
 
     private fun onEnableBluetoothClick() {
+        if (!acceptsDeviceCallback()) return
         internalState.update {
             it.copy(
                 isSheetShown = false,
@@ -371,6 +374,7 @@ class LedgerDeviceScanVM(
     }
 
     private fun onConnectClick() {
+        if (!acceptsDeviceCallback() || connectionHandoffPending) return
         val device = selectedDevice()
         val zip32AccountIndex = selectedAccountIndex(internalState.value)
         if (device == null || zip32AccountIndex == null || connectJob?.isActive == true) return
@@ -415,14 +419,15 @@ class LedgerDeviceScanVM(
         try {
             val isZcashAppRunning = connectLedgerDevice(device, zip32AccountIndex)
             currentCoroutineContext().ensureActive()
-            if (isZcashAppRunning) {
-                navigationRouter.stageResultFrom(sourceEntryId) {
-                    NavigationCommand.Forward(listOf(LedgerOpenAppArgs(autoOpen = false), LedgerHandshakeArgs))
-                }
+            val routes = if (isZcashAppRunning) {
+                listOf(LedgerOpenAppArgs(autoOpen = false), LedgerHandshakeArgs)
             } else {
-                navigationRouter.stageResultFrom(sourceEntryId) {
-                    NavigationCommand.Forward(listOf(LedgerOpenAppArgs()))
-                }
+                listOf(LedgerOpenAppArgs())
+            }
+            connectionHandoffPending = true
+            navigationRouter.stageResultFrom(sourceEntryId) {
+                connectionHandoffPending = false
+                NavigationCommand.Forward(routes)
             }
             internalState.update {
                 it.copy(
@@ -434,8 +439,10 @@ class LedgerDeviceScanVM(
         } catch (e: CancellationException) {
             throw e
         } catch (e: LedgerException) {
+            currentCoroutineContext().ensureActive()
             showIssue(e.toEnrollmentIssue(LedgerIssueContext.ENROLLMENT_PAIRING))
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             internalState.update { it.copy(phase = LedgerScanPhase.IDLE) }
             navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
         }
@@ -447,6 +454,7 @@ class LedgerDeviceScanVM(
      * one without another tap.
      */
     private fun onOpenSettingsClick() {
+        if (!acceptsDeviceCallback()) return
         internalState.update { it.copy(isSheetShown = false, phase = LedgerScanPhase.PERMISSION) }
         getApplication<Application>().startActivity(
             SettingsUtil.newSettingsIntent(getApplication<Application>().packageName)
@@ -476,6 +484,10 @@ class LedgerDeviceScanVM(
     private fun onBack() {
         if (backJob?.isActive == true) return
         cancelConnect()
+        stopScan()
+        internalState.update {
+            if (it.phase == LedgerScanPhase.SCANNING) it.copy(phase = LedgerScanPhase.IDLE) else it
+        }
         backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
     }
 
@@ -484,6 +496,7 @@ class LedgerDeviceScanVM(
      * nothing behind it.
      */
     private fun cancelConnect() {
+        connectionHandoffPending = false
         navigationRouter.discardResultFrom(sourceEntryId)
         connectJob?.cancel()
         connectJob = null
@@ -496,6 +509,7 @@ class LedgerDeviceScanVM(
      * Location being off below API 31 is reported before scanning, as nothing could be found.
      */
     private fun startScan() {
+        if (!acceptsDeviceCallback() || connectionHandoffPending) return
         cancelConnect()
         stopScan()
         if (observeLedgerDevices.isLocationOffForScan()) {

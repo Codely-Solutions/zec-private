@@ -12,7 +12,7 @@ import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
-import co.electriccoin.zcash.ui.isAtEntry
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.LedgerIssue
@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -77,6 +78,7 @@ class LedgerHandshakeVM(
 
     private var handshakeJob: Job? = null
     private var backJob: Job? = null
+    private var automaticStart: Job? = null
 
     val state: StateFlow<LedgerHandshakeState> =
         internalState
@@ -88,7 +90,14 @@ class LedgerHandshakeVM(
             )
 
     init {
-        startHandshake()
+        if (sourceEntryId == null) {
+            startHandshake()
+        } else {
+            automaticStart = viewModelScope.launch {
+                navigationRouter.activeEntry.first { it?.id == sourceEntryId && it.hostResumed }
+                startHandshake()
+            }
+        }
     }
 
     override fun onCleared() {
@@ -210,7 +219,7 @@ class LedgerHandshakeVM(
     }
 
     private fun acceptsDeviceCallback() =
-        backJob?.isActive != true && navigationRouter.isAtEntry(sourceEntryId)
+        backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
 
     /**
      * The user declined the system dialog, so the Bluetooth sheet it was opened from comes back.
@@ -226,11 +235,11 @@ class LedgerHandshakeVM(
      * under it.
      */
     private fun startHandshake() {
-        if (handshakeJob?.isActive == true) return
+        if (!acceptsDeviceCallback() || handshakeJob?.isActive == true) return
         val device = ledgerSelectedDeviceRepository.get()
         val zip32AccountIndex = ledgerSelectedDeviceRepository.getZip32AccountIndex()
         if (device == null || zip32AccountIndex == null) {
-            navigationRouter.backToRoot()
+            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
             return
         }
         internalState.update {
@@ -386,6 +395,7 @@ class LedgerHandshakeVM(
      */
     private fun onBack() {
         if (backJob?.isActive == true) return
+        automaticStart?.cancel()
         cancelHandshake()
         backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
     }

@@ -7,6 +7,7 @@ import co.electriccoin.zcash.ui.BuildConfig
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.screen.taxexport.TaxExport
@@ -176,6 +177,11 @@ class AdvancedSettingsVM(
                 NavigationCommand.Forward(listOf(TaxExport))
             }
         }
+    }
+
+    override fun onCleared() {
+        navigationRouter.discardResultFrom(sourceEntryId)
+        super.onCleared()
     }
 
     private fun onSeedRecoveryClick() =

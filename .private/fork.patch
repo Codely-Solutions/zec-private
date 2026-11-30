@@ -3101,14 +3101,14 @@ index 2e058d42f..526d1c113 100644
 +fun LedgerHandshakeScreen(sourceEntryId: String) {
 +    val vm = koinViewModel<LedgerHandshakeVM> { parametersOf(sourceEntryId) }
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
-index b80b58884..9bee59e54 100644
+index b80b58884..97c7b0f70 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.spackle.Twig
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -12,0 +14,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.commitFrom
-+import co.electriccoin.zcash.ui.isAtEntry
++import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.stageResultFrom
 @@ -17,0 +23,2 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -3116,32 +3116,51 @@ index b80b58884..9bee59e54 100644
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentToken
 @@ -32,0 +40 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.showFrom
-@@ -64,0 +73,2 @@ class LedgerHandshakeVM(
+@@ -41,0 +50 @@ import kotlinx.coroutines.flow.WhileSubscribed
++import kotlinx.coroutines.flow.first
+@@ -64,0 +74,2 @@ class LedgerHandshakeVM(
 +    private val walletEnrollment: WalletEnrollmentAccess,
 +    private val sourceEntryId: String? = null,
-@@ -68,0 +79 @@ class LedgerHandshakeVM(
+@@ -68,0 +80,2 @@ class LedgerHandshakeVM(
 +    private var backJob: Job? = null
-@@ -179,0 +191 @@ class LedgerHandshakeVM(
++    private var automaticStart: Job? = null
+@@ -80 +93,8 @@ class LedgerHandshakeVM(
+-        startHandshake()
++        if (sourceEntryId == null) {
++            startHandshake()
++        } else {
++            automaticStart = viewModelScope.launch {
++                navigationRouter.activeEntry.first { it?.id == sourceEntryId && it.hostResumed }
++                startHandshake()
++            }
++        }
+@@ -179,0 +200 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -186,0 +199 @@ class LedgerHandshakeVM(
+@@ -186,0 +208 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -195 +208,6 @@ class LedgerHandshakeVM(
+@@ -195 +217,6 @@ class LedgerHandshakeVM(
 -    fun onBluetoothEnabled() = startHandshake()
 +    fun onBluetoothEnabled() {
 +        if (acceptsDeviceCallback()) startHandshake()
 +    }
 +
 +    private fun acceptsDeviceCallback() =
-+        backJob?.isActive != true && navigationRouter.isAtEntry(sourceEntryId)
-@@ -200,0 +219 @@ class LedgerHandshakeVM(
++        backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
+@@ -200,0 +228 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -245,0 +265,5 @@ class LedgerHandshakeVM(
+@@ -210 +238 @@ class LedgerHandshakeVM(
+-        if (handshakeJob?.isActive == true) return
++        if (!acceptsDeviceCallback() || handshakeJob?.isActive == true) return
+@@ -214 +242 @@ class LedgerHandshakeVM(
+-            navigationRouter.backToRoot()
++            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
+@@ -245,0 +274,5 @@ class LedgerHandshakeVM(
 +        val owner = walletEnrollment.capture()
 +        if (owner == null) {
 +            showIssue(LedgerIssue.unknownWithoutRetry)
 +            return
 +        }
-@@ -249,4 +273,9 @@ class LedgerHandshakeVM(
+@@ -249,4 +282,9 @@ class LedgerHandshakeVM(
 -            when (result) {
 -                is PairLedgerDeviceResult.Paired -> {
 -                    navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger))
@@ -3155,7 +3174,7 @@ index b80b58884..9bee59e54 100644
 +            showHandshakeFailure(e)
 +        }
 +    }
-@@ -254,3 +283,14 @@ class LedgerHandshakeVM(
+@@ -254,3 +292,14 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.Rebound -> {
 -                    navigationRouter.replace(LedgerConnectedArgs)
 -                }
@@ -3173,7 +3192,7 @@ index b80b58884..9bee59e54 100644
 +            }
 +        }
 +    }
-@@ -258,3 +298,10 @@ class LedgerHandshakeVM(
+@@ -258,3 +307,10 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.AlreadyAdded -> {
 -                    showAlreadyAdded(result.account)
 -                }
@@ -3187,7 +3206,7 @@ index b80b58884..9bee59e54 100644
 +            }
 +        }
 +    }
-@@ -262,4 +309,5 @@ class LedgerHandshakeVM(
+@@ -262,4 +318,5 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.WrongLedger -> {
 -                    Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
 -                    showIssue(LedgerIssue.wrongDevice)
@@ -3197,7 +3216,7 @@ index b80b58884..9bee59e54 100644
 +            is LedgerPairingTimedOutException -> {
 +                Twig.warn { "Ledger enrollment failed: ${failure.javaClass.simpleName}" }
 +                showIssue(LedgerIssue.disconnectedDuringSetup)
-@@ -267,14 +315,12 @@ class LedgerHandshakeVM(
+@@ -267,14 +324,12 @@ class LedgerHandshakeVM(
 -        } catch (e: CancellationException) {
 -            throw e
 -        } catch (e: LedgerPairingTimedOutException) {
@@ -3224,12 +3243,12 @@ index b80b58884..9bee59e54 100644
 +                    )
 +                }
 +                navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure))
-@@ -282 +327,0 @@ class LedgerHandshakeVM(
+@@ -282 +336,0 @@ class LedgerHandshakeVM(
 -            navigateToError(ErrorArgs.General(e))
-@@ -286 +331 @@ class LedgerHandshakeVM(
+@@ -286 +340 @@ class LedgerHandshakeVM(
 -    private fun onGoToAccountClick(account: WalletAccount) =
 +    private fun onGoToAccountClick(existing: ExistingLedgerAccount) =
-@@ -288,2 +333,11 @@ class LedgerHandshakeVM(
+@@ -288,2 +342,11 @@ class LedgerHandshakeVM(
 -            selectWalletAccount(account, navigateBack = false)
 -            navigationRouter.backToRoot()
 +            val selected = walletEnrollment.write(existing.owner) {
@@ -3243,20 +3262,21 @@ index b80b58884..9bee59e54 100644
 +            } else {
 +                showIssue(LedgerIssue.unknownWithoutRetry)
 +            }
-@@ -333,0 +388 @@ class LedgerHandshakeVM(
+@@ -333,0 +397,2 @@ class LedgerHandshakeVM(
 +        if (backJob?.isActive == true) return
-@@ -335 +390 @@ class LedgerHandshakeVM(
++        automaticStart?.cancel()
+@@ -335 +400 @@ class LedgerHandshakeVM(
 -        navigationRouter.back()
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
-@@ -338,0 +394 @@ class LedgerHandshakeVM(
+@@ -338,0 +404 @@ class LedgerHandshakeVM(
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -354 +410 @@ class LedgerHandshakeVM(
+@@ -354 +420 @@ class LedgerHandshakeVM(
 -    private fun showAlreadyAdded(account: WalletAccount) {
 +    private fun showAlreadyAdded(account: ExistingLedgerAccount) {
-@@ -369 +425 @@ private data class LedgerHandshakeInternalState(
+@@ -369 +435 @@ private data class LedgerHandshakeInternalState(
 -    val alreadyAdded: WalletAccount? = null,
 +    val alreadyAdded: ExistingLedgerAccount? = null,
-@@ -375,0 +432,2 @@ private data class LedgerHandshakeInternalState(
+@@ -375,0 +442,2 @@ private data class LedgerHandshakeInternalState(
 +private data class ExistingLedgerAccount(val account: WalletAccount, val owner: WalletEnrollmentToken)
 +
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppScreen.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppScreen.kt
@@ -3269,52 +3289,83 @@ index c6f43be81..c1ca0dac9 100644
 +fun LedgerOpenAppScreen(args: LedgerOpenAppArgs, sourceEntryId: String) {
 +    val vm = koinViewModel<LedgerOpenAppVM> { parametersOf(args, sourceEntryId) }
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppVM.kt
-index 8750120f4..d0431cfbe 100644
+index 8750120f4..ff97e73a9 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppVM.kt
 @@ -9,0 +10 @@ import co.electriccoin.zcash.spackle.Twig
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -10,0 +12,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.commitFrom
-+import co.electriccoin.zcash.ui.isAtEntry
++import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.stageResultFrom
 @@ -23,0 +29 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.showFrom
-@@ -58,0 +65 @@ class LedgerOpenAppVM(
+@@ -32,0 +39 @@ import kotlinx.coroutines.flow.WhileSubscribed
++import kotlinx.coroutines.flow.first
+@@ -58,0 +66 @@ class LedgerOpenAppVM(
 +    private val sourceEntryId: String? = null,
-@@ -67,0 +75 @@ class LedgerOpenAppVM(
+@@ -67,0 +76,2 @@ class LedgerOpenAppVM(
 +    private var backJob: Job? = null
-@@ -151,0 +160 @@ class LedgerOpenAppVM(
++    private var automaticStart: Job? = null
+@@ -79 +89,10 @@ class LedgerOpenAppVM(
+-        if (args.autoOpen) startOpenApp()
++        if (args.autoOpen) {
++            if (sourceEntryId == null) {
++                startOpenApp()
++            } else {
++                automaticStart = viewModelScope.launch {
++                    navigationRouter.activeEntry.first { it?.id == sourceEntryId && it.hostResumed }
++                    startOpenApp()
++                }
++            }
++        }
+@@ -151,0 +171 @@ class LedgerOpenAppVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -158,0 +168 @@ class LedgerOpenAppVM(
+@@ -158,0 +179 @@ class LedgerOpenAppVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -167 +177,6 @@ class LedgerOpenAppVM(
+@@ -167 +188,6 @@ class LedgerOpenAppVM(
 -    fun onBluetoothEnabled() = startOpenApp()
 +    fun onBluetoothEnabled() {
 +        if (acceptsDeviceCallback()) startOpenApp()
 +    }
 +
 +    private fun acceptsDeviceCallback() =
-+        backJob?.isActive != true && navigationRouter.isAtEntry(sourceEntryId)
-@@ -172,0 +188 @@ class LedgerOpenAppVM(
++        backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
+@@ -172,0 +199 @@ class LedgerOpenAppVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -203 +219,3 @@ class LedgerOpenAppVM(
+@@ -177 +204 @@ class LedgerOpenAppVM(
+-        if (openAppJob?.isActive == true) return
++        if (!acceptsDeviceCallback() || openAppJob?.isActive == true) return
+@@ -203 +230,3 @@ class LedgerOpenAppVM(
 -                    navigationRouter.forward(LedgerHandshakeArgs)
 +                    navigationRouter.stageResultFrom(sourceEntryId) {
 +                        NavigationCommand.Forward(listOf(LedgerHandshakeArgs))
 +                    }
-@@ -208 +226 @@ class LedgerOpenAppVM(
+@@ -208 +237 @@ class LedgerOpenAppVM(
 -                    navigationRouter.backToRoot()
 +                    navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -226 +244 @@ class LedgerOpenAppVM(
+@@ -213,0 +243 @@ class LedgerOpenAppVM(
++            currentCoroutineContext().ensureActive()
+@@ -216,0 +247 @@ class LedgerOpenAppVM(
++            currentCoroutineContext().ensureActive()
+@@ -218,0 +250 @@ class LedgerOpenAppVM(
++            currentCoroutineContext().ensureActive()
+@@ -226 +258 @@ class LedgerOpenAppVM(
 -            navigateToError(ErrorArgs.General(e))
 +            navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
-@@ -230,0 +249 @@ class LedgerOpenAppVM(
+@@ -230,0 +263 @@ class LedgerOpenAppVM(
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -272,0 +292 @@ class LedgerOpenAppVM(
+@@ -238,0 +272 @@ class LedgerOpenAppVM(
++        if (!acceptsDeviceCallback()) return
+@@ -252,0 +287 @@ class LedgerOpenAppVM(
++        if (!acceptsDeviceCallback()) return
+@@ -259,0 +295 @@ class LedgerOpenAppVM(
++        if (!acceptsDeviceCallback()) return
+@@ -272,0 +309,2 @@ class LedgerOpenAppVM(
 +        if (backJob?.isActive == true) return
-@@ -275 +295 @@ class LedgerOpenAppVM(
++        automaticStart?.cancel()
+@@ -275 +313 @@ class LedgerOpenAppVM(
 -        navigationRouter.back()
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanScreen.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanScreen.kt
@@ -3329,57 +3380,80 @@ index 8753b5e72..ef85f6de3 100644
 +fun LedgerDeviceScanScreen(sourceEntryId: String) {
 +    val vm = koinViewModel<LedgerDeviceScanVM> { parametersOf(sourceEntryId) }
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVM.kt
-index 38b2ec6fd..6193a9b40 100644
+index 38b2ec6fd..e86b1a9f0 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVM.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.ledger.R
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -12,0 +14,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.commitFrom
-+import co.electriccoin.zcash.ui.isAtEntry
++import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.stageResultFrom
 @@ -34,0 +40 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.showFrom
 @@ -73,0 +80 @@ class LedgerDeviceScanVM(
 +    private val sourceEntryId: String? = null,
-@@ -79,0 +87 @@ class LedgerDeviceScanVM(
+@@ -79,0 +87,2 @@ class LedgerDeviceScanVM(
 +    private var backJob: Job? = null
-@@ -301,0 +310 @@ class LedgerDeviceScanVM(
++    private var connectionHandoffPending = false
+@@ -301,0 +311 @@ class LedgerDeviceScanVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -310,0 +320 @@ class LedgerDeviceScanVM(
+@@ -310,0 +321 @@ class LedgerDeviceScanVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -319 +329,6 @@ class LedgerDeviceScanVM(
+@@ -319 +330,6 @@ class LedgerDeviceScanVM(
 -    fun onBluetoothEnabled() = startScan()
 +    fun onBluetoothEnabled() {
 +        if (acceptsDeviceCallback()) startScan()
 +    }
 +
 +    private fun acceptsDeviceCallback() =
-+        backJob?.isActive != true && navigationRouter.isAtEntry(sourceEntryId)
-@@ -325,0 +341 @@ class LedgerDeviceScanVM(
++        backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
+@@ -325,0 +342 @@ class LedgerDeviceScanVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -403 +419,3 @@ class LedgerDeviceScanVM(
+@@ -333,0 +351 @@ class LedgerDeviceScanVM(
++        if (!acceptsDeviceCallback()) return
+@@ -343,0 +362 @@ class LedgerDeviceScanVM(
++        if (!acceptsDeviceCallback()) return
+@@ -357,0 +377 @@ class LedgerDeviceScanVM(
++        if (!acceptsDeviceCallback() || connectionHandoffPending) return
+@@ -402,2 +422,2 @@ class LedgerDeviceScanVM(
+-            if (isZcashAppRunning) {
 -                navigationRouter.forward(LedgerOpenAppArgs(autoOpen = false), LedgerHandshakeArgs)
-+                navigationRouter.stageResultFrom(sourceEntryId) {
-+                    NavigationCommand.Forward(listOf(LedgerOpenAppArgs(autoOpen = false), LedgerHandshakeArgs))
-+                }
-@@ -405 +423,3 @@ class LedgerDeviceScanVM(
++            val routes = if (isZcashAppRunning) {
++                listOf(LedgerOpenAppArgs(autoOpen = false), LedgerHandshakeArgs)
+@@ -405 +425,6 @@ class LedgerDeviceScanVM(
 -                navigationRouter.forward(LedgerOpenAppArgs())
-+                navigationRouter.stageResultFrom(sourceEntryId) {
-+                    NavigationCommand.Forward(listOf(LedgerOpenAppArgs()))
-+                }
-@@ -420 +440 @@ class LedgerDeviceScanVM(
++                listOf(LedgerOpenAppArgs())
++            }
++            connectionHandoffPending = true
++            navigationRouter.stageResultFrom(sourceEntryId) {
++                connectionHandoffPending = false
++                NavigationCommand.Forward(routes)
+@@ -416,0 +442 @@ class LedgerDeviceScanVM(
++            currentCoroutineContext().ensureActive()
+@@ -418,0 +445 @@ class LedgerDeviceScanVM(
++            currentCoroutineContext().ensureActive()
+@@ -420 +447 @@ class LedgerDeviceScanVM(
 -            navigateToError(ErrorArgs.General(e))
 +            navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
-@@ -456,0 +477 @@ class LedgerDeviceScanVM(
+@@ -429,0 +457 @@ class LedgerDeviceScanVM(
++        if (!acceptsDeviceCallback()) return
+@@ -456,0 +485 @@ class LedgerDeviceScanVM(
 +        if (backJob?.isActive == true) return
-@@ -458 +479 @@ class LedgerDeviceScanVM(
+@@ -458 +487,5 @@ class LedgerDeviceScanVM(
 -        navigationRouter.back()
++        stopScan()
++        internalState.update {
++            if (it.phase == LedgerScanPhase.SCANNING) it.copy(phase = LedgerScanPhase.IDLE) else it
++        }
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
-@@ -465,0 +487 @@ class LedgerDeviceScanVM(
+@@ -465,0 +499,2 @@ class LedgerDeviceScanVM(
++        connectionHandoffPending = false
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -524 +546 @@ class LedgerDeviceScanVM(
+@@ -476,0 +512 @@ class LedgerDeviceScanVM(
++        if (!acceptsDeviceCallback() || connectionHandoffPending) return
+@@ -524 +560 @@ class LedgerDeviceScanVM(
 -            navigateToError(ErrorArgs.General(e))
 +            navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignScreen.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignScreen.kt
@@ -5096,6 +5170,61 @@ index 9513b5798..949b12a17 100644
 @@ -482 +483 @@ class LedgerDeviceScanVMAccountIndexTest {
 -            set(AccountUuid.new(ByteArray(16) { it.toByte() }), zip32AccountIndex)
 +            set(AccountUuid.new(ByteArray(16) { it.toByte() }), zip32AccountIndex, LedgerEnrollmentFixture().owner)
+diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMCancelTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMCancelTest.kt
+index ac030d47f..ca17aa0b9 100644
+--- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMCancelTest.kt
++++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMCancelTest.kt
+@@ -3,0 +4 @@ import android.app.Application
++import androidx.navigation.NavBackStackEntry
+@@ -6,0 +8,2 @@ import co.electriccoin.zcash.ledger.R
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -37,0 +41 @@ import kotlin.test.assertFalse
++import kotlin.test.assertIs
+@@ -65,0 +70 @@ class LedgerDeviceScanVMCancelTest {
++    private var scanRequests = 0
+@@ -85,0 +91,31 @@ class LedgerDeviceScanVMCancelTest {
++    @Test
++    fun permissionResumeCannotOverwriteAConnectedDeviceHandoff() = runTest(dispatcher) {
++        val owner = ActiveNavigationEntry("ledger-scan", null)
++        val active = MutableStateFlow<ActiveNavigationEntry?>(owner)
++        val commands = mutableListOf<NavigationCommand>()
++        val router = mockk<NavigationRouter>(relaxed = true) {
++            every { activeEntry } returns active
++            every { pendingNavigation } returns null
++            every { custom(any()) } answers {
++                firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(null)?.let(commands::add)
++            }
++        }
++        val vm = connecting(router, sourceEntryId = owner.id)
++        active.value = owner.copy(hostResumed = false)
++        bonded.complete(false)
++        runCurrent()
++
++        active.value = owner
++        vm.onPermissionsGranted()
++        runCurrent()
++        assertEquals(1, scanRequests)
++        val handoff = assertIs<NavigationCommand.ForEntry>(commands.single())
++        assertEquals(owner.id, handoff.sourceEntryId)
++        assertIs<NavigationCommand.Forward>(handoff.buildCommand())
++
++        vm.onPermissionsGranted()
++        runCurrent()
++        assertEquals(2, scanRequests)
++        vm.triggerOnCleared()
++    }
++
+@@ -140,0 +177 @@ class LedgerDeviceScanVMCancelTest {
++        sourceEntryId: String? = null,
+@@ -147 +184,4 @@ class LedgerDeviceScanVMCancelTest {
+-                        every { this@mockk.invoke() } returns devices
++                        every { this@mockk.invoke() } answers {
++                            scanRequests++
++                            devices
++                        }
+@@ -154,0 +195 @@ class LedgerDeviceScanVMCancelTest {
++                sourceEntryId = sourceEntryId,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMTest.kt
 index 8f0427611..546500019 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/scan/LedgerDeviceScanVMTest.kt
@@ -57174,7 +57303,7 @@ index 000000000..678425812
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
-index 81540cc83..b4970f43c 100644
+index 81540cc83..891eaf5a9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 @@ -3,0 +4 @@ import android.content.Context
@@ -57184,9 +57313,9 @@ index 81540cc83..b4970f43c 100644
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -5,0 +9,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
-+import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.isAtEntry
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
++import co.electriccoin.zcash.ui.stageResultFrom
 @@ -7,0 +15,2 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
@@ -57310,7 +57439,7 @@ index 81540cc83..b4970f43c 100644
 +                    currentCoroutineContext().ensureActive()
 +                    context.startActivity(intent)
 +                    shared = true
-+                    navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }
++                    navigationRouter.stageResultFrom(sourceEntryId, isAllowed) { NavigationCommand.Back }
 +                }
 +            } finally {
 +                if (!shared) {
@@ -63390,45 +63519,46 @@ index 9e30ea23f..8d19fc756 100644
 - */
 +/** The wallet sections, in display order. */
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
-index cf6e70098..732e58f41 100644
+index cf6e70098..7c795276f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
-@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -19,0 +21,2 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
+@@ -19,0 +22,2 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
 +import co.electriccoin.zcash.ui.design.component.AlertDialogState
 +import co.electriccoin.zcash.ui.design.component.ButtonState
-@@ -21 +24 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
+@@ -21 +25 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
 -import co.electriccoin.zcash.ui.screen.ExternalUrl
 +import co.electriccoin.zcash.ui.design.util.stringRes
-@@ -23,0 +27,2 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
+@@ -23,0 +28,2 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -24,0 +30 @@ import kotlinx.coroutines.flow.StateFlow
+@@ -24,0 +31 @@ import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.flow.asStateFlow
-@@ -26,0 +33,3 @@ import kotlinx.coroutines.launch
+@@ -26,0 +34,3 @@ import kotlinx.coroutines.launch
 +import java.io.IOException
 +import co.electriccoin.zcash.ui.R as UiR
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -34,0 +44 @@ class AccountListVM(
+@@ -34,0 +45 @@ class AccountListVM(
 +    private val sourceEntryId: String? = null,
-@@ -35,0 +46,4 @@ class AccountListVM(
+@@ -35,0 +47,4 @@ class AccountListVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
-@@ -43,0 +58,3 @@ class AccountListVM(
+@@ -43,0 +59,3 @@ class AccountListVM(
 +    private var selectionJob: Job? = null
 +    private val mutableSelectionError = MutableStateFlow<AlertDialogState?>(null)
 +    val selectionError = mutableSelectionError.asStateFlow()
-@@ -61 +77,0 @@ class AccountListVM(
+@@ -61 +78,0 @@ class AccountListVM(
 -            onKeystonePromoClick = ::onKeystonePromoClick,
-@@ -90,2 +106,2 @@ class AccountListVM(
+@@ -90,2 +107,2 @@ class AccountListVM(
 -                onAccountClicks.getOrPut(account.sdkAccount.accountUuid) {
 -                    onAccountClick(account.sdkAccount.accountUuid)
 +                account.sdkAccount.accountUuid.let { uuid ->
 +                    onAccountClicks.getOrPut(uuid) { { selectAccount(uuid) } }
-@@ -117,8 +133,10 @@ class AccountListVM(
+@@ -117,8 +134,10 @@ class AccountListVM(
 -    private fun onAccountClick(accountUuid: AccountUuid): () -> Unit =
 -        {
 -            viewModelScope.launch {
@@ -63447,7 +63577,7 @@ index cf6e70098..732e58f41 100644
 +                selectWalletAccount(account, sourceEntryId = sourceEntryId)
 +            } catch (_: IOException) {
 +                showSelectionError(accountUuid)
-@@ -126,0 +145,15 @@ class AccountListVM(
+@@ -126,0 +146,15 @@ class AccountListVM(
 +    }
 +
 +    private fun showSelectionError(accountUuid: AccountUuid) {
@@ -63463,14 +63593,17 @@ index cf6e70098..732e58f41 100644
 +            onDismissRequest = dismiss,
 +        )
 +    }
-@@ -135,6 +167,0 @@ class AccountListVM(
+@@ -135,6 +168,0 @@ class AccountListVM(
 -    /**
 -     * Opens the Keystone shop in the in-app browser on top of this screen, so closing the browser
 -     * returns to the wallet list.
 -     */
 -    private fun onKeystonePromoClick() = navigationRouter.forward(ExternalUrl(KEYSTONE_PROMO_URL))
 -
-@@ -149,3 +175,0 @@ class AccountListVM(
+@@ -147 +175 @@ class AccountListVM(
+-    private fun onBack() = navigationRouter.back()
++    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
+@@ -149,3 +176,0 @@ class AccountListVM(
 -    companion object {
 -        const val KEYSTONE_PROMO_URL = "https://keyst.one/shop/products/keystone-3-pro?discount=Zodl"
 -    }
@@ -63715,37 +63848,38 @@ index 49ebde691..2e903c3da 100644
 +internal fun AdvancedSettingsScreen(entryId: String) {
 +    val viewModel = koinViewModel<AdvancedSettingsVM> { parametersOf(entryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt
-index 0da7f0d5e..0a07f564a 100644
+index 0da7f0d5e..91c0fb5c2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVM.kt
 @@ -6,0 +7 @@ import co.electriccoin.zcash.ui.BuildConfig
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -7,0 +9,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +9,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.backFrom
++import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.isAtEntry
 +import co.electriccoin.zcash.ui.stageResultFrom
 +import co.electriccoin.zcash.ui.screen.taxexport.TaxExport
-@@ -18 +23 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
+@@ -18 +24 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletRestoringStateUseCase
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToExportPrivateDataUseCase
 +import co.electriccoin.zcash.ui.NavigationTargets.EXPORT_PRIVATE_DATA
-@@ -20 +24,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToResetWalletUseCase
+@@ -20 +25,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToResetWalletUseCase
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToTaxExportUseCase
-@@ -41 +45 @@ class AdvancedSettingsVM(
+@@ -41 +46 @@ class AdvancedSettingsVM(
 -    getWalletAccounts: GetWalletAccountsUseCase,
 +    private val getWalletAccounts: GetWalletAccountsUseCase,
-@@ -43 +46,0 @@ class AdvancedSettingsVM(
+@@ -43 +47,0 @@ class AdvancedSettingsVM(
 -    private val navigateToTaxExport: NavigateToTaxExportUseCase,
-@@ -47 +49,0 @@ class AdvancedSettingsVM(
+@@ -47 +50,0 @@ class AdvancedSettingsVM(
 -    private val navigateToExportPrivateData: NavigateToExportPrivateDataUseCase,
-@@ -49,0 +52 @@ class AdvancedSettingsVM(
+@@ -49,0 +53 @@ class AdvancedSettingsVM(
 +    private val sourceEntryId: String,
-@@ -102 +105 @@ class AdvancedSettingsVM(
+@@ -102 +106 @@ class AdvancedSettingsVM(
 -                    ).takeIf { selectedAccount?.isSpendable != false },
 +                    ).takeIf { selectedAccount?.isSpendable == true },
-@@ -162 +165 @@ class AdvancedSettingsVM(
+@@ -162 +166 @@ class AdvancedSettingsVM(
 -    fun onBack() = navigationRouter.back()
 +    fun onBack() = navigationRouter.backFrom(sourceEntryId)
-@@ -170 +173,7 @@ class AdvancedSettingsVM(
+@@ -170 +174,12 @@ class AdvancedSettingsVM(
 -    private fun onTaxExportClick() = viewModelScope.launch { navigateToTaxExport() }
 +    private fun onTaxExportClick() {
 +        if (navigationRouter.isAtEntry(sourceEntryId)) {
@@ -63754,7 +63888,12 @@ index 0da7f0d5e..0a07f564a 100644
 +            }
 +        }
 +    }
-@@ -177 +186,4 @@ class AdvancedSettingsVM(
++
++    override fun onCleared() {
++        navigationRouter.discardResultFrom(sourceEntryId)
++        super.onCleared()
++    }
+@@ -177 +192,4 @@ class AdvancedSettingsVM(
 -    private fun onExportPrivateDataClick() = viewModelScope.launch { navigateToExportPrivateData() }
 +    private fun onExportPrivateDataClick() {
 +        val selected = getWalletAccounts.observe().value?.firstOrNull { it.isSelected }
@@ -76533,42 +76672,48 @@ index 4281c2cdb..64c077754 100644
 +        }
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt
-index 5b354b6fc..cdafef351 100644
+index 5b354b6fc..fd29aa585 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt
 @@ -6,0 +7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -7,0 +9 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +9,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.commitFrom
-@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.discardResultFrom
+@@ -8,0 +12 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -12,0 +16 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
+@@ -12,0 +17 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -19,0 +24,3 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -19,0 +25,3 @@ import kotlinx.coroutines.flow.WhileSubscribed
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.distinctUntilChangedBy
-@@ -20,0 +28,3 @@ import kotlinx.coroutines.flow.map
+@@ -20,0 +29,3 @@ import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CoroutineStart
 +import kotlinx.coroutines.Job
-@@ -27,0 +38,3 @@ class TaxExportViewModel(
+@@ -27,0 +39,3 @@ class TaxExportViewModel(
 +    private val appAccessSession: AppAccessSession,
 +    private val walletWriteAccess: WalletWriteAccess,
 +    private val sourceEntryId: String? = null,
-@@ -28,0 +42,11 @@ class TaxExportViewModel(
+@@ -28,0 +43,16 @@ class TaxExportViewModel(
 +    private val exporting = MutableStateFlow(false)
 +    private val failed = MutableStateFlow(false)
 +    private var exportJob: Job? = null
 +    private var leaving = false
 +    private class Selection(val account: WalletAccount?)
 +
++    override fun onCleared() {
++        navigationRouter.discardResultFrom(sourceEntryId)
++        super.onCleared()
++    }
++
 +    private val selectedAccount = getSelectedWalletAccount.observe()
 +        .distinctUntilChangedBy { it?.sdkAccount?.accountUuid }
 +        .map(::Selection)
 +        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 +
-@@ -30,4 +54,6 @@ class TaxExportViewModel(
+@@ -30,4 +60,6 @@ class TaxExportViewModel(
 -        getSelectedWalletAccount
 -            .observe()
 -            .map {
@@ -76579,7 +76724,7 @@ index 5b354b6fc..cdafef351 100644
 +                selectedAccount.value === selection && appAccessSession.permits(grant) &&
 +                    walletWriteAccess.permits(token)
 +            }
-@@ -40 +66,6 @@ class TaxExportViewModel(
+@@ -40 +72,6 @@ class TaxExportViewModel(
 -    private fun createState(selectedAccount: WalletAccount?) =
 +    private fun createState(
 +        selectedAccount: WalletAccount?,
@@ -76587,14 +76732,14 @@ index 5b354b6fc..cdafef351 100644
 +        error: Boolean = false,
 +        isAllowed: () -> Boolean = { false },
 +    ) =
-@@ -46 +77,3 @@ class TaxExportViewModel(
+@@ -46 +83,3 @@ class TaxExportViewModel(
 -                    onClick = ::onExportClick
 +                    isEnabled = !loading && selectedAccount != null && isAllowed(),
 +                    isLoading = loading,
 +                    onClick = { selectedAccount?.let { onExportClick(it, isAllowed) } }
-@@ -48,0 +82 @@ class TaxExportViewModel(
+@@ -48,0 +88 @@ class TaxExportViewModel(
 +            error = stringRes(R.string.taxExport_error).takeIf { error },
-@@ -61,3 +95,13 @@ class TaxExportViewModel(
+@@ -61,3 +101,13 @@ class TaxExportViewModel(
 -    private fun onExportClick() =
 -        viewModelScope.launch {
 -            exportTax()
@@ -76611,9 +76756,9 @@ index 5b354b6fc..cdafef351 100644
 +            } finally {
 +                exporting.value = false
 +            }
-@@ -64,0 +109 @@ class TaxExportViewModel(
+@@ -64,0 +115 @@ class TaxExportViewModel(
 +    }
-@@ -67 +112,6 @@ class TaxExportViewModel(
+@@ -67 +118,6 @@ class TaxExportViewModel(
 -        navigationRouter.back()
 +        if (leaving) return
 +        leaving = true
@@ -79377,37 +79522,38 @@ index 376f5f34f..e5310958c 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
-index 35d04d186..aa03396e2 100644
+index 35d04d186..95a2baabe 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
-@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -8,0 +10,2 @@ import co.electriccoin.zcash.ui.R
+@@ -8,0 +11,2 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.SensitiveReveal
-@@ -12,0 +16 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
+@@ -12,0 +17 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 +import co.electriccoin.zcash.ui.common.usecase.CopyRecoveryToClipboardUseCase
-@@ -23 +26,0 @@ import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
+@@ -23 +27,0 @@ import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 -import kotlinx.coroutines.flow.MutableStateFlow
-@@ -31 +33,0 @@ import kotlinx.coroutines.flow.take
+@@ -31 +34,0 @@ import kotlinx.coroutines.flow.take
 -import kotlinx.coroutines.flow.update
-@@ -32,0 +35 @@ import kotlinx.coroutines.launch
+@@ -32,0 +36 @@ import kotlinx.coroutines.launch
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -41 +44,4 @@ class WalletBackupViewModel(
+@@ -41 +45,4 @@ class WalletBackupViewModel(
 -    private val biometricRepository: BiometricRepository
 +    private val biometricRepository: BiometricRepository,
 +    private val copyRecoveryToClipboard: CopyRecoveryToClipboardUseCase,
 +    private val appAccessSession: AppAccessSession,
 +    private val sourceEntryId: String? = null,
-@@ -42,0 +49,4 @@ class WalletBackupViewModel(
+@@ -42,0 +50,4 @@ class WalletBackupViewModel(
 +    init {
 +        addCloseable(AutoCloseable { navigationRouter.discardResultFrom(sourceEntryId) })
 +    }
 +
-@@ -55 +65 @@ class WalletBackupViewModel(
+@@ -55 +66 @@ class WalletBackupViewModel(
 -    private val isRevealed = MutableStateFlow(false)
 +    private val reveal = SensitiveReveal(appAccessSession)
-@@ -57,5 +67,2 @@ class WalletBackupViewModel(
+@@ -57,5 +68,2 @@ class WalletBackupViewModel(
 -    private val isRemindMeLaterButtonVisible =
 -        isRevealed
 -            .map { isRevealed ->
@@ -79415,30 +79561,30 @@ index 35d04d186..aa03396e2 100644
 -            }
 +    internal val isRevealed: Boolean
 +        get() = reveal.isRevealed
-@@ -65,2 +72 @@ class WalletBackupViewModel(
+@@ -65,2 +73 @@ class WalletBackupViewModel(
 -            isRevealed,
 -            isRemindMeLaterButtonVisible,
 +            reveal.changes,
-@@ -69 +75,2 @@ class WalletBackupViewModel(
+@@ -69 +76,2 @@ class WalletBackupViewModel(
 -        ) { isRevealed, isRemindMeLaterButtonVisible, wallet, lockoutDuration ->
 +        ) { grant, wallet, lockoutDuration ->
 +            val isRevealed = grant != null
-@@ -79,2 +86,2 @@ class WalletBackupViewModel(
+@@ -79,2 +87,2 @@ class WalletBackupViewModel(
 -                        onClick = ::onRemindMeLaterClick
 -                    ).takeIf { isRemindMeLaterButtonVisible },
 +                        onClick = { onRemindMeLaterClick(grant) }
 +                    ).takeIf { isRevealed && args.isOpenedFromSeedBackupInfo },
-@@ -99 +106 @@ class WalletBackupViewModel(
+@@ -99 +107 @@ class WalletBackupViewModel(
 -                                { onWalletBackupSavedClick() }
 +                                { onWalletBackupSavedClick(grant) }
-@@ -114,0 +122 @@ class WalletBackupViewModel(
+@@ -114,0 +123 @@ class WalletBackupViewModel(
 +                        contentDescription = stringRes(DesignR.string.accessibility_recovery_phrase_help),
-@@ -120 +128 @@ class WalletBackupViewModel(
+@@ -120 +129 @@ class WalletBackupViewModel(
 -                        seed = wallet?.seedPhrase?.joinToString().orEmpty(),
 +                        seed = wallet?.seedPhrase?.split?.joinToString(" ") { if (isRevealed) it else "*" }.orEmpty(),
-@@ -128,0 +137 @@ class WalletBackupViewModel(
+@@ -128,0 +138 @@ class WalletBackupViewModel(
 +                                    ?.takeIf { isRevealed }
-@@ -141,0 +151,20 @@ class WalletBackupViewModel(
+@@ -141,0 +152,20 @@ class WalletBackupViewModel(
 +                copyPhrase = wallet?.takeIf { isRevealed }?.let { wallet ->
 +                    ButtonState(text = stringRes(R.string.recovery_copy_phrase), onClick = {
 +                        copyRecoveryIfRevealed(
@@ -79459,33 +79605,35 @@ index 35d04d186..aa03396e2 100644
 +                        })
 +                    }
 +                },
-@@ -146 +175,2 @@ class WalletBackupViewModel(
+@@ -146 +176,2 @@ class WalletBackupViewModel(
 -    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = false) }
 +    private fun onRemindMeLaterClick(grant: AppAccessSession.Grant?) =
 +        viewModelScope.launch { if (reveal.permits(grant)) remindWalletBackupLater(false, sourceEntryId) }
-@@ -148 +178 @@ class WalletBackupViewModel(
+@@ -148 +179 @@ class WalletBackupViewModel(
 -    private fun onWalletBackupSavedClick() =
 +    private fun onWalletBackupSavedClick(grant: AppAccessSession.Grant?) =
-@@ -150 +180 @@ class WalletBackupViewModel(
+@@ -150 +181 @@ class WalletBackupViewModel(
 -            onUserSavedWalletBackup()
 +            if (reveal.permits(grant)) onUserSavedWalletBackup(sourceEntryId)
-@@ -155 +185,2 @@ class WalletBackupViewModel(
+@@ -155 +186,2 @@ class WalletBackupViewModel(
 -            if (!isRevealed.value) {
 +            val grant = appAccessSession.grant.value ?: return@launch
 +            if (!isRevealed) {
-@@ -166 +197 @@ class WalletBackupViewModel(
+@@ -166 +198 @@ class WalletBackupViewModel(
 -                    isRevealed.update { !it }
 +                    reveal.reveal(grant)
-@@ -173 +204 @@ class WalletBackupViewModel(
+@@ -173 +205 @@ class WalletBackupViewModel(
 -                isRevealed.update { !it }
 +                reveal.hide()
-@@ -182,0 +214,6 @@ class WalletBackupViewModel(
+@@ -181 +213,7 @@ class WalletBackupViewModel(
+-    private fun onBack() = navigationRouter.back()
++    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
++}
 +
 +internal fun copyRecoveryIfRevealed(isRevealed: Boolean, value: () -> String, copy: (String) -> Unit) {
 +    if (isRevealed) {
 +        copy(value())
 +    }
-+}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/whatsnew/AndroidWhatsNew.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/whatsnew/AndroidWhatsNew.kt
 deleted file mode 100644
 index 33610ecb3..000000000
@@ -102217,10 +102365,10 @@ index 000000000..e168f93b6
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt
 new file mode 100644
-index 000000000..8923e120e
+index 000000000..7d6387291
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt
-@@ -0,0 +1,365 @@
+@@ -0,0 +1,416 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.BlockHeight
@@ -102230,9 +102378,13 @@ index 000000000..8923e120e
 +import cash.z.ecc.android.sdk.model.ZcashNetwork
 +import cash.z.ecc.android.sdk.model.Zip318Kind
 +import android.net.Uri
++import android.content.ContextWrapper
++import android.content.Intent
 +import androidx.core.content.FileProvider
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.PendingNavigation
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.VersionInfo
 +import co.electriccoin.zcash.ui.common.model.ZodlAccount
@@ -102276,6 +102428,7 @@ index 000000000..8923e120e
 +import kotlin.test.assertEquals
 +import kotlin.test.assertFailsWith
 +import kotlin.test.assertFalse
++import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
 +import kotlin.test.assertTrue
 +
@@ -102520,6 +102673,52 @@ index 000000000..8923e120e
 +        assertFailsWith<IllegalStateException> { useCase(account) { true } }
 +        assertFalse(staging.exists())
 +        assertNull(shadowOf(context).nextStartedActivity)
++    }
++
++    @Test
++    fun aChooserThatPausesTheHostRetainsReturnForTheExactExportEntry() = runTest {
++        val application = RuntimeEnvironment.getApplication()
++        val owner = ActiveNavigationEntry("authorized-tax-view", null)
++        val active = MutableStateFlow<ActiveNavigationEntry?>(owner)
++        val context = object : ContextWrapper(application) {
++            override fun startActivity(intent: Intent) {
++                active.value = owner.copy(hostResumed = false)
++                super.startActivity(intent)
++            }
++        }
++        val pending = PendingNavigation()
++        val router = mockk<NavigationRouter> {
++            every { activeEntry } returns active
++            every { pendingNavigation } returns pending
++        }
++        val account = EditAccountFixtures.zodl()
++        val repository = mockk<TransactionRepository> { coEvery { getTransactions(any()) } returns emptyList() }
++        val accounts = mockk<AccountDataSource> { coEvery { getSelectedAccount() } returns account }
++        val version = mockk<VersionInfo> {
++            every { network } returns ZcashNetwork.Mainnet
++            every { distribution } returns DistributionDimension.FOSS
++            every { isDebuggable } returns true
++        }
++        val versions = mockk<GetVersionInfoProvider> { every { this@mockk() } returns version }
++        mockkStatic(FileProvider::class)
++        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
++        try {
++            every { FileProvider.getUriForFile(context, any(), any()) } returns Uri.parse("content://synthetic/tax.csv")
++            ExportTaxUseCase(
++                repository, accounts, versions, context, router, mockk(), mockk(relaxed = true),
++                testExportAuthorization(), testExportForeground(),
++            ).apply { scheduleCleanup = {} }(account, sourceEntryId = owner.id) { true }
++            assertNotNull(shadowOf(application).nextStartedActivity)
++            assertEquals(false, active.value?.hostResumed)
++            val returnRequest = assertNotNull(pending.commands.value[owner.id])
++            assertEquals(owner.id, returnRequest.sourceEntryId)
++            active.value = owner
++            assertTrue(returnRequest.isStillAllowed())
++            assertEquals(NavigationCommand.Back, returnRequest.buildCommand())
++        } finally {
++            Dispatchers.resetMain()
++            unmockkStatic(FileProvider::class)
++        }
 +    }
 +
 +    @Test

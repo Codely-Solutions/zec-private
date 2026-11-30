@@ -198,7 +198,12 @@ class ProjectReviewAppAccessTest {
     }
 
     @Test
-    fun walletlessRecoveryResetRequiresApprovalAndErasesSdkResidue() = runBlocking {
+    fun walletlessRecoveryResetRequiresApprovalAndErasesSdkResidue() = verifyWalletlessReset(createAfterReset = false)
+
+    @Test
+    fun walletlessRecoveryResetAllowsFreshSetupInTheSameProcess() = verifyWalletlessReset(createAfterReset = true)
+
+    private fun verifyWalletlessReset(createAfterReset: Boolean) = runBlocking {
         val pin = prepareSecuredGuest()
         val wallet = dependency<PersistableWalletProvider>()
         val preferences = dependency<StandardPreferenceProvider>()()
@@ -231,9 +236,29 @@ class ProjectReviewAppAccessTest {
             check(onboarding.getValue(preferences) == OnboardingState.NONE.toNumber())
             waitForFreshOnboarding()
             report("walletless_reset_completed")
+            if (createAfterReset) verifySetupInResetActivity(activity, repository)
         } finally {
             onMain { activity.finish() }
         }
+    }
+
+    private suspend fun verifySetupInResetActivity(activity: MainActivity, repository: WalletRepository) {
+        val expectedProcess = android.os.Process.myPid()
+        repository.markIronwoodAnnouncementShown()
+        val create = context.getString(R.string.plainOnboarding_button_createNewWallet)
+        tap(waitForBounds("fresh wallet creation after Reset", requireClick = true) { matchesLabel(it, create) })
+        withTimeout(WALLET_TIMEOUT_MILLIS) { repository.secretState.first { it == SecretState.READY } }
+        val wallet = checkNotNull(dependency<PersistableWalletProvider>().getPersistableWallet())
+        check(wallet.network == ZcashNetwork.Testnet)
+        val preferences = dependency<StandardPreferenceProvider>()()
+        check(StandardPreferenceKeys.ONBOARDING_STATE.getValue(preferences) == OnboardingState.READY.toNumber())
+        waitFor("wallet graph in the original activity") {
+            onMain {
+                !activity.isDestroyed && navigationRoutes(activity).second == MainAppGraph::class.qualifiedName
+            }
+        }
+        check(android.os.Process.myPid() == expectedProcess)
+        report("walletless_reset_same_process_setup_completed")
     }
 
     @Test

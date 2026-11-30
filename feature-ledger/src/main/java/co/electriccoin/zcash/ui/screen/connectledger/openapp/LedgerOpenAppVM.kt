@@ -10,7 +10,7 @@ import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
-import co.electriccoin.zcash.ui.isAtEntry
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.LedgerIssue
@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -73,6 +74,7 @@ class LedgerOpenAppVM(
 
     private var openAppJob: Job? = null
     private var backJob: Job? = null
+    private var automaticStart: Job? = null
 
     val state: StateFlow<LedgerOpenAppState> =
         internalState
@@ -84,7 +86,16 @@ class LedgerOpenAppVM(
             )
 
     init {
-        if (args.autoOpen) startOpenApp()
+        if (args.autoOpen) {
+            if (sourceEntryId == null) {
+                startOpenApp()
+            } else {
+                automaticStart = viewModelScope.launch {
+                    navigationRouter.activeEntry.first { it?.id == sourceEntryId && it.hostResumed }
+                    startOpenApp()
+                }
+            }
+        }
     }
 
     override fun onCleared() {
@@ -179,7 +190,7 @@ class LedgerOpenAppVM(
     }
 
     private fun acceptsDeviceCallback() =
-        backJob?.isActive != true && navigationRouter.isAtEntry(sourceEntryId)
+        backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
 
     /**
      * The user declined the system dialog, so the Bluetooth sheet it was opened from comes back.
@@ -190,7 +201,7 @@ class LedgerOpenAppVM(
     }
 
     private fun startOpenApp() {
-        if (openAppJob?.isActive == true) return
+        if (!acceptsDeviceCallback() || openAppJob?.isActive == true) return
         internalState.update {
             it.copy(
                 phase = LedgerOpenAppPhase.OPENING,
@@ -229,11 +240,14 @@ class LedgerOpenAppVM(
         } catch (e: CancellationException) {
             throw e
         } catch (e: LedgerPairingTimedOutException) {
+            currentCoroutineContext().ensureActive()
             Twig.warn { "Ledger enrollment failed: ${e.javaClass.simpleName}" }
             showIssue(LedgerIssue.disconnectedDuringSetup)
         } catch (e: LedgerException) {
+            currentCoroutineContext().ensureActive()
             showIssue(e.toEnrollmentIssue(LedgerIssueContext.ENROLLMENT))
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             internalState.update {
                 it.copy(
                     phase = LedgerOpenAppPhase.IDLE,
@@ -255,6 +269,7 @@ class LedgerOpenAppVM(
      * Re-launches the runtime request the screen owns.
      */
     private fun onRequestPermissionsAgainClick() {
+        if (!acceptsDeviceCallback()) return
         internalState.update {
             it.copy(
                 isSheetShown = false,
@@ -269,6 +284,7 @@ class LedgerOpenAppVM(
      * restarts the request through the screen's ON_RESUME hook.
      */
     private fun onOpenSettingsClick() {
+        if (!acceptsDeviceCallback()) return
         internalState.update { it.copy(isSheetShown = false, phase = LedgerOpenAppPhase.PERMISSION) }
         getApplication<Application>().startActivity(
             SettingsUtil.newSettingsIntent(getApplication<Application>().packageName)
@@ -276,6 +292,7 @@ class LedgerOpenAppVM(
     }
 
     private fun onEnableBluetoothClick() {
+        if (!acceptsDeviceCallback()) return
         internalState.update {
             it.copy(
                 isSheetShown = false,
@@ -290,6 +307,7 @@ class LedgerOpenAppVM(
 
     private fun onBack() {
         if (backJob?.isActive == true) return
+        automaticStart?.cancel()
         cancelOpenApp()
         internalState.update { it.copy(phase = LedgerOpenAppPhase.IDLE) }
         backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }

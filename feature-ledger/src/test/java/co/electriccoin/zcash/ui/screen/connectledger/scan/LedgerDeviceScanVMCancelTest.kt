@@ -1,9 +1,12 @@
 package co.electriccoin.zcash.ui.screen.connectledger.scan
 
 import android.app.Application
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.ledger.LedgerBluetoothDevice
 import cash.z.ecc.android.sdk.ledger.LedgerDeviceModel
 import co.electriccoin.zcash.ledger.R
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.LedgerSelectedDeviceRepository
@@ -35,6 +38,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -63,6 +67,7 @@ class LedgerDeviceScanVMCancelTest {
     private val bonded = CompletableDeferred<Boolean>()
 
     private var isConnectCancelled = false
+    private var scanRequests = 0
 
     private val connectLedgerDevice =
         mockk<ConnectLedgerDeviceUseCase> {
@@ -81,6 +86,37 @@ class LedgerDeviceScanVMCancelTest {
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun permissionResumeCannotOverwriteAConnectedDeviceHandoff() = runTest(dispatcher) {
+        val owner = ActiveNavigationEntry("ledger-scan", null)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(owner)
+        val commands = mutableListOf<NavigationCommand>()
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns active
+            every { pendingNavigation } returns null
+            every { custom(any()) } answers {
+                firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(null)?.let(commands::add)
+            }
+        }
+        val vm = connecting(router, sourceEntryId = owner.id)
+        active.value = owner.copy(hostResumed = false)
+        bonded.complete(false)
+        runCurrent()
+
+        active.value = owner
+        vm.onPermissionsGranted()
+        runCurrent()
+        assertEquals(1, scanRequests)
+        val handoff = assertIs<NavigationCommand.ForEntry>(commands.single())
+        assertEquals(owner.id, handoff.sourceEntryId)
+        assertIs<NavigationCommand.Forward>(handoff.buildCommand())
+
+        vm.onPermissionsGranted()
+        runCurrent()
+        assertEquals(2, scanRequests)
+        vm.triggerOnCleared()
     }
 
     @Test
@@ -138,13 +174,17 @@ class LedgerDeviceScanVMCancelTest {
     private fun TestScope.connecting(
         navigationRouter: NavigationRouter,
         ledgerSelectedDeviceRepository: LedgerSelectedDeviceRepository = mockk(relaxed = true),
+        sourceEntryId: String? = null,
     ): LedgerDeviceScanVM {
         val vm =
             LedgerDeviceScanVM(
                 application = mockk<Application>(relaxed = true),
                 observeLedgerDevices =
                     mockk<ObserveLedgerDevicesUseCase>(relaxed = true) {
-                        every { this@mockk.invoke() } returns devices
+                        every { this@mockk.invoke() } answers {
+                            scanRequests++
+                            devices
+                        }
                     },
                 connectLedgerDevice = connectLedgerDevice,
                 ledgerPairingRepository = mockk(relaxed = true),
@@ -152,6 +192,7 @@ class LedgerDeviceScanVMCancelTest {
                 ledgerRepairTargetRepository = LedgerRepairTargetRepositoryImpl(),
                 navigateToError = mockk(relaxed = true),
                 navigationRouter = navigationRouter,
+                sourceEntryId = sourceEntryId,
             )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
         vm.onPermissionsGranted()

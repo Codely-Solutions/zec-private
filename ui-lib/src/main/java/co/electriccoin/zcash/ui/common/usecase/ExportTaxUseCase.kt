@@ -7,9 +7,9 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
-import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
@@ -160,7 +160,7 @@ class ExportTaxUseCase(
                     currentCoroutineContext().ensureActive()
                     context.startActivity(intent)
                     shared = true
-                    navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }
+                    navigationRouter.stageResultFrom(sourceEntryId, isAllowed) { NavigationCommand.Back }
                 }
             } finally {
                 if (!shared) {

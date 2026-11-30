@@ -7,9 +7,13 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.android.sdk.model.Zip318Kind
 import android.net.Uri
+import android.content.ContextWrapper
+import android.content.Intent
 import androidx.core.content.FileProvider
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
@@ -53,6 +57,7 @@ import java.time.ZoneOffset
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -297,6 +302,52 @@ class ExportTaxUseCaseTest {
         assertFailsWith<IllegalStateException> { useCase(account) { true } }
         assertFalse(staging.exists())
         assertNull(shadowOf(context).nextStartedActivity)
+    }
+
+    @Test
+    fun aChooserThatPausesTheHostRetainsReturnForTheExactExportEntry() = runTest {
+        val application = RuntimeEnvironment.getApplication()
+        val owner = ActiveNavigationEntry("authorized-tax-view", null)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(owner)
+        val context = object : ContextWrapper(application) {
+            override fun startActivity(intent: Intent) {
+                active.value = owner.copy(hostResumed = false)
+                super.startActivity(intent)
+            }
+        }
+        val pending = PendingNavigation()
+        val router = mockk<NavigationRouter> {
+            every { activeEntry } returns active
+            every { pendingNavigation } returns pending
+        }
+        val account = EditAccountFixtures.zodl()
+        val repository = mockk<TransactionRepository> { coEvery { getTransactions(any()) } returns emptyList() }
+        val accounts = mockk<AccountDataSource> { coEvery { getSelectedAccount() } returns account }
+        val version = mockk<VersionInfo> {
+            every { network } returns ZcashNetwork.Mainnet
+            every { distribution } returns DistributionDimension.FOSS
+            every { isDebuggable } returns true
+        }
+        val versions = mockk<GetVersionInfoProvider> { every { this@mockk() } returns version }
+        mockkStatic(FileProvider::class)
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        try {
+            every { FileProvider.getUriForFile(context, any(), any()) } returns Uri.parse("content://synthetic/tax.csv")
+            ExportTaxUseCase(
+                repository, accounts, versions, context, router, mockk(), mockk(relaxed = true),
+                testExportAuthorization(), testExportForeground(),
+            ).apply { scheduleCleanup = {} }(account, sourceEntryId = owner.id) { true }
+            assertNotNull(shadowOf(application).nextStartedActivity)
+            assertEquals(false, active.value?.hostResumed)
+            val returnRequest = assertNotNull(pending.commands.value[owner.id])
+            assertEquals(owner.id, returnRequest.sourceEntryId)
+            active.value = owner
+            assertTrue(returnRequest.isStillAllowed())
+            assertEquals(NavigationCommand.Back, returnRequest.buildCommand())
+        } finally {
+            Dispatchers.resetMain()
+            unmockkStatic(FileProvider::class)
+        }
     }
 
     @Test
