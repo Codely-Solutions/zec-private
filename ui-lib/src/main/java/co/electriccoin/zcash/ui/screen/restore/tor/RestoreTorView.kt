@@ -25,6 +25,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,7 +73,11 @@ internal fun RestoreTorView(
     state: RestoreTorState?,
     canDismiss: () -> Boolean = { state?.primary?.isLoading != true },
     sheet: SheetState = rememberRestoreTorSheetState(canDismiss),
+    reopenRequest: Long = 0,
 ) {
+    LaunchedEffect(reopenRequest) {
+        if (reopenRequest > 0 && sheet.targetValue == SheetValue.Hidden) sheet.show()
+    }
     val dismissalEnabled = state?.primary?.isLoading != true
     ZashiScreenModalBottomSheet(
         state = state,

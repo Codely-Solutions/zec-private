@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
 import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.common.component.destructive
+import co.electriccoin.zcash.ui.common.component.showOwnedConfirmation
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LceContent
 import co.electriccoin.zcash.ui.common.model.LceState
@@ -83,6 +84,7 @@ class ResetZashiVM(
                 if (!resetZashi.isRunning.value && resetZashi.dismissFailure(failure)) onConfirmReset()
             },
             dismiss = { resetZashi.dismissFailure(failure) },
+            isCurrent = { resetZashi.failedAttempt.value === failure && !resetZashi.isRunning.value },
         ),
         message = stringRes(R.string.wallet_reset_failed),
         supportWithoutDiagnostics = true,
@@ -158,35 +160,32 @@ class ResetZashiVM(
         if (!canReview() || resetZashi.isRunning.value || resetZashi.failedAttempt.value?.requiresRestart == true) {
             return
         }
-        if (resetZashi.isPending.value) onConfirmReset() else {
-            confirmationDialogFlow.value = createConfirmationState(canReview, awaitHost)
+        if (resetZashi.isPending.value) {
+            onConfirmReset()
+            return
+        }
+
+        val keepFiles = isKeepFilesChecked.value
+        confirmationDialogFlow.showOwnedConfirmation(
+            onConfirmed = { if (canReview()) onConfirmReset(keepFiles, canReview, awaitHost) },
+        ) { confirm, dismiss ->
+            ZashiConfirmationState.destructive(
+                title = stringRes(R.string.deleteWallet_sheet_title),
+                message = stringRes(R.string.deleteWallet_sheet_msg),
+                primaryText = stringRes(R.string.deleteWallet_actionButtonTitle),
+                secondaryText = stringRes(co.electriccoin.zcash.ui.design.R.string.general_cancel),
+                onPrimary = confirm,
+                onBack = dismiss,
+            )
         }
     }
 
-    private fun createConfirmationState(
-        canReview: () -> Boolean,
-        awaitHost: suspend () -> Boolean,
-    ): ZashiConfirmationState =
-        ZashiConfirmationState.destructive(
-            title = stringRes(R.string.deleteWallet_sheet_title),
-            message = stringRes(R.string.deleteWallet_sheet_msg),
-            primaryText = stringRes(R.string.deleteWallet_actionButtonTitle),
-            secondaryText = stringRes(co.electriccoin.zcash.ui.design.R.string.general_cancel),
-            onPrimary = { if (canReview()) onConfirmReset(canReview, awaitHost) else onDismissConfirmation() },
-            onBack = ::onDismissConfirmation,
-        )
-
-    private fun onDismissConfirmation() {
-        confirmationDialogFlow.value = null
-    }
-
     private fun onConfirmReset(
+        keepFiles: Boolean = isKeepFilesChecked.value,
         permits: () -> Boolean = { true },
         awaitHost: suspend () -> Boolean = { true },
     ) {
-        confirmationDialogFlow.value = null
         resetLce.guardLoading {
-            val keepFiles = isKeepFilesChecked.value
             resetLce.execute {
                 runCatchingRecoverable { resetZashi(keepFiles, permits, awaitHost) }.onFailure {
                     if (!resetZashi.isPending.value) throw it

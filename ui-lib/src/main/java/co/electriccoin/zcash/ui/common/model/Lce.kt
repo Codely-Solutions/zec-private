@@ -9,6 +9,7 @@ sealed interface LceContent<out T> {
         val cause: Throwable,
         val restart: () -> Unit,
         val dismiss: () -> Unit,
+        val isCurrent: () -> Boolean = { true },
     ) : LceContent<Nothing>
 }
 

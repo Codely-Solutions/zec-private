@@ -38,6 +38,8 @@ class RestoreTorSheetTest {
 
     private val shown = mutableStateOf(true)
     private val restoring = mutableStateOf(false)
+    private val reopenRequest = mutableStateOf(0L)
+    private var dismissalRequested = false
     private var starts = 0
     private lateinit var sheet: SheetState
     private lateinit var scope: CoroutineScope
@@ -76,7 +78,24 @@ class RestoreTorSheetTest {
         compose.mainClock.autoAdvance = true
     }
 
-    private fun install() {
+    @Test
+    fun aRejectedDismissalReopensTheOriginalSheet() {
+        install(onBack = { dismissalRequested = true })
+        val restore = compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed()
+        compose.runOnIdle { scope.launch { sheet.hide() } }
+        compose.runOnIdle {
+            assertEquals(true, dismissalRequested)
+            assertEquals(SheetValue.Hidden, sheet.currentValue)
+            reopenRequest.value += 1
+        }
+        restore.assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals(SheetValue.Expanded, sheet.currentValue)
+            assertEquals(1, starts)
+        }
+    }
+
+    private fun install(onBack: () -> Unit = { if (!restoring.value) shown.value = false }) {
         compose.setContent {
             scope = rememberCoroutineScope()
             sheet = rememberRestoreTorSheetState { !restoring.value }
@@ -94,12 +113,13 @@ class RestoreTorSheetTest {
                                 restoring.value = true
                             }),
                             secondary = ButtonState(text = stringRes("Cancel"), isEnabled = !restoring.value),
-                            onBack = { if (!restoring.value) shown.value = false },
+                            onBack = onBack,
                         )
                     } else {
                         null
                     },
                     sheet = sheet,
+                    reopenRequest = reopenRequest.value,
                 )
             }
         }

@@ -37,6 +37,7 @@ fun groupLce(vararg lces: MutableLce<*>) =
                     failure?.copy(
                         restart = { if (owns(failure)) failure.restart() },
                         dismiss = { if (owns(failure)) failure.dismiss() },
+                        isCurrent = { owns(failure) && failure.isCurrent() },
                     )
                 }
 

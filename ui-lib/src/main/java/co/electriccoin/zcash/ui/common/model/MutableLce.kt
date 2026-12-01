@@ -73,7 +73,8 @@ class MutableLce<T>(
                                             if (isCurrentError(execution, current)) current.copy(content = null)
                                             else current
                                         }
-                                    }
+                                    },
+                                    isCurrent = { isCurrentError(execution, _state.value) },
                                 )
                         )
                     }

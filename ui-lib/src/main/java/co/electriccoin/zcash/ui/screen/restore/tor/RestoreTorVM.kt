@@ -23,6 +23,7 @@ import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -39,6 +40,9 @@ class RestoreTorVM(
     private var lastAttemptTor: Boolean? = null
     private val restoreLce = mutableLce<Unit>()
     private var dismissal: Job? = null
+    private val reopening = MutableStateFlow(0L)
+
+    internal val reopenRequests = reopening.asStateFlow()
 
     val state: StateFlow<LceState<RestoreTorState>> =
         combine(isChecked, restoreLce.state) { checked, restore ->
@@ -87,11 +91,16 @@ class RestoreTorVM(
     internal fun canDismiss() = !restoreLce.state.value.loading
 
     private fun onBack(canLeave: () -> Boolean = { true }) {
-        if (!canLeave() || !canDismiss() || dismissal?.isActive == true) return
+        if (dismissal?.isActive == true) return
+        if (!canLeave() || !canDismiss()) {
+            reopening.update { it + 1 }
+            return
+        }
         dismissal = viewModelScope.launch {
-            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { canLeave() && canDismiss() }) {
+            val left = navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { canLeave() && canDismiss() }) {
                 NavigationCommand.Back
             }
+            if (!left) reopening.update { it + 1 }
         }
     }
 

@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.component.destructive
+import co.electriccoin.zcash.ui.common.component.showOwnedConfirmation
 import co.electriccoin.zcash.ui.common.model.HWWalletAccount
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -167,23 +168,23 @@ class DisconnectVM(
     private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
     private fun onDisconnectClick(hwAccount: HWWalletAccount) {
-        confirmationDialogFlow.value = createConfirmationState(hwAccount)
+        confirmationDialogFlow.showOwnedConfirmation(
+            onConfirmed = { onConfirmDisconnect(hwAccount) },
+        ) { confirm, dismiss ->
+            ZashiConfirmationState.destructive(
+                title = stringRes(R.string.deleteWallet_sheet_title),
+                message = stringRes(R.string.disconnectHWWallet_sheetDesc),
+                primaryText = stringRes(R.string.disconnectHWWallet_button),
+                secondaryText = stringRes(co.electriccoin.zcash.ui.design.R.string.general_cancel),
+                onPrimary = confirm,
+                onBack = dismiss,
+                primaryStyle = ButtonStyle.DESTRUCTIVE1,
+                icon = R.drawable.ic_disconnect_sheet_info,
+            )
+        }
     }
 
-    private fun createConfirmationState(hwAccount: HWWalletAccount): ZashiConfirmationState =
-        ZashiConfirmationState.destructive(
-            title = stringRes(R.string.deleteWallet_sheet_title),
-            message = stringRes(R.string.disconnectHWWallet_sheetDesc),
-            primaryText = stringRes(R.string.disconnectHWWallet_button),
-            secondaryText = stringRes(co.electriccoin.zcash.ui.design.R.string.general_cancel),
-            onPrimary = { onConfirmDisconnect(hwAccount) },
-            onBack = ::onCancelConfirmation,
-            primaryStyle = ButtonStyle.DESTRUCTIVE1,
-            icon = R.drawable.ic_disconnect_sheet_info,
-        )
-
     private fun onConfirmDisconnect(hwAccount: HWWalletAccount) {
-        confirmationDialogFlow.value = null
         disconnectLce.execute {
             disconnect(hwAccount)
             navigationRouter.stageResultFrom(sourceEntryId) {
@@ -194,9 +195,5 @@ class DisconnectVM(
                 }
             }
         }
-    }
-
-    private fun onCancelConfirmation() {
-        confirmationDialogFlow.value = null
     }
 }

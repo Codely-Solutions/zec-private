@@ -15,7 +15,10 @@ import org.koin.core.parameter.parametersOf
 fun RestoreTorScreen(args: RestoreTorArgs, seedEntry: RestoreSeedVM, sourceEntryId: String, canStart: () -> Boolean) {
     val vm = koinViewModel<RestoreTorVM> { parametersOf(args, seedEntry, sourceEntryId) }
     val state by vm.state.collectAsStateWithLifecycle()
-    LceRenderer(vm.bindSetupOwner(state, canStart)) { RestoreTorView(it, vm::canDismiss) }
+    val reopenRequest by vm.reopenRequests.collectAsStateWithLifecycle()
+    LceRenderer(vm.bindSetupOwner(state, canStart)) {
+        RestoreTorView(it, canDismiss = vm::canDismiss, reopenRequest = reopenRequest)
+    }
 }
 
 @Serializable

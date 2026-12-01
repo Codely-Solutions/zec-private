@@ -200,8 +200,10 @@ class RestoreTorVMTest {
         verify(exactly = 1) { navigation.custom(any()) }
         verify(exactly = 0) { repository.restoreWallet(any(), any(), any(), any(), any()) }
 
+        assertEquals(0L, vm.reopenRequests.value)
         back.acknowledge(false)
         runCurrent()
+        assertEquals(1L, vm.reopenRequests.value)
         controls.primary.onClick()
         runCurrent()
         verify(exactly = 1) { repository.restoreWallet(any(), any(), any(), any(), any()) }

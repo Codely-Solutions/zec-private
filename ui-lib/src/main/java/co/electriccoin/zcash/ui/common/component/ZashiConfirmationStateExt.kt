@@ -7,6 +7,7 @@ import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
+import kotlinx.coroutines.flow.MutableStateFlow
 import co.electriccoin.zcash.ui.design.R as UIR
 
 /**
@@ -94,3 +95,16 @@ fun ZashiConfirmationState.Companion.destructive(
             ),
         onBack = onBack,
     )
+
+/** Consumes the current confirmation before running its action. */
+fun MutableStateFlow<ZashiConfirmationState?>.showOwnedConfirmation(
+    onConfirmed: () -> Unit,
+    create: (confirm: () -> Unit, dismiss: () -> Unit) -> ZashiConfirmationState,
+) {
+    lateinit var owner: ZashiConfirmationState
+    owner = create(
+        { if (compareAndSet(owner, null)) onConfirmed() },
+        { compareAndSet(owner, null) },
+    )
+    value = owner
+}

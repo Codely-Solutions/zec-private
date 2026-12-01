@@ -188,7 +188,7 @@ class DisconnectVMTest {
         }
 
     @Test
-    fun confirmingDisconnectDeletesTheLedgerAccountAndUnwinds() =
+    fun onlyTheCurrentDisconnectConfirmationDeletesTheLedgerAccount() =
         runTest {
             val account = ledger(isSelected = true)
             val disconnect = mockk<DisconnectUseCase>(relaxed = true)
@@ -196,11 +196,23 @@ class DisconnectVMTest {
             val vm = vm(MutableStateFlow(account), disconnect, navigationRouter)
             collect(vm)
 
-            assertNotNull(vm.state.value.content).disconnectButton.onClick()
+            val screen = assertNotNull(vm.state.value.content)
+            screen.disconnectButton.onClick()
             runCurrent()
-            assertNotNull(
-                assertNotNull(vm.state.value.content).confirmationDialog
-            ).primaryAction.onClick()
+            val cancelled = assertNotNull(vm.state.value.content?.confirmationDialog)
+            assertNotNull(cancelled.secondaryAction).onClick()
+            cancelled.primaryAction.onClick()
+            screen.disconnectButton.onClick()
+            runCurrent()
+
+            val replacement = assertNotNull(vm.state.value.content?.confirmationDialog)
+            cancelled.onBack()
+            cancelled.primaryAction.onClick()
+            runCurrent()
+            coVerify(exactly = 0) { disconnect.invoke(account) }
+
+            replacement.primaryAction.onClick()
+            replacement.primaryAction.onClick()
             runCurrent()
 
             coVerify(exactly = 1) { disconnect.invoke(account) }

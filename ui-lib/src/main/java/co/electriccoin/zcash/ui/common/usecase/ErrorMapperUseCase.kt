@@ -146,7 +146,7 @@ class ErrorMapperUseCase(
             icon = icon ?: R.drawable.ic_reset_zashi_warning,
             onPrimary = error.restart,
             onBack = error.dismiss,
-            onSecondary = { onReport(error.dismiss) },
+            onSecondary = { if (error.isCurrent()) onReport(error.dismiss) },
         )
     )
 }

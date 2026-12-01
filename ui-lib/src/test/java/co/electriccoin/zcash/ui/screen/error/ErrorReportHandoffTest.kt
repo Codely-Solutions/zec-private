@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LceContent
+import co.electriccoin.zcash.ui.common.model.MutableLce
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -119,6 +120,29 @@ class ErrorReportHandoffTest {
         assertEquals(Intent.ACTION_CHOOSER, chooser.action)
         val draft = requireNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
         assertEquals("", draft.getStringExtra(Intent.EXTRA_TEXT))
+        coVerify(exactly = 0) { diagnostics() }
+    }
+
+    @Test
+    fun retainedErrorCannotOpenSupportAfterRetryReplacesIt() = runTest {
+        val application = RuntimeEnvironment.getApplication()
+        val diagnostics = mockk<GetSupportUseCase>()
+        val access = WalletReportAccess(AppAccessSession(), WalletWriteAccess(), mockk(), mockk())
+        val mapper = ErrorMapperUseCase(SendEmailUseCase(application, diagnostics, mockk()), mockk(), access)
+        val operation = MutableLce<Unit>(this)
+        operation.execute { error("Synthetic failure") }
+        runCurrent()
+        val failure = requireNotNull(operation.state.value.error)
+        val sheet = mapper.mapToState(failure, supportWithoutDiagnostics = true).state
+
+        sheet.primaryAction.onClick()
+        requireNotNull(sheet.secondaryAction).onClick()
+        assertNull(shadowOf(application).nextStartedActivity)
+        runCurrent()
+
+        val current = requireNotNull(operation.state.value.error)
+        requireNotNull(mapper.mapToState(current, supportWithoutDiagnostics = true).state.secondaryAction).onClick()
+        assertEquals(Intent.ACTION_CHOOSER, shadowOf(application).nextStartedActivity?.action)
         coVerify(exactly = 0) { diagnostics() }
     }
 

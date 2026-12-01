@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.component.destructive
+import co.electriccoin.zcash.ui.common.component.showOwnedConfirmation
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.groupLce
 import co.electriccoin.zcash.ui.common.model.mutableLce
@@ -106,7 +107,9 @@ class MigrationRestartVM(
     )
 
     private fun onNextClicked(summary: Summary) {
-        confirmationDialogFlow.value =
+        confirmationDialogFlow.showOwnedConfirmation(
+            onConfirmed = { onConfirmRestart(summary.owner) },
+        ) { confirm, dismiss ->
             ZashiConfirmationState.destructive(
                 title = stringRes(DesignR.string.restartMigration_confirmTitle),
                 message =
@@ -116,17 +119,13 @@ class MigrationRestartVM(
                         summary.completed,
                     ),
                 primaryText = stringRes(DesignR.string.restartMigration_confirmPrimary),
-                onPrimary = { onConfirmRestart(summary.owner) },
-                onBack = ::onDismissConfirmation,
+                onPrimary = confirm,
+                onBack = dismiss,
             )
-    }
-
-    private fun onDismissConfirmation() {
-        confirmationDialogFlow.value = null
+        }
     }
 
     private fun onConfirmRestart(owner: String) {
-        confirmationDialogFlow.value = null
         restartLce.execute {
             check(getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId() == owner) {
                 "The migration restart belongs to a different account"

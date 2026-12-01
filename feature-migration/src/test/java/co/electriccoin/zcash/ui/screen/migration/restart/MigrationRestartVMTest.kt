@@ -88,12 +88,24 @@ class MigrationRestartVMTest {
             assertEquals(DesignR.string.restartMigration_confirmMessage, message.resource)
             assertContentEquals(listOf(stringRes(Zatoshi(307_000_000)), 7), message.args)
 
-            // Confirm restart runs the use case and pops back.
+            dialog.onBack()
+            dialog.primaryAction.onClick()
+            val dismissed = vm.state.first { it.content?.let { screen -> screen.confirmationDialog == null } == true }
+            requireNotNull(dismissed.content).nextButton.onClick()
+            val replacement = requireNotNull(
+                vm.state.first { it.content?.confirmationDialog != null }.content?.confirmationDialog
+            )
+            dialog.onBack()
             dialog.primaryAction.onClick()
             advanceUntilIdle()
+            coVerify(exactly = 0) { restart.invoke(any()) }
+
+            replacement.primaryAction.onClick()
+            replacement.primaryAction.onClick()
+            advanceUntilIdle()
             val accountKeyId = owner.sdkAccount.accountUuid.toStorageKeyId()
-            coVerify { restart.invoke(accountKeyId) }
-            verify { router.back() }
+            coVerify(exactly = 1) { restart.invoke(accountKeyId) }
+            verify(exactly = 1) { router.back() }
         }
 
     @Test

@@ -294,6 +294,7 @@ class ResetZashiVMTest {
         val cancel = assertNotNull(sheet.secondaryAction)
         assertEquals(stringRes(UIR.string.general_cancel), cancel.text)
         cancel.onClick()
+        sheet.primaryAction.onClick()
         val cancelled = assertNotNull(awaitState { it.content?.confirmationDialog == null }.content)
         assertFalse(cancelled.checkboxState.isChecked)
         assertFalse(cancelled.isPending)
@@ -302,8 +303,14 @@ class ResetZashiVMTest {
         coVerify(exactly = 0) { sdkData() }
 
         cancelled.buttonState.onClick()
-        assertNotNull(awaitState { it.content?.confirmationDialog != null }.content?.confirmationDialog)
-            .primaryAction.onClick()
+        val replacement = assertNotNull(
+            awaitState { it.content?.confirmationDialog != null }.content?.confirmationDialog
+        )
+        sheet.onBack()
+        sheet.primaryAction.onClick()
+        coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
+        replacement.primaryAction.onClick()
+        replacement.primaryAction.onClick()
         val failed = awaitState { it.error != null && it.content?.isPending == true }
         val failureSheet = assertIs<LceError.BottomSheet>(failed.error).state
         assertEquals(stringRes(R.string.wallet_reset_failed), failureSheet.message)
@@ -319,6 +326,8 @@ class ResetZashiVMTest {
         try {
             failureSheet.primaryAction.onClick()
             awaitState { it.error == null && it.content?.buttonState?.isLoading == true }
+            assertNotNull(failureSheet.secondaryAction).onClick()
+            assertNull(shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity)
         } finally {
             retryErase.complete(false)
         }

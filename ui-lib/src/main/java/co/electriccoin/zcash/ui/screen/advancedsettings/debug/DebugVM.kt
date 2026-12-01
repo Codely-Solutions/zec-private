@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.component.destructive
+import co.electriccoin.zcash.ui.common.component.showOwnedConfirmation
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
 import co.electriccoin.zcash.ui.common.migration.MigrationDebugActions
@@ -265,7 +266,9 @@ class DebugVM(
      * functions to stay under this class's function-count budget.)
      */
     private fun onSimulateSeedNotRelevantClick() {
-        confirmationDialog.value =
+        confirmationDialog.showOwnedConfirmation(
+            onConfirmed = { viewModelScope.launch { simulateSeedNotRelevant() } },
+        ) { confirm, dismiss ->
             ZashiConfirmationState.destructive(
                 title = stringRes("Simulate SeedNotRelevant?"),
                 message =
@@ -275,11 +278,9 @@ class DebugVM(
                             "real funds."
                     ),
                 primaryText = stringRes("Overwrite seed"),
-                onPrimary = {
-                    confirmationDialog.value = null
-                    viewModelScope.launch { simulateSeedNotRelevant() }
-                },
-                onBack = { confirmationDialog.value = null },
+                onPrimary = confirm,
+                onBack = dismiss,
             )
+        }
     }
 }
