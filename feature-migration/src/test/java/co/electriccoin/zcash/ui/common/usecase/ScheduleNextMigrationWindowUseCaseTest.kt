@@ -27,6 +27,7 @@ class ScheduleNextMigrationWindowUseCaseTest {
         val crossing = mockk<LiveMigrationTransfer> {
             every { isSent } returns false
             every { scheduledAt } returns now + 1.hours
+            every { minedHeight } returns null
         }
         val sdk = mockk<OrchardMigrationSdk> { coEvery { privacySyncBufferDuration() } returns 15.seconds }
         val snapshots = mockk<GetMigrationSnapshotUseCase> {

@@ -1,11 +1,14 @@
 package co.electriccoin.zcash.ui.screen.migration.restart
 
 import androidx.lifecycle.ViewModel
+import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.isAtActivation
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.component.WalletConfirmation
 import co.electriccoin.zcash.ui.common.component.destructive
@@ -56,6 +59,7 @@ class MigrationRestartVM(
         val completed: Int,
         val total: Int,
         val remaining: Zatoshi,
+        val reviewedRows: List<MigrationTransferState>?,
     )
 
     private val loadLce = mutableLce<Unit>()
@@ -64,19 +68,25 @@ class MigrationRestartVM(
     private val confirmation = WalletConfirmation(appAccess)
 
     init {
+        loadSummary()
+    }
+
+    private fun loadSummary() {
         loadLce.execute {
+            summaryFlow.value = null
             val uuid = getSelectedWalletAccount().sdkAccount.accountUuid
             val owner = uuid.toStorageKeyId()
             check(args.accountKeyId == null || args.accountKeyId == owner) {
                 "The migration restart belongs to a different account"
             }
-            val snapshot = getMigrationSnapshot(owner)
+            val review = getMigrationSnapshot.review(owner)
             summaryFlow.value =
                 Summary(
                     owner = owner,
-                    completed = snapshot?.completedCount ?: 0,
-                    total = snapshot?.totalCount ?: 0,
+                    completed = review?.snapshot?.completedCount ?: 0,
+                    total = review?.snapshot?.totalCount ?: 0,
                     remaining = getOrchardBalance(uuid),
+                    reviewedRows = review?.rows,
                 )
         }
     }
@@ -112,9 +122,16 @@ class MigrationRestartVM(
     )
 
     private fun onNextClicked(summary: Summary) {
-        if (restartLce.state.value.loading) return
+        if (restartLce.state.value.loading || summaryFlow.value !== summary ||
+            !navigationRouter.isForegroundAtEntry(sourceEntryId)
+        ) return
+        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
         confirmation.show(
-            onConfirmed = { permits -> onConfirmRestart(summary.owner, permits) },
+            onConfirmed = { permits ->
+                onConfirmRestart(summary) {
+                    permits() && navigationRouter.isAtActivation(origin, continuousForeground = true)
+                }
+            },
         ) { confirm, dismiss ->
             ZashiConfirmationState.destructive(
                 title = stringRes(DesignR.string.restartMigration_confirmTitle),
@@ -131,15 +148,19 @@ class MigrationRestartVM(
         }
     }
 
-    private fun onConfirmRestart(owner: String, permits: () -> Boolean) {
+    private fun onConfirmRestart(summary: Summary, permits: () -> Boolean) {
+        val owner = summary.owner
+        val stillAuthorized = {
+            permits() && summaryFlow.value === summary &&
+                getSelectedWalletAccount.current()?.sdkAccount?.accountUuid?.toStorageKeyId() == owner
+        }
         if (restartLce.state.value.loading) return
-        restartLce.execute(permitsRetry = permits) {
-            if (!permits()) return@execute
-            check(getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId() == owner) {
-                "The migration restart belongs to a different account"
-            }
-            if (restartMigration(owner, permits)) {
+        restartLce.execute(permitsRetry = stillAuthorized) {
+            if (!stillAuthorized()) return@execute
+            if (restartMigration.restartReviewed(owner, summary.reviewedRows, stillAuthorized)) {
                 navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
+            } else if (stillAuthorized()) {
+                loadSummary()
             }
         }
     }

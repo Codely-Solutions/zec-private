@@ -147,6 +147,7 @@ class MigrationKoinGraphSmokeTest {
                 // Framework
                 single<Context> { mockk(relaxed = true) }
                 single<ResetProgressStore> { mockk(relaxed = true) }
+                single { AppAccessSession() }
 
                 // NavigationRouter
                 single<NavigationRouter> { mockk(relaxed = true) }

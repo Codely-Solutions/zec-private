@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.invalid
 
+import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.AttentionReason
 import cash.z.ecc.android.sdk.MigrationRestartOutcome
@@ -26,6 +27,8 @@ import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyArgs
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.usecase.MigrationPlanReview
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
@@ -35,6 +38,8 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -283,9 +288,64 @@ class MigrationTransferInvalidVMTest {
         requireNotNull(vm.state.value.content).onContinue()
         advanceUntilIdle()
 
-        assertNull(vm.state.value.content)
+        assertEquals(MigrationAttentionKind.PLAN_UPDATE, vm.state.value.content?.kind)
         assertEquals(emptyList(), router.replacedRoutes)
         coVerify(exactly = 0) { sdk.restartCurrentMigrationStep() }
+        collection.cancel()
+    }
+
+    @Test
+    fun anotherExpiredTransferRequiresReviewBeforeRestart() = runTest {
+        val state = MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+        val sdk = mockk<OrchardMigrationSdk> { coEvery { getMigrationStateUnreconciled() } returns state }
+        val now = Clock.System.now().epochSeconds
+        val first = transfer(0, 10L, isSent = false, expiryAtEpochSeconds = now - 10L)
+        val later = transfer(1, 11L, isSent = false, expiryAtEpochSeconds = now + 100L)
+        var live = snapshot(listOf(first, later))
+        val vm = vm(live, migrationSdk(sdk), readSnapshot = { live })
+        val collection = launch { vm.state.collect {} }
+        advanceUntilIdle()
+
+        val displayed = requireNotNull(vm.state.value.content)
+        assertEquals(1, displayed.remainingCount)
+        live = snapshot(listOf(first, later.copy(expiryAt = Instant.fromEpochSeconds(now - 1L))))
+        displayed.onContinue()
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { sdk.restartCurrentMigrationStep() }
+        assertEquals(2, vm.state.value.content?.remainingCount)
+        collection.cancel()
+    }
+
+    @Test
+    fun replacementReturningAfterDisposalCannotPublishAnUnreachableProposal() = runTest {
+        val state = MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+        val entered = CompletableDeferred<Unit>()
+        val result = CompletableDeferred<MigrationRestartOutcome>()
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } returns state
+            coEvery { restartCurrentMigrationStep() } coAnswers {
+                entered.complete(Unit)
+                result.await()
+            }
+        }
+        val repo = mockk<RestartMigrationScheduleRepository>(relaxUnitFun = true) {
+            every { find(any(), any()) } returns null
+        }
+        val vm = vm(snapshot(emptyList()), migrationSdk(sdk), restartMigrationScheduleRepository = repo)
+        val collection = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        requireNotNull(vm.state.value.content).onContinue()
+        entered.await()
+
+        vm.viewModelScope.cancel()
+        MigrationTransferInvalidVM::class.java.getDeclaredMethod("onCleared")
+            .apply { isAccessible = true }
+            .invoke(vm)
+        result.complete(MigrationRestartOutcome.Replanned(MigrationSchedule(emptyList(), 0, 1L)))
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { repo.set(any(), any(), any()) }
         collection.cancel()
     }
 
@@ -297,6 +357,7 @@ class MigrationTransferInvalidVMTest {
         router: NavigationRouter = FakeNavigationRouter(),
         args: MigrationTransferInvalidArgs = MigrationTransferInvalidArgs("00000000000000000000000000000001"),
         isCustomServer: () -> Boolean = { false },
+        readSnapshot: () -> LiveMigrationSnapshot? = { snapshot },
     ): MigrationTransferInvalidVM {
         val fakeAccount =
             AccountFixture.new(
@@ -324,7 +385,9 @@ class MigrationTransferInvalidVMTest {
             getSelectedWalletAccount = getSelectedWalletAccount,
             getMigrationSnapshot =
                 mockk<GetMigrationSnapshotUseCase> {
-                    coEvery { this@mockk(any()) } returns snapshot
+                    coEvery { review(any<OrchardMigrationSdk>()) } answers {
+                        readSnapshot()?.let { MigrationPlanReview(it, emptyList()) }
+                    }
                 },
             restartMigrationScheduleRepository = restartMigrationScheduleRepository,
             chooseTransport = GetMigrationPrivacyOrReviewDestinationUseCase(
@@ -334,6 +397,7 @@ class MigrationTransferInvalidVMTest {
             ),
             navigationRouter = router,
             errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
+            appAccess = mockk<AppAccessSession> { every { captureCurrentGrant() } returns { true } },
         )
     }
 

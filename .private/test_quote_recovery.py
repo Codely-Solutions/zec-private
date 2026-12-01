@@ -1870,6 +1870,42 @@ class QuoteRecoveryTests(unittest.TestCase):
                         for key in ('core_receipt_id', 'quote_receipt_id', 'run_missing_core', 'previous_reservation'):
                             self.assertNotIn(key, result)
 
+    def test_signer_can_keep_replacement_upgrade_after_launcher_repair(self):
+        original_jobs = dict(BUILD_JOBS, publish='skipped', **{
+            WALLET: 'success', RESERVE: 'skipped', PREPARE: 'success', QUOTE: 'success',
+        })
+        original = self.recovery_run(7, OLD, original_jobs, [
+            *BUILD_ARTIFACTS, 'hosted-quote-receipt', 'core-direct-candidate', 'hosted-upgrade-receipt',
+        ])
+        for reserve, receipt in (('skipped', 'hosted-upgrade-receipt'), ('success', 'hosted-core-receipt')):
+            with self.subTest(reserve=reserve):
+                jobs = dict(admit_hosted='success', publish='failure', **{
+                    WALLET: 'success', RESERVE: reserve, PREPARE: 'success', QUOTE: 'success',
+                })
+                replacement = self.recovery_run(8, MAIN, jobs, [
+                    receipt, 'core-direct-candidate', 'hosted-quote-receipt',
+                ])
+                metadata = self.recovery_metadata(original, replacement, refs=[])
+                with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_build_candidate'), \
+                        patch('quote_recovery.verify_receipt_delta', wraps=verify_receipt_delta), \
+                        patch('release_inputs.version_code', return_value=42), \
+                        patch('acceptance_policy.needs_live_tor_probe', return_value=False), \
+                        patch('funded_reuse.select', return_value={'fixture': 'pair'}), \
+                        patch('quote_recovery.git', side_effect=lambda _root, verb, *_:
+                              OLD.encode() if verb == 'merge-base' else b'.private/hosted_emulator_smoke.sh\0'):
+                    if reserve == 'success':
+                        with self.assertRaisesRegex(ValueError, 'zero-claim wallet run'):
+                            resolve(Path('.'), SOURCE, MAIN, '7', metadata, core_run='8', signing=True)
+                    else:
+                        result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, '8', core_run='8', signing=True)
+                        self.assertEqual(result['reuse_funded'], 'true')
+                        self.assertEqual(result['core_receipt_id'], '81')
+                        self.assertEqual(result['prepared_id'], '82')
+                        self.assertEqual(result['prepared_run'], 8)
+                        self.assertEqual(result['prepared_controller'], MAIN)
+                        self.assertEqual(result['quote_receipt_id'], '83')
+                        self.assertEqual(result['production_id'], '71')
+
 
     def test_typed_status_proof_needs_the_same_faucet_helper_and_unused_linked_slot(self):
         states = dict(BUILD_JOBS, publish='skipped', **{

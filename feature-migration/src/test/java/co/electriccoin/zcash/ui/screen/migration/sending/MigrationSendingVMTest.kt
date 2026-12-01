@@ -29,7 +29,6 @@ import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
-import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.ScheduleNextMigrationWindowUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -195,15 +194,11 @@ class MigrationSendingVMTest {
         val schedule = mockk<ScheduleNextMigrationWindowUseCase> {
             coEvery { this@mockk("fixture-owner", sdk) } throws IllegalStateException("synthetic scheduling failure")
         }
-        val snapshot = mockk<GetMigrationSnapshotUseCase> {
-            coEvery { this@mockk("fixture-owner") } throws IllegalStateException("synthetic SDK read failure")
-        }
         val router = FakeNavigationRouter()
         val vm = vm(
             sdk = sdk,
             router = router,
             scheduleNextMigrationWindow = schedule,
-            getMigrationSnapshot = snapshot,
         )
         val collectJob = launch { vm.state.collect {} }
         advanceUntilIdle()
@@ -211,7 +206,6 @@ class MigrationSendingVMTest {
         assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.replacedRoutes)
         assertEquals(null, vm.state.value.error)
         coVerify(exactly = 1) { schedule("fixture-owner", sdk) }
-        coVerify(exactly = 1) { snapshot("fixture-owner") }
         coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
         collectJob.cancel()
     }
@@ -688,10 +682,6 @@ class MigrationSendingVMTest {
     private fun vm(
         sdk: OrchardMigrationSdk,
         router: FakeNavigationRouter,
-        getMigrationSnapshot: GetMigrationSnapshotUseCase =
-            mockk {
-                coEvery { this@mockk("fixture-owner") } returns null
-            },
         torDecisionRepository: PendingMigrationTorFailureDecisionRepository =
             mockk {
                 every { decision } returns MutableStateFlow(null)
@@ -720,7 +710,6 @@ class MigrationSendingVMTest {
             mockk<GetOrchardMigrationSdkUseCase> {
                 coEvery { this@mockk(args.accountKeyId) } returns sdk
             },
-        getMigrationSnapshot = getMigrationSnapshot,
         scheduleNextMigrationWindow = scheduleNextMigrationWindow,
         navigationRouter = router,
         errorStateMapper = errorStateMapper,

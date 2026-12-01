@@ -15,9 +15,9 @@ class ScheduleNextMigrationWindowUseCase(
     private val getMigrationSnapshot: GetMigrationSnapshotUseCase,
     private val migrationScheduler: MigrationScheduler,
 ) {
-    internal suspend operator fun invoke(owner: String, sdk: OrchardMigrationSdk) {
+    internal suspend operator fun invoke(owner: String, sdk: OrchardMigrationSdk): Boolean {
         val version = MigrationScheduler.wakeVersion(owner)
-        val snapshot = getMigrationSnapshot.read(sdk) ?: return
+        val snapshot = getMigrationSnapshot.read(sdk) ?: return false
         val nextCrossing = snapshot.nextPending?.scheduledAt
         val nextPreparation = snapshot.preparations.filterNot { it.isSent }.minOfOrNull { it.scheduledAt }
         val delay = when {
@@ -28,8 +28,11 @@ class ScheduleNextMigrationWindowUseCase(
             nextCrossing != null -> delayUntil(nextCrossing.epochSeconds)
             snapshot.isComplete && !snapshot.areAllMined -> sdk.privacySyncBufferDuration()
             else -> null
-        } ?: return
-        migrationScheduler.scheduleSuccessorAndAwait(owner, delay, version, afterManualSubmission = true)
+        }
+        if (delay != null) {
+            migrationScheduler.scheduleSuccessorAndAwait(owner, delay, version, afterManualSubmission = true)
+        }
+        return snapshot.areAllMined
     }
 
     private fun delayUntil(epochSeconds: Long): Duration {

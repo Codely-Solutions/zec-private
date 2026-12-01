@@ -550,10 +550,11 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         require_funded_build_rerun(root, source, controller, history, metadata, prior_funded, signing=signing)
         funded = True
     elif core_run:
-        require(wallet != 'success' and core_run != run_id and not history.contains(*WALLET_RECEIPTS),
+        require(core_run != run_id and
+                (refresh_upgrade or (wallet != 'success' and not history.contains(*WALLET_RECEIPTS))),
                 'The original run already has wallet acceptance evidence')
         outputs.update(resolve_core(root, source, controller, original, core_run, metadata,
-                                    original_history=history))
+                                    original_history=history, require_unfunded=refresh_upgrade))
         funded = outputs.get('reuse_funded') == 'true'
     elif approved_upgrade:
         require(not preclaim_run, 'Passing installed upgrade cannot start a linked claim')
@@ -571,14 +572,16 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     if refresh_upgrade:
         from funded_reuse import select
 
-        require(signing or os.environ.get('GITHUB_RUN_ATTEMPT') == '1', 'Wallet recovery requires a fresh dispatch')
+        require(core_run or signing or os.environ.get('GITHUB_RUN_ATTEMPT') == '1',
+                'Wallet recovery requires a fresh dispatch')
         prior = select(source, original, metadata, root=root)
         require(prior is not None and prior == select(source, controller, metadata, root=root),
                 'Fresh installed upgrade must retain the original funded evidence and upgrade fixture')
         for number in history.jobs:
             history.state('hosted_core / reserve', (None, 'skipped'), attempt=number)
         require_no_reservation(root, source, metadata)
-        outputs.update(retained_direct_preparation(history, prepared))
+        if not core_run:
+            outputs.update(retained_direct_preparation(history, prepared))
     if approved_upgrade or funded_build_rerun:
         outputs['reuse_funded'] = 'true'
     elif funded and not core_run:
@@ -1029,13 +1032,14 @@ def diagnostic_stage_for_linked_wallet(root, source, original, controller, origi
     return prior.stage
 
 
-def resolve_core(root, source, controller, original, core_run, metadata, *, original_history):
+def resolve_core(root, source, controller, original, core_run, metadata, *, original_history, require_unfunded=False):
     require(re.fullmatch(r'[1-9][0-9]*', core_run), 'Exact wallet recovery run required')
     history = stopped_recovery(core_run, metadata)
     core_controller, state = history.run['head_sha'], history.state
     state('hosted_core / wallet', ('success',))
     reserve = state('hosted_core / reserve', ('success', 'skipped'))
     funded = reserve == 'skipped'
+    require(not require_unfunded or funded, 'Replacing an unfunded upgrade requires a zero-claim wallet run')
     def find_linked_preclaim():
         return diagnostic_stage_for_linked_wallet(
             root, source, original, core_controller, str(original_history.run['id']), core_run, metadata)

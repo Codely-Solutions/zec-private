@@ -58,7 +58,6 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 class MigrationSendingVM(
     private val args: MigrationSendingArgs,
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
-    private val getMigrationSnapshot: co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase,
     private val scheduleNextMigrationWindow: ScheduleNextMigrationWindowUseCase,
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
@@ -76,6 +75,8 @@ class MigrationSendingVM(
     private val canOperate: (() -> Boolean)? =
         if (sourceEntryId == null) ({ true }) else sendAuthorization.take(args)
     private var fallbackId: String? = null
+
+    private data class Submission(val outcome: TransferAttemptOutcome?, val allMined: Boolean)
 
     private sealed interface SendFailure {
         fun message(): StringResource =
@@ -164,10 +165,11 @@ class MigrationSendingVM(
             failure.value = SendFailure.NotReady
             return
         }
-        when (val o = sendWhenIdle(useTor, singleEntry = directConsent)) {
+        val submission = sendWhenIdle(useTor, singleEntry = directConsent)
+        when (val o = submission.outcome) {
             is TransferAttemptOutcome.Executed -> {
                 when (val r = o.result) {
-                    is TransferResult.Success -> reportSubmitted(r.txId)
+                    is TransferResult.Success -> reportSubmitted(r.txId, submission.allMined)
 
                     // A NetworkError whose failure is specifically Tor-attributable is routed to its own
                     // sheet (offering "continue without Tor") instead of the generic "Couldn't Send" one,
@@ -207,7 +209,7 @@ class MigrationSendingVM(
     private suspend fun sendWhenIdle(
         useTor: Boolean,
         singleEntry: Boolean,
-    ): TransferAttemptOutcome? {
+    ): Submission {
         repeat(SEND_MAX_ATTEMPTS) { attempt ->
             if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
             val execution = migrationDriveOnce.withExclusiveAccess(args.accountKeyId) {
@@ -216,14 +218,12 @@ class MigrationSendingVM(
             }
             if (execution != null) return execution.getOrThrow()
         }
-        return null
+        return Submission(null, false)
     }
 
-    private suspend fun reportSubmitted(txId: TransactionId) {
-        // Recovery bookkeeping can be retried by the driver. A failure here must keep the known broadcast result.
-        val snapshot = migrationFollowUp("read completion") { getMigrationSnapshot(args.accountKeyId) }
+    private fun reportSubmitted(txId: TransactionId, allMined: Boolean) {
         val route =
-            if (snapshot?.areAllMined == true) {
+            if (allMined) {
                 MigrationCompleteArgs(accountKeyId = args.accountKeyId)
             } else {
                 MigrationSuccessArgs(txId.txIdString())
@@ -238,13 +238,14 @@ class MigrationSendingVM(
     private suspend fun sendReadinessLoop(
         useTor: Boolean,
         singleEntry: Boolean,
-    ): TransferAttemptOutcome? {
+    ): Submission {
         var outcome: TransferAttemptOutcome? = null
+        var allMined = false
         var attempt = 0
         var canRetry = true
         while (canRetry && outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS) {
             if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
-            if (!canEnterSend()) return outcome
+            if (!canEnterSend()) break
             submissionTransport.submit(args.accountKeyId) { currentSdk ->
                 canRetry = canRetryTarget(currentSdk)
                 if (!canRetry || !migrationDriveOnce.mayBroadcastFor(args, currentSdk)) {
@@ -258,9 +259,9 @@ class MigrationSendingVM(
                     )
                     migrationDriveOnce.recordCrossingOutcome(args.accountKeyId, result)
                     if ((result as? TransferAttemptOutcome.Executed)?.result is TransferResult.Success) {
-                        migrationFollowUp("schedule next transfer") {
+                        allMined = migrationFollowUp("schedule next transfer") {
                             scheduleNextMigrationWindow(args.accountKeyId, currentSdk)
-                        }
+                        } == true
                     }
                     outcome = result
                     canRetry = !singleEntry
@@ -270,7 +271,7 @@ class MigrationSendingVM(
             }
             attempt++
         }
-        return outcome
+        return Submission(outcome, allMined)
     }
 
     private fun canEnterSend(): Boolean {

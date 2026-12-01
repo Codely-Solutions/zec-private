@@ -8,10 +8,12 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.isAtActivation
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.LceState
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.groupLce
-import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.model.migration.affectedTransferIndices
 import co.electriccoin.zcash.ui.common.model.migration.toMigrationRangeText
@@ -27,6 +29,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestin
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationPlanReview
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
 import co.electriccoin.zcash.work.MigrationDriveOnce
@@ -50,12 +53,18 @@ class MigrationTransferInvalidVM(
     private val chooseTransport: GetMigrationPrivacyOrReviewDestinationUseCase,
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
+    private val appAccess: AppAccessSession,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val recoveryId = UUID.randomUUID().toString()
+    private val handoff = Any()
+    private var disposed = false
 
     override fun onCleared() {
-        restartMigrationScheduleRepository.clear(args.accountKeyId, recoveryId)
+        synchronized(handoff) {
+            disposed = true
+            restartMigrationScheduleRepository.clear(args.accountKeyId, recoveryId)
+        }
         navigationRouter.discardResultFrom(sourceEntryId)
         super.onCleared()
     }
@@ -69,7 +78,7 @@ class MigrationTransferInvalidVM(
     // the transfer's stable engine id.
     private data class RecoveryInfo(
         val reason: AttentionReason,
-        val snapshot: LiveMigrationSnapshot?
+        val review: MigrationPlanReview?
     )
 
     private val recoveryInfo = MutableStateFlow<RecoveryInfo?>(null)
@@ -84,9 +93,10 @@ class MigrationTransferInvalidVM(
             if (restartMigrationScheduleRepository.find(owner, recoveryId) != null) return@execute
             recoveryInfo.value = null
             if (selectedOwner() == owner) {
-                val state = getOrchardMigrationSdk(owner)?.getMigrationStateUnreconciled()
+                val sdk = getOrchardMigrationSdk(owner) ?: return@execute
+                val state = sdk.getMigrationStateUnreconciled()
                 if (state is MigrationState.RequiresAttention) {
-                    recoveryInfo.value = RecoveryInfo(state.reason, getMigrationSnapshot(owner))
+                    recoveryInfo.value = RecoveryInfo(state.reason, getMigrationSnapshot.review(sdk))
                 }
             }
         }
@@ -99,7 +109,7 @@ class MigrationTransferInvalidVM(
             .stateIn(this)
 
     private fun buildState(info: RecoveryInfo): MigrationTransferInvalidState {
-        val snapshot = info.snapshot
+        val snapshot = info.review?.snapshot
         val completed = snapshot?.completedCount ?: 0
         val total = snapshot?.totalCount ?: 0
         val reason = info.reason
@@ -123,71 +133,107 @@ class MigrationTransferInvalidVM(
             totalCount = total,
             remainingCount = affectedIndices.size.takeIf { it > 0 } ?: (total - completed),
             invalidRange = stringRes(rangeText),
-            onContinue = { onContinue(info) },
+            onContinue = { onContinue(info, affectedIndices) },
             onBack = ::onBack,
         )
     }
 
-    private fun onContinue(info: RecoveryInfo) =
-        restartLce.execute {
-            val owner = args.accountKeyId
+    private fun onContinue(info: RecoveryInfo, affectedIndices: List<Int>) {
+        if (recoveryInfo.value !== info || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
+        val owner = args.accountKeyId
+        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
+        val grant = appAccess.captureCurrentGrant()
+        val canDeliver = { grant() && navigationRouter.isAtActivation(origin) && currentOwner == owner }
+        val canEnter = {
+            synchronized(handoff) { !disposed } && canDeliver() &&
+                navigationRouter.isAtActivation(origin, continuousForeground = true)
+        }
+        restartLce.execute(permitsRetry = canEnter) {
+            if (!canEnter()) return@execute
             if (restartMigrationScheduleRepository.find(owner, recoveryId) != null) {
-                continueReplan(owner)
+                continueReplan(owner, canDeliver)
                 return@execute
             }
-            val outcome = migrationDriveOnce.withExclusiveAccess(owner) {
-                requireCurrentOwner(owner)
-                val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(owner)) {
-                    "Migration account is unavailable"
-                }
-                val state = sdk.getMigrationStateUnreconciled()
-                requireCurrentOwner(owner)
-                if (state is MigrationState.RequiresAttention && state.reason == info.reason) {
-                    currentCoroutineContext().ensureActive()
-                    withContext(NonCancellable) {
-                        requireCurrentOwner(owner)
-                        val restarted = sdk.restartCurrentMigrationStep()
-                        migrationDriveOnce.recordRetiredPlan(owner)
-                        if (restarted is MigrationRestartOutcome.Replanned) {
-                            val reviewed = ReviewedMigrationSchedule(restarted.schedule)
-                            restartMigrationScheduleRepository.set(owner, recoveryId, reviewed)
-                        }
-                        restarted
-                    }
-                } else {
-                    null
-                }
-            }
-            if (outcome == null) {
-                recoveryInfo.value = null
-                return@execute
-            }
-            // restartCurrentMigrationStep()'s own doc requires its returned schedule to go through the
-            // normal user confirmation flow rather than being discarded — hand it to MigrationReviewVM
-            // instead of letting it independently re-propose (see RestartMigrationScheduleRepository's
-            // doc for why this is a separate slot from the Keystone sign/scan hand-off).
-            when (outcome) {
-                is MigrationRestartOutcome.Replanned -> continueReplan(owner)
+            val outcome = restartReviewedStep(owner, info, affectedIndices, canEnter, canDeliver)
+            showRestartResult(owner, outcome, canEnter, canDeliver)
+        }
+    }
 
-                is MigrationRestartOutcome.CancelledUntilNetworkUpgrade -> {
-                    navigationRouter.stageResultFrom(sourceEntryId) {
-                        NavigationCommand.Replace(listOf(MigrationSetupArgs()))
-                    }
+    private suspend fun showRestartResult(
+        owner: String,
+        outcome: MigrationRestartOutcome?,
+        canEnter: () -> Boolean,
+        canDeliver: () -> Boolean,
+    ) {
+        when (outcome) {
+            null -> {
+                recoveryInfo.value = null
+                if (canEnter()) load()
+            }
+            // The SDK's replacement schedule must pass the usual confirmation.
+            is MigrationRestartOutcome.Replanned -> if (
+                restartMigrationScheduleRepository.find(owner, recoveryId) != null
+            ) {
+                continueReplan(owner, canDeliver)
+            }
+            is MigrationRestartOutcome.CancelledUntilNetworkUpgrade -> {
+                navigationRouter.stageResultFrom(sourceEntryId, canDeliver) {
+                    NavigationCommand.Replace(listOf(MigrationSetupArgs()))
                 }
             }
         }
+    }
 
-    private suspend fun continueReplan(owner: String) {
+    private suspend fun restartReviewedStep(
+        owner: String,
+        info: RecoveryInfo,
+        affectedIndices: List<Int>,
+        canEnter: () -> Boolean,
+        canDeliver: () -> Boolean,
+    ): MigrationRestartOutcome? = migrationDriveOnce.withExclusiveAccess(owner) {
+        requireCurrentOwner(owner)
+        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(owner) ?: return@withExclusiveAccess null
+        val state = sdk.getMigrationStateUnreconciled()
+        if (state !is MigrationState.RequiresAttention || state.reason != info.reason) {
+            return@withExclusiveAccess null
+        }
+        val current = getMigrationSnapshot.review(sdk) ?: return@withExclusiveAccess null
+        val currentAffected = state.reason.affectedTransferIndices(current.snapshot, Clock.System.now())
+        if (current.rows != info.review?.rows || currentAffected != affectedIndices) {
+            return@withExclusiveAccess null
+        }
+        currentCoroutineContext().ensureActive()
+        withContext(NonCancellable) {
+            if (!canEnter()) return@withContext null
+            requireCurrentOwner(owner)
+            val restarted = sdk.restartCurrentMigrationStep()
+            migrationDriveOnce.recordRetiredPlan(owner)
+            if (restarted is MigrationRestartOutcome.Replanned) {
+                synchronized(handoff) {
+                    if (!disposed && canDeliver()) {
+                        restartMigrationScheduleRepository.set(
+                            owner, recoveryId, ReviewedMigrationSchedule(restarted.schedule)
+                        )
+                    }
+                }
+            }
+            restarted
+        }
+    }
+
+    private suspend fun continueReplan(owner: String, permits: () -> Boolean) {
+        if (!permits()) return
         val destination = chooseTransport(MigrationMode.AUTOMATIC, expectedOwner = owner, recoveryId = recoveryId)
         check(selectedOwner() == owner) { "The migration recovery belongs to a different account" }
-        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Forward(listOf(destination)) }
+        navigationRouter.stageResultFrom(sourceEntryId, permits) { NavigationCommand.Forward(listOf(destination)) }
     }
 
     private suspend fun selectedOwner() = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 
+    private val currentOwner get() = getSelectedWalletAccount.current()?.sdkAccount?.accountUuid?.toStorageKeyId()
+
     private fun requireCurrentOwner(owner: String) {
-        val current = getSelectedWalletAccount.current()?.sdkAccount?.accountUuid?.toStorageKeyId()
-        check(current == owner && migrationDriveOnce.permitsForeground(owner)) {
+        check(currentOwner == owner && migrationDriveOnce.permitsForeground(owner)) {
             "The migration recovery is no longer current"
         }
     }

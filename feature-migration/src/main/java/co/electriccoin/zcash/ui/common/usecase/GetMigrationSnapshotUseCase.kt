@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.MigrationTransferStates
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
@@ -28,16 +29,34 @@ class GetMigrationSnapshotUseCase(
         return read(sdk)
     }
 
-    internal suspend fun read(sdk: OrchardMigrationSdk): LiveMigrationSnapshot? {
+    internal suspend fun read(sdk: OrchardMigrationSdk): LiveMigrationSnapshot? =
+        sdk.getMigrationTransferStates()?.let { snapshot(sdk, it) }
+
+    internal suspend fun review(owner: String): MigrationPlanReview? =
+        getOrchardMigrationSdk(owner)?.let { review(it) }
+
+    internal suspend fun review(sdk: OrchardMigrationSdk): MigrationPlanReview? {
         val states = sdk.getMigrationTransferStates() ?: return null
-        return migrationSnapshotFrom(
+        return MigrationPlanReview(snapshot(sdk, states), states.reviewedRows())
+    }
+
+    private suspend fun snapshot(sdk: OrchardMigrationSdk, states: MigrationTransferStates): LiveMigrationSnapshot =
+        migrationSnapshotFrom(
             states = states,
             estimatedTip = sdk.estimatedChainTip(),
             secondsPerBlock = sdk.estimatedSecondsPerBlock(),
             nu7ActivationHeight = sdk.nu7ActivationHeight,
         )
-    }
 }
+
+internal data class MigrationPlanReview(
+    val snapshot: LiveMigrationSnapshot,
+    val rows: List<MigrationTransferState>,
+)
+
+/** Compare the reviewed plan and settlement facts without depending on transient readiness labels. */
+internal fun MigrationTransferStates.reviewedRows(): List<MigrationTransferState> =
+    transfers.sortedBy { it.id }.map { it.copy(ready = false, action = null, blocker = null) }
 
 /**
  * The pure derivation [GetMigrationSnapshotUseCase.invoke] itself delegates to — no SDK call, so a

@@ -134,7 +134,7 @@ class LedgerHandshakeVM(
         } else {
             snapshot
         }
-        val sheets = issueSheets(internal)
+        val sheets = issueSheets(snapshot)
         val isConnecting = internal.phase == LedgerHandshakePhase.CONNECTING
         val completed = internal.completion?.permits?.invoke() == true
         return LedgerHandshakeState(
@@ -232,7 +232,12 @@ class LedgerHandshakeVM(
     private fun issueSheets(internal: LedgerHandshakeInternalState) =
         LedgerIssueSheetBuilder(
             canRequestPermissionsAgain = internal.canRequestPermissionsAgain,
-            onTryAgain = ::startHandshake,
+            onTryAgain = {
+                val original = internal.retryPermission
+                if (original == null || internalState.value.retryPermission === original) {
+                    startHandshake()
+                }
+            },
             onRequestPermissionsAgain = ::onRequestPermissionsAgainClick,
             onOpenSettings = ::onOpenSettingsClick,
             onEnableBluetooth = ::onEnableBluetoothClick,
@@ -319,7 +324,7 @@ class LedgerHandshakeVM(
             )
         }
         handshakeJob = viewModelScope.launch {
-            handshake(device, zip32AccountIndex, ownerEntry, appGrant)
+            handshake(device, zip32AccountIndex, ownerEntry, appGrant, retryPermission)
         }
     }
 
@@ -342,6 +347,7 @@ class LedgerHandshakeVM(
         zip32AccountIndex: Zip32AccountIndex,
         origin: ActiveNavigationEntry?,
         originalGrant: () -> Boolean,
+        retryPermission: (() -> Boolean)?,
     ) {
         val owner = walletEnrollment.capture()
         if (owner == null) {
@@ -350,7 +356,10 @@ class LedgerHandshakeVM(
         }
         val job = currentCoroutineContext().job
         val stillAuthorized = { originalGrant() && walletEnrollment.permits(owner) }
-        val ownsAttempt = { stillAuthorized() && navigationRouter.isAtActivation(origin, continuousForeground = true) }
+        val ownsAttempt = {
+            stillAuthorized() && retryPermission?.invoke() != false &&
+                navigationRouter.isAtActivation(origin, continuousForeground = true)
+        }
         try {
             val result = pairLedgerDevice(device, zip32AccountIndex) { job.isActive && ownsAttempt() }
             currentCoroutineContext().ensureActive()

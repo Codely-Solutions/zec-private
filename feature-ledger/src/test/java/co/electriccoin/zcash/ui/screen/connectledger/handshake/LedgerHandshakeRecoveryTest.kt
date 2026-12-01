@@ -116,11 +116,14 @@ class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
         coVerify(exactly = 2) { pair.invoke(device, account, any()) }
 
         val formerRetry = vm.state.value.primaryButton
+        val formerSheetRetry = assertNotNull(vm.state.value.errorSheet?.primary)
         targets.value = null
         runCurrent()
         assertFalse(vm.state.value.primaryButton.isEnabled)
         assertNull(assertNotNull(vm.state.value.errorSheet).primary)
         formerRetry.onClick()
+        runCurrent()
+        formerSheetRetry.onClick()
         runCurrent()
         coVerify(exactly = 2) { pair.invoke(device, account, any()) }
         assertFalse(vm.state.value.primaryButton.isEnabled)

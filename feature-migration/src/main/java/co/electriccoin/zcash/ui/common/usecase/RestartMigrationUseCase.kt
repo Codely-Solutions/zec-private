@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
@@ -47,22 +48,47 @@ class RestartMigrationUseCase(
         invoke(accountKeyId)
     }
 
-    suspend operator fun invoke(accountKeyId: String, permits: () -> Boolean = { true }): Boolean {
+    suspend operator fun invoke(accountKeyId: String, permits: () -> Boolean = { true }): Boolean =
+        restart(accountKeyId, permits) { true }
+
+    internal suspend fun restartReviewed(
+        owner: String,
+        rows: List<MigrationTransferState>?,
+        permits: () -> Boolean,
+    ): Boolean = restart(owner, permits) { sdk -> sdk.getMigrationTransferStates()?.reviewedRows() == rows }
+
+    private suspend fun restart(
+        owner: String,
+        permits: () -> Boolean,
+        matchesPlan: suspend (OrchardMigrationSdk) -> Boolean,
+    ): Boolean {
         if (!permits()) return false
-        return checkNotNull(drive.withExclusiveAccess(accountKeyId) { clearAndStop(accountKeyId, permits) }) {
+        return checkNotNull(drive.withExclusiveAccess(owner) { clearAndStop(owner, permits, matchesPlan) }) {
             "A migration step is still in progress. Try restarting again when it finishes."
         }
     }
 
-    private suspend fun clearAndStop(accountKeyId: String, permits: () -> Boolean): Boolean {
+    private suspend fun clearAndStop(
+        accountKeyId: String,
+        permits: () -> Boolean,
+        matchesPlan: suspend (OrchardMigrationSdk) -> Boolean,
+    ): Boolean {
         val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)
         currentCoroutineContext().ensureActive()
         if (!permits()) return false
         checkNotNull(sdk) { "Migration account is unavailable" }
         check(drive.permitsForeground(accountKeyId)) { "The migration is no longer current" }
+        val reviewedPlanMatches = matchesPlan(sdk)
+        currentCoroutineContext().ensureActive()
         // Once native erasure starts, finish the app cleanup even if the screen closes.
-        withContext(NonCancellable) { clearCommittedPlan(accountKeyId, sdk) }
-        return true
+        return withContext(NonCancellable) {
+            if (reviewedPlanMatches && permits() && drive.permitsForeground(accountKeyId)) {
+                clearCommittedPlan(accountKeyId, sdk)
+                true
+            } else {
+                false
+            }
+        }
     }
 
     private suspend fun clearCommittedPlan(accountKeyId: String, sdk: OrchardMigrationSdk) {

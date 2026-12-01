@@ -14,6 +14,7 @@ import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationTransfer
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationPlanReview
 import co.electriccoin.zcash.ui.common.usecase.RestartMigrationUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -70,7 +71,7 @@ class MigrationRestartVMTest {
             val owner = account("00000000-0000-0000-0000-000000000001")
             val release = CompletableDeferred<Boolean>()
             val restart = mockk<RestartMigrationUseCase> {
-                coEvery { this@mockk.invoke(any(), any()) } coAnswers { release.await() }
+                coEvery { restartReviewed(any(), any(), any()) } coAnswers { release.await() }
             }
             val router = mockk<NavigationRouter>(relaxed = true)
             val vm =
@@ -79,7 +80,10 @@ class MigrationRestartVMTest {
                     restartMigration = restart,
                     getMigrationSnapshot = fakeSnapshot(completed = 7, total = 11),
                     getOrchardBalance = fakeBalance(Zatoshi(307_000_000)),
-                    getSelectedWalletAccount = mockk { coEvery { this@mockk() } returns owner },
+                    getSelectedWalletAccount = mockk {
+                        coEvery { this@mockk() } returns owner
+                        every { current() } returns owner
+                    },
                     navigationRouter = router,
                     errorStateMapper = fakeErrorMapper(),
                     appAccess = appAccess,
@@ -118,7 +122,7 @@ class MigrationRestartVMTest {
             grant.value += 1
             beforeRelock.primaryAction.onClick()
             advanceUntilIdle()
-            coVerify(exactly = 0) { restart.invoke(any(), any()) }
+            coVerify(exactly = 0) { restart.restartReviewed(any(), any(), any()) }
 
             val ready = requireNotNull(dismissed.content)
             ready.nextButton.onClick()
@@ -136,7 +140,7 @@ class MigrationRestartVMTest {
             release.complete(true)
             advanceUntilIdle()
             val accountKeyId = owner.sdkAccount.accountUuid.toStorageKeyId()
-            coVerify(exactly = 1) { restart.invoke(accountKeyId, any()) }
+            coVerify(exactly = 1) { restart.restartReviewed(accountKeyId, emptyList(), any()) }
             verify(exactly = 1) { router.back() }
         }
 
@@ -150,7 +154,10 @@ class MigrationRestartVMTest {
             restartMigration = restart,
             getMigrationSnapshot = fakeSnapshot(completed = 1, total = 3),
             getOrchardBalance = fakeBalance(Zatoshi(307_000_000)),
-            getSelectedWalletAccount = mockk { coEvery { this@mockk() } answers { selected } },
+            getSelectedWalletAccount = mockk {
+                coEvery { this@mockk() } answers { selected }
+                every { current() } answers { selected }
+            },
             navigationRouter = router,
             errorStateMapper = fakeErrorMapper(),
             appAccess = appAccess,
@@ -163,7 +170,7 @@ class MigrationRestartVMTest {
         dialog.primaryAction.onClick()
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { restart.invoke(any(), any()) }
+        coVerify(exactly = 0) { restart.restartReviewed(any(), any(), any()) }
         verify(exactly = 0) { router.back() }
     }
 
@@ -188,7 +195,7 @@ class MigrationRestartVMTest {
                 )
             }
         val snapshot = LiveMigrationSnapshot(transfers = transfers, preparations = emptyList(), tipHeight = 1_000L)
-        return mockk { coEvery { this@mockk(any()) } returns snapshot }
+        return mockk { coEvery { review(any<String>()) } returns MigrationPlanReview(snapshot, emptyList()) }
     }
 
     private fun fakeBalance(zatoshi: Zatoshi): GetOrchardBalanceUseCase =

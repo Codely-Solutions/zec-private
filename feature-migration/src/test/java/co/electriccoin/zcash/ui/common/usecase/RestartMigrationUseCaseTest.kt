@@ -90,6 +90,10 @@ class RestartMigrationUseCaseTest {
                     pendingSchedule = mockk(relaxed = true),
                 )
 
+            val reviewed = checkNotNull(fakeSdk.getMigrationTransferStates()).reviewedRows()
+            val different = reviewed.map { it.copy(scheduledHeight = it.scheduledHeight + 1) }
+            kotlin.test.assertFalse(useCase.restartReviewed(accountKeyId, different) { true })
+            kotlin.test.assertFalse(fakeSdk.clearMigrationCalled)
             useCase()
 
             assertTrue(fakeSdk.clearMigrationCalled)
