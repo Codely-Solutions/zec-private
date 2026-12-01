@@ -66,7 +66,7 @@ class HWDateVM(
     private val estimateLce = mutableLce<Unit>()
     private val wheelConfirmation = YearMonthWheelConfirmation()
     private val finalizationLce = mutableLce<Unit>()
-    private var backJob: Job? = null
+    private var navigationJob: Job? = null
 
     internal val finalization =
         observeEnrollmentFinalization(args.enrollment, createHWWalletAccount, finalizationLce, sourceEntryId)
@@ -117,7 +117,7 @@ class HWDateVM(
     private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) =
         estimateLce.guardLoading {
             if (yearMonth != selection.value || !stillSelected()) return@guardLoading
-            if (backJob?.isActive == true || finalizationLce.state.value.loading ||
+            if (navigationJob?.isActive == true || finalizationLce.state.value.loading ||
                 createHWWalletAccount.committedBirthday(args.enrollment) != null
             ) {
                 return@guardLoading
@@ -126,11 +126,11 @@ class HWDateVM(
         }
 
     private suspend fun estimateBirthday(yearMonth: YearMonth, stillSelected: () -> Boolean) {
-        val canEstimate = {
-            yearMonth == selection.value && backJob?.isActive != true && stillSelected() &&
+        val ownsSelection = {
+            yearMonth == selection.value && navigationJob?.isActive != true &&
                 createHWWalletAccount.committedBirthday(args.enrollment) == null
         }
-        if (!canEstimate()) return
+        if (!ownsSelection() || !stillSelected()) return
         val instant =
             yearMonth
                 .atDay(1)
@@ -145,23 +145,34 @@ class HWDateVM(
                 network = VersionInfo.NETWORK,
             )
         currentCoroutineContext().ensureActive()
-        navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = canEstimate) {
+        navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = ownsSelection, deliveryReady = stillSelected) {
             NavigationCommand.Forward(listOf(HWEstimationArgs(args.enrollment, bday.value)))
         }
     }
 
     private fun onEnterBlockHeightClick() =
         estimateLce.guardLoading {
-            if (createHWWalletAccount.committedBirthday(args.enrollment) == null) {
-                navigationRouter.forward(HWHeightArgs(args.enrollment))
+            if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return@guardLoading
+            leaveDate {
+                if (createHWWalletAccount.committedBirthday(args.enrollment) == null) {
+                    NavigationCommand.Forward(listOf(HWHeightArgs(args.enrollment)))
+                } else {
+                    null
+                }
             }
         }
 
-    private fun onBack() {
-        if (finalizationLce.state.value.loading || backJob?.isActive == true) return
+    private fun onBack() = leaveDate { NavigationCommand.Back }
+
+    private fun leaveDate(command: () -> NavigationCommand?) {
+        if (finalizationLce.state.value.loading || navigationJob?.isActive == true) return
         estimateLce.cancel()
         navigationRouter.discardResultFrom(sourceEntryId)
-        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
+        navigationJob = viewModelScope.launch {
+            navigationRouter.commitFrom(
+                sourceEntryId, isStillAllowed = { !finalizationLce.state.value.loading }, buildCommand = command,
+            )
+        }
     }
 
     private fun onInfoClick() {

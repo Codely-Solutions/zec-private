@@ -6,6 +6,8 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -484,6 +486,44 @@ class NavigationResultDeliveryTest {
                 router.backFrom(origin)
                 runCurrent()
                 assertEquals(HomeArgs, controller.currentBackStackEntry?.toRoute<HomeArgs>())
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aStagedResultWaitsForTheSameLiveEntryAndResumedSelection() {
+        install()
+        compose.runOnIdle {
+            runTest {
+                val router = collectOwnedNavigation()
+                controller.navigate(DeliveryOrigin)
+                val origin = checkNotNull(controller.currentBackStackEntry).id
+                val selectionReady = mutableStateOf(false)
+                router.stageResultFrom(origin, deliveryReady = { selectionReady.value }) {
+                    NavigationCommand.Forward(listOf(ActivityHistoryArgs))
+                }
+                runCurrent()
+                assertEquals(origin, controller.currentBackStackEntry?.id)
+
+                controller.navigate(DeliverySigningSheet)
+                selectionReady.value = true
+                Snapshot.sendApplyNotifications()
+                runCurrent()
+                assertEquals(DeliverySigningSheet, controller.currentBackStackEntry?.toRoute<DeliverySigningSheet>())
+                selectionReady.value = false
+                Snapshot.sendApplyNotifications()
+                assertTrue(controller.popBackStack())
+                runCurrent()
+                assertEquals(origin, controller.currentBackStackEntry?.id)
+
+                selectionReady.value = true
+                Snapshot.sendApplyNotifications()
+                runCurrent()
+                assertEquals(ActivityHistoryArgs, controller.currentBackStackEntry?.toRoute<ActivityHistoryArgs>())
+                assertTrue(controller.popBackStack())
+                runCurrent()
+                assertEquals(origin, controller.currentBackStackEntry?.id)
             }
         }
     }

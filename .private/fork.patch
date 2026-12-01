@@ -46006,27 +46006,35 @@ index 000000000..353229303
 +        }
 +    }.filterNotNull().first()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
-index 67c1e883c..dcb0a3720 100644
+index 67c1e883c..d55a6abf0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
-@@ -3,0 +4,3 @@ import androidx.navigation.NavBackStackEntry
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui
++import androidx.compose.runtime.snapshotFlow
+@@ -3,0 +5,3 @@ import androidx.navigation.NavBackStackEntry
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.async
 +import kotlinx.coroutines.coroutineScope
-@@ -8,0 +12 @@ import kotlinx.coroutines.channels.Channel
+@@ -5,0 +10 @@ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -8,0 +14 @@ import kotlinx.coroutines.channels.Channel
 +import kotlinx.coroutines.currentCoroutineContext
-@@ -10,0 +15,7 @@ import kotlinx.coroutines.flow.Flow
+@@ -10,0 +17,11 @@ import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.filter
 +import kotlinx.coroutines.flow.filterNotNull
++import kotlinx.coroutines.flow.flatMapLatest
++import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.update
-@@ -12,0 +24,2 @@ import kotlinx.coroutines.launch
+@@ -12,0 +30,2 @@ import kotlinx.coroutines.launch
 +import kotlinx.coroutines.job
 +import kotlinx.coroutines.withTimeoutOrNull
-@@ -16,0 +30,7 @@ interface NavigationRouter {
+@@ -16,0 +36,7 @@ interface NavigationRouter {
 +    val activeEntry: StateFlow<ActiveNavigationEntry?> get() = noActiveEntry
 +
 +    fun registerEntryObserver(): ActiveNavigationEntryObserver = object : ActiveNavigationEntryObserver {
@@ -46034,7 +46042,7 @@ index 67c1e883c..dcb0a3720 100644
 +        override fun close() = Unit
 +    }
 +
-@@ -52,0 +73,99 @@ interface NavigationRouter {
+@@ -52,0 +79,101 @@ interface NavigationRouter {
 +
 +    val pendingNavigation: PendingNavigation? get() = null
 +}
@@ -46113,16 +46121,18 @@ index 67c1e883c..dcb0a3720 100644
 +    sourceEntryId: String?,
 +    isStillAllowed: () -> Boolean = { true },
 +    retainAfterSourceCloses: Boolean = false,
++    deliveryReady: (() -> Boolean)? = null,
 +    buildCommand: () -> NavigationCommand?,
 +) {
 +    if (!isStillAllowed()) return
 +    if (sourceEntryId == null) {
-+        buildCommand()?.let { dispatchUnscoped(it) }
++        if (deliveryReady?.invoke() != false) buildCommand()?.let { dispatchUnscoped(it) }
 +    } else {
 +        val command = NavigationCommand.ForEntry(
-+            sourceEntryId, isStillAllowed, buildCommand, retainAfterSourceCloses, acknowledge = {}
++            sourceEntryId, isStillAllowed, buildCommand, retainAfterSourceCloses, acknowledge = {},
++            deliveryReady = deliveryReady,
 +        )
-+        pendingNavigation?.offer(command) ?: custom { command }
++        pendingNavigation?.offer(command) ?: custom { command.takeIf { deliveryReady?.invoke() != false } }
 +    }
 +}
 +
@@ -46134,17 +46144,22 @@ index 67c1e883c..dcb0a3720 100644
 +            pendingNavigation?.removeFor(sourceEntryId)
 +        }
 +    }
-@@ -54,0 +174,96 @@ interface NavigationRouter {
+@@ -54,0 +182,101 @@ interface NavigationRouter {
++@OptIn(ExperimentalCoroutinesApi::class)
 +internal suspend fun NavigationRouter.collectPendingForwards(navigator: Navigator, canCommit: () -> Boolean) {
 +    val queue = pendingNavigation ?: return
 +    combine(queue.commands, activeEntry) { commands, entry -> commands[entry?.id] }
++        .flatMapLatest { command ->
++            val ready = command?.deliveryReady
++            if (ready == null) flowOf(command) else snapshotFlow { ready() }.filter { it }.map { command }
++        }
 +        .filterNotNull()
 +        .collect { command ->
 +            if (canCommit() && queue.commands.value[command.sourceEntryId] === command) {
 +                val currentCommand = command.copy(
 +                    isStillAllowed = {
 +                        canCommit() && queue.commands.value[command.sourceEntryId] === command &&
-+                            command.isStillAllowed()
++                            command.isStillAllowed() && command.deliveryReady?.invoke() != false
 +                    },
 +                    buildCommand = {
 +                        queue.remove(command)
@@ -46231,7 +46246,7 @@ index 67c1e883c..dcb0a3720 100644
 +}
 +
 +@Suppress("TooManyFunctions") // The router implements the individual navigation commands.
-@@ -62,0 +278,48 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -62,0 +291,48 @@ class NavigationRouterImpl : NavigationRouter {
 +    private val entryState = MutableStateFlow<ActiveNavigationEntry?>(null)
 +    private var entryObserver: ActiveNavigationEntryObserver? = null
 +    private var configurationEntry: ActiveNavigationEntry? = null
@@ -46280,7 +46295,7 @@ index 67c1e883c..dcb0a3720 100644
 +            )
 +        }
 +    }
-@@ -83,0 +347,7 @@ class NavigationRouterImpl : NavigationRouter {
+@@ -83,0 +360,7 @@ class NavigationRouterImpl : NavigationRouter {
 +    // commitFrom bounds the wait and revokes the command if its caller leaves.
 +    internal suspend fun submitOwned(command: CustomNavigationCommand) = channel.send(command)
 +
@@ -46288,16 +46303,18 @@ index 67c1e883c..dcb0a3720 100644
 +        scope.launch { commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
 +
-@@ -103,0 +374,8 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -103,0 +387,10 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 +    data class ForEntry(
 +        val sourceEntryId: String,
 +        val isStillAllowed: () -> Boolean,
 +        val buildCommand: () -> NavigationCommand?,
 +        val retainAfterSourceCloses: Boolean = false,
++        // Snapshot state can temporarily prevent delivery without invalidating the result.
++        val deliveryReady: (() -> Boolean)? = null,
 +        val acknowledge: (Boolean) -> Unit,
 +    ) : NavigationCommand
 +
-@@ -105 +383 @@ sealed interface NavigationCommand : BaseNavigationCommand {
+@@ -105 +398 @@ sealed interface NavigationCommand : BaseNavigationCommand {
 -        val routes: List<Any>
 +        val routes: List<Any>,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/Navigator.kt
@@ -67613,7 +67630,7 @@ index 2fbf91395..9d6925699 100644
 +            EnrollmentFinalizationView(committed, it.onBack)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
-index 32493930f..807d2869a 100644
+index 32493930f..989ffade4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.ViewModel
@@ -67653,7 +67670,7 @@ index 32493930f..807d2869a 100644
 @@ -48,0 +67,6 @@ class HWDateVM(
 +    private val wheelConfirmation = YearMonthWheelConfirmation()
 +    private val finalizationLce = mutableLce<Unit>()
-+    private var backJob: Job? = null
++    private var navigationJob: Job? = null
 +
 +    internal val finalization =
 +        observeEnrollmentFinalization(args.enrollment, createHWWalletAccount, finalizationLce, sourceEntryId)
@@ -67695,7 +67712,7 @@ index 32493930f..807d2869a 100644
 +    private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) =
 +        estimateLce.guardLoading {
 +            if (yearMonth != selection.value || !stillSelected()) return@guardLoading
-+            if (backJob?.isActive == true || finalizationLce.state.value.loading ||
++            if (navigationJob?.isActive == true || finalizationLce.state.value.loading ||
 +                createHWWalletAccount.committedBirthday(args.enrollment) != null
 +            ) {
 +                return@guardLoading
@@ -67704,11 +67721,11 @@ index 32493930f..807d2869a 100644
 +        }
 +
 +    private suspend fun estimateBirthday(yearMonth: YearMonth, stillSelected: () -> Boolean) {
-+        val canEstimate = {
-+            yearMonth == selection.value && backJob?.isActive != true && stillSelected() &&
++        val ownsSelection = {
++            yearMonth == selection.value && navigationJob?.isActive != true &&
 +                createHWWalletAccount.committedBirthday(args.enrollment) == null
 +        }
-+        if (!canEstimate()) return
++        if (!ownsSelection() || !stillSelected()) return
 +        val instant =
 +            yearMonth
 +                .atDay(1)
@@ -67721,34 +67738,44 @@ index 32493930f..807d2869a 100644
 +                context = application,
 +                date = instant,
 +                network = VersionInfo.NETWORK,
-@@ -111,0 +147,3 @@ class HWDateVM(
+@@ -111,0 +147,16 @@ class HWDateVM(
 +        currentCoroutineContext().ensureActive()
-+        navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = canEstimate) {
++        navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = ownsSelection, deliveryReady = stillSelected) {
 +            NavigationCommand.Forward(listOf(HWEstimationArgs(args.enrollment, bday.value)))
-@@ -112,0 +151 @@ class HWDateVM(
++        }
 +    }
-@@ -114 +153,6 @@ class HWDateVM(
--    private fun onEnterBlockHeightClick() = navigationRouter.forward(HWHeightArgs(args.enrollment))
++
 +    private fun onEnterBlockHeightClick() =
 +        estimateLce.guardLoading {
-+            if (createHWWalletAccount.committedBirthday(args.enrollment) == null) {
-+                navigationRouter.forward(HWHeightArgs(args.enrollment))
++            if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return@guardLoading
++            leaveDate {
++                if (createHWWalletAccount.committedBirthday(args.enrollment) == null) {
++                    NavigationCommand.Forward(listOf(HWHeightArgs(args.enrollment)))
++                } else {
++                    null
++                }
 +            }
-+        }
-@@ -116 +160,6 @@ class HWDateVM(
+@@ -114 +165 @@ class HWDateVM(
+-    private fun onEnterBlockHeightClick() = navigationRouter.forward(HWHeightArgs(args.enrollment))
++    private fun onBack() = leaveDate { NavigationCommand.Back }
+@@ -116 +167,10 @@ class HWDateVM(
 -    private fun onBack() = navigationRouter.back()
-+    private fun onBack() {
-+        if (finalizationLce.state.value.loading || backJob?.isActive == true) return
++    private fun leaveDate(command: () -> NavigationCommand?) {
++        if (finalizationLce.state.value.loading || navigationJob?.isActive == true) return
 +        estimateLce.cancel()
 +        navigationRouter.discardResultFrom(sourceEntryId)
-+        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
++        navigationJob = viewModelScope.launch {
++            navigationRouter.commitFrom(
++                sourceEntryId, isStillAllowed = { !finalizationLce.state.value.loading }, buildCommand = command,
++            )
++        }
 +    }
-@@ -118 +167,3 @@ class HWDateVM(
+@@ -118 +178,3 @@ class HWDateVM(
 -    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
 +    private fun onInfoClick() {
 +        if (createHWWalletAccount.committedBirthday(args.enrollment) == null) navigationRouter.forward(HeightInfoArgs)
 +    }
-@@ -120 +171,7 @@ class HWDateVM(
+@@ -120 +182,7 @@ class HWDateVM(
 -    private fun onYearMonthChange(yearMonth: YearMonth) = selection.update { yearMonth }
 +    private fun onYearMonthChange(yearMonth: YearMonth) {
 +        if (selection.value != yearMonth && createHWWalletAccount.committedBirthday(args.enrollment) == null) {
@@ -74066,7 +74093,7 @@ index 8d15e2f2b..1ec139d02 100644
 -    val seed: String
 +    val sessionId: String
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
-index a6d2baca8..01da1159b 100644
+index a6d2baca8..747311cb2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.ViewModel
@@ -74112,24 +74139,26 @@ index a6d2baca8..01da1159b 100644
 @@ -67 +87,3 @@ class RestoreDateVM(
 -    private fun onEstimateClick() =
 +    private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) {
-+        val canEstimate = { yearMonth == selection.value && backJob?.isActive != true && stillSelected() }
-+        if (!canEstimate()) return
++        val ownsSelection = { yearMonth == selection.value && backJob?.isActive != true }
++        if (!ownsSelection() || !stillSelected()) return
 @@ -68,0 +91 @@ class RestoreDateVM(
-+            if (!canEstimate()) return@execute
++            if (!ownsSelection() || !stillSelected()) return@execute
 @@ -70 +93 @@ class RestoreDateVM(
 -                selection.value
 +                yearMonth
-@@ -82 +105,6 @@ class RestoreDateVM(
+@@ -82 +105,8 @@ class RestoreDateVM(
 -            navigationRouter.forward(RestoreEstimationArgs(seed = args.seed, blockHeight = bday.value))
 +            currentCoroutineContext().ensureActive()
-+            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = canEstimate) {
++            navigationRouter.stageResultFrom(
++                sourceEntryId, isStillAllowed = ownsSelection, deliveryReady = stillSelected,
++            ) {
 +                NavigationCommand.Forward(
 +                    listOf(RestoreEstimationArgs(sessionId = args.sessionId, blockHeight = bday.value))
 +                )
 +            }
-@@ -83,0 +112 @@ class RestoreDateVM(
+@@ -83,0 +114 @@ class RestoreDateVM(
 +    }
-@@ -85 +114,6 @@ class RestoreDateVM(
+@@ -85 +116,6 @@ class RestoreDateVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        if (backJob?.isActive == true) return
@@ -74137,7 +74166,7 @@ index a6d2baca8..01da1159b 100644
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
-@@ -89 +123,6 @@ class RestoreDateVM(
+@@ -89 +125,6 @@ class RestoreDateVM(
 -    private fun onYearMonthChange(yearMonth: YearMonth) = selection.update { yearMonth }
 +    private fun onYearMonthChange(yearMonth: YearMonth) {
 +        if (selection.value == yearMonth) return
@@ -74587,7 +74616,7 @@ index 225b37df9..ef023c73d 100644
 +fun ResyncDateScreen(args: ResyncDateArgs, sourceEntryId: String) {
 +    val vm = koinViewModel<ResyncDateVM> { parametersOf(args, sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
-index d54443e9d..e3367ee8a 100644
+index d54443e9d..6a14eef37 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.ViewModel
@@ -74631,22 +74660,24 @@ index d54443e9d..e3367ee8a 100644
 @@ -86 +106,3 @@ class ResyncDateVM(
 -    private fun onEstimateClick(yearMonth: YearMonth) =
 +    private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) {
-+        val canEstimate = { yearMonth == selectedMonth() && navigationJob?.isActive != true && stillSelected() }
-+        if (!canEstimate()) return
++        val ownsSelection = { yearMonth == selectedMonth() && navigationJob?.isActive != true }
++        if (!ownsSelection() || !stillSelected()) return
 @@ -87,0 +110 @@ class ResyncDateVM(
-+            if (!canEstimate()) return@execute
-@@ -101 +124,4 @@ class ResyncDateVM(
++            if (!ownsSelection() || !stillSelected()) return@execute
+@@ -101 +124,6 @@ class ResyncDateVM(
 -            navigationRouter.forward(ResyncEstimationArgs(uuid = args.uuid, blockHeight = height.value))
 +            currentCoroutineContext().ensureActive()
-+            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = canEstimate) {
++            navigationRouter.stageResultFrom(
++                sourceEntryId, isStillAllowed = ownsSelection, deliveryReady = stillSelected,
++            ) {
 +                NavigationCommand.Forward(listOf(ResyncEstimationArgs(uuid = args.uuid, blockHeight = height.value)))
 +            }
-@@ -102,0 +129 @@ class ResyncDateVM(
+@@ -102,0 +131 @@ class ResyncDateVM(
 +    }
-@@ -104 +131 @@ class ResyncDateVM(
+@@ -104 +133 @@ class ResyncDateVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() = leaveEstimate(NavigationCommand.Back)
-@@ -106 +133,8 @@ class ResyncDateVM(
+@@ -106 +135,8 @@ class ResyncDateVM(
 -    private fun onEnterBlockHeightClick() = navigationRouter.forward(ResyncHeightArgs)
 +    private fun onEnterBlockHeightClick() = leaveEstimate(NavigationCommand.Forward(listOf(ResyncHeightArgs)))
 +
@@ -74656,7 +74687,7 @@ index d54443e9d..e3367ee8a 100644
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        navigationJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { command } }
 +    }
-@@ -110 +144,8 @@ class ResyncDateVM(
+@@ -110 +146,8 @@ class ResyncDateVM(
 -    private fun onYearMonthChange(yearMonth: YearMonth) = selectionOverride.update { yearMonth }
 +    private fun onYearMonthChange(yearMonth: YearMonth) {
 +        if (selectedMonth() == yearMonth) return
@@ -88490,10 +88521,10 @@ index 000000000..4d3555af0
 +private data class Version15SwapSupport(val depositAddress: String)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationResultDeliveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationResultDeliveryTest.kt
 new file mode 100644
-index 000000000..9b8b8c198
+index 000000000..1230460fd
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationResultDeliveryTest.kt
-@@ -0,0 +1,565 @@
+@@ -0,0 +1,605 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
@@ -88502,6 +88533,8 @@ index 000000000..9b8b8c198
 +import android.os.Bundle
 +import androidx.browser.customtabs.CustomTabsIntent
 +import androidx.compose.material3.Text
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.snapshots.Snapshot
 +import androidx.compose.ui.graphics.Color
 +import androidx.compose.ui.graphics.toArgb
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -88980,6 +89013,44 @@ index 000000000..9b8b8c198
 +                router.backFrom(origin)
 +                runCurrent()
 +                assertEquals(HomeArgs, controller.currentBackStackEntry?.toRoute<HomeArgs>())
++            }
++        }
++    }
++
++    @Test
++    @OptIn(ExperimentalCoroutinesApi::class)
++    fun aStagedResultWaitsForTheSameLiveEntryAndResumedSelection() {
++        install()
++        compose.runOnIdle {
++            runTest {
++                val router = collectOwnedNavigation()
++                controller.navigate(DeliveryOrigin)
++                val origin = checkNotNull(controller.currentBackStackEntry).id
++                val selectionReady = mutableStateOf(false)
++                router.stageResultFrom(origin, deliveryReady = { selectionReady.value }) {
++                    NavigationCommand.Forward(listOf(ActivityHistoryArgs))
++                }
++                runCurrent()
++                assertEquals(origin, controller.currentBackStackEntry?.id)
++
++                controller.navigate(DeliverySigningSheet)
++                selectionReady.value = true
++                Snapshot.sendApplyNotifications()
++                runCurrent()
++                assertEquals(DeliverySigningSheet, controller.currentBackStackEntry?.toRoute<DeliverySigningSheet>())
++                selectionReady.value = false
++                Snapshot.sendApplyNotifications()
++                assertTrue(controller.popBackStack())
++                runCurrent()
++                assertEquals(origin, controller.currentBackStackEntry?.id)
++
++                selectionReady.value = true
++                Snapshot.sendApplyNotifications()
++                runCurrent()
++                assertEquals(ActivityHistoryArgs, controller.currentBackStackEntry?.toRoute<ActivityHistoryArgs>())
++                assertTrue(controller.popBackStack())
++                runCurrent()
++                assertEquals(origin, controller.currentBackStackEntry?.id)
 +            }
 +        }
 +    }
@@ -123057,22 +123128,25 @@ index 8a8f44aa3..a9696976f 100644
 +        return vm
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
 new file mode 100644
-index 000000000..1e0ebba18
+index 000000000..d2957f686
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
-@@ -0,0 +1,420 @@
+@@ -0,0 +1,485 @@
 +package co.electriccoin.zcash.ui.screen.restore.height
 +
 +import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 +import android.app.Application
 +import androidx.lifecycle.ViewModel
 +import androidx.lifecycle.viewModelScope
++import androidx.navigation.NavBackStackEntry
 +import cash.z.ecc.android.sdk.SdkSynchronizer
 +import cash.z.ecc.android.sdk.Synchronizer
 +import cash.z.ecc.android.sdk.model.Account
 +import cash.z.ecc.android.sdk.model.BlockHeight
 +import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.CustomNavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.NavigationRouterImpl
 +import co.electriccoin.zcash.ui.PendingNavigation
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
@@ -123304,21 +123378,83 @@ index 000000000..1e0ebba18
 +                    assertFalse(state().primaryButton.isLoading)
 +                    assertNull(queue.commands.value[entry])
 +
-+                    coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) } returns
-+                        BlockHeight.new(earlierHeight)
++                    val finishingWhileDetached = CompletableDeferred<BlockHeight>()
++                    coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) }
++                        .coAnswers { finishingWhileDetached.await() }
 +                    var wheelsConfirmSelection = true
 +                    state().confirmSelection { wheelsConfirmSelection }
 +                    runCurrent()
++                    assertTrue(state().primaryButton.isLoading)
++                    wheelsConfirmSelection = false
++                    finishingWhileDetached.complete(BlockHeight.new(earlierHeight))
++                    runCurrent()
++
 +                    val staged = assertNotNull(queue.commands.value[entry])
 +                    assertTrue(staged.isStillAllowed())
++                    val deliveryReady = assertNotNull(staged.deliveryReady)
++                    assertFalse(deliveryReady())
++                    wheelsConfirmSelection = true
++                    assertTrue(deliveryReady())
 +                    assertEquals(listOf(expected), assertIs<NavigationCommand.Forward>(staged.buildCommand()).routes)
 +                    wheelsConfirmSelection = false
-+                    assertFalse(staged.isStillAllowed())
++                    assertFalse(deliveryReady())
 +                    state().onYearMonthChange(nextSelection)
 +                    runCurrent()
 +                    assertNull(queue.commands.value[entry])
 +                    assertFalse(staged.isStillAllowed())
 +                }
++            }
++        } finally {
++            unmockkObject(SdkSynchronizer.Companion)
++        }
++    }
++
++    @Test
++    fun hardwareManualEntryDiscardsAnEstimateWaitingForTheWheel() = runTest {
++        val source = mockk<NavBackStackEntry> { every { id } returns "hardware-picker" }
++        val scoped = NavigationRouterImpl()
++        val application = mockk<Application>()
++        val createAccount = mockk<CreateHWWalletAccountUseCase> {
++            every { isReady(any()) } returns true
++            every { committedBirthday(any()) } returns null
++            every { observeCommittedBirthday(any()) } returns flowOf(null)
++        }
++        val enrollment = HWWalletEnrollment.Ledger
++        val vm = HWDateVM(
++            HWDateArgs(enrollment), createAccount, scoped, application, errorMapper, viewOnlyContent(), source.id,
++        )
++        val routes = mutableListOf<NavigationCommand>()
++        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
++            scoped.observePipeline().collect { queued ->
++                val custom = assertIs<CustomNavigationCommand>(queued)
++                val owned = assertIs<NavigationCommand.ForEntry>(custom.block(source))
++                assertTrue(owned.isStillAllowed())
++                routes.add(assertNotNull(owned.buildCommand()))
++                owned.acknowledge(true)
++            }
++        }
++        val result = CompletableDeferred<BlockHeight>()
++        mockkObject(SdkSynchronizer.Companion)
++        try {
++            coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) }
++                .coAnswers { result.await() }
++            observe(vm, vm.state) {
++                val state = { assertNotNull(vm.state.value.content) }
++                var wheelReady = true
++                state().confirmSelection { wheelReady }
++                runCurrent()
++                wheelReady = false
++                result.complete(BlockHeight.new(target))
++                runCurrent()
++                val pending = scoped.pendingNavigation.commands
++                assertNotNull(pending.value[source.id])
++
++                assertNotNull(state().secondaryButton).onClick()
++                runCurrent()
++                assertNull(pending.value[source.id])
++                assertEquals(
++                    listOf<NavigationCommand>(NavigationCommand.Forward(listOf(HWHeightArgs(enrollment)))), routes,
++                )
 +            }
 +        } finally {
 +            unmockkObject(SdkSynchronizer.Companion)

@@ -85,10 +85,10 @@ class RestoreDateVM(
         )
 
     private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) {
-        val canEstimate = { yearMonth == selection.value && backJob?.isActive != true && stillSelected() }
-        if (!canEstimate()) return
+        val ownsSelection = { yearMonth == selection.value && backJob?.isActive != true }
+        if (!ownsSelection() || !stillSelected()) return
         estimateLce.execute {
-            if (!canEstimate()) return@execute
+            if (!ownsSelection() || !stillSelected()) return@execute
             val instant =
                 yearMonth
                     .atDay(1)
@@ -103,7 +103,9 @@ class RestoreDateVM(
                     network = VersionInfo.NETWORK
                 )
             currentCoroutineContext().ensureActive()
-            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = canEstimate) {
+            navigationRouter.stageResultFrom(
+                sourceEntryId, isStillAllowed = ownsSelection, deliveryReady = stillSelected,
+            ) {
                 NavigationCommand.Forward(
                     listOf(RestoreEstimationArgs(sessionId = args.sessionId, blockHeight = bday.value))
                 )

@@ -81,8 +81,9 @@ sheet visibility alone cannot authorize terminal callbacks. Pair it with `Reques
 checks when changing quote dispatch. Suspend the provider port, then revoke the form, app grant or wallet. Check rebinding
 at client creation and direct retries, plus the Tor Ktor send boundary. The synthetic Tor engine does not exercise native retry.
 Select `RestoreHeightBoundaryReviewTest` for the number parser and all three birthday consumers. Pair it with
-`BirthdayPickerSelectionTest` to hold screen acknowledgement while the laid-out wheel changes. Confirm that the original
-Next action is revoked through estimate delivery and the acknowledged month can proceed.
+`BirthdayPickerSelectionTest` and `NavigationResultDeliveryTest`. Complete an estimate with the wheel detached, then
+reopen the original entry and settle the same month. Verify that the result opens once, a covering screen cannot
+receive it, and choosing a different month drops the previous result.
 Select `*ProposalPreparationCancellationTest` in both UI and Ledger release JVM tasks for the real software/Keystone/Ledger
 repository guards. The external preparation port deliberately completes independently of cancellation: late success or
 failure must preserve the replacement proposal, and late hardware PCZT creation must preserve the newer preparation
@@ -200,7 +201,7 @@ In the JVM wallet recovery fixture, the test scheduler drives repository operati
 
 Restore commits the accepted Tor checkbox value before making the wallet available to the synchronizer. Keep the repository regressions for failed writes of both Tor values and for an interrupted Tor-enabled restore followed by an unchecked restore. They use the production Tor preference reader with simulated storage failures. Native transport acceptance still exercises the app's Tor routes and direct bulk-download allowance.
 
-Run `*RestoreTorVMTest` for recovery date estimation and final restore changes. Use synthetic seed words and the real opaque session through month selection, failed SDK estimate, retry, displayed birthday and the final Tor choice. Check that disposing the month picker cancels an entered estimate without advancing its route. The test substitutes SDK height estimation and wallet persistence.
+Run `*RestoreTorVMTest` for recovery date estimation and final restore changes. Use synthetic seed words and the real opaque session through month selection, failed SDK estimate, retry, displayed birthday and the final Tor choice. Check that leaving the date entry cancels an entered estimate without advancing its route. The test substitutes SDK height estimation and wallet persistence.
 
 With encrypted backup retention off, reset removes generated files immediately under `filesDir/metadata` and `filesDir/address_book`, including data retained by earlier wallets. Metadata names are `zashi-metadata-` followed by 64 lowercase hexadecimal characters, optionally with `.tmp` or `.undecodable-<epochMillis>` appended. Contact names are `zashi-address-book-` followed by 64 lowercase hexadecimal characters, optionally with `.tmp` appended. The legacy plaintext contact file is also removed. Cleanup needs no account, synchronizer or cached key. Reset records the deletion stage before cleanup and verifies directory sync before advancing. A retry resumes that decision even if its caller supplies a different retention flag. Unrelated files and nested paths remain on device. Existing copies held by an external backup service are outside this operation.
 

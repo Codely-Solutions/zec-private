@@ -4,12 +4,15 @@ import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.SdkSynchronizer
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.CustomNavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationRouterImpl
 import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
@@ -241,21 +244,83 @@ class RestoreHeightBoundaryReviewTest {
                     assertFalse(state().primaryButton.isLoading)
                     assertNull(queue.commands.value[entry])
 
-                    coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) } returns
-                        BlockHeight.new(earlierHeight)
+                    val finishingWhileDetached = CompletableDeferred<BlockHeight>()
+                    coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) }
+                        .coAnswers { finishingWhileDetached.await() }
                     var wheelsConfirmSelection = true
                     state().confirmSelection { wheelsConfirmSelection }
                     runCurrent()
+                    assertTrue(state().primaryButton.isLoading)
+                    wheelsConfirmSelection = false
+                    finishingWhileDetached.complete(BlockHeight.new(earlierHeight))
+                    runCurrent()
+
                     val staged = assertNotNull(queue.commands.value[entry])
                     assertTrue(staged.isStillAllowed())
+                    val deliveryReady = assertNotNull(staged.deliveryReady)
+                    assertFalse(deliveryReady())
+                    wheelsConfirmSelection = true
+                    assertTrue(deliveryReady())
                     assertEquals(listOf(expected), assertIs<NavigationCommand.Forward>(staged.buildCommand()).routes)
                     wheelsConfirmSelection = false
-                    assertFalse(staged.isStillAllowed())
+                    assertFalse(deliveryReady())
                     state().onYearMonthChange(nextSelection)
                     runCurrent()
                     assertNull(queue.commands.value[entry])
                     assertFalse(staged.isStillAllowed())
                 }
+            }
+        } finally {
+            unmockkObject(SdkSynchronizer.Companion)
+        }
+    }
+
+    @Test
+    fun hardwareManualEntryDiscardsAnEstimateWaitingForTheWheel() = runTest {
+        val source = mockk<NavBackStackEntry> { every { id } returns "hardware-picker" }
+        val scoped = NavigationRouterImpl()
+        val application = mockk<Application>()
+        val createAccount = mockk<CreateHWWalletAccountUseCase> {
+            every { isReady(any()) } returns true
+            every { committedBirthday(any()) } returns null
+            every { observeCommittedBirthday(any()) } returns flowOf(null)
+        }
+        val enrollment = HWWalletEnrollment.Ledger
+        val vm = HWDateVM(
+            HWDateArgs(enrollment), createAccount, scoped, application, errorMapper, viewOnlyContent(), source.id,
+        )
+        val routes = mutableListOf<NavigationCommand>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            scoped.observePipeline().collect { queued ->
+                val custom = assertIs<CustomNavigationCommand>(queued)
+                val owned = assertIs<NavigationCommand.ForEntry>(custom.block(source))
+                assertTrue(owned.isStillAllowed())
+                routes.add(assertNotNull(owned.buildCommand()))
+                owned.acknowledge(true)
+            }
+        }
+        val result = CompletableDeferred<BlockHeight>()
+        mockkObject(SdkSynchronizer.Companion)
+        try {
+            coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) }
+                .coAnswers { result.await() }
+            observe(vm, vm.state) {
+                val state = { assertNotNull(vm.state.value.content) }
+                var wheelReady = true
+                state().confirmSelection { wheelReady }
+                runCurrent()
+                wheelReady = false
+                result.complete(BlockHeight.new(target))
+                runCurrent()
+                val pending = scoped.pendingNavigation.commands
+                assertNotNull(pending.value[source.id])
+
+                assertNotNull(state().secondaryButton).onClick()
+                runCurrent()
+                assertNull(pending.value[source.id])
+                assertEquals(
+                    listOf<NavigationCommand>(NavigationCommand.Forward(listOf(HWHeightArgs(enrollment)))), routes,
+                )
             }
         } finally {
             unmockkObject(SdkSynchronizer.Companion)

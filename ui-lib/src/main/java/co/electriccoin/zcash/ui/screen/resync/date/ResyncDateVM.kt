@@ -104,10 +104,10 @@ class ResyncDateVM(
     )
 
     private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) {
-        val canEstimate = { yearMonth == selectedMonth() && navigationJob?.isActive != true && stillSelected() }
-        if (!canEstimate()) return
+        val ownsSelection = { yearMonth == selectedMonth() && navigationJob?.isActive != true }
+        if (!ownsSelection() || !stillSelected()) return
         estimateLce.execute {
-            if (!canEstimate()) return@execute
+            if (!ownsSelection() || !stillSelected()) return@execute
             val instant =
                 yearMonth
                     .atDay(1)
@@ -122,7 +122,9 @@ class ResyncDateVM(
                     network = VersionInfo.NETWORK
                 )
             currentCoroutineContext().ensureActive()
-            navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = canEstimate) {
+            navigationRouter.stageResultFrom(
+                sourceEntryId, isStillAllowed = ownsSelection, deliveryReady = stillSelected,
+            ) {
                 NavigationCommand.Forward(listOf(ResyncEstimationArgs(uuid = args.uuid, blockHeight = height.value)))
             }
         }

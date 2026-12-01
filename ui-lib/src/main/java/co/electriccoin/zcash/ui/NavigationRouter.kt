@@ -1,11 +1,13 @@
 package co.electriccoin.zcash.ui
 
+import androidx.compose.runtime.snapshotFlow
 import androidx.navigation.NavBackStackEntry
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
@@ -15,7 +17,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
@@ -148,16 +154,18 @@ fun NavigationRouter.stageResultFrom(
     sourceEntryId: String?,
     isStillAllowed: () -> Boolean = { true },
     retainAfterSourceCloses: Boolean = false,
+    deliveryReady: (() -> Boolean)? = null,
     buildCommand: () -> NavigationCommand?,
 ) {
     if (!isStillAllowed()) return
     if (sourceEntryId == null) {
-        buildCommand()?.let { dispatchUnscoped(it) }
+        if (deliveryReady?.invoke() != false) buildCommand()?.let { dispatchUnscoped(it) }
     } else {
         val command = NavigationCommand.ForEntry(
-            sourceEntryId, isStillAllowed, buildCommand, retainAfterSourceCloses, acknowledge = {}
+            sourceEntryId, isStillAllowed, buildCommand, retainAfterSourceCloses, acknowledge = {},
+            deliveryReady = deliveryReady,
         )
-        pendingNavigation?.offer(command) ?: custom { command }
+        pendingNavigation?.offer(command) ?: custom { command.takeIf { deliveryReady?.invoke() != false } }
     }
 }
 
@@ -171,16 +179,21 @@ fun NavigationRouter.discardResultFrom(sourceEntryId: String?, retainedContentEn
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 internal suspend fun NavigationRouter.collectPendingForwards(navigator: Navigator, canCommit: () -> Boolean) {
     val queue = pendingNavigation ?: return
     combine(queue.commands, activeEntry) { commands, entry -> commands[entry?.id] }
+        .flatMapLatest { command ->
+            val ready = command?.deliveryReady
+            if (ready == null) flowOf(command) else snapshotFlow { ready() }.filter { it }.map { command }
+        }
         .filterNotNull()
         .collect { command ->
             if (canCommit() && queue.commands.value[command.sourceEntryId] === command) {
                 val currentCommand = command.copy(
                     isStillAllowed = {
                         canCommit() && queue.commands.value[command.sourceEntryId] === command &&
-                            command.isStillAllowed()
+                            command.isStillAllowed() && command.deliveryReady?.invoke() != false
                     },
                     buildCommand = {
                         queue.remove(command)
@@ -376,6 +389,8 @@ sealed interface NavigationCommand : BaseNavigationCommand {
         val isStillAllowed: () -> Boolean,
         val buildCommand: () -> NavigationCommand?,
         val retainAfterSourceCloses: Boolean = false,
+        // Snapshot state can temporarily prevent delivery without invalidating the result.
+        val deliveryReady: (() -> Boolean)? = null,
         val acknowledge: (Boolean) -> Unit,
     ) : NavigationCommand
 
