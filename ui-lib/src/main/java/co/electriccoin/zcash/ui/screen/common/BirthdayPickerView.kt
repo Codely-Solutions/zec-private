@@ -75,6 +75,7 @@ private fun Content(
     state: BirthdayPickerState,
     modifier: Modifier = Modifier,
 ) {
+    val stillSelected = { state.wheelConfirmation.permits(state.selection) }
     Column(modifier = modifier) {
         state.logo?.let { logo ->
             Image(
@@ -103,6 +104,7 @@ private fun Content(
             selection = state.selection,
             onSelectionChange = state.onYearMonthChange,
             modifier = Modifier.fillMaxWidth(),
+            confirmation = state.wheelConfirmation,
         )
 
         Spacer(Modifier.weight(1f))
@@ -122,7 +124,10 @@ private fun Content(
         }
 
         ZashiButton(
-            state = state.primaryButton,
+            state = state.primaryButton.copy(
+                isEnabled = state.primaryButton.isEnabled && stillSelected(),
+                onClick = { if (stillSelected()) state.confirmSelection(stillSelected) },
+            ),
             modifier = Modifier.fillMaxWidth(),
         )
     }
