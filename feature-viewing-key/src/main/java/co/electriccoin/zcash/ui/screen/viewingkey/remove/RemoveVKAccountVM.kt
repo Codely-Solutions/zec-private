@@ -5,7 +5,8 @@ import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
-import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
@@ -66,7 +67,10 @@ internal class RemoveVKAccountVM(
 
     init {
         viewModelScope.launch {
-            if (getViewOnlyAccount(accountKeyId) == null) navigationRouter.backFrom(sourceEntryId)
+            if (getViewOnlyAccount(accountKeyId) == null) {
+                isHidden.value = true
+                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
+            }
         }
     }
 
@@ -105,14 +109,13 @@ internal class RemoveVKAccountVM(
                 }
                 isHidden.update { true }
                 delay(350.milliseconds)
-                if (!navigationRouter.commitFrom(sourceEntryId, ownsEntry) {
-                        NavigationCommand.BackTo(AccountListArgs::class)
-                    }
-                ) {
-                    isHidden.update { false }
-                    isRemoving.update { false }
-                }
+                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackTo(AccountListArgs::class) }
             }
+    }
+
+    override fun onCleared() {
+        navigationRouter.discardResultFrom(sourceEntryId)
+        super.onCleared()
     }
 
     /**

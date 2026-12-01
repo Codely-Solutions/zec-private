@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.viewingkey
 
+import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -17,6 +19,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +37,9 @@ import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -239,6 +244,30 @@ class RemoveVKAccountVMTest {
         assertTrue(assertNotNull(vm.state.value).removeButton.isEnabled)
         verify(exactly = 0) { navigationRouter.backTo(any()) }
         verify(exactly = 0) { navigateToError(any(), any()) }
+    }
+
+    @Test
+    fun completedRemovalStaysClosedWhileItsReturnWaitsForTheOriginalSheet() = runTest {
+        val original = ActiveNavigationEntry(id = "remove", route = "Remove")
+        currentEntry.value = original
+        val returnCommand = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { navigationRouter.custom(capture(returnCommand)) } answers {}
+        val vm = vm(sourceEntryId = original.id)
+        collect(vm)
+        assertNotNull(vm.state.value).removeButton.onClick()
+        runCurrent()
+        assertNull(vm.state.value)
+
+        currentEntry.value = ActiveNavigationEntry(id = "other", route = "Other", routeActivation = 1)
+        advanceTimeBy(SHEET_HIDE_DELAY_MS + 1)
+        currentEntry.value = original.copy(routeActivation = 2)
+
+        assertNull(vm.state.value)
+        val command = assertIs<NavigationCommand.ForEntry>(returnCommand.captured(null))
+        assertEquals(original.id, command.sourceEntryId)
+        assertEquals(NavigationCommand.BackTo(AccountListArgs::class), command.buildCommand())
+        verify(exactly = 0) { navigationRouter.backTo(any()) }
+        coVerify(exactly = 1) { removeViewOnlyAccount(any(), any()) }
     }
 
     private fun vm(accountKeyId: String = ViewOnlyAccountFixtures.viewOnlyKeyId, sourceEntryId: String? = null) =
