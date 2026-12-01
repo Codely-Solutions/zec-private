@@ -2,22 +2,29 @@ package co.electriccoin.zcash.ui.screen.restore.date
 
 import android.app.Application
 import androidx.lifecycle.ViewModel
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.toRoute
 import cash.z.ecc.android.sdk.SdkSynchronizer
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.VersionInfo
+import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
+import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.fixture.WalletFixture
 import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
 import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
 import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -35,6 +42,7 @@ class RestoreDateVM(
     @Suppress("MagicNumber")
     private val selection = MutableStateFlow(WalletFixture.SAPLING_ACTIVATION_YEAR_MONTH)
     private val estimateLce = mutableLce<Unit>()
+    private val wheelConfirmation = YearMonthWheelConfirmation()
 
     val state: StateFlow<LceState<BirthdayPickerState>> =
         combine(selection, estimateLce.state) { yearMonth, estimate ->
@@ -51,8 +59,9 @@ class RestoreDateVM(
                 ButtonState(
                     text = stringRes(R.string.general_next),
                     isLoading = isLoading,
-                    onClick = ::onEstimateClick,
                 ),
+            wheelConfirmation = wheelConfirmation,
+            confirmSelection = { onEstimateClick(selection, it) },
             secondaryButton = null,
             dialogButton =
                 IconButtonState(
@@ -64,22 +73,38 @@ class RestoreDateVM(
             selection = selection
         )
 
-    private fun onEstimateClick() =
-        estimateLce.execute {
-            val instant =
-                selection.value
-                    .atDay(1)
-                    .atStartOfDay()
-                    .atZone(ZoneId.systemDefault())
-                    .toInstant()
-                    .toKotlinInstant()
-            val bday =
-                SdkSynchronizer.estimateBirthdayHeight(
-                    context = application,
-                    date = instant,
-                    network = VersionInfo.NETWORK
-                )
-            navigationRouter.forward(RestoreEstimationArgs(seed = args.seed, blockHeight = bday.value))
+    private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) =
+        estimateLce.guardLoading {
+            val canEstimate = { yearMonth == selection.value && stillSelected() }
+            if (!canEstimate()) return@guardLoading
+            estimateLce.execute {
+                if (!canEstimate()) return@execute
+                val instant =
+                    yearMonth
+                        .atDay(1)
+                        .atStartOfDay()
+                        .atZone(ZoneId.systemDefault())
+                        .toInstant()
+                        .toKotlinInstant()
+                val bday =
+                    SdkSynchronizer.estimateBirthdayHeight(
+                        context = application,
+                        date = instant,
+                        network = VersionInfo.NETWORK
+                    )
+                currentCoroutineContext().ensureActive()
+                if (!canEstimate()) return@execute
+                navigationRouter.custom { current ->
+                    if (current?.destination?.hasRoute<RestoreDateArgs>() == true &&
+                        current.toRoute<RestoreDateArgs>() == args && canEstimate()
+                    ) {
+                        val next = RestoreEstimationArgs(seed = args.seed, blockHeight = bday.value)
+                        NavigationCommand.Forward(listOf(next))
+                    } else {
+                        null
+                    }
+                }
+            }
         }
 
     private fun onBack() = navigationRouter.back()

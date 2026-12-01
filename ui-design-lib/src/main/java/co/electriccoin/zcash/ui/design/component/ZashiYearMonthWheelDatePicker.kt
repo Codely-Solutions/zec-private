@@ -17,12 +17,12 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -33,7 +33,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
@@ -41,6 +40,7 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import java.text.DateFormatSymbols
 import java.time.Month
@@ -58,6 +58,7 @@ fun ZashiYearMonthWheelDatePicker(
     verticallyVisibleItems: Int = 3,
     startInclusive: YearMonth = YearMonth.of(2018, 10),
     endInclusive: YearMonth = YearMonth.now(),
+    confirmation: YearMonthWheelConfirmation? = null,
 ) {
     val latestOnSelectionChanged by rememberUpdatedState(onSelectionChange)
 
@@ -69,6 +70,22 @@ fun ZashiYearMonthWheelDatePicker(
                 years = (startInclusive.year..endInclusive.year).map { Year.of(it) }.toList()
             )
         )
+    }
+
+    val monthList = rememberLazyListState(state.selectedMonthIndex)
+    val yearList = rememberLazyListState(state.selectedYearIndex)
+    val rowOffset = verticallyVisibleItems.coerceIn(1, 4)
+    val currentCheck by rememberUpdatedState<(YearMonth) -> Boolean> { expected ->
+        state.selectedDate == expected &&
+            monthList.isSettledAt(state.selectedMonthIndex, rowOffset, expected.month.toString()) &&
+            yearList.isSettledAt(state.selectedYearIndex, rowOffset, expected.year.toString())
+    }
+    DisposableEffect(confirmation) {
+        val checkSelection = { expected: YearMonth -> currentCheck(expected) }
+        confirmation?.reader = checkSelection
+        onDispose {
+            confirmation?.takeIf { it.reader === checkSelection }?.reader = null
+        }
     }
 
     LaunchedEffect(state.selectedDate) {
@@ -106,19 +123,21 @@ fun ZashiYearMonthWheelDatePicker(
         ) {
             WheelLazyList(
                 modifier = Modifier.weight(1f),
+                state = monthList,
+                domain = state.months,
                 selection = state.selectedMonthIndex,
-                itemCount = state.months.size,
-                itemVerticalOffset = verticallyVisibleItems,
-                isInfiniteScroll = false,
-                onFocusItem = {
-                    state =
-                        state.copy(
-                            selectedDate = state.selectedDate.withMonth(state.months[it].value)
-                        )
+                rowOffset = rowOffset,
+                onFocusItem = { measuredMonths, index ->
+                    if (measuredMonths == state.months) {
+                        state = state.copy(selectedDate = state.selectedDate.withMonth(measuredMonths[index].value))
+                        true
+                    } else {
+                        false
+                    }
                 },
-                itemContent = {
+                itemContent = { month ->
                     Text(
-                        text = DateFormatSymbols().months[state.months[it].value - 1],
+                        text = DateFormatSymbols().months[month.value - 1],
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillParentMaxWidth(),
                         style = ZashiTypography.header6,
@@ -130,12 +149,12 @@ fun ZashiYearMonthWheelDatePicker(
             Spacer(36.dp)
             WheelLazyList(
                 modifier = Modifier.weight(1f),
+                state = yearList,
+                domain = state.years,
                 selection = state.selectedYearIndex,
-                itemCount = state.years.size,
-                itemVerticalOffset = verticallyVisibleItems,
-                isInfiniteScroll = false,
-                onFocusItem = {
-                    val year = state.years[it]
+                rowOffset = rowOffset,
+                onFocusItem = { measuredYears, index ->
+                    val year = measuredYears[index]
                     val normalizedSelectedMonth =
                         getSelectedMonthForYear(
                             year = year,
@@ -150,10 +169,11 @@ fun ZashiYearMonthWheelDatePicker(
                             selectedDate = selectedDate,
                             months = months
                         )
+                    true
                 },
-                itemContent = {
+                itemContent = { year ->
                     Text(
-                        text = state.years[it].toString(),
+                        text = year.toString(),
                         textAlign = TextAlign.Center,
                         modifier = Modifier.fillParentMaxWidth(),
                         style = ZashiTypography.header6,
@@ -243,48 +263,38 @@ private fun List<Month>.findClosest(target: Month): Month {
 
 @Suppress("MagicNumber", "ContentSlotReused")
 @Composable
-private fun WheelLazyList(
-    itemCount: Int,
+private fun <T : Any> WheelLazyList(
+    state: LazyListState,
+    domain: List<T>,
     selection: Int,
-    itemVerticalOffset: Int,
-    onFocusItem: (Int) -> Unit,
-    isInfiniteScroll: Boolean,
+    rowOffset: Int,
+    onFocusItem: (List<T>, Int) -> Boolean,
     modifier: Modifier = Modifier,
-    itemContent: @Composable LazyItemScope.(index: Int) -> Unit,
+    itemContent: @Composable LazyItemScope.(T) -> Unit,
 ) {
     val latestOnFocusItem by rememberUpdatedState(onFocusItem)
-    val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val count = if (isInfiniteScroll) itemCount else itemCount + 2 * itemVerticalOffset
-    val rowOffsetCount = maxOf(1, minOf(itemVerticalOffset, 4))
-    val rowCount = (rowOffsetCount * 2) + 1
-    val startIndex = if (isInfiniteScroll) selection + (itemCount * 1000) - itemVerticalOffset else selection
-    val state = rememberLazyListState(startIndex)
-    val itemHeightPx = with(LocalDensity.current) { 27.dp.toPx() }
-    val height = 32.dp * rowCount
-    val isScrollInProgress = state.isScrollInProgress
-
-    LaunchedEffect(itemCount) {
-        state.scrollToItem(startIndex)
+    val rowCount = (rowOffset * 2) + 1
+    val count = domain.size + 2 * rowOffset
+    val density = LocalDensity.current
+    val itemHeightPx = with(density) { 27.dp.toPx() }
+    val rowHeight = 32.dp
+    // The tail spacer rows must occupy exactly the remaining viewport pixels after rounding.
+    val height = with(density) { (rowHeight.roundToPx() * rowCount).toDp() }
+    LaunchedEffect(domain) {
+        state.scrollToItem(selection)
     }
 
-    LaunchedEffect(key1 = isScrollInProgress) {
-        if (!isScrollInProgress) {
-            calculateIndexToFocus(state, height).let {
-                val indexToFocus =
-                    if (isInfiniteScroll) {
-                        (it + rowOffsetCount) % itemCount
-                    } else {
-                        ((it + rowOffsetCount) % count) - itemVerticalOffset
-                    }
-
-                latestOnFocusItem(indexToFocus)
-
-                if (state.firstVisibleItemScrollOffset != 0) {
-                    coroutineScope.launch {
-                        state.animateScrollToItem(it, 0)
-                    }
-                }
+    LaunchedEffect(state, domain) {
+        snapshotFlow {
+            if (state.isScrollInProgress || state.layoutInfo.visibleItemsInfo.isEmpty()) null else {
+                calculateIndexToFocus(state)
+            }
+        }.filterNotNull().collect { index ->
+            if (index in domain.indices && latestOnFocusItem(domain, index) &&
+                state.firstVisibleItemScrollOffset != 0
+            ) {
+                launch { state.animateScrollToItem(index, 0) }
             }
         }
     }
@@ -309,9 +319,12 @@ private fun WheelLazyList(
                     .fillMaxWidth(),
             state = state,
         ) {
-            items(if (isInfiniteScroll) Int.MAX_VALUE else count) { index ->
+            items(
+                count,
+                key = { index -> domain.getOrNull(index - rowOffset)?.toString() ?: "spacer-$index" },
+            ) { index ->
                 val (scale, alpha, translationY) =
-                    remember {
+                    remember(index, itemHeightPx) {
                         derivedStateOf {
                             val info = state.layoutInfo
                             val middleOffset = info.viewportSize.height / 2
@@ -334,7 +347,7 @@ private fun WheelLazyList(
                 Box(
                     modifier =
                         Modifier
-                            .height(height / rowCount)
+                            .height(rowHeight)
                             .fillMaxWidth()
                             .graphicsLayer {
                                 this.alpha = alpha
@@ -344,11 +357,7 @@ private fun WheelLazyList(
                             },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (isInfiniteScroll) {
-                        itemContent(index % itemCount)
-                    } else if (index >= rowOffsetCount && index < itemCount + rowOffsetCount) {
-                        itemContent((index - rowOffsetCount) % itemCount)
-                    }
+                    domain.getOrNull(index - rowOffset)?.let { itemContent(it) }
                 }
             }
         }
@@ -384,17 +393,15 @@ private fun calculateTranslationY(
 }
 
 @Suppress("MagicNumber")
-private fun calculateIndexToFocus(
-    listState: LazyListState,
-    height: Dp
-): Int {
+private fun calculateIndexToFocus(listState: LazyListState): Int {
     val currentItem = listState.layoutInfo.visibleItemsInfo.firstOrNull()
-    var index = currentItem?.index ?: 0
-    if (currentItem?.offset != 0 && currentItem != null && currentItem.offset <= -height.value * 3 / 10) {
-        index++
-    }
-    return index
+    val index = currentItem?.index ?: 0
+    return if (currentItem != null && -currentItem.offset * 2 >= currentItem.size) index + 1 else index
 }
+
+private fun LazyListState.isSettledAt(index: Int, rowOffset: Int, centerKey: String): Boolean =
+    !isScrollInProgress && firstVisibleItemIndex == index && firstVisibleItemScrollOffset == 0 &&
+        layoutInfo.visibleItemsInfo.any { it.index == index + rowOffset && it.key == centerKey }
 
 private data class InternalState(
     val selectedDate: YearMonth,
