@@ -237,22 +237,50 @@ class NearSwapQuoteStatusTest {
 
     private fun NearSwapQuoteStatus.withDecodedDetails(details: String): NearSwapQuoteStatus {
         val quote = Json.encodeToString(QuoteResponseDto.serializer(), response.quoteResponse)
+        val statusName = response.status.name
         val status = Json.decodeFromString<SwapStatusResponseDto>(
-            """{"quoteResponse":$quote,"status":"SUCCESS","updatedAt":"2026-11-23T00:00:00Z","swapDetails":$details}"""
+            """{"quoteResponse":$quote,"status":"$statusName",
+                "updatedAt":"2026-11-23T00:00:00Z","swapDetails":$details}"""
         )
         return copy(response = status)
     }
 
     @Test
-    fun rawZeroInputDoesNotDiscardPendingStatusOrQuotedFundingRequirement() {
-        val original = nearSwapQuoteStatus(SwapStatus.INCOMPLETE_DEPOSIT, Clock.System.now() + 1.hours)
-        val status = original.copy(response = original.response.copy(
-            swapDetails = SwapDetails(amountIn = BigDecimal.ZERO)
-        ))
-        assertEquals(ModelSwapStatus.INCOMPLETE_DEPOSIT, status.status)
-        assertEquals(BigDecimal.ZERO.setScale(8), status.executedAmountIn)
-        assertEquals(BigDecimal("1"), status.quotedAmountIn)
-        assertEquals(null, status.amountInUsd)
+    fun zeroInputStatusAcceptsEachWireRepresentationAndRetainsTheQuoteAndRefund() {
+        val inputFields = listOf(
+            "\"amountIn\":\"0\"",
+            "\"amountIn\":\"0\",\"amountInFormatted\":\"0.00000000\"",
+            "\"amountInFormatted\":\"0\"",
+        )
+        val states = listOf(
+            SwapStatus.PENDING_DEPOSIT to ModelSwapStatus.PENDING,
+            SwapStatus.INCOMPLETE_DEPOSIT to ModelSwapStatus.INCOMPLETE_DEPOSIT,
+            SwapStatus.REFUNDED to ModelSwapStatus.REFUNDED,
+        )
+        for ((provider, expected) in states) {
+            val original = nearSwapQuoteStatus(provider, Clock.System.now() + 1.hours)
+            val refund = if (provider == SwapStatus.REFUNDED) ",\"refundedAmount\":\"123456\"" else ""
+            for (fields in inputFields) {
+                val status = original.withDecodedDetails("""{$fields,"depositedAmount":"123456"$refund}""")
+                assertEquals(expected, status.status)
+                assertEquals(0, status.executedAmountIn?.signum())
+                assertEquals(BigDecimal("1"), status.quotedAmountIn)
+                assertEquals(BigDecimal("0.00123456"), status.depositedAmountFormatted)
+                assertEquals(if (refund.isEmpty()) null else BigDecimal("0.00123456"), status.positiveRefund)
+                assertNull(status.amountInUsd)
+            }
+        }
+    }
+
+    @Test
+    fun negativeOrConflictingInputStatusStillFailsValidation() {
+        val original = nearSwapQuoteStatus(SwapStatus.PENDING_DEPOSIT, Clock.System.now() + 1.hours)
+        assertFailsWith<IllegalArgumentException> {
+            original.withDecodedDetails("""{"amountInFormatted":"-0.00000001"}""")
+        }
+        assertFailsWith<SwapQuoteMismatchException.AmountInconsistency> {
+            original.withDecodedDetails("""{"amountIn":"0","amountInFormatted":"0.00000001"}""")
+        }
     }
 
     @Test

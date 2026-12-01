@@ -51813,27 +51813,31 @@ index e5b3ebffe..357acab18 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt
-index b2c6505ad..83a7cc129 100644
+index b2c6505ad..30fb39cea 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.model.near
 -import co.electriccoin.zcash.ui.common.datasource.AFFILIATE_FEE_BPS
 @@ -13 +11,0 @@ import java.time.Instant
 -import kotlin.time.Duration.Companion.minutes
-@@ -28,3 +26,9 @@ data class NearSwapQuoteStatus(
+@@ -28,5 +26,2 @@ data class NearSwapQuoteStatus(
 -            // zecExchangeRate divides by the effective amountInFormatted (swapDetails value when present),
 -            // so reject a non-positive server-supplied value to avoid a divide-by-zero. A null value is
 -            // fine: it falls back to the quote's amountInFormatted, which is already guarded.
+-            require(details.amountInFormatted == null || details.amountInFormatted.signum() > 0) {
+-                "Swap status has non-positive amountInFormatted=${details.amountInFormatted}"
 +            require(details.amountOut == null || details.amountOut.signum() >= 0) {
 +                "Swap status has negative output"
-+            }
+@@ -33,0 +29,35 @@ data class NearSwapQuoteStatus(
 +            require(details.amountOutFormatted == null || details.amountOutFormatted.signum() >= 0) {
 +                "Swap status has negative formatted output"
 +            }
 +            require(details.amountIn == null || details.amountIn.signum() >= 0) {
 +                "Swap status has negative input"
 +            }
-@@ -33,0 +38,26 @@ data class NearSwapQuoteStatus(
++            require(details.amountInFormatted == null || details.amountInFormatted.signum() >= 0) {
++                "Swap status has negative formatted input"
++            }
 +            require(details.refundedAmount == null || details.refundedAmount.signum() >= 0) {
 +                "Swap status has negative refund"
 +            }
@@ -98534,7 +98538,7 @@ index 000000000..c376ed493
 +    }
 +""".trimIndent()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
-index 1f1b3f2c9..75bb686bf 100644
+index 1f1b3f2c9..75d7a54f4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.model.near
@@ -98596,7 +98600,7 @@ index 1f1b3f2c9..75bb686bf 100644
 @@ -58,2 +80,0 @@ class NearSwapQuoteStatusTest {
 -        // Synthesis only kicks in for PENDING_DEPOSIT — a server-reported SUCCESS passes through
 -        // unchanged regardless of the deadline.
-@@ -87,0 +109,195 @@ class NearSwapQuoteStatusTest {
+@@ -87,0 +109,223 @@ class NearSwapQuoteStatusTest {
 +    @Test
 +    fun executedOutputUsesRawBaseUnitsWhenFormattedFieldIsMissing() {
 +        val original = nearSwapQuoteStatus(SwapStatus.SUCCESS, Clock.System.now() + 1.hours)
@@ -98728,22 +98732,50 @@ index 1f1b3f2c9..75bb686bf 100644
 +
 +    private fun NearSwapQuoteStatus.withDecodedDetails(details: String): NearSwapQuoteStatus {
 +        val quote = Json.encodeToString(QuoteResponseDto.serializer(), response.quoteResponse)
++        val statusName = response.status.name
 +        val status = Json.decodeFromString<SwapStatusResponseDto>(
-+            """{"quoteResponse":$quote,"status":"SUCCESS","updatedAt":"2026-11-23T00:00:00Z","swapDetails":$details}"""
++            """{"quoteResponse":$quote,"status":"$statusName",
++                "updatedAt":"2026-11-23T00:00:00Z","swapDetails":$details}"""
 +        )
 +        return copy(response = status)
 +    }
 +
 +    @Test
-+    fun rawZeroInputDoesNotDiscardPendingStatusOrQuotedFundingRequirement() {
-+        val original = nearSwapQuoteStatus(SwapStatus.INCOMPLETE_DEPOSIT, Clock.System.now() + 1.hours)
-+        val status = original.copy(response = original.response.copy(
-+            swapDetails = SwapDetails(amountIn = BigDecimal.ZERO)
-+        ))
-+        assertEquals(ModelSwapStatus.INCOMPLETE_DEPOSIT, status.status)
-+        assertEquals(BigDecimal.ZERO.setScale(8), status.executedAmountIn)
-+        assertEquals(BigDecimal("1"), status.quotedAmountIn)
-+        assertEquals(null, status.amountInUsd)
++    fun zeroInputStatusAcceptsEachWireRepresentationAndRetainsTheQuoteAndRefund() {
++        val inputFields = listOf(
++            "\"amountIn\":\"0\"",
++            "\"amountIn\":\"0\",\"amountInFormatted\":\"0.00000000\"",
++            "\"amountInFormatted\":\"0\"",
++        )
++        val states = listOf(
++            SwapStatus.PENDING_DEPOSIT to ModelSwapStatus.PENDING,
++            SwapStatus.INCOMPLETE_DEPOSIT to ModelSwapStatus.INCOMPLETE_DEPOSIT,
++            SwapStatus.REFUNDED to ModelSwapStatus.REFUNDED,
++        )
++        for ((provider, expected) in states) {
++            val original = nearSwapQuoteStatus(provider, Clock.System.now() + 1.hours)
++            val refund = if (provider == SwapStatus.REFUNDED) ",\"refundedAmount\":\"123456\"" else ""
++            for (fields in inputFields) {
++                val status = original.withDecodedDetails("""{$fields,"depositedAmount":"123456"$refund}""")
++                assertEquals(expected, status.status)
++                assertEquals(0, status.executedAmountIn?.signum())
++                assertEquals(BigDecimal("1"), status.quotedAmountIn)
++                assertEquals(BigDecimal("0.00123456"), status.depositedAmountFormatted)
++                assertEquals(if (refund.isEmpty()) null else BigDecimal("0.00123456"), status.positiveRefund)
++                assertNull(status.amountInUsd)
++            }
++        }
++    }
++
++    @Test
++    fun negativeOrConflictingInputStatusStillFailsValidation() {
++        val original = nearSwapQuoteStatus(SwapStatus.PENDING_DEPOSIT, Clock.System.now() + 1.hours)
++        assertFailsWith<IllegalArgumentException> {
++            original.withDecodedDetails("""{"amountInFormatted":"-0.00000001"}""")
++        }
++        assertFailsWith<SwapQuoteMismatchException.AmountInconsistency> {
++            original.withDecodedDetails("""{"amountIn":"0","amountInFormatted":"0.00000001"}""")
++        }
 +    }
 +
 +    @Test

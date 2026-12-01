@@ -32,8 +32,8 @@ data class NearSwapQuoteStatus(
             require(details.amountIn == null || details.amountIn.signum() >= 0) {
                 "Swap status has negative input"
             }
-            require(details.amountInFormatted == null || details.amountInFormatted.signum() > 0) {
-                "Swap status has non-positive amountInFormatted=${details.amountInFormatted}"
+            require(details.amountInFormatted == null || details.amountInFormatted.signum() >= 0) {
+                "Swap status has negative formatted input"
             }
             require(details.refundedAmount == null || details.refundedAmount.signum() >= 0) {
                 "Swap status has negative refund"
