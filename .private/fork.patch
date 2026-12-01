@@ -8863,7 +8863,7 @@ index e8ca4f6b1..6554b7338 100644
 @@ -72,0 +92 @@ class RestartMigrationUseCase(
 +        migrationNotifier.cancelStepDue(accountKeyId)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt
-index 7eed67006..5026a1200 100644
+index 7eed67006..5e9151437 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt
 @@ -4,0 +5 @@ import co.electriccoin.zcash.work.MigrationScheduler
@@ -8899,7 +8899,7 @@ index 7eed67006..5026a1200 100644
 +            snapshot.isComplete && !snapshot.areAllMined -> getOrchardMigrationSdk(owner)?.privacySyncBufferDuration()
 +            else -> null
 +        } ?: return
-+        migrationScheduler.scheduleIfMissing(owner, delay, version)
++        migrationScheduler.scheduleSuccessorAndAwait(owner, delay, version, afterManualSubmission = true)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt
 index e79659eb3..e6c1366e8 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt
@@ -13670,7 +13670,7 @@ index 41f7bb347..a27c7a9bc 100644
 +        runCatching { sdk.readUnreconciledLiveReadout() }
 +            .onSuccess { migrationTransferStateRepository.publish(accountKeyId, it) }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt
-index 1886de6a8..139bac236 100644
+index 1886de6a8..9b631db6f 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt
 @@ -8,0 +9,2 @@ import androidx.work.OneTimeWorkRequestBuilder
@@ -13678,7 +13678,7 @@ index 1886de6a8..139bac236 100644
 +import androidx.work.WorkInfo
 @@ -9,0 +12 @@ import androidx.work.WorkManager
 +import androidx.work.WorkRequest
-@@ -12,0 +16,9 @@ import co.electriccoin.zcash.migration.migrationLog
+@@ -12,0 +16,11 @@ import co.electriccoin.zcash.migration.migrationLog
 +import co.electriccoin.zcash.ui.common.usecase.MigrationWorkerRunState
 +import co.electriccoin.zcash.ui.common.usecase.migrationWorkerRunState
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
@@ -13686,14 +13686,16 @@ index 1886de6a8..139bac236 100644
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.asStateFlow
 +import kotlinx.coroutines.guava.await
++import kotlinx.coroutines.sync.Mutex
++import kotlinx.coroutines.sync.withLock
 +import org.koin.core.context.GlobalContext
 +import java.util.UUID
-@@ -13,0 +26 @@ import kotlin.time.Duration
+@@ -13,0 +28 @@ import kotlin.time.Duration
 +import kotlin.time.Duration.Companion.milliseconds
-@@ -31 +44 @@ class MigrationScheduler(
+@@ -31 +46 @@ class MigrationScheduler(
 -    private val context: Context
 +    private val context: Context,
-@@ -38,17 +51,108 @@ class MigrationScheduler(
+@@ -38,17 +53,125 @@ class MigrationScheduler(
 -    fun schedule(accountKeyId: String, delay: Duration) {
 -        migrationLog("MigrationScheduler: scheduling next migration transfer for $accountKeyId in $delay")
 -        WorkManager.getInstance(context).enqueueUniqueWork(
@@ -13731,17 +13733,34 @@ index 1886de6a8..139bac236 100644
 +        enqueueConfirmed(accountKeyId, delay, ExistingWorkPolicy.KEEP, expectedVersion)
 +    }
 +
-+    internal suspend fun scheduleSuccessorAndAwait(accountKeyId: String, delay: Duration, version: Long) {
-+        if (migrationResetPending(context) || wakeVersion(accountKeyId) != version) return
++    internal suspend fun scheduleSuccessorAndAwait(
++        accountKeyId: String,
++        delay: Duration,
++        version: Long,
++        afterManualSubmission: Boolean = false,
++    ): Unit = successorWrites.withLock {
++        if (migrationResetPending(context) || wakeVersion(accountKeyId) != version) return@withLock
 +        val work = WorkManager.getInstance(context).getWorkInfosForUniqueWork(workId(accountKeyId)).await()
-+        // An interrupted worker may already have committed its child before acknowledging it.
-+        val existing = work.firstOrNull { it.state == WorkInfo.State.BLOCKED }
-+        if (existing == null) {
-+            val enqueued = enqueueConfirmed(accountKeyId, delay, ExistingWorkPolicy.APPEND, version)
-+            check(enqueued || wakeVersion(accountKeyId) != version) { "Migration scheduling is paused" }
++        val scheduled = if (afterManualSubmission) {
++            work.filter { it.state == WorkInfo.State.ENQUEUED && it.nextScheduleTimeMillis != Long.MAX_VALUE }
++                .minByOrNull { it.nextScheduleTimeMillis }
 +        } else {
-+            armFallback(accountKeyId, version) {
-+                Wake(existing.id, existing.runAttemptCount, System.currentTimeMillis() + existing.initialDelayMillis)
++            null
++        }
++        val blocked = work.firstOrNull { it.state == WorkInfo.State.BLOCKED }
++        when {
++            scheduled != null -> armFallback(accountKeyId, version) {
++                Wake(scheduled.id, scheduled.runAttemptCount, scheduled.nextScheduleTimeMillis)
++            }
++            blocked != null -> armFallback(accountKeyId, version) {
++                Wake(blocked.id, blocked.runAttemptCount, System.currentTimeMillis() + blocked.initialDelayMillis)
++            }
++            else -> {
++                // A retiring worker may still be RUNNING when the manual submission returns.
++                // Give the accepted submission a successor without cancelling the previous worker.
++                val policy = if (afterManualSubmission) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.APPEND
++                val enqueued = enqueueConfirmed(accountKeyId, delay, policy, version)
++                check(enqueued || wakeVersion(accountKeyId) != version) { "Migration scheduling is paused" }
 +            }
 +        }
 +    }
@@ -13782,7 +13801,7 @@ index 1886de6a8..139bac236 100644
 +        } ?: return false
 +        operation.result.await()
 +        armFallback(accountKeyId, version) {
-+            if (policy == ExistingWorkPolicy.APPEND) {
++            if (policy == ExistingWorkPolicy.APPEND || policy == ExistingWorkPolicy.APPEND_OR_REPLACE) {
 +                Wake(request.id, 0, System.currentTimeMillis() + delay.inWholeMilliseconds)
 +            } else {
 +                val pending = manager.getWorkInfoById(request.id).await()
@@ -13819,7 +13838,7 @@ index 1886de6a8..139bac236 100644
 +        } catch (e: Exception) {
 +            migrationLog("MigrationScheduler: fallback alarm unavailable (${e.javaClass.simpleName}).")
 +        }
-@@ -58,2 +162,22 @@ class MigrationScheduler(
+@@ -58,2 +181,22 @@ class MigrationScheduler(
 -        migrationLog("MigrationScheduler: cancelling the migration work chain for $accountKeyId")
 -        WorkManager.getInstance(context).cancelUniqueWork(workId(accountKeyId))
 +        cancelWork(accountKeyId)
@@ -13844,9 +13863,10 @@ index 1886de6a8..139bac236 100644
 +        completedPlans.remove(accountKeyId)
 +        migrationLog("MigrationScheduler: cancelling a migration work chain.")
 +        val operation = WorkManager.getInstance(context).cancelUniqueWork(workId(accountKeyId))
-@@ -61,0 +186 @@ class MigrationScheduler(
+@@ -61,0 +205 @@ class MigrationScheduler(
 +        operation
-@@ -64,0 +190,64 @@ class MigrationScheduler(
+@@ -64,0 +209,65 @@ class MigrationScheduler(
++        private val successorWrites = Mutex()
 +        // A resumed WorkManager read cannot arm an alarm for a chain already replaced or cancelled.
 +        private val wakeVersions = mutableMapOf<String, Long>()
 +        private val completedPlans = mutableSetOf<String>()
@@ -13911,10 +13931,10 @@ index 1886de6a8..139bac236 100644
 +        private fun advanceWakeVersion(accountKeyId: String): Long =
 +            (++wakeClock).also { wakeVersions[accountKeyId] = it }
 +
-@@ -70,0 +260,2 @@ class MigrationScheduler(
+@@ -70,0 +280,2 @@ class MigrationScheduler(
 +        private const val RETRY_BACKOFF_SHIFT_LIMIT = 20
 +
-@@ -93,0 +285,4 @@ class MigrationScheduler(
+@@ -93,0 +305,4 @@ class MigrationScheduler(
 +
 +private fun migrationResetPending(context: Context): Boolean =
 +    GlobalContext.getOrNull()?.getOrNull<ResetProgressStore>()?.isPending?.value == true ||
@@ -16881,7 +16901,7 @@ index 000000000..7b9d71825
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCaseTest.kt
 new file mode 100644
-index 000000000..2ae06f826
+index 000000000..babd5f554
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCaseTest.kt
 @@ -0,0 +1,59 @@
@@ -16922,7 +16942,7 @@ index 000000000..2ae06f826
 +        val engines = mockk<GetOrchardMigrationSdkUseCase> { coEvery { this@mockk(owner) } returns sdk }
 +        val scheduler = mockk<MigrationScheduler>(relaxUnitFun = true)
 +        ScheduleNextMigrationWindowUseCase(snapshots, scheduler, mockk(), engines)(owner)
-+        coVerify(exactly = 1) { scheduler.scheduleIfMissing(owner, 15.seconds, any()) }
++        coVerify(exactly = 1) { scheduler.scheduleSuccessorAndAwait(owner, 15.seconds, any(), afterManualSubmission = true) }
 +        coVerify(exactly = 0) { scheduler.scheduleAndAwait(any(), any(), any()) }
 +    }
 +
@@ -16940,7 +16960,7 @@ index 000000000..2ae06f826
 +        val engines = mockk<GetOrchardMigrationSdkUseCase> { coEvery { this@mockk(owner) } returns sdk }
 +        val scheduler = mockk<MigrationScheduler>(relaxUnitFun = true)
 +        ScheduleNextMigrationWindowUseCase(snapshots, scheduler, mockk(), engines)(owner)
-+        coVerify(exactly = 1) { scheduler.scheduleIfMissing(owner, 15.seconds, any()) }
++        coVerify(exactly = 1) { scheduler.scheduleSuccessorAndAwait(owner, 15.seconds, any(), afterManualSubmission = true) }
 +        coVerify(exactly = 0) { scheduler.scheduleAndAwait(any(), any(), any()) }
 +    }
 +}
@@ -21313,6 +21333,110 @@ index 4a5eda3b1..5a0f73bc8 100644
 +            coVerify(exactly = 7) { sdk.getMigrationStateUnreconciled() }
 +            coVerify(exactly = 0) { sdk.getMigrationState() }
 +            coVerify(exactly = 0) { sdk.hasOverdueTransfers() }
+diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationManualWakeTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationManualWakeTest.kt
+new file mode 100644
+index 000000000..a499ee808
+--- /dev/null
++++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationManualWakeTest.kt
+@@ -0,0 +1,98 @@
++package co.electriccoin.zcash.work
++
++import android.content.Context
++import android.content.SharedPreferences
++import androidx.work.ExistingWorkPolicy
++import androidx.work.OneTimeWorkRequest
++import androidx.work.Operation
++import androidx.work.WorkInfo
++import androidx.work.WorkManager
++import com.google.common.util.concurrent.Futures
++import com.google.common.util.concurrent.SettableFuture
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.mockkObject
++import io.mockk.slot
++import io.mockk.unmockkObject
++import io.mockk.verify
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import java.nio.file.Files
++import kotlin.test.Test
++import kotlin.test.assertFalse
++import kotlin.time.Duration.Companion.seconds
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class MigrationManualWakeTest {
++    @Test
++    fun manualSubmissionLeavesOneDurableWakeWhileThePreviousWorkerFinishes() = runTest {
++        val owner = "manual-preparation-wake"
++        val workId = MigrationScheduler.workId(owner)
++        val directory = Files.createTempDirectory("zec-migration-wake")
++        val preferences = mockk<SharedPreferences>(relaxed = true)
++        val context = mockk<Context> {
++            every { noBackupFilesDir } returns directory.toFile()
++            every { getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE) } returns preferences
++            every { getSystemService(Context.ALARM_SERVICE) } returns null
++        }
++        val running = mockk<WorkInfo> { every { state } returns WorkInfo.State.RUNNING }
++        var work = listOf(running)
++        val request = slot<OneTimeWorkRequest>()
++        val acknowledgment = SettableFuture.create<Operation.State.SUCCESS>()
++        val action = mockk<Operation> { every { result } returns acknowledgment }
++        val manager = mockk<WorkManager> {
++            every { getWorkInfosForUniqueWork(workId) } answers { Futures.immediateFuture(work) }
++            every {
++                enqueueUniqueWork(workId, ExistingWorkPolicy.APPEND_OR_REPLACE, capture(request))
++            } returns action
++        }
++        mockkObject(WorkManager.Companion)
++        try {
++            every { WorkManager.getInstance(context) } returns manager
++            val scheduler = MigrationScheduler(context)
++            val version = MigrationScheduler.wakeVersion(owner)
++            val manual = async {
++                scheduler.scheduleSuccessorAndAwait(owner, 15.seconds, version, afterManualSubmission = true)
++            }
++            runCurrent()
++            val previous = async { scheduler.scheduleSuccessorAndAwait(owner, 30.seconds, version) }
++            runCurrent()
++
++            assertFalse(manual.isCompleted)
++            assertFalse(previous.isCompleted)
++            verify(exactly = 1) { manager.getWorkInfosForUniqueWork(workId) }
++            val blocked = mockk<WorkInfo> {
++                every { state } returns WorkInfo.State.BLOCKED
++                every { id } returns request.captured.id
++                every { runAttemptCount } returns 0
++                every { initialDelayMillis } returns 15_000L
++            }
++            work = listOf(running, blocked)
++            acknowledgment.set(Operation.SUCCESS)
++            manual.await()
++            previous.await()
++            val queued = mockk<WorkInfo> {
++                every { state } returns WorkInfo.State.ENQUEUED
++                every { id } returns request.captured.id
++                every { runAttemptCount } returns 0
++                every { nextScheduleTimeMillis } returns System.currentTimeMillis() + 15_000L
++            }
++            work = listOf(queued)
++            scheduler.scheduleSuccessorAndAwait(owner, 15.seconds, version, afterManualSubmission = true)
++
++            verify(exactly = 3) { manager.getWorkInfosForUniqueWork(workId) }
++            verify(exactly = 1) {
++                manager.enqueueUniqueWork(workId, ExistingWorkPolicy.APPEND_OR_REPLACE, any<OneTimeWorkRequest>())
++            }
++            verify(exactly = 0) {
++                manager.enqueueUniqueWork(workId, ExistingWorkPolicy.APPEND, any<OneTimeWorkRequest>())
++            }
++        } finally {
++            acknowledgment.cancel(false)
++            unmockkObject(WorkManager.Companion)
++            Files.delete(directory)
++        }
++    }
++}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationTransferDueReceiverTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationTransferDueReceiverTest.kt
 new file mode 100644
 index 000000000..96f7af97c
@@ -23109,7 +23233,7 @@ index 0aa3a0379..596f81efe 100644
 +            "pnqej5wzj6ereyfe4nej4nm6um766vtlyqyygnu8cp02h7dwv0l4d6zz9m0e0x0ue29edhdkctp04h6wzx93jmyl7dgpqfpf" +
 +            "a85"
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt
-index bab9de9e3..8cadeccf6 100644
+index bab9de9e3..3ca43f4ba 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt
 @@ -5,0 +6 @@ import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
@@ -23127,10 +23251,12 @@ index bab9de9e3..8cadeccf6 100644
 @@ -78,0 +85,2 @@ class ViewingKeyKoinGraphSmokeTest {
 +                single { AppAccessSession() }
 +                single { WalletWriteAccess() }
-@@ -122,3 +130,3 @@ class ViewingKeyKoinGraphSmokeTest {
+@@ -121,4 +129,4 @@ class ViewingKeyKoinGraphSmokeTest {
+-        koin.koin.get<AddVKAccountVM>()
 -        koin.koin.get<ImportVKVM>()
 -        koin.koin.get<ScanVKVM>()
 -        koin.koin.get<NameVKVM>()
++        koin.koin.get<AddVKAccountVM> { parametersOf("fixture-entry") }
 +        koin.koin.get<ImportVKVM> { parametersOf("fixture-entry") }
 +        koin.koin.get<ScanVKVM> { parametersOf("fixture-entry") }
 +        koin.koin.get<NameVKVM> { parametersOf("fixture-entry") }

@@ -20,6 +20,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.koin.core.context.GlobalContext
 import java.util.UUID
 import kotlin.time.Duration
@@ -68,17 +70,34 @@ class MigrationScheduler(
         enqueueConfirmed(accountKeyId, delay, ExistingWorkPolicy.KEEP, expectedVersion)
     }
 
-    internal suspend fun scheduleSuccessorAndAwait(accountKeyId: String, delay: Duration, version: Long) {
-        if (migrationResetPending(context) || wakeVersion(accountKeyId) != version) return
+    internal suspend fun scheduleSuccessorAndAwait(
+        accountKeyId: String,
+        delay: Duration,
+        version: Long,
+        afterManualSubmission: Boolean = false,
+    ): Unit = successorWrites.withLock {
+        if (migrationResetPending(context) || wakeVersion(accountKeyId) != version) return@withLock
         val work = WorkManager.getInstance(context).getWorkInfosForUniqueWork(workId(accountKeyId)).await()
-        // An interrupted worker may already have committed its child before acknowledging it.
-        val existing = work.firstOrNull { it.state == WorkInfo.State.BLOCKED }
-        if (existing == null) {
-            val enqueued = enqueueConfirmed(accountKeyId, delay, ExistingWorkPolicy.APPEND, version)
-            check(enqueued || wakeVersion(accountKeyId) != version) { "Migration scheduling is paused" }
+        val scheduled = if (afterManualSubmission) {
+            work.filter { it.state == WorkInfo.State.ENQUEUED && it.nextScheduleTimeMillis != Long.MAX_VALUE }
+                .minByOrNull { it.nextScheduleTimeMillis }
         } else {
-            armFallback(accountKeyId, version) {
-                Wake(existing.id, existing.runAttemptCount, System.currentTimeMillis() + existing.initialDelayMillis)
+            null
+        }
+        val blocked = work.firstOrNull { it.state == WorkInfo.State.BLOCKED }
+        when {
+            scheduled != null -> armFallback(accountKeyId, version) {
+                Wake(scheduled.id, scheduled.runAttemptCount, scheduled.nextScheduleTimeMillis)
+            }
+            blocked != null -> armFallback(accountKeyId, version) {
+                Wake(blocked.id, blocked.runAttemptCount, System.currentTimeMillis() + blocked.initialDelayMillis)
+            }
+            else -> {
+                // A retiring worker may still be RUNNING when the manual submission returns.
+                // Give the accepted submission a successor without cancelling the previous worker.
+                val policy = if (afterManualSubmission) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.APPEND
+                val enqueued = enqueueConfirmed(accountKeyId, delay, policy, version)
+                check(enqueued || wakeVersion(accountKeyId) != version) { "Migration scheduling is paused" }
             }
         }
     }
@@ -119,7 +138,7 @@ class MigrationScheduler(
         } ?: return false
         operation.result.await()
         armFallback(accountKeyId, version) {
-            if (policy == ExistingWorkPolicy.APPEND) {
+            if (policy == ExistingWorkPolicy.APPEND || policy == ExistingWorkPolicy.APPEND_OR_REPLACE) {
                 Wake(request.id, 0, System.currentTimeMillis() + delay.inWholeMilliseconds)
             } else {
                 val pending = manager.getWorkInfoById(request.id).await()
@@ -187,6 +206,7 @@ class MigrationScheduler(
     }
 
     companion object {
+        private val successorWrites = Mutex()
         // A resumed WorkManager read cannot arm an alarm for a chain already replaced or cancelled.
         private val wakeVersions = mutableMapOf<String, Long>()
         private val completedPlans = mutableSetOf<String>()

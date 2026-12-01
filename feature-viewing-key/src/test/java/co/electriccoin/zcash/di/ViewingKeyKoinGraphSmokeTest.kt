@@ -126,7 +126,7 @@ class ViewingKeyKoinGraphSmokeTest {
 
     @Test
     fun viewModels_resolveFromKoin() {
-        koin.koin.get<AddVKAccountVM>()
+        koin.koin.get<AddVKAccountVM> { parametersOf("fixture-entry") }
         koin.koin.get<ImportVKVM> { parametersOf("fixture-entry") }
         koin.koin.get<ScanVKVM> { parametersOf("fixture-entry") }
         koin.koin.get<NameVKVM> { parametersOf("fixture-entry") }

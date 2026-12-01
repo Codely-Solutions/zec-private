@@ -35,7 +35,7 @@ class ScheduleNextMigrationWindowUseCaseTest {
         val engines = mockk<GetOrchardMigrationSdkUseCase> { coEvery { this@mockk(owner) } returns sdk }
         val scheduler = mockk<MigrationScheduler>(relaxUnitFun = true)
         ScheduleNextMigrationWindowUseCase(snapshots, scheduler, mockk(), engines)(owner)
-        coVerify(exactly = 1) { scheduler.scheduleIfMissing(owner, 15.seconds, any()) }
+        coVerify(exactly = 1) { scheduler.scheduleSuccessorAndAwait(owner, 15.seconds, any(), afterManualSubmission = true) }
         coVerify(exactly = 0) { scheduler.scheduleAndAwait(any(), any(), any()) }
     }
 
@@ -53,7 +53,7 @@ class ScheduleNextMigrationWindowUseCaseTest {
         val engines = mockk<GetOrchardMigrationSdkUseCase> { coEvery { this@mockk(owner) } returns sdk }
         val scheduler = mockk<MigrationScheduler>(relaxUnitFun = true)
         ScheduleNextMigrationWindowUseCase(snapshots, scheduler, mockk(), engines)(owner)
-        coVerify(exactly = 1) { scheduler.scheduleIfMissing(owner, 15.seconds, any()) }
+        coVerify(exactly = 1) { scheduler.scheduleSuccessorAndAwait(owner, 15.seconds, any(), afterManualSubmission = true) }
         coVerify(exactly = 0) { scheduler.scheduleAndAwait(any(), any(), any()) }
     }
 }

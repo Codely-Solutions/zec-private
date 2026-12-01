@@ -32,7 +32,7 @@ class ScheduleNextMigrationWindowUseCase(
             snapshot.isComplete && !snapshot.areAllMined -> getOrchardMigrationSdk(owner)?.privacySyncBufferDuration()
             else -> null
         } ?: return
-        migrationScheduler.scheduleIfMissing(owner, delay, version)
+        migrationScheduler.scheduleSuccessorAndAwait(owner, delay, version, afterManualSubmission = true)
     }
 
     private fun delayUntil(epochSeconds: Long): Duration {
