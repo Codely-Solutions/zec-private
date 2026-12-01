@@ -135,7 +135,7 @@ class EditAccountVM(
                 if (current == null) {
                     saveJob?.cancel()
                     colorPickerJob?.cancel()
-                    navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { !hasAccount() }) {
+                    navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { !hasAccount }) {
                         NavigationCommand.Back
                     }
                 } else {
@@ -180,7 +180,7 @@ class EditAccountVM(
     }
 
     private fun onAvatarEditClick() {
-        if (!hasAccount() || isSaving.value || colorPickerJob?.isActive == true) return
+        if (!hasAccount || isSaving.value || colorPickerJob?.isActive == true) return
         colorPickerJob =
             viewModelScope.launch {
                 navigateToColorPicker(pickedColor.value ?: storedColor.value, sourceEntryId).collect { color ->
@@ -190,12 +190,12 @@ class EditAccountVM(
     }
 
     private fun onValueChange(value: String) {
-        if (hasAccount() && !isSaving.value) name.update { AccountNameLimit.cap(value) }
+        if (hasAccount && !isSaving.value) name.update { AccountNameLimit.cap(value) }
     }
 
     @Suppress("TooGenericExceptionCaught")
     private fun onSaveClick() {
-        if (!hasAccount() || isSaving.value || colorPickerJob?.isActive == true) return
+        if (!hasAccount || isSaving.value || colorPickerJob?.isActive == true) return
         val typed = name.value ?: return
         val picked = pickedColor.value
         isSaving.value = true
@@ -206,7 +206,7 @@ class EditAccountVM(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = ::hasAccount)
+                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = { hasAccount })
                 } finally {
                     isSaving.value = false
                 }
@@ -219,33 +219,35 @@ class EditAccountVM(
             isAccountNameTaken(typed, excludingAccountKeyId = args.accountKeyId)
         val renamed = (current as? ViewOnlyAccount)?.takeIf { canRename(typed, it) }
         val color = newColor(picked, storedColor.value)
-        if (!hasAccount() || isTaken || (renamed == null && color == null)) return
+        val hasChanges = renamed != null || color != null
+        if (!hasAccount || isTaken || !hasChanges) return
 
         renamed?.let { renameViewOnlyAccount(it, typed) }
         currentCoroutineContext().ensureActive()
-        if (!hasAccount()) return
-        val isColorSaved = color == null || metadataRepository.setAccountColor(current, color)
-        currentCoroutineContext().ensureActive()
-        if (isColorSaved) {
-            navigationRouter.stageResultFrom(
-                sourceEntryId,
-                isStillAllowed = { hasAccount() && name.value == typed && pickedColor.value == picked },
-            ) { NavigationCommand.Back }
-        } else {
-            navigateToError.showFrom(
-                sourceEntryId,
-                ErrorArgs.General(AccountColorNotSavedException()),
-                isStillAllowed = ::hasAccount,
-            )
+        if (hasAccount) {
+            val isColorSaved = color == null || metadataRepository.setAccountColor(current, color)
+            currentCoroutineContext().ensureActive()
+            if (isColorSaved) {
+                navigationRouter.stageResultFrom(
+                    sourceEntryId,
+                    isStillAllowed = { hasAccount && name.value == typed && pickedColor.value == picked },
+                ) { NavigationCommand.Back }
+            } else {
+                navigateToError.showFrom(
+                    sourceEntryId,
+                    ErrorArgs.General(AccountColorNotSavedException()),
+                    isStillAllowed = { hasAccount },
+                )
+            }
         }
     }
 
     private fun onRemoveClick() {
-        if (!hasAccount() || isSaving.value) return
+        if (!hasAccount || isSaving.value) return
         viewOnlyNavigator.forwardToRemoveAccount(args.accountKeyId)
     }
 
-    private fun hasAccount() = account.replayCache.firstOrNull() != null
+    private val hasAccount get() = account.replayCache.firstOrNull() != null
 
     private fun onBack() {
         viewModelScope.launch {

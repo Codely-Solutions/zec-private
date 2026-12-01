@@ -70555,7 +70555,7 @@ index d03354a1e..b6daf564d 100644
 -                name = stringRes("Zodl"),
 +                name = stringRes("ZEC Private"),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVM.kt
-index c930d5920..4100bba49 100644
+index c930d5920..52513257a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVM.kt
 @@ -6,0 +7 @@ import androidx.lifecycle.viewModelScope
@@ -70632,7 +70632,7 @@ index c930d5920..4100bba49 100644
 +                if (current == null) {
 +                    saveJob?.cancel()
 +                    colorPickerJob?.cancel()
-+                    navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { !hasAccount() }) {
++                    navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { !hasAccount }) {
 +                        NavigationCommand.Back
 +                    }
 +                } else {
@@ -70640,18 +70640,18 @@ index c930d5920..4100bba49 100644
 +                }
 @@ -165 +183 @@ class EditAccountVM(
 -        if (colorPickerJob?.isActive == true) return
-+        if (!hasAccount() || isSaving.value || colorPickerJob?.isActive == true) return
++        if (!hasAccount || isSaving.value || colorPickerJob?.isActive == true) return
 @@ -168 +186 @@ class EditAccountVM(
 -                navigateToColorPicker(pickedColor.value ?: storedColor.value).collect { color ->
 +                navigateToColorPicker(pickedColor.value ?: storedColor.value, sourceEntryId).collect { color ->
 @@ -174 +192,3 @@ class EditAccountVM(
 -    private fun onValueChange(value: String) = name.update { AccountNameLimit.cap(value) }
 +    private fun onValueChange(value: String) {
-+        if (hasAccount() && !isSaving.value) name.update { AccountNameLimit.cap(value) }
++        if (hasAccount && !isSaving.value) name.update { AccountNameLimit.cap(value) }
 +    }
 @@ -178 +198 @@ class EditAccountVM(
 -        if (saveJob?.isActive == true) return
-+        if (!hasAccount() || isSaving.value || colorPickerJob?.isActive == true) return
++        if (!hasAccount || isSaving.value || colorPickerJob?.isActive == true) return
 @@ -180,0 +201 @@ class EditAccountVM(
 +        isSaving.value = true
 @@ -182,13 +203 @@ class EditAccountVM(
@@ -70681,45 +70681,47 @@ index c930d5920..4100bba49 100644
 +                    saveEdits(typed, picked)
 @@ -207 +209 @@ class EditAccountVM(
 -                    navigateToError(ErrorArgs.General(e))
-+                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = ::hasAccount)
++                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = { hasAccount })
 @@ -209 +211 @@ class EditAccountVM(
 -                    isSaving.update { false }
 +                    isSaving.value = false
-@@ -213,0 +216,27 @@ class EditAccountVM(
+@@ -213,0 +216,29 @@ class EditAccountVM(
 +    private suspend fun saveEdits(typed: String, picked: Color?) {
 +        val current = account.first() ?: return
 +        val isTaken = current is ViewOnlyAccount &&
 +            isAccountNameTaken(typed, excludingAccountKeyId = args.accountKeyId)
 +        val renamed = (current as? ViewOnlyAccount)?.takeIf { canRename(typed, it) }
 +        val color = newColor(picked, storedColor.value)
-+        if (!hasAccount() || isTaken || (renamed == null && color == null)) return
++        val hasChanges = renamed != null || color != null
++        if (!hasAccount || isTaken || !hasChanges) return
 +
 +        renamed?.let { renameViewOnlyAccount(it, typed) }
 +        currentCoroutineContext().ensureActive()
-+        if (!hasAccount()) return
-+        val isColorSaved = color == null || metadataRepository.setAccountColor(current, color)
-+        currentCoroutineContext().ensureActive()
-+        if (isColorSaved) {
-+            navigationRouter.stageResultFrom(
-+                sourceEntryId,
-+                isStillAllowed = { hasAccount() && name.value == typed && pickedColor.value == picked },
-+            ) { NavigationCommand.Back }
-+        } else {
-+            navigateToError.showFrom(
-+                sourceEntryId,
-+                ErrorArgs.General(AccountColorNotSavedException()),
-+                isStillAllowed = ::hasAccount,
-+            )
++        if (hasAccount) {
++            val isColorSaved = color == null || metadataRepository.setAccountColor(current, color)
++            currentCoroutineContext().ensureActive()
++            if (isColorSaved) {
++                navigationRouter.stageResultFrom(
++                    sourceEntryId,
++                    isStillAllowed = { hasAccount && name.value == typed && pickedColor.value == picked },
++                ) { NavigationCommand.Back }
++            } else {
++                navigateToError.showFrom(
++                    sourceEntryId,
++                    ErrorArgs.General(AccountColorNotSavedException()),
++                    isStillAllowed = { hasAccount },
++                )
++            }
 +        }
 +    }
 +
-@@ -215 +244 @@ class EditAccountVM(
+@@ -215 +246 @@ class EditAccountVM(
 -        if (saveJob?.isActive == true) return
-+        if (!hasAccount() || isSaving.value) return
-@@ -218,0 +248,2 @@ class EditAccountVM(
-+    private fun hasAccount() = account.replayCache.firstOrNull() != null
++        if (!hasAccount || isSaving.value) return
+@@ -218,0 +250,2 @@ class EditAccountVM(
++    private val hasAccount get() = account.replayCache.firstOrNull() != null
 +
-@@ -220,2 +251,6 @@ class EditAccountVM(
+@@ -220,2 +253,6 @@ class EditAccountVM(
 -        saveJob?.cancel()
 -        navigationRouter.back()
 +        viewModelScope.launch {
