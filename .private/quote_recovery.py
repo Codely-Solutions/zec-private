@@ -621,7 +621,12 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
                         and sender in lines)
     budget_closed = (failure_lines == [b'funding_time_budget, claim state no-POST']
                      and sender in lines)
-    status_failed = (failure_lines == [b'faucet_status_body, claim state no-POST']
+    receipt_probe = b'CORE_STAGE receiptProbe passed'
+    readiness_body_failed = (failure_lines == [b'faucet_readiness_body, claim state no-POST']
+                             and lines.count(receipt_probe) == 1 and recipient not in lines and sender not in lines
+                             and lines.index(receipt_probe) < lines.index(prefix + failure_lines[0]))
+    status_failed = (failure_lines in ([b'faucet_status_body, claim state no-POST'],
+                                       [b'faucet_status_decode, claim state no-POST'])
                      and lines.count(recipient) == lines.count(sender) == 1
                      and lines.index(recipient) < lines.index(sender) < lines.index(prefix + failure_lines[0]))
     cap_refusal = (b'RuntimeError: Faucet challenge refused: '
@@ -630,7 +635,8 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
                   and all(lines.count(marker) == 1 for marker in (recipient, sender, cap_refusal))
                   and lines.index(recipient) < lines.index(sender) < lines.index(prefix + failure_lines[0])
                   < lines.index(cap_refusal))
-    require(len(log) <= 1024**2 and (startup_failed or readiness_failed or budget_closed or status_failed or cap_closed)
+    require(len(log) <= 1024**2 and (startup_failed or readiness_failed or budget_closed
+                                    or readiness_body_failed or status_failed or cap_closed)
             and b'CORE_STAGE fund passed' not in lines,
             'Prior wallet did not prove failure before any funding request')
     value = binding(source, prior, version_code(root, source), int(prior_run), False)

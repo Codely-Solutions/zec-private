@@ -104,6 +104,28 @@ class ReadinessTest(unittest.TestCase):
             self.assertEqual(json.loads(record)['exception_class'],'ConnectionError')
             claim.assert_not_called()
 
+    def test_initial_invalid_status_preserves_typed_proof_without_reaching_the_wallet(self):
+        @contextmanager
+        def tor(root):
+            yield 12345, True, {}
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with patch_environment({'CORE_FAUCET_LEDGER': str(root / 'proof.json')}), \
+                    patch('core_faucet.owned_tor', tor), patch('core_faucet.TorHTTPS'), \
+                    patch('core_faucet.request', return_value=(503, b'synthetic body')) as request, \
+                    patch('core_faucet.claim') as claim:
+                with self.assertRaises(core_faucet.FaucetStatusInvalidBody):
+                    core_faucet.readiness(root)
+                self.assertEqual([call.args[1:] for call in request.call_args_list], [('GET', '/api/status')])
+                claim.assert_not_called()
+            record = json.loads((root / 'faucet-readiness.json').read_text())
+            self.assertEqual(record['http_status'], 503)
+            self.assertEqual(record['claim_requests'], 0)
+            self.assertEqual(record['exception_class'], 'FaucetStatusInvalidBody')
+            self.assertNotIn('synthetic body', json.dumps(record))
+            self.assertFalse((root / 'proof.json').exists())
+
     def test_existing_ledger_stops_before_tor(self):
         with tempfile.TemporaryDirectory() as root,patch_environment({},clear=True),patch('core_faucet.owned_tor') as tor:
             ledger=Path(root)/'funding-claim-ledger.json'

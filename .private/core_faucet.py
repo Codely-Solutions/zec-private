@@ -253,6 +253,8 @@ def ready_session(root, *, post_by=None, before_post=None):
             for key in ('http_status','server_code','bootstrap_percent'):
                 if hasattr(error,key):result[key]=getattr(error,key)
             (root/'faucet-readiness.json').write_text(json.dumps(result,indent=2)+'\n')
+            if isinstance(error, FaucetStatusInvalidBody):
+                raise
             raise RuntimeError('Faucet readiness failed: '+type(error).__name__) from None
         raise
 

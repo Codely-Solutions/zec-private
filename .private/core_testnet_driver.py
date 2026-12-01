@@ -787,6 +787,8 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
             report['passed'] = True
     finally:
         failure=sys.exc_info()[1]
+        if current_stage == 'faucet_readiness' and isinstance(failure, FaucetStatusInvalidBody):
+            current_stage = 'faucet_readiness_body'
         if failure:report['failure']=dict(type=type(failure).__name__,message=str(failure)[:1600])
         report['seconds']=time.monotonic()-started
         report['last_stage']=current_stage
