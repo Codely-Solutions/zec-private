@@ -91994,7 +91994,7 @@ index 4e28ba3d9..7ffa64524 100644
 -                coEvery { isFlexaAvailable() } returns false
 -            },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
-index 5c72d78d5..8f534f0a5 100644
+index 5c72d78d5..a0f3a1847 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 @@ -10,0 +11,4 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -92222,6 +92222,15 @@ index 5c72d78d5..8f534f0a5 100644
 @@ -405 +594 @@ class AccountDataSourceImplTest {
 -                .importLedgerAccount(pairing = pairing, birthday = null)
 +                .importLedgerAccount(synchronizer, pairing = pairing, birthday = null)
+@@ -428 +617 @@ class AccountDataSourceImplTest {
+-            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccount(ledger)
++            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccountIfAuthorized(ledger) { true }
+@@ -448 +637 @@ class AccountDataSourceImplTest {
+-            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccount(ledgerAccount())
++            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccountIfAuthorized(ledgerAccount()) { true }
+@@ -479 +668 @@ class AccountDataSourceImplTest {
+-            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccount(zashi)
++            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccountIfAuthorized(zashi) { true }
 @@ -483,0 +673,32 @@ class AccountDataSourceImplTest {
 +    @Test
 +    fun aPersistedSelectionOverridesStaleAccountRowsAtApprovalAndRevokesExistingApproval() = runTest {

@@ -614,7 +614,7 @@ class AccountDataSourceImplTest {
                 }
             val ledger = ledgerAccount()
 
-            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccount(ledger)
+            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccountIfAuthorized(ledger) { true }
 
             coVerify(exactly = 1) { ledgerAccountBindingProvider.clear(accountUuid) }
         }
@@ -634,7 +634,7 @@ class AccountDataSourceImplTest {
                     coEvery { clear(any()) } throws RuntimeException("keystore unavailable")
                 }
 
-            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccount(ledgerAccount())
+            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccountIfAuthorized(ledgerAccount()) { true }
 
             coVerify(exactly = 1) { synchronizer.deleteAccount(accountUuid) }
         }
@@ -665,7 +665,7 @@ class AccountDataSourceImplTest {
                     isSelected = false,
                 )
 
-            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccount(zashi)
+            dataSource(synchronizer, ledgerAccountBindingProvider).deleteAccountIfAuthorized(zashi) { true }
 
             coVerify(exactly = 0) { ledgerAccountBindingProvider.clear(any()) }
         }
