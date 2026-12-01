@@ -376,6 +376,8 @@ class QuoteRecoveryTests(unittest.TestCase):
         tor_runtime = dict(intake, name='Verify and run the staged Tor binary without a download', number=9)
         driver = dict(name='Run isolated testnet acceptance', number=14, status='completed', conclusion='skipped')
         skipped_intake = dict(intake, conclusion='skipped')
+        preparation = dict(intake, name='Prepare reviewed wallet acceptance inputs', number=14)
+        prepared_driver = dict(driver, number=15)
         setup_steps = (
             'Run actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78',
             'Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
@@ -386,6 +388,8 @@ class QuoteRecoveryTests(unittest.TestCase):
             ([intake, driver], True),
             ([baseline, skipped_intake, driver], True),
             ([tor_runtime, dict(baseline, conclusion='skipped'), skipped_intake, driver], True),
+            ([dict(intake, conclusion='success'), preparation, prepared_driver], True),
+            ([preparation, dict(prepared_driver, conclusion='failure')], False),
             *(([dict(intake, name=name, number=number), skipped_intake, driver], True)
               for number, name in zip((4, 5, 6, 8), setup_steps)),
             ([dict(intake, name=setup_steps[2], number=6), dict(driver, conclusion='success')], False),
@@ -1491,6 +1495,23 @@ class QuoteRecoveryTests(unittest.TestCase):
                 OLD.encode(), b'.github/workflows/hosted-core.yml\0', original, changed,
             ]), self.assertRaisesRegex(ValueError, 'Wallet execution inputs changed'):
                 verify_receipt_delta(root, OLD, MAIN, 'Wallet', linked_wallet=linked)
+
+    def test_lifted_wallet_preparation_preserves_the_exact_existing_receipt(self):
+        root = Path(__file__).resolve().parent.parent
+        workflow = (root / '.github/workflows/hosted-core.yml').read_bytes().replace(b'\r\n', b'\n')
+        step = b'      - name: Prepare reviewed wallet acceptance inputs\n        run: |\n'
+        prep = workflow.index(step)
+        driver = workflow.index(b'      - name: Run isolated testnet acceptance\n', prep)
+        body = workflow.index(b'          ZEC_HOSTED_CORE_DIR=', driver)
+        original = workflow[:prep] + workflow[driver:body] + workflow[prep + len(step):driver] + workflow[body:]
+        delta = b'.github/workflows/hosted-core.yml\0'
+        with patch('quote_recovery.git', side_effect=[OLD.encode(), delta, original, workflow]):
+            verify_receipt_delta(root, OLD, MAIN, 'Wallet')
+        changed = workflow.replace(b'timeout 180 "$ANDROID_HOME/cmdline-tools/', b'timeout 179 "$ANDROID_HOME/cmdline-tools/')
+        self.assertNotEqual(workflow, changed)
+        with patch('quote_recovery.git', side_effect=[OLD.encode(), delta, original, changed]), \
+                self.assertRaisesRegex(ValueError, 'Wallet execution inputs changed'):
+            verify_receipt_delta(root, OLD, MAIN, 'Wallet')
 
     def test_receipt_controller_output_and_wallet_lifetime_input_preserve_acceptance_identity(self):
         root = Path(__file__).resolve().parent.parent

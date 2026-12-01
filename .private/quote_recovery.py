@@ -707,6 +707,7 @@ def wallet_stopped_at_artifact_intake(wallet):
         'Run oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63',
         'Retrieve exact private upgrade pair',
         'Fetch bound testnet pair',
+        'Prepare reviewed wallet acceptance inputs',
     }
     steps = wallet.get('steps') or ()
     intake = [step for step in steps if step.get('name') in intake_names]
@@ -855,6 +856,22 @@ def shared_claim_functions(root, revision):
 
 def wallet_claim_wiring(root, revision):
     source = git(root, 'show', f'{revision}:{HOSTED_CORE_WORKFLOW}')
+    # The same source and build-tools commands can run in a separate, unprivileged pre-driver step.
+    preparation = (
+        b'          git cat-file -e "$ZEC_CORE_SOURCE^{commit}" 2>/dev/null || git fetch --no-tags origin "$ZEC_CORE_SOURCE"\n'
+        b'          if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/zipalign" ]]; then\n'
+        b"""            timeout 180 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;36.0.0'\n"""
+        b'          fi\n'
+    )
+    driver = (
+        b'      - name: Run isolated testnet acceptance\n'
+        b'        env:\n'
+        b"          ZEC_CORE_RESULT: ${{ runner.temp }}/${{ inputs.reuse_funded && 'hosted-upgrade.json' || 'hosted-core.json' }}\n"
+        b'        run: |\n'
+    )
+    split = b'      - name: Prepare reviewed wallet acceptance inputs\n        run: |\n' + preparation + driver
+    if source.count(split) == 1:
+        source = source.replace(split, driver + preparation, 1)
     # These exact additions check expiry at reservation and at the queued wallet, without changing receipt bytes.
     expiry_guard = (
         b"      original_quote_receipt:\n        type: string\n        default: ''\n",
