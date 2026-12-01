@@ -107,7 +107,7 @@
     "Keep Refresh available after an empty manual server benchmark and restart interrupted tests when wallet sync restarts."
   ],
   "v3.19.0-private.36": [
-    "Use the month and year visible on the date picker when restoring, rescanning, or setting up a hardware or view-only wallet.",
+    "Use the month and year shown on the date picker when restoring a wallet or setting up a hardware or view-only wallet.",
     "Keep the last month selectable and discard an estimate that no longer matches the date picker."
   ]
 }
