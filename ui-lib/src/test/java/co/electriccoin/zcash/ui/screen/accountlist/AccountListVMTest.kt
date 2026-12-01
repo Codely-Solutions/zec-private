@@ -5,6 +5,7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.WalletBalance
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationRouterImpl
@@ -45,6 +46,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -663,14 +665,7 @@ class AccountListVMTest {
         selectWalletAccount = selectWalletAccount,
         navigationRouter = navigationRouter,
         viewOnlyNavigator = viewOnlyNavigator,
-        viewOnlyContent =
-            mockk<ViewOnlyContent> {
-                every { addAccountButton } returns ADD_ACCOUNT
-                every { addAccountButtonIcon } returns ADD_ACCOUNT_ICON
-                every { accountListSection } returns VIEW_ONLY_SECTION
-                every { accountListSectionPlural } returns VIEW_ONLY_SECTION_PLURAL
-                every { topBarSubtitle } returns VIEW_ONLY_LABEL
-            },
+        viewOnlyContent = viewOnlyContentFixture(),
         observeAccountIcon = AccountIconFixtures.useCase(allMetadata),
         sourceEntryId = sourceEntryId,
     )
@@ -748,6 +743,65 @@ class AccountListVMTest {
     private fun TestScope.collect(vm: AccountListVM) {
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
     }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AccountListReattachmentTest {
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun returningToTheListAfterRemovalCannotReplayTheRowOrOpenItsOptions() = runTest {
+        val original = EditAccountFixtures.zodl()
+        val removed = EditAccountFixtures.viewOnly()
+        val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(original, removed))
+        val navigation = NavigationRouterImpl()
+        val observer = navigation.registerEntryObserver()
+        val list = ActiveNavigationEntry("account-list", null)
+        observer.update(list)
+        val vm = AccountListVM(
+            getWalletAccounts = mockk { every { observe() } returns accounts },
+            selectWalletAccount = mockk(),
+            navigationRouter = navigation,
+            viewOnlyNavigator = mockk(),
+            viewOnlyContent = viewOnlyContentFixture(),
+            observeAccountIcon = AccountIconFixtures.useCase(MutableStateFlow(emptyMap())),
+            sourceEntryId = list.id,
+        )
+        val observation = backgroundScope.launch { vm.state.collect {} }
+        runCurrent()
+        val oldOptions = assertNotNull(assertNotNull(vm.state.value.sections).last().items.single().trailingAction)
+
+        observer.update(ActiveNavigationEntry("remove-account", null))
+        observation.cancel()
+        runCurrent()
+        advanceTimeBy(ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds + 1)
+        accounts.value = listOf(original)
+        runCurrent()
+
+        observer.update(list)
+        assertNull(vm.state.value.sections)
+        oldOptions.onClick()
+        assertTrue(navigation.pendingNavigation.commands.value.isEmpty())
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
+        assertEquals(original.name, assertNotNull(vm.state.value.sections).single().items.single().title)
+        observer.close()
+    }
+}
+
+private fun viewOnlyContentFixture(): ViewOnlyContent = mockk {
+    every { addAccountButton } returns ADD_ACCOUNT
+    every { addAccountButtonIcon } returns ADD_ACCOUNT_ICON
+    every { accountListSection } returns VIEW_ONLY_SECTION
+    every { accountListSectionPlural } returns VIEW_ONLY_SECTION_PLURAL
+    every { topBarSubtitle } returns VIEW_ONLY_LABEL
 }
 
 /**

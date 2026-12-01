@@ -4,10 +4,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.forwardFrom
 import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
@@ -32,6 +34,7 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -65,10 +68,18 @@ class AccountListVM(
     private var selectionJob: Job? = null
     private val mutableSelectionError = MutableStateFlow<AlertDialogState?>(null)
     val selectionError = mutableSelectionError.asStateFlow()
+    private val openAddAccount: () -> Unit = { openOtherAction(viewOnlyNavigator::forwardToAddAccount) }
 
     val state: StateFlow<AccountListState> =
         combine(getWalletAccounts.observe(), observeAccountIcon.observeAll(), ::createState)
-            .stateIn(viewModel = this, initialValue = createState(null, emptyMap()))
+            .stateIn(
+                viewModel = this,
+                initialValue = createState(null, emptyMap()),
+                started = SharingStarted.WhileSubscribed(
+                    stopTimeoutMillis = ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds,
+                    replayExpirationMillis = 0,
+                ),
+            )
 
     private fun createState(
         accounts: List<WalletAccount>?,
@@ -82,7 +93,7 @@ class AccountListVM(
             viewOnlyLabel = viewOnlyContent.topBarSubtitle,
             addAccountText = viewOnlyContent.addAccountButton,
             addAccountIcon = viewOnlyContent.addAccountButtonIcon,
-            onAddAccountClick = ::onAddAccountClick,
+            onAddAccountClick = openAddAccount,
             onBack = ::onBack,
         )
     }
@@ -113,21 +124,30 @@ class AccountListVM(
                 account.sdkAccount.accountUuid.let { uuid ->
                     onAccountClicks.getOrPut(uuid) { { selectAccount(uuid) } }
                 },
-            onOptionsClick =
-                if (account is ZodlAccount) {
-                    null
-                } else {
-                    onOptionsClicks.getOrPut(account.sdkAccount.accountUuid) {
-                        val key = account.sdkAccount.accountUuid.toStorageKeyId()
-                        val route = when (account) {
-                            is ViewOnlyAccount -> EditAccountArgs(accountKeyId = key)
-                            else -> WalletOptionsArgs(accountKeyId = key)
-                        }
-                        val open: () -> Unit = { openOtherAction { navigationRouter.forward(route) } }
-                        open
-                    }
-                }
+            onOptionsClick = if (account is ZodlAccount) null else {
+                val uuid = account.sdkAccount.accountUuid
+                onOptionsClicks.getOrPut(uuid) { { openOptions(uuid) } }
+            },
         )
+
+    private fun openOptions(uuid: AccountUuid) {
+        val buildRoute = {
+            when (getWalletAccounts.observe().value?.firstOrNull { it.sdkAccount.accountUuid == uuid }) {
+                is ViewOnlyAccount -> EditAccountArgs(accountKeyId = uuid.toStorageKeyId())
+                is KeystoneAccount, is LedgerAccount -> WalletOptionsArgs(accountKeyId = uuid.toStorageKeyId())
+                is ZodlAccount, null -> null
+            }
+        }
+        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
+        if (buildRoute() == null) return
+        openOtherAction {
+            navigationRouter.forwardFrom(
+                sourceEntryId,
+                isStillAllowed = { navigationRouter.isAtActivation(origin, continuousForeground = true) },
+                buildRoute = buildRoute,
+            )
+        }
+    }
 
     /**
      * Selects the account and closes the screen. The account is looked up when the row is tapped,
@@ -172,12 +192,6 @@ class AccountListVM(
             onDismissRequest = dismiss,
         )
     }
-
-    /**
-     * Opens the "Add Account" options, which offer a hardware wallet only while a vendor is still
-     * unconnected and always offer importing a viewing key.
-     */
-    private fun onAddAccountClick() = openOtherAction(viewOnlyNavigator::forwardToAddAccount)
 
     private fun openOtherAction(action: () -> Unit) {
         if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return

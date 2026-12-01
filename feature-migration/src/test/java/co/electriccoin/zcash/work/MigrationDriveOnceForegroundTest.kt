@@ -60,7 +60,7 @@ class MigrationDecisionBoundaryTest {
             val sync = mockk<Synchronizer> {
                 every { status } returns MutableStateFlow(Synchronizer.Status.SYNCED)
             }
-            val drive = drive(sync, notifier, readouts)
+            val drive = drive(sync, notifier, readouts, submissionSdk = sdk)
 
             assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
             verify(exactly = 1) { notifier.notifyRetiredPlan(owner) }
@@ -127,6 +127,7 @@ class MigrationDecisionBoundaryTest {
             coEvery { get() } returns Instant.EPOCH
             every { latestObserved } returns null
         },
+        submissionSdk: OrchardMigrationSdk? = null,
     ) = MigrationDriveOnce(
         applicationContext = mockk(relaxed = true),
         migrationNotifier = notifier,
@@ -141,7 +142,7 @@ class MigrationDecisionBoundaryTest {
         migrationUpgradeNotice = mockk(),
         resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
         migrationTransferStateRepository = readouts,
-        submissionTransport = fixtureSubmissionTransport { null },
+        submissionTransport = fixtureSubmissionTransport { submissionSdk },
     )
 }
 

@@ -3,7 +3,9 @@ package co.electriccoin.zcash.ui.screen.accountlist.options
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationRouterImpl
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -34,6 +36,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The "Wallet Options" sheet of one hardware wallet: it names the vendor to unpair, hides itself
@@ -108,6 +111,31 @@ class WalletOptionsVMTest {
         }
 
     @Test
+    fun aReturnToTheSameEntryDoesNotReviveAnInterruptedDisconnectHandover() = runTest {
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val sheet = ActiveNavigationEntry("wallet-options", null)
+        observer.update(sheet)
+        val vm = vm(ledger, router, sourceEntryId = sheet.id)
+        collect(vm)
+        val commands = mutableListOf<Any>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            router.observePipeline().collect { commands += it }
+        }
+
+        assertNotNull(vm.state.value).options.single().onClick()
+        runCurrent()
+        assertNull(vm.state.value)
+        observer.update(sheet.copy(hostResumed = false))
+        observer.update(sheet)
+        advanceTimeBy(SHEET_HIDE_DELAY_MS + 1)
+
+        assertTrue(commands.isEmpty())
+        assertNotNull(vm.state.value)
+        observer.close()
+    }
+
+    @Test
     fun dismissGoesBack() =
         runTest {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
@@ -134,6 +162,7 @@ class WalletOptionsVMTest {
     private fun vm(
         target: WalletAccount,
         navigationRouter: NavigationRouter = mockk(relaxed = true),
+        sourceEntryId: String? = null,
     ): WalletOptionsVM {
         val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(zodl, keystone, ledger))
         return WalletOptionsVM(
@@ -144,6 +173,7 @@ class WalletOptionsVMTest {
                     every { require() } returns accounts.filterNotNull()
                 },
             navigationRouter = navigationRouter,
+            sourceEntryId = sourceEntryId,
         )
     }
 

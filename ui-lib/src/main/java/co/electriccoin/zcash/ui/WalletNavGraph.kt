@@ -262,7 +262,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ScanKeystonePCZTRequest> { WrapScanKeystonePCZTRequest(it.toRoute(), it.id) }
         composable<SignKeystoneTransactionArgs> { SignKeystoneTransactionScreen(it.id) }
         composable<AccountListArgs> { AccountListScreen(it.id) }
-        dialogComposable<WalletOptionsArgs> { WalletOptionsScreen(it.toRoute()) }
+        dialogComposable<WalletOptionsArgs> { WalletOptionsScreen(it.toRoute(), it.id) }
         composable<EditAccountArgs> { EditAccountScreen(it.toRoute(), it.id) }
         composable<ScanArgs> { ScanZashiAddressScreen(it.toRoute(), it.id) }
         composable(NavigationTargets.EXPORT_PRIVATE_DATA) { WrapExportPrivateData(it.id) }

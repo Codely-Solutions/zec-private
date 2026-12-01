@@ -8,8 +8,8 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun WalletOptionsScreen(args: WalletOptionsArgs) {
-    val vm = koinViewModel<WalletOptionsVM> { parametersOf(args) }
+internal fun WalletOptionsScreen(args: WalletOptionsArgs, sourceEntryId: String) {
+    val vm = koinViewModel<WalletOptionsVM> { parametersOf(args, sourceEntryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     WalletOptionsView(state)
 }
