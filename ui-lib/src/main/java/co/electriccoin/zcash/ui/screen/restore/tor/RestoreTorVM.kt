@@ -1,9 +1,12 @@
 package co.electriccoin.zcash.ui.screen.restore.tor
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.BlockHeight
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.mutableLce
@@ -17,10 +20,12 @@ import co.electriccoin.zcash.ui.design.component.CheckboxState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedArgs
 import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 class RestoreTorVM(
     private val args: RestoreTorArgs,
@@ -28,10 +33,12 @@ class RestoreTorVM(
     private val navigationRouter: NavigationRouter,
     private val restoreWallet: RestoreWalletUseCase,
     private val errorStateMapper: ErrorMapperUseCase,
+    private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val isChecked = MutableStateFlow(false)
     private var lastAttemptTor: Boolean? = null
     private val restoreLce = mutableLce<Unit>()
+    private var dismissal: Job? = null
 
     val state: StateFlow<LceState<RestoreTorState>> =
         combine(isChecked, restoreLce.state) { checked, restore ->
@@ -72,15 +79,20 @@ class RestoreTorVM(
                 ButtonState(
                     text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_cancel),
                     isEnabled = !isLoading,
-                    onClick = ::onBack,
+                    onClick = { onBack() },
                 ),
-            onBack = ::onBack
+            onBack = { onBack() }
         )
 
     internal fun canDismiss() = !restoreLce.state.value.loading
 
-    private fun onBack() {
-        if (canDismiss()) navigationRouter.back()
+    private fun onBack(canLeave: () -> Boolean = { true }) {
+        if (!canLeave() || !canDismiss() || dismissal?.isActive == true) return
+        dismissal = viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { canLeave() && canDismiss() }) {
+                NavigationCommand.Back
+            }
+        }
     }
 
     internal fun bindSetupOwner(
@@ -89,6 +101,7 @@ class RestoreTorVM(
     ): LceState<RestoreTorState> {
         val content = state.content ?: return state
         val restore = { onRestoreWalletClick(canStart) }
+        val back = { onBack(canStart) }
         val error = state.error?.let {
             when (it) {
                 is LceError.BottomSheet -> {
@@ -97,7 +110,14 @@ class RestoreTorVM(
                 }
             }
         }
-        return state.copy(content = content.copy(primary = content.primary.copy(onClick = restore)), error = error)
+        return state.copy(
+            content = content.copy(
+                primary = content.primary.copy(onClick = restore),
+                secondary = content.secondary.copy(onClick = back),
+                onBack = back,
+            ),
+            error = error,
+        )
     }
 
     private fun runErrorAction(error: LceError.BottomSheet, canStart: () -> Boolean) {
@@ -111,8 +131,8 @@ class RestoreTorVM(
     }
 
     private fun onRestoreWalletClick(canStart: () -> Boolean = { true }, retry: Boolean = false) {
-        val enableTor = if (retry) lastAttemptTor else isChecked.value
-        if (enableTor == null || !canStart() || restoreLce.state.value.loading) return
+        val enableTor = (if (retry) lastAttemptTor else isChecked.value) ?: return
+        if (!canStart() || !canDismiss() || dismissal?.isActive == true) return
         restoreLce.execute {
             if (!canStart()) return@execute
             val seed = seedEntry.restoreSession.resolve(args.sessionId)

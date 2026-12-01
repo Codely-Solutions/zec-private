@@ -129,7 +129,7 @@ private fun NavGraphBuilder.restoreScreens(appAccess: State<() -> Boolean>) {
     dialogComposable<RestoreTorArgs> { entry ->
         val args = entry.toRoute<RestoreTorArgs>()
         WithRestoreSession(entry, args.sessionId) { seedEntry ->
-            RestoreTorScreen(args, seedEntry, setupActionAdmission(entry, appAccess.value))
+            RestoreTorScreen(args, seedEntry, entry.id, setupActionAdmission(entry, appAccess.value))
         }
     }
 }

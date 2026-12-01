@@ -12,8 +12,8 @@ import org.koin.core.parameter.parametersOf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RestoreTorScreen(args: RestoreTorArgs, seedEntry: RestoreSeedVM, canStart: () -> Boolean) {
-    val vm = koinViewModel<RestoreTorVM> { parametersOf(args, seedEntry) }
+fun RestoreTorScreen(args: RestoreTorArgs, seedEntry: RestoreSeedVM, sourceEntryId: String, canStart: () -> Boolean) {
+    val vm = koinViewModel<RestoreTorVM> { parametersOf(args, seedEntry, sourceEntryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     LceRenderer(vm.bindSetupOwner(state, canStart)) { RestoreTorView(it, vm::canDismiss) }
 }

@@ -2,11 +2,13 @@ package co.electriccoin.zcash.ui.screen.restore.tor
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.bip39.Mnemonics
 import cash.z.ecc.android.sdk.SdkSynchronizer
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.sdk.type.fromResources
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -174,6 +176,35 @@ class RestoreTorVMTest {
         })
         assertNull(cleared.nextButton)
         verify(exactly = 2) { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true, any()) }
+    }
+
+    @Test
+    fun restoreCannotStartWhileTheSameRouteIsWaitingForBackAcknowledgement() = runVmTest {
+        val seed = enteredSeed()
+        val args = enterBirthday(seed)
+        val entry = mockk<NavBackStackEntry> { every { id } returns "restore-tor-entry" }
+        lateinit var back: NavigationCommand.ForEntry
+        every { navigation.custom(any()) } answers {
+            val build = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
+            back = assertIs<NavigationCommand.ForEntry>(build(entry))
+        }
+        every { repository.restoreWallet(any(), any(), any(), any(), any()) } returns CompletableDeferred(Unit)
+        val vm = tor(seed, args, sourceEntryId = "restore-tor-entry")
+        val controls = assertNotNull(vm.bindSetupOwner(vm.state.value) { true }.content)
+
+        controls.secondary.onClick()
+        controls.primary.onClick()
+        controls.onBack()
+        runCurrent()
+        assertSame(NavigationCommand.Back, back.buildCommand())
+        verify(exactly = 1) { navigation.custom(any()) }
+        verify(exactly = 0) { repository.restoreWallet(any(), any(), any(), any(), any()) }
+
+        back.acknowledge(false)
+        runCurrent()
+        controls.primary.onClick()
+        runCurrent()
+        verify(exactly = 1) { repository.restoreWallet(any(), any(), any(), any(), any()) }
     }
 
     @Test
@@ -417,12 +448,13 @@ class RestoreTorVMTest {
         }
     }
 
-    private fun tor(seed: RestoreSeedVM, args: RestoreTorArgs) = RestoreTorVM(
+    private fun tor(seed: RestoreSeedVM, args: RestoreTorArgs, sourceEntryId: String? = null) = RestoreTorVM(
         args = args,
         seedEntry = seed,
         navigationRouter = navigation,
         restoreWallet = RestoreWalletUseCase(repository, context),
         errorStateMapper = ErrorMapperUseCase(mockk(), mockk(), mockk(relaxed = true)),
+        sourceEntryId = sourceEntryId,
     ).also { viewModels += it }
 
     private fun runVmTest(block: suspend TestScope.() -> Unit) = runTest {

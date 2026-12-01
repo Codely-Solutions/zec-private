@@ -13,8 +13,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -32,8 +36,16 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ZashiConfirmationBottomSheet(state: ZashiConfirmationState?) {
+    ZashiConfirmationBottomSheet(state, rememberInScreenModalBottomSheetState())
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ZashiConfirmationBottomSheet(state: ZashiConfirmationState?, sheet: SheetState) {
+    val currentState by rememberUpdatedState(state)
     ZashiInScreenModalBottomSheet(
         state = state,
+        sheetState = sheet,
         shape =
             if (state?.style == ZashiConfirmationStyle.UNVERIFIED_POLL_WARNING) {
                 RoundedCornerShape(34.dp)
@@ -44,6 +56,10 @@ fun ZashiConfirmationBottomSheet(state: ZashiConfirmationState?) {
         ConfirmationContent(
             modifier = Modifier.weight(1f, false),
             state = innerState,
+            canAct = {
+                innerState == currentState && sheet.currentValue == SheetValue.Expanded &&
+                    sheet.targetValue == SheetValue.Expanded
+            },
         )
     }
 }
@@ -77,7 +93,8 @@ enum class ZashiConfirmationStyle {
 @Composable
 private fun ConfirmationContent(
     state: ZashiConfirmationState,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    canAct: () -> Boolean,
 ) {
     val isUnverifiedPollWarning = state.style == ZashiConfirmationStyle.UNVERIFIED_POLL_WARNING
     val actions =
@@ -113,7 +130,7 @@ private fun ConfirmationContent(
         Spacer(if (isUnverifiedPollWarning) 32.dp else 36.dp)
         actions.forEachIndexed { index, action ->
             ConfirmationButton(
-                state = action,
+                state = action.copy(onClick = { if (canAct()) action.onClick() }),
                 isUnverifiedPollWarning = isUnverifiedPollWarning
             )
             if (index != actions.lastIndex) {
