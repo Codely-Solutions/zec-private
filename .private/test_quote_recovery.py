@@ -369,6 +369,36 @@ class QuoteRecoveryTests(unittest.TestCase):
                     self.assertEqual(result['quote_run'], 7)
                     self.assertNotIn('core_receipt_id', result)
 
+    def test_linked_reservation_proves_artifact_intake_stopped_before_the_wallet_driver(self):
+        prior, reservation = 'd' * 40, 'e' * 40
+        intake = dict(name='Fetch bound testnet pair', number=12, status='completed', conclusion='failure')
+        driver = dict(name='Run isolated testnet acceptance', number=14, status='completed', conclusion='skipped')
+        for steps, eligible in (
+            ([intake, driver], True),
+            ([intake], False),
+            ([intake, intake, driver], False),
+            ([intake, dict(driver, conclusion='failure')], False),
+            ([intake, dict(driver, number=11)], False),
+            ([dict(intake, status='in_progress'), driver], False),
+            ([dict(intake, conclusion='success'), driver], False),
+        ):
+            run = self.recovery_run(8, prior, dict(admit_hosted='success', publish='skipped',
+                                                  **{RESERVE: 'success', WALLET: 'failure'}), ())
+            next(job for job in run[1] if job['name'].endswith(WALLET))['steps'] = steps
+            metadata = self.recovery_metadata(run, reservation=reservation)
+            with self.subTest(steps=steps), patch('quote_recovery.git', return_value=prior.encode()), \
+                    patch('quote_recovery.verify_delta'), patch('release_inputs.version_code', return_value=42), \
+                    patch('hosted_claim.verify') as verify, patch('subprocess.check_output', return_value=b'') as logs:
+                if eligible:
+                    self.assertEqual(unused_reservation(Path('.'), SOURCE, MAIN, '7', OLD, '8', metadata),
+                                     PreclaimReservation(reservation, 'artifact_intake'))
+                    verify.assert_called_once()
+                    logs.assert_not_called()
+                else:
+                    with self.assertRaisesRegex(ValueError, 'did not prove'):
+                        unused_reservation(Path('.'), SOURCE, MAIN, '7', OLD, '8', metadata)
+                    verify.assert_not_called()
+
     def test_recovery_stops_before_funding_when_original_archive_lifetime_is_too_short(self):
         states = dict(BUILD_JOBS, publish='skipped', hosted_core='skipped', **{QUOTE: 'success'})
         run = self.recovery_run(7, OLD, states, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))

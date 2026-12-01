@@ -688,9 +688,29 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
                 job_timestamp(reserve.get('completed_at')) <
                 job_timestamp(history.attempt(number).get('run_started_at')),
                 'A later attempt executed a new funding reservation')
-    wallet = history.job(wallet_name, 1)['id']
+    wallet = history.job(wallet_name, 1)
+    stage = ('artifact_intake' if wallet_stopped_at_artifact_intake(wallet)
+             else wallet_log_preclaim_stage(metadata, wallet['id']))
+    value = binding(source, prior, version_code(root, source), int(prior_run), False)
+    commit = metadata.api('/git/ref/' + ref_for(value).removeprefix('refs/'))['object']['sha']
+    verify(value, commit, metadata)
+    return PreclaimReservation(commit, stage)
+
+
+def wallet_stopped_at_artifact_intake(wallet):
+    steps = wallet.get('steps') or ()
+    intake = [step for step in steps if step.get('name') == 'Fetch bound testnet pair']
+    driver = [step for step in steps if step.get('name') == 'Run isolated testnet acceptance']
+    return (len(intake) == len(driver) == 1
+            and intake[0].get('status') == driver[0].get('status') == 'completed'
+            and intake[0].get('conclusion') == 'failure' and driver[0].get('conclusion') == 'skipped'
+            and type(intake[0].get('number')) is int and type(driver[0].get('number')) is int
+            and 0 < intake[0]['number'] < driver[0]['number'])
+
+
+def wallet_log_preclaim_stage(metadata, wallet_id):
     log = subprocess.check_output([metadata.gh, 'api', '--allow-escape-sequences',
-                                   metadata.repo + f'/actions/jobs/{int(wallet)}/logs'], timeout=30)
+                                   metadata.repo + f'/actions/jobs/{int(wallet_id)}/logs'], timeout=30)
     lines = [re.sub(rb'^[0-9]{4}-[0-9TZ:.-]+Z ', b'', line) for line in log.splitlines()]
     prefix = b'Hosted lifecycle failed at '
     failure_lines = [line.removeprefix(prefix) for line in lines if line.startswith(prefix)]
@@ -724,10 +744,7 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
                                     or readiness_body_failed or status_failed or cap_closed)
             and b'CORE_STAGE fund passed' not in lines,
             'Prior wallet did not prove failure before any funding request')
-    value = binding(source, prior, version_code(root, source), int(prior_run), False)
-    commit = metadata.api('/git/ref/' + ref_for(value).removeprefix('refs/'))['object']['sha']
-    verify(value, commit, metadata)
-    return PreclaimReservation(commit, failure_lines[0].split(b',', 1)[0].decode('ascii'))
+    return failure_lines[0].split(b',', 1)[0].decode('ascii')
 
 
 def stopped_recovery(run_id, metadata, *, historical=False):
