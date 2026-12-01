@@ -24358,7 +24358,7 @@ index 5faf35c95..bd9d61aa1 100644
 +        }
 +        every { preferences.edit() } returns editor
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
-index bef983ac4..14bb0dd0a 100644
+index bef983ac4..aa6beb7fd 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.viewingkey
@@ -24373,37 +24373,38 @@ index bef983ac4..14bb0dd0a 100644
 +import kotlin.test.assertEquals
 @@ -35,0 +42 @@ import kotlin.test.assertFalse
 +import kotlin.test.assertIs
-@@ -48 +55,4 @@ class RemoveVKAccountVMTest {
+@@ -48 +55,5 @@ class RemoveVKAccountVMTest {
 -    private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
 +    private val currentEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
 +    private val navigationRouter = mockk<NavigationRouter>(relaxed = true) {
 +        every { activeEntry } returns currentEntry
++        every { pendingNavigation } returns null
 +    }
-@@ -54 +64 @@ class RemoveVKAccountVMTest {
+@@ -54 +65 @@ class RemoveVKAccountVMTest {
 -            coEvery { this@mockk.invoke(any()) } returns true
 +            coEvery { this@mockk.invoke(any(), any()) } returns true
-@@ -94 +104 @@ class RemoveVKAccountVMTest {
+@@ -94 +105 @@ class RemoveVKAccountVMTest {
 -            coVerify(exactly = 1) { removeViewOnlyAccount(ViewOnlyAccountFixtures.viewOnlyKeyId) }
 +            coVerify(exactly = 1) { removeViewOnlyAccount(ViewOnlyAccountFixtures.viewOnlyKeyId, any()) }
-@@ -107 +117 @@ class RemoveVKAccountVMTest {
+@@ -107 +118 @@ class RemoveVKAccountVMTest {
 -            coEvery { removeViewOnlyAccount(any()) } coAnswers { removed.await() }
 +            coEvery { removeViewOnlyAccount(any(), any()) } coAnswers { removed.await() }
-@@ -130 +140 @@ class RemoveVKAccountVMTest {
+@@ -130 +141 @@ class RemoveVKAccountVMTest {
 -            coVerify(exactly = 1) { removeViewOnlyAccount(any()) }
 +            coVerify(exactly = 1) { removeViewOnlyAccount(any(), any()) }
-@@ -138 +148 @@ class RemoveVKAccountVMTest {
+@@ -138 +149 @@ class RemoveVKAccountVMTest {
 -            coEvery { removeViewOnlyAccount(any()) } throws BiometricsCancelledException()
 +            coEvery { removeViewOnlyAccount(any(), any()) } throws BiometricsCancelledException()
-@@ -155 +165 @@ class RemoveVKAccountVMTest {
+@@ -155 +166 @@ class RemoveVKAccountVMTest {
 -            coEvery { removeViewOnlyAccount(any()) } throws BiometricsFailureException()
 +            coEvery { removeViewOnlyAccount(any(), any()) } throws BiometricsFailureException()
-@@ -171 +181 @@ class RemoveVKAccountVMTest {
+@@ -171 +182 @@ class RemoveVKAccountVMTest {
 -            coEvery { removeViewOnlyAccount(any()) } throws failure
 +            coEvery { removeViewOnlyAccount(any(), any()) } throws failure
-@@ -192 +202 @@ class RemoveVKAccountVMTest {
+@@ -192 +203 @@ class RemoveVKAccountVMTest {
 -            coVerify(exactly = 0) { removeViewOnlyAccount(any()) }
 +            coVerify(exactly = 0) { removeViewOnlyAccount(any(), any()) }
-@@ -213 +223,92 @@ class RemoveVKAccountVMTest {
+@@ -213 +224,92 @@ class RemoveVKAccountVMTest {
 -    private fun vm(accountKeyId: String = ViewOnlyAccountFixtures.viewOnlyKeyId) =
 +    @Test
 +    fun aCoveredRemovalVisitCannotResumeOnTheSameEntryAfterCredentials() = runTest {
@@ -24497,10 +24498,10 @@ index bef983ac4..14bb0dd0a 100644
 +        sourceEntryId: String? = null,
 +        errorNavigation: NavigateToErrorUseCase = navigateToError,
 +    ) =
-@@ -218 +319 @@ class RemoveVKAccountVMTest {
+@@ -218 +320 @@ class RemoveVKAccountVMTest {
 -            navigateToError = navigateToError,
 +            navigateToError = errorNavigation,
-@@ -219,0 +321 @@ class RemoveVKAccountVMTest {
+@@ -219,0 +322 @@ class RemoveVKAccountVMTest {
 +            sourceEntryId = sourceEntryId,
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
 index a559fccaa..63dabc47e 100644

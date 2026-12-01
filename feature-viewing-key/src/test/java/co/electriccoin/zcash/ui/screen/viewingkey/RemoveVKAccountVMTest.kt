@@ -55,6 +55,7 @@ class RemoveVKAccountVMTest {
     private val currentEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
     private val navigationRouter = mockk<NavigationRouter>(relaxed = true) {
         every { activeEntry } returns currentEntry
+        every { pendingNavigation } returns null
     }
 
     private val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
