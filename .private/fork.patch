@@ -23360,25 +23360,39 @@ index 0aa3a0379..596f81efe 100644
 +            "pnqej5wzj6ereyfe4nej4nm6um766vtlyqyygnu8cp02h7dwv0l4d6zz9m0e0x0ue29edhdkctp04h6wzx93jmyl7dgpqfpf" +
 +            "a85"
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt
-index bab9de9e3..3ca43f4ba 100644
+index bab9de9e3..11975193a 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt
-@@ -5,0 +6 @@ import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
+@@ -5,0 +6,2 @@ import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -6,0 +8 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.model.WalletAccount
+@@ -6,0 +9 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -9,0 +12 @@ import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositor
+@@ -9,0 +13 @@ import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositor
 +import co.electriccoin.zcash.ui.common.usecase.ViewOnlyAccountFixtures
-@@ -10,0 +14 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
+@@ -10,0 +15 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
-@@ -75,0 +80 @@ class ViewingKeyKoinGraphSmokeTest {
+@@ -38,0 +44 @@ import co.electriccoin.zcash.viewingkey.di.featureViewingKeyModule
++import io.mockk.every
+@@ -41,0 +48 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.MutableStateFlow
+@@ -74 +81,5 @@ class ViewingKeyKoinGraphSmokeTest {
+-                single<AccountDataSource> { mockk(relaxed = true) }
++                single<AccountDataSource> {
++                    mockk(relaxed = true) {
++                        every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
++                    }
++                }
+@@ -76 +87,2 @@ class ViewingKeyKoinGraphSmokeTest {
+-                factory { mockk<GetWalletAccountsUseCase>(relaxed = true) }
 +                single { ViewOnlyAccountFixtures.enrollmentAccess() }
-@@ -77,0 +83 @@ class ViewingKeyKoinGraphSmokeTest {
++                factory { GetWalletAccountsUseCase(get()) }
+@@ -77,0 +90 @@ class ViewingKeyKoinGraphSmokeTest {
 +                factory { mockk<ReadClipboardTextUseCase>(relaxed = true) }
-@@ -78,0 +85,2 @@ class ViewingKeyKoinGraphSmokeTest {
+@@ -78,0 +92,2 @@ class ViewingKeyKoinGraphSmokeTest {
 +                single { AppAccessSession() }
 +                single { WalletWriteAccess() }
-@@ -121,4 +129,4 @@ class ViewingKeyKoinGraphSmokeTest {
+@@ -121,4 +136,4 @@ class ViewingKeyKoinGraphSmokeTest {
 -        koin.koin.get<AddVKAccountVM>()
 -        koin.koin.get<ImportVKVM>()
 -        koin.koin.get<ScanVKVM>()
@@ -23387,7 +23401,7 @@ index bab9de9e3..3ca43f4ba 100644
 +        koin.koin.get<ImportVKVM> { parametersOf("fixture-entry") }
 +        koin.koin.get<ScanVKVM> { parametersOf("fixture-entry") }
 +        koin.koin.get<NameVKVM> { parametersOf("fixture-entry") }
-@@ -127,2 +135,2 @@ class ViewingKeyKoinGraphSmokeTest {
+@@ -127,2 +142,2 @@ class ViewingKeyKoinGraphSmokeTest {
 -        koin.koin.get<RemoveVKAccountVM> { parametersOf(RemoveVKAccountArgs(ACCOUNT_KEY_ID)) }
 -        koin.koin.get<EditAccountVM> { parametersOf(EditAccountArgs(ACCOUNT_KEY_ID)) }
 +        koin.koin.get<RemoveVKAccountVM> { parametersOf(RemoveVKAccountArgs(ACCOUNT_KEY_ID), "fixture-entry") }

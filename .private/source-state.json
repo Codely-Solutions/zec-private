@@ -784,7 +784,7 @@
   "feature-viewing-key/src/main/res/values-es/strings.xml": "9ffc4ae1a2592a9b902f65558df47f1b8baa12ef9957a1a6348593952dfeb81c",
   "feature-viewing-key/src/main/res/values/strings.xml": "251ab8aa39f89994ba98e0918d291a166f1f8539ca6fdcd23bc34563b4c59288",
   "feature-viewing-key/src/sharedTest/java/co/electriccoin/zcash/ui/common/model/ufvk/UfvkFixtures.kt": "4dd6561e7e8caa517670abc06fc91fde05d0ce8cabaec4c64e3a0b453d480a5e",
-  "feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt": "5a1a3c4b73b8ac0cef6b98ed653473cb05aa0f6ffe217d0f75f82f5c9d3e4b2c",
+  "feature-viewing-key/src/test/java/co/electriccoin/zcash/di/ViewingKeyKoinGraphSmokeTest.kt": "c791718a13b571a7885b27641e49595a6edb8157475ba4a77cea15321d3ce78a",
   "feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCaseTest.kt": "c33e4f91f9d783e7bba1e259e943a2863e3dc70cccea745d31c1233f7f2bf02c",
   "feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt": "30c4bf3a77754e59f3c09a4ed8f2935c812a3d6c4b75089824c5559c00f1b40a",
   "feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt": "00c5c7fa6c7e9e5398a6191bb570f828c46b431d776fd226977447696161be41",

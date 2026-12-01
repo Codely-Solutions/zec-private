@@ -4,6 +4,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
@@ -40,9 +41,11 @@ import co.electriccoin.zcash.ui.screen.viewingkey.remove.RemoveVKAccountArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.remove.RemoveVKAccountVM
 import co.electriccoin.zcash.ui.screen.viewingkey.scan.ScanVKVM
 import co.electriccoin.zcash.viewingkey.di.featureViewingKeyModule
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -75,10 +78,14 @@ class ViewingKeyKoinGraphSmokeTest {
         val stubsModule =
             module {
                 single<NavigationRouter> { mockk(relaxed = true) }
-                single<AccountDataSource> { mockk(relaxed = true) }
+                single<AccountDataSource> {
+                    mockk(relaxed = true) {
+                        every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
+                    }
+                }
                 single<SynchronizerProvider> { mockk(relaxed = true) }
                 single { ViewOnlyAccountFixtures.enrollmentAccess() }
-                factory { mockk<GetWalletAccountsUseCase>(relaxed = true) }
+                factory { GetWalletAccountsUseCase(get()) }
                 factory { mockk<ClearClipboardUseCase>(relaxed = true) }
                 factory { mockk<ReadClipboardTextUseCase>(relaxed = true) }
                 single<BiometricRepository> { mockk(relaxed = true) }
