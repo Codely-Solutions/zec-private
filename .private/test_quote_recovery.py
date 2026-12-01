@@ -12,10 +12,13 @@ import hosted_release
 from hosted_core import network_startup_diagnostics
 from hosted_quote_probe import BRIDGE_ARTIFACT, retained_bridge, stage_bridge, stage_quote_apk
 from quote_recovery import (
-    ARTIFACTS, DAILY_CAP_REFUSAL, OPERATOR_ID, REPOSITORY, RERUN_PRODUCERS, WORKFLOW, require_transient_quote_failure,
-    resolve, resolve_quotes, same_controller_retry, unused_reservation, verify_delta,
+    ARTIFACTS, DAILY_CAP_REFUSAL, OPERATOR_ID, REPOSITORY, RERUN_PRODUCERS, STATUS_DECODE_INCIDENT,
+    STATUS_DECODE_TRACE, WORKFLOW, proved_no_post, require_transient_quote_failure, resolve, resolve_quotes,
+    same_controller_retry, unused_reservation, verify_delta,
 )
-from size_workflow_ui_scenario import market_reference_state, quote_footer, quote_footer_needs_scroll, tor_http_failure
+from size_workflow_ui_scenario import (
+    market_reference_state, quote_footer, quote_footer_needs_scroll, set_quote_tor_mode, tor_http_failure,
+)
 from tor_resident_ui_driver import quote_stage_records
 
 
@@ -23,6 +26,68 @@ SOURCE, OLD, MAIN = 'a' * 40, 'b' * 40, 'c' * 40
 
 
 class QuoteRecoveryTests(unittest.TestCase):
+    def test_failed_status_decode_is_bound_to_the_exact_preclaim_incident(self):
+        def log(lines):
+            return b'\r\n'.join(b'2026-12-01T10:18:55.2814102Z ' + line for line in lines)
+
+        incident = STATUS_DECODE_INCIDENT
+        self.assertTrue(proved_no_post(log(STATUS_DECODE_TRACE), incident=incident))
+        self.assertFalse(proved_no_post(log(STATUS_DECODE_TRACE)))
+        for index, value in enumerate(('other-source', '9', '9', 1, 'other-controller')):
+            with self.subTest(index=index):
+                self.assertFalse(proved_no_post(log(STATUS_DECODE_TRACE),
+                                                incident=incident[:index] + (value,) + incident[index + 1:]))
+        for trace in (STATUS_DECODE_TRACE[:-1], tuple(reversed(STATUS_DECODE_TRACE)),
+                      STATUS_DECODE_TRACE + (STATUS_DECODE_TRACE[-1],),
+                      STATUS_DECODE_TRACE + (b'CORE_STAGE fund passed',),
+                      STATUS_DECODE_TRACE + (b'Hosted lifecycle failed at fund, claim state uncertain',),
+                      tuple(line.replace(b'in status_readiness', b'in challenge') for line in STATUS_DECODE_TRACE),
+                      tuple(line.replace(b'in status_readiness', b'in post_claim') for line in STATUS_DECODE_TRACE)):
+            with self.subTest(trace=trace):
+                self.assertFalse(proved_no_post(log(trace), incident=incident))
+
+    def test_quote_route_uses_saved_tor_settings_and_leaves_opposite_unsaved(self):
+        for initial, requested in ((False, False), (False, True), (True, False), (True, True)):
+            with self.subTest(initial=initial, requested=requested):
+                saved, selection = initial, initial
+                opened, writes = [], []
+
+                def action(kind, *, text):
+                    nonlocal selection
+                    self.assertEqual((kind, text), ('click_text', 'Tor Protection'))
+                    selection = saved
+                    opened.append(saved)
+
+                def click(text, next_text=None):
+                    nonlocal saved, selection
+                    if text == 'Advanced Settings':
+                        self.assertEqual(next_text, 'Choose a Server')
+                    elif text == 'Save changes':
+                        self.assertEqual(next_text, 'Advanced Settings')
+                        self.assertNotEqual(selection, saved)
+                        saved = selection
+                        writes.append(saved)
+                    else:
+                        self.assertIn(text, ('Enable', 'Disable'))
+                        selection = text == 'Enable'
+                    return {'nodes': [dict(text='Save changes', enabled=selection != saved)]}
+
+                back = Mock()
+                self.assertIs(set_quote_tor_mode(requested, action, click, Mock(), back), requested)
+                self.assertEqual(opened, [initial, requested] if initial != requested else [initial])
+                self.assertEqual(writes, [requested] if initial != requested else [])
+                self.assertIs(saved, requested)
+                self.assertIs(selection, requested)
+                self.assertEqual([call.args[0] for call in back.call_args_list], ['Advanced Settings', 'Address Book'])
+
+    def test_quote_route_requires_actual_option_state_changes(self):
+        for nodes in ([], [dict(text='Save changes', enabled=False)],
+                      [dict(text='Save changes', enabled=False)] * 2):
+            with self.subTest(nodes=nodes):
+                click = Mock(return_value={'nodes': nodes})
+                with self.assertRaisesRegex(RuntimeError, r'Tor settings did not'):
+                    set_quote_tor_mode(False, Mock(), click, Mock(), Mock())
+
     def test_rerun_before_wallet_requires_exact_unspent_build_and_quote_history(self):
         run = dict(id=7, path=WORKFLOW, event='workflow_dispatch', head_branch='main',
                    head_sha=OLD, head_repository={'full_name': REPOSITORY}, actor={'id': OPERATOR_ID},

@@ -53,6 +53,25 @@ DAILY_CAP_REFUSAL = (
     b'RuntimeError: Faucet challenge refused: '
     b'{"error": "Daily payout cap reached. Try again tomorrow."}; no claim'
 )
+# This old controller recorded a traceback instead of a typed pre-POST status error.
+STATUS_DECODE_INCIDENT = (
+    '8057c3a4e596ff94c8bde2762e4c560c27f02fa1',
+    '46621789589', '46621789589', 142562837391,
+    '40d8c9c1511bc3397b10e65c9ac80add1074f6c9',
+)
+STATUS_DECODE_TRACE = (
+    b'CORE_STAGE receiptProbe passed',
+    b'CORE_STAGE rpcProbe passed',
+    b'CORE_STAGE recipient passed',
+    b'CORE_STAGE restoreProbe passed',
+    b'CORE_STAGE sender passed',
+    b'Hosted lifecycle failed at funding_setup, claim state no-POST',
+    b'  File "/home/runner/work/zec-private/zec-private/.private/core_faucet.py", line 221, in claim',
+    b'    status_readiness(client)',
+    b'  File "/home/runner/work/zec-private/zec-private/.private/core_faucet.py", line 157, in status_readiness',
+    b'    value=json.loads(raw)',
+    b'json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)',
+)
 RERUN_PRODUCERS = {
     'production_id': ('validated-unsigned-apk', 'build / unsigned'),
     'core_id': ('core-testnet-candidate', 'build / testnet_apk / testnet'),
@@ -426,7 +445,8 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
             wallet = matching[0]['id']
     log = subprocess.check_output([metadata.gh, 'api', '--allow-escape-sequences',
                                    metadata.repo + f'/actions/jobs/{int(wallet)}/logs'], timeout=30)
-    require(len(log) <= 1024**2 and proved_no_post(log),
+    incident = (source, original_run, prior_run, wallet, prior)
+    require(len(log) <= 1024**2 and proved_no_post(log, incident=incident),
             'Prior wallet did not prove failure before any funding request')
     value = binding(source, prior, version_code(root, source), int(prior_run), False)
     commit = metadata.api('/git/ref/' + ref_for(value).removeprefix('refs/'))['object']['sha']
@@ -434,7 +454,7 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
     return commit
 
 
-def proved_no_post(log):
+def proved_no_post(log, *, incident=None):
     lines = [re.sub(rb'^[0-9]{4}-[0-9TZ:.-]+Z ', b'', line) for line in log.splitlines()]
     prefix = b'Hosted lifecycle failed at '
     failures = [line.removeprefix(prefix) for line in lines if line.startswith(prefix)]
@@ -447,6 +467,10 @@ def proved_no_post(log):
         return recipient not in lines and sender not in lines
     if stage == b'preclaim_readiness, claim state no-POST':
         return sender in lines
+    if incident == STATUS_DECODE_INCIDENT and all(lines.count(marker) == 1 for marker in STATUS_DECODE_TRACE):
+        positions = [lines.index(marker) for marker in STATUS_DECODE_TRACE]
+        if positions == sorted(positions):
+            return True
     return (stage == b'funding_setup, claim state no-POST'
             and all(lines.count(marker) == 1 for marker in (recipient, sender, DAILY_CAP_REFUSAL))
             and lines.index(recipient) < lines.index(sender) < lines.index(prefix + stage)

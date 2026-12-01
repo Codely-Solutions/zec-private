@@ -24,7 +24,7 @@ Use the [Kotlin resolution procedure](DEVELOPMENT.md#kotlin-plugin-resolution) f
 
 | Last verified stage | Next action and required evidence |
 | --- | --- |
-| Before a faucet POST | Fix the failed readiness boundary and use the unfunded probe when needed. If the wallet job never ran, recover the original artifacts and reuse its quote receipt if available. If a protected reservation exists, pass the original or failed wallet recovery run as `preclaim_run` after reviewing the newer controller. Admission requires positive no-POST evidence at startup, pre-claim readiness, or an exact faucet challenge refusal for the daily payout cap. It permits one linked reservation and retains the original. |
+| Before a faucet POST | Fix the failed readiness boundary and use the unfunded probe when needed. If the wallet job never ran, recover the original artifacts and reuse its quote receipt if available. If a protected reservation exists, pass the original or failed wallet recovery run as `preclaim_run` after reviewing the newer controller. Admission requires positive no-POST evidence at startup, pre-claim readiness, an exact faucet challenge refusal for the daily payout cap, or the specifically recorded Release 36 status GET decode failure. It permits one linked reservation and retains the original. |
 | Claim sent or uncertain | Preserve the reservation and reconcile the original claim. If the disposable wallet is gone and acceptance cannot resume, document the cause and prepare a reviewed replacement after correction. From current main, run `python3 -B .private/release_inputs.py --replacement-of ABANDONED_VERSION_CODE` for unused version coordinates. This read-only command does not change the candidate or advance the maintenance timer. |
 | Wallet receipt passed | Recover the quote job against the original emulator APK and wallet receipt. An unchanged controller can retry once when the original job identifies a Tor HTTP transport or independent market timeout. A trusted job creates `testnet-claims/quote-recovery-ORIGINAL_RUN_ID` atomically. Leave it protected so repeated dispatches cannot reuse the retry. For a test/controller defect, review the narrow controller repair first. |
 | APK public | Use [publication reconciliation](MAINTENANCE.md#signing-and-publication) with the original attestation and run. Preserve the original public assets and accepted testnet pair. |
@@ -35,6 +35,8 @@ gh workflow run custom-release.yml --repo Codely-Solutions/zec-private --ref mai
 ```
 
 Recovery requires successful APK producers, a skipped publisher and live artifacts. The signer rechecks candidate and artifact digests, both acceptance run identities, the funding reservation and, for an unchanged controller, the exact retry reservation. The existing release authorization applies.
+
+The hosted quote scenario verifies its effective route in Advanced Settings before loading the swap form. The Home Tor prompt can be preempted by other wallet messages.
 
 If that recovery passes quotes and the signer fails before creating an attestation, diagnose and fix signing, then add `quote_run=PASSING_QUOTE_RUN_ID` to reuse the passing quote receipt. The controller checks that the quote execution inputs match, and signing checks all three run identities. Reconcile an existing public release through its original attestation.
 

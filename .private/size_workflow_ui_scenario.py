@@ -34,6 +34,39 @@ def market_reference_state(labels):
     return None
 
 
+def set_quote_tor_mode(use_tor, action, click, wait, back):
+    def open_tor():
+        # Advanced Settings is a scrollable list. The Tor button may be below the fold.
+        for attempt in range(3):
+            try:
+                action('click_text', text='Tor Protection')
+            except RuntimeError as error:
+                if str(error) != 'UI command failed: click_text IllegalArgumentException' or attempt == 2:
+                    raise
+                action('scroll')
+            else:
+                wait('Save changes', timeout=30)
+                return
+
+    def save_enabled(state):
+        nodes = [node for node in state['nodes'] if node['text'].casefold() == 'save changes']
+        if len(nodes) != 1 or type(nodes[0].get('enabled')) is not bool:
+            raise RuntimeError('Tor settings did not expose a unique Save changes control')
+        return nodes[0]['enabled']
+
+    desired, opposite = ('Enable', 'Disable') if use_tor else ('Disable', 'Enable')
+    click('Advanced Settings', 'Choose a Server')
+    open_tor()
+    if save_enabled(click(desired)):
+        click('Save changes', 'Advanced Settings')
+        open_tor()
+    if not save_enabled(click(opposite)) or save_enabled(click(desired)):
+        raise RuntimeError('Tor settings did not retain the requested quote route')
+    back('Advanced Settings')
+    back('Address Book')
+    return use_tor
+
+
 def run(root, stop, quote_stage_records, *, use_tor=True):
     sequence=0
 
@@ -163,10 +196,9 @@ def run(root, stop, quote_stage_records, *, use_tor=True):
         action('assert_text',text='Seed Recovery Phrase')
         back('Create New Wallet')
         click('Create New Wallet','More')
-        click('Review','Opt in')
-        click('Opt in' if use_tor else 'Opt out', 'More')
         click('More','More...')
         click('More...','Address Book')
+        tor_enabled = set_quote_tor_mode(use_tor, action, click, wait, back)
         click('Address Book','Add New Contact')
         click('Add New Contact','Manual entry')
         click('Manual entry','Select…')
@@ -271,7 +303,7 @@ def run(root, stop, quote_stage_records, *, use_tor=True):
                 'dismissalAction':'Android back; return to same form verified',
                 'recipientNetworkMismatchBlocked':True,'correctedWithoutLeavingForm':True,'fundsTransferred':False}
         result.update(independentComparisons=independent_comparisons, referenceStates=reference_states,
-                      torHttpRetries=transport_retries)
+                      torHttpRetries=transport_retries, torEnabledVerified=tor_enabled)
         (root/'phase1-scenario-result.json').write_text(json.dumps(result,indent=2)+'\n')
         action('finish')
     except Exception as error:
