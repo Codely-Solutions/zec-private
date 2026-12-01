@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.editaccount
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -46,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -809,6 +811,23 @@ class EditAccountVMTest {
         assertEquals(NavigationCommand.Back, applied.single())
         assertTrue(router.pendingNavigation.commands.value.isEmpty())
         observer.close()
+    }
+
+    @Test
+    fun returningAfterTheEditorCollectorStopsCannotReplayTheDeletedAccount() = runTest {
+        val vm = vm()
+        val editor = backgroundScope.launch { vm.state.collect {} }
+        runCurrent()
+        assertNotNull(vm.state.value)
+        editor.cancel()
+        advanceTimeBy(ANDROID_STATE_FLOW_TIMEOUT + 1)
+
+        accounts.value = listOf(EditAccountFixtures.zodl())
+        runCurrent()
+        assertNull(vm.state.value)
+        collect(vm)
+        assertNull(vm.state.value)
+        verify(exactly = 1) { navigationRouter.back() }
     }
 
     /** Opens the picker, picks [color] and closes it. */
