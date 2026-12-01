@@ -251,7 +251,7 @@ class UnpublishedRun:
     def contains(self, *names):
         return any(row['name'] in names for row in self.artifacts)
 
-    def retained(self, name, *roles, first_attempt=False):
+    def retained(self, name, *roles, first_attempt=False, check_publication_lifetime=False):
         from hosted_release import artifact_record
 
         rows = [row for row in self.artifacts if row['name'] == name]
@@ -264,6 +264,10 @@ class UnpublishedRun:
         require(not first_attempt or producer['run_attempt'] == 1,
                 'Recovery requires the original attempt for ' + name)
         self.state('admit_hosted', ('success',), attempt=producer['run_attempt'])
+        if check_publication_lifetime:
+            from publication_attestation import archive_expiry, attestation_retention_days
+
+            attestation_retention_days(archive_expiry(value))
         return str(value['id']), producer
 
 
@@ -344,7 +348,10 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
                        and int(os.environ.get('GITHUB_RUN_ATTEMPT', '1')) > 1)
     original_preclaim = preclaim_run == run_id
     approved_upgrade = wallet == 'success' and reserve == 'skipped' and history.contains('hosted-upgrade-receipt')
-    builds = {key: history.retained(name) for key, name in ARTIFACTS.items() if key != 'core_receipt_id'}
+    builds = {
+        key: history.retained(name, check_publication_lifetime=key == 'production_id' and not signing)
+        for key, name in ARTIFACTS.items() if key != 'core_receipt_id'
+    }
     funded_build_rerun = (not same and not core_run and initial['conclusion'] == 'failure'
                           and wallet in (None, 'skipped') and state('hosted_core') == 'skipped'
                           and builds['production_id'][1]['run_attempt'] > 1)
@@ -582,6 +589,15 @@ def acceptance_workflow(root, revision, stage, *, linked_wallet=False):
             independent += (b'recovery_quotes',)
     for name in independent:
         acceptance = re.sub(rb'(?ms)^  ' + name + rb':\n.*?(?=^  [^ ]|\Z)', b'', acceptance)
+    unsigned = re.search(rb'(?ms)^  unsigned:\n.*?(?=^  [^ ]|\Z)', acceptance)
+    if unsigned:
+        archive_retention = (
+            rb'(?m)^( {10}name: validated-unsigned-apk\n {10}path: artifact/\n'
+            rb' {10}if-no-files-found: error\n {10}retention-days: )[37]$'
+        )
+        normalized, count = re.subn(archive_retention, rb'\g<1>7', unsigned.group())
+        if count == 1:
+            acceptance = acceptance[:unsigned.start()] + normalized + acceptance[unsigned.end():]
     return acceptance
 
 

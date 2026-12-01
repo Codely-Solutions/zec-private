@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import json
@@ -351,6 +352,18 @@ class QuoteRecoveryTests(unittest.TestCase):
                     self.assertEqual(result['quote_receipt_id'], '74')
                     self.assertEqual(result['quote_run'], 7)
                     self.assertNotIn('core_receipt_id', result)
+
+    def test_recovery_stops_before_funding_when_original_archive_lifetime_is_too_short(self):
+        states = dict(BUILD_JOBS, publish='skipped', hosted_core='skipped', **{QUOTE: 'success'})
+        run = self.recovery_run(7, OLD, states, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
+        run[2][0]['expires_at'] = (datetime.now(timezone.utc) + timedelta(hours=12)).isoformat().replace('+00:00', 'Z')
+        metadata = self.recovery_metadata(run, refs=[])
+        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+                self.assertRaisesRegex(ValueError, 'minimum attestation retention'):
+            resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+        self.verify_receipts.assert_not_called()
+        self.assertFalse(any('/git/matching-refs/heads/testnet-claims/' in call.args[0]
+                             for call in metadata.api.call_args_list))
 
 
     def test_funded_recovery_binds_original_jobs_artifacts_and_reservation(self):
@@ -930,7 +943,8 @@ class QuoteRecoveryTests(unittest.TestCase):
                  runner_id=index, steps=[{'name': 'Fixture execution'}])
             for index, (name, result) in enumerate(states.items(), 1)
         ]
-        artifacts = [dict(id=run_id * 10 + index, name=name, expired=False, size_in_bytes=100,
+        expiry = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat().replace('+00:00', 'Z')
+        artifacts = [dict(id=run_id * 10 + index, name=name, expired=False, size_in_bytes=100, expires_at=expiry,
                           digest='sha256:' + '0' * 64, workflow_run=dict(id=run_id, head_sha=controller),
                           created_at='2026-11-22T07:10:00Z')
                      for index, name in enumerate(names, 1)]
@@ -1103,6 +1117,28 @@ class QuoteRecoveryTests(unittest.TestCase):
                             verify_receipt_delta(root, OLD, MAIN, stage)
                     else:
                         verify_receipt_delta(root, OLD, MAIN, stage)
+
+    def test_original_unsigned_retention_alone_preserves_exact_acceptance_inputs(self):
+        root = Path(__file__).resolve().parent.parent
+        workflow = (root / '.github/workflows/build-release.yml').read_bytes().replace(b'\r\n', b'\n')
+        current = (b'name: validated-unsigned-apk\n          path: artifact/\n'
+                   b'          if-no-files-found: error\n          retention-days: 7')
+        self.assertEqual(workflow.count(current), 1)
+        original = workflow.replace(current, current[:-1] + b'3')
+        changed_path = workflow.replace(current, current.replace(b'path: artifact/', b'path: alternate/'))
+        other_archive = workflow.replace(b'          retention-days: 3', b'          retention-days: 7', 1)
+        for stage, linked in (('Quote', False), ('Wallet', False), ('Wallet', True)):
+            for updated, compatible in ((workflow, True), (changed_path, False), (other_archive, False)):
+                with self.subTest(stage=stage, linked=linked, compatible=compatible), patch(
+                    'quote_recovery.git', side_effect=[
+                        OLD.encode(), b'.github/workflows/build-release.yml\0', original, updated,
+                    ]
+                ):
+                    if compatible:
+                        verify_receipt_delta(root, OLD, MAIN, stage, linked_wallet=linked)
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'execution inputs changed'):
+                            verify_receipt_delta(root, OLD, MAIN, stage, linked_wallet=linked)
 
     def test_shared_acceptance_helpers_require_current_receipts(self):
         for stage, filenames in (

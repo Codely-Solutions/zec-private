@@ -1,6 +1,6 @@
 """Signing controller; never imports or executes candidate source/build scripts."""
 import base64, hashlib, importlib.util, json, os, re, shutil, subprocess, tempfile, zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 from pathlib import Path
 from apk_architecture import check_apk
@@ -9,7 +9,7 @@ from acceptance_policy import (
     validate_direct_core_candidate, validate_direct_quotes, verify_promotion_revision,
 )
 from foundation_architecture import validate_graph_binding
-from publication_attestation import ATTESTATION_ARTIFACT
+from publication_attestation import ATTESTATION_ARTIFACT, archive_expiry, attestation_retention_days
 from release_changelog import changes_for, hosted_changes
 from release_metadata import (
     ARCHIVE_LIMITS, Metadata, PUBLIC_APK_LIMIT, WALLET_APK, checksum_bytes, find_release_tag, require,
@@ -362,6 +362,9 @@ def main():
         require(checked_proof == proof and checked_apk == apk.read_bytes(),
                 'Signing input differs from the verified original archive')
         archive_binding = {'production_artifact': checked_artifact, 'production_job_id': producer_job_id}
+        retention_days = attestation_retention_days(
+            unsigned_expiry(checked_artifact, proof['workflow_run_id'], Metadata(repo=REPO))
+        )
     if proof.get('architecture') != check_apk(apk):
         raise RuntimeError('Release architecture evidence mismatch')
     tools=Path(os.environ['ANDROID_HOME'])/'build-tools/36.0.0'
@@ -417,6 +420,7 @@ def main():
         attempt = attestation['publisher']['attempt']
         output.write(f'attestation_attempt={attempt}\n')
         output.write(f'attestation_name=release-attestation-{attempt}-{proof["versionCode"]}-{tag}\n')
+        output.write(f'attestation_retention_days={retention_days}\n')
 
 
 APK = WALLET_APK
@@ -523,28 +527,31 @@ def require_attested_upgrade(upgrade, fixture):
             'The attested upgrade baseline differs from the latest public release fixture')
 
 
+def unsigned_expiry(original, run_id, metadata):
+    unsigned = metadata.api('/actions/artifacts/' + str(original['id']))
+    require(unsigned['name'] == 'validated-unsigned-apk' and unsigned['expired'] is False
+            and all(unsigned[key] == original[key] for key in ('id', 'digest', 'size_in_bytes'))
+            and unsigned['workflow_run']['id'] == int(run_id),
+            'The original verified unsigned archive is unavailable')
+    return archive_expiry(unsigned)
+
+
 def require_original_through_attestation(proof, attestation_id, metadata, *, now=None):
     require(re.fullmatch(r'[1-9][0-9]*', str(attestation_id)), 'Expected the exact publication attestation ID')
-    original = proof['production_artifact']
-    unsigned = metadata.api('/actions/artifacts/' + str(original['id']))
+    original_expiry = unsigned_expiry(proof['production_artifact'], proof['artifact_run_id'], metadata)
     receipt = metadata.api('/actions/artifacts/' + str(attestation_id))
     publisher = proof['publisher']
     receipt_name = f'release-attestation-{publisher["attempt"]}-{proof["versionCode"]}-{proof["release_tag"]}'
-    require(unsigned['name'] == 'validated-unsigned-apk' and unsigned['expired'] is False
-            and all(unsigned[key] == original[key] for key in ('id', 'digest', 'size_in_bytes'))
-            and unsigned['workflow_run']['id'] == int(proof['artifact_run_id']),
-            'The original verified unsigned archive is unavailable')
     require(receipt['id'] == int(attestation_id) and receipt['name'] == receipt_name and receipt['expired'] is False
             and receipt['workflow_run']['id'] == int(publisher['run'])
             and receipt['workflow_run']['head_sha'] == proof['controller_sha'],
             'The exact publication attestation archive is unavailable')
-    dates = (unsigned.get('expires_at'), receipt.get('expires_at'))
-    utc = r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?Z'
-    require(all(isinstance(value, str) and re.fullmatch(utc, value) for value in dates),
-            'GitHub did not report original and attestation expiry times')
-    unsigned_expiry, receipt_expiry = map(datetime.fromisoformat, dates)
-    require(unsigned_expiry >= receipt_expiry > (now or datetime.now(timezone.utc)),
+    receipt_expiry = archive_expiry(receipt)
+    require(original_expiry >= receipt_expiry,
             'Original unsigned archive expires before the publication attestation')
+    verification_deadline = (now or datetime.now(timezone.utc)) + timedelta(minutes=30)
+    require(receipt_expiry >= verification_deadline,
+            'The publication attestation expires too soon for independent verification')
 
 
 def expose_release(proof, dist, *, controller, existing=None, attestation_id=None):

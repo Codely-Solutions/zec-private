@@ -1,6 +1,6 @@
 """Release display metadata checks; no signing, build or publication."""
 from contextlib import ExitStack, chdir
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import importlib.util
 import io
 import hashlib
@@ -40,7 +40,7 @@ class DirectUpgradeBaselineTest(unittest.TestCase):
             ({'expires_at': None}, {}, 'did not report'),
             ({'digest': 'sha256:' + 'f' * 64}, {}, 'original verified unsigned archive'),
             ({}, {'expired': True}, 'exact publication attestation'),
-            ({}, {'expires_at': '2026-12-06T09:59:59Z'}, 'expires before'),
+            ({}, {'expires_at': '2026-12-06T10:29:59Z'}, 'expires too soon'),
             ({}, {'workflow_run': {'id': 9, 'head_sha': 'b' * 40}}, 'exact publication attestation'),
         )
         for unsigned_delta, receipt_delta, error in cases:
@@ -54,6 +54,28 @@ class DirectUpgradeBaselineTest(unittest.TestCase):
                         publish.require_original_through_attestation(proof, '53', meta, now=now)
                 else:
                     publish.require_original_through_attestation(proof, '53', meta, now=now)
+
+    def test_attestation_retention_fits_original_build_before_signing(self):
+        now = datetime(2026, 11, 30, 10, tzinfo=timezone.utc)
+        archive = dict(id=5, digest='sha256:' + 'e' * 64, size_in_bytes=16)
+        for expiry, days in (
+            ('2026-12-07T10:00:00Z', 3),
+            ('2026-12-03T10:00:00Z', 2),
+            ('2026-12-02T09:59:00Z', 1),
+            ('2026-12-01T10:15:00Z', 1),
+            ('2026-12-01T10:14:59Z', None),
+        ):
+            with self.subTest(expiry=expiry, days=days):
+                metadata = MagicMock()
+                metadata.api.return_value = dict(archive, name='validated-unsigned-apk', expired=False,
+                                                 expires_at=expiry, workflow_run={'id': 7})
+                deadline = publish.unsigned_expiry(archive, '7', metadata)
+                if days is None:
+                    with self.assertRaisesRegex(ValueError, 'minimum attestation retention'):
+                        publish.attestation_retention_days(deadline, now=now)
+                else:
+                    self.assertEqual(days, publish.attestation_retention_days(deadline, now=now))
+                metadata.api.assert_called_once_with('/actions/artifacts/5')
 
     def test_pending_publication_uses_attested_installed_upgrade_when_present(self):
         fixture = dict(release='v3.19.0-private.30', source_sha='a' * 40, version_code=330,
@@ -385,7 +407,8 @@ class PublishMetadataTest(unittest.TestCase):
         signed_bytes = b'fixture signed payload'
         signed_digest = hashlib.sha256(signed_bytes).hexdigest()
         core = {'large_fixture': 'a' * (publish.ARCHIVE_LIMITS['release-attestation'][1] - 8192)}
-        quote = {'production_artifact': 8}
+        original = dict(id=8, digest='sha256:' + 'd' * 64, size_in_bytes=200)
+        quote = {'production_artifact': original}
         architecture = {'fixture': True}
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             root = Path(directory)
@@ -434,7 +457,13 @@ class PublishMetadataTest(unittest.TestCase):
             stack.enter_context(patch('hosted_release.read_receipts', return_value=(core, quote)))
             stack.enter_context(patch('maintenance_cadence.admit_cadence'))
             stack.enter_context(patch('reconcile_release.require_unattested_release'))
-            stack.enter_context(patch('verify_public_release.unsigned_proof', return_value=(unsigned, proof, 8, 11)))
+            stack.enter_context(patch('verify_public_release.unsigned_proof', return_value=(unsigned, proof, original, 11)))
+            metadata = MagicMock()
+            metadata.api.return_value = dict(
+                original, name='validated-unsigned-apk', expired=False, workflow_run={'id': int(run)},
+                expires_at=(datetime.now(timezone.utc) + timedelta(days=4)).isoformat().replace('+00:00', 'Z'),
+            )
+            stack.enter_context(patch.object(publish, 'Metadata', return_value=metadata))
             stack.enter_context(patch('verify_public_release.payload', return_value='fixture payload'))
             stack.enter_context(patch.object(publish, 'run', side_effect=[
                 f"package: name='{proof['package']}' versionCode='{code}' versionName='3.19.0'",
@@ -458,6 +487,7 @@ class PublishMetadataTest(unittest.TestCase):
             self.assertEqual(result['production_job_id'], 11)
             self.assertEqual(result['release_notes'].count('- Describe a user-facing change.'), len(changes))
             self.assertIn('attestation_digest=' + hashlib.sha256(receipt).hexdigest(), output.read_text())
+            self.assertIn('attestation_retention_days=3\n', output.read_text())
 
     def test_signing_finds_a_separate_recovery_publisher_even_without_selected_receipts(self):
         import reconcile_release as reconcile

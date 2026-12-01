@@ -679,7 +679,7 @@ jobs:
           name: ${{ steps.publication.outputs.attestation_name }}
           path: dist/release-attestation.json
           if-no-files-found: error
-          retention-days: 3
+          retention-days: ${{ steps.publication.outputs.attestation_retention_days }}
       - name: Publish the signed APK and checksum
         env:
           GH_TOKEN: ${{ github.token }}
