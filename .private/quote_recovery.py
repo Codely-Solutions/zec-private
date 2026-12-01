@@ -55,6 +55,7 @@ FUNDED_RECOVERY_PATHS = {
     '.private/test_hosted_fixture.py', '.private/test_core_instrumentation_pairing.py',
     '.private/quote_recovery.py', '.private/test_quote_recovery.py', '.private/test_packaging.py',
     '.private/RELEASE-WORKFLOW.md', '.private/core-coverage.md',
+    '.private/hosted_emulator_smoke.sh',
 }
 
 MAINTENANCE_WORKFLOW = UPSTREAM_DISCOVERY_WORKFLOW

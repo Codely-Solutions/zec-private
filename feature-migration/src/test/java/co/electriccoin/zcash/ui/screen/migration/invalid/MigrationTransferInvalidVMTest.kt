@@ -315,6 +315,7 @@ class MigrationTransferInvalidVMTest {
             args = args,
             migrationDriveOnce = mockk {
                 every { permitsForeground(args.accountKeyId) } returns true
+                coEvery { recordRetiredPlan(args.accountKeyId) } returns Unit
                 coEvery { withExclusiveAccess<MigrationRestartOutcome?>(args.accountKeyId, any()) } coAnswers {
                     secondArg<suspend () -> MigrationRestartOutcome?>().invoke()
                 }

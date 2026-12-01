@@ -11,6 +11,9 @@ import cash.z.ecc.android.sdk.PreparationStep
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferProposal
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.repository.MigrationLiveReadout
+import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
+import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepositoryImpl
 import co.electriccoin.zcash.work.MigrationScheduler
 import com.google.common.util.concurrent.SettableFuture
 import io.mockk.coEvery
@@ -32,6 +35,7 @@ import kotlinx.coroutines.withTimeout
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertNull
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -68,16 +72,36 @@ class FinalizeMigrationScheduleUseCaseTest {
     private fun useCase(
         scheduler: MigrationScheduler = mockk(relaxed = true),
         synchronizerProvider: SynchronizerProvider = currentSynchronizerProvider(),
+        readouts: MigrationTransferStateRepository = mockk(relaxed = true),
     ) =
         FinalizeMigrationScheduleUseCase(
             migrationScheduler = scheduler,
             synchronizerProvider = synchronizerProvider,
             migrationLiveDriver = mockk(relaxed = true),
+            migrationTransferStateRepository = readouts,
         )
 
     private fun currentSynchronizerProvider() = mockk<SynchronizerProvider> {
         every { synchronizer } returns MutableStateFlow(testEngine)
         every { isCurrentEngine(testEngine) } returns true
+    }
+
+    @Test
+    fun aReplacementInvalidatesItsTerminalReadoutBeforeScheduling() = runTest {
+        val owner = "fixture-owner"
+        val readouts = MigrationTransferStateRepositoryImpl()
+        val old = mockk<MigrationLiveReadout>()
+        readouts.publish(owner, readouts.beginRefresh(owner), old)
+        val scheduler = mockk<MigrationScheduler>(relaxed = true) {
+            coEvery { scheduleAndAwait(owner, any()) } coAnswers {
+                assertNull(readouts.observe(owner).value.readout)
+            }
+        }
+
+        useCase(scheduler, readouts = readouts)(schedule(), sdk, owner)
+
+        assertNull(readouts.observe(owner).value.readout)
+        coVerify(exactly = 1) { scheduler.scheduleAndAwait(owner, any()) }
     }
 
     @Test

@@ -128,10 +128,9 @@ class MigrationDriveOnce(
             if (decision?.step == MigrationAdvanceStep.Replan) {
                 onReplan()
                 // The driver lock drains before account deletion or wallet reset proceeds.
-                if (permitsForeground(accountKeyId)) clearPendingTorFailure(accountKeyId)
+                if (permitsForeground(accountKeyId)) recordRetiredPlan(accountKeyId)
                 MigrationAccountRetirement.admit(accountKeyId) {
                     if (!resetProgress.isPending.value) {
-                        migrationTransferStateRepository.clear(accountKeyId)
                         notifyReplan(accountKeyId)
                     }
                 }
@@ -372,6 +371,11 @@ class MigrationDriveOnce(
             lastNetworkActivityEpochSeconds = activity?.epochSecond,
             privacyBufferSeconds = privacyBuffer.inWholeSeconds,
         ) == BroadcastPreflight.BROADCAST
+    }
+
+    internal suspend fun recordRetiredPlan(accountKeyId: String) {
+        clearPendingTorFailure(accountKeyId)
+        migrationTransferStateRepository.clear(accountKeyId)
     }
 
     internal suspend fun recordCrossingOutcome(accountKeyId: String, outcome: TransferAttemptOutcome) {
@@ -673,8 +677,7 @@ class MigrationDriveOnce(
         withContext(NonCancellable) {
             if (permitsForeground(accountKeyId)) {
                 sdk.cancelMigrationRun()
-                clearPendingTorFailure(accountKeyId)
-                migrationTransferStateRepository.clear(accountKeyId)
+                recordRetiredPlan(accountKeyId)
                 migrationUpgradeNotice.markPending(accountKeyId)
             }
         }

@@ -44,14 +44,14 @@ class MigrationTransferStateRepositoryTest {
         earlierRead.join()
         repo.publish("account-2", other, readout(12L))
 
-        assertEquals(readout(23L), repo.observe("account-1").value)
-        assertEquals(readout(12L), repo.observe("account-2").value)
+        assertEquals(readout(23L), repo.observe("account-1").value.readout)
+        assertEquals(readout(12L), repo.observe("account-2").value.readout)
     }
 
     @Test
     fun observe_before_any_publish_is_null() {
         val repo = MigrationTransferStateRepositoryImpl()
-        assertNull(repo.observe("account-1").value)
+        assertNull(repo.observe("account-1").value.readout)
     }
 
     @Test
@@ -63,6 +63,7 @@ class MigrationTransferStateRepositoryTest {
             repo
                 .observe("account-1")
                 .value
+                .readout
                 ?.states
                 ?.tipHeight
         )
@@ -78,6 +79,7 @@ class MigrationTransferStateRepositoryTest {
             repo
                 .observe("account-1")
                 .value
+                .readout
                 ?.states
                 ?.tipHeight
         )
@@ -86,6 +88,7 @@ class MigrationTransferStateRepositoryTest {
             repo
                 .observe("account-2")
                 .value
+                .readout
                 ?.states
                 ?.tipHeight
         )
@@ -109,7 +112,7 @@ class MigrationTransferStateRepositoryTest {
                 hasOverdueTransfers = false,
             )
         )
-        val republished = repo.observe("account-1").value
+        val republished = repo.observe("account-1").value.readout
         assertNull(republished?.states)
         assertEquals(-1L, republished?.estimatedTip) // the readout ITSELF is not null
     }
@@ -122,7 +125,7 @@ class MigrationTransferStateRepositoryTest {
         val first = repo.observe("account-1")
         val second = repo.observe("account-1")
         repo.publish("account-1", repo.beginRefresh("account-1"), readout(7L))
-        assertEquals(7L, first.value?.states?.tipHeight)
-        assertEquals(7L, second.value?.states?.tipHeight)
+        assertEquals(7L, first.value.readout?.states?.tipHeight)
+        assertEquals(7L, second.value.readout?.states?.tipHeight)
     }
 }

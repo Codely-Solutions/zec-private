@@ -6,6 +6,7 @@ import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.model.migration.estimatedSecondsBetweenHeights
 import co.electriccoin.zcash.ui.common.model.migration.rateReferenceHeight
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationScheduler
 import kotlin.time.Duration
@@ -51,6 +52,7 @@ class FinalizeMigrationScheduleUseCase(
     private val migrationScheduler: MigrationScheduler,
     private val synchronizerProvider: SynchronizerProvider,
     private val migrationLiveDriver: MigrationLiveDriver,
+    private val migrationTransferStateRepository: MigrationTransferStateRepository,
 ) {
     suspend operator fun invoke(
         sched: MigrationSchedule,
@@ -58,6 +60,7 @@ class FinalizeMigrationScheduleUseCase(
         accountKeyId: String,
         startLiveDriverImmediately: Boolean = true,
     ) {
+        migrationTransferStateRepository.clear(accountKeyId)
         // Protect the first proving anchor before waiting on a separate scheduler operation.
         // A failed enqueue leaves the already committed SDK plan and its sync session intact.
         val synchronizer = checkNotNull(

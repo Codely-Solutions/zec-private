@@ -30,6 +30,10 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
 import co.electriccoin.zcash.work.MigrationDriveOnce
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
@@ -139,7 +143,17 @@ class MigrationTransferInvalidVM(
                 val state = sdk.getMigrationStateUnreconciled()
                 requireCurrentOwner(owner)
                 if (state is MigrationState.RequiresAttention && state.reason == info.reason) {
-                    sdk.restartCurrentMigrationStep()
+                    currentCoroutineContext().ensureActive()
+                    withContext(NonCancellable) {
+                        requireCurrentOwner(owner)
+                        val restarted = sdk.restartCurrentMigrationStep()
+                        migrationDriveOnce.recordRetiredPlan(owner)
+                        if (restarted is MigrationRestartOutcome.Replanned) {
+                            val reviewed = ReviewedMigrationSchedule(restarted.schedule)
+                            restartMigrationScheduleRepository.set(owner, recoveryId, reviewed)
+                        }
+                        restarted
+                    }
                 } else {
                     null
                 }
@@ -153,11 +167,7 @@ class MigrationTransferInvalidVM(
             // instead of letting it independently re-propose (see RestartMigrationScheduleRepository's
             // doc for why this is a separate slot from the Keystone sign/scan hand-off).
             when (outcome) {
-                is MigrationRestartOutcome.Replanned -> {
-                    val reviewed = ReviewedMigrationSchedule(outcome.schedule)
-                    restartMigrationScheduleRepository.set(owner, recoveryId, reviewed)
-                    continueReplan(owner)
-                }
+                is MigrationRestartOutcome.Replanned -> continueReplan(owner)
 
                 is MigrationRestartOutcome.CancelledUntilNetworkUpgrade -> {
                     navigationRouter.stageResultFrom(sourceEntryId) {

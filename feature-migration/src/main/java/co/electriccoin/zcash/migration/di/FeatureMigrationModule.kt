@@ -133,7 +133,7 @@ val featureMigrationModule =
             val resolve = get<GetOrchardMigrationSdkUseCase>()
             MigrationSubmissionTransport(get(), resolve::fromHydratedAccounts)
         }
-        factoryOf(::ObserveMigrationLiveReadoutUseCase)
+        factory { ObserveMigrationLiveReadoutUseCase(get(), get()) }
         factoryOf(::GetMigrationSnapshotUseCase)
         factoryOf(::LockOrchardBalanceUseCase)
         factoryOf(::GetMigrationPrivacyOrReviewDestinationUseCase)

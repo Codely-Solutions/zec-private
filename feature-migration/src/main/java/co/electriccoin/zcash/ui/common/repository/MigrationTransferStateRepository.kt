@@ -55,6 +55,8 @@ suspend fun OrchardMigrationSdk.readUnreconciledLiveReadout(): MigrationLiveRead
     )
 }
 
+data class MigrationReadoutObservation(val readout: MigrationLiveReadout?, val invalidation: Long = 0)
+
 /**
  * The live migration engine's readout, published by `MigrationLiveDriverImpl`'s own loop after
  * every step it drives (and periodically during a long re-armed wait — see the driver's own kdoc).
@@ -72,34 +74,26 @@ suspend fun OrchardMigrationSdk.readUnreconciledLiveReadout(): MigrationLiveRead
  * Tagged per account, mirroring [PendingMigrationScheduleRepository] — a Zodl and a Keystone
  * account migrating in parallel each get their own independent published value.
  *
- * [observe] returns `null` until the live driver has published at least once for that account this
+ * [observe] carries a null readout until the live driver has published for that account this
  * process's lifetime (e.g. before its very first loop iteration completes, or if no migration is
  * `in_progress` so the driver never runs at all) — callers needing a value in that window fall back
  * to one direct SDK read of their own, same as before this repository existed.
  */
 interface MigrationTransferStateRepository {
-    fun observe(accountKeyId: String): StateFlow<MigrationLiveReadout?>
+    fun observe(accountKeyId: String): StateFlow<MigrationReadoutObservation>
 
     /** Capture before resolving or reading the SDK, so invalidation can revoke the pending result. */
     fun beginRefresh(accountKeyId: String): Long
 
     fun publish(accountKeyId: String, generation: Long, readout: MigrationLiveReadout)
 
-    /**
-     * Resets this account's cached readout to `null` — for a flow that resets the engine's own
-     * state OUTSIDE the driver's normal step progression (currently only "Restart Migration"),
-     * where the last-published readout would otherwise keep describing a plan that no longer
-     * exists. Any active observer's `combine` re-emits immediately on this write (a `StateFlow`
-     * always notifies collectors on a `.value =` change), so `published ?: fetchFreshReadout()`
-     * falls through to a genuine SDK read right away — no need to wait for that read's own 15s
-     * recheck cadence, and no need to pre-populate a fresh value here ourselves.
-     */
+    /** Revokes earlier reads and wakes observers even when the cache is already empty. */
     fun clear(accountKeyId: String)
 }
 
 class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
     private class AccountReadout {
-        val state = MutableStateFlow<MigrationLiveReadout?>(null)
+        val state = MutableStateFlow(MigrationReadoutObservation(null))
         var generation = 0L
     }
 
@@ -108,7 +102,7 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
     private fun entry(accountKeyId: String) = perAccount.getOrPut(accountKeyId, ::AccountReadout)
 
     @Synchronized
-    override fun observe(accountKeyId: String): StateFlow<MigrationLiveReadout?> = entry(accountKeyId).state
+    override fun observe(accountKeyId: String): StateFlow<MigrationReadoutObservation> = entry(accountKeyId).state
 
     @Synchronized
     override fun beginRefresh(accountKeyId: String): Long = ++entry(accountKeyId).generation
@@ -116,13 +110,13 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
     @Synchronized
     override fun publish(accountKeyId: String, generation: Long, readout: MigrationLiveReadout) {
         val entry = entry(accountKeyId)
-        if (entry.generation == generation) entry.state.value = readout
+        if (entry.generation == generation) entry.state.value = entry.state.value.copy(readout = readout)
     }
 
     @Synchronized
     override fun clear(accountKeyId: String) {
         val entry = entry(accountKeyId)
         entry.generation++
-        entry.state.value = null
+        entry.state.value = MigrationReadoutObservation(null, entry.state.value.invalidation + 1)
     }
 }

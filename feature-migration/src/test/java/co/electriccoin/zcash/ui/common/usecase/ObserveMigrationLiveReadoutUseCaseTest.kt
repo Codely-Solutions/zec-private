@@ -4,20 +4,25 @@ import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.MigrationTransferStates
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.repository.MigrationLiveReadout
+import co.electriccoin.zcash.ui.common.repository.MigrationReadoutObservation
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
+import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepositoryImpl
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -43,7 +48,7 @@ class ObserveMigrationLiveReadoutUseCaseTest {
             val cached = readout(estimatedTip = 111L)
             val repository =
                 mockk<MigrationTransferStateRepository> {
-                    every { observe(any()) } returns MutableStateFlow(cached)
+                    every { observe(any()) } returns MutableStateFlow(MigrationReadoutObservation(cached))
                 }
             // Deliberately NOT stubbed (strict mock) — any call to it fails the test loudly
             // instead of silently degrading, making "the fallback was never invoked" airtight.
@@ -65,7 +70,7 @@ class ObserveMigrationLiveReadoutUseCaseTest {
             val fallback = readout(estimatedTip = 222L, migrationState = MigrationState.NotStarted)
             val repository =
                 mockk<MigrationTransferStateRepository> {
-                    every { observe(any()) } returns MutableStateFlow(null)
+                    every { observe(any()) } returns MutableStateFlow(MigrationReadoutObservation(null))
                 }
             val sdk =
                 mockk<OrchardMigrationSdk> {
@@ -94,7 +99,7 @@ class ObserveMigrationLiveReadoutUseCaseTest {
         runTest {
             val repository =
                 mockk<MigrationTransferStateRepository> {
-                    every { observe(any()) } returns MutableStateFlow(null)
+                    every { observe(any()) } returns MutableStateFlow(MigrationReadoutObservation(null))
                 }
             val sdk =
                 mockk<OrchardMigrationSdk> {
@@ -113,47 +118,56 @@ class ObserveMigrationLiveReadoutUseCaseTest {
         }
 
     @Test
-    fun `the internal ticker re-triggers the SDK fallback on every beat while the cache stays null`() =
-        // ObserveMigrationLiveReadoutUseCase's own .flowOn(Dispatchers.Default) is deliberate
-        // (keeps the ticker's wait off whichever dispatcher collects the flow — see its kdoc), but
-        // it also means the ticker's delay() genuinely runs on a REAL dispatcher, outside runTest's
-        // virtual-time scheduler — advanceTimeBy/runCurrent cannot fast-forward it. This test
-        // therefore observes two REAL SDK calls (synchronized via a Channel, not a fixed sleep, to
-        // avoid flakiness), bounded by a generous real timeout instead of asserting the exact
-        // production interval value (which is also private).
-        runTest(timeout = 30.seconds) {
-            val calls = Channel<Unit>(Channel.UNLIMITED)
-            val repository =
-                mockk<MigrationTransferStateRepository> {
-                    every { observe(any()) } returns MutableStateFlow(null)
-                }
-            val sdk =
-                mockk<OrchardMigrationSdk> {
-                    coEvery { getMigrationTransferStates() } coAnswers {
-                        calls.trySend(Unit)
-                        null
-                    }
-                    coEvery { estimatedChainTip() } returns -1L
-                    coEvery { estimatedSecondsPerBlock() } returns 0L
-                    coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
-                }
-            val getOrchardMigrationSdk =
-                mockk<GetOrchardMigrationSdkUseCase> {
-                    coEvery { this@mockk("account-1") } returns sdk
-                }
-
-            val useCase = ObserveMigrationLiveReadoutUseCase(repository, getOrchardMigrationSdk)
-
-            val job =
-                backgroundScope.launch {
-                    useCase("account-1").collect { }
-                }
-
-            withContext(Dispatchers.Default) {
-                withTimeout(5.seconds) { calls.receive() }
-                withTimeout(20.seconds) { calls.receive() }
-            }
-
-            job.cancel()
+    fun `the ticker periodically reads the SDK while there is no published value`() = runTest {
+        val repository = MigrationTransferStateRepositoryImpl()
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val provider = mockk<GetOrchardMigrationSdkUseCase> {
+            coEvery { this@mockk("account-1") } returns sdk
         }
+        val useCase = ObserveMigrationLiveReadoutUseCase(repository, provider, StandardTestDispatcher(testScheduler))
+        val job = backgroundScope.launch { useCase("account-1").collect {} }
+
+        runCurrent()
+        coVerify(exactly = 1) { sdk.getMigrationTransferStates() }
+        advanceTimeBy(16.seconds)
+        runCurrent()
+        coVerify(exactly = 2) { sdk.getMigrationTransferStates() }
+        job.cancel()
+    }
+
+    @Test
+    fun `clearing an empty cache revokes an earlier native lookup`() = runTest {
+        val owner = "account-1"
+        val repository = MigrationTransferStateRepositoryImpl()
+        val started = CompletableDeferred<Unit>()
+        val oldStates = CompletableDeferred<MigrationTransferStates>()
+        val stale = readout(estimatedTip = 111L, migrationState = MigrationState.NotStarted)
+        val fresh = readout(estimatedTip = 222L, migrationState = MigrationState.NotStarted)
+        val first = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationTransferStates() } coAnswers {
+                started.complete(Unit)
+                withContext(NonCancellable) { oldStates.await() }
+            }
+        }
+        val next = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationTransferStates() } returns fresh.states
+            coEvery { estimatedChainTip() } returns fresh.estimatedTip
+        }
+        val provider = mockk<GetOrchardMigrationSdkUseCase> {
+            coEvery { this@mockk(owner) } returnsMany listOf(first, next)
+        }
+        val useCase = ObserveMigrationLiveReadoutUseCase(repository, provider, StandardTestDispatcher(testScheduler))
+        val received = Channel<MigrationLiveReadout?>(Channel.UNLIMITED)
+        val job = backgroundScope.launch { useCase(owner).collect { received.send(it) } }
+
+        started.await()
+        repository.clear(owner)
+        runCurrent()
+        oldStates.complete(requireNotNull(stale.states))
+        runCurrent()
+
+        assertEquals(222L, received.tryReceive().getOrThrow()?.states?.tipHeight)
+        assertEquals(true, received.tryReceive().isFailure)
+        job.cancel()
+    }
 }

@@ -2908,7 +2908,7 @@ index 9b3861f62..7a0f92098 100644
 +            NavigationCommand.Replace(listOf(LedgerConnectArgs))
 +        }
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/PairLedgerDeviceUseCase.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/PairLedgerDeviceUseCase.kt
-index bdac82535..1bb48fdfd 100644
+index bdac82535..5e03aeb97 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/PairLedgerDeviceUseCase.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/PairLedgerDeviceUseCase.kt
 @@ -5 +4,0 @@ import cash.z.ecc.android.sdk.ledger.LedgerBluetoothDevice
@@ -2930,16 +2930,15 @@ index bdac82535..1bb48fdfd 100644
 +    private val bindingMutex = Mutex()
 +
 +    @Suppress("TooGenericExceptionCaught")
-@@ -37,0 +49,29 @@ class PairLedgerDeviceUseCase(
+@@ -37,0 +49,30 @@ class PairLedgerDeviceUseCase(
 +        canContinue: () -> Boolean = { true },
 +    ): PairLedgerDeviceResult {
 +        val target = ledgerRepairTargetRepository.current()
 +        val owner = (target?.owner ?: walletEnrollment.capture())?.takeIf(walletEnrollment::permits)
 +            ?: return PairLedgerDeviceResult.Superseded
-+        val ownsAttempt = {
-+            canContinue() && ledgerRepairTargetRepository.current() === target && walletEnrollment.permits(owner)
-+        }
-+        return try {
++        val ownsTarget = { ledgerRepairTargetRepository.current() === target && walletEnrollment.permits(owner) }
++        val ownsAttempt = { canContinue() && ownsTarget() }
++        val result = try {
 +            if (ownsAttempt()) {
 +                pairForTarget(device, zip32AccountIndex, target, owner, ownsAttempt)
 +            } else {
@@ -2952,6 +2951,8 @@ index bdac82535..1bb48fdfd 100644
 +            if (ownsAttempt()) throw e
 +            PairLedgerDeviceResult.Superseded
 +        }
++        val wasInterrupted = result == PairLedgerDeviceResult.Superseded && !canContinue()
++        return if (wasInterrupted && ownsTarget()) PairLedgerDeviceResult.Interrupted(ownsTarget) else result
 +    }
 +
 +    private suspend fun pairForTarget(
@@ -2960,11 +2961,11 @@ index bdac82535..1bb48fdfd 100644
 +        target: LedgerRepairTarget?,
 +        owner: WalletEnrollmentToken,
 +        ownsAttempt: () -> Boolean,
-@@ -39,0 +80 @@ class PairLedgerDeviceUseCase(
+@@ -39,0 +81 @@ class PairLedgerDeviceUseCase(
 +        if (!ownsAttempt()) return PairLedgerDeviceResult.Superseded
-@@ -42 +82,0 @@ class PairLedgerDeviceUseCase(
+@@ -42 +83,0 @@ class PairLedgerDeviceUseCase(
 -        val target = ledgerRepairTargetRepository.get()
-@@ -44,8 +84,7 @@ class PairLedgerDeviceUseCase(
+@@ -44,8 +85,7 @@ class PairLedgerDeviceUseCase(
 -            target != null -> {
 -                repair(target, existing, pairing)
 -            }
@@ -2980,7 +2981,7 @@ index bdac82535..1bb48fdfd 100644
 +            else -> stagePairing(target, owner, pairing, ledgerAccounts, existing, ownsAttempt)
 +        }
 +    }
-@@ -53,2 +92,12 @@ class PairLedgerDeviceUseCase(
+@@ -53,2 +93,12 @@ class PairLedgerDeviceUseCase(
 -            existing == null -> {
 -                ledgerPairingRepository.set(pairing)
 +    private suspend fun stagePairing(
@@ -2995,14 +2996,14 @@ index bdac82535..1bb48fdfd 100644
 +            !ownsAttempt() -> PairLedgerDeviceResult.Superseded
 +            target == null && ledgerAccounts.isEmpty() -> {
 +                ledgerPairingRepository.set(pairing, owner)
-@@ -57,6 +105,0 @@ class PairLedgerDeviceUseCase(
+@@ -57,6 +106,0 @@ class PairLedgerDeviceUseCase(
 -
 -            existing.isBound -> {
 -                ledgerPairingRepository.clear()
 -                PairLedgerDeviceResult.AlreadyAdded(existing)
 -            }
 -
-@@ -64 +107,6 @@ class PairLedgerDeviceUseCase(
+@@ -64 +108,6 @@ class PairLedgerDeviceUseCase(
 -                rebind(existing, pairing)
 +                ledgerPairingRepository.clear()
 +                if (target == null && existing != null) {
@@ -3010,7 +3011,7 @@ index bdac82535..1bb48fdfd 100644
 +                } else {
 +                    PairLedgerDeviceResult.WrongLedger
 +                }
-@@ -67,14 +115 @@ class PairLedgerDeviceUseCase(
+@@ -67,14 +116 @@ class PairLedgerDeviceUseCase(
 -    }
 -
 -    private suspend fun repair(
@@ -3026,7 +3027,7 @@ index bdac82535..1bb48fdfd 100644
 -            PairLedgerDeviceResult.WrongLedger
 -        }
 +    } ?: PairLedgerDeviceResult.Superseded
-@@ -85,8 +120,28 @@ class PairLedgerDeviceUseCase(
+@@ -85,8 +121,28 @@ class PairLedgerDeviceUseCase(
 -    ): PairLedgerDeviceResult {
 -        ledgerPairingRepository.clear()
 -        ledgerAccountBindingProvider.save(
@@ -3063,8 +3064,10 @@ index bdac82535..1bb48fdfd 100644
 +                }
 +            }
 +        } ?: PairLedgerDeviceResult.Superseded
-@@ -98,0 +154,2 @@ sealed interface PairLedgerDeviceResult {
+@@ -98,0 +155,4 @@ sealed interface PairLedgerDeviceResult {
 +    data object Superseded : PairLedgerDeviceResult
++
++    data class Interrupted(val permitsRetry: () -> Boolean) : PairLedgerDeviceResult
 +
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/StartLedgerSigningUseCase.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/StartLedgerSigningUseCase.kt
 index 631ad87c4..91d1836bc 100644
@@ -3525,7 +3528,7 @@ index 3843550b3..5cb691dae 100644
 +                permissionRequest = null,
 +                enableBluetoothRequest = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
-index b80b58884..8a65c3237 100644
+index b80b58884..c5b41d906 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 @@ -11,0 +12,2 @@ import co.electriccoin.zcash.spackle.Twig
@@ -3636,13 +3639,22 @@ index b80b58884..8a65c3237 100644
 @@ -200 +264 @@ class LedgerHandshakeVM(
 -    fun onBluetoothEnableDeclined() {
 +    fun onBluetoothEnableDeclined() = bluetoothResult.deliver {
-@@ -210 +274,4 @@ class LedgerHandshakeVM(
+@@ -210 +274,13 @@ class LedgerHandshakeVM(
 -        if (handshakeJob?.isActive == true) return
-+        val canContinueSetup = internalState.value.completion?.permits?.invoke() == true
++        val pending = internalState.value
++        val canContinueSetup = pending.completion?.permits?.invoke() == true
 +        if (!acceptsDeviceCallback() || handshakeJob?.isActive == true || canContinueSetup) return
++        startAuthorizedHandshake(pending.retryPermission)
++    }
++
++    private fun startAuthorizedHandshake(retryPermission: (() -> Boolean)?) {
++        if (retryPermission?.invoke() == false) {
++            showIssue(LedgerIssue.unknownWithoutRetry)
++            return
++        }
 +        val ownerEntry = sourceEntryId?.let { navigationRouter.activeEntry.value }
 +        val appGrant = appAccess.captureCurrentGrant()
-@@ -213,2 +280,6 @@ class LedgerHandshakeVM(
+@@ -213,2 +289,6 @@ class LedgerHandshakeVM(
 -        if (device == null || zip32AccountIndex == null) {
 -            navigationRouter.backToRoot()
 +        if (!appGrant() || device == null || zip32AccountIndex == null) {
@@ -3651,17 +3663,18 @@ index b80b58884..8a65c3237 100644
 +            } else {
 +                showIssue(LedgerIssue.unknownWithoutRetry)
 +            }
-@@ -221,0 +293 @@ class LedgerHandshakeVM(
+@@ -221,0 +302,2 @@ class LedgerHandshakeVM(
 +                completion = null,
-@@ -225 +297,3 @@ class LedgerHandshakeVM(
++                retryPermission = null,
+@@ -225 +307,3 @@ class LedgerHandshakeVM(
 -        handshakeJob = viewModelScope.launch { handshake(device, zip32AccountIndex) }
 +        handshakeJob = viewModelScope.launch {
 +            handshake(device, zip32AccountIndex, ownerEntry, appGrant)
 +        }
-@@ -244,0 +319,2 @@ class LedgerHandshakeVM(
+@@ -244,0 +329,2 @@ class LedgerHandshakeVM(
 +        origin: ActiveNavigationEntry?,
 +        originalGrant: () -> Boolean,
-@@ -245,0 +322,8 @@ class LedgerHandshakeVM(
+@@ -245,0 +332,8 @@ class LedgerHandshakeVM(
 +        val owner = walletEnrollment.capture()
 +        if (owner == null) {
 +            showIssue(LedgerIssue.unknownWithoutRetry)
@@ -3670,10 +3683,10 @@ index b80b58884..8a65c3237 100644
 +        val job = currentCoroutineContext().job
 +        val stillAuthorized = { originalGrant() && walletEnrollment.permits(owner) }
 +        val ownsAttempt = { stillAuthorized() && navigationRouter.isAtActivation(origin, continuousForeground = true) }
-@@ -247 +331 @@ class LedgerHandshakeVM(
+@@ -247 +341 @@ class LedgerHandshakeVM(
 -            val result = pairLedgerDevice(device, zip32AccountIndex)
 +            val result = pairLedgerDevice(device, zip32AccountIndex) { job.isActive && ownsAttempt() }
-@@ -249,4 +333,9 @@ class LedgerHandshakeVM(
+@@ -249,4 +343,9 @@ class LedgerHandshakeVM(
 -            when (result) {
 -                is PairLedgerDeviceResult.Paired -> {
 -                    navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger))
@@ -3687,7 +3700,7 @@ index b80b58884..8a65c3237 100644
 +            if (ownsAttempt()) showHandshakeFailure(e) else showIssue(LedgerIssue.unknownWithoutRetry)
 +        }
 +    }
-@@ -254,3 +343,13 @@ class LedgerHandshakeVM(
+@@ -254,3 +353,13 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.Rebound -> {
 -                    navigationRouter.replace(LedgerConnectedArgs)
 -                }
@@ -3704,14 +3717,20 @@ index b80b58884..8a65c3237 100644
 +                    origin,
 +                    LedgerSetupCompletion(HWNewOrActiveArgs(HWWalletEnrollment.Ledger), stillAuthorized),
 +                )
-@@ -258,3 +357,45 @@ class LedgerHandshakeVM(
+@@ -258,3 +367,2 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.AlreadyAdded -> {
 -                    showAlreadyAdded(result.account)
 -                }
 +            is PairLedgerDeviceResult.Rebound ->
 +                finishSetup(origin, LedgerSetupCompletion(LedgerConnectedArgs, stillAuthorized))
-+
+@@ -262,3 +370,53 @@ class LedgerHandshakeVM(
+-                is PairLedgerDeviceResult.WrongLedger -> {
+-                    Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
+-                    showIssue(LedgerIssue.wrongDevice)
 +            PairLedgerDeviceResult.Superseded -> showIssue(LedgerIssue.unknownWithoutRetry)
++            is PairLedgerDeviceResult.Interrupted -> showIssue(LedgerIssue.unknown) {
++                stillAuthorized() && result.permitsRetry() && navigationRouter.isAtActivation(origin)
++            }
 +            is PairLedgerDeviceResult.AlreadyAdded -> {
 +                if (ownsAttempt()) showAlreadyAdded(ExistingLedgerAccount(result.account, owner))
 +                else showIssue(LedgerIssue.unknownWithoutRetry)
@@ -3753,10 +3772,7 @@ index b80b58884..8a65c3237 100644
 +            }
 +
 +            is LedgerException -> showIssue(failure.toEnrollmentIssue(LedgerIssueContext.ENROLLMENT))
-@@ -262,3 +403,7 @@ class LedgerHandshakeVM(
--                is PairLedgerDeviceResult.WrongLedger -> {
--                    Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
--                    showIssue(LedgerIssue.wrongDevice)
++
 +            else -> {
 +                internalState.update {
 +                    it.copy(
@@ -3764,9 +3780,9 @@ index b80b58884..8a65c3237 100644
 +                        issue = LedgerIssue.unknown,
 +                        isSheetShown = false,
 +                    )
-@@ -265,0 +411 @@ class LedgerHandshakeVM(
+@@ -265,0 +424 @@ class LedgerHandshakeVM(
 +                navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure))
-@@ -267,14 +413,23 @@ class LedgerHandshakeVM(
+@@ -267,14 +426,23 @@ class LedgerHandshakeVM(
 -        } catch (e: CancellationException) {
 -            throw e
 -        } catch (e: LedgerPairingTimedOutException) {
@@ -3804,9 +3820,9 @@ index b80b58884..8a65c3237 100644
 +                }
 +            } else if (selected == null && canDeliver() && acceptsDeviceCallback()) {
 +                showIssue(LedgerIssue.unknownWithoutRetry)
-@@ -282 +436,0 @@ class LedgerHandshakeVM(
+@@ -282 +449,0 @@ class LedgerHandshakeVM(
 -            navigateToError(ErrorArgs.General(e))
-@@ -286,4 +440,7 @@ class LedgerHandshakeVM(
+@@ -286,4 +453,7 @@ class LedgerHandshakeVM(
 -    private fun onGoToAccountClick(account: WalletAccount) =
 -        viewModelScope.launch {
 -            selectWalletAccount(account, navigateBack = false)
@@ -3818,31 +3834,31 @@ index b80b58884..8a65c3237 100644
 +    ): Boolean? = try {
 +        walletEnrollment.write(existing.owner) {
 +            selectWalletAccount.selectIfAllowed(existing.account, canSelect)
-@@ -290,0 +448,4 @@ class LedgerHandshakeVM(
+@@ -290,0 +461,4 @@ class LedgerHandshakeVM(
 +    } catch (failure: IOException) {
 +        navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure), isStillAllowed = canDeliver)
 +        false
 +    }
-@@ -295,0 +457 @@ class LedgerHandshakeVM(
+@@ -295,0 +470 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -300 +462 @@ class LedgerHandshakeVM(
+@@ -300 +475 @@ class LedgerHandshakeVM(
 -                permissionRequestNonce = it.permissionRequestNonce + 1,
 +                permissionRequest = it.permissionRequest.nextAt(navigationRouter, sourceEntryId),
-@@ -309,0 +472 @@ class LedgerHandshakeVM(
+@@ -309,0 +485 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -316,0 +480 @@ class LedgerHandshakeVM(
+@@ -316,0 +493 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -320 +484 @@ class LedgerHandshakeVM(
+@@ -320 +497 @@ class LedgerHandshakeVM(
 -                enableBluetoothRequestNonce = it.enableBluetoothRequestNonce + 1,
 +                enableBluetoothRequest = it.enableBluetoothRequest.nextAt(navigationRouter, sourceEntryId),
-@@ -325,0 +490 @@ class LedgerHandshakeVM(
+@@ -325,0 +503 @@ class LedgerHandshakeVM(
 +        if (internalState.value.alreadyAdded != null) cancelAccountSelection()
-@@ -333,0 +499,4 @@ class LedgerHandshakeVM(
+@@ -333,0 +512,4 @@ class LedgerHandshakeVM(
 +        if (backJob?.isActive == true) return
 +        bluetoothResult.cancel()
 +        cancelAccountSelection()
 +        automaticStart?.cancel()
-@@ -335 +504,7 @@ class LedgerHandshakeVM(
+@@ -335 +517,7 @@ class LedgerHandshakeVM(
 -        navigationRouter.back()
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
@@ -3851,23 +3867,28 @@ index b80b58884..8a65c3237 100644
 +        accountSelectionAction.value = null
 +        selectAccountJob?.cancel()
 +        selectAccountJob = null
-@@ -338,0 +514 @@ class LedgerHandshakeVM(
+@@ -338,0 +527 @@ class LedgerHandshakeVM(
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -348,0 +525 @@ class LedgerHandshakeVM(
+@@ -343 +532 @@ class LedgerHandshakeVM(
+-    private fun showIssue(issue: LedgerIssue) {
++    private fun showIssue(issue: LedgerIssue, retryPermission: (() -> Boolean)? = null) {
+@@ -348,0 +538,2 @@ class LedgerHandshakeVM(
 +                completion = null,
-@@ -354 +531 @@ class LedgerHandshakeVM(
++                retryPermission = retryPermission,
+@@ -354 +545 @@ class LedgerHandshakeVM(
 -    private fun showAlreadyAdded(account: WalletAccount) {
 +    private fun showAlreadyAdded(account: ExistingLedgerAccount) {
-@@ -369 +546,2 @@ private data class LedgerHandshakeInternalState(
+@@ -369 +560,3 @@ private data class LedgerHandshakeInternalState(
 -    val alreadyAdded: WalletAccount? = null,
 +    val alreadyAdded: ExistingLedgerAccount? = null,
 +    val completion: LedgerSetupCompletion? = null,
-@@ -372,2 +550,2 @@ private data class LedgerHandshakeInternalState(
++    val retryPermission: (() -> Boolean)? = null,
+@@ -372,2 +565,2 @@ private data class LedgerHandshakeInternalState(
 -    val permissionRequestNonce: Int = 0,
 -    val enableBluetoothRequestNonce: Int = 0,
 +    val permissionRequest: LedgerBluetoothRequest? = null,
 +    val enableBluetoothRequest: LedgerBluetoothRequest? = null,
-@@ -375,0 +554,4 @@ private data class LedgerHandshakeInternalState(
+@@ -375,0 +569,4 @@ private data class LedgerHandshakeInternalState(
 +private class LedgerSetupCompletion(val destination: Any, val permits: () -> Boolean)
 +
 +private data class ExistingLedgerAccount(val account: WalletAccount, val owner: WalletEnrollmentToken)
@@ -5547,7 +5568,7 @@ index cc5f1a0db..6c3111184 100644
 @@ -85,0 +91 @@ class NavigateToLedgerRepairUseCaseTest {
 +                    walletEnrollment = enrollment.access,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/PairLedgerDeviceUseCaseTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/PairLedgerDeviceUseCaseTest.kt
-index 0e6af0f6c..9950c6bfb 100644
+index 0e6af0f6c..00f33e9d4 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/PairLedgerDeviceUseCaseTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/PairLedgerDeviceUseCaseTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -5568,39 +5589,40 @@ index 0e6af0f6c..9950c6bfb 100644
 +import kotlinx.coroutines.test.runCurrent
 @@ -26,0 +39 @@ import kotlinx.coroutines.test.runTest
 +import java.io.IOException
-@@ -28,0 +42,2 @@ import kotlin.test.assertEquals
+@@ -28,0 +42,3 @@ import kotlin.test.assertEquals
++import kotlin.test.assertIs
 +import kotlin.test.assertFailsWith
 +import kotlin.test.assertNotNull
-@@ -39,0 +55 @@ import kotlin.test.assertTrue
+@@ -39,0 +56 @@ import kotlin.test.assertTrue
 +@OptIn(ExperimentalCoroutinesApi::class)
-@@ -41 +57,4 @@ class PairLedgerDeviceUseCaseTest {
+@@ -41 +58,4 @@ class PairLedgerDeviceUseCaseTest {
 -    private val bindingProvider = mockk<LedgerAccountBindingProvider>(relaxed = true)
 +    private val enrollment = LedgerEnrollmentFixture()
 +    private val bindingProvider = mockk<LedgerAccountBindingProvider>(relaxed = true) {
 +        coEvery { saveIfAllowed(any(), any(), any(), any()) } answers { arg<() -> Boolean>(3)() }
 +    }
-@@ -76 +95 @@ class PairLedgerDeviceUseCaseTest {
+@@ -76 +96 @@ class PairLedgerDeviceUseCaseTest {
 -            coVerify(exactly = 0) { bindingProvider.save(any(), any(), any()) }
 +            coVerify(exactly = 0) { bindingProvider.saveIfAllowed(any(), any(), any(), any()) }
-@@ -92 +111 @@ class PairLedgerDeviceUseCaseTest {
+@@ -92 +112 @@ class PairLedgerDeviceUseCaseTest {
 -                bindingProvider.save(
 +                bindingProvider.saveIfAllowed(
-@@ -95,0 +115 @@ class PairLedgerDeviceUseCaseTest {
+@@ -95,0 +116 @@ class PairLedgerDeviceUseCaseTest {
 +                    canCommit = any(),
-@@ -132 +152 @@ class PairLedgerDeviceUseCaseTest {
+@@ -132 +153 @@ class PairLedgerDeviceUseCaseTest {
 -            coVerify(exactly = 0) { bindingProvider.save(any(), any(), any()) }
 +            coVerify(exactly = 0) { bindingProvider.saveIfAllowed(any(), any(), any(), any()) }
-@@ -152 +172 @@ class PairLedgerDeviceUseCaseTest {
+@@ -152 +173 @@ class PairLedgerDeviceUseCaseTest {
 -                bindingProvider.save(
 +                bindingProvider.saveIfAllowed(
-@@ -155,0 +176 @@ class PairLedgerDeviceUseCaseTest {
+@@ -155,0 +177 @@ class PairLedgerDeviceUseCaseTest {
 +                    canCommit = any(),
-@@ -175 +196 @@ class PairLedgerDeviceUseCaseTest {
+@@ -175 +197 @@ class PairLedgerDeviceUseCaseTest {
 -                bindingProvider.save(
 +                bindingProvider.saveIfAllowed(
-@@ -178,0 +200 @@ class PairLedgerDeviceUseCaseTest {
+@@ -178,0 +201 @@ class PairLedgerDeviceUseCaseTest {
 +                    canCommit = any(),
-@@ -182,0 +205,118 @@ class PairLedgerDeviceUseCaseTest {
+@@ -182,0 +206,121 @@ class PairLedgerDeviceUseCaseTest {
 +    @Test
 +    fun aFailedWriteToAnAlreadyBoundAccountCanBeRetried() = runTest {
 +        val pairing = pairing(ufvk = "ufvk-known")
@@ -5650,7 +5672,10 @@ index 0e6af0f6c..9950c6bfb 100644
 +
 +        var stillAuthorized = true
 +        storage.onStage = { stillAuthorized = false }
-+        assertEquals(PairLedgerDeviceResult.Superseded, useCase(device, firstAccount) { stillAuthorized })
++        val interrupted = assertIs<PairLedgerDeviceResult.Interrupted>(
++            useCase(device, firstAccount) { stillAuthorized }
++        )
++        assertTrue(interrupted.permitsRetry())
 +        assertEquals("tpk0-previous|3", storage.durable)
 +        assertEquals(accountUuid, repair.get())
 +        storage.onStage = null
@@ -5719,24 +5744,24 @@ index 0e6af0f6c..9950c6bfb 100644
 +        assertNull(repair.get())
 +    }
 +
-@@ -199 +339 @@ class PairLedgerDeviceUseCaseTest {
+@@ -199 +343 @@ class PairLedgerDeviceUseCaseTest {
 -            coVerify(exactly = 0) { bindingProvider.save(any(), any(), any()) }
 +            coVerify(exactly = 0) { bindingProvider.saveIfAllowed(any(), any(), any(), any()) }
-@@ -231 +371 @@ class PairLedgerDeviceUseCaseTest {
+@@ -231 +375 @@ class PairLedgerDeviceUseCaseTest {
 -            coVerify(exactly = 0) { bindingProvider.save(any(), any(), any()) }
 +            coVerify(exactly = 0) { bindingProvider.saveIfAllowed(any(), any(), any(), any()) }
-@@ -251 +391 @@ class PairLedgerDeviceUseCaseTest {
+@@ -251 +395 @@ class PairLedgerDeviceUseCaseTest {
 -                bindingProvider.save(
 +                bindingProvider.saveIfAllowed(
-@@ -254,0 +395 @@ class PairLedgerDeviceUseCaseTest {
+@@ -254,0 +399 @@ class PairLedgerDeviceUseCaseTest {
 +                    canCommit = any(),
-@@ -277 +418 @@ class PairLedgerDeviceUseCaseTest {
+@@ -277 +422 @@ class PairLedgerDeviceUseCaseTest {
 -            coVerify(exactly = 0) { bindingProvider.save(any(), any(), any()) }
 +            coVerify(exactly = 0) { bindingProvider.saveIfAllowed(any(), any(), any(), any()) }
-@@ -295 +436 @@ class PairLedgerDeviceUseCaseTest {
+@@ -295 +440 @@ class PairLedgerDeviceUseCaseTest {
 -            repository.set(pairing(ufvk = "ufvk-stale"))
 +            repository.set(pairing(ufvk = "ufvk-stale"), enrollment.owner)
-@@ -302,0 +444,20 @@ class PairLedgerDeviceUseCaseTest {
+@@ -302,0 +448,20 @@ class PairLedgerDeviceUseCaseTest {
 +    @Test
 +    fun aDelayedRepairCannotBindAnAccountAfterWalletReplacement() = runTest {
 +        val remaining = CompletableDeferred<LedgerAccountPairing>()
@@ -5757,7 +5782,7 @@ index 0e6af0f6c..9950c6bfb 100644
 +        coVerify(exactly = 0) { bindingProvider.saveIfAllowed(any(), any(), any(), any()) }
 +    }
 +
-@@ -315,6 +476,8 @@ class PairLedgerDeviceUseCaseTest {
+@@ -315,6 +480,8 @@ class PairLedgerDeviceUseCaseTest {
 -    ) = PairLedgerDeviceUseCase(
 -        ledgerDeviceDataSource = dataSource,
 -        ledgerPairingRepository = repository,
@@ -5772,19 +5797,19 @@ index 0e6af0f6c..9950c6bfb 100644
 +            ledgerPairingRepository = repository,
 +            ledgerRepairTargetRepository = repairTarget,
 +            accountDataSource = mockk<AccountDataSource> {
-@@ -323,2 +486,4 @@ class PairLedgerDeviceUseCaseTest {
+@@ -323,2 +490,4 @@ class PairLedgerDeviceUseCaseTest {
 -        ledgerAccountBindingProvider = bindingProvider,
 -    )
 +            ledgerAccountBindingProvider = provider,
 +            walletEnrollment = enrollment.access,
 +        )
 +    }
-@@ -345 +510,3 @@ class PairLedgerDeviceUseCaseTest {
+@@ -345 +514,3 @@ class PairLedgerDeviceUseCaseTest {
 -        LedgerRepairTargetRepositoryImpl().apply { set(account.sdkAccount.accountUuid, account.zip32AccountIndex) }
 +        LedgerRepairTargetRepositoryImpl().apply {
 +            set(account.sdkAccount.accountUuid, account.zip32AccountIndex, enrollment.owner)
 +        }
-@@ -374,0 +542,40 @@ private const val IDENTITY = "tpk0-identity"
+@@ -374,0 +546,40 @@ private const val IDENTITY = "tpk0-identity"
 +
 +internal class PublishingPreferenceFixture(initial: String) {
 +    var durable: String? = initial
@@ -6348,10 +6373,10 @@ index 000000000..aabab9453
 +}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt
 new file mode 100644
-index 000000000..81dc8cb57
+index 000000000..e7fbf3f77
 --- /dev/null
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,155 @@
 +package co.electriccoin.zcash.ui.screen.connectledger.handshake
 +
 +import androidx.navigation.NavBackStackEntry
@@ -6418,6 +6443,46 @@ index 000000000..81dc8cb57
 +        assertTrue(completion.isStillAllowed())
 +        assertEquals(NavigationCommand.Replace(listOf(LedgerConnectedArgs)), completion.buildCommand())
 +        coVerify(exactly = 1) { pair.invoke(device, account, any()) }
++    }
++
++    @Test
++    fun interruptedDeviceApprovalOffersOnlyAnExplicitRetryForItsOriginalIntent() = runTest(dispatcher) {
++        val entry = ActiveNavigationEntry("handshake", null, foregroundActivation = 1)
++        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
++        val awaited = CompletableDeferred<Unit>()
++        val enterRetry = CompletableDeferred<Unit>()
++        var repairRemains = true
++        val router = mockk<NavigationRouter>(relaxed = true) {
++            every { activeEntry } returns active
++            every { pendingNavigation } returns null
++        }
++        val pair = mockk<PairLedgerDeviceUseCase> {
++            coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
++                awaited.complete(Unit)
++                enterRetry.await()
++                PairLedgerDeviceResult.Interrupted { repairRemains }
++            }
++        }
++        val vm = vm(pairLedgerDevice = pair, navigationRouter = router, sourceEntryId = entry.id)
++        collect(vm)
++        runCurrent()
++        awaited.await()
++        active.value = entry.copy(foregroundActivation = 3)
++        enterRetry.complete(Unit)
++        runCurrent()
++
++        coVerify(exactly = 1) { pair.invoke(device, account, any()) }
++        val retry = vm.state.value.primaryButton
++        assertEquals(R.string.ledger_handshake_retry, retry.text.resourceId())
++        retry.onClick()
++        runCurrent()
++        coVerify(exactly = 2) { pair.invoke(device, account, any()) }
++
++        repairRemains = false
++        vm.state.value.primaryButton.onClick()
++        runCurrent()
++        coVerify(exactly = 2) { pair.invoke(device, account, any()) }
++        assertFalse(vm.state.value.primaryButton.isEnabled)
 +    }
 +
 +    @Test
@@ -7616,7 +7681,7 @@ index 6c0b3c40a..eae446777 100644
 -        }
 -    }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/di/FeatureMigrationModule.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/di/FeatureMigrationModule.kt
-index a842c2763..aa87ca9f9 100644
+index a842c2763..413dd5ccf 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/di/FeatureMigrationModule.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/migration/di/FeatureMigrationModule.kt
 @@ -16,2 +15,0 @@ import co.electriccoin.zcash.ui.common.migration.MigrationSyncedHook
@@ -7640,11 +7705,13 @@ index a842c2763..aa87ca9f9 100644
 +                resetPending = { resetProgress.isPending.value },
 @@ -122,0 +126 @@ val featureMigrationModule =
 +        singleOf(::MigrationSendAuthorization)
-@@ -127,0 +132,4 @@ val featureMigrationModule =
+@@ -128 +132,5 @@ val featureMigrationModule =
+-        factoryOf(::ObserveMigrationLiveReadoutUseCase)
 +        single {
 +            val resolve = get<GetOrchardMigrationSdkUseCase>()
 +            MigrationSubmissionTransport(get(), resolve::fromHydratedAccounts)
 +        }
++        factory { ObserveMigrationLiveReadoutUseCase(get(), get()) }
 @@ -136,0 +145 @@ val featureMigrationModule =
 +            val resetProgress = get<ResetProgressStore>()
 @@ -144,0 +154,2 @@ val featureMigrationModule =
@@ -7992,47 +8059,67 @@ index 000000000..3a1342877
 +    private class Request(val target: MigrationSendingArgs, val permits: () -> Boolean)
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/MigrationTransferStateRepository.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/MigrationTransferStateRepository.kt
-index 7b8164321..c15a636f1 100644
+index 7b8164321..4d127e56a 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/MigrationTransferStateRepository.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/MigrationTransferStateRepository.kt
-@@ -83 +83,4 @@ interface MigrationTransferStateRepository {
--    fun publish(accountKeyId: String, readout: MigrationLiveReadout)
+@@ -57,0 +58,2 @@ suspend fun OrchardMigrationSdk.readUnreconciledLiveReadout(): MigrationLiveRead
++data class MigrationReadoutObservation(val readout: MigrationLiveReadout?, val invalidation: Long = 0)
++
+@@ -75 +77 @@ suspend fun OrchardMigrationSdk.readUnreconciledLiveReadout(): MigrationLiveRead
+- * [observe] returns `null` until the live driver has published at least once for that account this
++ * [observe] carries a null readout until the live driver has published for that account this
+@@ -81 +83,4 @@ interface MigrationTransferStateRepository {
+-    fun observe(accountKeyId: String): StateFlow<MigrationLiveReadout?>
++    fun observe(accountKeyId: String): StateFlow<MigrationReadoutObservation>
++
 +    /** Capture before resolving or reading the SDK, so invalidation can revoke the pending result. */
 +    fun beginRefresh(accountKeyId: String): Long
-+
+@@ -83 +88 @@ interface MigrationTransferStateRepository {
+-    fun publish(accountKeyId: String, readout: MigrationLiveReadout)
 +    fun publish(accountKeyId: String, generation: Long, readout: MigrationLiveReadout)
-@@ -98 +101,8 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
+@@ -85,9 +90 @@ interface MigrationTransferStateRepository {
+-    /**
+-     * Resets this account's cached readout to `null` — for a flow that resets the engine's own
+-     * state OUTSIDE the driver's normal step progression (currently only "Restart Migration"),
+-     * where the last-published readout would otherwise keep describing a plan that no longer
+-     * exists. Any active observer's `combine` re-emits immediately on this write (a `StateFlow`
+-     * always notifies collectors on a `.value =` change), so `published ?: fetchFreshReadout()`
+-     * falls through to a genuine SDK read right away — no need to wait for that read's own 15s
+-     * recheck cadence, and no need to pre-populate a fresh value here ourselves.
+-     */
++    /** Revokes earlier reads and wakes observers even when the cache is already empty. */
+@@ -98 +95,8 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
 -    private val perAccount = mutableMapOf<String, MutableStateFlow<MigrationLiveReadout?>>()
 +    private class AccountReadout {
-+        val state = MutableStateFlow<MigrationLiveReadout?>(null)
++        val state = MutableStateFlow(MigrationReadoutObservation(null))
 +        var generation = 0L
 +    }
 +
 +    private val perAccount = mutableMapOf<String, AccountReadout>()
 +
 +    private fun entry(accountKeyId: String) = perAccount.getOrPut(accountKeyId, ::AccountReadout)
-@@ -101,2 +111 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
+@@ -101,2 +105 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
 -    private fun flowFor(accountKeyId: String): MutableStateFlow<MigrationLiveReadout?> =
 -        perAccount.getOrPut(accountKeyId) { MutableStateFlow(null) }
-+    override fun observe(accountKeyId: String): StateFlow<MigrationLiveReadout?> = entry(accountKeyId).state
-@@ -104 +113,2 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
++    override fun observe(accountKeyId: String): StateFlow<MigrationReadoutObservation> = entry(accountKeyId).state
+@@ -104 +107,2 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
 -    override fun observe(accountKeyId: String): StateFlow<MigrationLiveReadout?> = flowFor(accountKeyId)
 +    @Synchronized
 +    override fun beginRefresh(accountKeyId: String): Long = ++entry(accountKeyId).generation
-@@ -106,2 +116,4 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
+@@ -106,2 +110,4 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
 -    override fun publish(accountKeyId: String, readout: MigrationLiveReadout) {
 -        flowFor(accountKeyId).value = readout
 +    @Synchronized
 +    override fun publish(accountKeyId: String, generation: Long, readout: MigrationLiveReadout) {
 +        val entry = entry(accountKeyId)
-+        if (entry.generation == generation) entry.state.value = readout
-@@ -109,0 +122 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
++        if (entry.generation == generation) entry.state.value = entry.state.value.copy(readout = readout)
+@@ -109,0 +116 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
 +    @Synchronized
-@@ -111 +124,3 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
+@@ -111 +118,3 @@ class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
 -        flowFor(accountKeyId).value = null
 +        val entry = entry(accountKeyId)
 +        entry.generation++
-+        entry.state.value = null
++        entry.state.value = MigrationReadoutObservation(null, entry.state.value.invalidation + 1)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingKeystoneMigrationPcztsRepository.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingKeystoneMigrationPcztsRepository.kt
 index 34989b7de..2808f9205 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingKeystoneMigrationPcztsRepository.kt
@@ -8724,7 +8811,7 @@ index b0b3f2cd0..bda4f6870 100644
 @@ -143 +154,0 @@ class DebugStartMigrationE2EUseCase(
 -        private const val ERROR_MESSAGE_PREVIEW_LENGTH = 120
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/FinalizeMigrationScheduleUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/FinalizeMigrationScheduleUseCase.kt
-index a0d1b229d..c97f1f1e9 100644
+index a0d1b229d..198f7cd87 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/FinalizeMigrationScheduleUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/FinalizeMigrationScheduleUseCase.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.MigrationSchedule
@@ -8733,17 +8820,22 @@ index a0d1b229d..c97f1f1e9 100644
 -import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 @@ -8 +7,0 @@ import co.electriccoin.zcash.ui.common.model.migration.rateReferenceHeight
 -import co.electriccoin.zcash.ui.common.model.toStorageKeyId
-@@ -44 +43 @@ import kotlin.time.Duration.Companion.seconds
+@@ -9,0 +9 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
+@@ -44 +44 @@ import kotlin.time.Duration.Companion.seconds
 - * (hot-wallet confirm) pass `false` to match: the `migrationScheduler.schedule(...)` call above
 + * (hot-wallet confirm) pass `false` to match: the `migrationScheduler.scheduleAndAwait(...)` call above
-@@ -53,2 +51,0 @@ class FinalizeMigrationScheduleUseCase(
+@@ -53,2 +52,0 @@ class FinalizeMigrationScheduleUseCase(
 -    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
 -    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
-@@ -60 +57,2 @@ class FinalizeMigrationScheduleUseCase(
+@@ -56,0 +55 @@ class FinalizeMigrationScheduleUseCase(
++    private val migrationTransferStateRepository: MigrationTransferStateRepository,
+@@ -60 +59,2 @@ class FinalizeMigrationScheduleUseCase(
 -        mode: MigrationMode,
 +        sdk: OrchardMigrationSdk,
 +        accountKeyId: String,
-@@ -62,0 +61,8 @@ class FinalizeMigrationScheduleUseCase(
+@@ -62,0 +63,9 @@ class FinalizeMigrationScheduleUseCase(
++        migrationTransferStateRepository.clear(accountKeyId)
 +        // Protect the first proving anchor before waiting on a separate scheduler operation.
 +        // A failed enqueue leaves the already committed SDK plan and its sync session intact.
 +        val synchronizer = checkNotNull(
@@ -8752,16 +8844,16 @@ index a0d1b229d..c97f1f1e9 100644
 +        check(synchronizer.restartSyncSession()) { "Migration anchor retention is unavailable" }
 +        check(synchronizerProvider.isCurrentEngine(synchronizer)) { "Migration synchronizer changed" }
 +        migrationLog("FinalizeMigrationSchedule: sync-session restart accepted for anchor retention.")
-@@ -65 +70,0 @@ class FinalizeMigrationScheduleUseCase(
+@@ -65 +73,0 @@ class FinalizeMigrationScheduleUseCase(
 -        val sdk = getOrchardMigrationSdk()
-@@ -67,2 +72 @@ class FinalizeMigrationScheduleUseCase(
+@@ -67,2 +75 @@ class FinalizeMigrationScheduleUseCase(
 -        val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 -        logCommittedBoundaries()
 +        migrationLog("FinalizeMigrationSchedule: scheduling ${sched.transfers.size} committed transfer(s).")
-@@ -72 +76 @@ class FinalizeMigrationScheduleUseCase(
+@@ -72 +79 @@ class FinalizeMigrationScheduleUseCase(
 -        migrationScheduler.schedule(
 +        migrationScheduler.scheduleAndAwait(
-@@ -82,7 +85,0 @@ class FinalizeMigrationScheduleUseCase(
+@@ -82,7 +88,0 @@ class FinalizeMigrationScheduleUseCase(
 -        // The engine's anchor-retention floor is session-scoped and was computed BEFORE this plan
 -        // existed — restart the sync session now, before the chain crosses the plan's first
 -        // boundary, or that boundary's checkpoint is never created and its transfer can never be
@@ -8769,7 +8861,7 @@ index a0d1b229d..c97f1f1e9 100644
 -        // AnchorNotFound on the plan's first bucket).
 -        val restarted = synchronizerProvider.getSynchronizerOrNull()?.restartSyncSession() ?: false
 -        migrationLog("FinalizeMigrationSchedule: sync-session restart for anchor retention — restarted=$restarted")
-@@ -103,39 +99,0 @@ class FinalizeMigrationScheduleUseCase(
+@@ -103,39 +102,0 @@ class FinalizeMigrationScheduleUseCase(
 -    /**
 -     * Post-commit discoverability log (Issue 1): re-surface the engine's REAL per-transfer anchor
 -     * boundaries from the Kotlin side, right after the commit, so `grep MIGRATION_DIAG` shows the
@@ -9330,17 +9422,52 @@ index 000000000..2214d89ad
 +    }
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveMigrationLiveReadoutUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveMigrationLiveReadoutUseCase.kt
-index 7c9893c8a..ed6dcc8c8 100644
+index 7c9893c8a..c050e4cf5 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveMigrationLiveReadoutUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveMigrationLiveReadoutUseCase.kt
-@@ -5,0 +6 @@ import co.electriccoin.zcash.ui.common.repository.readUnreconciledLiveReadout
+@@ -5,0 +6,2 @@ import co.electriccoin.zcash.ui.common.repository.readUnreconciledLiveReadout
 +import kotlinx.coroutines.CancellationException
-@@ -39 +40 @@ class ObserveMigrationLiveReadoutUseCase(
++import kotlinx.coroutines.CoroutineDispatcher
+@@ -6,0 +9 @@ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -9 +12,2 @@ import kotlinx.coroutines.flow.Flow
+-import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.buffer
++import kotlinx.coroutines.flow.flatMapLatest
+@@ -12 +16 @@ import kotlinx.coroutines.flow.flowOn
+-import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.transform
+@@ -28 +32 @@ import kotlin.time.Duration.Companion.seconds
+- * The internal ticker re-fires the combine on every beat even when the cached value hasn't changed,
++ * The internal ticker re-emits the readout on every beat even when the cached value hasn't changed,
+@@ -33 +37 @@ import kotlin.time.Duration.Companion.seconds
+-class ObserveMigrationLiveReadoutUseCase(
++class ObserveMigrationLiveReadoutUseCase internal constructor(
+@@ -35,0 +40 @@ class ObserveMigrationLiveReadoutUseCase(
++    private val readDispatcher: CoroutineDispatcher,
+@@ -37,4 +42,4 @@ class ObserveMigrationLiveReadoutUseCase(
+-    operator fun invoke(accountKeyId: String): Flow<MigrationLiveReadout?> =
+-        combine(migrationTransferStateRepository.observe(accountKeyId), recheckTicker()) { published, _ -> published }
 -            .map { published -> published ?: fetchFreshReadout() }
-+            .map { published -> published ?: fetchFreshReadout(accountKeyId) }
-@@ -42,2 +43,6 @@ class ObserveMigrationLiveReadoutUseCase(
+-            .flowOn(Dispatchers.Default)
++    constructor(
++        migrationTransferStateRepository: MigrationTransferStateRepository,
++        getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
++    ) : this(migrationTransferStateRepository, getOrchardMigrationSdk, Dispatchers.Default)
+@@ -42,2 +47,17 @@ class ObserveMigrationLiveReadoutUseCase(
 -    private suspend fun fetchFreshReadout(): MigrationLiveReadout? =
 -        runCatching { getOrchardMigrationSdk().readUnreconciledLiveReadout() }.getOrNull()
++    @OptIn(ExperimentalCoroutinesApi::class)
++    operator fun invoke(accountKeyId: String): Flow<MigrationLiveReadout?> {
++        val observations = migrationTransferStateRepository.observe(accountKeyId)
++        return observations.flatMapLatest { published ->
++            recheckTicker().transform {
++                val readout = published.readout ?: fetchFreshReadout(accountKeyId)
++                if (observations.value == published) emit(readout)
++            }
++        }.buffer(0).flowOn(readDispatcher)
++    }
++
 +    internal fun invalidate(accountKeyId: String) = migrationTransferStateRepository.clear(accountKeyId)
 +
 +    private suspend fun fetchFreshReadout(accountKeyId: String): MigrationLiveReadout? =
@@ -10431,7 +10558,7 @@ index 71e0a2bda..1bb7c0639 100644
 +            loading = { isLoading -> if (isLoading && state.content == null) CircularScreenProgressIndicator() },
 +        ) { MigrationTransferInvalidView(it) }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
-index f2550b564..c02178f62 100644
+index f2550b564..45be14da2 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.MigrationState
@@ -10448,18 +10575,22 @@ index f2550b564..c02178f62 100644
 +import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestinationUseCase
 @@ -26 +30,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 -import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewArgs
-@@ -27,0 +32 @@ import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
+@@ -27,0 +32,5 @@ import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
 +import co.electriccoin.zcash.work.MigrationDriveOnce
-@@ -30,0 +36 @@ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.withContext
+@@ -30,0 +40 @@ import kotlinx.coroutines.flow.map
 +import java.util.UUID
-@@ -33,0 +40,2 @@ class MigrationTransferInvalidVM(
+@@ -33,0 +44,2 @@ class MigrationTransferInvalidVM(
 +    private val args: MigrationTransferInvalidArgs,
 +    private val migrationDriveOnce: MigrationDriveOnce,
-@@ -37,0 +46 @@ class MigrationTransferInvalidVM(
+@@ -37,0 +50 @@ class MigrationTransferInvalidVM(
 +    private val chooseTransport: GetMigrationPrivacyOrReviewDestinationUseCase,
-@@ -39,0 +49 @@ class MigrationTransferInvalidVM(
+@@ -39,0 +53 @@ class MigrationTransferInvalidVM(
 +    private val sourceEntryId: String? = null,
-@@ -40,0 +51,7 @@ class MigrationTransferInvalidVM(
+@@ -40,0 +55,7 @@ class MigrationTransferInvalidVM(
 +    private val recoveryId = UUID.randomUUID().toString()
 +
 +    override fun onCleared() {
@@ -10467,18 +10598,18 @@ index f2550b564..c02178f62 100644
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
-@@ -50 +67 @@ class MigrationTransferInvalidVM(
+@@ -50 +71 @@ class MigrationTransferInvalidVM(
 -        val reason: AttentionReason?,
 +        val reason: AttentionReason,
-@@ -54 +71 @@ class MigrationTransferInvalidVM(
+@@ -54 +75 @@ class MigrationTransferInvalidVM(
 -    private val recoveryInfo = MutableStateFlow(RecoveryInfo(null, null))
 +    private val recoveryInfo = MutableStateFlow<RecoveryInfo?>(null)
-@@ -56,0 +74,4 @@ class MigrationTransferInvalidVM(
+@@ -56,0 +78,4 @@ class MigrationTransferInvalidVM(
 +        load()
 +    }
 +
 +    fun load() {
-@@ -58,7 +79,9 @@ class MigrationTransferInvalidVM(
+@@ -58,7 +83,9 @@ class MigrationTransferInvalidVM(
 -            val sdk = getOrchardMigrationSdk()
 -            // getMigrationStateUnreconciled(), not getMigrationState(): this screen only reads,
 -            // never mutates (2026-08-07 read/write-separation design), and RequiresAttention's
@@ -10495,22 +10626,22 @@ index f2550b564..c02178f62 100644
 +                    recoveryInfo.value = RecoveryInfo(state.reason, getMigrationSnapshot(owner))
 +                }
 +            }
-@@ -70 +93 @@ class MigrationTransferInvalidVM(
+@@ -70 +97 @@ class MigrationTransferInvalidVM(
 -            .map { info -> buildState(info) }
 +            .map { info -> info?.let(::buildState) }
-@@ -79 +102 @@ class MigrationTransferInvalidVM(
+@@ -79 +106 @@ class MigrationTransferInvalidVM(
 -        val kind = reason?.toUiKind() ?: MigrationAttentionKind.TRANSFER_EXPIRED
 +        val kind = reason.toUiKind()
-@@ -81 +104 @@ class MigrationTransferInvalidVM(
+@@ -81 +108 @@ class MigrationTransferInvalidVM(
 -            if (snapshot != null && reason != null) {
 +            if (snapshot != null) {
-@@ -99 +122 @@ class MigrationTransferInvalidVM(
+@@ -99 +126 @@ class MigrationTransferInvalidVM(
 -            onContinue = ::onContinue,
 +            onContinue = { onContinue(info) },
-@@ -104 +127 @@ class MigrationTransferInvalidVM(
+@@ -104 +131 @@ class MigrationTransferInvalidVM(
 -    private fun onContinue() =
 +    private fun onContinue(info: RecoveryInfo) =
-@@ -106 +129,22 @@ class MigrationTransferInvalidVM(
+@@ -106 +133,32 @@ class MigrationTransferInvalidVM(
 -            val sdk = getOrchardMigrationSdk()
 +            val owner = args.accountKeyId
 +            if (restartMigrationScheduleRepository.find(owner, recoveryId) != null) {
@@ -10525,7 +10656,17 @@ index f2550b564..c02178f62 100644
 +                val state = sdk.getMigrationStateUnreconciled()
 +                requireCurrentOwner(owner)
 +                if (state is MigrationState.RequiresAttention && state.reason == info.reason) {
-+                    sdk.restartCurrentMigrationStep()
++                    currentCoroutineContext().ensureActive()
++                    withContext(NonCancellable) {
++                        requireCurrentOwner(owner)
++                        val restarted = sdk.restartCurrentMigrationStep()
++                        migrationDriveOnce.recordRetiredPlan(owner)
++                        if (restarted is MigrationRestartOutcome.Replanned) {
++                            val reviewed = ReviewedMigrationSchedule(restarted.schedule)
++                            restartMigrationScheduleRepository.set(owner, recoveryId, reviewed)
++                        }
++                        restarted
++                    }
 +                } else {
 +                    null
 +                }
@@ -10534,22 +10675,21 @@ index f2550b564..c02178f62 100644
 +                recoveryInfo.value = null
 +                return@execute
 +            }
-@@ -111 +155 @@ class MigrationTransferInvalidVM(
+@@ -111,6 +169,2 @@ class MigrationTransferInvalidVM(
 -            when (val outcome = sdk.restartCurrentMigrationStep()) {
-+            when (outcome) {
-@@ -113,3 +157,3 @@ class MigrationTransferInvalidVM(
+-                is MigrationRestartOutcome.Replanned -> {
 -                    val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 -                    restartMigrationScheduleRepository.set(accountKeyId, outcome.schedule)
 -                    navigationRouter.replace(MigrationReviewArgs(MigrationMode.AUTOMATIC))
-+                    val reviewed = ReviewedMigrationSchedule(outcome.schedule)
-+                    restartMigrationScheduleRepository.set(owner, recoveryId, reviewed)
-+                    continueReplan(owner)
-@@ -119 +163,3 @@ class MigrationTransferInvalidVM(
+-                }
++            when (outcome) {
++                is MigrationRestartOutcome.Replanned -> continueReplan(owner)
+@@ -119 +173,3 @@ class MigrationTransferInvalidVM(
 -                    navigationRouter.replace(MigrationSetupArgs)
 +                    navigationRouter.stageResultFrom(sourceEntryId) {
 +                        NavigationCommand.Replace(listOf(MigrationSetupArgs()))
 +                    }
-@@ -124 +170,16 @@ class MigrationTransferInvalidVM(
+@@ -124 +180,16 @@ class MigrationTransferInvalidVM(
 -    private fun onBack() = navigationRouter.back()
 +    private suspend fun continueReplan(owner: String) {
 +        val destination = chooseTransport(MigrationMode.AUTOMATIC, expectedOwner = owner, recoveryId = recoveryId)
@@ -12713,7 +12853,7 @@ index 9899c12bd..fed64ad27 100644
 @@ -7,0 +8 @@ data class MigrationSendingState(
 +    val canGoBack: Boolean = false,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
-index f6acbc6ca..9d794254e 100644
+index f6acbc6ca..b933914bf 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
@@ -12919,7 +13059,7 @@ index f6acbc6ca..9d794254e 100644
 +                if (!args.isRecoveryRetry) {
 +                    pendingMigrationTorFailureStorageProvider.store(args.accountKeyId, false)
 +                }
-@@ -209,0 +207,28 @@ class MigrationSendingVM(
+@@ -209,0 +207,27 @@ class MigrationSendingVM(
 +    private suspend fun sendWhenIdle(
 +        useTor: Boolean,
 +        singleEntry: Boolean,
@@ -12937,7 +13077,6 @@ index f6acbc6ca..9d794254e 100644
 +
 +    private suspend fun reportSubmitted(txId: TransactionId) {
 +        // Recovery bookkeeping can be retried by the driver. A failure here must keep the known broadcast result.
-+        migrationFollowUp("schedule next transfer") { scheduleNextMigrationWindow(args.accountKeyId) }
 +        val snapshot = migrationFollowUp("read completion") { getMigrationSnapshot(args.accountKeyId) }
 +        val route =
 +            if (snapshot?.areAllMined == true) {
@@ -12948,17 +13087,17 @@ index f6acbc6ca..9d794254e 100644
 +        openResult(route, replace = true)
 +    }
 +
-@@ -211,3 +236,2 @@ class MigrationSendingVM(
+@@ -211,3 +235,2 @@ class MigrationSendingVM(
 -     * The original readiness/retry loop, unchanged — runs entirely inside the caller's
 -     * [MigrationDriveOnce.withExclusiveAccess] block (2026-08-06 DRIVE_LOCK bypass fix), so a
 -     * background worker/live-driver step can never interleave with it.
 +     * Runs under [MigrationDriveOnce.withExclusiveAccess] so the background driver cannot
 +     * interleave with a retry or advance its proposed transfer.
-@@ -216 +239,0 @@ class MigrationSendingVM(
+@@ -216 +238,0 @@ class MigrationSendingVM(
 -        sdk: OrchardMigrationSdk,
-@@ -217,0 +241 @@ class MigrationSendingVM(
+@@ -217,0 +240 @@ class MigrationSendingVM(
 +        singleEntry: Boolean,
-@@ -221,7 +245,2 @@ class MigrationSendingVM(
+@@ -221,7 +244,2 @@ class MigrationSendingVM(
 -        while ((
 -                outcome == null ||
 -                    outcome is TransferAttemptOutcome.NothingDue ||
@@ -12968,7 +13107,7 @@ index f6acbc6ca..9d794254e 100644
 -        ) {
 +        var canRetry = true
 +        while (canRetry && outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS) {
-@@ -229,3 +248,18 @@ class MigrationSendingVM(
+@@ -229,3 +247,21 @@ class MigrationSendingVM(
 -            withContext(NonCancellable) {
 -                outcome = sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
 -                migrationLog("SendingVM: attempt=${attempt + 1} outcome=$outcome")
@@ -12985,12 +13124,15 @@ index f6acbc6ca..9d794254e 100644
 +                        NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true
 +                    )
 +                    migrationDriveOnce.recordCrossingOutcome(args.accountKeyId, result)
++                    if ((result as? TransferAttemptOutcome.Executed)?.result is TransferResult.Success) {
++                        migrationFollowUp("schedule next transfer") { scheduleNextMigrationWindow(args.accountKeyId) }
++                    }
 +                    outcome = result
 +                    canRetry = !singleEntry
 +                    logAttempt(attempt + 1, result)
 +                    result
 +                }
-@@ -237,0 +272,18 @@ class MigrationSendingVM(
+@@ -237,0 +274,18 @@ class MigrationSendingVM(
 +    private fun canEnterSend(): Boolean {
 +        val selected = accounts?.allAccounts?.value?.firstOrNull { it.isSelected }
 +            ?.sdkAccount?.accountUuid?.toStorageKeyId()
@@ -13009,7 +13151,7 @@ index f6acbc6ca..9d794254e 100644
 +            (row.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight
 +    }
 +
-@@ -242,0 +295,30 @@ class MigrationSendingVM(
+@@ -242,0 +297,30 @@ class MigrationSendingVM(
 +
 +private suspend fun MigrationDriveOnce.mayBroadcastFor(args: MigrationSendingArgs, sdk: OrchardMigrationSdk): Boolean =
 +    !args.isRecoveryRetry || mayBroadcastCrossing(sdk)
@@ -13328,7 +13470,7 @@ index 000000000..66a802200
 +        if (isRemoved(accountKeyId)) null else block()
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
-index 79bb58513..15797ddf0 100644
+index 79bb58513..57113dd18 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 @@ -3 +3,2 @@ package co.electriccoin.zcash.work
@@ -13416,7 +13558,7 @@ index 79bb58513..15797ddf0 100644
 +
 +    // The SDK persists Superseded before returning Replan. A later read cannot retrieve that decision.
 +    internal suspend fun readMigrationDecision(
-@@ -100,3 +121,23 @@ class MigrationDriveOnce(
+@@ -100,3 +121,22 @@ class MigrationDriveOnce(
 -        allowForcedBroadcastWindow: Boolean = false,
 -        driveByLiveLoop: Boolean = false,
 -    ): DriveOnceResult {
@@ -13430,10 +13572,9 @@ index 79bb58513..15797ddf0 100644
 +            if (decision?.step == MigrationAdvanceStep.Replan) {
 +                onReplan()
 +                // The driver lock drains before account deletion or wallet reset proceeds.
-+                if (permitsForeground(accountKeyId)) clearPendingTorFailure(accountKeyId)
++                if (permitsForeground(accountKeyId)) recordRetiredPlan(accountKeyId)
 +                MigrationAccountRetirement.admit(accountKeyId) {
 +                    if (!resetProgress.isPending.value) {
-+                        migrationTransferStateRepository.clear(accountKeyId)
 +                        notifyReplan(accountKeyId)
 +                    }
 +                }
@@ -13443,7 +13584,7 @@ index 79bb58513..15797ddf0 100644
 +    }
 +
 +    suspend fun run(sdk: OrchardMigrationSdk, accountKeyId: String): DriveOnceResult {
-@@ -107,12 +148,5 @@ class MigrationDriveOnce(
+@@ -107,12 +147,5 @@ class MigrationDriveOnce(
 -        liveLoopActive = driveByLiveLoop
 -        try {
 -            // This IS a run — stamp the heartbeat regardless of which caller drove it, so the
@@ -13461,7 +13602,7 @@ index 79bb58513..15797ddf0 100644
 +                MigrationAccountRetirement.blocks(accountKeyId) -> DriveOnceResult.RemovalManaged
 +                resetProgress.isPending.value -> DriveOnceResult.Terminal
 +                else -> driveCurrentStep(sdk, accountKeyId)
-@@ -120,6 +154,4 @@ class MigrationDriveOnce(
+@@ -120,6 +153,4 @@ class MigrationDriveOnce(
 -            val step = result.step
 -            migrationLog("MigrationDriveOnce: run start account=$accountKeyId step=$step")
 -            return when (step) {
@@ -13472,7 +13613,7 @@ index 79bb58513..15797ddf0 100644
 +            DRIVE_LOCK.unlock()
 +        }
 +    }
-@@ -127,4 +159,15 @@ class MigrationDriveOnce(
+@@ -127,4 +158,15 @@ class MigrationDriveOnce(
 -                is MigrationAdvanceStep.Rebuild -> {
 -                    rebuildRun(sdk, accountKeyId, step.transferId)
 -                    DriveOnceResult.Terminal
@@ -13492,7 +13633,7 @@ index 79bb58513..15797ddf0 100644
 +            MigrationAdvanceStep.Complete -> {
 +                handleCompleteStep(sdk, applicationContext, accountKeyId, migrationNotifier)
 +            }
-@@ -132,4 +175,4 @@ class MigrationDriveOnce(
+@@ -132,4 +174,4 @@ class MigrationDriveOnce(
 -                MigrationAdvanceStep.Replan -> {
 -                    replanRun(sdk, accountKeyId)
 -                    DriveOnceResult.Terminal
@@ -13501,40 +13642,40 @@ index 79bb58513..15797ddf0 100644
 +                rebuildRun(sdk, accountKeyId)
 +                DriveOnceResult.Terminal
 +            }
-@@ -137,3 +180 @@ class MigrationDriveOnce(
+@@ -137,3 +179 @@ class MigrationDriveOnce(
 -                is MigrationAdvanceStep.Prove -> {
 -                    syncRun(sdk, accountKeyId, allowForcedBroadcastWindow)
 -                }
 +            MigrationAdvanceStep.Replan -> DriveOnceResult.Terminal
-@@ -141,3 +182,3 @@ class MigrationDriveOnce(
+@@ -141,3 +181,3 @@ class MigrationDriveOnce(
 -                MigrationAdvanceStep.Reevaluate -> {
 -                    syncRun(sdk, accountKeyId, allowForcedBroadcastWindow)
 -                }
 +            is MigrationAdvanceStep.Prove -> {
 +                syncRun(sdk, accountKeyId)
 +            }
-@@ -145,3 +186,3 @@ class MigrationDriveOnce(
+@@ -145,3 +185,3 @@ class MigrationDriveOnce(
 -                is MigrationAdvanceStep.Broadcast -> {
 -                    broadcastRun(sdk, accountKeyId, step.transferId, allowForcedBroadcastWindow)
 -                }
 +            MigrationAdvanceStep.Reevaluate -> {
 +                syncRun(sdk, accountKeyId)
 +            }
-@@ -149,3 +190,3 @@ class MigrationDriveOnce(
+@@ -149,3 +189,3 @@ class MigrationDriveOnce(
 -                MigrationAdvanceStep.Waiting -> {
 -                    waitingRun(sdk, accountKeyId)
 -                }
 +            is MigrationAdvanceStep.Broadcast -> {
 +                broadcastRun(sdk, accountKeyId, step.transferId)
 +            }
-@@ -153,3 +194,3 @@ class MigrationDriveOnce(
+@@ -153,3 +193,3 @@ class MigrationDriveOnce(
 -                is MigrationAdvanceStep.PausedForNetworkUpgrade -> {
 -                    waitingRun(sdk, accountKeyId)
 -                }
 +            MigrationAdvanceStep.Waiting -> {
 +                waitingRun(sdk, accountKeyId, result.next)
 +            }
-@@ -157,4 +198,7 @@ class MigrationDriveOnce(
+@@ -157,4 +197,7 @@ class MigrationDriveOnce(
 -                is MigrationAdvanceStep.InterruptedByNetworkUpgrade -> {
 -                    interruptedRun(sdk, accountKeyId, step.activationHeight)
 -                    DriveOnceResult.Terminal
@@ -13546,32 +13687,32 @@ index 79bb58513..15797ddf0 100644
 +            is MigrationAdvanceStep.InterruptedByNetworkUpgrade -> {
 +                interruptedRun(sdk, accountKeyId, step.activationHeight)
 +                DriveOnceResult.Terminal
-@@ -162,2 +205,0 @@ class MigrationDriveOnce(
+@@ -162,2 +204,0 @@ class MigrationDriveOnce(
 -        } finally {
 -            DRIVE_LOCK.unlock()
-@@ -176 +218 @@ class MigrationDriveOnce(
+@@ -176 +217 @@ class MigrationDriveOnce(
 -    suspend fun <T> withExclusiveAccess(block: suspend () -> T): T? {
 +    suspend fun <T> withExclusiveAccess(accountKeyId: String, block: suspend () -> T): T? {
-@@ -181 +223 @@ class MigrationDriveOnce(
+@@ -181 +222 @@ class MigrationDriveOnce(
 -            return block()
 +            return if (permitsForeground(accountKeyId)) block() else null
-@@ -195 +237,5 @@ class MigrationDriveOnce(
+@@ -195 +236,5 @@ class MigrationDriveOnce(
 -    private suspend fun waitingRun(sdk: OrchardMigrationSdk, accountKeyId: String): DriveOnceResult {
 +    private suspend fun waitingRun(
 +        sdk: OrchardMigrationSdk,
 +        accountKeyId: String,
 +        peek: MigrationPeek?,
 +    ): DriveOnceResult {
-@@ -205 +251 @@ class MigrationDriveOnce(
+@@ -205 +250 @@ class MigrationDriveOnce(
 -                syncRun(sdk, accountKeyId, allowForcedBroadcastWindow = false)
 +                syncRun(sdk, accountKeyId)
-@@ -210 +256 @@ class MigrationDriveOnce(
+@@ -210 +255 @@ class MigrationDriveOnce(
 -                DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
 +                DriveOnceResult.NextWake(nextWakeDelay(sdk, peek))
-@@ -219 +265 @@ class MigrationDriveOnce(
+@@ -219 +264 @@ class MigrationDriveOnce(
 -                syncRun(sdk, accountKeyId, allowForcedBroadcastWindow = false)
 +                syncRun(sdk, accountKeyId)
-@@ -224,8 +270,2 @@ class MigrationDriveOnce(
+@@ -224,8 +269,2 @@ class MigrationDriveOnce(
 -    /**
 -     * A sync (prove) run: syncToTip + finalizeReadyTransfers + reconcile, gated by the
 -     * post-broadcast privacy buffer. Afterwards the engine is asked again: a ready PREPARATION
@@ -13582,9 +13723,9 @@ index 79bb58513..15797ddf0 100644
 -     */
 +    /** Syncs and proves after the post-broadcast gap, then schedules any broadcast for a later wake. */
 +    @Suppress("ReturnCount") // Defer unavailable or retired engine work before entering proof.
-@@ -235 +274,0 @@ class MigrationDriveOnce(
+@@ -235 +273,0 @@ class MigrationDriveOnce(
 -        allowForcedBroadcastWindow: Boolean,
-@@ -237 +276,6 @@ class MigrationDriveOnce(
+@@ -237 +275,6 @@ class MigrationDriveOnce(
 -        if (sdk.isSyncBlocked().first()) {
 +        val synchronizer = synchronizerProvider.synchronizer.value?.takeIf(synchronizerProvider::isCurrentEngine)
 +            ?: return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
@@ -13592,12 +13733,10 @@ index 79bb58513..15797ddf0 100644
 +        val isBlocked = withTimeoutOrNull(STATUS_READ_TIMEOUT) { sdk.isSyncBlocked().firstOrNull() }
 +        if (isBlocked == null || !stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
 +        if (isBlocked) {
-@@ -239 +283 @@ class MigrationDriveOnce(
+@@ -239 +282,9 @@ class MigrationDriveOnce(
 -            return DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration()))
 +            return DriveOnceResult.NextWake(maxOf(REARM_FLOOR, sdk.privacySyncBufferDuration()))
-@@ -241,2 +285,10 @@ class MigrationDriveOnce(
--        val burst = synchronizerProvider.getSynchronizerOrNull()?.syncToTip(timeout = SYNC_TIMEOUT)
--        migrationLog("MigrationDriveOnce: syncToTip result=$burst")
++        }
 +        var burst: Synchronizer.SyncBurstResult? = null
 +        try {
 +            burst = synchronizer.syncToTip(timeout = SYNC_TIMEOUT)
@@ -13605,17 +13744,19 @@ index 79bb58513..15797ddf0 100644
 +            if (!burst.rejectedBeforeStart()) {
 +                withContext(NonCancellable) { recordNetworkActivity() }
 +            }
-+        }
+@@ -241,2 +292,2 @@ class MigrationDriveOnce(
+-        val burst = synchronizerProvider.getSynchronizerOrNull()?.syncToTip(timeout = SYNC_TIMEOUT)
+-        migrationLog("MigrationDriveOnce: syncToTip result=$burst")
 +        migrationLog("MigrationDriveOnce: syncToTip outcome=$burst")
 +        if (!stillOwnsSync() || burst.rejectedBeforeStart()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-@@ -244,0 +297 @@ class MigrationDriveOnce(
+@@ -244,0 +296 @@ class MigrationDriveOnce(
 +        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-@@ -250 +303,3 @@ class MigrationDriveOnce(
+@@ -250 +302,3 @@ class MigrationDriveOnce(
 -        if (sdk.reconcileInvalidations()) {
 +        val invalidated = sdk.reconcileInvalidations()
 +        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
 +        return if (invalidated) {
-@@ -256 +311,15 @@ class MigrationDriveOnce(
+@@ -256 +310,15 @@ class MigrationDriveOnce(
 -            return DriveOnceResult.Terminal
 +            DriveOnceResult.Terminal
 +        } else {
@@ -13632,13 +13773,13 @@ index 79bb58513..15797ddf0 100644
 +        val nextStep = decision?.step
 +        if (!stillOwnsSync() && nextStep != MigrationAdvanceStep.Replan) {
 +            return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-@@ -258 +327,2 @@ class MigrationDriveOnce(
+@@ -258 +326,2 @@ class MigrationDriveOnce(
 -        lastNetworkActivity.stampNow()
 +        return when (nextStep) {
 +            MigrationAdvanceStep.Replan -> DriveOnceResult.Terminal
-@@ -260 +329,0 @@ class MigrationDriveOnce(
+@@ -260 +328,0 @@ class MigrationDriveOnce(
 -        return when (val nextStep = sdk.nextStep()?.step) {
-@@ -262,17 +331,2 @@ class MigrationDriveOnce(
+@@ -262,17 +330,2 @@ class MigrationDriveOnce(
 -                // §2.1 same-beat check: key off the ENGINE-NAMED transferId nextStep() just
 -                // returned, not a schedule-order scan (nextDueUnsentIsPreparation's earliestUnsent
 -                // could name a different transaction than the one the engine actually served,
@@ -13658,10 +13799,10 @@ index 79bb58513..15797ddf0 100644
 -                }
 +                migrationLog("MigrationDriveOnce: sync done. Broadcast deferred.")
 +                DriveOnceResult.NextWake(sdk.privacySyncBufferDuration())
-@@ -282 +336 @@ class MigrationDriveOnce(
+@@ -282 +335 @@ class MigrationDriveOnce(
 -                handleCompleteStep(sdk, accountKeyId) { completeRun(accountKeyId) }
 +                handleCompleteStep(sdk, applicationContext, accountKeyId, migrationNotifier)
-@@ -286,11 +340 @@ class MigrationDriveOnce(
+@@ -286,11 +339 @@ class MigrationDriveOnce(
 -                rebuildRun(sdk, accountKeyId, nextStep.transferId)
 -                DriveOnceResult.Terminal
 -            }
@@ -13674,7 +13815,7 @@ index 79bb58513..15797ddf0 100644
 -                // sdk.nextStep() already marks the migration Superseded either way.
 -                replanRun(sdk, accountKeyId)
 +                rebuildRun(sdk, accountKeyId)
-@@ -307,3 +351,32 @@ class MigrationDriveOnce(
+@@ -307,3 +350,37 @@ class MigrationDriveOnce(
 -                migrationLog("MigrationDriveOnce: sync done, next=$nextStep — re-arming.")
 -                surfaceUnprovableBlocker(sdk, accountKeyId, sdk.getMigrationTransferStates())
 -                DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
@@ -13704,13 +13845,18 @@ index 79bb58513..15797ddf0 100644
 +        ) == BroadcastPreflight.BROADCAST
 +    }
 +
++    internal suspend fun recordRetiredPlan(accountKeyId: String) {
++        clearPendingTorFailure(accountKeyId)
++        migrationTransferStateRepository.clear(accountKeyId)
++    }
++
 +    internal suspend fun recordCrossingOutcome(accountKeyId: String, outcome: TransferAttemptOutcome) {
 +        if (outcome is TransferAttemptOutcome.Executed) {
 +            migrationTransferStateRepository.clear(accountKeyId)
 +            if (outcome.result is TransferResult.Success) {
 +                clearPendingTorFailure(accountKeyId)
 +                recordNetworkActivity()
-@@ -314 +387,23 @@ class MigrationDriveOnce(
+@@ -314 +391,23 @@ class MigrationDriveOnce(
 -    @Suppress("ReturnCount", "LongMethod", "CyclomaticComplexMethod")
 +    @Suppress("TooGenericExceptionCaught") // An acknowledged native result remains authoritative.
 +    private suspend fun recordNetworkActivity() {
@@ -13735,9 +13881,9 @@ index 79bb58513..15797ddf0 100644
 +        }
 +    }
 +
-@@ -319 +413,0 @@ class MigrationDriveOnce(
+@@ -319 +417,0 @@ class MigrationDriveOnce(
 -        allowForcedBroadcastWindow: Boolean,
-@@ -321,83 +415,11 @@ class MigrationDriveOnce(
+@@ -321,83 +419,11 @@ class MigrationDriveOnce(
 -        val states = sdk.getMigrationTransferStates()
 -        val est = sdk.estimatedChainTip()
 -        // The transaction the ENGINE already named via nextStep()'s own Broadcast(transferId) —
@@ -13832,7 +13978,7 @@ index 79bb58513..15797ddf0 100644
 +            DriveOnceResult.NextWake(sdk.privacySyncBufferDuration())
 +        } else {
 +            attemptBroadcast(sdk, accountKeyId, transferId, candidate)
-@@ -405,13 +426,0 @@ class MigrationDriveOnce(
+@@ -405,13 +430,0 @@ class MigrationDriveOnce(
 -        return attemptBroadcast(sdk, accountKeyId, nextCandidate)
 -    }
 -
@@ -13846,11 +13992,11 @@ index 79bb58513..15797ddf0 100644
 -        val elapsed = (Clock.System.now().epochSeconds - last.epochSecond).seconds
 -        val remaining = privacyBuffer - elapsed
 -        return if (remaining.isPositive()) remaining else Duration.ZERO
-@@ -423,0 +433 @@ class MigrationDriveOnce(
+@@ -423,0 +437 @@ class MigrationDriveOnce(
 +        transferId: Long,
-@@ -427,0 +438 @@ class MigrationDriveOnce(
+@@ -427,0 +442 @@ class MigrationDriveOnce(
 +        var replanned = false
-@@ -429,6 +440,3 @@ class MigrationDriveOnce(
+@@ -429,6 +444,3 @@ class MigrationDriveOnce(
 -        // Hard timeout around the whole broadcast attempt: a cold-bootstrapping Tor client can
 -        // hang the submit indefinitely (observed live: tx stuck in-flight 10+ minutes until the
 -        // WorkManager execution ceiling killed the worker and nothing re-armed). On timeout the
@@ -13860,7 +14006,7 @@ index 79bb58513..15797ddf0 100644
 +        // Bound cancellable work. The endpoint lease remains held while an entered synchronous
 +        // Tor SDK call returns. After a timeout, the SDK's pending-transfer and duplicate checks
 +        // reconcile any server-side submission before advancing the plan.
-@@ -438 +446,13 @@ class MigrationDriveOnce(
+@@ -438 +450,13 @@ class MigrationDriveOnce(
 -                    sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
 +                    submissionTransport.submit(accountKeyId) { currentSdk ->
 +                        val decision = readMigrationDecision(currentSdk, accountKeyId, onReplan = { replanned = true })
@@ -13875,25 +14021,25 @@ index 79bb58513..15797ddf0 100644
 +                            TransferAttemptOutcome.NothingDue
 +                        }
 +                    } ?: TransferAttemptOutcome.NothingDue
-@@ -440 +460,4 @@ class MigrationDriveOnce(
+@@ -440 +464,4 @@ class MigrationDriveOnce(
 -            } ?: run {
 +            }
 +        if (replanned) return DriveOnceResult.Terminal
 +        return when (outcome) {
 +            null -> {
-@@ -444 +467 @@ class MigrationDriveOnce(
+@@ -444 +471 @@ class MigrationDriveOnce(
 -                return DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = REARM_FLOOR))
 +                scheduleNextWake(sdk, accountKeyId, floor = REARM_FLOOR)
-@@ -446 +469 @@ class MigrationDriveOnce(
+@@ -446 +473 @@ class MigrationDriveOnce(
 -        return when (outcome) {
 +
-@@ -449,3 +472,2 @@ class MigrationDriveOnce(
+@@ -449,3 +476,2 @@ class MigrationDriveOnce(
 -                val delay = reArm(sdk, accountKeyId)
 -                migrationLog("MigrationDriveOnce: NothingDue — re-armed for the next window.")
 -                DriveOnceResult.ReArmed(delay)
 +                migrationLog("MigrationDriveOnce: NothingDue — waiting for the next window.")
 +                scheduleNextWake(sdk, accountKeyId)
-@@ -458,5 +480,2 @@ class MigrationDriveOnce(
+@@ -458,5 +484,2 @@ class MigrationDriveOnce(
 -                migrationLog(
 -                    "MigrationDriveOnce: AwaitingProof for ${outcome.transferId} despite a Broadcast step — " +
 -                        "re-arming."
@@ -13901,11 +14047,11 @@ index 79bb58513..15797ddf0 100644
 -                DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = REARM_FLOOR))
 +                migrationLog("MigrationDriveOnce: broadcast is awaiting proof. Scheduling a wake.")
 +                scheduleNextWake(sdk, accountKeyId, floor = REARM_FLOOR)
-@@ -465,0 +485,3 @@ class MigrationDriveOnce(
+@@ -465,0 +489,3 @@ class MigrationDriveOnce(
 +                withContext(NonCancellable) {
 +                    recordCrossingOutcome(accountKeyId, outcome)
 +                }
-@@ -476,0 +499,13 @@ class MigrationDriveOnce(
+@@ -476,0 +503,13 @@ class MigrationDriveOnce(
 +    @Suppress("TooGenericExceptionCaught") // The reported submission remains authoritative if preference storage fails.
 +    private suspend fun clearPendingTorFailure(accountKeyId: String) {
 +        try {
@@ -13919,7 +14065,7 @@ index 79bb58513..15797ddf0 100644
 +        }
 +    }
 +
-@@ -487,8 +522,3 @@ class MigrationDriveOnce(
+@@ -487,8 +526,3 @@ class MigrationDriveOnce(
 -                migrationLog("MigrationDriveOnce: sent — txId=${result.txId.txIdString()}")
 -                // Classify zip318_kind immediately rather than waiting on the mempool watcher or a
 -                // later rescan — our own broadcast path already stores `raw` locally, which makes
@@ -13931,7 +14077,7 @@ index 79bb58513..15797ddf0 100644
 +                migrationLog("MigrationDriveOnce: sent a migration transaction.")
 +                // The SDK's explicit enhancement is a remote exact-ID lookup on the general wallet
 +                // route. Keep the crossing on its chosen route and read live migration progress locally.
-@@ -511,10 +541,2 @@ class MigrationDriveOnce(
+@@ -511,10 +545,2 @@ class MigrationDriveOnce(
 -                    // Prep fast-track: whole ready prep batches go back-to-back — no send spacing
 -                    // between preparations (one logical tree, in-pool, nothing to de-correlate).
 -                    // CROSSINGS take the opposite rule: never two sends closer than the privacy
@@ -13944,64 +14090,64 @@ index 79bb58513..15797ddf0 100644
 -                    // the crossings' anchor boundaries — the exact tx9 latency condition (review H1).
 +                    // A due preparation can wake at the earliest permitted time. The next generic
 +                    // submission will still recheck quiet because the SDK can select a crossing.
-@@ -522,2 +544,2 @@ class MigrationDriveOnce(
+@@ -522,2 +548,2 @@ class MigrationDriveOnce(
 -                        scheduleUnlessLiveLoop(accountKeyId, PREP_FAST_TRACK_REARM)
 -                        migrationLog("MigrationDriveOnce: ready preparation next — chaining in $PREP_FAST_TRACK_REARM")
 +                        val delay = maxOf(PREP_FAST_TRACK_REARM, sdk.privacySyncBufferDuration())
 +                        migrationLog("MigrationDriveOnce: ready preparation next — waking after $delay")
-@@ -531 +553 @@ class MigrationDriveOnce(
+@@ -531 +557 @@ class MigrationDriveOnce(
 -                        DriveOnceResult.ReArmed(PREP_FAST_TRACK_REARM, respectAntiSpinFloor = false)
 +                        DriveOnceResult.NextWake(delay, respectAntiSpinFloor = false)
-@@ -533 +554,0 @@ class MigrationDriveOnce(
+@@ -533 +558,0 @@ class MigrationDriveOnce(
 -                        val delay = reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration())
-@@ -541 +562 @@ class MigrationDriveOnce(
+@@ -541 +566 @@ class MigrationDriveOnce(
 -                        DriveOnceResult.ReArmed(delay)
 +                        scheduleNextWake(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration())
-@@ -544 +564,0 @@ class MigrationDriveOnce(
+@@ -544 +568,0 @@ class MigrationDriveOnce(
 -                    migrationNotifier.notifyMigrationComplete(accountKeyId)
-@@ -548,3 +568,2 @@ class MigrationDriveOnce(
+@@ -548,3 +572,2 @@ class MigrationDriveOnce(
 -                    val delay = reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration())
 -                    migrationLog("MigrationDriveOnce: all transfers sent — completion sweep armed.")
 -                    DriveOnceResult.ReArmed(delay)
 +                    migrationLog("MigrationDriveOnce: all transfers sent — completion check due next.")
 +                    scheduleNextWake(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration())
-@@ -560,3 +579 @@ class MigrationDriveOnce(
+@@ -560,3 +583 @@ class MigrationDriveOnce(
 -                    // Persist a flag so app-open reconciliation (CheckMigrationRecoveryUseCase)
 -                    // routes back through the Sending screen instead of the generic
 -                    // manual-confirmation path, and surface a distinct notification.
 +                    // Keep the owner's next broadcast held for a fresh authorized retry in Progress.
-@@ -599 +616 @@ class MigrationDriveOnce(
+@@ -599 +620 @@ class MigrationDriveOnce(
 -                DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
 +                scheduleNextWake(sdk, accountKeyId)
-@@ -612 +629 @@ class MigrationDriveOnce(
+@@ -612 +633 @@ class MigrationDriveOnce(
 -     * The engine wants [transferId] rebuilt (expired today; unprovable-anchor too once the engine
 +     * The engine wants a transfer rebuilt (expired today; unprovable-anchor too once the engine
-@@ -617 +634 @@ class MigrationDriveOnce(
+@@ -617 +638 @@ class MigrationDriveOnce(
 -    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String, transferId: Long) {
 +    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String) {
-@@ -619 +636 @@ class MigrationDriveOnce(
+@@ -619 +640 @@ class MigrationDriveOnce(
 -        migrationLog("MigrationDriveOnce: engine requests Rebuild{$transferId} — user-driven reschedule required.")
 +        migrationLog("MigrationDriveOnce: engine requests a rebuild. The user must reschedule.")
-@@ -630 +647 @@ class MigrationDriveOnce(
+@@ -630 +651 @@ class MigrationDriveOnce(
 -     * single [transferId][MigrationAdvanceStep.Rebuild.transferId] to point at; the entire plan
 +     * single transfer to point at. The entire plan
-@@ -635,2 +652 @@ class MigrationDriveOnce(
+@@ -635,2 +656 @@ class MigrationDriveOnce(
 -    private suspend fun replanRun(sdk: OrchardMigrationSdk, accountKeyId: String) {
 -        val snapshot = sdk.snapshot()
 +    private fun notifyReplan(accountKeyId: String) {
-@@ -640,5 +656 @@ class MigrationDriveOnce(
+@@ -640,5 +660 @@ class MigrationDriveOnce(
 -        migrationNotifier.notifyRescheduleRequired(
 -            accountKeyId,
 -            (snapshot?.nextPending?.index?.plus(1)) ?: 1,
 -            snapshot?.totalCount ?: 0,
 -        )
 +        migrationNotifier.notifyRetiredPlan(accountKeyId)
-@@ -657,2 +669,2 @@ class MigrationDriveOnce(
+@@ -657,2 +673,2 @@ class MigrationDriveOnce(
 -            "MigrationDriveOnce: the NU7 activation ($activationHeight) interrupted the run — cancelling it, " +
 -                "the user is offered a new migration. (account=$accountKeyId)"
 +            "MigrationDriveOnce: the NU7 activation ($activationHeight) interrupted the run. " +
 +                "Cancelling it and offering a new migration."
-@@ -660,7 +672,9 @@ class MigrationDriveOnce(
+@@ -660,7 +676,8 @@ class MigrationDriveOnce(
 -        sdk.cancelMigrationRun()
 -        migrationUpgradeNotice.markPending(accountKeyId)
 -    }
@@ -14013,25 +14159,24 @@ index 79bb58513..15797ddf0 100644
 +        withContext(NonCancellable) {
 +            if (permitsForeground(accountKeyId)) {
 +                sdk.cancelMigrationRun()
-+                clearPendingTorFailure(accountKeyId)
-+                migrationTransferStateRepository.clear(accountKeyId)
++                recordRetiredPlan(accountKeyId)
 +                migrationUpgradeNotice.markPending(accountKeyId)
 +            }
 +        }
-@@ -682,0 +697 @@ class MigrationDriveOnce(
+@@ -682,0 +700 @@ class MigrationDriveOnce(
 +        isStillAllowed: () -> Boolean = { true },
-@@ -684 +699,2 @@ class MigrationDriveOnce(
+@@ -684 +702,2 @@ class MigrationDriveOnce(
 -        val stuck = states?.transfers?.firstOrNull { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } ?: return
 +        val blocked = states?.transfers?.any { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } ?: false
 +        if (!blocked || !isStillAllowed()) return
-@@ -686,4 +702,2 @@ class MigrationDriveOnce(
+@@ -686,4 +705,2 @@ class MigrationDriveOnce(
 -        migrationLog(
 -            "MigrationDriveOnce: transfer ${stuck.id} blocked on an unprovable anchor — user-driven reschedule " +
 -                "required."
 -        )
 +        if (!isStillAllowed()) return
 +        migrationLog("MigrationDriveOnce: an unprovable anchor requires the user to reschedule.")
-@@ -697,12 +711,12 @@ class MigrationDriveOnce(
+@@ -697,12 +714,12 @@ class MigrationDriveOnce(
 -    /**
 -     * Every WorkManager (re)schedule funnels through here so [liveLoopActive] gates it in one
 -     * place. While the live driver drives this call, it will locally `delay(...)` on the returned
@@ -14056,7 +14201,7 @@ index 79bb58513..15797ddf0 100644
 +            DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
 +        } else {
 +            DriveOnceResult.NextWake(nextWakeDelay(sdk, decision?.next, floor))
-@@ -712,12 +726,2 @@ class MigrationDriveOnce(
+@@ -712,12 +729,2 @@ class MigrationDriveOnce(
 -    /**
 -     * The "when?" half of the loop (core sync call 2026-08-05 §2.4's end-state): one future run
 -     * at the engine's own next execution point ([MigrationPeek], from a fresh [OrchardMigrationSdk.nextStep]
@@ -14071,16 +14216,16 @@ index 79bb58513..15797ddf0 100644
 -    private suspend fun reArm(
 +    /** Combines an already read SDK projection with the wallet's privacy quiet gap. */
 +    private suspend fun nextWakeDelay(
-@@ -725 +729 @@ class MigrationDriveOnce(
+@@ -725 +732 @@ class MigrationDriveOnce(
 -        accountKeyId: String,
 +        peek: MigrationPeek?,
-@@ -730 +734 @@ class MigrationDriveOnce(
+@@ -730 +737 @@ class MigrationDriveOnce(
 -        val peek = sdk.nextStep()?.next
 +        val activity = lastNetworkActivity.latestObserved ?: lastNetworkActivity.get()
-@@ -736 +740 @@ class MigrationDriveOnce(
+@@ -736 +743 @@ class MigrationDriveOnce(
 -                lastActivityEpochSeconds = lastNetworkActivity.get()?.epochSecond,
 +                lastActivityEpochSeconds = activity?.epochSecond,
-@@ -742,11 +746,2 @@ class MigrationDriveOnce(
+@@ -742,11 +749,2 @@ class MigrationDriveOnce(
 -        val armed = maxOf(delay ?: migrationCadence(), floor)
 -        scheduleUnlessLiveLoop(accountKeyId, armed)
 -        // The full "why" of the chosen wake, so timing is diagnosable from logs alone: the
@@ -14094,7 +14239,7 @@ index 79bb58513..15797ddf0 100644
 -        return armed
 +        migrationLog("MigrationDriveOnce: selected the next wake (cadenceFallback=${delay == null}).")
 +        return maxOf(delay ?: migrationCadence(), floor)
-@@ -759,7 +753,0 @@ class MigrationDriveOnce(
+@@ -759,7 +756,0 @@ class MigrationDriveOnce(
 -        // Set at the top of run() (inside the DRIVE_LOCK critical section) and read by every
 -        // scheduleUnlessLiveLoop call in the same execution. Safe without its own lock: DRIVE_LOCK
 -        // already guarantees only one run() call is ever inside its try block at a time,
@@ -14102,22 +14247,22 @@ index 79bb58513..15797ddf0 100644
 -        // visibility guarantee a plain var needs here (2026-08-06 REPLACE-race fix).
 -        private var liveLoopActive = false
 -
-@@ -768,4 +756,2 @@ class MigrationDriveOnce(
+@@ -768,4 +759,2 @@ class MigrationDriveOnce(
 -         * larger than a "normal" step's duration: when the winner is a forced broadcast window
 -         * (up to ~13 minutes: privacy buffer + broadcast timeout), a short retry here would have
 -         * the worker hammering `MigrationScheduler.schedule()` (WorkManager REPLACE + heartbeat
 -         * write + alarm re-arm) every few seconds for the whole window.
 +         * larger than a normal step's duration to avoid repeatedly replacing wakes while a native
 +         * synchronization or network attempt still owns the drive.
-@@ -776,0 +763,3 @@ class MigrationDriveOnce(
+@@ -776,0 +766,3 @@ class MigrationDriveOnce(
 +private fun Synchronizer.SyncBurstResult?.rejectedBeforeStart() =
 +    this == Synchronizer.SyncBurstResult.PRIVACY_BLOCKED || this == Synchronizer.SyncBurstResult.UNAVAILABLE
 +
-@@ -796,2 +785 @@ private val BROADCAST_ATTEMPT_TIMEOUT = 3.minutes
+@@ -796,2 +788 @@ private val BROADCAST_ATTEMPT_TIMEOUT = 3.minutes
 - * (WorkManager dispatch latency is the only real gap) and the short retry when a fast-tracked
 - * prep only lost its window to a live sync overlap.
 + * (WorkManager dispatch latency is the only real gap).
-@@ -874,17 +862,5 @@ internal fun decideBroadcastPreflight(
+@@ -874,17 +865,5 @@ internal fun decideBroadcastPreflight(
 -    prepFastTrack: Boolean = false,
 -): BroadcastPreflight {
 -    // Preparation fast-track (security split, 2026-07-30): note-split preparations are fully
@@ -14140,12 +14285,12 @@ index 79bb58513..15797ddf0 100644
 +    lastNetworkActivityEpochSeconds != null &&
 +        nowEpochSeconds - lastNetworkActivityEpochSeconds < privacyBufferSeconds -> BroadcastPreflight.DEFER
 +    else -> BroadcastPreflight.BROADCAST
-@@ -906,2 +882,2 @@ internal fun earliestUnsent(states: MigrationTransferStates?): MigrationTransfer
+@@ -906,2 +885,2 @@ internal fun earliestUnsent(states: MigrationTransferStates?): MigrationTransfer
 - * the estimated tip — the trigger for the preparation fast-track (see [decideBroadcastPreflight])
 - * and for immediate re-chaining after a prep broadcast (no send spacing: the prep tree is one
 + * the estimated tip. The result selects the next wake after a prep broadcast
 + * (no send spacing: the prep tree is one
-@@ -915,8 +890,0 @@ internal fun nextDueUnsentIsPreparation(states: MigrationTransferStates?, estima
+@@ -915,8 +893,0 @@ internal fun nextDueUnsentIsPreparation(states: MigrationTransferStates?, estima
 -/**
 - * Whether the specific transaction the engine named (e.g. [MigrationAdvanceStep.Broadcast]'s own
 - * `transferId`) is a preparation — the precise, id-keyed check for the §2.1 same-beat decision, as
@@ -14154,33 +14299,33 @@ index 79bb58513..15797ddf0 100644
 -internal fun isPreparationTransfer(states: MigrationTransferStates?, transferId: Long): Boolean =
 -    states?.transfers?.firstOrNull { it.id == transferId }?.isTransfer == false
 -
-@@ -954,2 +922,3 @@ internal enum class WaitingDisposition { COMPLETION_SWEEP, SURFACE_UNPROVABLE, R
+@@ -954,2 +925,3 @@ internal enum class WaitingDisposition { COMPLETION_SWEEP, SURFACE_UNPROVABLE, R
 - * `Complete` — see `derive_migration_state` in `migration.rs`), so [onActuallyComplete] — the
 - * caller's `completeRun` effects — only runs for a genuinely complete migration. Top-level
 + * `Complete` — see `derive_migration_state` in `migration.rs`).
 + * The fallback is cleared only for a genuinely complete migration.
 + * Top-level
-@@ -960,0 +930 @@ private suspend fun handleCompleteStep(
+@@ -960,0 +933 @@ private suspend fun handleCompleteStep(
 +    context: android.content.Context,
-@@ -962 +932 @@ private suspend fun handleCompleteStep(
+@@ -962 +935 @@ private suspend fun handleCompleteStep(
 -    onActuallyComplete: suspend () -> Unit,
 +    migrationNotifier: MigrationNotifier,
-@@ -963,0 +934 @@ private suspend fun handleCompleteStep(
+@@ -963,0 +937 @@ private suspend fun handleCompleteStep(
 +    // The caller holds the drive lock, so a new plan cannot replace this completion.
-@@ -965 +936,5 @@ private suspend fun handleCompleteStep(
+@@ -965 +939,5 @@ private suspend fun handleCompleteStep(
 -        onActuallyComplete()
 +        MigrationScheduler.withdrawCompletedFallback(context, accountKeyId) { firstCompletion ->
 +            migrationNotifier.cancelStepDue(accountKeyId)
 +            if (firstCompletion) migrationNotifier.notifyMigrationComplete(accountKeyId)
 +        }
 +        migrationLog("MigrationDriveOnce: migration complete. Stopping the work chain.")
-@@ -967,4 +942 @@ private suspend fun handleCompleteStep(
+@@ -967,4 +945 @@ private suspend fun handleCompleteStep(
 -        migrationLog(
 -            "MigrationDriveOnce: nextStep reported Complete but the migration state is not " +
 -                "actually Complete (superseded/failed) — not surfacing as complete. (account=$accountKeyId)"
 -        )
 +        migrationLog("MigrationDriveOnce: the engine reported a terminal step with no completed migration.")
-@@ -979 +951 @@ private suspend fun handleCompleteStep(
+@@ -979 +954 @@ private suspend fun handleCompleteStep(
 - * `completeRun`'s effects must NOT fire.
 + * the finished-migration log applies only to a genuine completion.
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt
@@ -16124,7 +16269,7 @@ index e2be5482b..832610719 100644
 +        assertEquals(true, repo.consume(second))
 +        assertNull(repo.decision.value)
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationTransferStateRepositoryTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationTransferStateRepositoryTest.kt
-index 98d5a90e0..4cf38091b 100644
+index 98d5a90e0..a592bb76c 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationTransferStateRepositoryTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationTransferStateRepositoryTest.kt
 @@ -4,0 +5,3 @@ import cash.z.ecc.android.sdk.MigrationTransferStates
@@ -16152,27 +16297,43 @@ index 98d5a90e0..4cf38091b 100644
 +        earlierRead.join()
 +        repo.publish("account-2", other, readout(12L))
 +
-+        assertEquals(readout(23L), repo.observe("account-1").value)
-+        assertEquals(readout(12L), repo.observe("account-2").value)
++        assertEquals(readout(23L), repo.observe("account-1").value.readout)
++        assertEquals(readout(12L), repo.observe("account-2").value.readout)
 +    }
 +
+@@ -27 +54 @@ class MigrationTransferStateRepositoryTest {
+-        assertNull(repo.observe("account-1").value)
++        assertNull(repo.observe("account-1").value.readout)
 @@ -33 +60 @@ class MigrationTransferStateRepositoryTest {
 -        repo.publish("account-1", readout(42L))
 +        repo.publish("account-1", repo.beginRefresh("account-1"), readout(42L))
-@@ -47,2 +74,2 @@ class MigrationTransferStateRepositoryTest {
+@@ -38,0 +66 @@ class MigrationTransferStateRepositoryTest {
++                .readout
+@@ -47,2 +75,2 @@ class MigrationTransferStateRepositoryTest {
 -        repo.publish("account-1", readout(1L))
 -        repo.publish("account-2", readout(2L))
 +        repo.publish("account-1", repo.beginRefresh("account-1"), readout(1L))
 +        repo.publish("account-2", repo.beginRefresh("account-2"), readout(2L))
-@@ -74 +101 @@ class MigrationTransferStateRepositoryTest {
+@@ -53,0 +82 @@ class MigrationTransferStateRepositoryTest {
++                .readout
+@@ -61,0 +91 @@ class MigrationTransferStateRepositoryTest {
++                .readout
+@@ -74 +104 @@ class MigrationTransferStateRepositoryTest {
 -        repo.publish("account-1", readout(1L))
 +        repo.publish("account-1", repo.beginRefresh("account-1"), readout(1L))
-@@ -76 +103 @@ class MigrationTransferStateRepositoryTest {
+@@ -76 +106 @@ class MigrationTransferStateRepositoryTest {
 -            "account-1",
 +            "account-1", repo.beginRefresh("account-1"),
-@@ -97 +124 @@ class MigrationTransferStateRepositoryTest {
+@@ -85 +115 @@ class MigrationTransferStateRepositoryTest {
+-        val republished = repo.observe("account-1").value
++        val republished = repo.observe("account-1").value.readout
+@@ -97,3 +127,3 @@ class MigrationTransferStateRepositoryTest {
 -        repo.publish("account-1", readout(7L))
+-        assertEquals(7L, first.value?.states?.tipHeight)
+-        assertEquals(7L, second.value?.states?.tipHeight)
 +        repo.publish("account-1", repo.beginRefresh("account-1"), readout(7L))
++        assertEquals(7L, first.value.readout?.states?.tipHeight)
++        assertEquals(7L, second.value.readout?.states?.tipHeight)
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCaseTest.kt
 index 05231840e..f7fc1048a 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCaseTest.kt
@@ -16637,7 +16798,7 @@ index 000000000..ae3fa8b98
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/FinalizeMigrationScheduleUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/FinalizeMigrationScheduleUseCaseTest.kt
-index 860a02aa2..aabca34c8 100644
+index 860a02aa2..1545adecd 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/FinalizeMigrationScheduleUseCaseTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/FinalizeMigrationScheduleUseCaseTest.kt
 @@ -2,0 +3,5 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -16650,34 +16811,39 @@ index 860a02aa2..aabca34c8 100644
 +import cash.z.ecc.android.sdk.OrchardMigrationSdk
 @@ -4,0 +11 @@ import cash.z.ecc.android.sdk.PreparationStep
 +import cash.z.ecc.android.sdk.Synchronizer
-@@ -6,2 +13 @@ import cash.z.ecc.android.sdk.TransferProposal
+@@ -6,2 +13,4 @@ import cash.z.ecc.android.sdk.TransferProposal
 -import co.electriccoin.zcash.ui.common.model.ZodlAccount
 -import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-@@ -8,0 +15 @@ import co.electriccoin.zcash.work.MigrationScheduler
++import co.electriccoin.zcash.ui.common.repository.MigrationLiveReadout
++import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
++import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepositoryImpl
+@@ -8,0 +18 @@ import co.electriccoin.zcash.work.MigrationScheduler
 +import com.google.common.util.concurrent.SettableFuture
-@@ -9,0 +17,3 @@ import io.mockk.coEvery
+@@ -9,0 +20,3 @@ import io.mockk.coEvery
 +import io.mockk.coVerify
 +import io.mockk.coVerifyOrder
 +import io.mockk.every
-@@ -10,0 +21,2 @@ import io.mockk.mockk
+@@ -10,0 +24,2 @@ import io.mockk.mockk
 +import io.mockk.mockkObject
 +import io.mockk.unmockkObject
-@@ -11,0 +24,6 @@ import io.mockk.verify
+@@ -11,0 +27,6 @@ import io.mockk.verify
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.async
 +import kotlinx.coroutines.awaitCancellation
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.supervisorScope
 +import kotlinx.coroutines.test.runCurrent
-@@ -12,0 +31,3 @@ import kotlinx.coroutines.test.runTest
+@@ -12,0 +34,3 @@ import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.withTimeout
 +import java.nio.file.Files
 +import kotlin.test.AfterTest
-@@ -14,0 +36,2 @@ import kotlin.test.assertEquals
+@@ -13,0 +38 @@ import kotlin.test.Test
++import kotlin.test.assertNull
+@@ -14,0 +40,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFailsWith
 +import kotlin.test.assertFalse
-@@ -17,0 +41,11 @@ class FinalizeMigrationScheduleUseCaseTest {
+@@ -17,0 +45,11 @@ class FinalizeMigrationScheduleUseCaseTest {
 +    private val noBackup = Files.createTempDirectory("migration-schedule-fixture")
 +    private val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
 +    private val testEngine = mockk<Synchronizer>(relaxed = true) {
@@ -16689,13 +16855,14 @@ index 860a02aa2..aabca34c8 100644
 +        Files.delete(noBackup)
 +    }
 +
-@@ -34 +68,4 @@ class FinalizeMigrationScheduleUseCaseTest {
+@@ -34 +72,5 @@ class FinalizeMigrationScheduleUseCaseTest {
 -    private fun useCase(scheduler: MigrationScheduler = mockk(relaxed = true)) =
 +    private fun useCase(
 +        scheduler: MigrationScheduler = mockk(relaxed = true),
 +        synchronizerProvider: SynchronizerProvider = currentSynchronizerProvider(),
++        readouts: MigrationTransferStateRepository = mockk(relaxed = true),
 +    ) =
-@@ -37,6 +74 @@ class FinalizeMigrationScheduleUseCaseTest {
+@@ -37,6 +79 @@ class FinalizeMigrationScheduleUseCaseTest {
 -            getOrchardMigrationSdk = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true),
 -            getSelectedWalletAccount =
 -                mockk<GetSelectedWalletAccountUseCase> {
@@ -16703,13 +16870,33 @@ index 860a02aa2..aabca34c8 100644
 -                },
 -            synchronizerProvider = mockk(relaxed = true),
 +            synchronizerProvider = synchronizerProvider,
-@@ -45,0 +78,5 @@ class FinalizeMigrationScheduleUseCaseTest {
+@@ -43,0 +81 @@ class FinalizeMigrationScheduleUseCaseTest {
++            migrationTransferStateRepository = readouts,
+@@ -45,0 +84,23 @@ class FinalizeMigrationScheduleUseCaseTest {
 +    private fun currentSynchronizerProvider() = mockk<SynchronizerProvider> {
 +        every { synchronizer } returns MutableStateFlow(testEngine)
 +        every { isCurrentEngine(testEngine) } returns true
 +    }
 +
-@@ -54 +91,75 @@ class FinalizeMigrationScheduleUseCaseTest {
++    @Test
++    fun aReplacementInvalidatesItsTerminalReadoutBeforeScheduling() = runTest {
++        val owner = "fixture-owner"
++        val readouts = MigrationTransferStateRepositoryImpl()
++        val old = mockk<MigrationLiveReadout>()
++        readouts.publish(owner, readouts.beginRefresh(owner), old)
++        val scheduler = mockk<MigrationScheduler>(relaxed = true) {
++            coEvery { scheduleAndAwait(owner, any()) } coAnswers {
++                assertNull(readouts.observe(owner).value.readout)
++            }
++        }
++
++        useCase(scheduler, readouts = readouts)(schedule(), sdk, owner)
++
++        assertNull(readouts.observe(owner).value.readout)
++        coVerify(exactly = 1) { scheduler.scheduleAndAwait(owner, any()) }
++    }
++
+@@ -54 +115,75 @@ class FinalizeMigrationScheduleUseCaseTest {
 -            useCase(scheduler)(schedule(), MigrationMode.AUTOMATIC)
 +            useCase(scheduler)(schedule(), sdk, "fixture-owner")
 +
@@ -16786,7 +16973,7 @@ index 860a02aa2..aabca34c8 100644
 +                    manager.enqueueUniqueWork(workId, ExistingWorkPolicy.REPLACE, any<OneTimeWorkRequest>())
 +                }
 +                assertFalse(result.isCompleted)
-@@ -56 +167,7 @@ class FinalizeMigrationScheduleUseCaseTest {
+@@ -56 +191,7 @@ class FinalizeMigrationScheduleUseCaseTest {
 -            verify(exactly = 1) { scheduler.schedule(any(), any()) }
 +                val failure = IllegalStateException("synthetic enqueue failure")
 +                acknowledgement.setException(failure)
@@ -16795,7 +16982,7 @@ index 860a02aa2..aabca34c8 100644
 +        } finally {
 +            acknowledgement.cancel(false)
 +            unmockkObject(WorkManager.Companion)
-@@ -57,0 +175 @@ class FinalizeMigrationScheduleUseCaseTest {
+@@ -57,0 +199 @@ class FinalizeMigrationScheduleUseCaseTest {
 +    }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCaseMigrationTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCaseMigrationTest.kt
 index 0e2160878..85eb609dc 100644
@@ -17334,24 +17521,136 @@ index 000000000..0c7f63c3d
 +    lookup: suspend (String) -> OrchardMigrationSdk?,
 +) = MigrationSubmissionTransport(WalletTransportAccess(), lookup)
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveMigrationLiveReadoutUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveMigrationLiveReadoutUseCaseTest.kt
-index 420a39203..ce19709b1 100644
+index 420a39203..f5039f26f 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveMigrationLiveReadoutUseCaseTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveMigrationLiveReadoutUseCaseTest.kt
-@@ -57 +57 @@ class ObserveMigrationLiveReadoutUseCaseTest {
+@@ -6,0 +7 @@ import co.electriccoin.zcash.ui.common.repository.MigrationLiveReadout
++import co.electriccoin.zcash.ui.common.repository.MigrationReadoutObservation
+@@ -7,0 +9 @@ import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateReposito
++import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepositoryImpl
+@@ -12 +14,2 @@ import io.mockk.mockk
+-import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.NonCancellable
+@@ -17,0 +21,3 @@ import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.advanceTimeBy
++import kotlinx.coroutines.test.runCurrent
+@@ -20 +25,0 @@ import kotlinx.coroutines.withContext
+-import kotlinx.coroutines.withTimeout
+@@ -46 +51 @@ class ObserveMigrationLiveReadoutUseCaseTest {
+-                    every { observe(any()) } returns MutableStateFlow(cached)
++                    every { observe(any()) } returns MutableStateFlow(MigrationReadoutObservation(cached))
+@@ -57 +62 @@ class ObserveMigrationLiveReadoutUseCaseTest {
 -            coVerify(exactly = 0) { getOrchardMigrationSdk() }
 +            coVerify(exactly = 0) { getOrchardMigrationSdk(any()) }
-@@ -80 +80 @@ class ObserveMigrationLiveReadoutUseCaseTest {
+@@ -68 +73 @@ class ObserveMigrationLiveReadoutUseCaseTest {
+-                    every { observe(any()) } returns MutableStateFlow(null)
++                    every { observe(any()) } returns MutableStateFlow(MigrationReadoutObservation(null))
+@@ -80 +85 @@ class ObserveMigrationLiveReadoutUseCaseTest {
 -                    coEvery { this@mockk() } returns sdk
 +                    coEvery { this@mockk("account-1") } returns sdk
-@@ -87,0 +88,2 @@ class ObserveMigrationLiveReadoutUseCaseTest {
+@@ -87,0 +93,2 @@ class ObserveMigrationLiveReadoutUseCaseTest {
 +            coVerify(exactly = 0) { getOrchardMigrationSdk() }
 +            coVerify(exactly = 1) { getOrchardMigrationSdk("account-1") }
-@@ -103 +105 @@ class ObserveMigrationLiveReadoutUseCaseTest {
+@@ -95 +102 @@ class ObserveMigrationLiveReadoutUseCaseTest {
+-                    every { observe(any()) } returns MutableStateFlow(null)
++                    every { observe(any()) } returns MutableStateFlow(MigrationReadoutObservation(null))
+@@ -103 +110 @@ class ObserveMigrationLiveReadoutUseCaseTest {
 -                    coEvery { this@mockk() } returns sdk
 +                    coEvery { this@mockk("account-1") } returns sdk
-@@ -140 +142 @@ class ObserveMigrationLiveReadoutUseCaseTest {
+@@ -114,30 +121,8 @@ class ObserveMigrationLiveReadoutUseCaseTest {
+-    fun `the internal ticker re-triggers the SDK fallback on every beat while the cache stays null`() =
+-        // ObserveMigrationLiveReadoutUseCase's own .flowOn(Dispatchers.Default) is deliberate
+-        // (keeps the ticker's wait off whichever dispatcher collects the flow — see its kdoc), but
+-        // it also means the ticker's delay() genuinely runs on a REAL dispatcher, outside runTest's
+-        // virtual-time scheduler — advanceTimeBy/runCurrent cannot fast-forward it. This test
+-        // therefore observes two REAL SDK calls (synchronized via a Channel, not a fixed sleep, to
+-        // avoid flakiness), bounded by a generous real timeout instead of asserting the exact
+-        // production interval value (which is also private).
+-        runTest(timeout = 30.seconds) {
+-            val calls = Channel<Unit>(Channel.UNLIMITED)
+-            val repository =
+-                mockk<MigrationTransferStateRepository> {
+-                    every { observe(any()) } returns MutableStateFlow(null)
+-                }
+-            val sdk =
+-                mockk<OrchardMigrationSdk> {
+-                    coEvery { getMigrationTransferStates() } coAnswers {
+-                        calls.trySend(Unit)
+-                        null
+-                    }
+-                    coEvery { estimatedChainTip() } returns -1L
+-                    coEvery { estimatedSecondsPerBlock() } returns 0L
+-                    coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
+-                }
+-            val getOrchardMigrationSdk =
+-                mockk<GetOrchardMigrationSdkUseCase> {
 -                    coEvery { this@mockk() } returns sdk
-+                    coEvery { this@mockk("account-1") } returns sdk
+-                }
+-
+-            val useCase = ObserveMigrationLiveReadoutUseCase(repository, getOrchardMigrationSdk)
++    fun `the ticker periodically reads the SDK while there is no published value`() = runTest {
++        val repository = MigrationTransferStateRepositoryImpl()
++        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
++        val provider = mockk<GetOrchardMigrationSdkUseCase> {
++            coEvery { this@mockk("account-1") } returns sdk
++        }
++        val useCase = ObserveMigrationLiveReadoutUseCase(repository, provider, StandardTestDispatcher(testScheduler))
++        val job = backgroundScope.launch { useCase("account-1").collect {} }
+@@ -145,4 +130,7 @@ class ObserveMigrationLiveReadoutUseCaseTest {
+-            val job =
+-                backgroundScope.launch {
+-                    useCase("account-1").collect { }
+-                }
++        runCurrent()
++        coVerify(exactly = 1) { sdk.getMigrationTransferStates() }
++        advanceTimeBy(16.seconds)
++        runCurrent()
++        coVerify(exactly = 2) { sdk.getMigrationTransferStates() }
++        job.cancel()
++    }
+@@ -150,3 +138,12 @@ class ObserveMigrationLiveReadoutUseCaseTest {
+-            withContext(Dispatchers.Default) {
+-                withTimeout(5.seconds) { calls.receive() }
+-                withTimeout(20.seconds) { calls.receive() }
++    @Test
++    fun `clearing an empty cache revokes an earlier native lookup`() = runTest {
++        val owner = "account-1"
++        val repository = MigrationTransferStateRepositoryImpl()
++        val started = CompletableDeferred<Unit>()
++        val oldStates = CompletableDeferred<MigrationTransferStates>()
++        val stale = readout(estimatedTip = 111L, migrationState = MigrationState.NotStarted)
++        val fresh = readout(estimatedTip = 222L, migrationState = MigrationState.NotStarted)
++        val first = mockk<OrchardMigrationSdk>(relaxed = true) {
++            coEvery { getMigrationTransferStates() } coAnswers {
++                started.complete(Unit)
++                withContext(NonCancellable) { oldStates.await() }
+@@ -154,2 +150,0 @@ class ObserveMigrationLiveReadoutUseCaseTest {
+-
+-            job.cancel()
+@@ -156,0 +152,21 @@ class ObserveMigrationLiveReadoutUseCaseTest {
++        val next = mockk<OrchardMigrationSdk>(relaxed = true) {
++            coEvery { getMigrationTransferStates() } returns fresh.states
++            coEvery { estimatedChainTip() } returns fresh.estimatedTip
++        }
++        val provider = mockk<GetOrchardMigrationSdkUseCase> {
++            coEvery { this@mockk(owner) } returnsMany listOf(first, next)
++        }
++        val useCase = ObserveMigrationLiveReadoutUseCase(repository, provider, StandardTestDispatcher(testScheduler))
++        val received = Channel<MigrationLiveReadout?>(Channel.UNLIMITED)
++        val job = backgroundScope.launch { useCase(owner).collect { received.send(it) } }
++
++        started.await()
++        repository.clear(owner)
++        runCurrent()
++        oldStates.complete(requireNotNull(stale.states))
++        runCurrent()
++
++        assertEquals(222L, received.tryReceive().getOrThrow()?.states?.tipHeight)
++        assertEquals(true, received.tryReceive().isFailure)
++        job.cancel()
++    }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/OnMigrationSyncCompletedUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/OnMigrationSyncCompletedUseCaseTest.kt
 index b1ea58ea9..98696d053 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/OnMigrationSyncCompletedUseCaseTest.kt
@@ -18339,7 +18638,7 @@ index 14369fe4c..d335c664e 100644
 +    private class FakeNavigationRouter(entryId: String? = null) : NavigationRouter {
 +        override val activeEntry = MutableStateFlow(entryId?.let { ActiveNavigationEntry(it, null) })
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
-index 60f75827b..61e7fe5c6 100644
+index 60f75827b..b4ba27a54 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
 @@ -15,0 +16 @@ import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
@@ -18462,31 +18761,32 @@ index 60f75827b..61e7fe5c6 100644
 +        isCustomServer: () -> Boolean = { false },
 @@ -247,0 +312 @@ class MigrationTransferInvalidVMTest {
 +                every { current() } returns walletAccount
-@@ -249,0 +315,7 @@ class MigrationTransferInvalidVMTest {
+@@ -249,0 +315,8 @@ class MigrationTransferInvalidVMTest {
 +            args = args,
 +            migrationDriveOnce = mockk {
 +                every { permitsForeground(args.accountKeyId) } returns true
++                coEvery { recordRetiredPlan(args.accountKeyId) } returns Unit
 +                coEvery { withExclusiveAccess<MigrationRestartOutcome?>(args.accountKeyId, any()) } coAnswers {
 +                    secondArg<suspend () -> MigrationRestartOutcome?>().invoke()
 +                }
 +            },
-@@ -254 +326 @@ class MigrationTransferInvalidVMTest {
+@@ -254 +327 @@ class MigrationTransferInvalidVMTest {
 -                    coEvery { this@mockk(null) } returns snapshot
 +                    coEvery { this@mockk(any()) } returns snapshot
-@@ -256,0 +329,5 @@ class MigrationTransferInvalidVMTest {
+@@ -256,0 +330,5 @@ class MigrationTransferInvalidVMTest {
 +            chooseTransport = GetMigrationPrivacyOrReviewDestinationUseCase(
 +                getSelectedWalletAccount,
 +                mockk<IsTorEnabledStorageProvider> { coEvery { get() } returns false },
 +                mockk<AutomaticServerRepository> { coEvery { isServerCustom() } answers { isCustomServer() } }
 +            ),
-@@ -263,0 +341 @@ class MigrationTransferInvalidVMTest {
+@@ -263,0 +342 @@ class MigrationTransferInvalidVMTest {
 +        val forwardedRoutes = mutableListOf<Any>()
-@@ -265 +343,3 @@ class MigrationTransferInvalidVMTest {
+@@ -265 +344,3 @@ class MigrationTransferInvalidVMTest {
 -        override fun forward(vararg routes: Any) = Unit
 +        override fun forward(vararg routes: Any) {
 +            forwardedRoutes.addAll(routes)
 +        }
-@@ -285,0 +366,5 @@ class MigrationTransferInvalidVMTest {
+@@ -285,0 +367,5 @@ class MigrationTransferInvalidVMTest {
 +
 +private fun migrationSdk(sdk: OrchardMigrationSdk): GetOrchardMigrationSdkUseCase = mockk {
 +    coEvery { this@mockk(any()) } returns sdk
@@ -19283,7 +19583,7 @@ index 20a8edf27..bdad979c3 100644
 +            walletActionAccess = mockk(),
 +            migrationDrive = mockk(),
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt
-index d0838db0c..d0e5c95cc 100644
+index d0838db0c..bad256b24 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.migration.review
@@ -19410,7 +19710,7 @@ index d0838db0c..d0e5c95cc 100644
 @@ -272 +332 @@ class MigrationReviewVMTest {
 -                    coEvery { getMigrationState() } returns MigrationState.NotStarted
 +                    coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
-@@ -279 +339,14 @@ class MigrationReviewVMTest {
+@@ -279 +339,15 @@ class MigrationReviewVMTest {
 -            val finalizeMigrationSchedule = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
 +            val retiredSynchronizer = mockk<Synchronizer>(relaxed = true)
 +            val activeSynchronizer = mockk<Synchronizer>(relaxed = true) {
@@ -19425,22 +19725,23 @@ index d0838db0c..d0e5c95cc 100644
 +                migrationScheduler = mockk(relaxed = true),
 +                synchronizerProvider = provider,
 +                migrationLiveDriver = mockk(relaxed = true),
++                migrationTransferStateRepository = mockk(relaxed = true),
 +            )
-@@ -283 +356 @@ class MigrationReviewVMTest {
+@@ -283 +357 @@ class MigrationReviewVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = migrationSdk(sdk),
-@@ -286,0 +360,4 @@ class MigrationReviewVMTest {
+@@ -286,0 +361,4 @@ class MigrationReviewVMTest {
 +                    draftTor = false,
 +                    draftOwner = approvedOwner.sdkAccount.accountUuid.toStorageKeyId(),
 +                    getSelectedWalletAccount = selectedAccount(approvedOwner),
 +                    sourceEntryId = "scheduled-review",
-@@ -289 +366,4 @@ class MigrationReviewVMTest {
+@@ -289 +367,4 @@ class MigrationReviewVMTest {
 -            invokeOnConfirmAutomatic(vm, scheduleFromSplit)
 +            val review = vm.currentReview()
 +            assertEquals(stringRes(Zatoshi(100_000L)), review.totalAmount)
 +            coVerify(exactly = 0) { sdk.submitNoteSplit(any(), any()) }
 +            review.onConfirm()
-@@ -297,0 +378,213 @@ class MigrationReviewVMTest {
+@@ -297,0 +379,213 @@ class MigrationReviewVMTest {
 +            verify(exactly = 0) { retiredSynchronizer.enhanceTransaction(any()) }
 +            verify(exactly = 0) { activeSynchronizer.enhanceTransaction(any()) }
 +            coVerify(exactly = 1) { activeSynchronizer.restartSyncSession() }
@@ -19654,7 +19955,7 @@ index d0838db0c..d0e5c95cc 100644
 +        }
 +        val tor = mockk<IsMigrationTorEnabledStorageProvider> {
 +            coEvery { this@mockk.get(any<String>()) } returns false
-@@ -298,0 +592,48 @@ class MigrationReviewVMTest {
+@@ -298,0 +593,48 @@ class MigrationReviewVMTest {
 +        val vm = vm(
 +            router = FakeNavigationRouter(),
 +            getOrchardMigrationSdk = migrationSdk(sdk),
@@ -19703,7 +20004,7 @@ index d0838db0c..d0e5c95cc 100644
 +        coVerify(exactly = 1) { tor.store(any<String>(), true) }
 +        coVerify(exactly = 0) { tor.store(any<String>(), false) }
 +    }
-@@ -311,0 +653,7 @@ class MigrationReviewVMTest {
+@@ -311,0 +654,7 @@ class MigrationReviewVMTest {
 +                    getOrchardMigrationSdk = mockk {
 +                        val sdk = mockk<OrchardMigrationSdk> {
 +                            coEvery { proposeImmediateMigration() } returns proposal
@@ -19711,10 +20012,10 @@ index d0838db0c..d0e5c95cc 100644
 +                        coEvery { this@mockk(any<String>()) } returns sdk
 +                        coEvery { fromHydratedAccounts(any<String>()) } returns sdk
 +                    },
-@@ -317 +665 @@ class MigrationReviewVMTest {
+@@ -317 +666 @@ class MigrationReviewVMTest {
 -            invokeOnConfirmImmediate(vm, proposal)
 +            vm.currentReview().onConfirm()
-@@ -321,4 +669,4 @@ class MigrationReviewVMTest {
+@@ -321,4 +670,4 @@ class MigrationReviewVMTest {
 -            coVerify(exactly = 0) { zashiProposalRepository.setMigrationSweepProposal(any(), any()) }
 -            coVerify(exactly = 0) { keystoneProposalRepository.setMigrationSweepProposal(any(), any()) }
 -            coVerify(exactly = 0) { keystoneProposalRepository.createPCZTFromProposal() }
@@ -19723,34 +20024,34 @@ index d0838db0c..d0e5c95cc 100644
 +            coVerify(exactly = 0) { keystoneProposalRepository.setMigrationSweepProposal(any()) }
 +            coVerify(exactly = 0) { keystoneProposalRepository.createPCZTFromProposal(any()) }
 +            coVerify(exactly = 0) { submitProposal(any(), any(), any(), any()) }
-@@ -336 +684,4 @@ class MigrationReviewVMTest {
+@@ -336 +685,4 @@ class MigrationReviewVMTest {
 -            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
 +            val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
 +                coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
 +                coEvery { proposeMigrationTransfers() } returns schedule(1L, 200_000L)
 +            }
-@@ -342 +693 @@ class MigrationReviewVMTest {
+@@ -342 +694 @@ class MigrationReviewVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = migrationSdk(sdk),
-@@ -347,4 +698 @@ class MigrationReviewVMTest {
+@@ -347,4 +699 @@ class MigrationReviewVMTest {
 -            invokeOnConfirmAutomatic(
 -                vm,
 -                MigrationSchedule(transfers = emptyList(), estimatedDurationHours = 1, proposalHandle = 0L)
 -            )
 +            vm.currentReview().onConfirm()
-@@ -354 +702 @@ class MigrationReviewVMTest {
+@@ -354 +703 @@ class MigrationReviewVMTest {
 -            coVerify(exactly = 0) { sdk.isNoteSplitNeeded() }
 +            coVerify(exactly = 1) { sdk.isNoteSplitNeeded() }
-@@ -359 +707 @@ class MigrationReviewVMTest {
+@@ -359 +708 @@ class MigrationReviewVMTest {
 -            coVerify(exactly = 0) { finalizeMigrationSchedule(any(), any(), any()) }
 +            coVerify(exactly = 0) { finalizeMigrationSchedule(any(), any(), any(), any()) }
-@@ -365,4 +713 @@ class MigrationReviewVMTest {
+@@ -365,4 +714 @@ class MigrationReviewVMTest {
 -        return mockk {
 -            coEvery { this@mockk() } returns viewOnly
 -            every { observe() } returns flowOf(viewOnly)
 -        }
 +        return selectedAccount(viewOnly)
-@@ -385,5 +730,27 @@ class MigrationReviewVMTest {
+@@ -385,5 +731,27 @@ class MigrationReviewVMTest {
 -    private fun invokeOnConfirmAutomatic(vm: MigrationReviewVM, sched: MigrationSchedule) {
 -        val method =
 -            MigrationReviewVM::class.java.getDeclaredMethod("onConfirmAutomatic", MigrationSchedule::class.java)
@@ -19783,7 +20084,7 @@ index d0838db0c..d0e5c95cc 100644
 +    @Test
 +    fun automaticConfirmationRecordsCommittedWorkAfterTheReviewIsDisposedWithoutQueueingNavigation() = runTest {
 +        assertCommittedResult(disposeReview = true) { null }
-@@ -392,11 +759,3 @@ class MigrationReviewVMTest {
+@@ -392,11 +760,3 @@ class MigrationReviewVMTest {
 -    // MigrationReviewVM's IMMEDIATE-mode `onConfirm` callback only becomes reachable through
 -    // `state.value.content`, which is backed by a `combine(...).stateIn(WhileSubscribed)` chain
 -    // that (by design, same as every other LCE-driven VM in this codebase, e.g.
@@ -19798,7 +20099,7 @@ index d0838db0c..d0e5c95cc 100644
 +    private suspend fun TestScope.assertCommittedResult(
 +        disposeReview: Boolean = false,
 +        completionEntry: (ActiveNavigationEntry) -> ActiveNavigationEntry?,
-@@ -404,8 +763,47 @@ class MigrationReviewVMTest {
+@@ -404,8 +764,47 @@ class MigrationReviewVMTest {
 -        val method =
 -            MigrationReviewVM::class.java.getDeclaredMethod(
 -                "onConfirmImmediate",
@@ -19854,7 +20155,7 @@ index d0838db0c..d0e5c95cc 100644
 +            assertTrue(handoff.isStillAllowed())
 +            assertIs<NavigationCommand.Forward>(handoff.buildCommand())
 +        }
-@@ -414,41 +812,103 @@ class MigrationReviewVMTest {
+@@ -414,41 +813,103 @@ class MigrationReviewVMTest {
 -    private fun vm(
 -        router: NavigationRouter,
 -        getSelectedWalletAccount: GetSelectedWalletAccountUseCase =
@@ -19999,7 +20300,7 @@ index d0838db0c..d0e5c95cc 100644
 +
 +    @AfterTest
 +    fun tearDown() = Dispatchers.resetMain()
-@@ -456,2 +916,26 @@ class MigrationReviewVMTest {
+@@ -456,2 +917,26 @@ class MigrationReviewVMTest {
 -    private class FakeNavigationRouter : NavigationRouter {
 -        val forwardedRoutes = mutableListOf<Any>()
 +    @Test
@@ -20028,7 +20329,7 @@ index d0838db0c..d0e5c95cc 100644
 +            runCurrent()
 +            assertEquals(2, proposals)
 +            assertTrue(router.scopedCommands.isEmpty())
-@@ -459,2 +943,8 @@ class MigrationReviewVMTest {
+@@ -459,2 +944,8 @@ class MigrationReviewVMTest {
 -        override fun forward(vararg routes: Any) {
 -            forwardedRoutes.addAll(routes)
 +            review.onBack()
@@ -20039,14 +20340,14 @@ index d0838db0c..d0e5c95cc 100644
 +        } finally {
 +            vm.viewModelScope.cancel()
 +            replacement.cancel()
-@@ -461,0 +952,2 @@ class MigrationReviewVMTest {
+@@ -461,0 +953,2 @@ class MigrationReviewVMTest {
 +    }
 +}
-@@ -463 +955,2 @@ class MigrationReviewVMTest {
+@@ -463 +956,2 @@ class MigrationReviewVMTest {
 -        override fun replace(vararg routes: Any) = Unit
 +private suspend fun MigrationReviewVM.currentReview() =
 +    requireNotNull(state.first { state -> !state.isLoading && state.content != null }.content)
-@@ -465 +958,8 @@ class MigrationReviewVMTest {
+@@ -465 +959,8 @@ class MigrationReviewVMTest {
 -        override fun replaceAll(vararg routes: Any) = Unit
 +private fun schedule(handle: Long, amount: Long) = MigrationSchedule(
 +    transfers = listOf(TransferProposal(
@@ -20056,7 +20357,7 @@ index d0838db0c..d0e5c95cc 100644
 +    estimatedDurationHours = 1,
 +    proposalHandle = handle,
 +)
-@@ -467 +967,55 @@ class MigrationReviewVMTest {
+@@ -467 +968,55 @@ class MigrationReviewVMTest {
 -        override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
 +private fun vm(
 +    router: NavigationRouter,
@@ -20113,24 +20414,24 @@ index d0838db0c..d0e5c95cc 100644
 +    migrationDrive = migrationDrive,
 +    submissionTransport = fixtureSubmissionTransport { getOrchardMigrationSdk(it) },
 +)
-@@ -469 +1023,4 @@ class MigrationReviewVMTest {
+@@ -469 +1024,4 @@ class MigrationReviewVMTest {
 -        override fun back() = Unit
 +private class FakeNavigationRouter(entryId: String? = null) : NavigationRouter {
 +    override val activeEntry = MutableStateFlow(entryId?.let { ActiveNavigationEntry(it, null) })
 +    val forwardedRoutes = mutableListOf<Any>()
 +    val scopedCommands = mutableListOf<NavigationCommand.ForEntry>()
-@@ -471 +1028,3 @@ class MigrationReviewVMTest {
+@@ -471 +1029,3 @@ class MigrationReviewVMTest {
 -        override fun backTo(route: KClass<*>) = Unit
 +    override fun forward(vararg routes: Any) {
 +        forwardedRoutes.addAll(routes)
 +    }
-@@ -473 +1032 @@ class MigrationReviewVMTest {
+@@ -473 +1033 @@ class MigrationReviewVMTest {
 -        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +    override fun replace(vararg routes: Any) = Unit
-@@ -475 +1034 @@ class MigrationReviewVMTest {
+@@ -475 +1035 @@ class MigrationReviewVMTest {
 -        override fun backToRoot() = Unit
 +    override fun replaceAll(vararg routes: Any) = Unit
-@@ -477 +1036,9 @@ class MigrationReviewVMTest {
+@@ -477 +1037,9 @@ class MigrationReviewVMTest {
 -        override fun observePipeline(): Flow<BaseNavigationCommand> = emptyFlow()
 +    override fun replaceFrom(route: KClass<*>, vararg routes: Any) = Unit
 +
@@ -20141,7 +20442,7 @@ index d0838db0c..d0e5c95cc 100644
 +    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        val current = activeEntry.value?.let { entry -> mockk<NavBackStackEntry> { every { id } returns entry.id } }
 +        (block(current) as? NavigationCommand.ForEntry)?.let(scopedCommands::add)
-@@ -480,2 +1047,16 @@ class MigrationReviewVMTest {
+@@ -480,2 +1048,16 @@ class MigrationReviewVMTest {
 -    private inline fun <reified T : WalletAccount> spendable(): T =
 -        mockk<T>(relaxed = true) { every { isSpendable } returns true }
 +    override fun backToRoot() = Unit
@@ -20571,44 +20872,69 @@ index a914d8998..87ab319bd 100644
 +        override val activeEntry: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(null),
 +    ) : NavigationRouter {
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
-index 1918e57fa..c0381a183 100644
+index 1918e57fa..4271224fc 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
+@@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
++import kotlinx.coroutines.cancel
++import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
-@@ -3,0 +5,6 @@ import androidx.navigation.NavBackStackEntry
+@@ -3,0 +7,6 @@ import androidx.navigation.NavBackStackEntry
 +import cash.z.ecc.android.sdk.MigrationAdvanceResult
 +import cash.z.ecc.android.sdk.MigrationAdvanceStep
 +import cash.z.ecc.android.sdk.MigrationBlocker
 +import cash.z.ecc.android.sdk.MigrationNextAction
 +import cash.z.ecc.android.sdk.MigrationTransferState
 +import cash.z.ecc.android.sdk.MigrationTransferStates
-@@ -7,0 +15 @@ import cash.z.ecc.android.sdk.TransferResult
+@@ -7,0 +17 @@ import cash.z.ecc.android.sdk.TransferResult
 +import cash.z.ecc.android.sdk.fixture.AccountFixture
-@@ -8,0 +17 @@ import cash.z.ecc.android.sdk.model.TransactionId
+@@ -8,0 +19 @@ import cash.z.ecc.android.sdk.model.TransactionId
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
-@@ -11,0 +21,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -11,0 +23,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
-@@ -13,0 +26 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
+@@ -13,0 +28 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
 +import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
-@@ -14,0 +28 @@ import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDeci
+@@ -14,0 +30 @@ import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDeci
 +import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepositoryImpl
-@@ -26,0 +41 @@ import io.mockk.mockk
+@@ -26,0 +43 @@ import io.mockk.mockk
 +import kotlinx.coroutines.CompletableDeferred
-@@ -39,0 +55 @@ import kotlinx.coroutines.test.setMain
+@@ -39,0 +57 @@ import kotlinx.coroutines.test.setMain
 +import java.util.UUID
-@@ -44,0 +61,2 @@ import kotlin.test.assertEquals
+@@ -44,0 +63,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertIs
 +import kotlin.test.assertNotNull
-@@ -131 +149 @@ class MigrationSendingVMTest {
+@@ -131 +151 @@ class MigrationSendingVMTest {
 -    fun successExecutedRoutsToSuccessScreen() =
 +    fun successReplacesSendingWithTheResult() =
-@@ -142 +160 @@ class MigrationSendingVMTest {
+@@ -142 +162 @@ class MigrationSendingVMTest {
 -            assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.forwardedRoutes)
 +            assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.replacedRoutes)
-@@ -144,0 +163,52 @@ class MigrationSendingVMTest {
+@@ -144,0 +165,75 @@ class MigrationSendingVMTest {
++    @Test
++    fun acceptedNativeSubmissionSchedulesItsOwnerAfterTheSendingScreenCloses() = runTest {
++        val entered = CompletableDeferred<Unit>()
++        val nativeResult = CompletableDeferred<TransferAttemptOutcome>()
++        val sdk = mockk<OrchardMigrationSdk> {
++            coEvery { executeNextPendingTransfer(any(), any()) } coAnswers {
++                entered.complete(Unit)
++                nativeResult.await()
++            }
++        }
++        val scheduler = mockk<ScheduleNextMigrationWindowUseCase>(relaxed = true)
++        val vm = vm(sdk = sdk, router = FakeNavigationRouter(), scheduleNextMigrationWindow = scheduler)
++        entered.await()
++        vm.viewModelScope.cancel()
++        nativeResult.complete(TransferAttemptOutcome.Executed(
++            TransferResult.Success(TransactionId.new("accepted-on-close".toByteArray()))
++        ))
++        advanceUntilIdle()
++
++        coVerify(exactly = 1) { scheduler("fixture-owner") }
++        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
++    }
++
 +    @Test
 +    fun followUpFailuresKeepTheAcceptedTransactionAndDoNotRetrySubmission() = runTest {
 +        val txId = TransactionId.new("accepted-transaction".toByteArray())
@@ -20661,18 +20987,18 @@ index 1918e57fa..c0381a183 100644
 +        collectJob.cancel()
 +    }
 +
-@@ -161 +231 @@ class MigrationSendingVMTest {
+@@ -161 +256 @@ class MigrationSendingVMTest {
 -    fun onBackNavigatesBackImmediately() =
 +    fun backNeverInterruptsAnActiveSend() =
-@@ -170 +240 @@ class MigrationSendingVMTest {
+@@ -170 +265 @@ class MigrationSendingVMTest {
 -            assertEquals(1, router.backCount)
 +            assertEquals(0, router.backCount)
-@@ -195,0 +266 @@ class MigrationSendingVMTest {
+@@ -195,0 +291 @@ class MigrationSendingVMTest {
 +            assertTrue(!content.canGoBack)
-@@ -227 +298 @@ class MigrationSendingVMTest {
+@@ -227 +323 @@ class MigrationSendingVMTest {
 -    fun pendingTorDecisionAtConstructionTimeIsUsedInsteadOfADuplicateDefaultSend() =
 +    fun aRestoredDecisionCannotOverrideTheNewSendRoute() =
-@@ -233,6 +304,2 @@ class MigrationSendingVMTest {
+@@ -233,6 +329,2 @@ class MigrationSendingVMTest {
 -            val decisionFlow = MutableStateFlow<Boolean?>(false)
 -            val torDecisionRepository =
 -                mockk<PendingMigrationTorFailureDecisionRepository> {
@@ -20681,24 +21007,23 @@ index 1918e57fa..c0381a183 100644
 -                }
 +            val torDecisionRepository = PendingMigrationTorFailureDecisionRepositoryImpl()
 +            torDecisionRepository.set("fixture-owner", useTor = false, authorizationId = "older-attempt")
-@@ -240 +307 @@ class MigrationSendingVMTest {
+@@ -240 +332 @@ class MigrationSendingVMTest {
 -            vm(sdk = sdk, router = router, torDecisionRepository = torDecisionRepository)
 +            vm(sdk = sdk, router = router, torDecisionRepository = torDecisionRepository, useTor = true)
-@@ -244 +311 @@ class MigrationSendingVMTest {
+@@ -244 +336 @@ class MigrationSendingVMTest {
 -                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), useEstimatedTip = true)
 +                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
-@@ -245,0 +313,10 @@ class MigrationSendingVMTest {
+@@ -245,0 +338 @@ class MigrationSendingVMTest {
 +            coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
-+        }
-+
-+    @Test
+@@ -249 +342,105 @@ class MigrationSendingVMTest {
+-    fun successfulSendClearsPendingTorFailureFlag() =
 +    fun theNamedFailureChoiceAppliesOnlyToItsRetainedSend() = runTest {
 +        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
 +            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } returns
 +                TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
 +            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) } returns
 +                TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new(ByteArray(32))))
-@@ -246,0 +324,17 @@ class MigrationSendingVMTest {
++        }
 +        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
 +        val router = FakeNavigationRouter()
 +        vm(sdk, router, torDecisionRepository = decisions, useTor = true)
@@ -20716,8 +21041,8 @@ index 1918e57fa..c0381a183 100644
 +        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
 +        assertIs<MigrationSuccessArgs>(router.replacedRoutes.single())
 +    }
-@@ -249 +343,79 @@ class MigrationSendingVMTest {
--    fun successfulSendClearsPendingTorFailureFlag() =
++
++    @Test
 +    fun aGenericRetryAfterDirectFailureUsesTor() = runTest {
 +        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
 +            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } returns
@@ -20797,15 +21122,15 @@ index 1918e57fa..c0381a183 100644
 +
 +    @Test
 +    fun acceptedSubmissionRecordsTheOwnerBeforeNavigation() =
-@@ -250,0 +423,3 @@ class MigrationSendingVMTest {
+@@ -250,0 +448,3 @@ class MigrationSendingVMTest {
 +            val result = TransferAttemptOutcome.Executed(
 +                TransferResult.Success(TransactionId.new("txid789".toByteArray()))
 +            )
-@@ -252,2 +427 @@ class MigrationSendingVMTest {
+@@ -252,2 +452 @@ class MigrationSendingVMTest {
 -            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
 -                TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new("txid789".toByteArray())))
 +            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns result
-@@ -255 +429,6 @@ class MigrationSendingVMTest {
+@@ -255 +454,6 @@ class MigrationSendingVMTest {
 -            val pendingTorFailure = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
 +            val drive = mockk<MigrationDriveOnce>(relaxed = true) {
 +                every { permitsForeground("fixture-owner") } returns true
@@ -20813,25 +21138,24 @@ index 1918e57fa..c0381a183 100644
 +                    secondArg<suspend () -> Any?>().invoke()
 +                }
 +            }
-@@ -257 +436 @@ class MigrationSendingVMTest {
+@@ -257 +461 @@ class MigrationSendingVMTest {
 -            vm(sdk = sdk, router = router, pendingMigrationTorFailureStorageProvider = pendingTorFailure)
 +            vm(sdk = sdk, router = router, migrationDriveOnce = drive)
-@@ -260 +439 @@ class MigrationSendingVMTest {
+@@ -260 +464 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 1) { pendingTorFailure.store(false) }
 +            coVerify(exactly = 1) { drive.recordCrossingOutcome("fixture-owner", result) }
-@@ -278 +457 @@ class MigrationSendingVMTest {
+@@ -278 +482 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 1) { pendingTorFailure.store(false) }
 +            coVerify(exactly = 1) { pendingTorFailure.store("fixture-owner", false) }
-@@ -293 +472 @@ class MigrationSendingVMTest {
+@@ -293 +497 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 0) { pendingTorFailure.store(any()) }
 +            coVerify(exactly = 0) { pendingTorFailure.store(any<String>(), any()) }
-@@ -310 +489,95 @@ class MigrationSendingVMTest {
+@@ -310 +514,3 @@ class MigrationSendingVMTest {
 -            assertTrue(router.forwardedRoutes.any { it is MigrationTorFailureArgs })
 +            val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
 +            assertEquals("fixture-owner", sheet.accountKeyId)
 +            assertNotNull(sheet.authorizationId)
-+        }
-+
+@@ -312,0 +519,169 @@ class MigrationSendingVMTest {
 +    @Test
 +    fun recoveryRetriesTheCurrentTransferOrPreparationUsingTor() = runTest {
 +        for (isTransfer in listOf(true, false)) {
@@ -20922,7 +21246,8 @@ index 1918e57fa..c0381a183 100644
 +                secondArg<suspend () -> Any?>().invoke()
 +            }
 +            coEvery { mayBroadcastCrossing(sdk) } answers { !syncing }
-@@ -312,0 +586,77 @@ class MigrationSendingVMTest {
++        }
++
 +        vm(sdk, FakeNavigationRouter(), args = args, accounts = accounts, migrationDriveOnce = drive)
 +        readStarted.await()
 +        syncing = true
@@ -21000,13 +21325,13 @@ index 1918e57fa..c0381a183 100644
 +            TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = false))
 +    }
 +
-@@ -318 +668 @@ class MigrationSendingVMTest {
+@@ -318 +693 @@ class MigrationSendingVMTest {
 -                coEvery { this@mockk(null) } returns null
 +                coEvery { this@mockk("fixture-owner") } returns null
-@@ -324,0 +675,2 @@ class MigrationSendingVMTest {
+@@ -324,0 +700,2 @@ class MigrationSendingVMTest {
 +        useTor: Boolean = false,
 +        quietWindowReady: Boolean = true,
-@@ -327,2 +679,6 @@ class MigrationSendingVMTest {
+@@ -327,2 +704,6 @@ class MigrationSendingVMTest {
 -                coEvery { withExclusiveAccess<Any?>(any()) } coAnswers {
 -                    firstArg<suspend () -> Any?>().invoke()
 +                every { permitsForeground(any()) } returns true
@@ -21015,35 +21340,35 @@ index 1918e57fa..c0381a183 100644
 +                coEvery { recordCrossingOutcome(any(), any()) } returns Unit
 +                coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
 +                    secondArg<suspend () -> Any?>().invoke()
-@@ -330,0 +687,5 @@ class MigrationSendingVMTest {
+@@ -330,0 +712,5 @@ class MigrationSendingVMTest {
 +        args: MigrationSendingArgs = MigrationSendingArgs("fixture-owner"),
 +        accounts: AccountDataSource? = null,
 +        scheduleNextMigrationWindow: ScheduleNextMigrationWindowUseCase = mockk(relaxed = true),
 +        sourceEntryId: String? = null,
 +        errorStateMapper: ErrorMapperUseCase = mockk(relaxed = true),
-@@ -331,0 +693 @@ class MigrationSendingVMTest {
+@@ -331,0 +718 @@ class MigrationSendingVMTest {
 +        args = args,
-@@ -334 +696 @@ class MigrationSendingVMTest {
+@@ -334 +721 @@ class MigrationSendingVMTest {
 -                coEvery { this@mockk() } returns sdk
 +                coEvery { this@mockk(args.accountKeyId) } returns sdk
-@@ -337 +699 @@ class MigrationSendingVMTest {
+@@ -337 +724 @@ class MigrationSendingVMTest {
 -        scheduleNextMigrationWindow = mockk<ScheduleNextMigrationWindowUseCase>(relaxed = true),
 +        scheduleNextMigrationWindow = scheduleNextMigrationWindow,
-@@ -339 +701 @@ class MigrationSendingVMTest {
+@@ -339 +726 @@ class MigrationSendingVMTest {
 -        errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
 +        errorStateMapper = errorStateMapper,
-@@ -342 +704 @@ class MigrationSendingVMTest {
+@@ -342 +729 @@ class MigrationSendingVMTest {
 -                coEvery { get() } returns false
 +                coEvery { this@mockk.get(args.accountKeyId) } returns useTor
-@@ -346,0 +709,3 @@ class MigrationSendingVMTest {
+@@ -346,0 +734,3 @@ class MigrationSendingVMTest {
 +        submissionTransport = fixtureSubmissionTransport { sdk },
 +        sourceEntryId = sourceEntryId,
 +        accounts = accounts,
-@@ -349,0 +715 @@ class MigrationSendingVMTest {
+@@ -349,0 +740 @@ class MigrationSendingVMTest {
 +        override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
-@@ -350,0 +717 @@ class MigrationSendingVMTest {
+@@ -350,0 +742 @@ class MigrationSendingVMTest {
 +        val replacedRoutes = mutableListOf<Any>()
-@@ -357 +724,3 @@ class MigrationSendingVMTest {
+@@ -357 +749,3 @@ class MigrationSendingVMTest {
 -        override fun replace(vararg routes: Any) = Unit
 +        override fun replace(vararg routes: Any) {
 +            replacedRoutes.addAll(routes.toList())

@@ -67,6 +67,46 @@ class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
     }
 
     @Test
+    fun interruptedDeviceApprovalOffersOnlyAnExplicitRetryForItsOriginalIntent() = runTest(dispatcher) {
+        val entry = ActiveNavigationEntry("handshake", null, foregroundActivation = 1)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val awaited = CompletableDeferred<Unit>()
+        val enterRetry = CompletableDeferred<Unit>()
+        var repairRemains = true
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns active
+            every { pendingNavigation } returns null
+        }
+        val pair = mockk<PairLedgerDeviceUseCase> {
+            coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
+                awaited.complete(Unit)
+                enterRetry.await()
+                PairLedgerDeviceResult.Interrupted { repairRemains }
+            }
+        }
+        val vm = vm(pairLedgerDevice = pair, navigationRouter = router, sourceEntryId = entry.id)
+        collect(vm)
+        runCurrent()
+        awaited.await()
+        active.value = entry.copy(foregroundActivation = 3)
+        enterRetry.complete(Unit)
+        runCurrent()
+
+        coVerify(exactly = 1) { pair.invoke(device, account, any()) }
+        val retry = vm.state.value.primaryButton
+        assertEquals(R.string.ledger_handshake_retry, retry.text.resourceId())
+        retry.onClick()
+        runCurrent()
+        coVerify(exactly = 2) { pair.invoke(device, account, any()) }
+
+        repairRemains = false
+        vm.state.value.primaryButton.onClick()
+        runCurrent()
+        coVerify(exactly = 2) { pair.invoke(device, account, any()) }
+        assertFalse(vm.state.value.primaryButton.isEnabled)
+    }
+
+    @Test
     fun selectingAnExistingAccountKeepsTheOriginalGrantAndForegroundVisit() = runTest(dispatcher) {
         for (relock in listOf(false, true)) {
             val entry = ActiveNavigationEntry("handshake", null, foregroundActivation = 1)

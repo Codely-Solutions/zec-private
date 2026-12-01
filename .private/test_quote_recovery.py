@@ -677,6 +677,17 @@ class QuoteRecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'qualified funded reuse'):
                 run_case(idle, names, [], conclusion='cancelled')
 
+    def test_funded_launcher_change_requires_fresh_stage_evidence(self):
+        delta = b'.private/hosted_emulator_smoke.sh\0'
+        with patch('quote_recovery.verify_build_candidate'), \
+                patch('quote_recovery.git', side_effect=[OLD.encode(), delta]):
+            self.assertIsNone(verify_delta(Path('.'), SOURCE, OLD, MAIN, funded=True))
+
+        for stage in ('Quote', 'Wallet'):
+            with self.subTest(stage=stage), patch('quote_recovery.git', side_effect=[OLD.encode(), delta]):
+                with self.assertRaisesRegex(ValueError, stage + ' execution inputs changed'):
+                    verify_receipt_delta(Path('.'), OLD, MAIN, stage)
+
     def test_funded_recovery_delta_rejects_quote_runner_changes(self):
         for path, allowed in ((b'.private/funded_reuse.py\0', True),
                               (b'.private/tor_resident_ui_driver.py\0', False)):

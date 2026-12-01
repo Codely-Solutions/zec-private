@@ -271,8 +271,17 @@ class LedgerHandshakeVM(
      * under it.
      */
     private fun startHandshake() {
-        val canContinueSetup = internalState.value.completion?.permits?.invoke() == true
+        val pending = internalState.value
+        val canContinueSetup = pending.completion?.permits?.invoke() == true
         if (!acceptsDeviceCallback() || handshakeJob?.isActive == true || canContinueSetup) return
+        startAuthorizedHandshake(pending.retryPermission)
+    }
+
+    private fun startAuthorizedHandshake(retryPermission: (() -> Boolean)?) {
+        if (retryPermission?.invoke() == false) {
+            showIssue(LedgerIssue.unknownWithoutRetry)
+            return
+        }
         val ownerEntry = sourceEntryId?.let { navigationRouter.activeEntry.value }
         val appGrant = appAccess.captureCurrentGrant()
         val device = ledgerSelectedDeviceRepository.get()
@@ -291,6 +300,7 @@ class LedgerHandshakeVM(
                 issue = null,
                 alreadyAdded = null,
                 completion = null,
+                retryPermission = null,
                 isSheetShown = false,
             )
         }
@@ -358,6 +368,9 @@ class LedgerHandshakeVM(
                 finishSetup(origin, LedgerSetupCompletion(LedgerConnectedArgs, stillAuthorized))
 
             PairLedgerDeviceResult.Superseded -> showIssue(LedgerIssue.unknownWithoutRetry)
+            is PairLedgerDeviceResult.Interrupted -> showIssue(LedgerIssue.unknown) {
+                stillAuthorized() && result.permitsRetry() && navigationRouter.isAtActivation(origin)
+            }
             is PairLedgerDeviceResult.AlreadyAdded -> {
                 if (ownsAttempt()) showAlreadyAdded(ExistingLedgerAccount(result.account, owner))
                 else showIssue(LedgerIssue.unknownWithoutRetry)
@@ -516,13 +529,14 @@ class LedgerHandshakeVM(
         handshakeJob = null
     }
 
-    private fun showIssue(issue: LedgerIssue) {
+    private fun showIssue(issue: LedgerIssue, retryPermission: (() -> Boolean)? = null) {
         internalState.update {
             it.copy(
                 phase = LedgerHandshakePhase.IDLE,
                 issue = issue,
                 alreadyAdded = null,
                 completion = null,
+                retryPermission = retryPermission,
                 isSheetShown = true,
             )
         }
@@ -545,6 +559,7 @@ private data class LedgerHandshakeInternalState(
     val issue: LedgerIssue? = null,
     val alreadyAdded: ExistingLedgerAccount? = null,
     val completion: LedgerSetupCompletion? = null,
+    val retryPermission: (() -> Boolean)? = null,
     val isSheetShown: Boolean = false,
     val canRequestPermissionsAgain: Boolean = false,
     val permissionRequest: LedgerBluetoothRequest? = null,

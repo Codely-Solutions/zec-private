@@ -39,6 +39,7 @@ import kotlinx.coroutines.test.runTest
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -251,7 +252,10 @@ class PairLedgerDeviceUseCaseTest {
 
         var stillAuthorized = true
         storage.onStage = { stillAuthorized = false }
-        assertEquals(PairLedgerDeviceResult.Superseded, useCase(device, firstAccount) { stillAuthorized })
+        val interrupted = assertIs<PairLedgerDeviceResult.Interrupted>(
+            useCase(device, firstAccount) { stillAuthorized }
+        )
+        assertTrue(interrupted.permitsRetry())
         assertEquals("tpk0-previous|3", storage.durable)
         assertEquals(accountUuid, repair.get())
         storage.onStage = null

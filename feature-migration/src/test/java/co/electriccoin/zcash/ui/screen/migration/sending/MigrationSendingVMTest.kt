@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.migration.sending
 
+import kotlinx.coroutines.cancel
+import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.MigrationAdvanceResult
@@ -159,6 +161,29 @@ class MigrationSendingVMTest {
 
             assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.replacedRoutes)
         }
+
+    @Test
+    fun acceptedNativeSubmissionSchedulesItsOwnerAfterTheSendingScreenCloses() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val nativeResult = CompletableDeferred<TransferAttemptOutcome>()
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { executeNextPendingTransfer(any(), any()) } coAnswers {
+                entered.complete(Unit)
+                nativeResult.await()
+            }
+        }
+        val scheduler = mockk<ScheduleNextMigrationWindowUseCase>(relaxed = true)
+        val vm = vm(sdk = sdk, router = FakeNavigationRouter(), scheduleNextMigrationWindow = scheduler)
+        entered.await()
+        vm.viewModelScope.cancel()
+        nativeResult.complete(TransferAttemptOutcome.Executed(
+            TransferResult.Success(TransactionId.new("accepted-on-close".toByteArray()))
+        ))
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { scheduler("fixture-owner") }
+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
+    }
 
     @Test
     fun followUpFailuresKeepTheAcceptedTransactionAndDoNotRetrySubmission() = runTest {

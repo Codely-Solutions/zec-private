@@ -349,6 +349,7 @@ class MigrationReviewVMTest {
                 migrationScheduler = mockk(relaxed = true),
                 synchronizerProvider = provider,
                 migrationLiveDriver = mockk(relaxed = true),
+                migrationTransferStateRepository = mockk(relaxed = true),
             )
             val vm =
                 vm(

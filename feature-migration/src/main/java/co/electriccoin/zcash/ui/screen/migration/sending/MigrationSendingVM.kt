@@ -221,7 +221,6 @@ class MigrationSendingVM(
 
     private suspend fun reportSubmitted(txId: TransactionId) {
         // Recovery bookkeeping can be retried by the driver. A failure here must keep the known broadcast result.
-        migrationFollowUp("schedule next transfer") { scheduleNextMigrationWindow(args.accountKeyId) }
         val snapshot = migrationFollowUp("read completion") { getMigrationSnapshot(args.accountKeyId) }
         val route =
             if (snapshot?.areAllMined == true) {
@@ -258,6 +257,9 @@ class MigrationSendingVM(
                         NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true
                     )
                     migrationDriveOnce.recordCrossingOutcome(args.accountKeyId, result)
+                    if ((result as? TransferAttemptOutcome.Executed)?.result is TransferResult.Success) {
+                        migrationFollowUp("schedule next transfer") { scheduleNextMigrationWindow(args.accountKeyId) }
+                    }
                     outcome = result
                     canRetry = !singleEntry
                     logAttempt(attempt + 1, result)

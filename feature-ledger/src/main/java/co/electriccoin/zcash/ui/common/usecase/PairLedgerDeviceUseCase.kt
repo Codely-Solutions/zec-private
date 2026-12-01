@@ -51,10 +51,9 @@ class PairLedgerDeviceUseCase(
         val target = ledgerRepairTargetRepository.current()
         val owner = (target?.owner ?: walletEnrollment.capture())?.takeIf(walletEnrollment::permits)
             ?: return PairLedgerDeviceResult.Superseded
-        val ownsAttempt = {
-            canContinue() && ledgerRepairTargetRepository.current() === target && walletEnrollment.permits(owner)
-        }
-        return try {
+        val ownsTarget = { ledgerRepairTargetRepository.current() === target && walletEnrollment.permits(owner) }
+        val ownsAttempt = { canContinue() && ownsTarget() }
+        val result = try {
             if (ownsAttempt()) {
                 pairForTarget(device, zip32AccountIndex, target, owner, ownsAttempt)
             } else {
@@ -67,6 +66,8 @@ class PairLedgerDeviceUseCase(
             if (ownsAttempt()) throw e
             PairLedgerDeviceResult.Superseded
         }
+        val wasInterrupted = result == PairLedgerDeviceResult.Superseded && !canContinue()
+        return if (wasInterrupted && ownsTarget()) PairLedgerDeviceResult.Interrupted(ownsTarget) else result
     }
 
     private suspend fun pairForTarget(
@@ -152,6 +153,8 @@ sealed interface PairLedgerDeviceResult {
     data object Paired : PairLedgerDeviceResult
 
     data object Superseded : PairLedgerDeviceResult
+
+    data class Interrupted(val permitsRetry: () -> Boolean) : PairLedgerDeviceResult
 
     data class AlreadyAdded(
         val account: WalletAccount
