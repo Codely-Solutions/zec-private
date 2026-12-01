@@ -944,7 +944,12 @@ class MetadataDataSourceFileTest {
         inaccessible = false
         advanceTimeBy(1_000)
         runCurrent()
-        assertEquals("deposit", observed.last().savedMetadata?.depositAddress)
+        val recovered = observed.last()
+        assertEquals(
+            "deposit",
+            recovered.savedMetadata?.depositAddress,
+            "The retried read must recover the tracking record (${recovered.error?.javaClass?.simpleName})",
+        )
         assertEquals(ownerId, observed.last().savedMetadata?.ownerAccount?.sdkAccount?.accountUuid)
         coVerify(exactly = 1) { swaps.checkSwapStatus(any(), any()) }
 
@@ -1415,7 +1420,8 @@ class MetadataDataSourceFileTest {
             metadataKeyStorageProvider = mockk<MetadataKeyStorageProvider> { coEvery { get(uuid) } returns key },
             persistableWalletProvider = mockk(),
             simpleSwapAssetProvider = simpleSwapAssetProvider,
-            walletWriteAccess = ownership
+            walletWriteAccess = ownership,
+            scope = backgroundScope,
         )
     }
 

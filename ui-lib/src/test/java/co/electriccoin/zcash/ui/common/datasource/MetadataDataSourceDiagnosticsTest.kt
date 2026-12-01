@@ -15,7 +15,7 @@ import org.robolectric.shadows.ShadowLog
 import java.io.File
 import java.nio.file.AccessDeniedException
 import kotlin.test.Test
-import kotlin.test.assertNull
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -39,7 +39,7 @@ class MetadataDataSourceDiagnosticsTest {
         val dataSource = MetadataDataSourceImpl(storage, provider, mockk(), StandardTestDispatcher(testScheduler))
         ShadowLog.clear()
 
-        assertNull(dataSource.read(key))
+        assertFailsWith<MetadataReadUnavailableException> { dataSource.read(key) }
         verify(atLeast = 2) { provider.readMetadataFromFile(file, key) }
         verify(exactly = 0) { storage.setAsideUndecodable(file) }
         val logs = ShadowLog.getLogs()

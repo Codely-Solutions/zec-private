@@ -93846,7 +93846,7 @@ index 000000000..d488d0e67
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceDiagnosticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceDiagnosticsTest.kt
 new file mode 100644
-index 000000000..cd3bbbf96
+index 000000000..7a53034e0
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceDiagnosticsTest.kt
 @@ -0,0 +1,49 @@
@@ -93867,7 +93867,7 @@ index 000000000..cd3bbbf96
 +import java.io.File
 +import java.nio.file.AccessDeniedException
 +import kotlin.test.Test
-+import kotlin.test.assertNull
++import kotlin.test.assertFailsWith
 +import kotlin.test.assertTrue
 +
 +@RunWith(RobolectricTestRunner::class)
@@ -93891,7 +93891,7 @@ index 000000000..cd3bbbf96
 +        val dataSource = MetadataDataSourceImpl(storage, provider, mockk(), StandardTestDispatcher(testScheduler))
 +        ShadowLog.clear()
 +
-+        assertNull(dataSource.read(key))
++        assertFailsWith<MetadataReadUnavailableException> { dataSource.read(key) }
 +        verify(atLeast = 2) { provider.readMetadataFromFile(file, key) }
 +        verify(exactly = 0) { storage.setAsideUndecodable(file) }
 +        val logs = ShadowLog.getLogs()
@@ -93900,7 +93900,7 @@ index 000000000..cd3bbbf96
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
-index aa5a81f8c..df9a9948d 100644
+index aa5a81f8c..d41f6e81c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 @@ -3,0 +4,6 @@ import android.content.Context
@@ -94024,7 +94024,7 @@ index aa5a81f8c..df9a9948d 100644
 +@Suppress("LargeClass") // Quote retention uses the same encrypted file, restart, and tracking fixture.
 @@ -55,0 +142 @@ class MetadataDataSourceFileTest {
 +            directorySync = DirectorySync {},
-@@ -76,0 +164,896 @@ class MetadataDataSourceFileTest {
+@@ -76,0 +164,901 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun anOpenDetailReloadsSettlementAfterAnotherObserverSavedSuccess() = runTest {
 +        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
@@ -94808,7 +94808,12 @@ index aa5a81f8c..df9a9948d 100644
 +        inaccessible = false
 +        advanceTimeBy(1_000)
 +        runCurrent()
-+        assertEquals("deposit", observed.last().savedMetadata?.depositAddress)
++        val recovered = observed.last()
++        assertEquals(
++            "deposit",
++            recovered.savedMetadata?.depositAddress,
++            "The retried read must recover the tracking record (${recovered.error?.javaClass?.simpleName})",
++        )
 +        assertEquals(ownerId, observed.last().savedMetadata?.ownerAccount?.sdkAccount?.accountUuid)
 +        coVerify(exactly = 1) { swaps.checkSwapStatus(any(), any()) }
 +
@@ -94921,13 +94926,13 @@ index aa5a81f8c..df9a9948d 100644
 +        assertEquals(listOf(later), edited?.accountMetadata?.annotations)
 +    }
 +
-@@ -83 +1066 @@ class MetadataDataSourceFileTest {
+@@ -83 +1071 @@ class MetadataDataSourceFileTest {
 -            val result = dataSource().observe(key).first { it != null }
 +            val result = dataSource().observeContent(key).first { it != null }
-@@ -95 +1078 @@ class MetadataDataSourceFileTest {
+@@ -95 +1083 @@ class MetadataDataSourceFileTest {
 -            assertEquals(expected, dataSource().observe(key).first { it != null })
 +            assertEquals(expected, dataSource().observeContent(key).first { it != null })
-@@ -99,6 +1082,5 @@ class MetadataDataSourceFileTest {
+@@ -99,6 +1087,5 @@ class MetadataDataSourceFileTest {
 -    fun anUndecodableCanonicalFileIsSetAsideThenAFreshOneIsWrittenAndTheOldOneMergedBack() =
 -        runTest {
 -            val otherKey = metadataKey(9)
@@ -94939,26 +94944,26 @@ index aa5a81f8c..df9a9948d 100644
 +        val original = metadata(lastUpdated = 1, annotations = listOf(note("tx", "original note", 1)))
 +        write(canonicalName, original, otherKey)
 +        val source = dataSource()
-@@ -106,3 +1088,3 @@ class MetadataDataSourceFileTest {
+@@ -106,3 +1093,3 @@ class MetadataDataSourceFileTest {
 -            assertEquals(listOf(emptyList()), emitted.map { it?.accountMetadata?.read })
 -            val setAsideName = fileNames().single()
 -            assertTrue(setAsideName.startsWith("$canonicalName.undecodable-"))
 +        assertIs<MetadataObservation.Unavailable>(source.observe(key).first { it != null })
 +        val setAsideName = fileNames().single()
 +        assertTrue(setAsideName.startsWith("$canonicalName.undecodable-"))
-@@ -110,2 +1092,5 @@ class MetadataDataSourceFileTest {
+@@ -110,6 +1097,5 @@ class MetadataDataSourceFileTest {
 -            dataSource.markTxMemoAsRead("new", key)
 -            runCurrent()
+-
+-            assertEquals(listOf(listOf("new")), emitted.drop(1).map { it?.accountMetadata?.read })
+-            assertEquals(listOf(canonicalName, setAsideName), fileNames())
+-            assertEquals(listOf("new"), read(canonicalName).accountMetadata.read)
 +        assertFailsWith<MetadataReadUnavailableException> { source.read(key) }
 +        assertFailsWith<MetadataReadUnavailableException> { source.readTxNote("tx", key) }
 +        assertFalse(source.createOrUpdateTxNote("tx", "overwrite", key))
 +        assertTrue(File(metadataDir, setAsideName).isFile)
 +        assertEquals(0L, File(metadataDir, canonicalName).length())
-@@ -113,10 +1098,7 @@ class MetadataDataSourceFileTest {
--            assertEquals(listOf(listOf("new")), emitted.drop(1).map { it?.accountMetadata?.read })
--            assertEquals(listOf(canonicalName, setAsideName), fileNames())
--            assertEquals(listOf("new"), read(canonicalName).accountMetadata.read)
--
+@@ -117,6 +1103,7 @@ class MetadataDataSourceFileTest {
 -            val keyThatDecodesTheOldFile = metadataKey(0, 1, 9)
 -            val merged = dataSource.observe(keyThatDecodesTheOldFile).first { it != null }
 -
@@ -94972,28 +94977,28 @@ index aa5a81f8c..df9a9948d 100644
 +        assertTrue(source.createOrUpdateTxNote("tx", "edited", recoveryKey))
 +        assertEquals("edited", source.readTxNote("tx", recoveryKey))
 +    }
-@@ -125 +1107 @@ class MetadataDataSourceFileTest {
+@@ -125 +1112 @@ class MetadataDataSourceFileTest {
 -    fun deleteWipesEveryFileOfTheKeyAndEmitsNull() =
 +    fun deleteWipesEveryOwnedFileAndEmitsNullToEveryAccount() =
-@@ -129,0 +1112,3 @@ class MetadataDataSourceFileTest {
+@@ -129,0 +1117,3 @@ class MetadataDataSourceFileTest {
 +            val removedKey = metadataKey(9)
 +            write(removedKey.fileIdentifier(), metadata(lastUpdated = 1), removedKey)
 +            val removedEmissions = collectEmissions(dataSource, removedKey)
-@@ -135 +1120 @@ class MetadataDataSourceFileTest {
+@@ -135 +1125 @@ class MetadataDataSourceFileTest {
 -            dataSource.delete(key)
 +            dataSource.delete()
-@@ -139,0 +1125 @@ class MetadataDataSourceFileTest {
+@@ -139,0 +1130 @@ class MetadataDataSourceFileTest {
 +            assertNull(removedEmissions.last())
-@@ -143 +1129 @@ class MetadataDataSourceFileTest {
+@@ -143 +1134 @@ class MetadataDataSourceFileTest {
 -    fun flippingABookmarkTwiceKeepsAnUnbookmarkedEntry() =
 +    fun removingABookmarkKeepsAnUnbookmarkedEntry() =
-@@ -147 +1133 @@ class MetadataDataSourceFileTest {
+@@ -147 +1138 @@ class MetadataDataSourceFileTest {
 -            dataSource.flipTxAsBookmarked("tx1", key)
 +            dataSource.setTxBookmark("tx1", true, key)
-@@ -150 +1136 @@ class MetadataDataSourceFileTest {
+@@ -150 +1141 @@ class MetadataDataSourceFileTest {
 -            dataSource.flipTxAsBookmarked("tx1", key)
 +            dataSource.setTxBookmark("tx1", false, key)
-@@ -154,0 +1141,38 @@ class MetadataDataSourceFileTest {
+@@ -154,0 +1146,38 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun repeatedBookmarkActionsFinishTheRequestedChangeAfterAnUnacknowledgedRename() = runTest {
 +        val sync = TrackingSync().apply { fail = false }
@@ -95032,7 +95037,7 @@ index aa5a81f8c..df9a9948d 100644
 +        verify(exactly = 2) { showError(any()) }
 +    }
 +
-@@ -167,0 +1192,58 @@ class MetadataDataSourceFileTest {
+@@ -167,0 +1197,58 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun noteAndMemoEditsStayWithTheDisplayedAccountAfterSelectionChanges() = runTest {
 +        val owner = AccountUuid.new(ByteArray(16))
@@ -95091,11 +95096,11 @@ index aa5a81f8c..df9a9948d 100644
 +        assertTrue(otherMetadata.read.isEmpty())
 +    }
 +
-@@ -193 +1275,2 @@ class MetadataDataSourceFileTest {
+@@ -193 +1280,2 @@ class MetadataDataSourceFileTest {
 -                amountOutFormatted = BigDecimal.TEN,
 +                amountOutFormatted = BigDecimal.ONE,
 +                executedAmountOut = BigDecimal.TEN,
-@@ -219,0 +1303,45 @@ class MetadataDataSourceFileTest {
+@@ -219,0 +1308,45 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun restartedStorageKeepsReviewedIdentityAndRejectsStaleStatus() = runTest {
 +        val reviewedIdentity = "synthetic-reviewed-identity"
@@ -95141,27 +95146,26 @@ index aa5a81f8c..df9a9948d 100644
 +        assertEquals(saved, storedSwaps().swapIds.single())
 +    }
 +
-@@ -253 +1381 @@ class MetadataDataSourceFileTest {
+@@ -253 +1386 @@ class MetadataDataSourceFileTest {
 -            dataSource().observe(key).first { it != null }
 +            dataSource().observeContent(key).first { it != null }
-@@ -259 +1387,5 @@ class MetadataDataSourceFileTest {
+@@ -259 +1392,5 @@ class MetadataDataSourceFileTest {
 -    private fun TestScope.dataSource() =
 +    private fun TestScope.dataSource(
 +        provider: MetadataProviderImpl = metadataProvider,
 +        ownership: WalletWriteAccess = WalletWriteAccess(),
 +        storage: MetadataStorageProvider = storageProvider,
 +    ) =
-@@ -261,2 +1393,2 @@ class MetadataDataSourceFileTest {
+@@ -261,2 +1398,2 @@ class MetadataDataSourceFileTest {
 -            metadataStorageProvider = storageProvider,
 -            metadataProvider = metadataProvider,
 +            metadataStorageProvider = storage,
 +            metadataProvider = provider,
-@@ -264 +1396,23 @@ class MetadataDataSourceFileTest {
+@@ -264 +1401,2 @@ class MetadataDataSourceFileTest {
 -            ioDispatcher = StandardTestDispatcher(testScheduler)
 +            ioDispatcher = StandardTestDispatcher(testScheduler),
 +            walletWriteAccess = ownership
-+        )
-+
+@@ -266,0 +1405,75 @@ class MetadataDataSourceFileTest {
 +    private fun TestScope.repository(
 +        provider: MetadataProviderImpl,
 +        ownership: WalletWriteAccess = WalletWriteAccess(),
@@ -95180,8 +95184,9 @@ index aa5a81f8c..df9a9948d 100644
 +            metadataKeyStorageProvider = mockk<MetadataKeyStorageProvider> { coEvery { get(uuid) } returns key },
 +            persistableWalletProvider = mockk(),
 +            simpleSwapAssetProvider = simpleSwapAssetProvider,
-+            walletWriteAccess = ownership
-@@ -265,0 +1420,53 @@ class MetadataDataSourceFileTest {
++            walletWriteAccess = ownership,
++            scope = backgroundScope,
++        )
 +    }
 +
 +    private fun fundingQuote(
@@ -95235,10 +95240,11 @@ index aa5a81f8c..df9a9948d 100644
 +            }
 +        )
 +    }
-@@ -274 +1481 @@ class MetadataDataSourceFileTest {
++
+@@ -274 +1487 @@ class MetadataDataSourceFileTest {
 -            dataSource.observe(key).drop(1).collect { emitted += it }
 +            dataSource.observeContent(key).drop(1).collect { emitted += it }
-@@ -280 +1487,8 @@ class MetadataDataSourceFileTest {
+@@ -280 +1493,8 @@ class MetadataDataSourceFileTest {
 -    private suspend fun markSwap(dataSource: MetadataDataSourceImpl, provider: String, mode: SwapMode) =
 +    private suspend fun markSwap(
 +        dataSource: MetadataDataSourceImpl,
@@ -95248,15 +95254,15 @@ index aa5a81f8c..df9a9948d 100644
 +        signedQuoteEvidence: NearSignedQuoteEvidence? = null,
 +        depositAddress: String = "deposit",
 +    ) =
-@@ -282 +1496 @@ class MetadataDataSourceFileTest {
+@@ -282 +1502 @@ class MetadataDataSourceFileTest {
 -            depositAddress = "deposit",
 +            depositAddress = depositAddress,
-@@ -291 +1505,3 @@ class MetadataDataSourceFileTest {
+@@ -291 +1511,3 @@ class MetadataDataSourceFileTest {
 -            key = key
 +            key = key,
 +            reviewedIdentity = reviewedIdentity,
 +            signedQuoteEvidence = signedQuoteEvidence,
-@@ -309,3 +1525,5 @@ class MetadataDataSourceFileTest {
+@@ -309,3 +1531,5 @@ class MetadataDataSourceFileTest {
 -            mockk<SimpleSwapAsset> {
 -                every { tokenTicker } returns token
 -                every { chainTicker } returns chain
@@ -95265,7 +95271,7 @@ index aa5a81f8c..df9a9948d 100644
 +                ZecSimpleSwapAsset(token, asset.tokenName, asset.tokenIcon, asset.blockchain)
 +            } else {
 +                SwapAssetTestFixture.simpleAsset(token, chain)
-@@ -344,0 +1563,11 @@ class MetadataDataSourceFileTest {
+@@ -344,0 +1569,11 @@ class MetadataDataSourceFileTest {
 +    private suspend fun ProcessSwapTransactionUseCase.reserveWithoutBroadcast(
 +        proposal: SwapTransactionProposal,
 +        validate: () -> Unit = {},
