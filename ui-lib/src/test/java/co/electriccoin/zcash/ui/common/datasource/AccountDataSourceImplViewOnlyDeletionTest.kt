@@ -56,7 +56,7 @@ class AccountDataSourceImplViewOnlyDeletionTest {
                 }
 
             dataSource(synchronizer, relaxedBindingProvider(), selectedAccountUUIDProvider = selection)
-                .deleteAccount(viewOnlyAccount().copy(isSelected = true))
+                .deleteAccountIfAuthorized(viewOnlyAccount().copy(isSelected = true)) { true }
 
             coVerifyOrder {
                 synchronizer.deleteAccount(accountUuid)
@@ -77,7 +77,7 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 
             assertFailsWith<AccountDeletionException> {
                 dataSource(synchronizer, relaxedBindingProvider(), selectedAccountUUIDProvider = selection)
-                    .deleteAccount(viewOnlyAccount().copy(isSelected = true))
+                    .deleteAccountIfAuthorized(viewOnlyAccount().copy(isSelected = true)) { true }
             }
 
             coVerify(exactly = 0) { selection.clearIfSelected(accountUuid) }
@@ -143,7 +143,7 @@ class AccountDataSourceImplViewOnlyDeletionTest {
                 }
 
             dataSource(synchronizer, relaxedBindingProvider(), selectedAccountUUIDProvider = selection)
-                .deleteAccount(viewOnlyAccount().copy(isSelected = true))
+                .deleteAccountIfAuthorized(viewOnlyAccount().copy(isSelected = true)) { true }
 
             coVerify(exactly = 1) { synchronizer.deleteAccount(accountUuid) }
             coVerify(exactly = 1) { selection.clearIfSelected(accountUuid) }
@@ -169,7 +169,7 @@ class AccountDataSourceImplViewOnlyDeletionTest {
                 synchronizer = synchronizer,
                 ledgerAccountBindingProvider = relaxedBindingProvider(),
                 selectedAccountUUIDProvider = selection,
-            ).deleteAccount(viewOnlyAccount().copy(isSelected = true))
+            ).deleteAccountIfAuthorized(viewOnlyAccount().copy(isSelected = true)) { true }
 
             coVerify(exactly = 1) { selection.clearIfSelected(accountUuid) }
         }
@@ -193,7 +193,7 @@ class AccountDataSourceImplViewOnlyDeletionTest {
                 synchronizer = synchronizer,
                 ledgerAccountBindingProvider = relaxedBindingProvider(),
                 selectedAccountUUIDProvider = selection,
-            ).deleteAccount(viewOnlyAccount())
+            ).deleteAccountIfAuthorized(viewOnlyAccount()) { true }
 
             coVerify(exactly = 1) { synchronizer.deleteAccount(accountUuid) }
         }
@@ -210,7 +210,7 @@ class AccountDataSourceImplViewOnlyDeletionTest {
                 }
 
             dataSource(synchronizer, relaxedBindingProvider(), selectedAccountUUIDProvider = selection)
-                .deleteAccount(viewOnlyAccount())
+                .deleteAccountIfAuthorized(viewOnlyAccount()) { true }
 
             coVerify(exactly = 1) { selection.clearIfSelected(accountUuid) }
         }
@@ -282,7 +282,7 @@ class AccountDataSourceImplViewOnlyDeletionTest {
         synchronizerProvider: SynchronizerProvider =
             mockk<SynchronizerProvider> {
                 every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
-                coEvery { getSynchronizer() } returns synchronizer
+                every { isCurrentEngine(synchronizer) } returns true
             },
         walletTransport: WalletTransportAccess = WalletTransportAccess(),
     ): AccountDataSourceImpl =

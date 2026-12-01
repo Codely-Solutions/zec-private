@@ -150,8 +150,6 @@ interface AccountDataSource {
      */
     suspend fun requestNextShieldedAddress(requireFresh: Boolean = false, account: WalletAccount? = null): String?
 
-    suspend fun deleteAccount(account: WalletAccount)
-
     suspend fun deleteAccountIfAuthorized(account: WalletAccount, beforeDelete: () -> Boolean): Boolean
 
     /**
@@ -510,31 +508,16 @@ class AccountDataSourceImpl(
      * Clearing the deleted UUID and explicit account selections serialize so a newer selection
      * survives account removal.
      */
-    override suspend fun deleteAccount(account: WalletAccount) {
-        deleteAccount(account, beforeDelete = null)
-    }
-
-    override suspend fun deleteAccountIfAuthorized(account: WalletAccount, beforeDelete: () -> Boolean): Boolean =
-        deleteAccount(account, beforeDelete)
-
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun deleteAccount(account: WalletAccount, beforeDelete: (() -> Boolean)?): Boolean =
+    override suspend fun deleteAccountIfAuthorized(account: WalletAccount, beforeDelete: () -> Boolean): Boolean =
         withContext(Dispatchers.IO) {
             val accountUuid = account.sdkAccount.accountUuid
             try {
-                val synchronizer = if (beforeDelete == null) {
-                    synchronizerProvider.getSynchronizer()
-                } else {
-                    // Retirement owns migration and wallet write guards. Leave them available for
-                    // recovery when the current engine cannot be used immediately.
-                    val current = synchronizerProvider.synchronizer.value
-                    checkNotNull(current?.takeIf(::canDeleteFrom)) {
-                        "Wallet database is temporarily unavailable"
-                    }
+                // Deletion owns wallet writes. Release that guard if the current engine cannot be used.
+                val synchronizer = checkNotNull(synchronizerProvider.synchronizer.value?.takeIf(::canDeleteFrom)) {
+                    "Wallet database is temporarily unavailable"
                 }
-                if (beforeDelete != null && (!beforeDelete() || !canDeleteFrom(synchronizer))) {
-                    return@withContext false
-                }
+                if (!beforeDelete() || !canDeleteFrom(synchronizer)) return@withContext false
                 val deleted = synchronizer.deleteAccount(accountUuid)
                 if (!deleted) {
                     throw AccountDeletionException("Failed to delete account")

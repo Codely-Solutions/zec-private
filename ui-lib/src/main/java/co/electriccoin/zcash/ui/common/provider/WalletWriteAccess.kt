@@ -35,7 +35,8 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
 
     fun token(): Long = generation.value
 
-    internal fun permits(token: Long): Boolean =
+    /** Checks whether the captured wallet can still write. [write] serializes the mutation. */
+    fun permits(token: Long): Boolean =
         !blocked && isResetInactive && generation.value == token
 
     suspend fun <T> write(token: Long, block: suspend () -> T): T? = mutex.withLock {

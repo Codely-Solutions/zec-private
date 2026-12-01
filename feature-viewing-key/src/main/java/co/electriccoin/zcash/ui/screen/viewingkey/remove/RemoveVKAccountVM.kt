@@ -2,7 +2,10 @@ package co.electriccoin.zcash.ui.screen.viewingkey.remove
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
@@ -37,6 +40,7 @@ internal class RemoveVKAccountVM(
     private val removeViewOnlyAccount: RemoveViewOnlyAccountUseCase,
     private val navigateToError: NavigateToErrorUseCase,
     private val navigationRouter: NavigationRouter,
+    private val sourceEntryId: String?,
 ) : ViewModel() {
     private val accountKeyId = args.accountKeyId
 
@@ -62,18 +66,26 @@ internal class RemoveVKAccountVM(
 
     init {
         viewModelScope.launch {
-            if (getViewOnlyAccount(accountKeyId) == null) navigationRouter.back()
+            if (getViewOnlyAccount(accountKeyId) == null) navigationRouter.backFrom(sourceEntryId)
         }
     }
 
     @Suppress("TooGenericExceptionCaught")
     private fun onRemoveClick() {
         if (removeJob?.isActive == true) return
+        val entry = sourceEntryId?.let {
+            navigationRouter.activeEntry.value?.takeIf { current -> current.id == it } ?: return
+        }
+        val ownsEntry = {
+            entry == null || navigationRouter.activeEntry.value?.let {
+                it.id == entry.id && it.routeActivation == entry.routeActivation
+            } == true
+        }
         removeJob =
             viewModelScope.launch {
                 isRemoving.update { true }
-                try {
-                    removeViewOnlyAccount(accountKeyId)
+                val removed = try {
+                    removeViewOnlyAccount(accountKeyId, ownsEntry)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: BiometricsCancelledException) {
@@ -84,12 +96,22 @@ internal class RemoveVKAccountVM(
                     return@launch
                 } catch (e: Exception) {
                     isRemoving.update { false }
-                    navigateToError(ErrorArgs.General(e))
+                    if (ownsEntry()) navigateToError(ErrorArgs.General(e))
+                    return@launch
+                }
+                if (!removed) {
+                    isRemoving.update { false }
                     return@launch
                 }
                 isHidden.update { true }
                 delay(350.milliseconds)
-                navigationRouter.backTo(AccountListArgs::class)
+                if (!navigationRouter.commitFrom(sourceEntryId, ownsEntry) {
+                        NavigationCommand.BackTo(AccountListArgs::class)
+                    }
+                ) {
+                    isHidden.update { false }
+                    isRemoving.update { false }
+                }
             }
     }
 
@@ -99,6 +121,6 @@ internal class RemoveVKAccountVM(
      */
     private fun onBack() {
         if (removeJob?.isActive == true) return
-        navigationRouter.back()
+        navigationRouter.backFrom(sourceEntryId)
     }
 }

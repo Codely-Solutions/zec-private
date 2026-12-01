@@ -3,7 +3,9 @@ package co.electriccoin.zcash.di
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepository
@@ -80,6 +82,8 @@ class ViewingKeyKoinGraphSmokeTest {
                 factory { mockk<ClearClipboardUseCase>(relaxed = true) }
                 factory { mockk<ReadClipboardTextUseCase>(relaxed = true) }
                 single<BiometricRepository> { mockk(relaxed = true) }
+                single { AppAccessSession() }
+                single { WalletWriteAccess() }
                 single<MigrationAppHooks> { mockk(relaxed = true) }
                 factory { mockk<NavigateToErrorUseCase>(relaxed = true) }
                 single { mockk<NavigateToColorPickerUseCase>(relaxed = true) }
@@ -128,7 +132,7 @@ class ViewingKeyKoinGraphSmokeTest {
         koin.koin.get<NameVKVM> { parametersOf("fixture-entry") }
         koin.koin.get<ImportedVKVM>()
         koin.koin.get<AlreadyImportedVKVM>()
-        koin.koin.get<RemoveVKAccountVM> { parametersOf(RemoveVKAccountArgs(ACCOUNT_KEY_ID)) }
+        koin.koin.get<RemoveVKAccountVM> { parametersOf(RemoveVKAccountArgs(ACCOUNT_KEY_ID), "fixture-entry") }
         koin.koin.get<EditAccountVM> { parametersOf(EditAccountArgs(ACCOUNT_KEY_ID), "fixture-entry") }
     }
 

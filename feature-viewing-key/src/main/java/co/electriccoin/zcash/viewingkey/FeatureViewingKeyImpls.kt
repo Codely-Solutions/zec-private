@@ -149,7 +149,7 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
             composable<NameVKArgs> { NameVKScreen(it.id) }
             composable<ImportedVKArgs> { ImportedVKScreen() }
             dialogComposable<AlreadyImportedVKArgs> { AlreadyImportedVKScreen() }
-            dialogComposable<RemoveVKAccountArgs> { RemoveVKAccountScreen(it.toRoute()) }
+            dialogComposable<RemoveVKAccountArgs> { RemoveVKAccountScreen(it.toRoute(), it.id) }
         }
     }
 }

@@ -234,8 +234,6 @@ private class FakeAccountDataSource(
     override suspend fun requestNextShieldedAddress(requireFresh: Boolean, account: WalletAccount?): String =
         error("unsupported")
 
-    override suspend fun deleteAccount(account: WalletAccount) = error("unsupported")
-
     override suspend fun deleteAccountIfAuthorized(account: WalletAccount, beforeDelete: () -> Boolean): Boolean =
         error("unsupported")
 

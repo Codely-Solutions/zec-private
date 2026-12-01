@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.viewingkey
 
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -14,6 +15,7 @@ import co.electriccoin.zcash.ui.screen.viewingkey.remove.RemoveVKAccountArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.remove.RemoveVKAccountVM
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
@@ -45,13 +47,16 @@ import kotlin.test.assertTrue
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class RemoveVKAccountVMTest {
-    private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+    private val currentEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
+    private val navigationRouter = mockk<NavigationRouter>(relaxed = true) {
+        every { activeEntry } returns currentEntry
+    }
 
     private val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 
     private val removeViewOnlyAccount =
         mockk<RemoveViewOnlyAccountUseCase> {
-            coEvery { this@mockk.invoke(any()) } returns true
+            coEvery { this@mockk.invoke(any(), any()) } returns true
         }
 
     private val accounts =
@@ -91,7 +96,7 @@ class RemoveVKAccountVMTest {
             assertNotNull(vm.state.value).removeButton.onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { removeViewOnlyAccount(ViewOnlyAccountFixtures.viewOnlyKeyId) }
+            coVerify(exactly = 1) { removeViewOnlyAccount(ViewOnlyAccountFixtures.viewOnlyKeyId, any()) }
             assertNull(vm.state.value)
             verify(exactly = 0) { navigationRouter.backTo(any()) }
 
@@ -104,7 +109,7 @@ class RemoveVKAccountVMTest {
     fun aDoubleTapRemovesOnceAndTheSheetStaysUpMeanwhile() =
         runTest {
             val removed = CompletableDeferred<Boolean>()
-            coEvery { removeViewOnlyAccount(any()) } coAnswers { removed.await() }
+            coEvery { removeViewOnlyAccount(any(), any()) } coAnswers { removed.await() }
             val vm = vm()
             collect(vm)
 
@@ -127,7 +132,7 @@ class RemoveVKAccountVMTest {
             removed.complete(true)
             advanceTimeBy(SHEET_HIDE_DELAY_MS + 1)
 
-            coVerify(exactly = 1) { removeViewOnlyAccount(any()) }
+            coVerify(exactly = 1) { removeViewOnlyAccount(any(), any()) }
             verify(exactly = 1) { navigationRouter.backTo(AccountListArgs::class) }
             verify(exactly = 0) { navigationRouter.back() }
         }
@@ -135,7 +140,7 @@ class RemoveVKAccountVMTest {
     @Test
     fun aDismissedAuthenticationLeavesTheSheetAsItWas() =
         runTest {
-            coEvery { removeViewOnlyAccount(any()) } throws BiometricsCancelledException()
+            coEvery { removeViewOnlyAccount(any(), any()) } throws BiometricsCancelledException()
             val vm = vm()
             collect(vm)
 
@@ -152,7 +157,7 @@ class RemoveVKAccountVMTest {
     @Test
     fun aFailedAuthenticationLeavesTheSheetAsItWas() =
         runTest {
-            coEvery { removeViewOnlyAccount(any()) } throws BiometricsFailureException()
+            coEvery { removeViewOnlyAccount(any(), any()) } throws BiometricsFailureException()
             val vm = vm()
             collect(vm)
 
@@ -168,7 +173,7 @@ class RemoveVKAccountVMTest {
     fun anyOtherFailureShowsTheErrorScreen() =
         runTest {
             val failure = IllegalStateException("deletion failed")
-            coEvery { removeViewOnlyAccount(any()) } throws failure
+            coEvery { removeViewOnlyAccount(any(), any()) } throws failure
             val vm = vm()
             collect(vm)
 
@@ -189,7 +194,7 @@ class RemoveVKAccountVMTest {
             assertNotNull(vm.state.value).cancelButton.onClick()
 
             verify(exactly = 1) { navigationRouter.back() }
-            coVerify(exactly = 0) { removeViewOnlyAccount(any()) }
+            coVerify(exactly = 0) { removeViewOnlyAccount(any(), any()) }
         }
 
     @Test
@@ -210,13 +215,40 @@ class RemoveVKAccountVMTest {
             verify(exactly = 1) { navigationRouter.back() }
         }
 
-    private fun vm(accountKeyId: String = ViewOnlyAccountFixtures.viewOnlyKeyId) =
+    @Test
+    fun aCoveredRemovalVisitCannotResumeOnTheSameEntryAfterCredentials() = runTest {
+        val original = ActiveNavigationEntry(id = "remove", route = "Remove")
+        currentEntry.value = original
+        val entered = CompletableDeferred<Unit>()
+        val credentialReturned = CompletableDeferred<Unit>()
+        coEvery { removeViewOnlyAccount(any(), any()) } coAnswers {
+            entered.complete(Unit)
+            credentialReturned.await()
+            secondArg<() -> Boolean>()()
+        }
+        val vm = vm(sourceEntryId = original.id)
+        collect(vm)
+        assertNotNull(vm.state.value).removeButton.onClick()
+        entered.await()
+
+        currentEntry.value = ActiveNavigationEntry(id = "other", route = "Other", routeActivation = 1)
+        currentEntry.value = original.copy(routeActivation = 2)
+        credentialReturned.complete(Unit)
+        advanceTimeBy(SHEET_HIDE_DELAY_MS + 1)
+
+        assertTrue(assertNotNull(vm.state.value).removeButton.isEnabled)
+        verify(exactly = 0) { navigationRouter.backTo(any()) }
+        verify(exactly = 0) { navigateToError(any(), any()) }
+    }
+
+    private fun vm(accountKeyId: String = ViewOnlyAccountFixtures.viewOnlyKeyId, sourceEntryId: String? = null) =
         RemoveVKAccountVM(
             args = RemoveVKAccountArgs(accountKeyId),
             getViewOnlyAccount = GetViewOnlyAccountUseCase(ViewOnlyAccountFixtures.getWalletAccounts(accounts)),
             removeViewOnlyAccount = removeViewOnlyAccount,
             navigateToError = navigateToError,
             navigationRouter = navigationRouter,
+            sourceEntryId = sourceEntryId,
         )
 
     private fun TestScope.collect(vm: RemoveVKAccountVM) {
