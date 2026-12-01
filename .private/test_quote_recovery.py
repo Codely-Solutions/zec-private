@@ -275,6 +275,8 @@ class QuoteRecoveryTests(unittest.TestCase):
         safe = b'Hosted lifecycle failed at networkTargets, claim state no-POST'
         preclaim = b'CORE_STAGE sender passed\nHosted lifecycle failed at preclaim_readiness, claim state no-POST'
         budget = b'CORE_STAGE sender passed\nHosted lifecycle failed at funding_time_budget, claim state no-POST'
+        status = (b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\n'
+                  b'Hosted lifecycle failed at faucet_status_decode, claim state no-POST')
         cap = (b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\n'
                b'Hosted lifecycle failed at funding_setup, claim state no-POST\n'
                b'RuntimeError: Faucet challenge refused: '
@@ -287,6 +289,10 @@ class QuoteRecoveryTests(unittest.TestCase):
         for log, error in ((safe, None), (preclaim, None), (budget, None), (cap_timestamps, None),
                            (saving, None), (reopening, None),
                            (receipt_probe, None), (rpc_probe, None),
+                           (status, None), (b'\n'.join(reversed(status.splitlines())), 'did not prove'),
+                           (status.replace(b'no-POST', b'uncertain'), 'did not prove'),
+                           (status.split(b'\n', 1)[1], 'did not prove'),
+                           (status + b'\nCORE_STAGE fund passed', 'did not prove'),
                            (rpc_probe.replace(b'no-POST', b'uncertain'), 'did not prove'),
                            (rpc_probe + b'\nCORE_STAGE recipient passed', 'did not prove'),
                            (receipt_probe + b'\n' + rpc_probe, 'did not prove'),

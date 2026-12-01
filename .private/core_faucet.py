@@ -35,6 +35,14 @@ class FundingWindowExpired(TimeoutError):
     """The acceptance time budget closed before POST."""
 
 
+class FaucetStatusInvalidBody(ValueError):
+    """The public status GET returned invalid data before any claim work."""
+
+    def __init__(self, http_status):
+        self.http_status = http_status
+        super().__init__(f'Faucet status GET returned invalid data (HTTP {http_status}); no claim')
+
+
 class ProofWorkDeadline(RuntimeError):
     """The proof worker exhausted its allotted runtime."""
 
@@ -187,8 +195,12 @@ PARAMS=dict(parallelism=1,tagLength=32,memory=19456,passes=2)
 def status_readiness(client):
     """Read public status only; never request a challenge or submit a claim."""
     status,raw=request(client,'GET','/api/status')
-    value=json.loads(raw)
-    if not isinstance(value,dict):raise ValueError('Malformed faucet status')
+    try:
+        value = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise FaucetStatusInvalidBody(status) from None
+    if not isinstance(value, dict):
+        raise FaucetStatusInvalidBody(status)
     if status!=200 or value.get('network')!='testnet' or value.get('healthy') is not True or value.get('auth')!='pow':
         error=RuntimeError('Faucet status unavailable or incompatible; no claim')
         error.http_status=status
