@@ -134,6 +134,10 @@ def main():
         verify_delta(ROOT, source, original, controller)
     value = binding(source, controller, version, int(os.environ['GITHUB_RUN_ID']), rehearsal, previous)
 
+    if original:
+        from quote_recovery import require_recovery_reservation_archive
+
+        require_recovery_reservation_archive(os.environ['ORIGINAL_ARTIFACT_RUN'], original, metadata)
     commit = reserve(value, metadata, lambda path, data: post_ref(metadata, path, data))
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as stream:
         stream.write(f'reservation={commit}\nversion={version}\n')

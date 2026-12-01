@@ -1,4 +1,6 @@
 """Resume an unpublished hosted release on its original build."""
+import ast
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -68,6 +70,7 @@ PUBLICATION_PATHS = {
     '.private/RELEASE-WORKFLOW.md', '.private/MAINTENANCE.md', '.private/notify.py', '.private/test_notify.py',
 }
 SHARED_ACCEPTANCE_PATHS = {'.private/hosted_release.py', '.private/release_metadata.py'}
+CLAIM_SCRIPT = '.private/hosted_claim.py'
 RELEASE_WORKFLOW = '.github/workflows/build-release.yml'
 PUBLICATION_JOBS = {
     b'publish', b'draft_readiness', b'resume_draft', b'reconcile',
@@ -251,7 +254,7 @@ class UnpublishedRun:
     def contains(self, *names):
         return any(row['name'] in names for row in self.artifacts)
 
-    def retained(self, name, *roles, first_attempt=False, check_publication_lifetime=False):
+    def retained(self, name, *roles, first_attempt=False, publication_delay_minutes=None):
         from hosted_release import artifact_record
 
         rows = [row for row in self.artifacts if row['name'] == name]
@@ -264,11 +267,21 @@ class UnpublishedRun:
         require(not first_attempt or producer['run_attempt'] == 1,
                 'Recovery requires the original attempt for ' + name)
         self.state('admit_hosted', ('success',), attempt=producer['run_attempt'])
-        if check_publication_lifetime:
+        if publication_delay_minutes is not None:
             from publication_attestation import archive_expiry, attestation_retention_days
 
-            attestation_retention_days(archive_expiry(value))
+            earliest_signing = datetime.now(timezone.utc) + timedelta(minutes=publication_delay_minutes)
+            attestation_retention_days(archive_expiry(value), now=earliest_signing)
         return str(value['id']), producer
+
+
+def require_recovery_reservation_archive(run_id, controller, metadata):
+    require(re.fullmatch(r'[1-9][0-9]*', run_id), 'Exact original APK-producing run required')
+    run = metadata.api('/actions/runs/' + run_id)
+    require(trusted_producer(run, run_id, maintenance=True) and run['head_sha'] == controller,
+            'Recovery reservation requires the original build controller')
+    # A funded wallet job can run for up to 44 minutes before publication starts.
+    UnpublishedRun(metadata, run, original=True).retained(ARTIFACTS['production_id'], publication_delay_minutes=44)
 
 
 def require_funded_build_rerun(root, source, controller, history, metadata, *, signing):
@@ -349,7 +362,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     original_preclaim = preclaim_run == run_id
     approved_upgrade = wallet == 'success' and reserve == 'skipped' and history.contains('hosted-upgrade-receipt')
     builds = {
-        key: history.retained(name, check_publication_lifetime=key == 'production_id' and not signing)
+        key: history.retained(name, publication_delay_minutes=0 if key == 'production_id' and not signing else None)
         for key, name in ARTIFACTS.items() if key != 'core_receipt_id'
     }
     funded_build_rerun = (not same and not core_run and initial['conclusion'] == 'failure'
@@ -610,6 +623,21 @@ def quote_inputs_match(root, producer, controller):
     return True
 
 
+def shared_claim_functions(root, revision):
+    source = git(root, 'show', f'{revision}:{CLAIM_SCRIPT}')
+    functions = [node for node in ast.parse(source).body
+                 if isinstance(node, ast.FunctionDef) and node.name == 'main' and not node.decorator_list]
+    if len(functions) != 1:
+        raise ReceiptInputsChanged('Cannot establish the hosted claim command boundary')
+    command = functions[0]
+    lines = source.splitlines(keepends=True)
+    if lines[command.lineno - 1] != b'def main():\n' or command.body[0].lineno <= command.lineno:
+        raise ReceiptInputsChanged('Cannot establish the hosted claim command signature')
+    # The CLI is used to reserve a funded wallet run. Receipt verification and
+    # the independent quote reservation import the shared functions above it.
+    return b''.join(lines[:command.lineno] + lines[command.end_lineno:])
+
+
 def verify_receipt_delta(root, producer, controller, stage, *, linked_wallet=False):
     if producer == controller:
         return
@@ -629,6 +657,10 @@ def verify_receipt_delta(root, producer, controller, stage, *, linked_wallet=Fal
             '.github/workflows/quote-bridge.yml',
         }
     changed = set(filter(None, delta.decode().split('\0')))
+    if CLAIM_SCRIPT in changed:
+        if shared_claim_functions(root, producer) != shared_claim_functions(root, controller):
+            raise ReceiptInputsChanged(stage + ' execution inputs changed in the shared claim code')
+        changed.remove(CLAIM_SCRIPT)
     if not changed <= paths:
         raise ReceiptInputsChanged(stage + ' execution inputs changed after the passing receipt')
     if RELEASE_WORKFLOW in changed:

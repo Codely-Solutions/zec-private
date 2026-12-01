@@ -15,7 +15,7 @@ from hosted_core import funding_claim_state, network_startup_diagnostics
 from hosted_quote_probe import BRIDGE_ARTIFACT, retained_bridge, stage_bridge, stage_quote_apk
 from quote_recovery import (
     ARTIFACTS, OPERATOR_ID, PreclaimReservation, REPOSITORY, WORKFLOW,
-    diagnostic_stage_for_linked_wallet, require_transient_quote_failure,
+    diagnostic_stage_for_linked_wallet, require_recovery_reservation_archive, require_transient_quote_failure,
     resolve, resolve_quotes, same_controller_retry, unused_reservation, verify_delta, verify_receipt_delta,
 )
 from size_workflow_ui_scenario import market_reference_state, quote_footer, quote_footer_needs_scroll, tor_http_failure
@@ -364,6 +364,18 @@ class QuoteRecoveryTests(unittest.TestCase):
         self.verify_receipts.assert_not_called()
         self.assertFalse(any('/git/matching-refs/heads/testnet-claims/' in call.args[0]
                              for call in metadata.api.call_args_list))
+
+    def test_reservation_rechecks_expiry_with_time_for_the_wallet_job(self):
+        states = dict(BUILD_JOBS, publish='skipped', hosted_core='skipped', **{QUOTE: 'success'})
+        run = self.recovery_run(7, OLD, states, BUILD_ARTIFACTS)
+        metadata = self.recovery_metadata(run)
+        require_recovery_reservation_archive('7', OLD, metadata)
+        with self.assertRaisesRegex(ValueError, 'original build controller'):
+            require_recovery_reservation_archive('7', MAIN, metadata)
+        run[2][0]['expires_at'] = (datetime.now(timezone.utc) + timedelta(hours=24, minutes=45)).isoformat().replace(
+            '+00:00', 'Z')
+        with self.assertRaisesRegex(ValueError, 'minimum attestation retention'):
+            require_recovery_reservation_archive('7', OLD, self.recovery_metadata(run))
 
 
     def test_funded_recovery_binds_original_jobs_artifacts_and_reservation(self):
@@ -1143,13 +1155,32 @@ class QuoteRecoveryTests(unittest.TestCase):
     def test_shared_acceptance_helpers_require_current_receipts(self):
         for stage, filenames in (
             ('Wallet', (b'hosted_release.py', b'release_metadata.py')),
-            ('Quote', (b'hosted_release.py', b'release_metadata.py', b'hosted_claim.py')),
+            ('Quote', (b'hosted_release.py', b'release_metadata.py')),
         ):
             for filename in filenames:
                 with self.subTest(stage=stage, filename=filename), patch(
                     'quote_recovery.git', side_effect=[OLD.encode(), b'.private/' + filename + b'\0']
                 ), self.assertRaisesRegex(ValueError, stage + ' execution inputs changed'):
                     verify_receipt_delta(Path('.'), OLD, MAIN, stage)
+
+    def test_reservation_cli_changes_keep_original_receipts_with_unchanged_shared_claim_code(self):
+        marker = b'def main():\n    '
+        original = b'def retain():\n    return 1\n\n\n' + marker + b'reserve()\n'
+        separate = original.replace(b'    reserve()\n', b'    check_expiry()\n    reserve()\n')
+        changed = separate.replace(b'    return 1', b'    return 2')
+        unsafe_signature = separate.replace(b'def main():', b'def main(arg=change_route()):')
+        for stage in ('Quote', 'Wallet'):
+            for script, error in ((separate, None),
+                                  (changed, 'execution inputs changed'),
+                                  (unsafe_signature, 'command signature')):
+                with self.subTest(stage=stage, error=error), patch('quote_recovery.git', side_effect=[
+                    OLD.encode(), b'.private/hosted_claim.py\0', original, script,
+                ]):
+                    if error:
+                        with self.assertRaisesRegex(ValueError, error):
+                            verify_receipt_delta(Path('.'), OLD, MAIN, stage)
+                    else:
+                        verify_receipt_delta(Path('.'), OLD, MAIN, stage)
 
     def test_linked_wallet_reuse_preserves_its_quote_before_claim_dependency(self):
         root = Path(__file__).resolve().parent.parent

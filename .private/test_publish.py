@@ -900,10 +900,13 @@ class PublishMetadataTest(unittest.TestCase):
                       reconciliation_artifact='53')
         smoke = ['bash', '.private/verify_signing_key.sh']
         for scenario in ('failed-smoke', 'different-digest', 'matching-digest', 'already-uploaded',
-                         'superseded-baseline', 'already-public', 'legacy-no-notes', 'wrong-notes-digest'):
+                         'superseded-baseline', 'already-public', 'legacy-no-notes', 'wrong-notes-digest',
+                         'invalid-lifetime'):
             with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as scratch:
                 retained = dict(proof)
                 draft = self.draft(proof)
+                if scenario in ('invalid-lifetime', 'already-public'):
+                    retained['retain_original_through_attestation'] = True
                 if scenario in ('legacy-no-notes', 'wrong-notes-digest'):
                     draft = None
                 if scenario == 'wrong-notes-digest':
@@ -934,6 +937,8 @@ class PublishMetadataTest(unittest.TestCase):
                 with patch_environment(env), \
                         patch.object(reconcile, 'lookup', return_value=({'attestation_id': '53'}, retained, draft)), \
                         patch.object(reconcile, 'unsigned_proof', return_value=(unsigned, proof, {}, 11)), \
+                        patch.object(reconcile, 'require_original_through_attestation',
+                                     side_effect=ValueError('Invalid remaining lifetime')) as lifetime, \
                         patch.object(reconcile, 'verify_tag'), patch.object(reconcile, 'expose_release') as expose, \
                         patch.object(reconcile.subprocess, 'run', side_effect=run), \
                         patch.object(reconcile.subprocess, 'check_output', return_value=unsigned), \
@@ -949,6 +954,13 @@ class PublishMetadataTest(unittest.TestCase):
                         self.assertEqual(expose.call_args.kwargs['attestation_id'], '53')
                     elif scenario == 'already-public':
                         reconcile.resume_draft('7', '1', '53')
+                        baseline.assert_not_called()
+                        lifetime.assert_not_called()
+                        expose.assert_not_called()
+                    elif scenario == 'invalid-lifetime':
+                        with self.assertRaisesRegex(ValueError, 'Invalid remaining lifetime'):
+                            reconcile.resume_draft('7', '1', '53')
+                        lifetime.assert_called_once()
                         baseline.assert_not_called()
                         expose.assert_not_called()
                     elif scenario in ('legacy-no-notes', 'wrong-notes-digest'):
@@ -977,6 +989,7 @@ class PublishMetadataTest(unittest.TestCase):
                     'already-public': [],
                     'legacy-no-notes': [],
                     'wrong-notes-digest': [],
+                    'invalid-lifetime': [],
                 }
                 self.assertEqual(key_checks, expected[scenario])
 

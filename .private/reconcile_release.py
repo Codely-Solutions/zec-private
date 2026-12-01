@@ -8,9 +8,9 @@ import tempfile
 
 from custom_release import OPERATOR_ID, REPOSITORY, WORKFLOW as CUSTOM_WORKFLOW
 from publish import (APK, NOTES, exact_assets, expose_release, release_for_tag, release_title,
-                     verify_attestation_publisher, verify_tag)
+                     require_original_through_attestation, verify_attestation_publisher, verify_tag)
 from publication_attestation import ATTESTATION_ARTIFACT
-from release_metadata import (ARCHIVE_LIMITS, UPSTREAM_DISCOVERY_WORKFLOW, artifact_producer_job,
+from release_metadata import (ARCHIVE_LIMITS, Metadata, UPSTREAM_DISCOVERY_WORKFLOW, artifact_producer_job,
                               hosted_release_job_names, job_timestamp)
 from verify_public_release import API, bounded_zip, digest, gh, require, unsigned_proof
 
@@ -206,6 +206,11 @@ def resolve(run_id, attempt='', artifact_id='', *, target=None):
     return lookup(run_id, attempt, artifact_id, target=target)[0]
 
 
+def require_draft_lifetime(output, proof, draft):
+    if proof.get('retain_original_through_attestation') and not (draft and draft['draft'] is False):
+        require_original_through_attestation(proof, output['attestation_id'], Metadata(repo=REPOSITORY))
+
+
 def resume_draft(run_id, attempt, artifact_id):
     require(os.environ['GITHUB_REPOSITORY'] == REPOSITORY and os.environ['GITHUB_REF'] == 'refs/heads/main'
             and os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch',
@@ -219,6 +224,7 @@ def resume_draft(run_id, attempt, artifact_id):
     output, proof, draft = lookup(run_id, attempt, artifact_id, allow_draft=True)
     if draft and draft['draft'] is False:
         return output
+    require_draft_lifetime(output, proof, draft)
     notes = proof.get('release_notes')
     if draft is None:
         require(isinstance(notes, str) and proof.get('notes_sha256') == digest(notes.strip().encode('utf-8')),
@@ -251,7 +257,6 @@ def resume_draft(run_id, attempt, artifact_id):
                 timeout=90)
         else:
             from publish import sign_current_apk
-            from release_metadata import Metadata
             from signing_wiring import environment_wiring
 
             environment_wiring(Metadata())
@@ -288,6 +293,10 @@ def main():
             print(f'::error::{error}')
         return
     validate_selector(*args, allow_draft=draft)
+    if os.environ.get('CHECK_DRAFT_LIFETIME') == 'true':
+        require(draft, 'Draft lifetime requires an exact draft recovery')
+        require_draft_lifetime(*lookup(*args, allow_draft=True))
+        return
     proof = resume_draft(*args) if draft else resolve(*args)
     with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8', newline='\n') as output:
         output.writelines(f'{key}={value}\n' for key, value in proof.items())
