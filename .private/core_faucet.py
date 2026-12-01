@@ -197,7 +197,7 @@ def status_readiness(client):
     status,raw=request(client,'GET','/api/status')
     try:
         value = json.loads(raw)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (ValueError, RecursionError):
         raise FaucetStatusInvalidBody(status) from None
     if not isinstance(value, dict):
         raise FaucetStatusInvalidBody(status)

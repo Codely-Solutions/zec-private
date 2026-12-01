@@ -36,12 +36,20 @@ class ReadinessTest(unittest.TestCase):
                 claim.assert_not_called()
 
     def test_invalid_status_body_precedes_the_challenge_and_claim(self):
-        for status, body in ((502, b'<html>synthetic body</html>'), (200, b'\xff'), (200, b'[]')):
-            with self.subTest(status=status, body=body), tempfile.TemporaryDirectory() as folder:
+        cases = (
+            ('invalid JSON', 502, b'<html>synthetic body</html>', None),
+            ('invalid Unicode', 200, b'\xff', None),
+            ('array', 200, b'[]', None),
+            ('decoder limit', 200, b'{}', ValueError('synthetic body')),
+            ('decoder recursion', 200, b'{}', RecursionError('synthetic body')),
+        )
+        for case, status, body, decode_failure in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 with patch_environment({'CORE_FAUCET_LEDGER': str(root / 'proof.json')}), \
                         patch('core_faucet.TorHTTPS'), patch('core_faucet.request', return_value=(status, body)) as request, \
-                        patch('core_faucet.solve_work') as solve:
+                        patch('core_faucet.solve_work') as solve, \
+                        patch('core_faucet.json.loads', wraps=json.loads, side_effect=decode_failure):
                     with self.assertRaises(core_faucet.FaucetStatusInvalidBody) as error:
                         core_faucet.claim('utest1' + 'a' * 50, root, 12345, True)
                     self.assertEqual(error.exception.http_status, status)

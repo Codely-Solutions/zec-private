@@ -414,12 +414,9 @@ class MigrationDriveOnce(
         val useTor = isMigrationTorEnabledStorageProvider.get(accountKeyId)
         var replanned = false
 
-        // Hard timeout around the whole broadcast attempt: a cold-bootstrapping Tor client can
-        // hang the submit indefinitely (observed live: tx stuck in-flight 10+ minutes until the
-        // WorkManager execution ceiling killed the worker and nothing re-armed). On timeout the
-        // native call may still complete detached — a re-submit of the same tx is safely
-        // classified as a duplicate by the SDK (F2 classifier + mined-height probe), so
-        // re-arming for another attempt is correct.
+        // Bound cancellable work. The endpoint lease remains held while an entered synchronous
+        // Tor SDK call returns. After a timeout, the SDK's pending-transfer and duplicate checks
+        // reconcile any server-side submission before advancing the plan.
         val outcome =
             withTimeoutOrNull(BROADCAST_ATTEMPT_TIMEOUT) {
                 executeWithRetries {

@@ -48,7 +48,6 @@ import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
-import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
@@ -66,7 +65,6 @@ import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
-import co.electriccoin.zcash.ui.common.usecase.enhanceFinalizedSplit
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -112,7 +110,6 @@ class MigrationReviewVM(
     private val keystoneProposalRepository: KeystoneProposalRepository,
     private val submitProposal: SubmitProposalUseCase,
     private val sourceEntryId: String? = null,
-    private val synchronizerProvider: SynchronizerProvider,
     private val migrationTorEnabled: IsMigrationTorEnabledStorageProvider,
     private val walletActionAccess: WalletActionAccess,
     private val migrationDrive: MigrationDriveOnce,
@@ -559,7 +556,7 @@ class MigrationReviewVM(
             recordCommittedMigration(
                 sdk, reviewed, accountKeyId, showSchedule = true, canPresent = authority.canPresent
             )
-            synchronizerProvider.enhanceFinalizedSplit(viewModelScope, splitResult)
+            // Leave transaction discovery to normal wallet sync.
         } else if (splitResult is TransferResult.Success && sdk.hasCommitted(reviewed.schedule)) {
             recordCommittedMigration(
                 sdk, reviewed, accountKeyId, showSchedule = false, canPresent = authority.canPresent

@@ -8,6 +8,7 @@ on:
       - gradle.properties
       - gradle/verification-metadata.xml
       - '**/gradle.lockfile'
+      - '**/buildscript-gradle.lockfile'
       - '**/build.gradle.kts'
       - '**/settings.gradle.kts'
       - .private/gradle_resolution.py

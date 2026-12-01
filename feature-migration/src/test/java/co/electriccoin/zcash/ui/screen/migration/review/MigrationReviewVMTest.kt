@@ -7,6 +7,7 @@ import cash.z.ecc.android.sdk.MigrationSchedule
 import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.NoteSplitProposal
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.model.Proposal
@@ -335,7 +336,20 @@ class MigrationReviewVMTest {
                     coEvery { submitNoteSplit(splitProposal, usk) } returns
                         TransferResult.Success(TransactionId.new("splittx".toByteArray()))
                 }
-            val finalizeMigrationSchedule = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
+            val retiredSynchronizer = mockk<Synchronizer>(relaxed = true)
+            val activeSynchronizer = mockk<Synchronizer>(relaxed = true) {
+                coEvery { restartSyncSession() } returns true
+            }
+            val provider = mockk<SynchronizerProvider>(relaxed = true) {
+                every { synchronizer } returns MutableStateFlow(activeSynchronizer)
+                every { isCurrentEngine(activeSynchronizer) } returns true
+                coEvery { getSynchronizerOrNull() } returns retiredSynchronizer
+            }
+            val finalizeMigrationSchedule = FinalizeMigrationScheduleUseCase(
+                migrationScheduler = mockk(relaxed = true),
+                synchronizerProvider = provider,
+                migrationLiveDriver = mockk(relaxed = true),
+            )
             val vm =
                 vm(
                     router = router,
@@ -361,6 +375,9 @@ class MigrationReviewVMTest {
                 sdk.proposeMigrationTransfersFromSplit(splitProposal)
                 sdk.submitNoteSplit(splitProposal, usk)
             }
+            verify(exactly = 0) { retiredSynchronizer.enhanceTransaction(any()) }
+            verify(exactly = 0) { activeSynchronizer.enhanceTransaction(any()) }
+            coVerify(exactly = 1) { activeSynchronizer.restartSyncSession() }
             val handoff = router.scopedCommands.single()
             assertEquals("scheduled-review", handoff.sourceEntryId)
             val route = assertIs<NavigationCommand.Forward>(handoff.buildCommand()).routes.single()
@@ -968,7 +985,6 @@ private fun vm(
     recoveryId: String? = null,
     restartMigrationScheduleRepository: RestartMigrationScheduleRepository =
         mockk<RestartMigrationScheduleRepository>(relaxed = true) { every { find(any(), any()) } returns null },
-    synchronizerProvider: SynchronizerProvider = mockk(relaxed = true),
     sourceEntryId: String? = null,
     walletActionAccess: WalletActionAccess = mockk {
         coEvery { capture(any<WalletAccount>()) } returns { true }
@@ -998,7 +1014,6 @@ private fun vm(
     zashiProposalRepository = zashiProposalRepository,
     keystoneProposalRepository = keystoneProposalRepository,
     submitProposal = submitProposal,
-    synchronizerProvider = synchronizerProvider,
     sourceEntryId = sourceEntryId,
     walletActionAccess = walletActionAccess,
     migrationDrive = migrationDrive,

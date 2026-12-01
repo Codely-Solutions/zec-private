@@ -71,6 +71,11 @@ class ToolchainPolicyTests(unittest.TestCase):
         self.assertIn('cache-read-only: true',workflow)
         self.assertIn('persist-credentials: false',workflow)
 
+    def test_buildscript_lock_changes_select_pull_request_validation(self):
+        workflow = (ROOT / '.github/workflows/toolchain-review.yml').read_text()
+        paths = workflow.split('  pull_request:\n    paths:\n', 1)[1].split('  workflow_dispatch:', 1)[0]
+        self.assertIn("      - '**/buildscript-gradle.lockfile'\n", paths)
+
 class GradleResolutionTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
