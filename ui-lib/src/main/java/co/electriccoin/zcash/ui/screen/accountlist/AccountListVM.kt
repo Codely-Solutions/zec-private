@@ -8,8 +8,8 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
-import co.electriccoin.zcash.ui.forwardFrom
 import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
@@ -141,11 +141,14 @@ class AccountListVM(
         val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
         if (buildRoute() == null) return
         openOtherAction {
-            navigationRouter.forwardFrom(
-                sourceEntryId,
-                isStillAllowed = { navigationRouter.isAtActivation(origin, continuousForeground = true) },
-                buildRoute = buildRoute,
-            )
+            viewModelScope.launch {
+                navigationRouter.commitFrom(
+                    sourceEntryId,
+                    isStillAllowed = { navigationRouter.isAtActivation(origin, continuousForeground = true) },
+                ) {
+                    buildRoute()?.let { NavigationCommand.Forward(listOf(it)) }
+                }
+            }
         }
     }
 

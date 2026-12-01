@@ -67103,7 +67103,7 @@ index 9e30ea23f..8d19fc756 100644
 - */
 +/** The wallet sections, in display order. */
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
-index cf6e70098..a76f64161 100644
+index cf6e70098..ad5f77363 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 @@ -6,0 +7,2 @@ import cash.z.ecc.android.sdk.model.AccountUuid
@@ -67111,8 +67111,8 @@ index cf6e70098..a76f64161 100644
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -7,0 +10,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.backFrom
++import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-+import co.electriccoin.zcash.ui.forwardFrom
 +import co.electriccoin.zcash.ui.isAtActivation
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.stageResultFrom
@@ -67189,7 +67189,7 @@ index cf6e70098..a76f64161 100644
 +                val uuid = account.sdkAccount.accountUuid
 +                onOptionsClicks.getOrPut(uuid) { { openOptions(uuid) } }
 +            },
-@@ -112,0 +133,19 @@ class AccountListVM(
+@@ -112,0 +133,22 @@ class AccountListVM(
 +    private fun openOptions(uuid: AccountUuid) {
 +        val buildRoute = {
 +            when (getWalletAccounts.observe().value?.firstOrNull { it.sdkAccount.accountUuid == uuid }) {
@@ -67201,15 +67201,18 @@ index cf6e70098..a76f64161 100644
 +        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
 +        if (buildRoute() == null) return
 +        openOtherAction {
-+            navigationRouter.forwardFrom(
-+                sourceEntryId,
-+                isStillAllowed = { navigationRouter.isAtActivation(origin, continuousForeground = true) },
-+                buildRoute = buildRoute,
-+            )
++            viewModelScope.launch {
++                navigationRouter.commitFrom(
++                    sourceEntryId,
++                    isStillAllowed = { navigationRouter.isAtActivation(origin, continuousForeground = true) },
++                ) {
++                    buildRoute()?.let { NavigationCommand.Forward(listOf(it)) }
++                }
++            }
 +        }
 +    }
 +
-@@ -117,8 +156,22 @@ class AccountListVM(
+@@ -117,8 +159,22 @@ class AccountListVM(
 -    private fun onAccountClick(accountUuid: AccountUuid): () -> Unit =
 -        {
 -            viewModelScope.launch {
@@ -67240,9 +67243,9 @@ index cf6e70098..a76f64161 100644
 +                }
 +            } catch (_: IOException) {
 +                if (selection.isActive && ownsResult()) showSelectionError(accountUuid)
-@@ -126,0 +180 @@ class AccountListVM(
+@@ -126,0 +183 @@ class AccountListVM(
 +    }
-@@ -128,12 +182,13 @@ class AccountListVM(
+@@ -128,12 +185,13 @@ class AccountListVM(
 -    private fun onHardwareWalletOptionsClick(accountUuid: AccountUuid): () -> Unit =
 -        { navigationRouter.forward(WalletOptionsArgs(accountKeyId = accountUuid.toStorageKeyId())) }
 -
@@ -67268,7 +67271,7 @@ index cf6e70098..a76f64161 100644
 +            onDismissRequest = dismiss,
 +        )
 +    }
-@@ -141,5 +196,5 @@ class AccountListVM(
+@@ -141,5 +199,5 @@ class AccountListVM(
 -    /**
 -     * Opens the "Add Account" options, which offer a hardware wallet only while a vendor is still
 -     * unconnected and always offer importing a viewing key.
@@ -67279,20 +67282,20 @@ index cf6e70098..a76f64161 100644
 +        cancelSelection()
 +        action()
 +    }
-@@ -147 +202,4 @@ class AccountListVM(
+@@ -147 +205,4 @@ class AccountListVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        cancelSelection()
 +        navigationRouter.backFrom(sourceEntryId)
 +    }
-@@ -149,2 +207,4 @@ class AccountListVM(
+@@ -149,2 +210,4 @@ class AccountListVM(
 -    companion object {
 -        const val KEYSTONE_PROMO_URL = "https://keyst.one/shop/products/keystone-3-pro?discount=Zodl"
 +    private fun cancelSelection() {
 +        selectionJob?.cancel()
 +        mutableSelectionError.value = null
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -151,0 +212 @@ class AccountListVM(
+@@ -151,0 +215 @@ class AccountListVM(
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListView.kt
 index 9f381262b..6d970b7ba 100644

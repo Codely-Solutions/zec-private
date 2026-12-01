@@ -1796,7 +1796,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListPreviews.kt": "f37b9a68bb409fd1035640bb7f19dd8500ddc231f3f93880783235eb5b4fe887",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListScreen.kt": "b32476af3a3d18fb4ab97ef3ddf5a21c06a349b0aa737b83ff8cd18b57c91f90",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListState.kt": "27100838f7f77a85414266b675af3c2290375a379b4a06588a7a0bb3a0eec348",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt": "130c22946412b383a5e256bcf5c1b0dac19161696bf5f1cf9f062f0a726a6103",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt": "c2fc1aa5097447e705963cb4627c7842ee890326f7d817fbd535b12b9ed52c0e",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListView.kt": "6cd62ebc393ab3e42c0ad258bc191430c62c5cf94f74e545099d7868d03cf638",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsScreen.kt": "3541fb3409fc1f52b25d0277abe6a6738827ba8a93f0989c5d4e8b2343b3ffcc",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsState.kt": "541cc5d523e7e9febe2d19c87fe701dae47090bd6fe661104549131eaa196fac",
