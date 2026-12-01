@@ -33,15 +33,18 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -74,12 +77,12 @@ class EditAccountVM(
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     /** The account the route names while it is the Zodl account or a view-only one, otherwise null. */
-    private val account: Flow<WalletAccount?> =
+    private val account =
         getWalletAccounts.require().map { accounts ->
             accounts
                 .firstOrNull { it.sdkAccount.accountUuid.toStorageKeyId() == args.accountKeyId }
                 ?.takeIf { it is ZodlAccount || it is ViewOnlyAccount }
-        }
+        }.shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
 
     /** Null until the account's current name has been put into the field. */
     private val name = MutableStateFlow<String?>(null)
@@ -92,10 +95,9 @@ class EditAccountVM(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val storedColor: StateFlow<Color?> =
         account
-            .filterNotNull()
-            .map { it.sdkAccount.accountUuid }
+            .map { it?.sdkAccount?.accountUuid }
             .distinctUntilChanged()
-            .flatMapLatest(metadataRepository::observeColor)
+            .flatMapLatest { uuid -> uuid?.let(metadataRepository::observeColor) ?: flowOf(null) }
             .stateIn(viewModel = this, initialValue = null)
 
     private var saveJob: Job? = null
@@ -105,33 +107,40 @@ class EditAccountVM(
     internal val state: StateFlow<EditAccountState?> =
         combine(
             account
-                .filterNotNull()
                 .distinctUntilChanged { old, new ->
-                    old.sdkAccount.accountUuid == new.sdkAccount.accountUuid && old.currentName() == new.currentName()
+                    old?.sdkAccount?.accountUuid == new?.sdkAccount?.accountUuid &&
+                        old?.currentName() == new?.currentName()
                 },
             isAccountNameTaken.observe(name.filterNotNull(), excludingAccountKeyId = args.accountKeyId),
             isSaving,
             storedColor,
             pickedColor,
         ) { account, nameCheck, isSaving, stored, picked ->
-            createState(
-                account = account,
-                name = nameCheck.name,
-                isDuplicate = nameCheck.isTaken,
-                isSaving = isSaving,
-                color = picked ?: stored,
-                isColorChanged = newColor(picked, stored) != null
-            )
+            account?.let {
+                createState(
+                    account = it,
+                    name = nameCheck.name,
+                    isDuplicate = nameCheck.isTaken,
+                    isSaving = isSaving,
+                    color = picked ?: stored,
+                    isColorChanged = newColor(picked, stored) != null,
+                )
+            }
         }.stateIn(this)
 
     init {
         addCloseable(AutoCloseable { navigationRouter.discardResultFrom(sourceEntryId) })
         viewModelScope.launch {
-            val current = account.first()
-            if (current == null) {
-                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
-            } else {
-                name.update { it ?: AccountNameLimit.cap(current.currentName()) }
+            account.distinctUntilChangedBy { it?.sdkAccount?.accountUuid }.collect { current ->
+                if (current == null) {
+                    saveJob?.cancel()
+                    colorPickerJob?.cancel()
+                    navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { !hasAccount() }) {
+                        NavigationCommand.Back
+                    }
+                } else {
+                    name.update { it ?: AccountNameLimit.cap(current.currentName()) }
+                }
             }
         }
     }
@@ -171,7 +180,7 @@ class EditAccountVM(
     }
 
     private fun onAvatarEditClick() {
-        if (isSaving.value || colorPickerJob?.isActive == true) return
+        if (!hasAccount() || isSaving.value || colorPickerJob?.isActive == true) return
         colorPickerJob =
             viewModelScope.launch {
                 navigateToColorPicker(pickedColor.value ?: storedColor.value, sourceEntryId).collect { color ->
@@ -181,12 +190,12 @@ class EditAccountVM(
     }
 
     private fun onValueChange(value: String) {
-        if (!isSaving.value) name.update { AccountNameLimit.cap(value) }
+        if (hasAccount() && !isSaving.value) name.update { AccountNameLimit.cap(value) }
     }
 
     @Suppress("TooGenericExceptionCaught")
     private fun onSaveClick() {
-        if (isSaving.value || colorPickerJob?.isActive == true) return
+        if (!hasAccount() || isSaving.value || colorPickerJob?.isActive == true) return
         val typed = name.value ?: return
         val picked = pickedColor.value
         isSaving.value = true
@@ -197,7 +206,7 @@ class EditAccountVM(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
+                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = ::hasAccount)
                 } finally {
                     isSaving.value = false
                 }
@@ -205,34 +214,38 @@ class EditAccountVM(
     }
 
     private suspend fun saveEdits(typed: String, picked: Color?) {
-        val current = account.first()
-        if (current == null) {
-            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
-            return
-        }
+        val current = account.first() ?: return
         val isTaken = current is ViewOnlyAccount &&
             isAccountNameTaken(typed, excludingAccountKeyId = args.accountKeyId)
         val renamed = (current as? ViewOnlyAccount)?.takeIf { canRename(typed, it) }
         val color = newColor(picked, storedColor.value)
-        if (isTaken || (renamed == null && color == null)) return
+        if (!hasAccount() || isTaken || (renamed == null && color == null)) return
 
         renamed?.let { renameViewOnlyAccount(it, typed) }
+        currentCoroutineContext().ensureActive()
+        if (!hasAccount()) return
         val isColorSaved = color == null || metadataRepository.setAccountColor(current, color)
         currentCoroutineContext().ensureActive()
         if (isColorSaved) {
             navigationRouter.stageResultFrom(
                 sourceEntryId,
-                isStillAllowed = { name.value == typed && pickedColor.value == picked },
+                isStillAllowed = { hasAccount() && name.value == typed && pickedColor.value == picked },
             ) { NavigationCommand.Back }
         } else {
-            navigateToError.showFrom(sourceEntryId, ErrorArgs.General(AccountColorNotSavedException()))
+            navigateToError.showFrom(
+                sourceEntryId,
+                ErrorArgs.General(AccountColorNotSavedException()),
+                isStillAllowed = ::hasAccount,
+            )
         }
     }
 
     private fun onRemoveClick() {
-        if (isSaving.value) return
+        if (!hasAccount() || isSaving.value) return
         viewOnlyNavigator.forwardToRemoveAccount(args.accountKeyId)
     }
+
+    private fun hasAccount() = account.replayCache.firstOrNull() != null
 
     private fun onBack() {
         viewModelScope.launch {

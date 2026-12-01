@@ -70555,7 +70555,7 @@ index d03354a1e..b6daf564d 100644
 -                name = stringRes("Zodl"),
 +                name = stringRes("ZEC Private"),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVM.kt
-index c930d5920..60b817e5c 100644
+index c930d5920..4100bba49 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVM.kt
 @@ -6,0 +7 @@ import androidx.lifecycle.viewModelScope
@@ -70570,30 +70570,91 @@ index c930d5920..60b817e5c 100644
 +import kotlinx.coroutines.CoroutineStart
 @@ -27,0 +34 @@ import kotlinx.coroutines.Job
 +import kotlinx.coroutines.currentCoroutineContext
-@@ -66,0 +74 @@ class EditAccountVM(
+@@ -29 +35,0 @@ import kotlinx.coroutines.ensureActive
+-import kotlinx.coroutines.flow.Flow
+@@ -30,0 +37 @@ import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.SharingStarted
+@@ -33,0 +41 @@ import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.distinctUntilChangedBy
+@@ -36,0 +45 @@ import kotlinx.coroutines.flow.flatMapLatest
++import kotlinx.coroutines.flow.flowOf
+@@ -37,0 +47 @@ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.shareIn
+@@ -66,0 +77 @@ class EditAccountVM(
 +    private val sourceEntryId: String? = null,
-@@ -119,0 +128 @@ class EditAccountVM(
+@@ -69 +80 @@ class EditAccountVM(
+-    private val account: Flow<WalletAccount?> =
++    private val account =
+@@ -74 +85 @@ class EditAccountVM(
+-        }
++        }.shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+@@ -87,2 +98 @@ class EditAccountVM(
+-            .filterNotNull()
+-            .map { it.sdkAccount.accountUuid }
++            .map { it?.sdkAccount?.accountUuid }
+@@ -90 +100 @@ class EditAccountVM(
+-            .flatMapLatest(metadataRepository::observeColor)
++            .flatMapLatest { uuid -> uuid?.let(metadataRepository::observeColor) ?: flowOf(null) }
+@@ -100 +109,0 @@ class EditAccountVM(
+-                .filterNotNull()
+@@ -102 +111,2 @@ class EditAccountVM(
+-                    old.sdkAccount.accountUuid == new.sdkAccount.accountUuid && old.currentName() == new.currentName()
++                    old?.sdkAccount?.accountUuid == new?.sdkAccount?.accountUuid &&
++                        old?.currentName() == new?.currentName()
+@@ -109,8 +119,10 @@ class EditAccountVM(
+-            createState(
+-                account = account,
+-                name = nameCheck.name,
+-                isDuplicate = nameCheck.isTaken,
+-                isSaving = isSaving,
+-                color = picked ?: stored,
+-                isColorChanged = newColor(picked, stored) != null
+-            )
++            account?.let {
++                createState(
++                    account = it,
++                    name = nameCheck.name,
++                    isDuplicate = nameCheck.isTaken,
++                    isSaving = isSaving,
++                    color = picked ?: stored,
++                    isColorChanged = newColor(picked, stored) != null,
++                )
++            }
+@@ -119,0 +132 @@ class EditAccountVM(
 +        addCloseable(AutoCloseable { navigationRouter.discardResultFrom(sourceEntryId) })
-@@ -123 +132 @@ class EditAccountVM(
+@@ -121,5 +134,10 @@ class EditAccountVM(
+-            val current = account.first()
+-            if (current == null) {
 -                navigationRouter.back()
-+                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
-@@ -165 +174 @@ class EditAccountVM(
+-            } else {
+-                name.update { it ?: AccountNameLimit.cap(current.currentName()) }
++            account.distinctUntilChangedBy { it?.sdkAccount?.accountUuid }.collect { current ->
++                if (current == null) {
++                    saveJob?.cancel()
++                    colorPickerJob?.cancel()
++                    navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = { !hasAccount() }) {
++                        NavigationCommand.Back
++                    }
++                } else {
++                    name.update { it ?: AccountNameLimit.cap(current.currentName()) }
++                }
+@@ -165 +183 @@ class EditAccountVM(
 -        if (colorPickerJob?.isActive == true) return
-+        if (isSaving.value || colorPickerJob?.isActive == true) return
-@@ -168 +177 @@ class EditAccountVM(
++        if (!hasAccount() || isSaving.value || colorPickerJob?.isActive == true) return
+@@ -168 +186 @@ class EditAccountVM(
 -                navigateToColorPicker(pickedColor.value ?: storedColor.value).collect { color ->
 +                navigateToColorPicker(pickedColor.value ?: storedColor.value, sourceEntryId).collect { color ->
-@@ -174 +183,3 @@ class EditAccountVM(
+@@ -174 +192,3 @@ class EditAccountVM(
 -    private fun onValueChange(value: String) = name.update { AccountNameLimit.cap(value) }
 +    private fun onValueChange(value: String) {
-+        if (!isSaving.value) name.update { AccountNameLimit.cap(value) }
++        if (hasAccount() && !isSaving.value) name.update { AccountNameLimit.cap(value) }
 +    }
-@@ -178 +189 @@ class EditAccountVM(
+@@ -178 +198 @@ class EditAccountVM(
 -        if (saveJob?.isActive == true) return
-+        if (isSaving.value || colorPickerJob?.isActive == true) return
-@@ -180,0 +192 @@ class EditAccountVM(
++        if (!hasAccount() || isSaving.value || colorPickerJob?.isActive == true) return
+@@ -180,0 +201 @@ class EditAccountVM(
 +        isSaving.value = true
-@@ -182,13 +194 @@ class EditAccountVM(
+@@ -182,13 +203 @@ class EditAccountVM(
 -            viewModelScope.launch {
 -                val current = account.first()
 -                if (current == null) {
@@ -70608,7 +70669,7 @@ index c930d5920..60b817e5c 100644
 -                if (renamed == null && color == null) return@launch
 -                isSaving.update { true }
 +            viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-@@ -196,8 +196 @@ class EditAccountVM(
+@@ -196,8 +205 @@ class EditAccountVM(
 -                    renamed?.let { renameViewOnlyAccount(it, typed) }
 -                    val isColorSaved = color == null || metadataRepository.setAccountColor(current, color)
 -                    ensureActive()
@@ -70618,42 +70679,47 @@ index c930d5920..60b817e5c 100644
 -                        navigateToError(ErrorArgs.General(AccountColorNotSavedException()))
 -                    }
 +                    saveEdits(typed, picked)
-@@ -207 +200 @@ class EditAccountVM(
+@@ -207 +209 @@ class EditAccountVM(
 -                    navigateToError(ErrorArgs.General(e))
-+                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
-@@ -209 +202 @@ class EditAccountVM(
++                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = ::hasAccount)
+@@ -209 +211 @@ class EditAccountVM(
 -                    isSaving.update { false }
 +                    isSaving.value = false
-@@ -213,0 +207,25 @@ class EditAccountVM(
+@@ -213,0 +216,27 @@ class EditAccountVM(
 +    private suspend fun saveEdits(typed: String, picked: Color?) {
-+        val current = account.first()
-+        if (current == null) {
-+            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
-+            return
-+        }
++        val current = account.first() ?: return
 +        val isTaken = current is ViewOnlyAccount &&
 +            isAccountNameTaken(typed, excludingAccountKeyId = args.accountKeyId)
 +        val renamed = (current as? ViewOnlyAccount)?.takeIf { canRename(typed, it) }
 +        val color = newColor(picked, storedColor.value)
-+        if (isTaken || (renamed == null && color == null)) return
++        if (!hasAccount() || isTaken || (renamed == null && color == null)) return
 +
 +        renamed?.let { renameViewOnlyAccount(it, typed) }
++        currentCoroutineContext().ensureActive()
++        if (!hasAccount()) return
 +        val isColorSaved = color == null || metadataRepository.setAccountColor(current, color)
 +        currentCoroutineContext().ensureActive()
 +        if (isColorSaved) {
 +            navigationRouter.stageResultFrom(
 +                sourceEntryId,
-+                isStillAllowed = { name.value == typed && pickedColor.value == picked },
++                isStillAllowed = { hasAccount() && name.value == typed && pickedColor.value == picked },
 +            ) { NavigationCommand.Back }
 +        } else {
-+            navigateToError.showFrom(sourceEntryId, ErrorArgs.General(AccountColorNotSavedException()))
++            navigateToError.showFrom(
++                sourceEntryId,
++                ErrorArgs.General(AccountColorNotSavedException()),
++                isStillAllowed = ::hasAccount,
++            )
 +        }
 +    }
 +
-@@ -215 +233 @@ class EditAccountVM(
+@@ -215 +244 @@ class EditAccountVM(
 -        if (saveJob?.isActive == true) return
-+        if (isSaving.value) return
-@@ -220,2 +238,6 @@ class EditAccountVM(
++        if (!hasAccount() || isSaving.value) return
+@@ -218,0 +248,2 @@ class EditAccountVM(
++    private fun hasAccount() = account.replayCache.firstOrNull() != null
++
+@@ -220,2 +251,6 @@ class EditAccountVM(
 -        saveJob?.cancel()
 -        navigationRouter.back()
 +        viewModelScope.launch {
@@ -120298,13 +120364,23 @@ index 000000000..c16940d77
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt
-index ff4ff7e3b..b7440bcb3 100644
+index ff4ff7e3b..bbc5ee889 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt
-@@ -705 +705 @@ class EditAccountVMTest {
+@@ -5,0 +6,2 @@ import cash.z.ecc.android.sdk.model.AccountUuid
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -6,0 +9,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.NavigationRouterImpl
++import co.electriccoin.zcash.ui.Navigator
++import co.electriccoin.zcash.ui.collectPendingForwards
+@@ -68 +73 @@ import co.electriccoin.zcash.ui.R as UiR
+- * it is edited goes back on Save. A name another account shows, the Zodl account's in any case
++ * it is edited closes its own entry. A name another account shows, the Zodl account's in any case
+@@ -705 +710 @@ class EditAccountVMTest {
 -    fun removeIsIgnoredWhileSaving() =
 +    fun editingAndRemoveAreDisabledWhileSaving() =
-@@ -712,5 +712,12 @@ class EditAccountVMTest {
+@@ -712,5 +717,12 @@ class EditAccountVMTest {
 -            val remove = assertNotNull(assertNotNull(vm.state.value).remove).button
 -
 -            assertNotNull(vm.state.value).saveButton.onClick()
@@ -120322,12 +120398,69 @@ index ff4ff7e3b..b7440bcb3 100644
 +            assertFalse(saving.field.isEnabled)
 +            before.field.onValueChange("Unsaved edit")
 +            avatar.onClick()
-@@ -717,0 +725,3 @@ class EditAccountVMTest {
+@@ -717,0 +730,3 @@ class EditAccountVMTest {
 +            runCurrent()
 +            assertEquals("Savings", assertNotNull(vm.state.value).field.value.text())
 +            assertTrue(pickerRequests.isEmpty())
-@@ -721,0 +732 @@ class EditAccountVMTest {
+@@ -721,0 +737 @@ class EditAccountVMTest {
 +            coVerify(exactly = 1) { accountDataSource.renameAccount(any(), "Savings") }
+@@ -740 +756 @@ class EditAccountVMTest {
+-    fun anAccountRemovedWhileEditingGoesBackOnSave() =
++    fun aRemovedAccountClosesAndItsOldSaveDoesNothing() =
+@@ -748,0 +765 @@ class EditAccountVMTest {
++            assertNull(vm.state.value)
+@@ -757,0 +775,39 @@ class EditAccountVMTest {
++    @Test
++    fun aDeletedAccountClosesAfterTheExternalScannerReturnsToTheEditor() = runTest {
++        val router = NavigationRouterImpl()
++        val observer = router.registerEntryObserver()
++        val editor = ActiveNavigationEntry("editor", "EditAccount")
++        val scanner = ActiveNavigationEntry("scan", "ThirdPartyScan")
++        val applied = mutableListOf<NavigationCommand>()
++        val navigator = mockk<Navigator> {
++            coEvery { executeCommand(any<NavigationCommand>()) } coAnswers {
++                val command = firstArg<NavigationCommand.ForEntry>()
++                if (command.isStillAllowed()) command.buildCommand()?.let { applied += it }
++            }
++        }
++        backgroundScope.launch { router.collectPendingForwards(navigator) { true } }
++        observer.update(editor)
++        val vm = vm(router = router, sourceEntryId = editor.id)
++        collect(vm)
++        val remove = assertNotNull(assertNotNull(vm.state.value).remove).button
++
++        observer.update(scanner)
++        accounts.value = null
++        runCurrent()
++        assertNotNull(vm.state.value)
++
++        accounts.value = listOf(EditAccountFixtures.zodl())
++        runCurrent()
++        assertNull(vm.state.value)
++        remove.onClick()
++        verify(exactly = 0) { viewOnlyNavigator.forwardToRemoveAccount(any()) }
++        assertTrue(applied.isEmpty())
++        assertNotNull(router.pendingNavigation.commands.value[editor.id])
++
++        observer.update(editor)
++        runCurrent()
++        assertEquals(listOf(NavigationCommand.Back), applied)
++        assertTrue(router.pendingNavigation.commands.value.isEmpty())
++        observer.close()
++    }
++
+@@ -799 +855,5 @@ class EditAccountVMTest {
+-    private fun vm(accountKeyId: String = EditAccountFixtures.viewOnlyKeyId) =
++    private fun vm(
++        accountKeyId: String = EditAccountFixtures.viewOnlyKeyId,
++        router: NavigationRouter = navigationRouter,
++        sourceEntryId: String? = null,
++    ) =
+@@ -808 +868 @@ class EditAccountVMTest {
+-            navigationRouter = navigationRouter,
++            navigationRouter = router,
+@@ -811,0 +872 @@ class EditAccountVMTest {
++            sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountViewTest.kt
 index dec0b8db0..1f2fb5248 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountViewTest.kt

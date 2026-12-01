@@ -3,7 +3,12 @@ package co.electriccoin.zcash.ui.screen.editaccount
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationRouterImpl
+import co.electriccoin.zcash.ui.Navigator
+import co.electriccoin.zcash.ui.collectPendingForwards
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AccountNameLimit
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
@@ -65,7 +70,7 @@ import co.electriccoin.zcash.ui.R as UiR
  * saved shows the error and keeps the pick; an id that names neither account kind goes straight back.
  * A failed rename writes no colour, a retry after an unsaved colour writes only the colour, remove and
  * a second avatar tap do nothing while a save runs or the picker is open, and an account removed while
- * it is edited goes back on Save. A name another account shows, the Zodl account's in any case
+ * it is edited closes its own entry. A name another account shows, the Zodl account's in any case
  * included, disables Save and says so under the field, never next to another name; the account's own
  * name never does. The keyboard's Done key saves only while Save is enabled.
  */
@@ -748,7 +753,7 @@ class EditAccountVMTest {
         }
 
     @Test
-    fun anAccountRemovedWhileEditingGoesBackOnSave() =
+    fun aRemovedAccountClosesAndItsOldSaveDoesNothing() =
         runTest {
             val vm = vm()
             collect(vm)
@@ -757,6 +762,7 @@ class EditAccountVMTest {
 
             accounts.value = listOf(EditAccountFixtures.zodl())
             runCurrent()
+            assertNull(vm.state.value)
             save.onClick()
             runCurrent()
 
@@ -765,6 +771,45 @@ class EditAccountVMTest {
             coVerify(exactly = 0) { metadataRepository.setAccountColor(any(), any()) }
             verify(exactly = 0) { navigateToError(any(), any()) }
         }
+
+    @Test
+    fun aDeletedAccountClosesAfterTheExternalScannerReturnsToTheEditor() = runTest {
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val editor = ActiveNavigationEntry("editor", "EditAccount")
+        val scanner = ActiveNavigationEntry("scan", "ThirdPartyScan")
+        val applied = mutableListOf<NavigationCommand>()
+        val navigator = mockk<Navigator> {
+            coEvery { executeCommand(any<NavigationCommand>()) } coAnswers {
+                val command = firstArg<NavigationCommand.ForEntry>()
+                if (command.isStillAllowed()) command.buildCommand()?.let { applied += it }
+            }
+        }
+        backgroundScope.launch { router.collectPendingForwards(navigator) { true } }
+        observer.update(editor)
+        val vm = vm(router = router, sourceEntryId = editor.id)
+        collect(vm)
+        val remove = assertNotNull(assertNotNull(vm.state.value).remove).button
+
+        observer.update(scanner)
+        accounts.value = null
+        runCurrent()
+        assertNotNull(vm.state.value)
+
+        accounts.value = listOf(EditAccountFixtures.zodl())
+        runCurrent()
+        assertNull(vm.state.value)
+        remove.onClick()
+        verify(exactly = 0) { viewOnlyNavigator.forwardToRemoveAccount(any()) }
+        assertTrue(applied.isEmpty())
+        assertNotNull(router.pendingNavigation.commands.value[editor.id])
+
+        observer.update(editor)
+        runCurrent()
+        assertEquals(listOf(NavigationCommand.Back), applied)
+        assertTrue(router.pendingNavigation.commands.value.isEmpty())
+        observer.close()
+    }
 
     /** Opens the picker, picks [color] and closes it. */
     private fun TestScope.pick(
@@ -807,7 +852,11 @@ class EditAccountVMTest {
         runCurrent()
     }
 
-    private fun vm(accountKeyId: String = EditAccountFixtures.viewOnlyKeyId) =
+    private fun vm(
+        accountKeyId: String = EditAccountFixtures.viewOnlyKeyId,
+        router: NavigationRouter = navigationRouter,
+        sourceEntryId: String? = null,
+    ) =
         EditAccountVM(
             args = EditAccountArgs(accountKeyId),
             getWalletAccounts = EditAccountFixtures.getWalletAccounts(accounts),
@@ -816,10 +865,11 @@ class EditAccountVMTest {
             metadataRepository = metadataRepository,
             navigateToColorPicker = navigateToColorPicker,
             navigateToError = navigateToError,
-            navigationRouter = navigationRouter,
+            navigationRouter = router,
             viewOnlyNavigator = viewOnlyNavigator,
             viewOnlyContent = viewOnlyContent,
             isAccountNameTaken = isAccountNameTaken,
+            sourceEntryId = sourceEntryId,
         )
 
     private fun TestScope.collect(vm: EditAccountVM) {
