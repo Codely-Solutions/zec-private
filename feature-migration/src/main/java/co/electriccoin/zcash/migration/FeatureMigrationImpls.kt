@@ -284,7 +284,7 @@ class MigrationAppHooksImpl(
     override suspend fun retireHardwareAccount(
         accountKeyId: String,
         canRemove: () -> Boolean,
-        deleteAccount: suspend () -> Unit,
+        deleteAccount: suspend (beforeDelete: () -> Boolean) -> Boolean,
     ): Boolean {
         val generation = walletWriteAccess.token()
         val scheduler = MigrationScheduler(context)
@@ -393,17 +393,15 @@ private suspend fun WalletWriteAccess.removeHardwareAccount(
     accountKeyId: String,
     generation: Long,
     canRemove: () -> Boolean,
-    deleteAccount: suspend () -> Unit,
+    deleteAccount: suspend (beforeDelete: () -> Boolean) -> Boolean,
 ): Boolean = checkNotNull(write(generation) {
-    val admitted = withContext(Dispatchers.IO) {
-        if (!canRemove()) return@withContext false
+    deleteAccount beforeDeletion@{
+        if (!canRemove()) return@beforeDeletion false
         check(MigrationWorkerHeartbeat.recordRemovalPending(context, accountKeyId)) {
             "Unable to record migration account removal"
         }
-        true
+        canRemove()
     }
-    if (admitted) deleteAccount()
-    admitted
 }) { "The wallet changed before the account could be removed" }
 
 class MigrationNavigatorImpl(

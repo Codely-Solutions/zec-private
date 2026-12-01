@@ -100,9 +100,11 @@ class MigrationAppHooksResetTest {
                 cancel.await()
             }
             val retirement = launch {
-                hooks.retireHardwareAccount(key, { true }) {
+                hooks.retireHardwareAccount(key, { true }) { beforeDelete ->
+                    assertTrue(beforeDelete())
                     assertTrue(MigrationWorkerHeartbeat.removalPending(context, key))
                     removed.complete(Unit)
+                    true
                 }
             }
             runCurrent()
@@ -153,7 +155,8 @@ class MigrationAppHooksResetTest {
             var queuedWake: String? = "existing wake"
 
             assertFailsWith<IllegalStateException> {
-                hooks.retireHardwareAccount(key, { true }) {
+                hooks.retireHardwareAccount(key, { true }) { beforeDelete ->
+                    assertTrue(beforeDelete())
                     assertEquals(MigrationSdkLookup.RemovalManaged, sdk.lookup(key))
                     assertTrue(MigrationWorkerHeartbeat.removalPending(context, key))
                     assertEquals("existing wake", queuedWake)
@@ -198,7 +201,10 @@ class MigrationAppHooksResetTest {
         )
         try {
             val result = async {
-                hooks.retireHardwareAccount(key, { permitted.value }) { error("Stale removal reached deletion") }
+                hooks.retireHardwareAccount(key, { permitted.value }) { beforeDelete ->
+                    if (beforeDelete()) error("Stale removal reached deletion")
+                    false
+                }
             }
             waiting.await()
             assertTrue(MigrationAccountRetirement.blocks(key))
@@ -210,6 +216,36 @@ class MigrationAppHooksResetTest {
             assertFalse(result.await())
             assertFalse(MigrationWorkerHeartbeat.removalPending(context, key))
             assertFalse(MigrationAccountRetirement.blocks(key))
+            coVerify(exactly = 1) { driver.startIfNotRunning(key) }
+        } finally {
+            MigrationAccountRetirement.restore(key)
+        }
+    }
+
+    @Test
+    fun approvalRevokedWhileWritingTheMarkerStopsRemovalAndRestoresWork() = runTest {
+        val key = "revoked-after-retirement-marker"
+        val permitted = MutableStateFlow(true)
+        val context = retirementContext(onCommit = { permitted.value = false })
+        val driver = mockk<MigrationLiveDriver>(relaxed = true)
+        val drive = mockk<MigrationDriveOnce> {
+            coEvery { withIdleDrive<Unit>(any()) } coAnswers { firstArg<suspend () -> Unit>().invoke() }
+        }
+        val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
+        val hooks = MigrationAppHooksImpl(
+            mockk(), mockk(), mockk(relaxed = true), mockk(), mockk(), context, reset, driver, drive,
+            mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+            appAccess = notificationAccess(), navigationRouter = resumedRouter(),
+        )
+        try {
+            val removed = hooks.retireHardwareAccount(key, { permitted.value }) { beforeDelete ->
+                assertFalse(beforeDelete())
+                assertTrue(MigrationWorkerHeartbeat.removalPending(context, key))
+                false
+            }
+            assertFalse(removed)
+            assertFalse(MigrationAccountRetirement.blocks(key))
+            assertFalse(MigrationWorkerHeartbeat.removalPending(context, key))
             coVerify(exactly = 1) { driver.startIfNotRunning(key) }
         } finally {
             MigrationAccountRetirement.restore(key)
@@ -231,7 +267,10 @@ class MigrationAppHooksResetTest {
         var deletionEntered = false
         try {
             assertFailsWith<IllegalStateException> {
-                hooks.retireHardwareAccount(key, { true }) { deletionEntered = true }
+                hooks.retireHardwareAccount(key, { true }) { beforeDelete ->
+                    deletionEntered = beforeDelete()
+                    deletionEntered
+                }
             }
             assertFalse(deletionEntered)
             assertFalse(MigrationAccountRetirement.blocks(key))
@@ -266,7 +305,7 @@ class MigrationAppHooksResetTest {
             hooks.restoreNotificationProgress(key, this)
             runCurrent()
             assertTrue(navigation.resolvingMigrationNotice?.ownerKey == key)
-            hooks.retireHardwareAccount(key, { true }) {}
+            hooks.retireHardwareAccount(key, { true }) { beforeDelete -> beforeDelete() }
             lookup.complete(listOf(target))
             runCurrent()
 
@@ -552,7 +591,7 @@ class MigrationAppHooksResetTest {
         every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("home", null))
     }
 
-    private fun retirementContext(commitSucceeds: Boolean = true): Context {
+    private fun retirementContext(commitSucceeds: Boolean = true, onCommit: () -> Unit = {}): Context {
         val recorded = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         val editor = mockk<SharedPreferences.Editor> {
             every { putBoolean(any(), true) } answers {
@@ -563,7 +602,10 @@ class MigrationAppHooksResetTest {
                 recorded.remove(firstArg())
                 this@mockk
             }
-            every { commit() } returns commitSucceeds
+            every { commit() } answers {
+                onCommit()
+                commitSucceeds
+            }
         }
         val preferences = mockk<SharedPreferences> {
             every { getBoolean(any(), false) } answers { firstArg<String>() in recorded }

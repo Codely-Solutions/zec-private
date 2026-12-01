@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.datasource
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
@@ -80,6 +81,43 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 
             coVerify(exactly = 0) { selection.clearIfSelected(accountUuid) }
         }
+
+    @Test
+    fun protectedDeletionRequiresApprovalAndTheCurrentEngineAtSdkEntry() = runBlocking {
+        val ledger = mockk<LedgerAccount> { every { sdkAccount } returns account }
+        val binding = relaxedBindingProvider()
+        val selection = selectionProvider(selected = accountUuid)
+        val synchronizer = mockk<Synchronizer>(relaxed = true) {
+            coEvery { deleteAccount(accountUuid) } returns true
+        }
+        val active = MutableStateFlow<Synchronizer?>(synchronizer)
+        val provider = mockk<SynchronizerProvider> {
+            every { this@mockk.synchronizer } returns active
+            every { isCurrentEngine(synchronizer) } answers { active.value === synchronizer }
+        }
+        val data = dataSource(synchronizer, binding, selection, provider)
+
+        assertFalse(data.deleteAccountIfAuthorized(ledger) { false })
+        assertFalse(data.deleteAccountIfAuthorized(ledger) {
+            active.value = null
+            true
+        })
+        assertFailsWith<AccountDeletionException> {
+            data.deleteAccountIfAuthorized(ledger) { error("No approval or checkpoint without a current engine") }
+        }
+        coVerify(exactly = 0) { provider.getSynchronizer() }
+        coVerify(exactly = 0) { synchronizer.deleteAccount(any()) }
+        coVerify(exactly = 0) { selection.clearIfSelected(any()) }
+        coVerify(exactly = 0) { binding.clear(any()) }
+
+        active.value = synchronizer
+        assertTrue(data.deleteAccountIfAuthorized(ledger) { true })
+        coVerifyOrder {
+            synchronizer.deleteAccount(accountUuid)
+            selection.clearIfSelected(accountUuid)
+            binding.clear(accountUuid)
+        }
+    }
 
     @Test
     fun deletionOnlyOffersTheRemovedAccountForSelectionCleanup() =
@@ -230,13 +268,13 @@ class AccountDataSourceImplViewOnlyDeletionTest {
         synchronizer: Synchronizer,
         ledgerAccountBindingProvider: LedgerAccountBindingProvider,
         selectedAccountUUIDProvider: SelectedAccountUUIDProvider = selectionProvider(selected = null),
-    ): AccountDataSourceImpl {
-        val synchronizerProvider =
+        synchronizerProvider: SynchronizerProvider =
             mockk<SynchronizerProvider> {
                 every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
                 coEvery { getSynchronizer() } returns synchronizer
-            }
-        return AccountDataSourceImpl(
+            },
+    ): AccountDataSourceImpl =
+        AccountDataSourceImpl(
             walletTransport = WalletTransportAccess(),
             synchronizerProvider = synchronizerProvider,
             selectedAccountUUIDProvider = selectedAccountUUIDProvider,
@@ -248,7 +286,6 @@ class AccountDataSourceImplViewOnlyDeletionTest {
             viewOnlyContent = viewOnlyContent,
             context = mockk(relaxed = true),
         )
-    }
 
     private companion object {
         const val VIEW_ONLY_ICON = 42

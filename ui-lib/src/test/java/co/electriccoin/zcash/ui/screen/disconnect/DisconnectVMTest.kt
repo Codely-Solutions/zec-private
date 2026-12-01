@@ -417,11 +417,13 @@ class DisconnectVMTest {
     fun disconnectingDelegatesSelectionCleanupToAccountDeletion() = runTest {
         for (selected in listOf(true, false)) {
             val account = ledger(isSelected = selected).copy(sdkAccount = Account.new(otherUuid))
-            val accounts = mockk<AccountDataSource>(relaxed = true)
+            val accounts = mockk<AccountDataSource>(relaxed = true) {
+                coEvery { deleteAccountIfAuthorized(any(), any()) } answers { secondArg<() -> Boolean>()() }
+            }
 
             disconnectUseCase(accounts)(account) { true }
 
-            coVerify(exactly = 1) { accounts.deleteAccount(account) }
+            coVerify(exactly = 1) { accounts.deleteAccountIfAuthorized(account, any()) }
             coVerify(exactly = 0) { accounts.selectAccount(any<WalletAccount>()) }
             coVerify(exactly = 0) { accounts.selectAccount(any<Account>()) }
         }
@@ -439,7 +441,7 @@ class DisconnectVMTest {
         val grant = appAccess.captureCurrentGrant()
 
         assertFalse(disconnectUseCase(accounts, biometrics)(ledger(isSelected = true), grant))
-        coVerify(exactly = 0) { accounts.deleteAccount(any()) }
+        coVerify(exactly = 0) { accounts.deleteAccountIfAuthorized(any(), any()) }
     }
 
     private fun disconnectUseCase(
@@ -451,9 +453,7 @@ class DisconnectVMTest {
             biometricRepository = biometrics,
             migrationAppHooks = mockk {
                 coEvery { retireHardwareAccount(any(), any(), any()) } coAnswers {
-                    val permitted = secondArg<() -> Boolean>()()
-                    if (permitted) thirdArg<suspend () -> Unit>().invoke()
-                    permitted
+                    thirdArg<suspend (() -> Boolean) -> Boolean>().invoke(secondArg())
                 }
             },
         )

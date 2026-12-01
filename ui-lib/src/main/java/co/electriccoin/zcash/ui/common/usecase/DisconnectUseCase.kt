@@ -38,8 +38,8 @@ class DisconnectUseCase(
 
             if (!permits()) return@withContext false
             val uuid = hwAccount.sdkAccount.accountUuid
-            val removed = migrationAppHooks.retireHardwareAccount(uuid.toStorageKeyId(), permits) {
-                accountDataSource.deleteAccount(hwAccount)
+            val removed = migrationAppHooks.retireHardwareAccount(uuid.toStorageKeyId(), permits) { beforeDelete ->
+                accountDataSource.deleteAccountIfAuthorized(hwAccount, beforeDelete)
             }
             if (removed) logger("Hardware account removed")
             removed

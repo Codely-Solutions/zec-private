@@ -77,7 +77,7 @@ interface MigrationAppHooks {
     suspend fun retireHardwareAccount(
         accountKeyId: String,
         canRemove: () -> Boolean,
-        deleteAccount: suspend () -> Unit,
+        deleteAccount: suspend (beforeDelete: () -> Boolean) -> Boolean,
     ): Boolean
 }
 

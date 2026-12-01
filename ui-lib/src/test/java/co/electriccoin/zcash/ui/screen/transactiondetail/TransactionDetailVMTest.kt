@@ -10,6 +10,7 @@ import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
+import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAsset
@@ -335,7 +336,7 @@ class TransactionDetailVMTest {
             isLoading = false, error = IllegalStateException("fixture-provider-unavailable"),
         )
         val info = assertIs<SendSwapState>(state(data(sent, metadata, result)).info)
-        assertEquals(stringResByCurrencyNumber(refund, "ZEC"), info.refundedAmount)
+        assertEquals(stringResByCurrencyNumber(refund, CURRENCY_TICKER), info.refundedAmount)
     }
 
     @Test
