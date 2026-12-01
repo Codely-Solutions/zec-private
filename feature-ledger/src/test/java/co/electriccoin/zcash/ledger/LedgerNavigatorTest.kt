@@ -10,10 +10,14 @@ import co.electriccoin.zcash.ui.screen.connectledger.connect.LedgerConnectArgs
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -23,6 +27,7 @@ import kotlin.test.assertNull
 class LedgerNavigatorTest {
     @Test
     fun openingConnectClearsRepairTargetOnlyForTheAdmittedPicker() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val router = NavigationRouterImpl()
         val owner = router.registerEntryObserver()
         val repairs = mockk<LedgerRepairTargetRepository>(relaxed = true)
@@ -48,6 +53,7 @@ class LedgerNavigatorTest {
             verify(exactly = 1) { repairs.clear() }
         } finally {
             owner.close()
+            Dispatchers.resetMain()
         }
     }
 }

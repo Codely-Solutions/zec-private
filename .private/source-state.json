@@ -508,7 +508,7 @@
   "feature-ledger/src/main/res/values-es/strings.xml": "59f259b9c5ac60da773334b20399b690ddfc6e0bd3bed23e57d2c9025a33efb1",
   "feature-ledger/src/main/res/values/strings.xml": "10df3558c3f6d9e0bb88af6ce16f9a2e2903b21b1e36b3681cd4cd18e3ac5959",
   "feature-ledger/src/test/java/co/electriccoin/zcash/di/LedgerKoinGraphSmokeTest.kt": "b0dcc15e0bf09bc26d2b5931e3478b3cc8420b642fe21d7704c78f0663466a88",
-  "feature-ledger/src/test/java/co/electriccoin/zcash/ledger/LedgerNavigatorTest.kt": "9aa2dac82b68323bfcfe72e7cfd78fd64fdfc4296ae750a7ad46c133adadb7ed",
+  "feature-ledger/src/test/java/co/electriccoin/zcash/ledger/LedgerNavigatorTest.kt": "86f210ad592f045a2e2e3fbb1ce1554b26a4241f7b62a4577701d85628c46932",
   "feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/datasource/LedgerDeviceDataSourceTest.kt": "6bc6a66bd4c505bd96e4215b09cd05212a65d7c2e7b724dee415e115041acb7e",
   "feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/datasource/LedgerSigningDataSourceTest.kt": "122c5bd4d101ab625e10f230f698cc7198f441e78ca16b45bba0b2ceac16d683",
   "feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/model/LedgerIssueMapperTest.kt": "d44d553d20f100929ee6c58327446d2633ca81ec8aa6b00937a1875dbdd5c29f",

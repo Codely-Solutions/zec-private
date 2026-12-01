@@ -4315,10 +4315,10 @@ index af5bff4d4..087642f1d 100644
 +        koin.koin.get<LedgerSignVM> { parametersOf("fixture-sign-entry") }
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ledger/LedgerNavigatorTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ledger/LedgerNavigatorTest.kt
 new file mode 100644
-index 000000000..0ca49794b
+index 000000000..d3176672c
 --- /dev/null
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ledger/LedgerNavigatorTest.kt
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,59 @@
 +package co.electriccoin.zcash.ledger
 +
 +import androidx.navigation.NavBackStackEntry
@@ -4331,10 +4331,14 @@ index 000000000..0ca49794b
 +import io.mockk.every
 +import io.mockk.mockk
 +import io.mockk.verify
++import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.channels.Channel
 +import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
 +import kotlin.test.assertIs
@@ -4344,6 +4348,7 @@ index 000000000..0ca49794b
 +class LedgerNavigatorTest {
 +    @Test
 +    fun openingConnectClearsRepairTargetOnlyForTheAdmittedPicker() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
 +        val router = NavigationRouterImpl()
 +        val owner = router.registerEntryObserver()
 +        val repairs = mockk<LedgerRepairTargetRepository>(relaxed = true)
@@ -4369,6 +4374,7 @@ index 000000000..0ca49794b
 +            verify(exactly = 1) { repairs.clear() }
 +        } finally {
 +            owner.close()
++            Dispatchers.resetMain()
 +        }
 +    }
 +}
