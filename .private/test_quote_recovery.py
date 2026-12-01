@@ -1603,6 +1603,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                         self.assertEqual(result['core_receipt_id'], '74')
                         self.assertEqual(result['quote_receipt_id'], '75')
                         cadence.assert_called_once()
+                        self.assertTrue(cadence.call_args.kwargs['reuse_admission'])
                     dispatch.assert_called_once()
 
 

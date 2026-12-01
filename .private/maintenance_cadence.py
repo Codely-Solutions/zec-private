@@ -178,7 +178,7 @@ def changed_marker(root, source, controller, path):
     return {}
 
 
-def admit_cadence(root, source, controller, metadata, advisory_api, *, preflight_only=False):
+def admit_cadence(root, source, controller, metadata, advisory_api, *, preflight_only=False, reuse_admission=False):
     from custom_release import MARKER as CUSTOM_MARKER, require_dispatch
 
     if changed_marker(root, source, controller, CUSTOM_MARKER):
@@ -194,6 +194,9 @@ def admit_cadence(root, source, controller, metadata, advisory_api, *, preflight
     require(os.environ.get('GITHUB_EVENT_NAME') != 'push', 'Security review push cannot admit routine maintenance')
     cutoff = routine_window(root, metadata)
     require(cutoff is not None, 'Monthly routine release window is not due')
+    if not reuse_admission:
+        require(os.environ.get('SELECTED_MONTHLY_CUTOFF') == cutoff.isoformat(),
+                'Monthly cutoff changed after candidate selection. Use fresh discovery for the current window.')
     upstream = changed_marker(root, source, controller, '.private/candidate.json')
     require(upstream or maintenance.get('kind') == 'gradle-wrapper-patch',
             'Expected a prepared routine maintenance candidate')

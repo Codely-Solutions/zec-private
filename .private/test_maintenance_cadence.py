@@ -187,11 +187,30 @@ class CadenceTest(unittest.TestCase):
 
     def test_routine_admission_rejects_a_post_cutoff_candidate(self):
         upstream = {'published_at': '2026-12-02T09:00:00Z'}
-        with patch_environment({'GITHUB_EVENT_NAME': 'schedule'}), \
+        with patch_environment({'GITHUB_EVENT_NAME': 'schedule',
+                                'SELECTED_MONTHLY_CUTOFF': cadence.FIRST_WINDOW.isoformat()}), \
                 patch('maintenance_cadence.changed_marker', side_effect=[{}, {}, upstream]), \
                 patch('maintenance_cadence.routine_window', return_value=cadence.FIRST_WINDOW):
             with self.assertRaisesRegex(ValueError, 'after the monthly cutoff'):
                 cadence.admit_cadence(Path('.'), SHA, SHA, Mock(), Mock())
+
+    def test_fresh_admission_requires_the_cutoff_that_selected_the_batch(self):
+        january = utc('2027-01-01T09:00:00')
+        upstream = {'published_at': '2026-11-29T09:00:00Z'}
+        markers = lambda root, source, controller, path: upstream if path == '.private/candidate.json' else {}
+        with patch_environment({'GITHUB_EVENT_NAME': 'schedule',
+                                'SELECTED_MONTHLY_CUTOFF': cadence.FIRST_WINDOW.isoformat()}), \
+                patch('maintenance_cadence.changed_marker', side_effect=markers), \
+                patch('maintenance_cadence.routine_window', return_value=cadence.FIRST_WINDOW) as window:
+            args = (Path('.'), SHA, SHA, Mock(), Mock())
+            cadence.admit_cadence(*args)
+            window.return_value = january
+            with self.assertRaisesRegex(ValueError, 'cutoff changed after candidate selection'):
+                cadence.admit_cadence(*args)
+            cadence.admit_cadence(*args, reuse_admission=True)
+            window.return_value = None
+            with self.assertRaisesRegex(ValueError, 'Monthly routine release window is not due'):
+                cadence.admit_cadence(*args, reuse_admission=True)
 
     def test_review_push_cannot_admit_routine_maintenance(self):
         with patch_environment({'GITHUB_EVENT_NAME': 'push'}), \

@@ -168,7 +168,7 @@ def verify_maintenance_recovery(root, source, original, run, metadata):
     maintenance = changed_marker(root, source, original, MAINTENANCE_MARKER)
     require(run['event'] != 'push' or maintenance.get('kind') == 'security',
             'Security review push cannot recover routine maintenance')
-    admit_cadence(root, source, original, metadata, api)
+    admit_cadence(root, source, original, metadata, api, reuse_admission=True)
 
 
 def recovery_paths(root, original, controller):

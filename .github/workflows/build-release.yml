@@ -35,6 +35,10 @@ on:
       source_sha:
         type: string
         default: ''
+      monthly_cutoff:
+        description: UTC cutoff used for this routine discovery and preparation
+        type: string
+        default: ''
       reconciliation_run:
         type: string
         default: ''
@@ -173,6 +177,7 @@ jobs:
           PRECLAIM_RUN: ${{ inputs.preclaim_run }}
           PREFLIGHT_ONLY: ${{ inputs.preflight_only }}
           CUSTOM_CALLER: ${{ inputs.custom_caller }}
+          SELECTED_MONTHLY_CUTOFF: ${{ inputs.monthly_cutoff }}
         run: |
           [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]]
           if [[ "$PREFLIGHT_ONLY" != true ]]; then
@@ -665,6 +670,7 @@ jobs:
           PRECLAIM_RUN: ${{ inputs.preclaim_run }}
           CONTROLLER_SHA: ${{ github.sha }}
           HOSTED_ACCEPTANCE: ${{ inputs.hosted || false }}
+          SELECTED_MONTHLY_CUTOFF: ${{ inputs.monthly_cutoff }}
           PRODUCTION_ID: ${{ needs.admit_hosted.outputs.production_id || needs.unsigned.outputs.artifact_id }}
           CORE_ID: ${{ needs.admit_hosted.outputs.core_id || needs.testnet_apk.outputs.artifact_id }}
           DIRECT_CORE_ID: ${{ needs.admit_hosted.outputs.prepared_id || needs.hosted_core.outputs.direct_core_id }}

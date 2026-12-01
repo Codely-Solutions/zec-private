@@ -643,6 +643,17 @@ class MaintenanceWatchTest(unittest.TestCase):
                 self.assertNotIn('::warning::', emit.call_args.args[0])
                 self.assertEqual('monthly_cutoff=none\n', (root/'output').read_text())
 
+    def test_monthly_cutoff_reaches_preparation_and_both_fresh_release_checks(self):
+        workflows = Path(__file__).resolve().parents[1] / '.github/workflows'
+        watcher = (workflows / 'maintenance-watch.yml').read_text()
+        discover = (workflows / 'sync-upstream-main.yml').read_text()
+        build = (workflows / 'build-release.yml').read_text()
+        self.assertIn('monthly_cutoff: ${{ steps.classify.outputs.monthly_cutoff }}', watcher)
+        self.assertIn('value: ${{ jobs.watch.outputs.monthly_cutoff }}', watcher)
+        self.assertIn('WATCHED_MONTHLY_CUTOFF: ${{ needs.maintenance.outputs.monthly_cutoff }}', discover)
+        self.assertIn('monthly_cutoff: ${{ needs.maintenance.outputs.monthly_cutoff }}', discover)
+        self.assertEqual(build.count('SELECTED_MONTHLY_CUTOFF: ${{ inputs.monthly_cutoff }}'), 2)
+
     def test_wrapper_patch_requires_exact_official_coordinates_and_settings(self):
         base = ('distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.1-bin.zip\n'
                 'distributionSha256Sum=' + 'a'*64 + '\nnetworkTimeout=10000\n')

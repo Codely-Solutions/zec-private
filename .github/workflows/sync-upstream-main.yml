@@ -61,6 +61,7 @@ jobs:
     uses: ./.github/workflows/build-release.yml
     with:
       source_sha: ${{ needs.prepare.outputs.source_sha }}
+      monthly_cutoff: ${{ needs.maintenance.outputs.monthly_cutoff }}
       reconciliation_run: ${{ needs.maintenance.outputs.reconciliation_run }}
       reconciliation_attempt: ${{ needs.maintenance.outputs.reconciliation_attempt }}
       reconciliation_artifact: ${{ needs.maintenance.outputs.reconciliation_artifact }}
