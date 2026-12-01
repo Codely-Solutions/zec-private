@@ -5,6 +5,7 @@ import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.GiftWalletRestartRequiredException
 import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
@@ -40,6 +41,7 @@ class ResetZashiUseCase(
     private val deleteSharedQRImages: DeleteSharedQRImagesUseCase,
     private val deleteLegacySharedExports: DeleteLegacySharedExportsUseCase,
     private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
+    private val walletTransport: WalletTransportAccess = WalletTransportAccess(resetProgress = progressStore),
 ) {
     private val resetMutex = Mutex()
     private val running = MutableStateFlow(false)
@@ -112,6 +114,7 @@ class ResetZashiUseCase(
             walletWriteAccess.beginReset()
             if (stage != ResetStage.CLEAR_PREFERENCES) migrationAppHooks.cancelMigrationWork()
             giftCardRepository.quiesceForWalletReset()
+            walletTransport.drainForReset()
             deleteSharedQRImages.deleteViewingKeyImages()
             deleteLegacySharedExports()
             if (stage == ResetStage.DELETE_LOCAL_FILES || (stage == null && !keepFiles)) {

@@ -3535,7 +3535,7 @@ index 3843550b3..5cb691dae 100644
 +                permissionRequest = null,
 +                enableBluetoothRequest = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
-index b80b58884..346ef5fdd 100644
+index b80b58884..08e0f22fd 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 @@ -11,0 +12,2 @@ import co.electriccoin.zcash.spackle.Twig
@@ -3709,7 +3709,7 @@ index b80b58884..346ef5fdd 100644
 +        origin: ActiveNavigationEntry?,
 +        originalGrant: () -> Boolean,
 +        retryPermission: (() -> Boolean)?,
-@@ -245,0 +352,11 @@ class LedgerHandshakeVM(
+@@ -245,0 +352,15 @@ class LedgerHandshakeVM(
 +        val owner = walletEnrollment.capture()
 +        if (owner == null) {
 +            showIssue(LedgerIssue.unknownWithoutRetry)
@@ -3721,27 +3721,53 @@ index b80b58884..346ef5fdd 100644
 +            stillAuthorized() && retryPermission?.invoke() != false &&
 +                navigationRouter.isAtActivation(origin, continuousForeground = true)
 +        }
-@@ -247 +364 @@ class LedgerHandshakeVM(
++        if (retryPermission?.invoke() == false) {
++            showIssue(LedgerIssue.unknownWithoutRetry)
++            return
++        }
+@@ -247 +368 @@ class LedgerHandshakeVM(
 -            val result = pairLedgerDevice(device, zip32AccountIndex)
 +            val result = pairLedgerDevice(device, zip32AccountIndex) { job.isActive && ownsAttempt() }
-@@ -249,4 +366,9 @@ class LedgerHandshakeVM(
+@@ -249,17 +370,5 @@ class LedgerHandshakeVM(
 -            when (result) {
 -                is PairLedgerDeviceResult.Paired -> {
 -                    navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger))
 -                }
-+            if (stillAuthorized()) showPairingResult(result, owner, origin, stillAuthorized, ownsAttempt)
-+            else showIssue(LedgerIssue.unknownWithoutRetry)
-+        } catch (e: CancellationException) {
-+            throw e
-+        } catch (e: Exception) {
+-
+-                is PairLedgerDeviceResult.Rebound -> {
+-                    navigationRouter.replace(LedgerConnectedArgs)
+-                }
+-
+-                is PairLedgerDeviceResult.AlreadyAdded -> {
+-                    showAlreadyAdded(result.account)
+-                }
+-
+-                is PairLedgerDeviceResult.WrongLedger -> {
+-                    Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
+-                    showIssue(LedgerIssue.wrongDevice)
+-                }
++            val originalRetryStillValid = result is PairLedgerDeviceResult.Rebound || retryPermission?.invoke() != false
++            if (stillAuthorized() && originalRetryStillValid) {
++                showPairingResult(result, owner, origin, stillAuthorized, ownsAttempt)
++            } else {
++                showIssue(LedgerIssue.unknownWithoutRetry)
+@@ -269,5 +377,0 @@ class LedgerHandshakeVM(
+-        } catch (e: LedgerPairingTimedOutException) {
+-            Twig.warn { "Ledger enrollment failed: ${e.javaClass.simpleName}" }
+-            showIssue(LedgerIssue.disconnectedDuringSetup)
+-        } catch (e: LedgerException) {
+-            showIssue(e.toEnrollmentIssue(LedgerIssueContext.ENROLLMENT))
+@@ -275,5 +379,17 @@ class LedgerHandshakeVM(
+-            internalState.update {
+-                it.copy(
+-                    phase = LedgerHandshakePhase.IDLE,
+-                    issue = LedgerIssue.unknown,
+-                    isSheetShown = false,
 +            currentCoroutineContext().ensureActive()
 +            if (ownsAttempt()) showHandshakeFailure(e) else showIssue(LedgerIssue.unknownWithoutRetry)
 +        }
 +    }
-@@ -254,3 +376,13 @@ class LedgerHandshakeVM(
--                is PairLedgerDeviceResult.Rebound -> {
--                    navigationRouter.replace(LedgerConnectedArgs)
--                }
++
 +    private fun showPairingResult(
 +        result: PairLedgerDeviceResult,
 +        owner: WalletEnrollmentToken,
@@ -3754,17 +3780,11 @@ index b80b58884..346ef5fdd 100644
 +                finishSetup(
 +                    origin,
 +                    LedgerSetupCompletion(HWNewOrActiveArgs(HWWalletEnrollment.Ledger), stillAuthorized),
-+                )
-@@ -258,3 +390,2 @@ class LedgerHandshakeVM(
--                is PairLedgerDeviceResult.AlreadyAdded -> {
--                    showAlreadyAdded(result.account)
--                }
+@@ -280,0 +397,59 @@ class LedgerHandshakeVM(
++
 +            is PairLedgerDeviceResult.Rebound ->
 +                finishSetup(origin, LedgerSetupCompletion(LedgerConnectedArgs, stillAuthorized))
-@@ -262,3 +393,53 @@ class LedgerHandshakeVM(
--                is PairLedgerDeviceResult.WrongLedger -> {
--                    Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
--                    showIssue(LedgerIssue.wrongDevice)
++
 +            PairLedgerDeviceResult.Superseded -> showIssue(LedgerIssue.unknownWithoutRetry)
 +            is PairLedgerDeviceResult.Interrupted -> showIssue(LedgerIssue.unknown) {
 +                stillAuthorized() && result.permitsRetry() && navigationRouter.isAtActivation(origin)
@@ -3818,26 +3838,15 @@ index b80b58884..346ef5fdd 100644
 +                        issue = LedgerIssue.unknown,
 +                        isSheetShown = false,
 +                    )
-@@ -265,0 +447 @@ class LedgerHandshakeVM(
++                }
 +                navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure))
-@@ -267,14 +449,23 @@ class LedgerHandshakeVM(
--        } catch (e: CancellationException) {
--            throw e
--        } catch (e: LedgerPairingTimedOutException) {
--            Twig.warn { "Ledger enrollment failed: ${e.javaClass.simpleName}" }
--            showIssue(LedgerIssue.disconnectedDuringSetup)
--        } catch (e: LedgerException) {
--            showIssue(e.toEnrollmentIssue(LedgerIssueContext.ENROLLMENT))
--        } catch (e: Exception) {
--            internalState.update {
--                it.copy(
--                    phase = LedgerHandshakePhase.IDLE,
--                    issue = LedgerIssue.unknown,
--                    isSheetShown = false,
--                )
-+        }
-+    }
-+
+@@ -282 +456,0 @@ class LedgerHandshakeVM(
+-            navigateToError(ErrorArgs.General(e))
+@@ -286,4 +460,21 @@ class LedgerHandshakeVM(
+-    private fun onGoToAccountClick(account: WalletAccount) =
+-        viewModelScope.launch {
+-            selectWalletAccount(account, navigateBack = false)
+-            navigationRouter.backToRoot()
 +    private fun onGoToAccountClick(existing: ExistingLedgerAccount) {
 +        if (!acceptsDeviceCallback() || selectAccountJob?.isActive == true) return
 +        val grant = appAccess.captureCurrentGrant()
@@ -3858,13 +3867,10 @@ index b80b58884..346ef5fdd 100644
 +                }
 +            } else if (selected == null && canDeliver() && acceptsDeviceCallback()) {
 +                showIssue(LedgerIssue.unknownWithoutRetry)
-@@ -282 +472,0 @@ class LedgerHandshakeVM(
--            navigateToError(ErrorArgs.General(e))
-@@ -286,4 +476,7 @@ class LedgerHandshakeVM(
--    private fun onGoToAccountClick(account: WalletAccount) =
--        viewModelScope.launch {
--            selectWalletAccount(account, navigateBack = false)
--            navigationRouter.backToRoot()
++            }
+@@ -290,0 +482,14 @@ class LedgerHandshakeVM(
++    }
++
 +    private suspend fun writeSelection(
 +        existing: ExistingLedgerAccount,
 +        canSelect: () -> Boolean,
@@ -3872,31 +3878,31 @@ index b80b58884..346ef5fdd 100644
 +    ): Boolean? = try {
 +        walletEnrollment.write(existing.owner) {
 +            selectWalletAccount.selectIfAllowed(existing.account, canSelect)
-@@ -290,0 +484,4 @@ class LedgerHandshakeVM(
++        }
 +    } catch (failure: IOException) {
 +        navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure), isStillAllowed = canDeliver)
 +        false
 +    }
-@@ -295,0 +493 @@ class LedgerHandshakeVM(
+@@ -295,0 +501 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -300 +498 @@ class LedgerHandshakeVM(
+@@ -300 +506 @@ class LedgerHandshakeVM(
 -                permissionRequestNonce = it.permissionRequestNonce + 1,
 +                permissionRequest = it.permissionRequest.nextAt(navigationRouter, sourceEntryId),
-@@ -309,0 +508 @@ class LedgerHandshakeVM(
+@@ -309,0 +516 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -316,0 +516 @@ class LedgerHandshakeVM(
+@@ -316,0 +524 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -320 +520 @@ class LedgerHandshakeVM(
+@@ -320 +528 @@ class LedgerHandshakeVM(
 -                enableBluetoothRequestNonce = it.enableBluetoothRequestNonce + 1,
 +                enableBluetoothRequest = it.enableBluetoothRequest.nextAt(navigationRouter, sourceEntryId),
-@@ -325,0 +526 @@ class LedgerHandshakeVM(
+@@ -325,0 +534 @@ class LedgerHandshakeVM(
 +        if (internalState.value.alreadyAdded != null) cancelAccountSelection()
-@@ -333,0 +535,4 @@ class LedgerHandshakeVM(
+@@ -333,0 +543,4 @@ class LedgerHandshakeVM(
 +        if (backJob?.isActive == true) return
 +        bluetoothResult.cancel()
 +        cancelAccountSelection()
 +        automaticStart?.cancel()
-@@ -335 +540,7 @@ class LedgerHandshakeVM(
+@@ -335 +548,7 @@ class LedgerHandshakeVM(
 -        navigationRouter.back()
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
@@ -3905,28 +3911,28 @@ index b80b58884..346ef5fdd 100644
 +        accountSelectionAction.value = null
 +        selectAccountJob?.cancel()
 +        selectAccountJob = null
-@@ -338,0 +550 @@ class LedgerHandshakeVM(
+@@ -338,0 +558 @@ class LedgerHandshakeVM(
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -343 +555 @@ class LedgerHandshakeVM(
+@@ -343 +563 @@ class LedgerHandshakeVM(
 -    private fun showIssue(issue: LedgerIssue) {
 +    private fun showIssue(issue: LedgerIssue, retryPermission: (() -> Boolean)? = null) {
-@@ -348,0 +561,2 @@ class LedgerHandshakeVM(
+@@ -348,0 +569,2 @@ class LedgerHandshakeVM(
 +                completion = null,
 +                retryPermission = retryPermission,
-@@ -354 +568 @@ class LedgerHandshakeVM(
+@@ -354 +576 @@ class LedgerHandshakeVM(
 -    private fun showAlreadyAdded(account: WalletAccount) {
 +    private fun showAlreadyAdded(account: ExistingLedgerAccount) {
-@@ -369 +583,3 @@ private data class LedgerHandshakeInternalState(
+@@ -369 +591,3 @@ private data class LedgerHandshakeInternalState(
 -    val alreadyAdded: WalletAccount? = null,
 +    val alreadyAdded: ExistingLedgerAccount? = null,
 +    val completion: LedgerSetupCompletion? = null,
 +    val retryPermission: (() -> Boolean)? = null,
-@@ -372,2 +588,2 @@ private data class LedgerHandshakeInternalState(
+@@ -372,2 +596,2 @@ private data class LedgerHandshakeInternalState(
 -    val permissionRequestNonce: Int = 0,
 -    val enableBluetoothRequestNonce: Int = 0,
 +    val permissionRequest: LedgerBluetoothRequest? = null,
 +    val enableBluetoothRequest: LedgerBluetoothRequest? = null,
-@@ -375,0 +592,4 @@ private data class LedgerHandshakeInternalState(
+@@ -375,0 +600,4 @@ private data class LedgerHandshakeInternalState(
 +private class LedgerSetupCompletion(val destination: Any, val permits: () -> Boolean)
 +
 +private data class ExistingLedgerAccount(val account: WalletAccount, val owner: WalletEnrollmentToken)
@@ -6411,10 +6417,10 @@ index 000000000..aabab9453
 +}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt
 new file mode 100644
-index 000000000..8f708483c
+index 000000000..674e04557
 --- /dev/null
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt
-@@ -0,0 +1,178 @@
+@@ -0,0 +1,199 @@
 +package co.electriccoin.zcash.ui.screen.connectledger.handshake
 +
 +import androidx.navigation.NavBackStackEntry
@@ -6544,6 +6550,27 @@ index 000000000..8f708483c
 +        runCurrent()
 +        coVerify(exactly = 2) { pair.invoke(device, account, any()) }
 +        assertFalse(vm.state.value.primaryButton.isEnabled)
++    }
++
++    @Test
++    fun queuedRetryCannotStartPairingForAReplacementTarget() = runTest(dispatcher) {
++        var originalTarget = true
++        val pair = mockk<PairLedgerDeviceUseCase> {
++            coEvery { this@mockk.invoke(any(), any(), any()) } answers {
++                PairLedgerDeviceResult.Interrupted { originalTarget }
++            }
++        }
++        val vm = vm(pairLedgerDevice = pair)
++        collect(vm)
++        runCurrent()
++
++        assertTrue(vm.state.value.primaryButton.isEnabled)
++        vm.state.value.primaryButton.onClick()
++        originalTarget = false
++        runCurrent()
++
++        assertFalse(vm.state.value.primaryButton.isEnabled)
++        coVerify(exactly = 1) { pair.invoke(device, account, any()) }
 +    }
 +
 +    @Test
@@ -21193,7 +21220,7 @@ index a914d8998..87ab319bd 100644
 +        override val activeEntry: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(null),
 +    ) : NavigationRouter {
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
-index 1918e57fa..35f038ee4 100644
+index 1918e57fa..218db8ee7 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
@@ -21225,16 +21252,17 @@ index 1918e57fa..35f038ee4 100644
 +import kotlinx.coroutines.CompletableDeferred
 @@ -39,0 +56 @@ import kotlinx.coroutines.test.setMain
 +import java.util.UUID
-@@ -44,0 +62,2 @@ import kotlin.test.assertEquals
+@@ -44,0 +62,3 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertIs
 +import kotlin.test.assertNotNull
-@@ -131 +150 @@ class MigrationSendingVMTest {
++import kotlin.test.assertNull
+@@ -131 +151 @@ class MigrationSendingVMTest {
 -    fun successExecutedRoutsToSuccessScreen() =
 +    fun successReplacesSendingWithTheResult() =
-@@ -142 +161 @@ class MigrationSendingVMTest {
+@@ -142 +162 @@ class MigrationSendingVMTest {
 -            assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.forwardedRoutes)
 +            assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.replacedRoutes)
-@@ -144,0 +164,70 @@ class MigrationSendingVMTest {
+@@ -144,0 +165,70 @@ class MigrationSendingVMTest {
 +    @Test
 +    fun acceptedNativeSubmissionSchedulesItsOwnerAfterTheSendingScreenCloses() = runTest {
 +        val entered = CompletableDeferred<Unit>()
@@ -21305,18 +21333,18 @@ index 1918e57fa..35f038ee4 100644
 +        collectJob.cancel()
 +    }
 +
-@@ -161 +250 @@ class MigrationSendingVMTest {
+@@ -161 +251 @@ class MigrationSendingVMTest {
 -    fun onBackNavigatesBackImmediately() =
 +    fun backNeverInterruptsAnActiveSend() =
-@@ -170 +259 @@ class MigrationSendingVMTest {
+@@ -170 +260 @@ class MigrationSendingVMTest {
 -            assertEquals(1, router.backCount)
 +            assertEquals(0, router.backCount)
-@@ -195,0 +285 @@ class MigrationSendingVMTest {
+@@ -195,0 +286 @@ class MigrationSendingVMTest {
 +            assertTrue(!content.canGoBack)
-@@ -227 +317 @@ class MigrationSendingVMTest {
+@@ -227 +318 @@ class MigrationSendingVMTest {
 -    fun pendingTorDecisionAtConstructionTimeIsUsedInsteadOfADuplicateDefaultSend() =
 +    fun aRestoredDecisionCannotOverrideTheNewSendRoute() =
-@@ -233,6 +323,2 @@ class MigrationSendingVMTest {
+@@ -233,6 +324,2 @@ class MigrationSendingVMTest {
 -            val decisionFlow = MutableStateFlow<Boolean?>(false)
 -            val torDecisionRepository =
 -                mockk<PendingMigrationTorFailureDecisionRepository> {
@@ -21325,13 +21353,13 @@ index 1918e57fa..35f038ee4 100644
 -                }
 +            val torDecisionRepository = PendingMigrationTorFailureDecisionRepositoryImpl()
 +            torDecisionRepository.set("fixture-owner", useTor = false, authorizationId = "older-attempt")
-@@ -240 +326 @@ class MigrationSendingVMTest {
+@@ -240 +327 @@ class MigrationSendingVMTest {
 -            vm(sdk = sdk, router = router, torDecisionRepository = torDecisionRepository)
 +            vm(sdk = sdk, router = router, torDecisionRepository = torDecisionRepository, useTor = true)
-@@ -244 +330 @@ class MigrationSendingVMTest {
+@@ -244 +331 @@ class MigrationSendingVMTest {
 -                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), useEstimatedTip = true)
 +                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
-@@ -245,0 +332,36 @@ class MigrationSendingVMTest {
+@@ -245,0 +333,103 @@ class MigrationSendingVMTest {
 +            coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
 +        }
 +
@@ -21368,7 +21396,7 @@ index 1918e57fa..35f038ee4 100644
 +                TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
 +            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) } throws
 +                IllegalStateException("synthetic ambiguous SDK result")
-@@ -246,0 +369,40 @@ class MigrationSendingVMTest {
++        }
 +        val genericError = io.mockk.slot<co.electriccoin.zcash.ui.common.model.LceContent.Error>()
 +        val errorMapper = mockk<ErrorMapperUseCase> {
 +            every { mapToState(capture(genericError), any(), any(), any(), any(), any(), any(), any()) } returns
@@ -21409,8 +21437,8 @@ index 1918e57fa..35f038ee4 100644
 +
 +        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
 +    }
-@@ -249 +411,30 @@ class MigrationSendingVMTest {
--    fun successfulSendClearsPendingTorFailureFlag() =
++
++    @Test
 +    fun anOldSendingRouteWithoutItsLiveGrantNeverEntersTheSdk() = runTest {
 +        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
 +        val router = FakeNavigationRouter()
@@ -21435,21 +21463,21 @@ index 1918e57fa..35f038ee4 100644
 +
 +        coVerify(exactly = 1) {
 +            sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
-+        }
+@@ -246,0 +437,2 @@ class MigrationSendingVMTest {
 +        assertEquals("other-owner", decisions.decision.value?.accountKeyId)
 +    }
-+
-+    @Test
+@@ -249 +441 @@ class MigrationSendingVMTest {
+-    fun successfulSendClearsPendingTorFailureFlag() =
 +    fun acceptedSubmissionRecordsTheOwnerBeforeNavigation() =
-@@ -250,0 +442,3 @@ class MigrationSendingVMTest {
+@@ -250,0 +443,3 @@ class MigrationSendingVMTest {
 +            val result = TransferAttemptOutcome.Executed(
 +                TransferResult.Success(TransactionId.new("txid789".toByteArray()))
 +            )
-@@ -252,2 +446 @@ class MigrationSendingVMTest {
+@@ -252,2 +447 @@ class MigrationSendingVMTest {
 -            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
 -                TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new("txid789".toByteArray())))
 +            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns result
-@@ -255 +448,6 @@ class MigrationSendingVMTest {
+@@ -255 +449,6 @@ class MigrationSendingVMTest {
 -            val pendingTorFailure = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
 +            val drive = mockk<MigrationDriveOnce>(relaxed = true) {
 +                every { permitsForeground("fixture-owner") } returns true
@@ -21457,19 +21485,19 @@ index 1918e57fa..35f038ee4 100644
 +                    secondArg<suspend () -> Any?>().invoke()
 +                }
 +            }
-@@ -257 +455 @@ class MigrationSendingVMTest {
+@@ -257 +456 @@ class MigrationSendingVMTest {
 -            vm(sdk = sdk, router = router, pendingMigrationTorFailureStorageProvider = pendingTorFailure)
 +            vm(sdk = sdk, router = router, migrationDriveOnce = drive)
-@@ -260 +458 @@ class MigrationSendingVMTest {
+@@ -260 +459 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 1) { pendingTorFailure.store(false) }
 +            coVerify(exactly = 1) { drive.recordCrossingOutcome("fixture-owner", result) }
-@@ -278 +476 @@ class MigrationSendingVMTest {
+@@ -278 +477 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 1) { pendingTorFailure.store(false) }
 +            coVerify(exactly = 1) { pendingTorFailure.store("fixture-owner", false) }
-@@ -293 +491 @@ class MigrationSendingVMTest {
+@@ -293 +492 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 0) { pendingTorFailure.store(any()) }
 +            coVerify(exactly = 0) { pendingTorFailure.store(any<String>(), any()) }
-@@ -310 +508,27 @@ class MigrationSendingVMTest {
+@@ -310 +509,64 @@ class MigrationSendingVMTest {
 -            assertTrue(router.forwardedRoutes.any { it is MigrationTorFailureArgs })
 +            val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
 +            assertEquals("fixture-owner", sheet.accountKeyId)
@@ -21498,7 +21526,7 @@ index 1918e57fa..35f038ee4 100644
 +
 +        coVerify(exactly = 1) {
 +            sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
-@@ -311,0 +536,145 @@ class MigrationSendingVMTest {
++        }
 +    }
 +
 +    @Test
@@ -21535,8 +21563,7 @@ index 1918e57fa..35f038ee4 100644
 +                entered.complete(Unit)
 +                ready.await()
 +            }
-+        }
-+
+@@ -312,0 +575,139 @@ class MigrationSendingVMTest {
 +        vm(sdk, FakeNavigationRouter(), args = args, accounts = accounts, migrationDriveOnce = drive)
 +        entered.await()
 +        every { accounts.allAccounts } returns MutableStateFlow(emptyList())
@@ -21596,6 +21623,37 @@ index 1918e57fa..35f038ee4 100644
 +    }
 +
 +    @Test
++    fun directChoiceFromBoundTorFailureCannotBroadcastTheReplacementTransfer() = runTest {
++        val (target, accounts) = recoveryOwner()
++        val authorization = MigrationSendAuthorization()
++        val args = authorization.issue(target) { true }
++        val entry = ActiveNavigationEntry("sending", null)
++        val router = FakeNavigationRouter().apply { activeEntry.value = entry }
++        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
++        val sdk = recoverySdk(nextTransferId = 1L)
++        coEvery { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } returns
++            TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
++        vm(
++            sdk, router, torDecisionRepository = decisions, useTor = true, args = args, accounts = accounts,
++            sourceEntryId = entry.id, sendAuthorization = authorization,
++        )
++        runCurrent()
++
++        val showSheet = assertIs<NavigationCommand.Forward>(router.stagedResults.single().buildCommand())
++        val sheet = assertIs<MigrationTorFailureArgs>(showSheet.routes.single())
++        router.activeEntry.value = ActiveNavigationEntry("tor-failure", null)
++        coEvery { sdk.nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(2L), null)
++        decisions.set(args.accountKeyId, useTor = false, authorizationId = assertNotNull(sheet.authorizationId))
++        runCurrent()
++        router.activeEntry.value = entry
++        advanceUntilIdle()
++
++        assertNull(decisions.decision.value)
++        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
++        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
++    }
++
++    @Test
 +    fun recoveryRetryDoesNotSendAfterAccountSwitch() = runTest {
 +        val (args, accounts) = recoveryOwner(selected = false)
 +        val sdk = recoverySdk(nextTransferId = 1L)
@@ -21644,15 +21702,16 @@ index 1918e57fa..35f038ee4 100644
 +        coEvery { executeNextPendingTransfer(any(), any()) } returns
 +            TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = false))
 +    }
-@@ -316,4 +684,0 @@ class MigrationSendingVMTest {
++
+@@ -316,4 +716,0 @@ class MigrationSendingVMTest {
 -        getMigrationSnapshot: GetMigrationSnapshotUseCase =
 -            mockk {
 -                coEvery { this@mockk(null) } returns null
 -            },
-@@ -324,0 +690,2 @@ class MigrationSendingVMTest {
+@@ -324,0 +722,2 @@ class MigrationSendingVMTest {
 +        useTor: Boolean = false,
 +        quietWindowReady: Boolean = true,
-@@ -327,2 +694,6 @@ class MigrationSendingVMTest {
+@@ -327,2 +726,6 @@ class MigrationSendingVMTest {
 -                coEvery { withExclusiveAccess<Any?>(any()) } coAnswers {
 -                    firstArg<suspend () -> Any?>().invoke()
 +                every { permitsForeground(any()) } returns true
@@ -21661,39 +21720,47 @@ index 1918e57fa..35f038ee4 100644
 +                coEvery { recordCrossingOutcome(any(), any()) } returns Unit
 +                coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
 +                    secondArg<suspend () -> Any?>().invoke()
-@@ -330,0 +702,5 @@ class MigrationSendingVMTest {
+@@ -330,0 +734,6 @@ class MigrationSendingVMTest {
 +        args: MigrationSendingArgs = MigrationSendingArgs("fixture-owner"),
 +        accounts: AccountDataSource? = null,
 +        scheduleNextMigrationWindow: ScheduleNextMigrationWindowUseCase = mockk(relaxed = true),
 +        sourceEntryId: String? = null,
++        sendAuthorization: MigrationSendAuthorization = MigrationSendAuthorization(),
 +        errorStateMapper: ErrorMapperUseCase = mockk(relaxed = true),
-@@ -331,0 +708 @@ class MigrationSendingVMTest {
+@@ -331,0 +741 @@ class MigrationSendingVMTest {
 +        args = args,
-@@ -334 +711 @@ class MigrationSendingVMTest {
+@@ -334 +744 @@ class MigrationSendingVMTest {
 -                coEvery { this@mockk() } returns sdk
 +                coEvery { this@mockk(args.accountKeyId) } returns sdk
-@@ -336,2 +713 @@ class MigrationSendingVMTest {
+@@ -336,2 +746 @@ class MigrationSendingVMTest {
 -        getMigrationSnapshot = getMigrationSnapshot,
 -        scheduleNextMigrationWindow = mockk<ScheduleNextMigrationWindowUseCase>(relaxed = true),
 +        scheduleNextMigrationWindow = scheduleNextMigrationWindow,
-@@ -339 +715 @@ class MigrationSendingVMTest {
+@@ -339 +748 @@ class MigrationSendingVMTest {
 -        errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
 +        errorStateMapper = errorStateMapper,
-@@ -342 +718 @@ class MigrationSendingVMTest {
+@@ -342 +751 @@ class MigrationSendingVMTest {
 -                coEvery { get() } returns false
 +                coEvery { this@mockk.get(args.accountKeyId) } returns useTor
-@@ -346,0 +723,3 @@ class MigrationSendingVMTest {
+@@ -346,0 +756,4 @@ class MigrationSendingVMTest {
 +        submissionTransport = fixtureSubmissionTransport { sdk },
 +        sourceEntryId = sourceEntryId,
 +        accounts = accounts,
-@@ -349,0 +729 @@ class MigrationSendingVMTest {
++        sendAuthorization = sendAuthorization,
+@@ -349,0 +763 @@ class MigrationSendingVMTest {
 +        override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
-@@ -350,0 +731 @@ class MigrationSendingVMTest {
+@@ -350,0 +765,2 @@ class MigrationSendingVMTest {
 +        val replacedRoutes = mutableListOf<Any>()
-@@ -357 +738,3 @@ class MigrationSendingVMTest {
++        val stagedResults = mutableListOf<NavigationCommand.ForEntry>()
+@@ -357 +773,3 @@ class MigrationSendingVMTest {
 -        override fun replace(vararg routes: Any) = Unit
 +        override fun replace(vararg routes: Any) {
 +            replacedRoutes.addAll(routes.toList())
++        }
+@@ -369 +787,3 @@ class MigrationSendingVMTest {
+-        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
++        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
++            (block(null) as? NavigationCommand.ForEntry)?.let(stagedResults::add)
 +        }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVMGateTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVMGateTest.kt
 index 2d92f403b..d4d88e86d 100644
@@ -48286,7 +48353,7 @@ index 1a21cd376..72fc1edf7 100644
 -        singleOf(::MetadataRepositoryImpl) bind MetadataRepository::class
 +        single { MetadataRepositoryImpl(get(), get(), get(), get(), get(), get()) } bind MetadataRepository::class
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/ProviderModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/ProviderModule.kt
-index 9c294ca9d..826be5be0 100644
+index 9c294ca9d..80dd5fc1d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/ProviderModule.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/di/ProviderModule.kt
 @@ -22,0 +23,2 @@ import co.electriccoin.zcash.ui.common.provider.HttpClientProvider
@@ -48310,7 +48377,7 @@ index 9c294ca9d..826be5be0 100644
 +        singleOf(::PersistableWalletProviderImpl) binds
 +            arrayOf(PersistableWalletProvider::class, WalletServerSelectionProvider::class)
 +        single { WalletWriteAccess(get()) }
-+        single { WalletTransportAccess(get()) }
++        single { WalletTransportAccess(get(), get()) }
 +        singleOf(::WalletEnrollmentAccess)
 +        singleOf(::WalletProvisioning)
 @@ -96 +107,0 @@ val providerModule =
@@ -57921,14 +57988,15 @@ index 000000000..7100f0972
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletTransportAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletTransportAccess.kt
 new file mode 100644
-index 000000000..39ffd61f2
+index 000000000..f87866668
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletTransportAccess.kt
-@@ -0,0 +1,111 @@
+@@ -0,0 +1,125 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import cash.z.ecc.android.sdk.Synchronizer
 +import co.electriccoin.zcash.global.WalletSdkTransportGate
++import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.combine
@@ -57942,11 +58010,16 @@ index 000000000..39ffd61f2
 +import kotlin.time.Duration.Companion.seconds
 +
 +/** Keeps endpoint writes disjoint from admitted wallet operations and their broadcasts. */
-+class WalletTransportAccess(private val transportGate: WalletSdkTransportGate? = null) {
++class WalletTransportAccess(
++    private val transportGate: WalletSdkTransportGate? = null,
++    private val resetProgress: ResetProgressStore? = null,
++) {
 +    private val endpointWrite = Mutex()
 +    private val activeOperations = MutableStateFlow(0)
 +    private val retired = MutableStateFlow<WeakReference<Synchronizer>?>(null)
-+    internal val authorityChanges = combine(retired, transportGate?.inputSuspension ?: flowOf(false)) { _, _ -> Unit }
++    internal val authorityChanges = combine(
++        retired, transportGate?.inputSuspension ?: flowOf(false), resetProgress?.isPending ?: flowOf(false),
++    ) { _, _, _ -> Unit }
 +
 +    /** Defers when wallet transport is suspended, while keeping real cancellation visible. */
 +    suspend fun <T> withStableEndpoint(block: suspend () -> T): T? =
@@ -57958,7 +58031,7 @@ index 000000000..39ffd61f2
 +
 +    internal suspend fun <T> whileOperating(block: suspend (Lease) -> T): T {
 +        val lease = endpointWrite.withLock {
-+            if (transportUnavailable()) throw TransportSuspended()
++            if (transportUnavailable) throw TransportSuspended()
 +            retain()
 +        }
 +        return try {
@@ -57971,17 +58044,17 @@ index 000000000..39ffd61f2
 +    internal suspend fun <T> ifIdleSwitch(block: suspend () -> T): T? {
 +        if (!endpointWrite.tryLock()) return null
 +        try {
-+            return if (!transportUnavailable() && activeOperations.value == 0) block() else null
++            return if (!transportUnavailable && activeOperations.value == 0) block() else null
 +        } finally {
 +            endpointWrite.unlock()
 +        }
 +    }
 +
 +    internal suspend fun switchWhenIdle(block: suspend () -> Unit) {
-+        while (!transportUnavailable()) {
++        while (!transportUnavailable) {
 +            activeOperations.first { it == 0 }
 +            endpointWrite.withLock {
-+                if (transportUnavailable()) return
++                if (transportUnavailable) return
 +                if (activeOperations.value == 0) {
 +                    block()
 +                    return
@@ -57990,12 +58063,19 @@ index 000000000..39ffd61f2
 +        }
 +    }
 +
++    internal suspend fun drainForReset() {
++        check(resetProgress?.isPending?.value == true) { "Wallet reset must close transport admission" }
++        // Wait for any endpoint write or lease admission that passed before the pending marker.
++        val admitted = endpointWrite.withLock { activeOperations.value }
++        if (admitted != 0) activeOperations.first { it == 0 }
++    }
++
 +    internal fun retire(synchronizer: Synchronizer?) {
 +        retired.value = synchronizer?.let(::WeakReference)
 +    }
 +
 +    internal fun isRetired(synchronizer: Synchronizer): Boolean =
-+        transportUnavailable() || retired.value?.get() === synchronizer
++        transportUnavailable || retired.value?.get() === synchronizer
 +
 +    internal fun awaitingEndpointReplacement(current: Synchronizer?): Boolean {
 +        val previous = retired.value ?: return false
@@ -58003,7 +58083,7 @@ index 000000000..39ffd61f2
 +    }
 +
 +    internal suspend fun current(provider: SynchronizerProvider, waitForInitial: Boolean = true): Synchronizer? {
-+        if (transportUnavailable()) return null
++        if (transportUnavailable) return null
 +        val retirement = retired.value
 +        val old = retirement?.get()
 +        return when {
@@ -58017,7 +58097,8 @@ index 000000000..39ffd61f2
 +
 +    private class TransportSuspended : CancellationException("Wallet transport is temporarily unavailable")
 +
-+    private fun transportUnavailable() = transportGate?.inputSuspended == true
++    private val transportUnavailable
++        get() = transportGate?.inputSuspended == true || resetProgress?.isPending?.value == true
 +
 +    private fun retain(): Lease {
 +        activeOperations.update { it + 1 }
@@ -72262,7 +72343,7 @@ index d50537e7f..b25ce7683 100644
 +    val isPending: Boolean = false,
 +    val requiresRestart: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt
-index eb47e1885..c2413d301 100644
+index eb47e1885..5ca5860bd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt
 @@ -3,2 +2,0 @@ package co.electriccoin.zcash.ui.screen.deletewallet
@@ -72270,35 +72351,37 @@ index eb47e1885..c2413d301 100644
 -import cash.z.ecc.android.sdk.WalletCoordinator
 @@ -7,0 +6 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.datasource.GiftWalletRestartRequiredException
-@@ -9 +8 @@ import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
+@@ -9 +8,2 @@ import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
 -import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -15 +13,0 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
+@@ -15 +14,0 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 -import co.electriccoin.zcash.ui.common.repository.FlexaRepository
-@@ -18,0 +17,3 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+@@ -18,0 +18,3 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 +import co.electriccoin.zcash.ui.common.usecase.DeleteLegacySharedExportsUseCase
 +import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
-@@ -20 +21,5 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -20 +22,5 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 -import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.asStateFlow
 +import kotlinx.coroutines.sync.Mutex
 +import kotlinx.coroutines.withContext
-@@ -22 +26,0 @@ import kotlinx.coroutines.withTimeoutOrNull
+@@ -22 +27,0 @@ import kotlinx.coroutines.withTimeoutOrNull
 -import okhttp3.internal.closeQuietly
-@@ -26,3 +30 @@ class ResetZashiUseCase(
+@@ -26,3 +31 @@ class ResetZashiUseCase(
 -    private val walletCoordinator: WalletCoordinator,
 -    private val flexaRepository: FlexaRepository,
 -    private val synchronizerProvider: SynchronizerProvider,
 +    private val resetWalletSdkData: ResetWalletSdkDataUseCase,
-@@ -36,0 +39,4 @@ class ResetZashiUseCase(
+@@ -36,0 +40,5 @@ class ResetZashiUseCase(
 +    private val progressStore: ResetProgressStore,
 +    private val deleteSharedQRImages: DeleteSharedQRImagesUseCase,
 +    private val deleteLegacySharedExports: DeleteLegacySharedExportsUseCase,
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -38,2 +44,19 @@ class ResetZashiUseCase(
++    private val walletTransport: WalletTransportAccess = WalletTransportAccess(resetProgress = progressStore),
+@@ -38,2 +46,19 @@ class ResetZashiUseCase(
 -    @Suppress("TooGenericExceptionCaught", "ThrowsCount")
 -    suspend operator fun invoke(keepFiles: Boolean) {
 +    private val resetMutex = Mutex()
@@ -72320,7 +72403,7 @@ index eb47e1885..c2413d301 100644
 +        if (!resetMutex.tryLock()) return
 +        running.value = true
 +        pendingFailure.value = null
-@@ -41,12 +64,27 @@ class ResetZashiUseCase(
+@@ -41,12 +66,27 @@ class ResetZashiUseCase(
 -            requestBiometrics()
 -            // Migration workers are self-rechaining OneTimeWork — a wallet wipe that leaves them
 -            // scheduled produces zombie retries against a wallet that no longer exists (Milan,
@@ -72360,10 +72443,10 @@ index eb47e1885..c2413d301 100644
 +                    walletWriteAccess.finishReset()
 +                }.onFailure(::reportPendingFailure).getOrThrow()
 +            }
-@@ -54 +92 @@ class ResetZashiUseCase(
+@@ -54 +94 @@ class ResetZashiUseCase(
 -            // do nothing
 +            // Wait for another confirmation.
-@@ -56 +94,29 @@ class ResetZashiUseCase(
+@@ -56 +96,30 @@ class ResetZashiUseCase(
 -            // do nothing
 +            // Wait for another confirmation.
 +        } finally {
@@ -72386,6 +72469,7 @@ index eb47e1885..c2413d301 100644
 +            walletWriteAccess.beginReset()
 +            if (stage != ResetStage.CLEAR_PREFERENCES) migrationAppHooks.cancelMigrationWork()
 +            giftCardRepository.quiesceForWalletReset()
++            walletTransport.drainForReset()
 +            deleteSharedQRImages.deleteViewingKeyImages()
 +            deleteLegacySharedExports()
 +            if (stage == ResetStage.DELETE_LOCAL_FILES || (stage == null && !keepFiles)) {
@@ -72394,9 +72478,9 @@ index eb47e1885..c2413d301 100644
 +                progressStore.store(ResetStage.ERASE_SDK)
 +            }
 +            true
-@@ -57,0 +124 @@ class ResetZashiUseCase(
+@@ -57,0 +127 @@ class ResetZashiUseCase(
 +        check(prepared == true) { "Timed out preparing wallet reset" }
-@@ -72,23 +138,0 @@ class ResetZashiUseCase(
+@@ -72,23 +141,0 @@ class ResetZashiUseCase(
 -    /**
 -     * Waits for a synchronizer to close, bounded by [CLOSE_SYNCHRONIZER_TIMEOUT]. A latched seed
 -     * mismatch ([WalletCoordinator.isSeedMismatch]) keeps [SynchronizerProvider.getSynchronizer]'s
@@ -72420,7 +72504,7 @@ index eb47e1885..c2413d301 100644
 -        walletCoordinator.deleteSdkDataFlow().first()
 -    }
 -
-@@ -96,7 +140,4 @@ class ResetZashiUseCase(
+@@ -96,7 +143,4 @@ class ResetZashiUseCase(
 -        standardPreferenceProvider().clearPreferences()
 -        encryptedPreferenceProvider().clearPreferences()
 -        encryptedPreferenceProvider.purgeQuarantine()
@@ -72432,7 +72516,7 @@ index eb47e1885..c2413d301 100644
 +        check(encryptedPreferenceProvider.purgeQuarantine()) { "Could not remove encrypted preference quarantine" }
 +        check(encryptedPreferences.clearPreferences()) { "Could not clear encrypted wallet preferences" }
 +        check(standardPreferenceProvider().clearPreferences()) { "Could not clear wallet settings" }
-@@ -106 +147 @@ class ResetZashiUseCase(
+@@ -106 +150 @@ class ResetZashiUseCase(
 -        private val CLOSE_SYNCHRONIZER_TIMEOUT = 5.seconds
 +        private val PREPARE_RESET_TIMEOUT = 30.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt
@@ -120798,10 +120882,10 @@ index 000000000..56b4262f6
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt
 new file mode 100644
-index 000000000..c46294032
+index 000000000..e494ed3e7
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt
-@@ -0,0 +1,592 @@
+@@ -0,0 +1,615 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.app.Application
@@ -120901,6 +120985,27 @@ index 000000000..c46294032
 +@Config(sdk = [34])
 +class ResetWalletWriteOwnershipTest {
 +    @get:Rule val directory = TemporaryFolder()
++
++    @Test
++    fun resetClosesAdmissionAndDrainsTheRetainedBroadcastBeforeSdkWithdrawal() = runBlocking {
++        val fixture = Fixture()
++        val preparation = CompletableDeferred<Unit>()
++        coEvery { fixture.giftRepository.quiesceForWalletReset() } coAnswers { preparation.complete(Unit) }
++        val release = fixture.transport.whileOperating { it.retainUntilDrain() }
++        val operation = launch { fixture.reset()(keepFiles = true) }
++        try {
++            withTimeout(10.seconds) { preparation.await() }
++            assertTrue(fixture.progress.isPending.value)
++            assertNull(fixture.transport.withStableEndpoint { error("Pending Reset must close admission") })
++            assertFalse(fixture.progress.isSdkInputSuppressed.value)
++            coVerify(exactly = 0) { fixture.sdkData() }
++        } finally {
++            release()
++        }
++        withTimeout(10.seconds) { operation.join() }
++        coVerify(exactly = 1) { fixture.sdkData() }
++        assertFalse(fixture.progress.isPending.value)
++    }
 +
 +    @Test
 +    fun walletEditsCannotRecreateDeletedFilesDuringOrAfterReset() = runBlocking {
@@ -121265,6 +121370,7 @@ index 000000000..c46294032
 +        val sync = DirectorySync {}
 +        val progress = ResetProgressStore(context, sync)
 +        val writeAccess = WalletWriteAccess(progress)
++        val transport = WalletTransportAccess(resetProgress = progress)
 +        private val androidPreferences = AndroidPreferenceProvider(
 +            RuntimeEnvironment.getApplication().getSharedPreferences("reset-ownership", Context.MODE_PRIVATE),
 +            Dispatchers.Unconfined,
@@ -121391,6 +121497,7 @@ index 000000000..c46294032
 +            deleteSharedQRImages = mockk(relaxed = true),
 +            deleteLegacySharedExports = mockk(relaxed = true),
 +            walletWriteAccess = writeAccess,
++            walletTransport = transport,
 +        )
 +    }
 +}

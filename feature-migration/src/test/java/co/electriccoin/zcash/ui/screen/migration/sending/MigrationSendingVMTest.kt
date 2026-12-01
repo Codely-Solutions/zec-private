@@ -61,6 +61,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import co.electriccoin.zcash.ui.design.R as DesignR
 
@@ -630,6 +631,37 @@ class MigrationSendingVMTest {
     }
 
     @Test
+    fun directChoiceFromBoundTorFailureCannotBroadcastTheReplacementTransfer() = runTest {
+        val (target, accounts) = recoveryOwner()
+        val authorization = MigrationSendAuthorization()
+        val args = authorization.issue(target) { true }
+        val entry = ActiveNavigationEntry("sending", null)
+        val router = FakeNavigationRouter().apply { activeEntry.value = entry }
+        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
+        val sdk = recoverySdk(nextTransferId = 1L)
+        coEvery { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } returns
+            TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
+        vm(
+            sdk, router, torDecisionRepository = decisions, useTor = true, args = args, accounts = accounts,
+            sourceEntryId = entry.id, sendAuthorization = authorization,
+        )
+        runCurrent()
+
+        val showSheet = assertIs<NavigationCommand.Forward>(router.stagedResults.single().buildCommand())
+        val sheet = assertIs<MigrationTorFailureArgs>(showSheet.routes.single())
+        router.activeEntry.value = ActiveNavigationEntry("tor-failure", null)
+        coEvery { sdk.nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(2L), null)
+        decisions.set(args.accountKeyId, useTor = false, authorizationId = assertNotNull(sheet.authorizationId))
+        runCurrent()
+        router.activeEntry.value = entry
+        advanceUntilIdle()
+
+        assertNull(decisions.decision.value)
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
+    }
+
+    @Test
     fun recoveryRetryDoesNotSendAfterAccountSwitch() = runTest {
         val (args, accounts) = recoveryOwner(selected = false)
         val sdk = recoverySdk(nextTransferId = 1L)
@@ -703,6 +735,7 @@ class MigrationSendingVMTest {
         accounts: AccountDataSource? = null,
         scheduleNextMigrationWindow: ScheduleNextMigrationWindowUseCase = mockk(relaxed = true),
         sourceEntryId: String? = null,
+        sendAuthorization: MigrationSendAuthorization = MigrationSendAuthorization(),
         errorStateMapper: ErrorMapperUseCase = mockk(relaxed = true),
     ) = MigrationSendingVM(
         args = args,
@@ -723,12 +756,14 @@ class MigrationSendingVMTest {
         submissionTransport = fixtureSubmissionTransport { sdk },
         sourceEntryId = sourceEntryId,
         accounts = accounts,
+        sendAuthorization = sendAuthorization,
     )
 
     private class FakeNavigationRouter : NavigationRouter {
         override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
         val forwardedRoutes = mutableListOf<Any>()
         val replacedRoutes = mutableListOf<Any>()
+        val stagedResults = mutableListOf<NavigationCommand.ForEntry>()
         var backCount = 0
 
         override fun forward(vararg routes: Any) {
@@ -749,7 +784,9 @@ class MigrationSendingVMTest {
 
         override fun backTo(route: KClass<*>) = Unit
 
-        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
+            (block(null) as? NavigationCommand.ForEntry)?.let(stagedResults::add)
+        }
 
         override fun backToRoot() = Unit
 

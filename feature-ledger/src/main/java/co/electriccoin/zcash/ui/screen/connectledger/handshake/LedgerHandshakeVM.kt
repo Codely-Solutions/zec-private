@@ -360,11 +360,19 @@ class LedgerHandshakeVM(
             stillAuthorized() && retryPermission?.invoke() != false &&
                 navigationRouter.isAtActivation(origin, continuousForeground = true)
         }
+        if (retryPermission?.invoke() == false) {
+            showIssue(LedgerIssue.unknownWithoutRetry)
+            return
+        }
         try {
             val result = pairLedgerDevice(device, zip32AccountIndex) { job.isActive && ownsAttempt() }
             currentCoroutineContext().ensureActive()
-            if (stillAuthorized()) showPairingResult(result, owner, origin, stillAuthorized, ownsAttempt)
-            else showIssue(LedgerIssue.unknownWithoutRetry)
+            val originalRetryStillValid = result is PairLedgerDeviceResult.Rebound || retryPermission?.invoke() != false
+            if (stillAuthorized() && originalRetryStillValid) {
+                showPairingResult(result, owner, origin, stillAuthorized, ownsAttempt)
+            } else {
+                showIssue(LedgerIssue.unknownWithoutRetry)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

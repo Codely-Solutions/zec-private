@@ -130,6 +130,27 @@ class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
     }
 
     @Test
+    fun queuedRetryCannotStartPairingForAReplacementTarget() = runTest(dispatcher) {
+        var originalTarget = true
+        val pair = mockk<PairLedgerDeviceUseCase> {
+            coEvery { this@mockk.invoke(any(), any(), any()) } answers {
+                PairLedgerDeviceResult.Interrupted { originalTarget }
+            }
+        }
+        val vm = vm(pairLedgerDevice = pair)
+        collect(vm)
+        runCurrent()
+
+        assertTrue(vm.state.value.primaryButton.isEnabled)
+        vm.state.value.primaryButton.onClick()
+        originalTarget = false
+        runCurrent()
+
+        assertFalse(vm.state.value.primaryButton.isEnabled)
+        coVerify(exactly = 1) { pair.invoke(device, account, any()) }
+    }
+
+    @Test
     fun selectingAnExistingAccountKeepsTheOriginalGrantAndForegroundVisit() = runTest(dispatcher) {
         for (relock in listOf(false, true)) {
             val entry = ActiveNavigationEntry("handshake", null, foregroundActivation = 1)

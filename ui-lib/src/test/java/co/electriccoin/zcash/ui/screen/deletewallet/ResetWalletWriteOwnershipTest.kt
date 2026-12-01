@@ -99,6 +99,27 @@ class ResetWalletWriteOwnershipTest {
     @get:Rule val directory = TemporaryFolder()
 
     @Test
+    fun resetClosesAdmissionAndDrainsTheRetainedBroadcastBeforeSdkWithdrawal() = runBlocking {
+        val fixture = Fixture()
+        val preparation = CompletableDeferred<Unit>()
+        coEvery { fixture.giftRepository.quiesceForWalletReset() } coAnswers { preparation.complete(Unit) }
+        val release = fixture.transport.whileOperating { it.retainUntilDrain() }
+        val operation = launch { fixture.reset()(keepFiles = true) }
+        try {
+            withTimeout(10.seconds) { preparation.await() }
+            assertTrue(fixture.progress.isPending.value)
+            assertNull(fixture.transport.withStableEndpoint { error("Pending Reset must close admission") })
+            assertFalse(fixture.progress.isSdkInputSuppressed.value)
+            coVerify(exactly = 0) { fixture.sdkData() }
+        } finally {
+            release()
+        }
+        withTimeout(10.seconds) { operation.join() }
+        coVerify(exactly = 1) { fixture.sdkData() }
+        assertFalse(fixture.progress.isPending.value)
+    }
+
+    @Test
     fun walletEditsCannotRecreateDeletedFilesDuringOrAfterReset() = runBlocking {
         val fixture = Fixture()
         val key = fixture.metadataKey
@@ -461,6 +482,7 @@ class ResetWalletWriteOwnershipTest {
         val sync = DirectorySync {}
         val progress = ResetProgressStore(context, sync)
         val writeAccess = WalletWriteAccess(progress)
+        val transport = WalletTransportAccess(resetProgress = progress)
         private val androidPreferences = AndroidPreferenceProvider(
             RuntimeEnvironment.getApplication().getSharedPreferences("reset-ownership", Context.MODE_PRIVATE),
             Dispatchers.Unconfined,
@@ -587,6 +609,7 @@ class ResetWalletWriteOwnershipTest {
             deleteSharedQRImages = mockk(relaxed = true),
             deleteLegacySharedExports = mockk(relaxed = true),
             walletWriteAccess = writeAccess,
+            walletTransport = transport,
         )
     }
 }
