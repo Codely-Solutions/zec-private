@@ -54,6 +54,7 @@ import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
 import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
 import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateVM
 import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
+import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 import com.keystone.module.ZcashAccounts
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -67,6 +68,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -262,12 +264,28 @@ class RestoreHeightBoundaryReviewTest {
                     wheelsConfirmSelection = true
                     assertTrue(deliveryReady())
                     assertEquals(listOf(expected), assertIs<NavigationCommand.Forward>(staged.buildCommand()).routes)
+
+                    val newerEstimate = CompletableDeferred<BlockHeight>()
+                    coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) }
+                        .coAnswers { newerEstimate.await() }
+                    state().confirmSelection { wheelsConfirmSelection }
+                    runCurrent()
+                    assertTrue(state().primaryButton.isLoading)
+                    assertNull(queue.commands.value[entry])
+                    assertFalse(staged.isStillAllowed())
+
+                    newerEstimate.complete(BlockHeight.new(earlierHeight))
+                    runCurrent()
+                    val replacement = assertNotNull(queue.commands.value[entry])
+                    assertTrue(replacement.isStillAllowed())
+                    val replacementCommand = assertIs<NavigationCommand.Forward>(replacement.buildCommand())
+                    assertEquals(listOf(expected), replacementCommand.routes)
                     wheelsConfirmSelection = false
-                    assertFalse(deliveryReady())
+                    assertFalse(assertNotNull(replacement.deliveryReady)())
                     state().onYearMonthChange(nextSelection)
                     runCurrent()
                     assertNull(queue.commands.value[entry])
-                    assertFalse(staged.isStillAllowed())
+                    assertFalse(replacement.isStillAllowed())
                 }
             }
         } finally {
@@ -330,6 +348,42 @@ class RestoreHeightBoundaryReviewTest {
             }
         } finally {
             unmockkObject(SdkSynchronizer.Companion)
+        }
+    }
+
+    @Test
+    fun dateHelpOnlyOpensFromItsOwnEntryEvenIfTheQueuedCallbackRunsLater() = runTest {
+        val origin = mockk<NavBackStackEntry> { every { id } returns "restore-picker" }
+        val replacement = mockk<NavBackStackEntry> { every { id } returns "next-screen" }
+        val scoped = NavigationRouterImpl()
+        val vm = RestoreDateVM(RestoreDateArgs("session"), scoped, mockk(), errorMapper, origin.id)
+        val current = MutableStateFlow(origin)
+        val routes = mutableListOf<NavigationCommand>()
+        val dispatch = CompletableDeferred<Unit>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            scoped.observePipeline().collect { queued ->
+                val custom = assertIs<CustomNavigationCommand>(queued)
+                dispatch.await()
+                val owned = custom.block(current.value) as? NavigationCommand.ForEntry
+                if (owned != null) {
+                    routes.add(assertNotNull(owned.buildCommand()))
+                    owned.acknowledge(true)
+                }
+            }
+        }
+        observe(vm, vm.state) {
+            val help = assertNotNull(assertNotNull(vm.state.value.content).dialogButton)
+            help.onClick()
+            runCurrent()
+            current.value = replacement
+            dispatch.complete(Unit)
+            runCurrent()
+            assertTrue(routes.isEmpty())
+            current.value = origin
+            help.onClick()
+            runCurrent()
+            val expected: NavigationCommand = NavigationCommand.Forward(listOf(SeedInfo))
+            assertEquals(listOf(expected), routes)
         }
     }
 

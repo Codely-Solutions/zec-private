@@ -7,7 +7,6 @@ import cash.z.ecc.android.sdk.SdkSynchronizer
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
-import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.LceState
@@ -21,6 +20,7 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.fixture.WalletFixture
+import co.electriccoin.zcash.ui.screen.common.BirthdayEstimateRequest
 import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
 import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
 import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
@@ -44,13 +44,14 @@ class RestoreDateVM(
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     override fun onCleared() {
-        navigationRouter.discardResultFrom(sourceEntryId)
+        estimateRequest.retire()
         super.onCleared()
     }
 
     @Suppress("MagicNumber")
     private val selection = MutableStateFlow(WalletFixture.SAPLING_ACTIVATION_YEAR_MONTH)
     private val estimateLce = mutableLce<Unit>()
+    private val estimateRequest = BirthdayEstimateRequest(navigationRouter, sourceEntryId)
     private val wheelConfirmation = YearMonthWheelConfirmation()
     private var backJob: Job? = null
 
@@ -85,8 +86,9 @@ class RestoreDateVM(
         )
 
     private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) {
-        val ownsSelection = { yearMonth == selection.value && backJob?.isActive != true }
-        if (!ownsSelection() || !stillSelected()) return
+        if (yearMonth != selection.value || backJob?.isActive == true || !stillSelected()) return
+        val isCurrentRequest = estimateRequest.start()
+        val ownsSelection = { isCurrentRequest() && yearMonth == selection.value && backJob?.isActive != true }
         estimateLce.execute {
             if (!ownsSelection() || !stillSelected()) return@execute
             val instant =
@@ -116,16 +118,20 @@ class RestoreDateVM(
     private fun onBack() {
         if (backJob?.isActive == true) return
         estimateLce.cancel()
-        navigationRouter.discardResultFrom(sourceEntryId)
+        estimateRequest.retire()
         backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
     }
 
-    private fun onInfoButtonClick() = navigationRouter.forward(SeedInfo)
+    private fun onInfoButtonClick() {
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(SeedInfo)) }
+        }
+    }
 
     private fun onYearMonthChange(yearMonth: YearMonth) {
         if (selection.value == yearMonth) return
         estimateLce.cancel()
-        navigationRouter.discardResultFrom(sourceEntryId)
+        estimateRequest.retire()
         selection.value = yearMonth
     }
 }

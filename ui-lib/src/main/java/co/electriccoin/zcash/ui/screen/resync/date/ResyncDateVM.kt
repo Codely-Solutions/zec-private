@@ -8,7 +8,6 @@ import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
-import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.R as DesignR
@@ -23,6 +22,7 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.common.BirthdayEstimateRequest
 import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
 import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
 import co.electriccoin.zcash.ui.screen.resync.estimation.ResyncEstimationArgs
@@ -46,12 +46,13 @@ class ResyncDateVM(
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     override fun onCleared() {
-        navigationRouter.discardResultFrom(sourceEntryId)
+        estimateRequest.retire()
         super.onCleared()
     }
 
     private val initLce = mutableLce<YearMonth>()
     private val estimateLce = mutableLce<Unit>()
+    private val estimateRequest = BirthdayEstimateRequest(navigationRouter, sourceEntryId)
     private val wheelConfirmation = YearMonthWheelConfirmation()
     private val selectionOverride = MutableStateFlow<YearMonth?>(null)
     private var navigationJob: Job? = null
@@ -104,8 +105,9 @@ class ResyncDateVM(
     )
 
     private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) {
-        val ownsSelection = { yearMonth == selectedMonth() && navigationJob?.isActive != true }
-        if (!ownsSelection() || !stillSelected()) return
+        if (yearMonth != selectedMonth() || navigationJob?.isActive == true || !stillSelected()) return
+        val isCurrentRequest = estimateRequest.start()
+        val ownsSelection = { isCurrentRequest() && yearMonth == selectedMonth() && navigationJob?.isActive != true }
         estimateLce.execute {
             if (!ownsSelection() || !stillSelected()) return@execute
             val instant =
@@ -137,16 +139,20 @@ class ResyncDateVM(
     private fun leaveEstimate(command: NavigationCommand) {
         if (navigationJob?.isActive == true) return
         estimateLce.cancel()
-        navigationRouter.discardResultFrom(sourceEntryId)
+        estimateRequest.retire()
         navigationJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { command } }
     }
 
-    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
+    private fun onInfoClick() {
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(HeightInfoArgs)) }
+        }
+    }
 
     private fun onYearMonthChange(yearMonth: YearMonth) {
         if (selectedMonth() == yearMonth) return
         estimateLce.cancel()
-        navigationRouter.discardResultFrom(sourceEntryId)
+        estimateRequest.retire()
         selectionOverride.value = yearMonth
     }
 

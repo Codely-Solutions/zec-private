@@ -83,7 +83,8 @@ at client creation and direct retries, plus the Tor Ktor send boundary. The synt
 Select `RestoreHeightBoundaryReviewTest` for the number parser and all three birthday consumers. Pair it with
 `BirthdayPickerSelectionTest` and `NavigationResultDeliveryTest`. Complete an estimate with the wheel detached, then
 reopen the original entry and settle the same month. Verify that the result opens once, a covering screen cannot
-receive it, and choosing a different month drops the previous result.
+receive it, and a new confirmation or a different month drops the previous result. Verify that a delayed Help action
+only opens from its original date entry.
 Select `*ProposalPreparationCancellationTest` in both UI and Ledger release JVM tasks for the real software/Keystone/Ledger
 repository guards. The external preparation port deliberately completes independently of cancellation: late success or
 failure must preserve the replacement proposal, and late hardware PCZT creation must preserve the newer preparation

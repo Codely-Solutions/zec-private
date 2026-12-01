@@ -8,7 +8,6 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.stageResultFrom
-import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.groupLce
@@ -25,6 +24,7 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.fixture.WalletFixture
+import co.electriccoin.zcash.ui.screen.common.BirthdayEstimateRequest
 import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
 import co.electriccoin.zcash.ui.screen.connecthw.brandingOf
 import co.electriccoin.zcash.ui.screen.connecthw.observeEnrollmentFinalization
@@ -58,12 +58,13 @@ class HWDateVM(
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     override fun onCleared() {
-        navigationRouter.discardResultFrom(sourceEntryId)
+        estimateRequest.retire()
         super.onCleared()
     }
     private val branding = brandingOf(args.enrollment, viewOnlyContent)
     private val selection = MutableStateFlow(WalletFixture.SAPLING_ACTIVATION_YEAR_MONTH)
     private val estimateLce = mutableLce<Unit>()
+    private val estimateRequest = BirthdayEstimateRequest(navigationRouter, sourceEntryId)
     private val wheelConfirmation = YearMonthWheelConfirmation()
     private val finalizationLce = mutableLce<Unit>()
     private var navigationJob: Job? = null
@@ -122,12 +123,17 @@ class HWDateVM(
             ) {
                 return@guardLoading
             }
-            estimateLce.execute { estimateBirthday(yearMonth, stillSelected) }
+            val isCurrentRequest = estimateRequest.start()
+            estimateLce.execute { estimateBirthday(yearMonth, stillSelected, isCurrentRequest) }
         }
 
-    private suspend fun estimateBirthday(yearMonth: YearMonth, stillSelected: () -> Boolean) {
+    private suspend fun estimateBirthday(
+        yearMonth: YearMonth,
+        stillSelected: () -> Boolean,
+        isCurrentRequest: () -> Boolean,
+    ) {
         val ownsSelection = {
-            yearMonth == selection.value && navigationJob?.isActive != true &&
+            isCurrentRequest() && yearMonth == selection.value && navigationJob?.isActive != true &&
                 createHWWalletAccount.committedBirthday(args.enrollment) == null
         }
         if (!ownsSelection() || !stillSelected()) return
@@ -166,7 +172,7 @@ class HWDateVM(
     private fun leaveDate(command: () -> NavigationCommand?) {
         if (finalizationLce.state.value.loading || navigationJob?.isActive == true) return
         estimateLce.cancel()
-        navigationRouter.discardResultFrom(sourceEntryId)
+        estimateRequest.retire()
         navigationJob = viewModelScope.launch {
             navigationRouter.commitFrom(
                 sourceEntryId, isStillAllowed = { !finalizationLce.state.value.loading }, buildCommand = command,
@@ -175,13 +181,18 @@ class HWDateVM(
     }
 
     private fun onInfoClick() {
-        if (createHWWalletAccount.committedBirthday(args.enrollment) == null) navigationRouter.forward(HeightInfoArgs)
+        viewModelScope.launch {
+            navigationRouter.commitFrom(
+                sourceEntryId,
+                isStillAllowed = { createHWWalletAccount.committedBirthday(args.enrollment) == null },
+            ) { NavigationCommand.Forward(listOf(HeightInfoArgs)) }
+        }
     }
 
     private fun onYearMonthChange(yearMonth: YearMonth) {
         if (selection.value != yearMonth && createHWWalletAccount.committedBirthday(args.enrollment) == null) {
             estimateLce.cancel()
-            navigationRouter.discardResultFrom(sourceEntryId)
+            estimateRequest.retire()
             selection.value = yearMonth
         }
     }
