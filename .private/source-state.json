@@ -3050,7 +3050,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationPolicyTest.kt": "5c6956fe3411d4876b6024038dc090c3fb6b47b7109a1960ee7dc6f188fa6361",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationPreferencesTest.kt": "2a5bedad9a46a427e3a9d6037d2b6fa12eb52b3965a632c51a22902676161eeb",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/HomeDonationSupportTest.kt": "a2a44eaf1aa5dd047fbbdcad5087fa6143d1a09e33eca6cccc98f52934172a91",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt": "de8aa23d10dc148eabb8ce4e0a46a9cbbb58e6f3d2952a538de24eba618f27d0",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt": "d96c08ad87ace8a2999542e199fcd06480b4c8f9db565c8c173c6bf041549d7d",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountViewTest.kt": "42b6a2e1472b53f99c3d4a93ddd79e508ef81d887fc53929bf0d847cfb67fac5",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorReportHandoffTest.kt": "e57630425f25aa5c219b42195e0a040014a5af22b40945dad8617ab766d5640e",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/LedgerErrorCopyTest.kt": "531673c2be295d84e68cc391a827b9cc6e260c96098af4d94439f19ab8b14d32",

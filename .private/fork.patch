@@ -120372,7 +120372,7 @@ index 000000000..c16940d77
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt
-index ff4ff7e3b..bbc5ee889 100644
+index ff4ff7e3b..82566526c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt
 @@ -5,0 +6,2 @@ import cash.z.ecc.android.sdk.model.AccountUuid
@@ -120452,7 +120452,7 @@ index ff4ff7e3b..bbc5ee889 100644
 +
 +        observer.update(editor)
 +        runCurrent()
-+        assertEquals(listOf(NavigationCommand.Back), applied)
++        assertEquals(NavigationCommand.Back, applied.single())
 +        assertTrue(router.pendingNavigation.commands.value.isEmpty())
 +        observer.close()
 +    }

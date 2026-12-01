@@ -806,7 +806,7 @@ class EditAccountVMTest {
 
         observer.update(editor)
         runCurrent()
-        assertEquals(listOf(NavigationCommand.Back), applied)
+        assertEquals(NavigationCommand.Back, applied.single())
         assertTrue(router.pendingNavigation.commands.value.isEmpty())
         observer.close()
     }
