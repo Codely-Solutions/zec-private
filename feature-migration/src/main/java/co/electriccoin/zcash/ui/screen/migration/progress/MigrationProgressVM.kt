@@ -2,12 +2,12 @@ package co.electriccoin.zcash.ui.screen.migration.progress
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cash.z.ecc.android.sdk.MigrationNextAction
 import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationPreparation
@@ -18,6 +18,7 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationPreparationStepD
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferBlocker
 import co.electriccoin.zcash.ui.common.model.migration.formatMigrationDuration
 import co.electriccoin.zcash.ui.common.model.migration.isTestnetBuildFlavor
+import co.electriccoin.zcash.ui.common.model.migration.nextReadyBroadcast
 import co.electriccoin.zcash.ui.common.model.migration.preparationStepStatus
 import co.electriccoin.zcash.ui.common.model.migration.preparationStepTimeLabel
 import co.electriccoin.zcash.ui.common.model.migration.preparationStepTitle
@@ -120,9 +121,7 @@ class MigrationProgressVM(
 
     private fun recoveryRetry(readout: MigrationLiveReadout): ButtonState? {
         val owner = args.accountKeyId?.takeIf { args.offerRetry }
-        val nextTransfer = readout.states?.transfers
-            ?.filter { it.ready && !it.isSent && it.action == MigrationNextAction.BROADCAST }
-            ?.minWithOrNull(compareBy({ it.scheduledHeight }, { it.id }))
+        val nextTransfer = readout.states?.nextReadyBroadcast()
         return if (owner != null && nextTransfer != null) {
             val target =
                 MigrationSendingArgs(
@@ -142,11 +141,7 @@ class MigrationProgressVM(
 
     private fun requestRetry(target: MigrationSendingArgs) {
         val origin = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed } ?: return
-        val ownsVisit = {
-            navigationRouter.activeEntry.value?.let {
-                it.id == origin.id && it.foregroundActivation == origin.foregroundActivation && it.hostResumed
-            } == true
-        }
+        val ownsVisit = { navigationRouter.isAtActivation(origin, continuousForeground = true) }
         viewModelScope.launch {
             val selected = getSelectedWalletAccount()
             val matches = selected.sdkAccount.accountUuid.toStorageKeyId() == target.accountKeyId

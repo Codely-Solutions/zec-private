@@ -65,10 +65,10 @@ class CheckMigrationRecoveryUseCaseTest {
     }
 
     /** A single not-yet-sent transfer, [action] controlling whether it reads as broadcast-ready. */
-    private fun transferState(action: MigrationNextAction?) =
+    private fun transferState(action: MigrationNextAction?, isTransfer: Boolean = true) =
         MigrationTransferState(
             id = 1L,
-            isTransfer = true,
+            isTransfer = isTransfer,
             isSent = false,
             isProved = action == MigrationNextAction.BROADCAST,
             scheduledHeight = 100L,
@@ -366,21 +366,20 @@ class CheckMigrationRecoveryUseCaseTest {
         }
 
     @Test
-    fun pendingTorFailureStillAutoNavigatesToMigrationSending_whenNextTransferIsBroadcastReady() =
+    fun pendingTorFailureOffersProgressForAReadyCrossingOrPreparation() =
         runTest {
-            // The Tor-failure branch is the ONE auto-navigation kept after Task 6 — but only when
-            // the engine's next due transfer is actually broadcast-ready right now (see the
-            // staleness tests below for why this is re-checked rather than trusted blindly).
+            var crossing = true
             val sdk =
                 mockk<OrchardMigrationSdk>(relaxed = true) {
                     coEvery { hasOverdueTransfers() } returns true
                     coEvery { getMigrationState() } returns MigrationState.InProgress(mockk(relaxed = true))
                     coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
-                    coEvery { getMigrationTransferStates() } returns
+                    coEvery { getMigrationTransferStates() } answers {
                         MigrationTransferStates(
-                            transfers = listOf(transferState(MigrationNextAction.BROADCAST)),
+                            transfers = listOf(transferState(MigrationNextAction.BROADCAST, isTransfer = crossing)),
                             tipHeight = 100L,
                         )
+                    }
                 }
             val router = mockk<NavigationRouter>(relaxed = true)
 
@@ -404,6 +403,7 @@ class CheckMigrationRecoveryUseCaseTest {
             coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs(ownerKey, offerRetry = true)) }
 
             selected.value = testWalletAccount
+            crossing = false
             CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
             val deferredOwners = mutableListOf<String>()
             recovery { deferredOwners += it }
@@ -470,8 +470,9 @@ class CheckMigrationRecoveryUseCaseTest {
         }
 
     @Test
-    fun pendingTorFailureIsStale_whenNothingIsDue_clearsFlagInsteadOfNavigating() =
+    fun aMissingReadoutRetainsTheFailureUntilAConfirmedEmptyPlanClearsIt() =
         runTest {
+            var states: MigrationTransferStates? = null
             val storageProvider =
                 mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
                     coEvery { this@mockk.get(ownerKey) } returns true
@@ -481,16 +482,21 @@ class CheckMigrationRecoveryUseCaseTest {
                     coEvery { hasOverdueTransfers() } returns true
                     coEvery { getMigrationState() } returns MigrationState.InProgress(mockk(relaxed = true))
                     coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
-                    coEvery { getMigrationTransferStates() } returns
-                        MigrationTransferStates(transfers = emptyList(), tipHeight = 100L)
+                    coEvery { getMigrationTransferStates() } answers { states }
                 }
             val router = mockk<NavigationRouter>(relaxed = true)
 
-            useCase(
+            val recover = useCase(
                 sdk = sdk,
                 navigationRouter = router,
                 pendingMigrationTorFailureStorageProvider = storageProvider,
-            ).invoke()
+            )
+            recover()
+            coVerify(exactly = 0) { storageProvider.store(ownerKey, false) }
+
+            CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
+            states = MigrationTransferStates(transfers = emptyList(), tipHeight = 100L)
+            recover()
 
             coVerify(exactly = 0) { router.replaceAll(MigrationProgressArgs(ownerKey, offerRetry = true)) }
             coVerify(exactly = 1) { storageProvider.store(ownerKey, false) }

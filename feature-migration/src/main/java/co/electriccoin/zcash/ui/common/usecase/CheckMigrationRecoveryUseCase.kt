@@ -3,12 +3,12 @@ package co.electriccoin.zcash.ui.common.usecase
 import android.content.Context
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import cash.z.ecc.android.sdk.MigrationNextAction
 import cash.z.ecc.android.sdk.MigrationState
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.migration.nextReadyBroadcast
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
@@ -200,33 +200,14 @@ class CheckMigrationRecoveryUseCase(
     ) {
         if (ownsRecovery(generation) && pendingMigrationTorFailureStorageProvider.get(ownerKey)) {
             val sdk = getOrchardMigrationSdk.fromHydratedAccounts(ownerKey) ?: return
-            // The flag only records THAT a background attempt once failed on Tor, not what the
-            // engine's next due transfer needs NOW — the plan moves on (proving, dependency
-            // mining, rescheduling) between when it was set and the next app open, and the flag
-            // is never invalidated by any of that. Re-verify against the engine's live state
-            // before trusting it: only navigate when the earliest not-yet-sent transfer is
-            // actually broadcast-ready. Otherwise this flag is stale (observed live: the flag
-            // survived from an old Tor failure while the actual next-due transfer was stuck
-            // needing PROVE for an unrelated reason) — MigrationSendingVM would immediately hit
-            // AwaitingProof/NothingDue and show a "Couldn't Send" sheet whose message has nothing
-            // to do with Tor, on every single app open, for a transfer that was never going to
-            // attempt a network send in the first place. Clear it instead; the transfer's actual
-            // blocker is already covered by the normal Migration Progress home banner.
-            val nextTransfer =
-                sdk
-                    .getMigrationTransferStates()
-                    ?.transfers
-                    ?.filter { it.isTransfer && !it.isSent }
-                    ?.minByOrNull { it.scheduledHeight }
-            if (nextTransfer?.action == MigrationNextAction.BROADCAST) {
-                // The legacy flag has no plan identity. Surface current Progress without attempting a payment.
+            // An unavailable read leaves the flag for a later check. A current broadcast-ready
+            // preparation or crossing can be offered for an explicit retry in Progress.
+            val states = sdk.getMigrationTransferStates() ?: return
+            if (states.nextReadyBroadcast() != null) {
                 migrationLog("MigrationRecovery: pending background Tor failure — offering Progress.")
                 if (ownsRecovery(generation)) requestProgress(ownerKey)
             } else {
-                migrationLog(
-                    "MigrationRecovery: pending background Tor failure flag is stale " +
-                        "(next transfer action=${nextTransfer?.action}) — clearing."
-                )
+                migrationLog("MigrationRecovery: no ready broadcast remains — clearing the Tor failure flag.")
                 if (ownsRecovery(generation)) pendingMigrationTorFailureStorageProvider.store(ownerKey, false)
             }
         }

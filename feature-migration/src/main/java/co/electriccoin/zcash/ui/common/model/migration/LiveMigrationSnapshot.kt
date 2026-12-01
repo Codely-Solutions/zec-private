@@ -1,7 +1,12 @@
 package co.electriccoin.zcash.ui.common.model.migration
 
+import cash.z.ecc.android.sdk.MigrationNextAction
 import cash.z.ecc.android.sdk.MigrationTransferStates
 import kotlin.time.Instant
+
+internal fun MigrationTransferStates.nextReadyBroadcast() =
+    transfers.filter { it.ready && !it.isSent && it.action == MigrationNextAction.BROADCAST }
+        .minWithOrNull(compareBy({ it.scheduledHeight }, { it.id }))
 
 /**
  * A DERIVED, never-persisted view of the engine's live migration state — the replacement for the

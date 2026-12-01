@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.first
 fun NavigationRouter.isForegroundAtEntry(sourceEntryId: String?): Boolean =
     sourceEntryId == null || activeEntry.value?.let { it.id == sourceEntryId && it.hostResumed } == true
 
-internal fun NavigationRouter.isAtActivation(origin: ActiveNavigationEntry?, continuousForeground: Boolean = false) =
+fun NavigationRouter.isAtActivation(origin: ActiveNavigationEntry?, continuousForeground: Boolean = false) =
     origin == null || activeEntry.value?.takeIf { it.id == origin.id }?.let {
         if (continuousForeground) it.hostResumed && it.foregroundActivation == origin.foregroundActivation
         else it.routeActivation == origin.routeActivation

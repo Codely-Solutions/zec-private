@@ -698,14 +698,20 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
 
 
 def wallet_stopped_at_artifact_intake(wallet):
+    intake_names = {
+        'Verify and run the staged Tor binary without a download',
+        'Retrieve exact private upgrade pair',
+        'Fetch bound testnet pair',
+    }
     steps = wallet.get('steps') or ()
-    intake = [step for step in steps if step.get('name') == 'Fetch bound testnet pair']
+    intake = [step for step in steps if step.get('name') in intake_names]
+    failed = [step for step in intake if step.get('conclusion') == 'failure']
     driver = [step for step in steps if step.get('name') == 'Run isolated testnet acceptance']
-    return (len(intake) == len(driver) == 1
-            and intake[0].get('status') == driver[0].get('status') == 'completed'
-            and intake[0].get('conclusion') == 'failure' and driver[0].get('conclusion') == 'skipped'
-            and type(intake[0].get('number')) is int and type(driver[0].get('number')) is int
-            and 0 < intake[0]['number'] < driver[0]['number'])
+    return (len(failed) == len(driver) == 1 and len({step['name'] for step in intake}) == len(intake)
+            and failed[0].get('status') == driver[0].get('status') == 'completed'
+            and driver[0].get('conclusion') == 'skipped'
+            and type(failed[0].get('number')) is int and type(driver[0].get('number')) is int
+            and 0 < failed[0]['number'] < driver[0]['number'])
 
 
 def wallet_log_preclaim_stage(metadata, wallet_id):

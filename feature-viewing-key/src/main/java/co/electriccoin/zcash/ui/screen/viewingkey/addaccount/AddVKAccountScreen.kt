@@ -9,10 +9,11 @@ import co.electriccoin.zcash.ui.screen.accountlist.options.WalletOptionsState
 import co.electriccoin.zcash.ui.screen.accountlist.options.WalletOptionsView
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun AddVKAccountScreen() {
-    val vm = koinViewModel<AddVKAccountVM>()
+internal fun AddVKAccountScreen(sourceEntryId: String) {
+    val vm = koinViewModel<AddVKAccountVM> { parametersOf(sourceEntryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     WalletOptionsView(state)
 }

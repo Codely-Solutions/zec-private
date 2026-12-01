@@ -372,9 +372,16 @@ class QuoteRecoveryTests(unittest.TestCase):
     def test_linked_reservation_proves_artifact_intake_stopped_before_the_wallet_driver(self):
         prior, reservation = 'd' * 40, 'e' * 40
         intake = dict(name='Fetch bound testnet pair', number=12, status='completed', conclusion='failure')
+        baseline = dict(intake, name='Retrieve exact private upgrade pair', number=11)
+        tor_runtime = dict(intake, name='Verify and run the staged Tor binary without a download', number=9)
         driver = dict(name='Run isolated testnet acceptance', number=14, status='completed', conclusion='skipped')
+        skipped_intake = dict(intake, conclusion='skipped')
         for steps, eligible in (
             ([intake, driver], True),
+            ([baseline, skipped_intake, driver], True),
+            ([tor_runtime, dict(baseline, conclusion='skipped'), skipped_intake, driver], True),
+            ([dict(intake, name='Unrecognized prior action'), driver], False),
+            ([baseline, intake, driver], False),
             ([intake], False),
             ([intake, intake, driver], False),
             ([intake, dict(driver, conclusion='failure')], False),

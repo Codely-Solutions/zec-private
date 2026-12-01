@@ -148,7 +148,7 @@ internal class ViewOnlyNavigatorImpl(
 internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
     override fun contribute(navGraphBuilder: NavGraphBuilder) {
         with(navGraphBuilder) {
-            dialogComposable<AddVKAccountArgs> { AddVKAccountScreen() }
+            dialogComposable<AddVKAccountArgs> { AddVKAccountScreen(it.id) }
             composable<ImportVKArgs> { ImportVKScreen(it.id) }
             composable<ScanVKArgs> { ScanVKScreen(it.id) }
             composable<NameVKArgs> { NameVKScreen(it.id) }
