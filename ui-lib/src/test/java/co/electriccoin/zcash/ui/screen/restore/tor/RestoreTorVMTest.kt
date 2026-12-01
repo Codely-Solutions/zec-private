@@ -117,7 +117,7 @@ class RestoreTorVMTest {
     }
 
     @Test
-    fun restoreKeepsTheSeedAfterConflictAndClearsItOnlyAfterSuccessfulRetry() = runVmTest {
+    fun restoreKeepsTheSeedAfterConflictAndClearsItOnlyAfterSuccessfulSubmission() = runVmTest {
         val seed = enteredSeed()
         val args = enterBirthday(seed)
         val phrase = assertNotNull(seed.restoreSession.resolve(args.sessionId))
@@ -153,11 +153,16 @@ class RestoreTorVMTest {
         val failed = vm.state.first { it.error != null && it.content?.primary?.isLoading == false }
         val errorSheet = assertIs<LceError.BottomSheet>(failed.error).state
         assertEquals(stringRes(R.string.wallet_initialization_conflict), errorSheet.message)
+        assertEquals(stringRes(R.string.general_close), errorSheet.primaryAction.text)
         assertTrue(seed.restoreSession.resolve(args.sessionId) === phrase)
         val retained = assertNotNull(seed.state.first { it?.nextButton != null })
         assertTrue(retained.seed.values.all { it.innerState.value.isNotBlank() })
 
-        errorSheet.primaryAction.onClick()
+        val close = assertIs<LceError.BottomSheet>(vm.bindSetupOwner(failed) { true }.error).state.primaryAction
+        close.onClick()
+        val corrected = vm.state.first { it.error == null && !it.isLoading }
+        verify(exactly = 1) { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true, any()) }
+        assertNotNull(vm.bindSetupOwner(corrected) { true }.content).primary.onClick()
         vm.state.first { it.error == null && it.content?.primary?.isLoading == true }
         assertTrue(seed.restoreSession.resolve(args.sessionId) === phrase)
         retry.complete(Unit)
@@ -169,6 +174,52 @@ class RestoreTorVMTest {
         })
         assertNull(cleared.nextButton)
         verify(exactly = 2) { repository.restoreWallet(network, phrase, BlockHeight.new(birthday), true, any()) }
+    }
+
+    @Test
+    fun changedTorChoiceCannotRepeatARejectedRestoreFromTheErrorSheet() = runVmTest {
+        val seed = enteredSeed()
+        val args = enterBirthday(seed)
+        val phrase = assertNotNull(seed.restoreSession.resolve(args.sessionId))
+        val network = ZcashNetwork.fromResources(context)
+        val height = BlockHeight.new(birthday)
+        val incomplete = CompletableDeferred<Unit>()
+        val rejected = CompletableDeferred<Unit>()
+        every { repository.restoreWallet(network, phrase, height, true, any()) } returnsMany
+            listOf(incomplete, CompletableDeferred(Unit))
+        every { repository.restoreWallet(network, phrase, height, false, any()) } returns rejected
+        val vm = tor(seed, args)
+        val initial = assertNotNull(vm.bindSetupOwner(vm.state.value) { true }.content)
+        initial.checkbox.onClick()
+        initial.primary.onClick()
+        runCurrent()
+        incomplete.completeExceptionally(IllegalStateException("Incomplete setup"))
+        val firstFailure = vm.state.first { it.error != null }
+        val oldRetry = assertIs<LceError.BottomSheet>(vm.bindSetupOwner(firstFailure) { true }.error).state
+        oldRetry.onBack()
+        val cleared = vm.state.first { it.error == null && !it.isLoading }
+        val form = assertNotNull(vm.bindSetupOwner(cleared) { true }.content)
+        form.checkbox.onClick()
+        form.primary.onClick()
+        runCurrent()
+        rejected.completeExceptionally(WalletInitializationConflictException())
+        val conflict = vm.state.first { it.error != null }
+        val close = assertIs<LceError.BottomSheet>(vm.bindSetupOwner(conflict) { true }.error).state.primaryAction
+        assertEquals(stringRes(R.string.general_close), close.text)
+
+        oldRetry.primaryAction.onClick()
+        close.onClick()
+        runCurrent()
+        verify(exactly = 1) { repository.restoreWallet(network, phrase, height, false, any()) }
+        verify(exactly = 1) { repository.restoreWallet(network, phrase, height, true, any()) }
+        assertSame(phrase, seed.restoreSession.resolve(args.sessionId))
+        val correction = assertNotNull(vm.bindSetupOwner(vm.state.value) { true }.content)
+        assertFalse(correction.checkbox.isChecked)
+        correction.checkbox.onClick()
+        correction.primary.onClick()
+        runCurrent()
+        verify(exactly = 2) { repository.restoreWallet(network, phrase, height, true, any()) }
+        assertNull(seed.restoreSession.resolve(args.sessionId))
     }
 
     @Test
@@ -185,7 +236,7 @@ class RestoreTorVMTest {
         val displayed = vm.bindSetupOwner(vm.state.value) { access.permits(original) }
         assertNotNull(displayed.content).primary.onClick()
         runCurrent()
-        failedRestore.completeExceptionally(WalletInitializationConflictException())
+        failedRestore.completeExceptionally(IllegalStateException("Incomplete setup"))
         val failure = vm.state.first { it.error != null }
         val previousRetry = assertIs<LceError.BottomSheet>(
             vm.bindSetupOwner(failure) { access.permits(original) }.error

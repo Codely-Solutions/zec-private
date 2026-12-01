@@ -37,13 +37,19 @@ class RestoreTorVM(
         combine(isChecked, restoreLce.state) { checked, restore ->
             createState(checked, restore.loading)
         }.withLce(restoreLce) {
+            val conflict = it.cause is WalletInitializationConflictException
             val message =
-                if (it.cause is WalletInitializationConflictException) {
-                    R.string.wallet_initialization_conflict
-                } else {
-                    R.string.wallet_initialization_failed
-                }
-            errorStateMapper.mapToState(it, message = stringRes(message), supportWithoutDiagnostics = true)
+                if (conflict) R.string.wallet_initialization_conflict else R.string.wallet_initialization_failed
+            val sheet = errorStateMapper.mapToState(it, message = stringRes(message), supportWithoutDiagnostics = true)
+            if (conflict) {
+                val close = sheet.state.primaryAction.copy(
+                    text = stringRes(R.string.general_close),
+                    onClick = it.dismiss,
+                )
+                sheet.copy(state = sheet.state.copy(primaryAction = close))
+            } else {
+                sheet
+            }
         }
             .stateIn(this, LceState(content = createState(isChecked.value, false)))
 
@@ -81,14 +87,25 @@ class RestoreTorVM(
     ): LceState<RestoreTorState> {
         val content = state.content ?: return state
         val restore = { onRestoreWalletClick(canStart) }
-        val retry = { onRestoreWalletClick(canStart, retry = true) }
         val error = state.error?.let {
             when (it) {
-                is LceError.BottomSheet ->
-                    it.copy(state = it.state.copy(primaryAction = it.state.primaryAction.copy(onClick = retry)))
+                is LceError.BottomSheet -> {
+                    val action = it.state.primaryAction.copy(onClick = { runErrorAction(it, canStart) })
+                    it.copy(state = it.state.copy(primaryAction = action))
+                }
             }
         }
         return state.copy(content = content.copy(primary = content.primary.copy(onClick = restore)), error = error)
+    }
+
+    private fun runErrorAction(error: LceError.BottomSheet, canStart: () -> Boolean) {
+        val failure = restoreLce.state.value.error ?: return
+        if (!canStart() || state.value.error !== error || error.state.onBack !== failure.dismiss) return
+        if (failure.cause is WalletInitializationConflictException) {
+            failure.dismiss()
+        } else {
+            onRestoreWalletClick(canStart, retry = true)
+        }
     }
 
     private fun onRestoreWalletClick(canStart: () -> Boolean = { true }, retry: Boolean = false) {
