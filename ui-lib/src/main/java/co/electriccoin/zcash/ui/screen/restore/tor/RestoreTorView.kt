@@ -19,12 +19,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +47,7 @@ import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
 import co.electriccoin.zcash.ui.design.component.ZashiFrostedSheetHeader
 import co.electriccoin.zcash.ui.design.component.ZashiScreenModalBottomSheet
 import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
+import co.electriccoin.zcash.ui.design.component.rememberScreenModalBottomSheetState
 import co.electriccoin.zcash.ui.design.component.zashiFrostSource
 import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
@@ -54,14 +59,39 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RestoreTorView(state: RestoreTorState?) {
+internal fun rememberRestoreTorSheetState(canDismiss: () -> Boolean): SheetState {
+    val liveCanDismiss by rememberUpdatedState(canDismiss)
+    return rememberScreenModalBottomSheetState(
+        confirmValueChange = { value -> value != SheetValue.Hidden || liveCanDismiss() },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun RestoreTorView(
+    state: RestoreTorState?,
+    canDismiss: () -> Boolean = { state?.primary?.isLoading != true },
+    sheet: SheetState = rememberRestoreTorSheetState(canDismiss),
+) {
+    val dismissalEnabled = state?.primary?.isLoading != true
     ZashiScreenModalBottomSheet(
         state = state,
+        sheetState = sheet,
+        sheetGesturesEnabled = dismissalEnabled,
+        properties = ModalBottomSheetProperties(
+            shouldDismissOnBackPress = dismissalEnabled,
+            shouldDismissOnClickOutside = dismissalEnabled,
+        ),
         dragHandle = null,
         content = { state, contentPadding ->
+            val startRestore = {
+                if (sheet.currentValue == SheetValue.Expanded && sheet.targetValue == SheetValue.Expanded) {
+                    state.primary.onClick()
+                }
+            }
             Content(
                 modifier = Modifier.weight(1f, false),
-                state = state,
+                state = state.copy(primary = state.primary.copy(onClick = startRestore)),
                 contentPadding = contentPadding
             )
         }
@@ -208,6 +238,7 @@ private fun Switch(state: CheckboxState) {
 }
 
 @PreviewScreens
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Preview() =
     ZcashTheme {

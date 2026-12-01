@@ -77,8 +77,10 @@ class RestoreTorVM(
             onBack = ::onBack
         )
 
+    internal fun canDismiss() = !restoreLce.state.value.loading
+
     private fun onBack() {
-        if (!restoreLce.state.value.loading) navigationRouter.back()
+        if (canDismiss()) navigationRouter.back()
     }
 
     internal fun bindSetupOwner(

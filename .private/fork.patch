@@ -74548,24 +74548,28 @@ index 000000000..28e611a63
 +    private class Entry(val id: String, val seed: SeedPhrase)
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorScreen.kt
-index c8c0c3bda..6c8c09302 100644
+index c8c0c3bda..ad8525e79 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorScreen.kt
-@@ -6,0 +7 @@ import co.electriccoin.zcash.ui.screen.common.LceRenderer
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.restore.tor
++import androidx.compose.material3.ExperimentalMaterial3Api
+@@ -6,0 +8 @@ import co.electriccoin.zcash.ui.screen.common.LceRenderer
 +import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
-@@ -12,2 +13,2 @@ import org.koin.core.parameter.parametersOf
+@@ -10,0 +13 @@ import org.koin.core.parameter.parametersOf
++@OptIn(ExperimentalMaterial3Api::class)
+@@ -12,2 +15,2 @@ import org.koin.core.parameter.parametersOf
 -fun RestoreTorScreen(args: RestoreTorArgs) {
 -    val vm = koinViewModel<RestoreTorVM> { parametersOf(args) }
 +fun RestoreTorScreen(args: RestoreTorArgs, seedEntry: RestoreSeedVM, canStart: () -> Boolean) {
 +    val vm = koinViewModel<RestoreTorVM> { parametersOf(args, seedEntry) }
-@@ -15 +16 @@ fun RestoreTorScreen(args: RestoreTorArgs) {
+@@ -15 +18 @@ fun RestoreTorScreen(args: RestoreTorArgs) {
 -    LceRenderer(state) { RestoreTorView(it) }
-+    LceRenderer(vm.bindSetupOwner(state, canStart)) { RestoreTorView(it) }
-@@ -20 +21 @@ data class RestoreTorArgs(
++    LceRenderer(vm.bindSetupOwner(state, canStart)) { RestoreTorView(it, vm::canDismiss) }
+@@ -20 +23 @@ data class RestoreTorArgs(
 -    val seed: String,
 +    val sessionId: String,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt
-index e656c298f..a238c96ab 100644
+index e656c298f..9ce596b10 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt
 @@ -5 +4,0 @@ import cash.z.ecc.android.sdk.model.BlockHeight
@@ -74606,10 +74610,12 @@ index e656c298f..a238c96ab 100644
 +                    onClick = { onRestoreWalletClick() },
 @@ -54,0 +74 @@ class RestoreTorVM(
 +                    isEnabled = !isLoading,
-@@ -60 +80,30 @@ class RestoreTorVM(
+@@ -60 +80,32 @@ class RestoreTorVM(
 -    private fun onBack() = navigationRouter.back()
++    internal fun canDismiss() = !restoreLce.state.value.loading
++
 +    private fun onBack() {
-+        if (!restoreLce.state.value.loading) navigationRouter.back()
++        if (canDismiss()) navigationRouter.back()
 +    }
 +
 +    internal fun bindSetupOwner(
@@ -74638,12 +74644,12 @@ index e656c298f..a238c96ab 100644
 +            onRestoreWalletClick(canStart, retry = true)
 +        }
 +    }
-@@ -62 +111,3 @@ class RestoreTorVM(
+@@ -62 +113,3 @@ class RestoreTorVM(
 -    private fun onRestoreWalletClick(isChecked: Boolean) =
 +    private fun onRestoreWalletClick(canStart: () -> Boolean = { true }, retry: Boolean = false) {
 +        val enableTor = if (retry) lastAttemptTor else isChecked.value
 +        if (enableTor == null || !canStart() || restoreLce.state.value.loading) return
-@@ -64,5 +115,19 @@ class RestoreTorVM(
+@@ -64,5 +117,19 @@ class RestoreTorVM(
 -            restoreWallet(
 -                seedPhrase = SeedPhrase.new(args.seed.trim()),
 -                enableTor = isChecked,
@@ -74668,8 +74674,55 @@ index e656c298f..a238c96ab 100644
 +                    throw e
 +                }
 +            }
-@@ -69,0 +135 @@ class RestoreTorVM(
+@@ -69,0 +137 @@ class RestoreTorVM(
 +    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorView.kt
+index 6e4abc5c9..28c6c0d37 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorView.kt
+@@ -21,0 +22,3 @@ import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.ModalBottomSheetProperties
++import androidx.compose.material3.SheetState
++import androidx.compose.material3.SheetValue
+@@ -27,0 +31 @@ import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberUpdatedState
+@@ -45,0 +50 @@ import co.electriccoin.zcash.ui.design.component.rememberZashiFrostState
++import co.electriccoin.zcash.ui.design.component.rememberScreenModalBottomSheetState
+@@ -57 +62,15 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-fun RestoreTorView(state: RestoreTorState?) {
++internal fun rememberRestoreTorSheetState(canDismiss: () -> Boolean): SheetState {
++    val liveCanDismiss by rememberUpdatedState(canDismiss)
++    return rememberScreenModalBottomSheetState(
++        confirmValueChange = { value -> value != SheetValue.Hidden || liveCanDismiss() },
++    )
++}
++
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable
++internal fun RestoreTorView(
++    state: RestoreTorState?,
++    canDismiss: () -> Boolean = { state?.primary?.isLoading != true },
++    sheet: SheetState = rememberRestoreTorSheetState(canDismiss),
++) {
++    val dismissalEnabled = state?.primary?.isLoading != true
+@@ -59,0 +79,6 @@ fun RestoreTorView(state: RestoreTorState?) {
++        sheetState = sheet,
++        sheetGesturesEnabled = dismissalEnabled,
++        properties = ModalBottomSheetProperties(
++            shouldDismissOnBackPress = dismissalEnabled,
++            shouldDismissOnClickOutside = dismissalEnabled,
++        ),
+@@ -61,0 +87,5 @@ fun RestoreTorView(state: RestoreTorState?) {
++            val startRestore = {
++                if (sheet.currentValue == SheetValue.Expanded && sheet.targetValue == SheetValue.Expanded) {
++                    state.primary.onClick()
++                }
++            }
+@@ -64 +94 @@ fun RestoreTorView(state: RestoreTorState?) {
+-                state = state,
++                state = state.copy(primary = state.primary.copy(onClick = startRestore)),
+@@ -210,0 +241 @@ private fun Switch(state: CheckboxState) {
++@OptIn(ExperimentalMaterial3Api::class)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt
 index 48d942fba..01ffb9963 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/confirm/ResyncConfirmVM.kt
@@ -124147,6 +124200,119 @@ index 000000000..f96e90d79
 +        readClipboardText = readClipboard,
 +        clearClipboard = clearClipboard
 +    ).also { viewModels += it }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSheetTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSheetTest.kt
+new file mode 100644
+index 000000000..a62d8bf67
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorSheetTest.kt
+@@ -0,0 +1,107 @@
++package co.electriccoin.zcash.ui.screen.restore.tor
++
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.material3.SheetState
++import androidx.compose.material3.SheetValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.ui.semantics.SemanticsActions
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performSemanticsAction
++import androidx.compose.ui.test.performTouchInput
++import androidx.compose.ui.test.swipeDown
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.component.ButtonState
++import co.electriccoin.zcash.ui.design.component.CheckboxState
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.launch
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++
++@OptIn(ExperimentalMaterial3Api::class)
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class RestoreTorSheetTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    private val shown = mutableStateOf(true)
++    private val restoring = mutableStateOf(false)
++    private var starts = 0
++    private lateinit var sheet: SheetState
++    private lateinit var scope: CoroutineScope
++
++    @Test
++    fun pendingRestoreRejectsDismissalAndLeavesControlsVisibleAfterFailure() {
++        install()
++        val restore = compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed()
++        restore.performClick()
++        val headerText = RuntimeEnvironment.getApplication().getString(R.string.torSettingsSheet_title)
++        compose.onNodeWithText(headerText).performTouchInput {
++            swipeDown(startY = centerY, endY = centerY + height * 4, durationMillis = 150)
++        }
++        compose.runOnIdle {
++            assertEquals(1, starts)
++            assertEquals(SheetValue.Expanded, sheet.currentValue)
++            assertEquals(true, shown.value)
++            restoring.value = false
++        }
++        restore.assertIsDisplayed()
++    }
++
++    @Test
++    fun anIdleSheetMovingAwayCannotStartRestore() {
++        install()
++        val restore = compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed()
++        compose.mainClock.autoAdvance = false
++        compose.runOnIdle { scope.launch { sheet.hide() } }
++        compose.mainClock.advanceTimeByFrame()
++        compose.runOnIdle {
++            assertEquals(SheetValue.Expanded, sheet.currentValue)
++            assertEquals(SheetValue.Hidden, sheet.targetValue)
++        }
++        restore.performSemanticsAction(SemanticsActions.OnClick) { it() }
++        compose.runOnIdle { assertEquals(0, starts) }
++        compose.mainClock.autoAdvance = true
++    }
++
++    private fun install() {
++        compose.setContent {
++            scope = rememberCoroutineScope()
++            sheet = rememberRestoreTorSheetState { !restoring.value }
++            ZcashTheme {
++                RestoreTorView(
++                    state = if (shown.value) {
++                        RestoreTorState(
++                            checkbox = CheckboxState(
++                                title = stringRes("Test transport option"),
++                                isChecked = false,
++                                onClick = {},
++                            ),
++                            primary = ButtonState(text = stringRes("Restore"), isLoading = restoring.value, onClick = {
++                                starts++
++                                restoring.value = true
++                            }),
++                            secondary = ButtonState(text = stringRes("Cancel"), isEnabled = !restoring.value),
++                            onBack = { if (!restoring.value) shown.value = false },
++                        )
++                    } else {
++                        null
++                    },
++                    sheet = sheet,
++                )
++            }
++        }
++    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVMTest.kt
 new file mode 100644

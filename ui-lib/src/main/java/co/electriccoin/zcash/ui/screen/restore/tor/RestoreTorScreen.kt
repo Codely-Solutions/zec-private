@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.restore.tor
 
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -9,11 +10,12 @@ import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RestoreTorScreen(args: RestoreTorArgs, seedEntry: RestoreSeedVM, canStart: () -> Boolean) {
     val vm = koinViewModel<RestoreTorVM> { parametersOf(args, seedEntry) }
     val state by vm.state.collectAsStateWithLifecycle()
-    LceRenderer(vm.bindSetupOwner(state, canStart)) { RestoreTorView(it) }
+    LceRenderer(vm.bindSetupOwner(state, canStart)) { RestoreTorView(it, vm::canDismiss) }
 }
 
 @Serializable
