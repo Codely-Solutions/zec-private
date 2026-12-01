@@ -102,7 +102,8 @@ class CadenceTest(unittest.TestCase):
             state.parent.mkdir()
             state.write_text('{"tag":"3.19.0-3234"}')
             with patch_environment({'PROPOSAL': '7', 'PROPOSAL_HEAD': SHA, 'GITHUB_SHA': SHA,
-                                         'GITHUB_EVENT_NAME': 'schedule'}), \
+                                    'GITHUB_EVENT_NAME': 'schedule',
+                                    'WATCHED_MONTHLY_CUTOFF': cadence.FIRST_WINDOW.isoformat()}), \
                     patch('sync.ROOT', root), patch('sync.discover', return_value=latest), \
                     patch('maintenance_cadence.security_review', return_value=None), \
                     patch('maintenance_cadence.routine_window', return_value=None) as window, \
@@ -161,7 +162,8 @@ class CadenceTest(unittest.TestCase):
             old = dict(tag_name='3.19.1-3235', published_at='2026-11-30T10:00:00Z')
             new = dict(tag_name='3.19.2-3236', published_at='2026-12-02T10:00:00Z')
             with patch_environment({'PROPOSAL': '7', 'PROPOSAL_HEAD': SHA, 'GITHUB_SHA': SHA,
-                                         'GITHUB_EVENT_NAME': 'schedule'}), \
+                                    'GITHUB_EVENT_NAME': 'schedule',
+                                    'WATCHED_MONTHLY_CUTOFF': cadence.FIRST_WINDOW.isoformat()}), \
                     patch('sync.ROOT', root), patch('sync.discover', side_effect=lambda cutoff=None: old if cutoff else new), \
                     patch('maintenance_cadence.security_review', return_value=None), patch('sync.main') as upstream, \
                     patch('maintenance_cadence.sdk_ready_commit', return_value=SHA), \
@@ -173,6 +175,10 @@ class CadenceTest(unittest.TestCase):
                 upstream.assert_not_called()
                 wrapper.assert_not_called()
                 window.return_value = cadence.FIRST_WINDOW
+                with patch_environment({'WATCHED_MONTHLY_CUTOFF': 'none', 'PROPOSAL': '', 'PROPOSAL_HEAD': ''}):
+                    cadence.main()
+                upstream.assert_not_called()
+                wrapper.assert_not_called()
                 cadence.main()
                 upstream.assert_called_once_with(
                     old, WrapperUpdate('9.9.2', 'verified properties', SHA, 7, 7), expected_commit=SHA,

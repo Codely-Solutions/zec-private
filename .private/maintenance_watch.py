@@ -235,6 +235,7 @@ def main():
     upstream = api(f'{prefix}/actions/workflows/sync-upstream.yml')
     runs = api(f'{prefix}/actions/workflows/sync-upstream.yml/runs?event=schedule&per_page=1')['workflow_runs']
     now = dt.datetime.now(dt.timezone.utc)
+    cutoff = window(now)
     age = ((now - dt.datetime.fromisoformat(runs[0]['created_at'])).total_seconds() / 3600
            if runs else None)
     status = ('missing' if age is None else f'{age:.1f}h ago')
@@ -281,7 +282,6 @@ def main():
                     finding = 'official Gradle checksum unavailable'
                 else:
                     if base == os.environ['GITHUB_SHA']:
-                        cutoff = window(now)
                         date = api(f'{prefix}/commits/{head}')['commit']['committer']['date']
                         if (cutoff is not None and dt.datetime.fromisoformat(date) <= cutoff
                                 and dt.datetime.fromisoformat(detail['created_at']) <= cutoff):
@@ -297,8 +297,9 @@ def main():
         raise RuntimeError('Upstream discovery is disabled')
     if age is None or age > 8:
         print('Upstream discovery schedule is delayed. This run still checks current eligibility.', flush=True)
-    if eligible:
-        with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as stream:
+    with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as stream:
+        stream.write(f"monthly_cutoff={cutoff.isoformat() if cutoff else 'none'}\n")
+        if eligible:
             _, number, head = max(eligible)
             stream.write(f'proposal={number}\nproposal_head={head}\n')
 

@@ -635,12 +635,13 @@ class MaintenanceWatchTest(unittest.TestCase):
             repository = {'has_pull_requests': True, 'pull_request_creation_policy': 'collaborators_only'}
             with patch_environment(environment), patch('maintenance_watch.pending_recovery', return_value=None), \
                     patch('maintenance_watch.api', side_effect=[repository, {'state': 'active'},
-                          {'workflow_runs': []}, []]) as api, patch('builtins.print') as emit:
+                          {'workflow_runs': []}, []]) as api, patch('builtins.print') as emit, \
+                    patch('maintenance_watch.window', return_value=None):
                 main()
                 self.assertEqual(api.call_count, 4)
                 self.assertIn('schedule is delayed', emit.call_args.args[0])
                 self.assertNotIn('::warning::', emit.call_args.args[0])
-                self.assertFalse((root/'output').exists())
+                self.assertEqual('monthly_cutoff=none\n', (root/'output').read_text())
 
     def test_wrapper_patch_requires_exact_official_coordinates_and_settings(self):
         base = ('distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.1-bin.zip\n'
@@ -721,7 +722,8 @@ class MaintenanceWatchTest(unittest.TestCase):
                  patch('maintenance_watch.window', return_value=cutoff), \
                  patch('maintenance_watch.verified_wrapper', side_effect=[('9.9.2', ''), ('9.9.3', '')]):
                 main()
-            self.assertEqual(f'proposal=101\nproposal_head={heads[101]}\n', target.read_text())
+            self.assertEqual(f'monthly_cutoff={cutoff.isoformat()}\nproposal=101\nproposal_head={heads[101]}\n',
+                             target.read_text())
 
     def test_proposal_listing_refuses_duplicates_and_an_unconfirmed_end(self):
         pages = [[{'number': n} for n in range(start, start + 100)] for start in range(1, 1001, 100)]

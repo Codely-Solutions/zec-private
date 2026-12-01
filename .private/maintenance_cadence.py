@@ -231,6 +231,11 @@ def main():
     if cutoff is None:
         print('Routine changes remain queued in the upstream release history and open proposals.')
         return
+    watched_cutoff = os.environ.get('WATCHED_MONTHLY_CUTOFF')
+    require(watched_cutoff, 'Expected the UTC cutoff from the maintenance watcher')
+    if watched_cutoff != cutoff.isoformat():
+        print('The monthly cutoff advanced during discovery. The next watch will select the complete routine batch.')
+        return
     if latest and datetime.fromisoformat(latest['published_at']) > cutoff:
         latest = sync.discover(cutoff)
     proposal, head = os.environ['PROPOSAL'], os.environ['PROPOSAL_HEAD']

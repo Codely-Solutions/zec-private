@@ -43,6 +43,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PROPOSAL: ${{ needs.maintenance.outputs.proposal }}
           PROPOSAL_HEAD: ${{ needs.maintenance.outputs.proposal_head }}
+          WATCHED_MONTHLY_CUTOFF: ${{ needs.maintenance.outputs.monthly_cutoff }}
         run: |
           gh auth setup-git
           python3 -B .private/maintenance_cadence.py
