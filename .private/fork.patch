@@ -9692,25 +9692,27 @@ index c91da0f38..48fdedc04 100644
 @@ -53 +68,0 @@ class OnMigrationSyncCompletedUseCase(
 -        lastNetworkActivity.stampNow()
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
-index e8ca4f6b1..2ff2ad0c9 100644
+index e8ca4f6b1..87c54457f 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
-@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
+@@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.usecase
 +import cash.z.ecc.android.sdk.MigrationTransferState
 +import cash.z.ecc.android.sdk.OrchardMigrationSdk
-@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsR
++import co.electriccoin.zcash.migration.migrationLog
+@@ -8,0 +12 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsR
 +import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
-@@ -9,0 +13 @@ import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleReposi
+@@ -9,0 +14 @@ import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleReposi
 +import co.electriccoin.zcash.work.MigrationDriveOnce
-@@ -11,0 +16,4 @@ import co.electriccoin.zcash.work.MigrationScheduler
+@@ -11,0 +17,5 @@ import co.electriccoin.zcash.work.MigrationScheduler
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.withContext
-@@ -30,0 +39,2 @@ class RestartMigrationUseCase(
++import java.io.IOException
+@@ -30,0 +41,2 @@ class RestartMigrationUseCase(
 +    private val drive: MigrationDriveOnce,
 +    private val pendingSchedule: PendingMigrationScheduleRepository,
-@@ -38,4 +48,48 @@ class RestartMigrationUseCase(
+@@ -38,4 +50,53 @@ class RestartMigrationUseCase(
 -        // clearMigration() (SDK, 2026-08-07) now delegates to zcash_client_sqlite's real
 -        // cancel_migration primitive (PR #2926) instead of the old manual status-only swap to
 -        // Failed — the account genuinely reads back NotStarted afterward, not RequiresAttention.
@@ -9763,7 +9765,12 @@ index e8ca4f6b1..2ff2ad0c9 100644
 +
 +    private suspend fun clearCommittedPlan(accountKeyId: String, sdk: OrchardMigrationSdk) {
 +        sdk.clearMigration()
-@@ -46,14 +100,2 @@ class RestartMigrationUseCase(
++        restartMigrationScheduleRepository.clearOwner(accountKeyId)
++        pendingSchedule.peek(accountKeyId)?.let { pendingSchedule.clear(accountKeyId, it) }
++        pendingKeystoneMigrationPcztsRepository.peek(accountKeyId)?.let {
++            pendingKeystoneMigrationPcztsRepository.clear(accountKeyId, it)
++        }
+@@ -46,14 +107,2 @@ class RestartMigrationUseCase(
 -        // Stop the in-process live driver loop if one is still sleeping mid-re-arm from before
 -        // this reset — otherwise it would wake on its own schedule, act on the just-cleared plan,
 -        // and republish a readout describing it. Run BEFORE the cache clear below on the theory
@@ -9780,18 +9787,20 @@ index e8ca4f6b1..2ff2ad0c9 100644
 -        migrationLiveDriver.stop(accountKeyId)
 +        // Drain the loop's last display read before clearing the readout for the deleted run.
 +        migrationLiveDriver.stopAndJoin(accountKeyId)
-@@ -68,3 +110,6 @@ class RestartMigrationUseCase(
+@@ -65,6 +113,0 @@ class RestartMigrationUseCase(
+-        // A leftover Tor-failure flag would keep routing launches into the Sending recovery screen.
+-        pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
+-        // An unconsumed restart schedule would otherwise be reused in place of a fresh proposal.
 -        restartMigrationScheduleRepository.consume(accountKeyId)
 -        // A pending Keystone sign/scan hand-off points at the deleted run.
 -        pendingKeystoneMigrationPcztsRepository.clear()
-+        restartMigrationScheduleRepository.clearOwner(accountKeyId)
-+        // Both handoffs belong to the deleted run and may still hold a signed batch.
-+        pendingSchedule.peek(accountKeyId)?.let { pendingSchedule.clear(accountKeyId, it) }
-+        pendingKeystoneMigrationPcztsRepository.peek(accountKeyId)?.let {
-+            pendingKeystoneMigrationPcztsRepository.clear(accountKeyId, it)
-+        }
-@@ -72,0 +118 @@ class RestartMigrationUseCase(
+@@ -72,0 +116,6 @@ class RestartMigrationUseCase(
 +        migrationNotifier.cancelStepDue(accountKeyId)
++        try {
++            pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
++        } catch (e: IOException) {
++            migrationLog("Migration restart Tor reminder write failed (${e.javaClass.simpleName}).")
++        }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt
 index 7eed67006..f8c90bbc1 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt
@@ -18119,20 +18128,27 @@ index b1ea58ea9..98696d053 100644
 +                unmockkObject(WorkManager.Companion)
 +            }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
-index f030dbba0..68e846a09 100644
+index f030dbba0..c736196f0 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
-@@ -12,0 +13 @@ import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleReposi
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import java.io.IOException
+@@ -12,0 +14 @@ import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleReposi
 +import co.electriccoin.zcash.work.MigrationDriveOnce
-@@ -19,0 +21,4 @@ import io.mockk.verify
+@@ -19,0 +22,4 @@ import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.test.runCurrent
-@@ -70 +75 @@ class RestartMigrationUseCaseTest {
+@@ -34 +40 @@ class RestartMigrationUseCaseTest {
+-    fun `invoke clears the run and clears all scheduled work for the selected account`() =
++    fun `invoke retires the run and scheduled work when the Tor reminder write fails`() =
+@@ -58,0 +65 @@ class RestartMigrationUseCaseTest {
++            coEvery { torFailure.store(accountKeyId, false) } throws IOException("Synthetic preference commit failure")
+@@ -70 +77 @@ class RestartMigrationUseCaseTest {
 -                            coEvery { this@mockk() } returns fakeSdk
 +                            coEvery { fromHydratedAccounts(accountKeyId) } returns fakeSdk
-@@ -78,0 +84,7 @@ class RestartMigrationUseCaseTest {
+@@ -78,0 +86,7 @@ class RestartMigrationUseCaseTest {
 +                    drive = mockk<MigrationDriveOnce> {
 +                        every { permitsForeground(accountKeyId) } returns true
 +                        coEvery { withExclusiveAccess<Boolean>(any(), any()) } coAnswers {
@@ -18140,26 +18156,26 @@ index f030dbba0..68e846a09 100644
 +                        }
 +                    },
 +                    pendingSchedule = mockk(relaxed = true),
-@@ -80,0 +93,4 @@ class RestartMigrationUseCaseTest {
+@@ -80,0 +95,4 @@ class RestartMigrationUseCaseTest {
 +            val reviewed = checkNotNull(fakeSdk.getMigrationTransferStates()).reviewedRows()
 +            val different = reviewed.map { it.copy(scheduledHeight = it.scheduledHeight + 1) }
 +            kotlin.test.assertFalse(useCase.restartReviewed(accountKeyId, different) { true })
 +            kotlin.test.assertFalse(fakeSdk.clearMigrationCalled)
-@@ -86,2 +102,2 @@ class RestartMigrationUseCaseTest {
+@@ -86,2 +104,2 @@ class RestartMigrationUseCaseTest {
 -            verify { restartSchedule.consume(accountKeyId) }
 -            verify { keystonePczt.clear() }
 +            verify { restartSchedule.clearOwner(accountKeyId) }
 +            verify(exactly = 0) { keystonePczt.clear() }
-@@ -89 +105,2 @@ class RestartMigrationUseCaseTest {
+@@ -89 +107,2 @@ class RestartMigrationUseCaseTest {
 -            verify { liveDriver.stop(accountKeyId) }
 +            verify { notifier.cancelStepDue(accountKeyId) }
 +            coVerify { liveDriver.stopAndJoin(accountKeyId) }
-@@ -92,0 +110 @@ class RestartMigrationUseCaseTest {
+@@ -92,0 +112 @@ class RestartMigrationUseCaseTest {
 +    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -94 +112 @@ class RestartMigrationUseCaseTest {
+@@ -94 +114 @@ class RestartMigrationUseCaseTest {
 -    fun `invoke stops the live driver before clearing the cache`() =
 +    fun `restart drains the last live read and clears the cache after source cancellation`() =
-@@ -96,7 +113,0 @@ class RestartMigrationUseCaseTest {
+@@ -96,7 +115,0 @@ class RestartMigrationUseCaseTest {
 -            // Pins the intended call order at the use-case level — NOT a proof that the
 -            // publish/clear race is closed (mocks model no coroutine suspension timing, so they
 -            // can't). stop() is cooperative cancellation: a loop already inside
@@ -18167,7 +18183,7 @@ index f030dbba0..68e846a09 100644
 -            // repository.publish() call) can still land that publish after both stop() and clear()
 -            // return regardless of this order. This ordering only reliably helps the common case —
 -            // the loop asleep in delay() — see MigrationLiveDriver.stop()'s own kdoc.
-@@ -113 +124,8 @@ class RestartMigrationUseCaseTest {
+@@ -113 +126,8 @@ class RestartMigrationUseCaseTest {
 -            every { liveDriver.stop(accountKeyId) } answers { callOrder.add("stop") }
 +            var busy = true
 +            val drained = CompletableDeferred<Unit>()
@@ -18177,13 +18193,13 @@ index f030dbba0..68e846a09 100644
 +                callOrder.add("stop")
 +                drained.await()
 +            }
-@@ -121 +139,4 @@ class RestartMigrationUseCaseTest {
+@@ -121 +141,4 @@ class RestartMigrationUseCaseTest {
 -                            coEvery { this@mockk() } returns fakeSdk
 +                            coEvery { fromHydratedAccounts(accountKeyId) } coAnswers {
 +                                read.await()
 +                                fakeSdk
 +                            }
-@@ -129,0 +151,7 @@ class RestartMigrationUseCaseTest {
+@@ -129,0 +153,7 @@ class RestartMigrationUseCaseTest {
 +                    drive = mockk<MigrationDriveOnce> {
 +                        every { permitsForeground(accountKeyId) } returns true
 +                        coEvery { withExclusiveAccess<Boolean>(any(), any()) } coAnswers {
@@ -18191,7 +18207,7 @@ index f030dbba0..68e846a09 100644
 +                        }
 +                    },
 +                    pendingSchedule = mockk(relaxed = true),
-@@ -132 +160,17 @@ class RestartMigrationUseCaseTest {
+@@ -132 +162,17 @@ class RestartMigrationUseCaseTest {
 -            useCase()
 +            kotlin.test.assertFailsWith<IllegalStateException> { useCase(accountKeyId) }
 +            kotlin.test.assertFalse(fakeSdk.clearMigrationCalled)
@@ -18210,7 +18226,7 @@ index f030dbba0..68e846a09 100644
 +
 +            val restarting = launch { useCase() }
 +            runCurrent()
-@@ -133,0 +178,4 @@ class RestartMigrationUseCaseTest {
+@@ -133,0 +180,4 @@ class RestartMigrationUseCaseTest {
 +            kotlin.test.assertEquals(listOf("stop"), callOrder)
 +            restarting.cancel()
 +            drained.complete(Unit)
@@ -50405,7 +50421,7 @@ index a93926c57..ea68e83d9 100644
 +)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..9ce28533c 100644
+index 4b540bea1..56263cdb9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -47,9 +46,0 @@ import co.electriccoin.zcash.ui.screen.colorpicker.ColorPickerScreen
@@ -50451,7 +50467,7 @@ index 4b540bea1..9ce28533c 100644
 @@ -274 +260 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<ExchangeRateSettingsArgs> { ExchangeRateSettingsScreen() }
 +        composable<ExchangeRateSettingsArgs> { ExchangeRateSettingsScreen(it.id) }
-@@ -276,8 +262,7 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -276,11 +262,10 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<ScanKeystoneSignInRequest> { WrapScanKeystoneSignInRequest() }
 -        composable<ScanKeystonePCZTRequest> { WrapScanKeystonePCZTRequest() }
 -        composable<SignKeystoneTransactionArgs> { SignKeystoneTransactionScreen() }
@@ -50460,6 +50476,9 @@ index 4b540bea1..9ce28533c 100644
 -        composable<EditAccountArgs> { EditAccountScreen(it.toRoute()) }
 -        composable<ScanArgs> { ScanZashiAddressScreen(it.toRoute()) }
 -        composable(NavigationTargets.EXPORT_PRIVATE_DATA) { WrapExportPrivateData() }
+-        composable<ExportVKArgs> { ExportVKScreen() }
+-        dialogComposable<ExportVKConfirmArgs> { ExportVKConfirmScreen() }
+-        composable<VKDetailArgs> { VKDetailScreen(it.toRoute()) }
 +        composable<ScanKeystonePCZTRequest> { WrapScanKeystonePCZTRequest(it.toRoute(), it.id) }
 +        composable<SignKeystoneTransactionArgs> { SignKeystoneTransactionScreen(it.id) }
 +        composable<AccountListArgs> { AccountListScreen(it.id) }
@@ -50467,9 +50486,7 @@ index 4b540bea1..9ce28533c 100644
 +        composable<EditAccountArgs> { EditAccountScreen(it.toRoute(), it.id) }
 +        composable<ScanArgs> { ScanZashiAddressScreen(it.toRoute(), it.id) }
 +        composable(NavigationTargets.EXPORT_PRIVATE_DATA) { WrapExportPrivateData(it.id) }
-@@ -285,2 +270,2 @@ fun NavGraphBuilder.walletNavGraph(
--        dialogComposable<ExportVKConfirmArgs> { ExportVKConfirmScreen() }
--        composable<VKDetailArgs> { VKDetailScreen(it.toRoute()) }
++        composable<ExportVKArgs> { ExportVKScreen(it.id) }
 +        dialogComposable<ExportVKConfirmArgs> { ExportVKConfirmScreen(it.toRoute()) }
 +        composable<VKDetailArgs> { VKDetailScreen(it.toRoute(), it.id) }
 @@ -293,2 +278,2 @@ fun NavGraphBuilder.walletNavGraph(
@@ -74921,33 +74938,76 @@ index e35c24d17..0c44fe567 100644
 -            // No resources to release
 -        }
 -    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKScreen.kt
+index 5040a25a5..2477107ae 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKScreen.kt
+@@ -3,0 +4,3 @@ import androidx.activity.compose.BackHandler
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.padding
+@@ -5,0 +9 @@ import androidx.compose.runtime.getValue
++import androidx.compose.ui.Modifier
+@@ -6,0 +11,4 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
++import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
++import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
++import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarBackNavigation
+@@ -8,0 +17 @@ import org.koin.androidx.compose.koinViewModel
++import org.koin.core.parameter.parametersOf
+@@ -11,2 +20,2 @@ import org.koin.androidx.compose.koinViewModel
+-fun ExportVKScreen() {
+-    val vm = koinViewModel<ExportVKVM>()
++fun ExportVKScreen(sourceEntryId: String) {
++    val vm = koinViewModel<ExportVKVM> { parametersOf(sourceEntryId) }
+@@ -14,2 +23,13 @@ fun ExportVKScreen() {
+-    BackHandler(enabled = state != null) { state?.onBack() }
+-    state?.let { ExportVKView(state = it) }
++    BackHandler(onBack = vm::onBack)
++    state?.let { ExportVKView(state = it) } ?: ExportVKLoading(onBack = vm::onBack)
++}
++
++@Composable
++internal fun ExportVKLoading(onBack: () -> Unit) {
++    BlankBgScaffold(topBar = {
++        ZashiSmallTopAppBar(navigationAction = { ZashiTopAppBarBackNavigation(onBack = onBack) })
++    }) { padding ->
++        Box(Modifier.fillMaxSize().padding(padding)) {
++            CircularScreenProgressIndicator()
++        }
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKVM.kt
-index b11e9f945..1839caafc 100644
+index b11e9f945..d777f0173 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKVM.kt
-@@ -30 +30 @@ internal class ExportVKVM(
+@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
+@@ -30 +31 @@ internal class ExportVKVM(
 -    getVK: GetVKUseCase,
 +    private val getVK: GetVKUseCase,
-@@ -40 +39,0 @@ internal class ExportVKVM(
+@@ -33,0 +35 @@ internal class ExportVKVM(
++    private val sourceEntryId: String? = null,
+@@ -40,5 +42,5 @@ internal class ExportVKVM(
 -            getVK.observeAvailability(),
-@@ -42,3 +41,4 @@ internal class ExportVKVM(
+-            observeSelectedWalletAccount.require(),
 -            observeAccountIcon.observeAll()
 -        ) { selected, availability, account, colors ->
 -            createState(selected, availability, account, observeAccountIcon.iconOf(colors, account))
++            observeSelectedWalletAccount(),
 +            observeAccountIcon.observeAll(),
 +            getVK.walletVersion,
 +        ) { selected, account, colors, generation ->
-+            createState(selected, account, observeAccountIcon.iconOf(colors, account), generation)
-@@ -53 +52,0 @@ internal class ExportVKVM(
++            account?.let { createState(selected, it, observeAccountIcon.iconOf(colors, it), generation) }
+@@ -53 +54,0 @@ internal class ExportVKVM(
 -        availability: Map<VKType, Boolean>,
-@@ -55,0 +55 @@ internal class ExportVKVM(
+@@ -55,0 +57 @@ internal class ExportVKVM(
 +        generation: Long,
-@@ -76,2 +76,2 @@ internal class ExportVKVM(
+@@ -76,2 +78,2 @@ internal class ExportVKVM(
 -                isEnabled = selected != null && availability[selected] == true,
 -                onClick = ::onContinueClick
 +                isEnabled = selected != null && getVK.availability(account)[selected] == true,
 +                onClick = { if (selected != null) onContinueClick(selected, account, generation) }
-@@ -84,5 +84,6 @@ internal class ExportVKVM(
+@@ -84,5 +86,6 @@ internal class ExportVKVM(
 -    private fun onContinueClick() {
 -        when (selected.value) {
 -            VKType.INCOMING -> navigationRouter.replace(VKDetailArgs(VKType.INCOMING))
@@ -74959,6 +75019,9 @@ index b11e9f945..1839caafc 100644
 +        when (type) {
 +            VKType.INCOMING -> navigationRouter.replace(VKDetailArgs(VKType.INCOMING, id))
 +            VKType.FULL -> navigationRouter.forward(ExportVKConfirmArgs(id))
+@@ -92 +95 @@ internal class ExportVKVM(
+-    private fun onBack() = navigationRouter.back()
++    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/confirm/ExportVKConfirmScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/confirm/ExportVKConfirmScreen.kt
 index 4ebdd2857..361ec9dea 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/confirm/ExportVKConfirmScreen.kt
@@ -79078,16 +79141,19 @@ index 479babd2e..b898e84bc 100644
 -data object ReviewTransactionArgs
 +data class ReviewTransactionArgs(val reviewId: String? = null)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
-index 7f73faf20..5a5f6b2fb 100644
+index 7f73faf20..2c1566d48 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
-@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -17,0 +19 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+@@ -17,0 +20 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 +import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
-@@ -19 +21 @@ import co.electriccoin.zcash.ui.common.usecase.CancelProposalFlowUseCase
+@@ -19 +22 @@ import co.electriccoin.zcash.ui.common.usecase.CancelProposalFlowUseCase
 -import co.electriccoin.zcash.ui.common.usecase.GetExchangeRateUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
+@@ -36 +38,0 @@ import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
+-import co.electriccoin.zcash.ui.util.Quintuple
 @@ -43,0 +46 @@ import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.filterNotNull
 @@ -45 +48 @@ import kotlinx.coroutines.flow.flatMapLatest
@@ -79115,7 +79181,7 @@ index 7f73faf20..5a5f6b2fb 100644
 +    private val sourceEntryId: String? = null,
 +    private val reviewedPaymentStore: ReviewedPaymentStore? = null,
 +    private val args: ReviewTransactionArgs? = null,
-@@ -67,8 +84,7 @@ class ReviewTransactionVM(
+@@ -67,8 +84,10 @@ class ReviewTransactionVM(
 -    private val exchangeRate =
 -        flow {
 -            emit(getExchangeRate())
@@ -79124,59 +79190,128 @@ index 7f73faf20..5a5f6b2fb 100644
 -            started = SharingStarted.Eagerly,
 -            replay = 1
 -        )
++    @OptIn(ExperimentalCoroutinesApi::class)
 +    private val reviewProposal = observeProposal.observeSendReview().let { published ->
-+        reviewedPaymentStore?.let { store ->
-+            combine(published, store.observe(args?.reviewId)) { proposal, approved ->
-+                proposal?.takeIf { it === approved }
++        reviewedPaymentStore?.observe(args?.reviewId)?.flatMapLatest { approved ->
++            if (approved == null) {
++                flowOf(null)
++            } else {
++                published.map { proposal -> proposal?.takeIf { it === approved } }
 +            }
 +        } ?: published
 +    }
-@@ -83 +99 @@ class ReviewTransactionVM(
+@@ -76 +94,0 @@ class ReviewTransactionVM(
+-    @Suppress("DestructuringDeclarationWithTooManyEntries")
+@@ -78 +96,7 @@ class ReviewTransactionVM(
+-    private val baseState =
++    private val baseState = reviewProposal.flatMapLatest { proposal ->
++        if (proposal == null) return@flatMapLatest flowOf(null)
++        val recipient = if (proposal is ExactOutputSwapTransactionProposal) {
++            proposal.quote.destinationAddress.address
++        } else {
++            proposal.destination.address
++        }
+@@ -83 +106,0 @@ class ReviewTransactionVM(
 -            observeProposal.filterSend(),
-+            reviewProposal,
-@@ -85 +101 @@ class ReviewTransactionVM(
+@@ -85,5 +108,4 @@ class ReviewTransactionVM(
 -            exchangeRate,
+-            getWalletAccounts.observe()
+-        ) { wallet, zecSend, isReceiverExpanded, exchangeRate, accounts ->
+-            Quintuple(wallet, zecSend, isReceiverExpanded, exchangeRate, accounts)
+-        }.flatMapLatest { (selected, proposal, isReceiverExpanded, exchangeRate, accounts) ->
 +            exchangeRateRepository.state,
-@@ -90,0 +107 @@ class ReviewTransactionVM(
-+            if (proposal == null) return@flatMapLatest flowOf(null)
-@@ -126 +143 @@ class ReviewTransactionVM(
++            getWalletAccounts.observe(),
++            observeContactByAddress(recipient)
++        ) { selected, isReceiverExpanded, exchangeRate, accounts, addressBookContact ->
+@@ -91,5 +113,10 @@ class ReviewTransactionVM(
+-            observeContactByAddress(
+-                if (proposal is ExactOutputSwapTransactionProposal) {
+-                    proposal.quote.destinationAddress.address
+-                } else {
+-                    proposal.destination.address
++            when (proposal) {
++                is Zip321TransactionProposal -> {
++                    createZip321State(
++                        transactionProposal = proposal,
++                        addressBookContact = addressBookContact,
++                        selectedWallet = selectedWallet,
++                        selectedWalletIcon = selectedWalletIcon,
++                        isReceiverExpanded = isReceiverExpanded,
++                        exchangeRateState = exchangeRate
++                    )
+@@ -97,12 +123,0 @@ class ReviewTransactionVM(
+-            ).map { addressBookContact ->
+-                when (proposal) {
+-                    is Zip321TransactionProposal -> {
+-                        createZip321State(
+-                            transactionProposal = proposal,
+-                            addressBookContact = addressBookContact,
+-                            selectedWallet = selectedWallet,
+-                            selectedWalletIcon = selectedWalletIcon,
+-                            isReceiverExpanded = isReceiverExpanded,
+-                            exchangeRateState = exchangeRate
+-                        )
+-                    }
+@@ -110,10 +125,9 @@ class ReviewTransactionVM(
+-                    else -> {
+-                        createState(
+-                            transactionProposal = proposal,
+-                            addressBookContact = addressBookContact,
+-                            selectedWallet = selectedWallet,
+-                            selectedWalletIcon = selectedWalletIcon,
+-                            exchangeRateState = exchangeRate,
+-                            accounts = accounts
+-                        )
+-                    }
++                else -> {
++                    createState(
++                        transactionProposal = proposal,
++                        addressBookContact = addressBookContact,
++                        selectedWallet = selectedWallet,
++                        selectedWalletIcon = selectedWalletIcon,
++                        exchangeRateState = exchangeRate,
++                        accounts = accounts
++                    )
+@@ -122,0 +137 @@ class ReviewTransactionVM(
++    }
+@@ -126 +141 @@ class ReviewTransactionVM(
 -            base.copy(orchardWarningSheet = sheet)
-+            base?.copy(orchardWarningSheet = sheet) ?: unavailableReview(navigationRouter::back)
-@@ -132,0 +150 @@ class ReviewTransactionVM(
++            base?.copy(orchardWarningSheet = sheet) ?: unavailableReview { navigationRouter.backFrom(sourceEntryId) }
+@@ -132,0 +148 @@ class ReviewTransactionVM(
 +
-@@ -134,0 +153,6 @@ class ReviewTransactionVM(
+@@ -134,0 +151,6 @@ class ReviewTransactionVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        reviewedPaymentStore?.discard(args?.reviewId)
 +        super.onCleared()
 +    }
 +
-@@ -140 +164,2 @@ class ReviewTransactionVM(
+@@ -140 +162,2 @@ class ReviewTransactionVM(
 -            observeProposal.filterSend().first { it.proposal.usesOrchardInputs() }
 +            val proposal = reviewProposal.filterNotNull().first { it.proposal.usesOrchardInputs() }
 +            val account = observeSelectedWalletAccount.require().first()
-@@ -145 +170,4 @@ class ReviewTransactionVM(
+@@ -145 +168,4 @@ class ReviewTransactionVM(
 -                    onCancel = ::onOrchardWarningCancel,
 +                    onCancel = {
 +                        orchardWarningSheet.value = null
 +                        onBack(proposal, account)
 +                    },
-@@ -168 +196 @@ class ReviewTransactionVM(
+@@ -168 +194 @@ class ReviewTransactionVM(
 -                    title = stringRes(R.string.send_amountSummary),
 +                    title = stringRes(R.string.private_total_zec_to_spend),
-@@ -187 +215 @@ class ReviewTransactionVM(
+@@ -187 +213 @@ class ReviewTransactionVM(
 -                    title = stringRes(R.string.send_feeSummary),
 +                    title = stringRes(R.string.private_wallet_transaction_fee),
-@@ -215 +243 @@ class ReviewTransactionVM(
+@@ -215 +241 @@ class ReviewTransactionVM(
 -                onClick = ::onConfirmClick
 +                onClick = { onConfirmClick(transactionProposal, selectedWallet) }
-@@ -217 +245 @@ class ReviewTransactionVM(
+@@ -217 +243 @@ class ReviewTransactionVM(
 -        onBack = ::onBack,
 +        onBack = { onBack(transactionProposal, selectedWallet) },
-@@ -221 +249 @@ class ReviewTransactionVM(
+@@ -221 +247 @@ class ReviewTransactionVM(
 -        transactionProposal: SendTransactionProposal,
 +        transactionProposal: Zip321TransactionProposal,
-@@ -267,5 +295,4 @@ class ReviewTransactionVM(
+@@ -267,5 +293,4 @@ class ReviewTransactionVM(
 -                transactionProposal.memo.takeIf { it.value.isNotEmpty() }?.let {
 -                    MessageState(
 -                        title = stringRes(R.string.send_requestPayment_for),
@@ -79186,20 +79321,20 @@ index 7f73faf20..5a5f6b2fb 100644
 +                    val message = binaryMemoByteCount?.let { stringRes(R.string.zip321_binary_memo, it) }
 +                        ?: memo.value.takeIf { it.isNotEmpty() }?.let { stringRes(it) }
 +                    message?.let { MessageState(title = stringRes(R.string.send_requestPayment_for), message = it) }
-@@ -274 +301 @@ class ReviewTransactionVM(
+@@ -274 +299 @@ class ReviewTransactionVM(
 -                    title = stringRes(R.string.send_feeSummary),
 +                    title = stringRes(R.string.private_wallet_transaction_fee),
-@@ -289 +316 @@ class ReviewTransactionVM(
+@@ -289 +314 @@ class ReviewTransactionVM(
 -                onClick = ::onConfirmClick
 +                onClick = { onConfirmClick(transactionProposal, selectedWallet) }
-@@ -291 +318 @@ class ReviewTransactionVM(
+@@ -291 +316 @@ class ReviewTransactionVM(
 -        onBack = ::onBack,
 +        onBack = { onBack(transactionProposal, selectedWallet) },
-@@ -296 +323,2 @@ class ReviewTransactionVM(
+@@ -296 +321,2 @@ class ReviewTransactionVM(
 -    private fun onBack() = viewModelScope.launch { cancelProposalFlow(clearSendForm = false) }
 +    private fun onBack(proposal: SendTransactionProposal, account: WalletAccount) =
 +        cancelProposalFlow.rejectReviewed(proposal, account.sdkAccount.accountUuid, sourceEntryId)
-@@ -304,8 +332 @@ class ReviewTransactionVM(
+@@ -304,8 +330 @@ class ReviewTransactionVM(
 -    // "Cancel" (and back gesture / scrim tap): dismiss the sheet and leave the review screen back to
 -    // Send, reusing the screen's existing cancel-proposal-flow action.
 -    private fun onOrchardWarningCancel() {
@@ -79209,7 +79344,7 @@ index 7f73faf20..5a5f6b2fb 100644
 -
 -    private fun onConfirmClick() {
 +    private fun onConfirmClick(proposal: SendTransactionProposal, selectedWallet: WalletAccount) {
-@@ -313 +334,5 @@ class ReviewTransactionVM(
+@@ -313 +332,5 @@ class ReviewTransactionVM(
 -        onConfirmClickJob = viewModelScope.launch { submitProposal() }
 +        onConfirmClickJob = viewModelScope.launch {
 +            submitProposal(
@@ -117774,10 +117909,10 @@ index 1d445dd11..c88e87876 100644
 +        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt
 new file mode 100644
-index 000000000..a91354a8e
+index 000000000..0a4c715d9
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt
-@@ -0,0 +1,592 @@
+@@ -0,0 +1,603 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.os.Parcel
@@ -117984,7 +118119,8 @@ index 000000000..a91354a8e
 +                )
 +            }
 +            assertNotNull(repository.transactionProposal.value)
-+            original.navigate(ReviewTransactionArgs())
++            val reviewArgs = ReviewTransactionArgs("original-process-review")
++            original.navigate(reviewArgs)
 +
 +            val restored = sendNavigationController()
 +            val parcel = Parcel.obtain()
@@ -117996,7 +118132,7 @@ index 000000000..a91354a8e
 +                parcel.recycle()
 +            }
 +            restored.graph = sendReviewGraph(restored)
-+            assertEquals(ReviewTransactionArgs(), restored.currentBackStackEntry?.toRoute<ReviewTransactionArgs>())
++            assertEquals(reviewArgs, restored.currentBackStackEntry?.toRoute<ReviewTransactionArgs>())
 +
 +            val freshRepository = ZashiProposalRepositoryImpl(
 +                accountDataSource = accounts,
@@ -118007,7 +118143,11 @@ index 000000000..a91354a8e
 +            val recoveryRouter = mockk<NavigationRouter> {
 +                every { back() } answers { check(restored.popBackStack()) }
 +            }
-+            val vm = newReviewVM(freshRepository, recoveryRouter)
++            val unhydrated = mockk<AccountDataSource> {
++                every { selectedAccount } returns MutableStateFlow(null)
++                every { allAccounts } returns MutableStateFlow(null)
++            }
++            val vm = newReviewVM(freshRepository, recoveryRouter, accountSource = unhydrated, args = reviewArgs)
 +            store.put("restored-review", vm)
 +            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
 +            runCurrent()
@@ -118018,7 +118158,7 @@ index 000000000..a91354a8e
 +                state.items.filterIsInstance<MessageState>().single().title,
 +            )
 +            assertEquals(stringRes(R.string.general_back), state.primaryButton.text)
-+            assertEquals(ReviewTransactionArgs(), restored.currentBackStackEntry?.toRoute<ReviewTransactionArgs>())
++            assertEquals(reviewArgs, restored.currentBackStackEntry?.toRoute<ReviewTransactionArgs>())
 +            state.primaryButton.onClick()
 +            assertEquals(Send(), restored.currentBackStackEntry?.toRoute<Send>())
 +        } finally {
@@ -118331,14 +118471,16 @@ index 000000000..a91354a8e
 +        reviewRouter: NavigationRouter = router,
 +        keystone: KeystoneProposalRepository = mockk(),
 +        ledger: LedgerProposalPipeline = mockk(),
++        accountSource: AccountDataSource = accounts,
++        args: ReviewTransactionArgs? = null,
 +    ): ReviewTransactionVM {
-+        val observeProposal = ObserveProposalUseCase(keystone, ledger, repository, accounts)
++        val observeProposal = ObserveProposalUseCase(keystone, ledger, repository, accountSource)
 +        return ReviewTransactionVM(
-+            getWalletAccounts = GetWalletAccountsUseCase(accounts),
++            getWalletAccounts = GetWalletAccountsUseCase(accountSource),
 +            observeContactByAddress = ObserveContactByAddressUseCase(mockk {
 +                every { observeContactByAddress(any()) } returns flowOf(null)
 +            }),
-+            observeSelectedWalletAccount = ObserveSelectedWalletAccountUseCase(accounts),
++            observeSelectedWalletAccount = ObserveSelectedWalletAccountUseCase(accountSource),
 +            observeProposal = observeProposal,
 +            observeAccountIcon = AccountIconFixtures.useCase(),
 +            cancelProposalFlow = CancelProposalFlowUseCase(
@@ -118353,6 +118495,10 @@ index 000000000..a91354a8e
 +                co.electriccoin.zcash.ui.common.model.AppAccessSession().apply { unlock() },
 +                co.electriccoin.zcash.ui.common.provider.WalletWriteAccess(),
 +            ),
++            reviewedPaymentStore = args?.let {
++                ReviewedPaymentStore(accountSource, co.electriccoin.zcash.ui.common.provider.WalletWriteAccess())
++            },
++            args = args,
 +        )
 +    }
 +
@@ -124645,22 +124791,45 @@ index 000000000..4c3c3c8f3
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKVMTest.kt
-index 77bc4a29d..341df38d6 100644
+index 77bc4a29d..c7ae67c31 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/ExportVKVMTest.kt
 @@ -28,0 +29 @@ import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.MutableStateFlow
+@@ -30 +30,0 @@ import kotlinx.coroutines.flow.emptyFlow
+-import kotlinx.coroutines.flow.flowOf
+@@ -44,0 +45 @@ import kotlin.test.assertFalse
++import kotlin.test.assertNull
 @@ -117 +118 @@ class ExportVKVMTest {
 -            assertEquals(VKDetailArgs(VKType.INCOMING), router.replacedRoutes.single())
 +            assertEquals(VKDetailArgs(VKType.INCOMING, "review-id"), router.replacedRoutes.single())
 @@ -131 +132 @@ class ExportVKVMTest {
 -            assertEquals(ExportVKConfirmArgs, router.forwardedRoutes.single())
 +            assertEquals(ExportVKConfirmArgs("review-id"), router.forwardedRoutes.single())
-@@ -222 +223,3 @@ class ExportVKVMTest {
+@@ -178,0 +180,10 @@ class ExportVKVMTest {
++    @Test
++    fun pendingAccountHydrationKeepsBackAvailable() = runTest(dispatcher) {
++        val router = FakeNavigationRouter()
++        val vm = startedVm(account = null, router = router)
++
++        assertNull(vm.state.value)
++        vm.onBack()
++        assertEquals(1, router.backCount)
++    }
++
+@@ -217 +228 @@ class ExportVKVMTest {
+-        account: WalletAccount = zashiAccount(),
++        account: WalletAccount? = zashiAccount(),
+@@ -222 +233,5 @@ class ExportVKVMTest {
 -                every { observeAvailability() } returns flowOf(availability)
 +                every { walletVersion } returns MutableStateFlow(0L)
-+                every { availability(account) } returns availability
-+                every { startReview(account, 0L, any()) } returns "review-id"
++                if (account != null) {
++                    every { availability(account) } returns availability
++                    every { startReview(account, 0L, any()) } returns "review-id"
++                }
+@@ -226 +241 @@ class ExportVKVMTest {
+-                every { require() } returns flowOf(account)
++                every { this@mockk() } returns MutableStateFlow(account)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/confirm/ExportVKConfirmVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/confirm/ExportVKConfirmVMTest.kt
 index 363420b40..51c55d60d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/confirm/ExportVKConfirmVMTest.kt
@@ -129884,21 +130053,23 @@ index 000000000..0d1996874
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/RestoredReviewLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/RestoredReviewLayoutTest.kt
 new file mode 100644
-index 000000000..04482ad46
+index 000000000..85b8ce963
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/RestoredReviewLayoutTest.kt
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,60 @@
 +package co.electriccoin.zcash.ui.screen.reviewtransaction
 +
 +import androidx.compose.runtime.CompositionLocalProvider
 +import androidx.compose.ui.platform.LocalDensity
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithContentDescription
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
 +import androidx.compose.ui.unit.Density
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.exportvk.ExportVKLoading
 +import org.junit.Rule
 +import org.junit.Test
 +import org.junit.runner.RunWith
@@ -129912,6 +130083,18 @@ index 000000000..04482ad46
 +class RestoredReviewLayoutTest {
 +    @get:Rule
 +    val compose = createComposeRule()
++
++    @Test
++    fun viewingKeyAccountLoadingRetainsVisibleBackAction() {
++        val resources = RuntimeEnvironment.getApplication().resources
++        var backCount = 0
++        compose.setContent { ZcashTheme { ExportVKLoading(onBack = { backCount++ }) } }
++
++        compose.onNodeWithContentDescription(resources.getString(R.string.general_back), ignoreCase = true)
++            .assertIsDisplayed()
++            .performClick()
++        compose.runOnIdle { assertEquals(1, backCount) }
++    }
 +
 +    @Test
 +    fun renderedRecoveryAtLargeTextShowsTheExplanationAndAnActionableBackButton() {

@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import java.io.IOException
 import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -36,7 +37,7 @@ class RestartMigrationUseCaseTest {
         }
 
     @Test
-    fun `invoke clears the run and clears all scheduled work for the selected account`() =
+    fun `invoke retires the run and scheduled work when the Tor reminder write fails`() =
         runTest {
             val selected = account(UUID.fromString("00000000-0000-0000-0000-0000000000a1"))
             val accountKeyId = selected.sdkAccount.accountUuid.toStorageKeyId()
@@ -61,6 +62,7 @@ class RestartMigrationUseCaseTest {
                 }
             val scheduler = mockk<MigrationScheduler>(relaxed = true)
             val torFailure = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
+            coEvery { torFailure.store(accountKeyId, false) } throws IOException("Synthetic preference commit failure")
             val restartSchedule = mockk<RestartMigrationScheduleRepository>(relaxed = true)
             val keystonePczt = mockk<PendingKeystoneMigrationPcztsRepository>(relaxed = true)
             val notifier = mockk<MigrationNotifier>(relaxed = true)

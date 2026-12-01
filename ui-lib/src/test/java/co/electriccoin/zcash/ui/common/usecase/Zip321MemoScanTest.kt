@@ -204,7 +204,8 @@ class Zip321MemoScanTest {
                 )
             }
             assertNotNull(repository.transactionProposal.value)
-            original.navigate(ReviewTransactionArgs())
+            val reviewArgs = ReviewTransactionArgs("original-process-review")
+            original.navigate(reviewArgs)
 
             val restored = sendNavigationController()
             val parcel = Parcel.obtain()
@@ -216,7 +217,7 @@ class Zip321MemoScanTest {
                 parcel.recycle()
             }
             restored.graph = sendReviewGraph(restored)
-            assertEquals(ReviewTransactionArgs(), restored.currentBackStackEntry?.toRoute<ReviewTransactionArgs>())
+            assertEquals(reviewArgs, restored.currentBackStackEntry?.toRoute<ReviewTransactionArgs>())
 
             val freshRepository = ZashiProposalRepositoryImpl(
                 accountDataSource = accounts,
@@ -227,7 +228,11 @@ class Zip321MemoScanTest {
             val recoveryRouter = mockk<NavigationRouter> {
                 every { back() } answers { check(restored.popBackStack()) }
             }
-            val vm = newReviewVM(freshRepository, recoveryRouter)
+            val unhydrated = mockk<AccountDataSource> {
+                every { selectedAccount } returns MutableStateFlow(null)
+                every { allAccounts } returns MutableStateFlow(null)
+            }
+            val vm = newReviewVM(freshRepository, recoveryRouter, accountSource = unhydrated, args = reviewArgs)
             store.put("restored-review", vm)
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
             runCurrent()
@@ -238,7 +243,7 @@ class Zip321MemoScanTest {
                 state.items.filterIsInstance<MessageState>().single().title,
             )
             assertEquals(stringRes(R.string.general_back), state.primaryButton.text)
-            assertEquals(ReviewTransactionArgs(), restored.currentBackStackEntry?.toRoute<ReviewTransactionArgs>())
+            assertEquals(reviewArgs, restored.currentBackStackEntry?.toRoute<ReviewTransactionArgs>())
             state.primaryButton.onClick()
             assertEquals(Send(), restored.currentBackStackEntry?.toRoute<Send>())
         } finally {
@@ -551,14 +556,16 @@ class Zip321MemoScanTest {
         reviewRouter: NavigationRouter = router,
         keystone: KeystoneProposalRepository = mockk(),
         ledger: LedgerProposalPipeline = mockk(),
+        accountSource: AccountDataSource = accounts,
+        args: ReviewTransactionArgs? = null,
     ): ReviewTransactionVM {
-        val observeProposal = ObserveProposalUseCase(keystone, ledger, repository, accounts)
+        val observeProposal = ObserveProposalUseCase(keystone, ledger, repository, accountSource)
         return ReviewTransactionVM(
-            getWalletAccounts = GetWalletAccountsUseCase(accounts),
+            getWalletAccounts = GetWalletAccountsUseCase(accountSource),
             observeContactByAddress = ObserveContactByAddressUseCase(mockk {
                 every { observeContactByAddress(any()) } returns flowOf(null)
             }),
-            observeSelectedWalletAccount = ObserveSelectedWalletAccountUseCase(accounts),
+            observeSelectedWalletAccount = ObserveSelectedWalletAccountUseCase(accountSource),
             observeProposal = observeProposal,
             observeAccountIcon = AccountIconFixtures.useCase(),
             cancelProposalFlow = CancelProposalFlowUseCase(
@@ -573,6 +580,10 @@ class Zip321MemoScanTest {
                 co.electriccoin.zcash.ui.common.model.AppAccessSession().apply { unlock() },
                 co.electriccoin.zcash.ui.common.provider.WalletWriteAccess(),
             ),
+            reviewedPaymentStore = args?.let {
+                ReviewedPaymentStore(accountSource, co.electriccoin.zcash.ui.common.provider.WalletWriteAccess())
+            },
+            args = args,
         )
     }
 

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.VKType
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -31,17 +32,18 @@ internal class ExportVKVM(
     observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
     private val navigationRouter: NavigationRouter,
     private val observeAccountIcon: ObserveAccountIconUseCase,
+    private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val selected = MutableStateFlow<VKType?>(null)
 
     val state =
         combine(
             selected,
-            observeSelectedWalletAccount.require(),
+            observeSelectedWalletAccount(),
             observeAccountIcon.observeAll(),
             getVK.walletVersion,
         ) { selected, account, colors, generation ->
-            createState(selected, account, observeAccountIcon.iconOf(colors, account), generation)
+            account?.let { createState(selected, it, observeAccountIcon.iconOf(colors, it), generation) }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -90,7 +92,7 @@ internal class ExportVKVM(
         }
     }
 
-    private fun onBack() = navigationRouter.back()
+    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 }
 
 private val VKType.titleRes: Int

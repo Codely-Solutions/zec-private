@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
@@ -17,6 +18,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /**
  * Resets the selected account's stuck migration for the user-facing "Restart Migration" flow.
@@ -93,6 +95,11 @@ class RestartMigrationUseCase(
 
     private suspend fun clearCommittedPlan(accountKeyId: String, sdk: OrchardMigrationSdk) {
         sdk.clearMigration()
+        restartMigrationScheduleRepository.clearOwner(accountKeyId)
+        pendingSchedule.peek(accountKeyId)?.let { pendingSchedule.clear(accountKeyId, it) }
+        pendingKeystoneMigrationPcztsRepository.peek(accountKeyId)?.let {
+            pendingKeystoneMigrationPcztsRepository.clear(accountKeyId, it)
+        }
         // Cancel the self-rechaining background worker chain for a run that no longer exists.
         // Cascades to the dead-man's-switch alarm (MigrationDueAlarmScheduler) and the worker
         // heartbeat too — see MigrationScheduler.cancel()'s own kdoc.
@@ -104,17 +111,13 @@ class RestartMigrationUseCase(
         // MigrationTransferStateRepository.clear()'s own kdoc for why this alone is enough to
         // trigger an immediate fresh read for any active observer.
         migrationTransferStateRepository.clear(accountKeyId)
-        // A leftover Tor-failure flag would keep routing launches into the Sending recovery screen.
-        pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
-        // An unconsumed restart schedule would otherwise be reused in place of a fresh proposal.
-        restartMigrationScheduleRepository.clearOwner(accountKeyId)
-        // Both handoffs belong to the deleted run and may still hold a signed batch.
-        pendingSchedule.peek(accountKeyId)?.let { pendingSchedule.clear(accountKeyId, it) }
-        pendingKeystoneMigrationPcztsRepository.peek(accountKeyId)?.let {
-            pendingKeystoneMigrationPcztsRepository.clear(accountKeyId, it)
-        }
         // Dismiss any migration notification whose tap routes into the deleted run.
         migrationNotifier.cancel(accountKeyId)
         migrationNotifier.cancelStepDue(accountKeyId)
+        try {
+            pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
+        } catch (e: IOException) {
+            migrationLog("Migration restart Tor reminder write failed (${e.javaClass.simpleName}).")
+        }
     }
 }

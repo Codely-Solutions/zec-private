@@ -28,7 +28,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -43,6 +42,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -177,6 +177,16 @@ class ExportVKVMTest {
             assertEquals(1, router.backCount)
         }
 
+    @Test
+    fun pendingAccountHydrationKeepsBackAvailable() = runTest(dispatcher) {
+        val router = FakeNavigationRouter()
+        val vm = startedVm(account = null, router = router)
+
+        assertNull(vm.state.value)
+        vm.onBack()
+        assertEquals(1, router.backCount)
+    }
+
     private fun optionFor(
         vm: ExportVKVM,
         type: VKType
@@ -215,18 +225,20 @@ class ExportVKVMTest {
     private fun TestScope.startedVm(
         availability: Map<VKType, Boolean> =
             mapOf(VKType.INCOMING to true, VKType.FULL to true),
-        account: WalletAccount = zashiAccount(),
+        account: WalletAccount? = zashiAccount(),
         router: FakeNavigationRouter = FakeNavigationRouter(),
     ): ExportVKVM {
         val getVK =
             mockk<GetVKUseCase> {
                 every { walletVersion } returns MutableStateFlow(0L)
-                every { availability(account) } returns availability
-                every { startReview(account, 0L, any()) } returns "review-id"
+                if (account != null) {
+                    every { availability(account) } returns availability
+                    every { startReview(account, 0L, any()) } returns "review-id"
+                }
             }
         val observeSelectedWalletAccount =
             mockk<ObserveSelectedWalletAccountUseCase> {
-                every { require() } returns flowOf(account)
+                every { this@mockk() } returns MutableStateFlow(account)
             }
         val vm =
             ExportVKVM(

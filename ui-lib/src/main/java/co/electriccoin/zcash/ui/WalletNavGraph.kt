@@ -266,7 +266,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<EditAccountArgs> { EditAccountScreen(it.toRoute(), it.id) }
         composable<ScanArgs> { ScanZashiAddressScreen(it.toRoute(), it.id) }
         composable(NavigationTargets.EXPORT_PRIVATE_DATA) { WrapExportPrivateData(it.id) }
-        composable<ExportVKArgs> { ExportVKScreen() }
+        composable<ExportVKArgs> { ExportVKScreen(it.id) }
         dialogComposable<ExportVKConfirmArgs> { ExportVKConfirmScreen(it.toRoute()) }
         composable<VKDetailArgs> { VKDetailScreen(it.toRoute(), it.id) }
         composable(NavigationTargets.NOT_ENOUGH_SPACE) {

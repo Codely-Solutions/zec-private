@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
@@ -35,7 +36,6 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
-import co.electriccoin.zcash.ui.util.Quintuple
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -81,66 +81,64 @@ class ReviewTransactionVM(
 
     private val orchardWarningSheet = MutableStateFlow<ZashiConfirmationState?>(null)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private val reviewProposal = observeProposal.observeSendReview().let { published ->
-        reviewedPaymentStore?.let { store ->
-            combine(published, store.observe(args?.reviewId)) { proposal, approved ->
-                proposal?.takeIf { it === approved }
+        reviewedPaymentStore?.observe(args?.reviewId)?.flatMapLatest { approved ->
+            if (approved == null) {
+                flowOf(null)
+            } else {
+                published.map { proposal -> proposal?.takeIf { it === approved } }
             }
         } ?: published
     }
 
-    @Suppress("DestructuringDeclarationWithTooManyEntries")
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val baseState =
+    private val baseState = reviewProposal.flatMapLatest { proposal ->
+        if (proposal == null) return@flatMapLatest flowOf(null)
+        val recipient = if (proposal is ExactOutputSwapTransactionProposal) {
+            proposal.quote.destinationAddress.address
+        } else {
+            proposal.destination.address
+        }
         combine(
             combine(observeSelectedWalletAccount.require(), observeAccountIcon.observeAll()) { wallet, colors ->
                 wallet to observeAccountIcon.iconOf(colors, wallet)
             },
-            reviewProposal,
             isReceiverExpanded,
             exchangeRateRepository.state,
-            getWalletAccounts.observe()
-        ) { wallet, zecSend, isReceiverExpanded, exchangeRate, accounts ->
-            Quintuple(wallet, zecSend, isReceiverExpanded, exchangeRate, accounts)
-        }.flatMapLatest { (selected, proposal, isReceiverExpanded, exchangeRate, accounts) ->
+            getWalletAccounts.observe(),
+            observeContactByAddress(recipient)
+        ) { selected, isReceiverExpanded, exchangeRate, accounts, addressBookContact ->
             val (selectedWallet, selectedWalletIcon) = selected
-            if (proposal == null) return@flatMapLatest flowOf(null)
-            observeContactByAddress(
-                if (proposal is ExactOutputSwapTransactionProposal) {
-                    proposal.quote.destinationAddress.address
-                } else {
-                    proposal.destination.address
+            when (proposal) {
+                is Zip321TransactionProposal -> {
+                    createZip321State(
+                        transactionProposal = proposal,
+                        addressBookContact = addressBookContact,
+                        selectedWallet = selectedWallet,
+                        selectedWalletIcon = selectedWalletIcon,
+                        isReceiverExpanded = isReceiverExpanded,
+                        exchangeRateState = exchangeRate
+                    )
                 }
-            ).map { addressBookContact ->
-                when (proposal) {
-                    is Zip321TransactionProposal -> {
-                        createZip321State(
-                            transactionProposal = proposal,
-                            addressBookContact = addressBookContact,
-                            selectedWallet = selectedWallet,
-                            selectedWalletIcon = selectedWalletIcon,
-                            isReceiverExpanded = isReceiverExpanded,
-                            exchangeRateState = exchangeRate
-                        )
-                    }
 
-                    else -> {
-                        createState(
-                            transactionProposal = proposal,
-                            addressBookContact = addressBookContact,
-                            selectedWallet = selectedWallet,
-                            selectedWalletIcon = selectedWalletIcon,
-                            exchangeRateState = exchangeRate,
-                            accounts = accounts
-                        )
-                    }
+                else -> {
+                    createState(
+                        transactionProposal = proposal,
+                        addressBookContact = addressBookContact,
+                        selectedWallet = selectedWallet,
+                        selectedWalletIcon = selectedWalletIcon,
+                        exchangeRateState = exchangeRate,
+                        accounts = accounts
+                    )
                 }
             }
         }
+    }
 
     val state =
         combine(baseState, orchardWarningSheet) { base, sheet ->
-            base?.copy(orchardWarningSheet = sheet) ?: unavailableReview(navigationRouter::back)
+            base?.copy(orchardWarningSheet = sheet) ?: unavailableReview { navigationRouter.backFrom(sourceEntryId) }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
