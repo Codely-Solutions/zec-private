@@ -52,11 +52,18 @@ class QuoteRecoveryTests(unittest.TestCase):
                 saved, selection = initial, initial
                 opened, writes = [], []
 
-                def action(kind, *, text):
+                def action(kind, *, text=None):
                     nonlocal selection
-                    self.assertEqual((kind, text), ('click_text', 'Tor Protection'))
-                    selection = saved
-                    opened.append(saved)
+                    if kind == 'inspect_tor_save':
+                        self.assertIsNone(text)
+                        return {'torSaveEnabled': selection != saved}
+                    if kind == 'select_tor_setting':
+                        self.assertIn(text, ('Enable', 'Disable'))
+                        selection = text == 'Enable'
+                    else:
+                        self.assertEqual((kind, text), ('click_text', 'Tor Protection'))
+                        selection = saved
+                        opened.append(saved)
 
                 def click(text, next_text=None):
                     nonlocal saved, selection
@@ -68,9 +75,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                         saved = selection
                         writes.append(saved)
                     else:
-                        self.assertIn(text, ('Enable', 'Disable'))
-                        selection = text == 'Enable'
-                    return {'nodes': [dict(text='Save changes', enabled=selection != saved)]}
+                        self.fail(f'Unexpected ordinary click: {text}')
 
                 back = Mock()
                 self.assertIs(set_quote_tor_mode(requested, action, click, Mock(), back), requested)
@@ -81,12 +86,11 @@ class QuoteRecoveryTests(unittest.TestCase):
                 self.assertEqual([call.args[0] for call in back.call_args_list], ['Advanced Settings', 'Address Book'])
 
     def test_quote_route_requires_actual_option_state_changes(self):
-        for nodes in ([], [dict(text='Save changes', enabled=False)],
-                      [dict(text='Save changes', enabled=False)] * 2):
-            with self.subTest(nodes=nodes):
-                click = Mock(return_value={'nodes': nodes})
+        for state in ({}, {'torSaveEnabled': False}, {'torSaveEnabled': 'false'},
+                      {'nodes': [dict(text='Save changes', enabled=True)]}):
+            with self.subTest(state=state):
                 with self.assertRaisesRegex(RuntimeError, r'Tor settings did not'):
-                    set_quote_tor_mode(False, Mock(), click, Mock(), Mock())
+                    set_quote_tor_mode(False, Mock(return_value=state), Mock(), Mock(), Mock())
 
     def test_rerun_before_wallet_requires_exact_unspent_build_and_quote_history(self):
         run = dict(id=7, path=WORKFLOW, event='workflow_dispatch', head_branch='main',

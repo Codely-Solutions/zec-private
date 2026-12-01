@@ -19,6 +19,7 @@ RECOVERY_PATHS = {
     '.private/hosted_release.py', '.private/hosted_quote_probe.py', '.private/custom_release.py',
     '.private/publish.py', '.private/integrate_release.py', '.private/verify_public_release.py',
     '.private/tor_resident_ui_driver.py', '.private/size_workflow_ui_scenario.py',
+    '.private/ui-bridge/src/main/java/zec/uibridge/Bridge.java',
     '.private/test_packaging.py', '.private/test_quote_recovery.py', '.private/RELEASE-WORKFLOW.md',
     '.github/workflows/hosted-core.yml', '.private/hosted_claim.py', '.private/hosted_core.py', '.private/hosted_fixture.py',
 }

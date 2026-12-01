@@ -58,6 +58,8 @@ def run(adb, root, apks, manifest):
             text=re.sub(r'[A-Za-z0-9_:/+.-]{30,}','[test identifier]',text)[:240]
             node=dict(node,text=text,id=node.get('id',''));safe.append(node)
         state={'sequence':last,'nodes':safe,'error':response.get('error'),'residentInstrumentation':True,'versionCode':version}
+        if type(response.get('torSaveEnabled')) is bool:
+            state['torSaveEnabled'] = response['torSaveEnabled']
         (root/'ui-state.json').write_text(json.dumps(state,indent=2));return state
     try:
         ready=time.monotonic()+90

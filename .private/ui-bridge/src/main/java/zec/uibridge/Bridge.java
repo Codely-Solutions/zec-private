@@ -64,16 +64,34 @@ public final class Bridge extends Instrumentation {
   MotionEvent down=MotionEvent.obtain(t,t,MotionEvent.ACTION_DOWN,x,y,0);down.setSource(InputDevice.SOURCE_TOUCHSCREEN);if(!getUiAutomation().injectInputEvent(down,true))throw new IllegalStateException();down.recycle();
   SystemClock.sleep(70);MotionEvent up=MotionEvent.obtain(t,SystemClock.uptimeMillis(),MotionEvent.ACTION_UP,x,y,0);up.setSource(InputDevice.SOURCE_TOUCHSCREEN);if(!getUiAutomation().injectInputEvent(up,true))throw new IllegalStateException();up.recycle();
  }
+ private AccessibilityNodeInfo visibleText(String wanted) {
+  for (AccessibilityNodeInfo node : nodes()) {
+   if (node.isVisibleToUser() && text(node).equalsIgnoreCase(wanted)) return node;
+  }
+  return null;
+ }
+ private AccessibilityNodeInfo clickTarget(String wanted) {
+  AccessibilityNodeInfo node = visibleText(wanted);
+  while (node != null && !node.isClickable()) node = node.getParent();
+  return node;
+ }
  private JSONObject execute(JSONObject c) throws Exception {
   String action=c.getString("action");
   if(!action.equals("finish") && !action.equals("snapshot") && nodes().isEmpty())throw new SecurityException();
   if(action.equals("finish")){running=false;return new JSONObject().put("finished",true);}
-  if(action.equals("click_text")) {
+  if(action.equals("inspect_tor_save") || action.equals("select_tor_setting")) {
+   if (visibleText("Tor Protection") == null) throw new IllegalStateException();
+   AccessibilityNodeInfo save = clickTarget("Save changes");
+   if (save == null || acceptance(save)) throw new IllegalStateException();
+   if (action.equals("inspect_tor_save")) return snapshot().put("torSaveEnabled", save.isEnabled());
+   String option = c.getString("text");
+   if (!option.equals("Enable") && !option.equals("Disable")) throw new IllegalArgumentException();
+   AccessibilityNodeInfo target = clickTarget(option);
+   if (target == null || !target.isEnabled() || acceptance(target) ||
+       !target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new IllegalStateException();
+  } else if(action.equals("click_text")) {
    String wanted=c.getString("text"); if(wanted.toLowerCase(java.util.Locale.ROOT).contains("confirm") || wanted.toLowerCase(java.util.Locale.ROOT).contains("accept"))throw new IllegalArgumentException("Accepting quotes forbidden");
-   AccessibilityNodeInfo found=null;
-   for(AccessibilityNodeInfo n:nodes())if(n.isVisibleToUser() && text(n).equalsIgnoreCase(wanted)){found=n;break;}
-   if(found==null)throw new IllegalArgumentException("Text not visible");
-   while(found!=null && !found.isClickable())found=found.getParent();
+   AccessibilityNodeInfo found=clickTarget(wanted);
    if(found==null || !found.isEnabled() || acceptance(found))throw new IllegalArgumentException("Control disabled");
    Rect b=new Rect();found.getBoundsInScreen(b);tap(b.centerX(),b.centerY());
   } else if(action.equals("set_text")) {

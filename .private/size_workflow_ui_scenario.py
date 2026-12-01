@@ -48,19 +48,29 @@ def set_quote_tor_mode(use_tor, action, click, wait, back):
                 wait('Save changes', timeout=30)
                 return
 
-    def save_enabled(state):
-        nodes = [node for node in state['nodes'] if node['text'].casefold() == 'save changes']
-        if len(nodes) != 1 or type(nodes[0].get('enabled')) is not bool:
-            raise RuntimeError('Tor settings did not expose a unique Save changes control')
-        return nodes[0]['enabled']
+    def save_enabled():
+        # Text descendants can report enabled even when their button is disabled.
+        state = action('inspect_tor_save').get('torSaveEnabled')
+        if type(state) is not bool:
+            raise RuntimeError('Tor settings did not expose the actionable Save changes control')
+        return state
+
+    def select(option):
+        wait(option, timeout=15)
+        action('select_tor_setting', text=option)
 
     desired, opposite = ('Enable', 'Disable') if use_tor else ('Disable', 'Enable')
     click('Advanced Settings', 'Choose a Server')
     open_tor()
-    if save_enabled(click(desired)):
+    select(desired)
+    if save_enabled():
         click('Save changes', 'Advanced Settings')
         open_tor()
-    if not save_enabled(click(opposite)) or save_enabled(click(desired)):
+    select(opposite)
+    if not save_enabled():
+        raise RuntimeError('Tor settings did not enable Save changes for the opposite route')
+    select(desired)
+    if save_enabled():
         raise RuntimeError('Tor settings did not retain the requested quote route')
     back('Advanced Settings')
     back('Address Book')
