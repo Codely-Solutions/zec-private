@@ -775,7 +775,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'retained publication attestation'):
                 resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, attested))
 
-    def test_later_original_build_attempt_cannot_authorize_fresh_wallet_acceptance(self):
+    def test_later_original_build_attempt_needs_matching_quote_evidence_before_funding(self):
         original = self.recovery_run(7, OLD, dict(BUILD_JOBS, unsigned='failure', publish='skipped',
                                                   hosted_core='skipped'), ())
         later = self.rerun(original, dict(BUILD_JOBS, publish='skipped', hosted_core='skipped'))
@@ -789,7 +789,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         with patch_environment(GITHUB_RUN_ATTEMPT='1'), patch('funded_reuse.select', return_value=None), \
                 patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
                 patch('release_inputs.version_code', return_value=42):
-            with self.assertRaisesRegex(ValueError, 'Fresh wallet acceptance requires the original build attempt'):
+            with self.assertRaisesRegex(ValueError, 'Build rerun requires the original passing quote receipt'):
                 resolve(Path('.'), SOURCE, MAIN, '7', metadata)
         self.verify_receipts.assert_not_called()
 
@@ -869,6 +869,63 @@ class QuoteRecoveryTests(unittest.TestCase):
                     ))
                     delta.assert_called_once_with(Path('.'), SOURCE, OLD, MAIN, funded=True, preclaim_stage=None)
                     self.verify_receipts.assert_called_once()
+
+    def test_unspent_targeted_apk_rerun_preserves_one_fresh_wallet_acceptance(self):
+        initial_jobs = dict(BUILD_JOBS, hosted_core='skipped', publish='skipped', **{QUOTE: 'success'})
+        initial_jobs['testnet_apk / testnet'] = 'failure'
+        original = self.recovery_run(7, OLD, initial_jobs, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
+        for job in original[1]:
+            if job['conclusion'] == 'skipped':
+                job['steps'] = []
+        original[2][1]['created_at'] = '2026-11-22T08:10:00Z'
+        latest_jobs = {'admit_hosted': 'success', 'testnet_apk / testnet': 'success', 'publish': 'skipped'}
+        cases = (
+            ('unreserved', (), '', '1', None),
+            ('prior no-POST', (), '8', '1', None),
+            ('prior wallet entry', ((WALLET, 'failure'),), '', '1', 'build / ' + WALLET),
+            ('prior reservation', ((RESERVE, 'success'),), '', '1', 'build / ' + RESERVE),
+            ('entered publisher', (('publish', 'failure'),), '', '1', 'signing and publication stopped'),
+            ('repeated recovery dispatch', (), '', '2', 'fresh dispatch'),
+            ('claim ref exists', (), '', '1', 'protected funding reservation'),
+            ('linked ref exists', (), '8', '1', 'protected funding reservation'),
+            ('lost passing quotes', (), '', '1', 'original passing quote'),
+        )
+        for case, updates, preclaim_run, attempt, error in cases:
+            refs = []
+            if case == 'claim ref exists':
+                refs.append(dict(ref='refs/heads/testnet-claims/release-42'))
+            if case in ('prior no-POST', 'linked ref exists'):
+                refs.append(dict(ref='refs/heads/testnet-claims/release-42'))
+            if case == 'linked ref exists':
+                refs.append(dict(ref='refs/heads/testnet-claims/release-42-preclaim-recovery'))
+            later = self.rerun(original, dict(latest_jobs, **dict(updates)))
+            for job in later[1]:
+                if job['conclusion'] == 'skipped':
+                    job['steps'] = []
+            artifacts = original[2] if case != 'lost passing quotes' else original[2][:3]
+            first = original
+            if case == 'lost passing quotes':
+                first = original[0], [job for job in original[1] if not job['name'].endswith(QUOTE)], artifacts
+            metadata = self.recovery_metadata(first, (*later[:2], artifacts), refs=refs)
+            with self.subTest(case=case), patch_environment({'GITHUB_RUN_ATTEMPT': attempt}), \
+                    patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+                    patch('release_inputs.version_code', return_value=42), \
+                    patch('quote_recovery.unused_reservation',
+                          return_value=PreclaimReservation('d' * 40, 'preclaim-readiness')) as prior:
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run=preclaim_run)
+                    continue
+                result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run=preclaim_run)
+                self.assertEqual(result['run_missing_core'], 'true')
+                self.assertEqual(result['quote_receipt_id'], '74')
+                self.assertEqual(result['core_id'], '72')
+                require_recovery_reservation_archive('7', result['production_id'], OLD, metadata)
+                if preclaim_run:
+                    self.assertEqual(result['previous_reservation'], 'd' * 40)
+                    prior.assert_called_once()
+                else:
+                    prior.assert_not_called()
 
     def test_cancelled_initial_build_keeps_existing_funded_recovery_after_an_unsigned_rerun(self):
         original = self.recovery_run(7, OLD, dict(BUILD_JOBS, unsigned='cancelled', hosted_core='skipped'),

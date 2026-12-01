@@ -294,12 +294,14 @@ def require_recovery_reservation_archive(run_id, archive_id, controller, metadat
     require(trusted_producer(run, run_id, maintenance=True) and run['head_sha'] == controller,
             'Recovery reservation requires the original build controller')
     # A funded wallet job can run for up to 44 minutes before publication starts.
-    retained_id, _ = UnpublishedRun(metadata, run, original=True).retained(
-        ARTIFACTS['production_id'], first_attempt=True, publication_delay_minutes=44)
+    history = UnpublishedRun(metadata, run, original=True)
+    retained_id, producer = history.retained(ARTIFACTS['production_id'], publication_delay_minutes=44)
     require(retained_id == archive_id, 'Recovery reservation archive differs from the admitted production ID')
+    if producer['run_attempt'] > 1:
+        require_unused_build_rerun(history)
 
 
-def require_funded_build_rerun(root, source, controller, history, metadata, *, signing):
+def require_funded_build_rerun(root, source, controller, history, metadata, prior, *, signing):
     from funded_reuse import select
     from hosted_claim import PREFIX
     from release_inputs import version_code
@@ -309,22 +311,26 @@ def require_funded_build_rerun(root, source, controller, history, metadata, *, s
     history.state('admit_hosted', ('success',))
     history.state('unsigned', ('failure',))
     history.state('hosted_core', ('skipped',))
-    require(not history.contains(*WALLET_RECEIPTS), 'Build rerun already has wallet acceptance evidence')
-    for number in history.jobs:
-        for role in ('hosted_core / reserve', 'hosted_core / wallet'):
-            job = history.job(role, number)
-            require(history.state(role, (None, 'skipped'), attempt=number) is None or not job.get('steps'),
-                    'Build rerun already entered wallet acceptance')
-        require(stopped_build_publisher(history.job('publish', number)),
-                'Build rerun does not prove signing and publication stopped')
-    prior = select(source, history.run['head_sha'], metadata, root=root)
-    require(prior is not None, 'Fresh wallet acceptance requires the original build attempt')
+    require_unused_build_rerun(history)
     require(prior == select(source, controller, metadata, root=root),
             'Build rerun must retain the original funded evidence and upgrade fixture')
     ref = PREFIX + 'release-' + str(version_code(root, source))
     reservations = metadata.api('/git/matching-refs/' + ref.removeprefix('refs/'))
     require(not any(row['ref'] in (ref, ref + '-preclaim-recovery') for row in reservations),
             'This release already has a protected funding reservation')
+
+
+def require_unused_build_rerun(history):
+    require(history.run['run_attempt'] > 1, 'Expected an original APK-producing run with a build rerun')
+    require(not history.contains(*WALLET_RECEIPTS), 'Build rerun already has wallet acceptance evidence')
+    for number in history.jobs:
+        history.state('admit_hosted', ('success',), attempt=number)
+        for role in ('hosted_core / reserve', 'hosted_core / wallet'):
+            job = history.job(role, number)
+            require(history.state(role, (None, 'skipped'), attempt=number) is None or not job.get('steps'),
+                    'Build rerun already entered wallet acceptance')
+        require(stopped_build_publisher(history.job('publish', number)),
+                'Build rerun does not prove signing and publication stopped')
 
 
 def stopped_build_publisher(job):
@@ -380,9 +386,16 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         key: history.retained(name, publication_delay_minutes=0 if key == 'production_id' and not signing else None)
         for key, name in ARTIFACTS.items() if key != 'core_receipt_id'
     }
-    funded_build_rerun = (not same and not core_run and initial['conclusion'] == 'failure'
-                          and wallet in (None, 'skipped') and state('hosted_core') == 'skipped'
-                          and builds['production_id'][1]['run_attempt'] > 1)
+    later_build = any(job['run_attempt'] > 1 for _, job in builds.values())
+    prior_funded = None
+    if (later_build and not same and not core_run and initial['conclusion'] == 'failure'
+            and wallet in (None, 'skipped') and state('hosted_core') == 'skipped'
+            and builds['production_id'][1]['run_attempt'] > 1):
+        from funded_reuse import select
+
+        prior_funded = select(source, original, metadata, root=root)
+    funded_build_rerun = prior_funded is not None
+    fresh_build_rerun = False
     outputs = {'original_controller': original, **{key: value[0] for key, value in builds.items()}}
     if wallet == 'success':
         verify_receipt_delta(root, original, controller, 'Wallet')
@@ -397,7 +410,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     if funded_build_rerun:
         require(not preclaim_run and not quote_run,
                 'Build rerun recovery uses the original evidence without overrides')
-        require_funded_build_rerun(root, source, controller, history, metadata, signing=signing)
+        require_funded_build_rerun(root, source, controller, history, metadata, prior_funded, signing=signing)
         funded = True
     elif core_run:
         require(wallet != 'success' and core_run != run_id and not history.contains(*WALLET_RECEIPTS),
@@ -436,8 +449,13 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
             prefixes = tuple(hosted_release_job_names(history.run['path'], 'hosted_core /'))
             require(not any(job['name'].startswith(prefixes) for job in history.jobs[1]),
                     'Skipped-wallet recovery requires no previous wallet execution')
-        require(all(job['run_attempt'] == 1 for _, job in builds.values()),
-                'Fresh wallet acceptance requires the original build attempt')
+        if later_build:
+            require(not original_preclaim and initial['conclusion'] == run['conclusion'] == 'failure',
+                    'Fresh wallet build rerun needs a failed run that never entered wallet acceptance')
+            require(signing or os.environ.get('GITHUB_RUN_ATTEMPT') == '1',
+                    'Wallet recovery requires a fresh dispatch')
+            require_unused_build_rerun(history)
+            fresh_build_rerun = True
         from hosted_claim import PREFIX
         from release_inputs import version_code
 
@@ -464,7 +482,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         require(not quote_run, 'The original run already has a passing quote receipt')
         outputs.update(quote_receipt_id=history.retained('hosted-quote-receipt', QUOTE_JOBS[0])[0],
                        quote_controller=original, quote_run=int(run_id))
-    if funded_build_rerun:
+    if funded_build_rerun or fresh_build_rerun:
         require('quote_receipt_id' in outputs, 'Build rerun requires the original passing quote receipt')
     if quote_run:
         outputs.update(resolve_quotes(root, source, controller, original, quote_run, metadata, original_run=run_id,
