@@ -15,6 +15,7 @@ import co.electriccoin.zcash.ui.common.usecase.RemoveViewOnlyAccountUseCase
 import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
 import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
+import co.electriccoin.zcash.ui.screen.error.showFrom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -100,7 +101,7 @@ internal class RemoveVKAccountVM(
                     return@launch
                 } catch (e: Exception) {
                     isRemoving.update { false }
-                    if (ownsEntry()) navigateToError(ErrorArgs.General(e))
+                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = ownsEntry)
                     return@launch
                 }
                 if (!removed) {

@@ -270,12 +270,36 @@ class RemoveVKAccountVMTest {
         coVerify(exactly = 1) { removeViewOnlyAccount(any(), any()) }
     }
 
-    private fun vm(accountKeyId: String = ViewOnlyAccountFixtures.viewOnlyKeyId, sourceEntryId: String? = null) =
+    @Test
+    fun aDelayedRemovalErrorCannotOpenAfterLeavingItsVisit() = runTest {
+        val original = ActiveNavigationEntry(id = "remove", route = "Remove")
+        currentEntry.value = original
+        coEvery { removeViewOnlyAccount(any(), any()) } throws IllegalStateException("Deletion unavailable")
+        val queued = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { navigationRouter.custom(capture(queued)) } answers {}
+        val vm = vm(sourceEntryId = original.id, errorNavigation = NavigateToErrorUseCase(navigationRouter))
+        collect(vm)
+        assertNotNull(vm.state.value).removeButton.onClick()
+        runCurrent()
+
+        val command = assertIs<NavigationCommand.ForEntry>(queued.captured(null))
+        assertEquals(original.id, command.sourceEntryId)
+        assertTrue(command.isStillAllowed())
+        currentEntry.value = original.copy(routeActivation = 1)
+        assertFalse(command.isStillAllowed())
+        verify(exactly = 0) { navigationRouter.forward(any()) }
+    }
+
+    private fun vm(
+        accountKeyId: String = ViewOnlyAccountFixtures.viewOnlyKeyId,
+        sourceEntryId: String? = null,
+        errorNavigation: NavigateToErrorUseCase = navigateToError,
+    ) =
         RemoveVKAccountVM(
             args = RemoveVKAccountArgs(accountKeyId),
             getViewOnlyAccount = GetViewOnlyAccountUseCase(ViewOnlyAccountFixtures.getWalletAccounts(accounts)),
             removeViewOnlyAccount = removeViewOnlyAccount,
-            navigateToError = navigateToError,
+            navigateToError = errorNavigation,
             navigationRouter = navigationRouter,
             sourceEntryId = sourceEntryId,
         )
