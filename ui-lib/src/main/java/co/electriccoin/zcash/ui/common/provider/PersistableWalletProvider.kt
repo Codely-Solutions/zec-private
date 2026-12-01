@@ -97,6 +97,7 @@ interface WalletServerSelectionProvider {
 
 class PersistableWalletProviderImpl(
     private val preferenceHolder: EncryptedPreferenceProvider,
+    private val endpoints: LightWalletEndpointProvider,
     private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
     resetProgressStore: ResetProgressStore? = null,
     private val standardPreferences: StandardPreferenceProvider? = null,
@@ -143,13 +144,14 @@ class PersistableWalletProviderImpl(
     }.distinctUntilChanged()
 
     override val serverSelection =
-        records.map { (_, result) -> result.getOrNull()?.serverSelection(preferenceHolder) }.distinctUntilChanged()
+        records.map { (_, result) -> result.getOrNull()?.serverSelection(preferenceHolder, endpoints) }
+            .distinctUntilChanged()
 
     override fun retryRead() {
         readRequests.update { it + 1 }
     }
 
-    override suspend fun getServerSelection() = currentRecord()?.serverSelection(preferenceHolder)
+    override suspend fun getServerSelection() = currentRecord()?.serverSelection(preferenceHolder, endpoints)
 
     override suspend fun store(persistableWallet: PersistableWallet) {
         walletWriteAccess.replaceWallet {
@@ -180,7 +182,18 @@ class PersistableWalletProviderImpl(
             ) {
                 false
             } else {
-                persistableWalletStorageProvider.storeIfAllowed(current.copy(wallet = replacement)) {
+                val retiredReplacement = if (current.wallet.endpoint != replacement.endpoint) {
+                    endpoints.replacementForRetiredEndpoint(current.wallet.endpoint)
+                } else {
+                    null
+                }
+                val mode = if (retiredReplacement == replacement.endpoint) {
+                    current.serverSelection(preferenceHolder, endpoints).isAutomatic
+                } else {
+                    current.isAutomatic
+                }
+                val updated = current.copy(wallet = replacement, isAutomatic = mode)
+                persistableWalletStorageProvider.storeIfAllowed(updated) {
                     walletWriteAccess.permits(version)
                 }
             }
@@ -197,7 +210,9 @@ class PersistableWalletProviderImpl(
         walletWriteAccess.withSdkRecovery(version) {
             walletWriteAccess.write(version) {
                 val current = persistableWalletStorageProvider.get()
-                if (current == null || (expected != null && current.serverSelection(preferenceHolder) != expected)) {
+                if (current == null ||
+                    (expected != null && current.serverSelection(preferenceHolder, endpoints) != expected)
+                ) {
                     false
                 } else {
                     currentCoroutineContext().ensureActive()
@@ -226,7 +241,9 @@ class PersistableWalletProviderImpl(
             walletWriteAccess.write(version) {
                 val current = persistableWalletStorageProvider.get() ?: return@write
                 if (stillUsesEngine() && current.wallet.walletInitMode == expected.walletInitMode &&
-                    current.wallet.matchesPersistedSnapshot(expected)
+                    current.wallet.matchesPersistedSnapshot(
+                        expected, endpoints.replacementForRetiredEndpoint(expected.endpoint)
+                    )
                 ) {
                     currentCoroutineContext().ensureActive()
                     withContext(NonCancellable) {
@@ -249,11 +266,19 @@ class PersistableWalletProviderImpl(
         if (readsSuppressed?.value == true) null else persistableWalletStorageProvider.get()
 }
 
-private suspend fun WalletRecord.serverSelection(preferenceHolder: EncryptedPreferenceProvider) =
-    WalletServerSelection(
-        endpoint = wallet.endpoint,
-        isAutomatic = isAutomatic ?: LEGACY_SERVER_SELECTION_AUTOMATIC.getValue(preferenceHolder())
-    )
+private suspend fun WalletRecord.serverSelection(
+    preferenceHolder: EncryptedPreferenceProvider,
+    endpoints: LightWalletEndpointProvider,
+): WalletServerSelection {
+    val mode = isAutomatic ?: LEGACY_SERVER_SELECTION_AUTOMATIC.getValue(preferenceHolder())
+    val replacement = endpoints.replacementForRetiredEndpoint(wallet.endpoint)
+    // A retired, unbundled host with no recorded mode previously behaved as manual.
+    return if (replacement == null) {
+        WalletServerSelection(wallet.endpoint, mode)
+    } else {
+        WalletServerSelection(replacement, mode ?: false)
+    }
+}
 
 private fun WalletRecord.sdkAdmission(standard: StandardPreferenceProvider?): Flow<Boolean> {
     val hasAcceptedSetup = setupMode != null || wallet.walletInitMode != WalletInitMode.ExistingWallet
@@ -279,9 +304,12 @@ private fun PersistableWalletStorageProviderImpl.observeRecords(suppressed: Bool
         }
     }
 
-private fun PersistableWallet.matchesPersistedSnapshot(expected: PersistableWallet): Boolean =
+private fun PersistableWallet.matchesPersistedSnapshot(
+    expected: PersistableWallet,
+    retiredReplacement: LightWalletEndpoint? = null,
+): Boolean =
     network == expected.network && seedPhrase == expected.seedPhrase &&
-        birthday == expected.birthday && endpoint == expected.endpoint
+        birthday == expected.birthday && (endpoint == expected.endpoint || endpoint == retiredReplacement)
 
 private val LEGACY_SERVER_SELECTION_AUTOMATIC = NullableBooleanPreferenceDefault(
     PreferenceKey("is_server_selection_automatic")

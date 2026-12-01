@@ -8,8 +8,10 @@ import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.MigrationGateBypassStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.provider.effectiveEndpoint
 import co.electriccoin.zcash.work.MigrationAccountRetirement
 import kotlinx.coroutines.CancellationException
 
@@ -45,6 +47,7 @@ class GetOrchardMigrationSdkUseCase(
     private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
     private val accountDataSource: AccountDataSource,
     private val gateBypassStorage: MigrationGateBypassStorageProvider,
+    private val endpoints: LightWalletEndpointProvider,
 ) {
     /** Resolves the SDK for the currently selected wallet account. */
     suspend operator fun invoke(): OrchardMigrationSdk =
@@ -124,7 +127,7 @@ class GetOrchardMigrationSdkUseCase(
             .new(
                 appContext = context,
                 zcashNetwork = wallet.network,
-                lightWalletEndpoint = wallet.endpoint,
+                lightWalletEndpoint = endpoints.effectiveEndpoint(wallet.endpoint),
                 account = account.sdkAccount.accountUuid,
             ).also {
                 if (BuildConfig.DEBUG) {

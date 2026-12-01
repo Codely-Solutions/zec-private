@@ -371,7 +371,9 @@ class ChooseServerVMTest {
             coEvery { validateServerEndpoint(any(), corrected) } returns ServerValidation.Valid
         }
         private val encryptedPreferences = disk.open()
-        val walletProvider = PersistableWalletProviderImpl(encryptedPreferences, writeAccess)
+        val walletProvider = PersistableWalletProviderImpl(
+            encryptedPreferences, LightWalletEndpointProvider(RuntimeEnvironment.getApplication()), writeAccess
+        )
         val torPreference = IsTorEnabledStorageProviderImpl(encryptedPreferences)
         private val repository = mockk<WalletRepository> {
             every { fastestEndpoints } returns MutableStateFlow(FastestServersState(listOf(bundled), false))

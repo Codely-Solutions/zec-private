@@ -1,16 +1,16 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.provider.WalletServerSelectionProvider
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
 class GetSelectedEndpointUseCase(
-    private val persistableWalletProvider: PersistableWalletProvider
+    private val walletServerSelectionProvider: WalletServerSelectionProvider
 ) {
     fun observe() =
-        persistableWalletProvider.persistableWallet
+        walletServerSelectionProvider.serverSelection
             .map { it?.endpoint }
             .distinctUntilChanged()
 
-    suspend operator fun invoke() = persistableWalletProvider.getPersistableWallet()?.endpoint
+    suspend operator fun invoke() = walletServerSelectionProvider.getServerSelection()?.endpoint
 }

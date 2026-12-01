@@ -107,7 +107,7 @@ class OnMigrationSyncCompletedUseCaseTest {
             coEvery { getAllAccounts() } coAnswers { awaitCancellation() }
         }
         val access = WalletWriteAccess()
-        val resolver = GetOrchardMigrationSdkUseCase(mockk(), mockk(), mockk(), accounts, mockk())
+        val resolver = GetOrchardMigrationSdkUseCase(mockk(), mockk(), mockk(), accounts, mockk(), mockk())
         val reconcile = OnMigrationSyncCompletedUseCase(
             getOrchardMigrationSdk = resolver,
             migrationNotifier = mockk(),

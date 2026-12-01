@@ -53,7 +53,7 @@ class MigrationRecoveryResetFenceTest {
             every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
         }
         val wallet = mockk<PersistableWalletProvider>()
-        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk())
+        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk(), mockk())
 
         assertNull(resolver.fromHydratedAccounts("00000000000040008000000000000151"))
 

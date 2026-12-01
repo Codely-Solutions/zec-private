@@ -19,6 +19,7 @@ import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.common.model.OnboardingState
 import co.electriccoin.zcash.ui.common.provider.DirectorySync
+import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProviderImpl
 import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailability
 import co.electriccoin.zcash.ui.common.provider.StoredWalletDecodeException
@@ -106,7 +107,7 @@ class WalletSdkInputCommitTest {
             coEvery { this@mockk.invoke() } returns backing
         }
         val access = WalletWriteAccess()
-        val walletProvider = PersistableWalletProviderImpl(encrypted, access)
+        val walletProvider = PersistableWalletProviderImpl(encrypted, endpointProvider(), access)
         val openings = mutableListOf<Long>()
         backgroundScope.launch {
             walletProvider.sdkWalletReads.collect { if (it.wallet != null) openings += access.token() }
@@ -356,6 +357,51 @@ class WalletSdkInputCommitTest {
         assertEquals(listOf<WalletInitMode?>(null, WalletInitMode.RestoreWallet), opens)
     }
 
+    @Test
+    fun retiredEndpointNormalizationKeepsManualRoutingAndCompletesTheSameProvisioning() = runTest {
+        val retired = candidate.copy(endpoint = LightWalletEndpoint("eu2.zec.stardust.rest", 443, true))
+        val storage = CommitFixture().apply { failCommit = false }
+        val wallets = provider(storage)
+        wallets.store(retired)
+        val generation = wallets.writeVersion
+        val selection = WalletServerSelection(candidate.endpoint, isAutomatic = false)
+        assertEquals(retired, wallets.getPersistableWallet())
+        assertEquals(selection, wallets.getServerSelection())
+        assertEquals(selection, wallets.serverSelection.first())
+        val engine = mockk<Synchronizer> { every { network } returns candidate.network }
+        val account = mockk<Account> {
+            every { hdAccountIndex } returns Zip32AccountIndex.new(0)
+            every { keySource } returns "zashi"
+            every { ufvk } returns "matching-test-key"
+        }
+        val transport = WalletSdkTransportGate()
+        val walletTransport = WalletTransportAccess(transport)
+        val provisioning = WalletProvisioning(wallets, transport, walletTransport)
+        val derived = CompletableDeferred<Unit>()
+        val resume = CompletableDeferred<Unit>()
+        val confirmation = launch {
+            provisioning.confirm(engine, listOf(account), "zashi", { true }) {
+                assertEquals(retired, it)
+                derived.complete(Unit)
+                resume.await()
+                "matching-test-key"
+            }
+        }
+
+        derived.await()
+        assertTrue(wallets.storeIfCurrent(retired, candidate, generation))
+        assertEquals(selection, wallets.getServerSelection())
+        assertFalse(walletTransport.isRetired(engine))
+        resume.complete(Unit)
+        confirmation.join()
+
+        val cold = provider(CommitFixture(storage.durable))
+        assertEquals(candidate.copy(walletInitMode = WalletInitMode.ExistingWallet), cold.getPersistableWallet())
+        assertEquals(WalletInitMode.NewWallet, cold.getSetupMode())
+        assertEquals(selection, cold.getServerSelection())
+        assertTrue(walletTransport.isRetired(engine))
+    }
+
     private suspend fun TestScope.assertUncommitted(
         walletProvider: PersistableWalletProviderImpl,
         sdkWallets: List<PersistableWallet?>,
@@ -388,9 +434,14 @@ class WalletSdkInputCommitTest {
         val android = AndroidPreferenceProvider(storage.preferences, StandardTestDispatcher(testScheduler))
         val encryptedHolder = mockk<EncryptedPreferenceProvider> { coEvery { this@mockk.invoke() } returns android }
         return PersistableWalletProviderImpl(
-            encryptedHolder, walletWriteAccess = access, resetProgressStore = resetProgressStore,
+            encryptedHolder, endpointProvider(), walletWriteAccess = access, resetProgressStore = resetProgressStore,
             standardPreferences = standardPreferences,
         )
+    }
+
+    private fun endpointProvider() = mockk<LightWalletEndpointProvider> {
+        every { getDefaultEndpoint() } returns candidate.endpoint
+        every { getDecommissionedHosts() } returns setOf("eu2.zec.stardust.rest", "jp.zec.stardust.rest")
     }
 
     /** Like SharedPreferences, publishes the new in-memory value even on a failed disk commit. */
@@ -411,6 +462,7 @@ class WalletSdkInputCommitTest {
 
         val preferences = mockk<SharedPreferences> {
             every { getString(any(), null) } answers { cached }
+            every { getString("is_server_selection_automatic", null) } returns null
             every { registerOnSharedPreferenceChangeListener(any()) } answers { listeners.add(firstArg()) }
             every { unregisterOnSharedPreferenceChangeListener(any()) } answers { listeners.remove(firstArg()) }
         }

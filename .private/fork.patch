@@ -8181,13 +8181,18 @@ index d4aee1768..d91d2959a 100644
 +        error("Could not read the Tor protection setting")
 +    }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
-index 218b10420..5b358c140 100644
+index 218b10420..8cee39320 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
-@@ -12,0 +13,2 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+@@ -10,0 +11 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
++import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
+@@ -12,0 +14,3 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
++import co.electriccoin.zcash.ui.common.provider.effectiveEndpoint
 +import co.electriccoin.zcash.work.MigrationAccountRetirement
 +import kotlinx.coroutines.CancellationException
-@@ -49 +51,6 @@ class GetOrchardMigrationSdkUseCase(
+@@ -45,0 +50 @@ class GetOrchardMigrationSdkUseCase(
++    private val endpoints: LightWalletEndpointProvider,
+@@ -49 +54,6 @@ class GetOrchardMigrationSdkUseCase(
 -        buildFor(getSelectedWalletAccount())
 +        getSelectedWalletAccount().let { account ->
 +            check(!MigrationAccountRetirement.blocks(account.sdkAccount.accountUuid.toStorageKeyId())) {
@@ -8195,9 +8200,9 @@ index 218b10420..5b358c140 100644
 +            }
 +            buildFor(account)
 +        }
-@@ -55,0 +63 @@ class GetOrchardMigrationSdkUseCase(
+@@ -55,0 +66 @@ class GetOrchardMigrationSdkUseCase(
 +    @Suppress("TooGenericExceptionCaught") // Workers retry temporary storage and native SDK acquisition errors.
-@@ -57,7 +65,24 @@ class GetOrchardMigrationSdkUseCase(
+@@ -57,7 +68,24 @@ class GetOrchardMigrationSdkUseCase(
 -        persistableWalletProvider.getPersistableWallet()
 -            ?: return MigrationSdkLookup.Gone // the wallet itself was deleted
 -        val accounts = runCatching { accountDataSource.getAllAccounts() }.getOrNull()
@@ -8229,7 +8234,7 @@ index 218b10420..5b358c140 100644
 +            account == null -> MigrationSdkLookup.Gone
 +            else -> MigrationSdkLookup.Ready(buildFor(account))
 +        }
-@@ -73,7 +98,20 @@ class GetOrchardMigrationSdkUseCase(
+@@ -73,7 +101,20 @@ class GetOrchardMigrationSdkUseCase(
 -    suspend operator fun invoke(accountKeyId: String): OrchardMigrationSdk? {
 -        val account =
 -            accountDataSource.getAllAccounts().findByAccountKeyId(accountKeyId) ?: run {
@@ -8257,7 +8262,10 @@ index 218b10420..5b358c140 100644
 +            val sdk = buildFor(account)
 +            MigrationAccountRetirement.admit(accountKeyId) { sdk }
 +        }
-@@ -112,0 +151,3 @@ sealed interface MigrationSdkLookup {
+@@ -89 +130 @@ class GetOrchardMigrationSdkUseCase(
+-                lightWalletEndpoint = wallet.endpoint,
++                lightWalletEndpoint = endpoints.effectiveEndpoint(wallet.endpoint),
+@@ -112,0 +154,3 @@ sealed interface MigrationSdkLookup {
 +    /** Account removal owns stop and rollback; the worker must leave its wake record intact. */
 +    data object RemovalManaged : MigrationSdkLookup
 +
@@ -14140,7 +14148,7 @@ index 698a60fbd..d8c5fedfc 100644
 +        }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationAppHooksResetTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationAppHooksResetTest.kt
 new file mode 100644
-index 000000000..90139b280
+index 000000000..4e611c7d1
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationAppHooksResetTest.kt
 @@ -0,0 +1,535 @@
@@ -14294,7 +14302,7 @@ index 000000000..90139b280
 +        )
 +        mockkConstructor(MigrationScheduler::class)
 +        try {
-+            val sdk = GetOrchardMigrationSdkUseCase(mockk(), mockk(), mockk(), mockk(), mockk())
++            val sdk = GetOrchardMigrationSdkUseCase(mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
 +            var queuedWake: String? = "existing wake"
 +
 +            assertFailsWith<IllegalStateException> {
@@ -15863,7 +15871,7 @@ index 72c0afaaa..37149e174 100644
 +            pendingSchedule = PendingMigrationScheduleRepositoryImpl(),
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationRecoveryResetFenceTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationRecoveryResetFenceTest.kt
 new file mode 100644
-index 000000000..2314fb41b
+index 000000000..a96bc0462
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationRecoveryResetFenceTest.kt
 @@ -0,0 +1,173 @@
@@ -15922,7 +15930,7 @@ index 000000000..2314fb41b
 +            every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
 +        }
 +        val wallet = mockk<PersistableWalletProvider>()
-+        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk())
++        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk(), mockk())
 +
 +        assertNull(resolver.fromHydratedAccounts("00000000000040008000000000000151"))
 +
@@ -16060,7 +16068,7 @@ index 420a39203..ce19709b1 100644
 -                    coEvery { this@mockk() } returns sdk
 +                    coEvery { this@mockk("account-1") } returns sdk
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/OnMigrationSyncCompletedUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/OnMigrationSyncCompletedUseCaseTest.kt
-index b1ea58ea9..5262f49f4 100644
+index b1ea58ea9..d15b6cef2 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/OnMigrationSyncCompletedUseCaseTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/OnMigrationSyncCompletedUseCaseTest.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -16167,7 +16175,7 @@ index b1ea58ea9..5262f49f4 100644
 +            coEvery { getAllAccounts() } coAnswers { awaitCancellation() }
 +        }
 +        val access = WalletWriteAccess()
-+        val resolver = GetOrchardMigrationSdkUseCase(mockk(), mockk(), mockk(), accounts, mockk())
++        val resolver = GetOrchardMigrationSdkUseCase(mockk(), mockk(), mockk(), accounts, mockk(), mockk())
 +        val reconcile = OnMigrationSyncCompletedUseCase(
 +            getOrchardMigrationSdk = resolver,
 +            migrationNotifier = mockk(),
@@ -16334,6 +16342,73 @@ index f030dbba0..e8cc54ea2 100644
 +            restarting.cancel()
 +            drained.complete(Unit)
 +            restarting.join()
+diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RetiredMigrationEndpointTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RetiredMigrationEndpointTest.kt
+new file mode 100644
+index 000000000..7b9d71825
+--- /dev/null
++++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RetiredMigrationEndpointTest.kt
+@@ -0,0 +1,61 @@
++package co.electriccoin.zcash.ui.common.usecase
++
++import android.content.Context
++import cash.z.ecc.android.sdk.OrchardMigrationSdk
++import cash.z.ecc.android.sdk.fixture.AccountFixture
++import cash.z.ecc.android.sdk.model.PersistableWallet
++import cash.z.ecc.android.sdk.model.ZcashNetwork
++import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
++import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.model.toStorageKeyId
++import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
++import co.electriccoin.zcash.ui.common.provider.MigrationGateBypassStorageProvider
++import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.mockkObject
++import io.mockk.unmockkObject
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.test.runTest
++import java.util.UUID
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++class RetiredMigrationEndpointTest {
++    @Test
++    fun workerUsesTheEffectiveServerAndTheRecordedAccount() = runTest {
++        val context = mockk<Context>()
++        val retired = LightWalletEndpoint("eu2.zec.stardust.rest", 443, true)
++        val fallback = LightWalletEndpoint("zec.rocks", 443, true)
++        val candidate = mockk<PersistableWallet> {
++            every { network } returns ZcashNetwork.Mainnet
++            every { endpoint } returns retired
++        }
++        val wallet = mockk<PersistableWalletProvider> {
++            coEvery { getPersistableWallet() } returns candidate
++            coEvery { requirePersistableWallet() } returns candidate
++        }
++        val id = AccountFixture.new(accountUuid = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff"))
++        val selected = mockk<WalletAccount> { every { sdkAccount } returns id }
++        val accounts = mockk<AccountDataSource> { every { allAccounts } returns MutableStateFlow(listOf(selected)) }
++        val gate = mockk<MigrationGateBypassStorageProvider> { coEvery { isEnabled() } returns false }
++        val endpoints = mockk<LightWalletEndpointProvider> {
++            every { getDecommissionedHosts() } returns setOf(retired.host)
++            every { getDefaultEndpoint() } returns fallback
++        }
++        val resolver = GetOrchardMigrationSdkUseCase(context, wallet, mockk(), accounts, gate, endpoints)
++        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
++        mockkObject(OrchardMigrationSdk.Companion)
++        try {
++            coEvery { OrchardMigrationSdk.new(context, ZcashNetwork.Mainnet, fallback, id.accountUuid) } returns sdk
++
++            assertEquals(MigrationSdkLookup.Ready(sdk), resolver.lookup(id.accountUuid.toStorageKeyId()))
++            coVerify(exactly = 1) { OrchardMigrationSdk.new(context, ZcashNetwork.Mainnet, fallback, id.accountUuid) }
++        } finally {
++            unmockkObject(OrchardMigrationSdk.Companion)
++        }
++    }
++}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCaseTest.kt
 new file mode 100644
 index 000000000..e6d45af11
@@ -20658,7 +20733,7 @@ index 3058ae187..a2f0537b2 100644
 +            // MigrationWorker.doWork() acknowledges NextWake before returning success. SUCCESS
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerOwnershipTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerOwnershipTest.kt
 new file mode 100644
-index 000000000..389866327
+index 000000000..ab479e509
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerOwnershipTest.kt
 @@ -0,0 +1,575 @@
@@ -21170,7 +21245,7 @@ index 000000000..389866327
 +        val wallet = mockk<PersistableWalletProvider> {
 +            coEvery { getPersistableWallet() } throws IOException("Wallet store temporarily unavailable") andThen null
 +        }
-+        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), mockk(), mockk())
++        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), mockk(), mockk(), mockk())
 +        val owner = "temporarily-unavailable-owner"
 +
 +        assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(owner))
@@ -21189,7 +21264,7 @@ index 000000000..389866327
 +            every { allAccounts } returns snapshot
 +            coEvery { getAllAccounts() } coAnswers { awaitCancellation() }
 +        }
-+        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk())
++        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk(), mockk())
 +
 +        withTimeout(1.seconds) {
 +            assertEquals(MigrationSdkLookup.NotReady, resolver.lookup("cold-owner"))
@@ -47670,28 +47745,31 @@ index 437a43f3c..c92e4cd51 100644
 +                    }
 +                }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSource.kt
-index cd30d81f4..a5724248a 100644
+index cd30d81f4..f86808413 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSource.kt
-@@ -23,0 +24 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -21,0 +22 @@ import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
++import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
+@@ -23,0 +25,2 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
-@@ -29,0 +31 @@ import kotlinx.coroutines.currentCoroutineContext
++import co.electriccoin.zcash.ui.common.provider.effectiveEndpoint
+@@ -29,0 +33 @@ import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.delay
-@@ -30,0 +33 @@ import kotlinx.coroutines.ensureActive
+@@ -30,0 +35 @@ import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.joinAll
-@@ -31,0 +35 @@ import kotlinx.coroutines.launch
+@@ -31,0 +37 @@ import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withTimeoutOrNull
-@@ -32,0 +37,2 @@ import java.util.UUID
+@@ -32,0 +39,2 @@ import java.util.UUID
 +import kotlin.time.Duration.Companion.milliseconds
 +import kotlin.time.Duration.Companion.seconds
-@@ -67 +73 @@ interface GiftCardDataSource {
+@@ -67 +75 @@ interface GiftCardDataSource {
 -     * shielded address.
 +     * shielded address. [beforeSubmission] is called after preparation, just before entering the SDK's redeem call.
-@@ -77 +83,2 @@ interface GiftCardDataSource {
+@@ -77 +85,2 @@ interface GiftCardDataSource {
 -        toAddress: String
 +        toAddress: String,
 +        beforeSubmission: () -> Unit = {},
-@@ -86,0 +94,9 @@ interface GiftCardDataSource {
+@@ -86,0 +96,9 @@ interface GiftCardDataSource {
 +    /**
 +     * Waits for queued card wallet closures and confirms that their files were removed within a bounded wait.
 +     * A failed SDK close leaves reset blocked until the process, and its SDK state, are restarted.
@@ -47701,60 +47779,62 @@ index cd30d81f4..a5724248a 100644
 +    /** Called while a transport settings writer prevents new gift operations from starting. */
 +    suspend fun canChangeTorMode(): Boolean
 +
-@@ -135,0 +152 @@ data class StoredCardWallet(
+@@ -135,0 +154 @@ data class StoredCardWallet(
 +@Suppress("TooManyFunctions") // Route selection and closure share ownership of the SDK gift wallet.
-@@ -140,0 +158 @@ class GiftCardDataSourceImpl(
+@@ -137,0 +157 @@ class GiftCardDataSourceImpl(
++    private val endpoints: LightWalletEndpointProvider,
+@@ -140,0 +161 @@ class GiftCardDataSourceImpl(
 +    private val walletTransport: WalletTransportAccess = WalletTransportAccess(),
-@@ -144 +162 @@ class GiftCardDataSourceImpl(
+@@ -144 +165 @@ class GiftCardDataSourceImpl(
 -    /** Guards [cards] and [closeJobs]. */
 +    /** Guards held cards and card-wallet closure records. */
-@@ -152 +170,5 @@ class GiftCardDataSourceImpl(
+@@ -152 +173,5 @@ class GiftCardDataSourceImpl(
 -    override suspend fun parse(link: String): ParsedGiftCard {
 +    private val closedWallets = mutableSetOf<StoredCardWallet>()
 +    private var closeFailed = false
 +
 +    @Suppress("TooGenericExceptionCaught")
 +    override suspend fun parse(link: String): ParsedGiftCard = walletTransport.whileOperating {
-@@ -160,2 +182,11 @@ class GiftCardDataSourceImpl(
+@@ -160,2 +185,11 @@ class GiftCardDataSourceImpl(
 -        if (card.network != wallet.network) throw GiftCardException.WrongNetwork()
 -        val redeemer = newRedeemer(card, wallet.network, wallet.endpoint)
 +        val route =
 +            try {
 +                if (card.network != wallet.network) throw GiftCardException.WrongNetwork()
 +                newRedeemer(
-+                    application, card, wallet.network, wallet.endpoint,
++                    application, card, wallet.network, endpoints.effectiveEndpoint(wallet.endpoint),
 +                    usesTor = isTorEnabledStorageProvider.get() == true
 +                )
 +            } catch (e: Exception) {
 +                card.wipe()
 +                throw e
 +            }
-@@ -164 +195 @@ class GiftCardDataSourceImpl(
+@@ -164 +198 @@ class GiftCardDataSourceImpl(
 -        val held = HeldCard(card = card, network = wallet.network, endpoint = wallet.endpoint, redeemer = redeemer)
 +        val held = HeldCard(card = card, network = wallet.network, route = route)
-@@ -166 +197 @@ class GiftCardDataSourceImpl(
+@@ -166 +200 @@ class GiftCardDataSourceImpl(
 -            held.priorClose = closeJobs[redeemer.alias]
 +            held.priorClose = closeJobs[route.redeemer.alias]
-@@ -169 +200 @@ class GiftCardDataSourceImpl(
+@@ -169 +203 @@ class GiftCardDataSourceImpl(
 -        return ParsedGiftCard(
 +        ParsedGiftCard(
-@@ -178 +209 @@ class GiftCardDataSourceImpl(
+@@ -178 +212 @@ class GiftCardDataSourceImpl(
 -            walletAlias = redeemer.alias
 +            walletAlias = route.redeemer.alias
-@@ -182,3 +213,3 @@ class GiftCardDataSourceImpl(
+@@ -182,3 +216,3 @@ class GiftCardDataSourceImpl(
 -    override suspend fun check(handle: GiftCardHandle): GiftCardStatus {
 -        val held = held(handle)
 -        held.priorClose?.join()
 +    override suspend fun check(handle: GiftCardHandle): GiftCardStatus = walletTransport.whileOperating {
 +        val held = synchronized(lock) { cards[handle] } ?: throw GiftCardException.UnknownHandle()
 +        val redeemer = readyRedeemer(handle, held, allowRouteChange = true)
-@@ -187 +218 @@ class GiftCardDataSourceImpl(
+@@ -187 +221 @@ class GiftCardDataSourceImpl(
 -                held.redeemer.check()
 +                redeemer.check()
-@@ -195 +226 @@ class GiftCardDataSourceImpl(
+@@ -195 +229 @@ class GiftCardDataSourceImpl(
 -        return when (status) {
 +        when (status) {
-@@ -219,4 +250,4 @@ class GiftCardDataSourceImpl(
+@@ -219,4 +253,4 @@ class GiftCardDataSourceImpl(
 -        toAddress: String
 -    ): GiftCardRedemption {
 -        val held = held(handle)
@@ -47763,21 +47843,21 @@ index cd30d81f4..a5724248a 100644
 +        beforeSubmission: () -> Unit,
 +    ): GiftCardRedemption = walletTransport.whileOperating {
 +        val held = synchronized(lock) { cards[handle] } ?: throw GiftCardException.UnknownHandle()
-@@ -224,0 +256,4 @@ class GiftCardDataSourceImpl(
+@@ -224,0 +259,4 @@ class GiftCardDataSourceImpl(
 +        val redeemer = readyRedeemer(handle, held, allowRouteChange = false)
 +        val destination = synchronizerProvider.synchronizer.value
 +        currentCoroutineContext().ensureActive()
 +        beforeSubmission()
-@@ -227 +262 @@ class GiftCardDataSourceImpl(
+@@ -227 +265 @@ class GiftCardDataSourceImpl(
 -                held.redeemer.redeem(recipient, memo, synchronizerProvider.synchronizer.value)
 +                redeemer.redeem(recipient, memo, destination)
-@@ -254 +289 @@ class GiftCardDataSourceImpl(
+@@ -254 +292 @@ class GiftCardDataSourceImpl(
 -        return GiftCardRedemption(txId = result.txIdString(), received = redemption.amount)
 +        GiftCardRedemption(txId = result.txIdString(), received = redemption.amount)
-@@ -259 +294 @@ class GiftCardDataSourceImpl(
+@@ -259 +297 @@ class GiftCardDataSourceImpl(
 -            cards.remove(handle)?.let { closeLocked(it.redeemer, wipe = it.card) }
 +            cards.remove(handle)?.let { closeLocked(it.route.redeemer, network = it.network, wipe = it.card) }
-@@ -262,0 +298,26 @@ class GiftCardDataSourceImpl(
+@@ -262,0 +301,26 @@ class GiftCardDataSourceImpl(
 +    override suspend fun awaitPendingCloses() {
 +        val closed = withTimeoutOrNull(CARD_WALLET_CLOSE_TIMEOUT) {
 +            synchronized(lock) { closeJobs.values.toList() }.joinAll()
@@ -47804,16 +47884,16 @@ index cd30d81f4..a5724248a 100644
 +        return true
 +    }
 +
-@@ -272,3 +332,0 @@ class GiftCardDataSourceImpl(
+@@ -272,3 +335,0 @@ class GiftCardDataSourceImpl(
 -    private fun held(handle: GiftCardHandle): HeldCard =
 -        synchronized(lock) { cards[handle] } ?: throw GiftCardException.UnknownHandle()
 -
-@@ -276,2 +334,2 @@ class GiftCardDataSourceImpl(
+@@ -276,2 +337,2 @@ class GiftCardDataSourceImpl(
 -     * A redeemer whose card wallet connects as the main synchronizer does: over Tor exactly when the user's Tor
 -     * setting is on (an unset setting means off, as for the main synchronizer). Read at creation, like the endpoint.
 +     * Match the current server and Tor setting before entering the SDK. A changed route requires a fresh
 +     * check before redemption. Read again after waiting for the previous redeemer's close.
-@@ -279,4 +337,4 @@ class GiftCardDataSourceImpl(
+@@ -279,4 +340,4 @@ class GiftCardDataSourceImpl(
 -    private suspend fun newRedeemer(
 -        card: GiftCard,
 -        network: ZcashNetwork,
@@ -47822,7 +47902,7 @@ index cd30d81f4..a5724248a 100644
 +        handle: GiftCardHandle,
 +        held: HeldCard,
 +        allowRouteChange: Boolean,
-@@ -284,11 +342,17 @@ class GiftCardDataSourceImpl(
+@@ -284,11 +345,17 @@ class GiftCardDataSourceImpl(
 -        val isTorEnabled = isTorEnabledStorageProvider.get() == true
 -        return try {
 -            GiftCardRedeemers.new(
@@ -47851,7 +47931,7 @@ index cd30d81f4..a5724248a 100644
 +                held.route !== route || route.settings != current -> GiftCardException.NotChecked()
 +                else -> null
 +            }
-@@ -295,0 +360,8 @@ class GiftCardDataSourceImpl(
+@@ -295,0 +363,8 @@ class GiftCardDataSourceImpl(
 +        if (refusal != null) throw refusal
 +        return route.redeemer
 +    }
@@ -47859,8 +47939,8 @@ index cd30d81f4..a5724248a 100644
 +    private suspend fun readRoute(held: HeldCard): GiftWalletRoute {
 +        val wallet = persistableWalletProvider.getPersistableWallet() ?: throw GiftCardException.NotAvailable()
 +        if (wallet.network != held.network) throw GiftCardException.WrongNetwork()
-+        return GiftWalletRoute(wallet.endpoint, isTorEnabledStorageProvider.get() == true)
-@@ -309,8 +381,4 @@ class GiftCardDataSourceImpl(
++        return GiftWalletRoute(endpoints.effectiveEndpoint(wallet.endpoint), isTorEnabledStorageProvider.get() == true)
+@@ -309,8 +384,4 @@ class GiftCardDataSourceImpl(
 -        val fresh =
 -            try {
 -                newRedeemer(held.card, held.network, held.endpoint)
@@ -47873,7 +47953,7 @@ index cd30d81f4..a5724248a 100644
 +            val requested = readRoute(held)
 +            synchronized(lock) {
 +                if (cards[handle] === held) replaceRouteLocked(held, requested)
-@@ -318,5 +386,4 @@ class GiftCardDataSourceImpl(
+@@ -318,5 +389,4 @@ class GiftCardDataSourceImpl(
 -        synchronized(lock) {
 -            if (cards[handle] !== held) return
 -            closeLocked(held.redeemer, wipe = null)
@@ -47883,7 +47963,7 @@ index cd30d81f4..a5724248a 100644
 +            throw e
 +        } catch (e: Exception) {
 +            Twig.error { "Replacing a gift card redeemer failed: ${e::class.simpleName}" }
-@@ -325,0 +393,7 @@ class GiftCardDataSourceImpl(
+@@ -325,0 +396,7 @@ class GiftCardDataSourceImpl(
 +    private fun replaceRouteLocked(held: HeldCard, requested: GiftWalletRoute) {
 +        val fresh = newRedeemer(application, held.card, held.network, requested.endpoint, requested.usesTor)
 +        closeLocked(held.route.redeemer, network = held.network, wipe = null)
@@ -47891,11 +47971,11 @@ index cd30d81f4..a5724248a 100644
 +        held.route = fresh
 +    }
 +
-@@ -332,0 +407 @@ class GiftCardDataSourceImpl(
+@@ -332,0 +410 @@ class GiftCardDataSourceImpl(
 +        network: ZcashNetwork,
-@@ -335,0 +411 @@ class GiftCardDataSourceImpl(
+@@ -335,0 +414 @@ class GiftCardDataSourceImpl(
 +        closedWallets += StoredCardWallet(network, alias)
-@@ -341 +417,6 @@ class GiftCardDataSourceImpl(
+@@ -341 +420,6 @@ class GiftCardDataSourceImpl(
 -                    redeemer.close()
 +                    // SDK close can return after its own 30-second wait while teardown is still running.
 +                    val confirmed = withTimeoutOrNull(CARD_WALLET_CLOSE_CONFIRMATION_TIMEOUT) {
@@ -47903,18 +47983,18 @@ index cd30d81f4..a5724248a 100644
 +                        true
 +                    }
 +                    if (confirmed != true) throw GiftWalletRestartRequiredException()
-@@ -342,0 +424 @@ class GiftCardDataSourceImpl(
+@@ -342,0 +427 @@ class GiftCardDataSourceImpl(
 +                    synchronized(lock) { closeFailed = true }
-@@ -353,0 +436 @@ class GiftCardDataSourceImpl(
+@@ -353,0 +439 @@ class GiftCardDataSourceImpl(
 +    /** Route and prior close are guarded by [lock]. */
-@@ -357,2 +440 @@ class GiftCardDataSourceImpl(
+@@ -357,2 +443 @@ class GiftCardDataSourceImpl(
 -        val endpoint: LightWalletEndpoint,
 -        @Volatile var redeemer: GiftCardRedeemer,
 +        var route: RoutedRedeemer,
-@@ -360,2 +441,0 @@ class GiftCardDataSourceImpl(
+@@ -360,2 +444,0 @@ class GiftCardDataSourceImpl(
 -        /** A close of this card's alias that must finish before [redeemer] touches the card wallet. */
 -        @Volatile
-@@ -365,0 +446,26 @@ class GiftCardDataSourceImpl(
+@@ -365,0 +449,26 @@ class GiftCardDataSourceImpl(
 +private data class GiftWalletRoute(val endpoint: LightWalletEndpoint, val usesTor: Boolean)
 +
 +private data class RoutedRedeemer(val redeemer: GiftCardRedeemer, val settings: GiftWalletRoute)
@@ -47941,10 +48021,10 @@ index cd30d81f4..a5724248a 100644
 +        throw GiftCardException.WrongNetwork(e)
 +    }
 +
-@@ -397,0 +504,2 @@ private fun String.truncatedToUtf8Bytes(maxBytes: Int): String {
+@@ -397,0 +507,2 @@ private fun String.truncatedToUtf8Bytes(maxBytes: Int): String {
 +internal class GiftWalletRestartRequiredException : IllegalStateException("Gift card wallet close requires a restart")
 +
-@@ -399,0 +508,3 @@ private const val CONTINUATION_BYTE = 0x80
+@@ -399,0 +511,3 @@ private const val CONTINUATION_BYTE = 0x80
 +private val CARD_WALLET_ERASE_CHECK_INTERVAL = 100.milliseconds
 +private val CARD_WALLET_CLOSE_TIMEOUT = 30.seconds
 +private val CARD_WALLET_CLOSE_CONFIRMATION_TIMEOUT = 28.seconds
@@ -52739,7 +52819,7 @@ index 5d402994b..c719d7db8 100644
 -    ) = preferenceProvider.putString(
 +    ) = preferenceProvider.putStringWithRollback(
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/LightWalletEndpointProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/LightWalletEndpointProvider.kt
-index 984a82a92..ee2fe817e 100644
+index 984a82a92..002841d57 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/LightWalletEndpointProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/LightWalletEndpointProvider.kt
 @@ -37,0 +38,10 @@ class LightWalletEndpointProvider(
@@ -52751,7 +52831,7 @@ index 984a82a92..ee2fe817e 100644
 +        null
 +    }
 +
-+internal fun LightWalletEndpointProvider.effectiveEndpoint(endpoint: LightWalletEndpoint) =
++fun LightWalletEndpointProvider.effectiveEndpoint(endpoint: LightWalletEndpoint) =
 +    replacementForRetiredEndpoint(endpoint) ?: endpoint
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MarketData.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/MarketData.kt
 new file mode 100644
@@ -53004,7 +53084,7 @@ index 000000000..85f546267
 +        BigInteger(1, bytes.copyOfRange(start, end).reversedArray())
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
-index c85256529..ef9206e60 100644
+index c85256529..e13dc53fc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.provider
@@ -53095,17 +53175,18 @@ index c85256529..ef9206e60 100644
 +        isStillAllowed: () -> Boolean = { true },
 +        onCommitted: () -> Unit = {},
 +    ): Boolean
-@@ -23,2 +99,5 @@ class PersistableWalletProviderImpl(
+@@ -23,2 +99,6 @@ class PersistableWalletProviderImpl(
 -    preferenceHolder: EncryptedPreferenceProvider
 -) : PersistableWalletProvider {
 +    private val preferenceHolder: EncryptedPreferenceProvider,
++    private val endpoints: LightWalletEndpointProvider,
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 +    resetProgressStore: ResetProgressStore? = null,
 +    private val standardPreferences: StandardPreferenceProvider? = null,
 +) : PersistableWalletProvider, WalletServerSelectionProvider {
-@@ -25,0 +105 @@ class PersistableWalletProviderImpl(
+@@ -25,0 +106 @@ class PersistableWalletProviderImpl(
 +    override val writeVersion get() = walletWriteAccess.token()
-@@ -27,8 +107,46 @@ class PersistableWalletProviderImpl(
+@@ -27,8 +108,47 @@ class PersistableWalletProviderImpl(
 -    override val persistableWallet: Flow<PersistableWallet?> =
 -        persistableWalletStorageProvider
 -            .observe()
@@ -53153,22 +53234,23 @@ index c85256529..ef9206e60 100644
 +    }.distinctUntilChanged()
 +
 +    override val serverSelection =
-+        records.map { (_, result) -> result.getOrNull()?.serverSelection(preferenceHolder) }.distinctUntilChanged()
++        records.map { (_, result) -> result.getOrNull()?.serverSelection(preferenceHolder, endpoints) }
++            .distinctUntilChanged()
 +
 +    override fun retryRead() {
 +        readRequests.update { it + 1 }
 +    }
 +
-+    override suspend fun getServerSelection() = currentRecord()?.serverSelection(preferenceHolder)
-@@ -37 +155,5 @@ class PersistableWalletProviderImpl(
++    override suspend fun getServerSelection() = currentRecord()?.serverSelection(preferenceHolder, endpoints)
+@@ -37 +157,44 @@ class PersistableWalletProviderImpl(
 -        persistableWalletStorageProvider.store(persistableWallet)
 +        walletWriteAccess.replaceWallet {
 +            persistableWalletStorageProvider.store(
 +                WalletRecord(persistableWallet, setupMode = persistableWallet.walletInitMode.pendingMode())
 +            )
 +        }
-@@ -40 +162,27 @@ class PersistableWalletProviderImpl(
--    override suspend fun getPersistableWallet() = persistableWalletStorageProvider.get()
++    }
++
 +    override suspend fun recommitSetup(expected: PersistableWallet) {
 +        walletWriteAccess.replaceWallet(advanceGeneration = false) {
 +            val current = persistableWalletStorageProvider.get()
@@ -53190,14 +53272,24 @@ index c85256529..ef9206e60 100644
 +            ) {
 +                false
 +            } else {
-+                persistableWalletStorageProvider.storeIfAllowed(current.copy(wallet = replacement)) {
++                val retiredReplacement = if (current.wallet.endpoint != replacement.endpoint) {
++                    endpoints.replacementForRetiredEndpoint(current.wallet.endpoint)
++                } else {
++                    null
++                }
++                val mode = if (retiredReplacement == replacement.endpoint) {
++                    current.serverSelection(preferenceHolder, endpoints).isAutomatic
++                } else {
++                    current.isAutomatic
++                }
++                val updated = current.copy(wallet = replacement, isAutomatic = mode)
++                persistableWalletStorageProvider.storeIfAllowed(updated) {
 +                    walletWriteAccess.permits(version)
 +                }
 +            }
 +        } ?: false
-+    }
-@@ -42 +190,60 @@ class PersistableWalletProviderImpl(
--    override suspend fun requirePersistableWallet() = checkNotNull(persistableWalletStorageProvider.get())
+@@ -40 +203,30 @@ class PersistableWalletProviderImpl(
+-    override suspend fun getPersistableWallet() = persistableWalletStorageProvider.get()
 +    override suspend fun storeServerSelection(
 +        selection: WalletServerSelection,
 +        version: Long,
@@ -53208,7 +53300,9 @@ index c85256529..ef9206e60 100644
 +        walletWriteAccess.withSdkRecovery(version) {
 +            walletWriteAccess.write(version) {
 +                val current = persistableWalletStorageProvider.get()
-+                if (current == null || (expected != null && current.serverSelection(preferenceHolder) != expected)) {
++                if (current == null ||
++                    (expected != null && current.serverSelection(preferenceHolder, endpoints) != expected)
++                ) {
 +                    false
 +                } else {
 +                    currentCoroutineContext().ensureActive()
@@ -53226,7 +53320,8 @@ index c85256529..ef9206e60 100644
 +                }
 +            } ?: false
 +        } ?: false
-+
+@@ -42 +234,47 @@ class PersistableWalletProviderImpl(
+-    override suspend fun requirePersistableWallet() = checkNotNull(persistableWalletStorageProvider.get())
 +    internal suspend fun markProvisioned(
 +        expected: PersistableWallet,
 +        version: Long,
@@ -53237,7 +53332,9 @@ index c85256529..ef9206e60 100644
 +            walletWriteAccess.write(version) {
 +                val current = persistableWalletStorageProvider.get() ?: return@write
 +                if (stillUsesEngine() && current.wallet.walletInitMode == expected.walletInitMode &&
-+                    current.wallet.matchesPersistedSnapshot(expected)
++                    current.wallet.matchesPersistedSnapshot(
++                        expected, endpoints.replacementForRetiredEndpoint(expected.endpoint)
++                    )
 +                ) {
 +                    currentCoroutineContext().ensureActive()
 +                    withContext(NonCancellable) {
@@ -53258,14 +53355,22 @@ index c85256529..ef9206e60 100644
 +
 +    private suspend fun currentRecord() =
 +        if (readsSuppressed?.value == true) null else persistableWalletStorageProvider.get()
-@@ -45 +252,64 @@ class PersistableWalletProviderImpl(
--private interface PersistableWalletStorageProvider : NullableStorageProvider<PersistableWallet>
-+private suspend fun WalletRecord.serverSelection(preferenceHolder: EncryptedPreferenceProvider) =
-+    WalletServerSelection(
-+        endpoint = wallet.endpoint,
-+        isAutomatic = isAutomatic ?: LEGACY_SERVER_SELECTION_AUTOMATIC.getValue(preferenceHolder())
-+    )
++}
 +
++private suspend fun WalletRecord.serverSelection(
++    preferenceHolder: EncryptedPreferenceProvider,
++    endpoints: LightWalletEndpointProvider,
++): WalletServerSelection {
++    val mode = isAutomatic ?: LEGACY_SERVER_SELECTION_AUTOMATIC.getValue(preferenceHolder())
++    val replacement = endpoints.replacementForRetiredEndpoint(wallet.endpoint)
++    // A retired, unbundled host with no recorded mode previously behaved as manual.
++    return if (replacement == null) {
++        WalletServerSelection(wallet.endpoint, mode)
++    } else {
++        WalletServerSelection(replacement, mode ?: false)
++    }
+@@ -45 +283,61 @@ class PersistableWalletProviderImpl(
+-private interface PersistableWalletStorageProvider : NullableStorageProvider<PersistableWallet>
 +private fun WalletRecord.sdkAdmission(standard: StandardPreferenceProvider?): Flow<Boolean> {
 +    val hasAcceptedSetup = setupMode != null || wallet.walletInitMode != WalletInitMode.ExistingWallet
 +    return if (hasAcceptedSetup || standard == null) {
@@ -53290,9 +53395,12 @@ index c85256529..ef9206e60 100644
 +        }
 +    }
 +
-+private fun PersistableWallet.matchesPersistedSnapshot(expected: PersistableWallet): Boolean =
++private fun PersistableWallet.matchesPersistedSnapshot(
++    expected: PersistableWallet,
++    retiredReplacement: LightWalletEndpoint? = null,
++): Boolean =
 +    network == expected.network && seedPhrase == expected.seedPhrase &&
-+        birthday == expected.birthday && endpoint == expected.endpoint
++        birthday == expected.birthday && (endpoint == expected.endpoint || endpoint == retiredReplacement)
 +
 +private val LEGACY_SERVER_SELECTION_AUTOMATIC = NullableBooleanPreferenceDefault(
 +    PreferenceKey("is_server_selection_automatic")
@@ -53324,18 +53432,18 @@ index c85256529..ef9206e60 100644
 +        WalletInitMode.RestoreWallet -> "restore"
 +        WalletInitMode.ExistingWallet, null -> null
 +    }
-@@ -49,2 +319 @@ private class PersistableWalletStorageProviderImpl(
+@@ -49,2 +347 @@ private class PersistableWalletStorageProviderImpl(
 -) : BaseNullableStorageProvider<PersistableWallet>(),
 -    PersistableWalletStorageProvider {
 +) : BaseNullableStorageProvider<WalletRecord>() {
-@@ -51,0 +321,3 @@ private class PersistableWalletStorageProviderImpl(
+@@ -51,0 +349,3 @@ private class PersistableWalletStorageProviderImpl(
 +
 +    suspend fun storeIfAllowed(record: WalletRecord, canCommit: () -> Boolean) =
 +        default.putValueIfAllowed(preferenceHolder(), record, canCommit)
-@@ -56 +328 @@ private class PersistableWalletPreferenceDefault(
+@@ -56 +356 @@ private class PersistableWalletPreferenceDefault(
 -) : PreferenceDefault<PersistableWallet?> {
 +) : PreferenceDefault<WalletRecord?> {
-@@ -58 +330,14 @@ private class PersistableWalletPreferenceDefault(
+@@ -58 +358,14 @@ private class PersistableWalletPreferenceDefault(
 -        preferenceProvider.getString(key)?.let { PersistableWallet.from(JSONObject(it)) }
 +        preferenceProvider.getString(key)?.let { serialized ->
 +            runCatchingRecoverable {
@@ -53351,7 +53459,7 @@ index c85256529..ef9206e60 100644
 +                throw StoredWalletDecodeException()
 +            }
 +        }
-@@ -62,2 +347,19 @@ private class PersistableWalletPreferenceDefault(
+@@ -62,2 +375,19 @@ private class PersistableWalletPreferenceDefault(
 -        newValue: PersistableWallet?
 -    ) = preferenceProvider.putString(key, newValue?.toJson()?.toString())
 +        newValue: WalletRecord?
@@ -53373,7 +53481,7 @@ index c85256529..ef9206e60 100644
 +                put(APP_WALLET_SETUP, record.setupMode.provisioningValue())
 +            }.toString()
 +        }
-@@ -64,0 +367,2 @@ private class PersistableWalletPreferenceDefault(
+@@ -64,0 +395,2 @@ private class PersistableWalletPreferenceDefault(
 +
 +internal class StoredWalletDecodeException : IllegalStateException("Could not read the stored wallet record")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PreferredFiatProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PreferredFiatProvider.kt
@@ -60426,6 +60534,22 @@ index 9174c2293..b30b4de5b 100644
 +    val savedMetadata = data.savedMetadata
 +    // Exact metadata stays the source of export and request authority.
 +    internal val displayedMetadata = savedMetadata ?: presentation
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSelectedEndpointUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSelectedEndpointUseCase.kt
+index f8d09454e..45266089a 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSelectedEndpointUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSelectedEndpointUseCase.kt
+@@ -3 +3 @@ package co.electriccoin.zcash.ui.common.usecase
+-import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
++import co.electriccoin.zcash.ui.common.provider.WalletServerSelectionProvider
+@@ -8 +8 @@ class GetSelectedEndpointUseCase(
+-    private val persistableWalletProvider: PersistableWalletProvider
++    private val walletServerSelectionProvider: WalletServerSelectionProvider
+@@ -11 +11 @@ class GetSelectedEndpointUseCase(
+-        persistableWalletProvider.persistableWallet
++        walletServerSelectionProvider.serverSelection
+@@ -15 +15 @@ class GetSelectedEndpointUseCase(
+-    suspend operator fun invoke() = persistableWalletProvider.getPersistableWallet()?.endpoint
++    suspend operator fun invoke() = walletServerSelectionProvider.getServerSelection()?.endpoint
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSelectedWalletAccountUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSelectedWalletAccountUseCase.kt
 index 8f5b57f6a..3cd79de4f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSelectedWalletAccountUseCase.kt
@@ -91345,10 +91469,10 @@ index e40bbf794..323463584 100644
 -    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceTestFixture.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceTestFixture.kt
 new file mode 100644
-index 000000000..298c9b044
+index 000000000..21091c93d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardDataSourceTestFixture.kt
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,144 @@
 +package co.electriccoin.zcash.ui.common.datasource
 +
 +import android.app.Application
@@ -91375,6 +91499,7 @@ index 000000000..298c9b044
 +import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSourceTestValues.MEMO_LABEL
 +import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSourceTestValues.MESSAGE
 +import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
++import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 +import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import io.mockk.coEvery
@@ -91442,9 +91567,13 @@ index 000000000..298c9b044
 +        unmockkAll()
 +    }
 +
-+    protected fun dataSource(scope: TestScope? = null) =
++    protected fun dataSource(
++        scope: TestScope? = null,
++        endpoints: LightWalletEndpointProvider = LightWalletEndpointProvider(application),
++    ) =
 +        GiftCardDataSourceImpl(
 +            application = application,
++            endpoints = endpoints,
 +            persistableWalletProvider = persistableWalletProvider,
 +            synchronizerProvider = synchronizerProvider,
 +            isTorEnabledStorageProvider = isTorEnabledStorageProvider,
@@ -91876,22 +92005,27 @@ index 000000000..7b9952491
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardTransportChangeTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardTransportChangeTest.kt
 new file mode 100644
-index 000000000..d09e498f3
+index 000000000..d488d0e67
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardTransportChangeTest.kt
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,87 @@
 +package co.electriccoin.zcash.ui.common.datasource
 +
 +import cash.z.ecc.android.sdk.GiftCardRedeemer
 +import cash.z.ecc.android.sdk.GiftCardRedeemers
++import cash.z.ecc.android.sdk.model.Zatoshi
 +import cash.z.ecc.android.sdk.model.ZcashNetwork
 +import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 +import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSourceTestValues.ADDRESS
 +import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSourceTestValues.LINK
++import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSourceTestValues.TX_ID
 +import co.electriccoin.zcash.ui.common.model.GiftCardException
 +import co.electriccoin.zcash.ui.common.model.GiftCardStatus
++import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 +import io.mockk.coEvery
 +import io.mockk.coVerify
++import io.mockk.every
++import io.mockk.mockk
 +import io.mockk.verify
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
@@ -91901,6 +92035,35 @@ index 000000000..d09e498f3
 +import kotlinx.coroutines.test.runTest
 +
 +class GiftCardTransportChangeTest : GiftCardDataSourceTestFixture() {
++    @Test
++    fun normalizingARetiredServerKeepsTheCheckedTorRouteAndRecipient() = runTest {
++        val retired = LightWalletEndpoint("EU2.zec.stardust.rest.", 443, true)
++        val fallback = LightWalletEndpoint("zec.rocks", 443, true)
++        val endpoints = mockk<LightWalletEndpointProvider> {
++            every { getDecommissionedHosts() } returns setOf("eu2.zec.stardust.rest")
++            every { getDefaultEndpoint() } returns fallback
++        }
++        coEvery { persistableWalletProvider.getPersistableWallet() } returns wallet(ZcashNetwork.Mainnet, retired)
++        val balance = GiftCardRedeemer.Balance(total = Zatoshi(300), spendable = Zatoshi(200), pending = Zatoshi(100))
++        coEvery { redeemer.check() } returns GiftCardRedeemer.Status.Ready(balance, fee = Zatoshi(150))
++        coEvery { redeemer.redeem(recipient, any(), mainSynchronizer) } returns
++            GiftCardRedeemer.Redemption(fee = Zatoshi(150), results = listOf(success(TX_ID)))
++
++        val source = dataSource(this, endpoints)
++        val handle = source.parse(LINK).summary.handle
++        assertTrue(source.check(handle) is GiftCardStatus.Ready)
++        coEvery { persistableWalletProvider.getPersistableWallet() } returns wallet(ZcashNetwork.Mainnet, fallback)
++        var confirmed = false
++        assertEquals(success(TX_ID).txIdString(), source.redeem(handle, ADDRESS) { confirmed = true }.txId)
++
++        assertTrue(confirmed)
++        assertEquals(1, newRedeemerCalls)
++        verify(exactly = 1) {
++            GiftCardRedeemers.new(any(), any(), ZcashNetwork.Mainnet, fallback, isTorEnabled = true, alias = any())
++        }
++        coVerify(exactly = 1) { redeemer.redeem(recipient, any(), mainSynchronizer) }
++    }
++
 +    @Test
 +    fun heldGiftChecksTheNewWalletServerAndCannotSubmitOnTheOldRoute() = runTest {
 +        val dataSource = dataSource(this)
@@ -113893,10 +114056,10 @@ index 32d01648d..a9e4d875e 100644
 +            every { loadedBalances } returns balances
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVMTest.kt
 new file mode 100644
-index 000000000..e19c622b0
+index 000000000..b81b57bee
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVMTest.kt
-@@ -0,0 +1,492 @@
+@@ -0,0 +1,494 @@
 +package co.electriccoin.zcash.ui.screen.chooseserver
 +
 +import android.content.SharedPreferences
@@ -114270,7 +114433,9 @@ index 000000000..e19c622b0
 +            coEvery { validateServerEndpoint(any(), corrected) } returns ServerValidation.Valid
 +        }
 +        private val encryptedPreferences = disk.open()
-+        val walletProvider = PersistableWalletProviderImpl(encryptedPreferences, writeAccess)
++        val walletProvider = PersistableWalletProviderImpl(
++            encryptedPreferences, LightWalletEndpointProvider(RuntimeEnvironment.getApplication()), writeAccess
++        )
 +        val torPreference = IsTorEnabledStorageProviderImpl(encryptedPreferences)
 +        private val repository = mockk<WalletRepository> {
 +            every { fastestEndpoints } returns MutableStateFlow(FastestServersState(listOf(bundled), false))
@@ -115410,10 +115575,10 @@ index 000000000..56b4262f6
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt
 new file mode 100644
-index 000000000..c81644bda
+index 000000000..c46294032
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt
-@@ -0,0 +1,588 @@
+@@ -0,0 +1,592 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.app.Application
@@ -115442,6 +115607,7 @@ index 000000000..c81644bda
 +import co.electriccoin.zcash.ui.common.provider.AddressBookProviderImpl
 +import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProviderImpl
 +import co.electriccoin.zcash.ui.common.provider.DirectorySync
++import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 +import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
 +import co.electriccoin.zcash.ui.common.provider.MetadataProviderImpl
 +import co.electriccoin.zcash.ui.common.provider.MetadataStorageProviderImpl
@@ -115891,7 +116057,10 @@ index 000000000..c81644bda
 +        private val standardProvider = mockk<StandardPreferenceProvider> {
 +            coEvery { this@mockk.invoke() } returns prefs
 +        }
-+        val walletProvider = PersistableWalletProviderImpl(encryptedProvider, writeAccess, progress, standardProvider)
++        val walletProvider = PersistableWalletProviderImpl(
++            encryptedProvider, LightWalletEndpointProvider(RuntimeEnvironment.getApplication()),
++            writeAccess, progress, standardProvider
++        )
 +        val restoring = mockk<WalletRestoringStateProvider>(relaxed = true)
 +        val metadataKey = MetadataKey(listOf(SecretBytes.copyFrom(ByteArray(32) { 1 }, InsecureSecretKeyAccess.get())))
 +        val metadataStorage = MetadataStorageProviderImpl(context, sync)
@@ -116718,10 +116887,10 @@ index 000000000..e00d0f4a5
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/WalletSdkInputCommitTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/WalletSdkInputCommitTest.kt
 new file mode 100644
-index 000000000..7f4210e53
+index 000000000..0c3c26619
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/WalletSdkInputCommitTest.kt
-@@ -0,0 +1,436 @@
+@@ -0,0 +1,488 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.content.Context
@@ -116743,6 +116912,7 @@ index 000000000..7f4210e53
 +import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 +import co.electriccoin.zcash.ui.common.model.OnboardingState
 +import co.electriccoin.zcash.ui.common.provider.DirectorySync
++import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 +import co.electriccoin.zcash.ui.common.provider.PersistableWalletProviderImpl
 +import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailability
 +import co.electriccoin.zcash.ui.common.provider.StoredWalletDecodeException
@@ -116830,7 +117000,7 @@ index 000000000..7f4210e53
 +            coEvery { this@mockk.invoke() } returns backing
 +        }
 +        val access = WalletWriteAccess()
-+        val walletProvider = PersistableWalletProviderImpl(encrypted, access)
++        val walletProvider = PersistableWalletProviderImpl(encrypted, endpointProvider(), access)
 +        val openings = mutableListOf<Long>()
 +        backgroundScope.launch {
 +            walletProvider.sdkWalletReads.collect { if (it.wallet != null) openings += access.token() }
@@ -117080,6 +117250,51 @@ index 000000000..7f4210e53
 +        assertEquals(listOf<WalletInitMode?>(null, WalletInitMode.RestoreWallet), opens)
 +    }
 +
++    @Test
++    fun retiredEndpointNormalizationKeepsManualRoutingAndCompletesTheSameProvisioning() = runTest {
++        val retired = candidate.copy(endpoint = LightWalletEndpoint("eu2.zec.stardust.rest", 443, true))
++        val storage = CommitFixture().apply { failCommit = false }
++        val wallets = provider(storage)
++        wallets.store(retired)
++        val generation = wallets.writeVersion
++        val selection = WalletServerSelection(candidate.endpoint, isAutomatic = false)
++        assertEquals(retired, wallets.getPersistableWallet())
++        assertEquals(selection, wallets.getServerSelection())
++        assertEquals(selection, wallets.serverSelection.first())
++        val engine = mockk<Synchronizer> { every { network } returns candidate.network }
++        val account = mockk<Account> {
++            every { hdAccountIndex } returns Zip32AccountIndex.new(0)
++            every { keySource } returns "zashi"
++            every { ufvk } returns "matching-test-key"
++        }
++        val transport = WalletSdkTransportGate()
++        val walletTransport = WalletTransportAccess(transport)
++        val provisioning = WalletProvisioning(wallets, transport, walletTransport)
++        val derived = CompletableDeferred<Unit>()
++        val resume = CompletableDeferred<Unit>()
++        val confirmation = launch {
++            provisioning.confirm(engine, listOf(account), "zashi", { true }) {
++                assertEquals(retired, it)
++                derived.complete(Unit)
++                resume.await()
++                "matching-test-key"
++            }
++        }
++
++        derived.await()
++        assertTrue(wallets.storeIfCurrent(retired, candidate, generation))
++        assertEquals(selection, wallets.getServerSelection())
++        assertFalse(walletTransport.isRetired(engine))
++        resume.complete(Unit)
++        confirmation.join()
++
++        val cold = provider(CommitFixture(storage.durable))
++        assertEquals(candidate.copy(walletInitMode = WalletInitMode.ExistingWallet), cold.getPersistableWallet())
++        assertEquals(WalletInitMode.NewWallet, cold.getSetupMode())
++        assertEquals(selection, cold.getServerSelection())
++        assertTrue(walletTransport.isRetired(engine))
++    }
++
 +    private suspend fun TestScope.assertUncommitted(
 +        walletProvider: PersistableWalletProviderImpl,
 +        sdkWallets: List<PersistableWallet?>,
@@ -117112,9 +117327,14 @@ index 000000000..7f4210e53
 +        val android = AndroidPreferenceProvider(storage.preferences, StandardTestDispatcher(testScheduler))
 +        val encryptedHolder = mockk<EncryptedPreferenceProvider> { coEvery { this@mockk.invoke() } returns android }
 +        return PersistableWalletProviderImpl(
-+            encryptedHolder, walletWriteAccess = access, resetProgressStore = resetProgressStore,
++            encryptedHolder, endpointProvider(), walletWriteAccess = access, resetProgressStore = resetProgressStore,
 +            standardPreferences = standardPreferences,
 +        )
++    }
++
++    private fun endpointProvider() = mockk<LightWalletEndpointProvider> {
++        every { getDefaultEndpoint() } returns candidate.endpoint
++        every { getDecommissionedHosts() } returns setOf("eu2.zec.stardust.rest", "jp.zec.stardust.rest")
 +    }
 +
 +    /** Like SharedPreferences, publishes the new in-memory value even on a failed disk commit. */
@@ -117135,6 +117355,7 @@ index 000000000..7f4210e53
 +
 +        val preferences = mockk<SharedPreferences> {
 +            every { getString(any(), null) } answers { cached }
++            every { getString("is_server_selection_automatic", null) } returns null
 +            every { registerOnSharedPreferenceChangeListener(any()) } answers { listeners.add(firstArg()) }
 +            every { unregisterOnSharedPreferenceChangeListener(any()) } answers { listeners.remove(firstArg()) }
 +        }

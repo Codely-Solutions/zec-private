@@ -43,5 +43,5 @@ internal fun LightWalletEndpointProvider.replacementForRetiredEndpoint(endpoint:
         null
     }
 
-internal fun LightWalletEndpointProvider.effectiveEndpoint(endpoint: LightWalletEndpoint) =
+fun LightWalletEndpointProvider.effectiveEndpoint(endpoint: LightWalletEndpoint) =
     replacementForRetiredEndpoint(endpoint) ?: endpoint

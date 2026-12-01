@@ -26,6 +26,7 @@ import co.electriccoin.zcash.ui.common.provider.AddressBookKeyStorageProvider
 import co.electriccoin.zcash.ui.common.provider.AddressBookProviderImpl
 import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProviderImpl
 import co.electriccoin.zcash.ui.common.provider.DirectorySync
+import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
 import co.electriccoin.zcash.ui.common.provider.MetadataProviderImpl
 import co.electriccoin.zcash.ui.common.provider.MetadataStorageProviderImpl
@@ -475,7 +476,10 @@ class ResetWalletWriteOwnershipTest {
         private val standardProvider = mockk<StandardPreferenceProvider> {
             coEvery { this@mockk.invoke() } returns prefs
         }
-        val walletProvider = PersistableWalletProviderImpl(encryptedProvider, writeAccess, progress, standardProvider)
+        val walletProvider = PersistableWalletProviderImpl(
+            encryptedProvider, LightWalletEndpointProvider(RuntimeEnvironment.getApplication()),
+            writeAccess, progress, standardProvider
+        )
         val restoring = mockk<WalletRestoringStateProvider>(relaxed = true)
         val metadataKey = MetadataKey(listOf(SecretBytes.copyFrom(ByteArray(32) { 1 }, InsecureSecretKeyAccess.get())))
         val metadataStorage = MetadataStorageProviderImpl(context, sync)

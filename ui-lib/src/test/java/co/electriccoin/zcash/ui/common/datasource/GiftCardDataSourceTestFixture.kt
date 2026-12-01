@@ -24,6 +24,7 @@ import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSourceTestValues.L
 import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSourceTestValues.MEMO_LABEL
 import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSourceTestValues.MESSAGE
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
+import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import io.mockk.coEvery
@@ -91,9 +92,13 @@ abstract class GiftCardDataSourceTestFixture {
         unmockkAll()
     }
 
-    protected fun dataSource(scope: TestScope? = null) =
+    protected fun dataSource(
+        scope: TestScope? = null,
+        endpoints: LightWalletEndpointProvider = LightWalletEndpointProvider(application),
+    ) =
         GiftCardDataSourceImpl(
             application = application,
+            endpoints = endpoints,
             persistableWalletProvider = persistableWalletProvider,
             synchronizerProvider = synchronizerProvider,
             isTorEnabledStorageProvider = isTorEnabledStorageProvider,

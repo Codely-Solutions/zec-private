@@ -19,9 +19,11 @@ import co.electriccoin.zcash.ui.common.model.GiftCardRedemption
 import co.electriccoin.zcash.ui.common.model.GiftCardStatus
 import co.electriccoin.zcash.ui.common.model.GiftCardSummary
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
+import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.effectiveEndpoint
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -152,6 +154,7 @@ data class StoredCardWallet(
 @Suppress("TooManyFunctions") // Route selection and closure share ownership of the SDK gift wallet.
 class GiftCardDataSourceImpl(
     private val application: Application,
+    private val endpoints: LightWalletEndpointProvider,
     private val persistableWalletProvider: PersistableWalletProvider,
     private val synchronizerProvider: SynchronizerProvider,
     private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider,
@@ -183,7 +186,7 @@ class GiftCardDataSourceImpl(
             try {
                 if (card.network != wallet.network) throw GiftCardException.WrongNetwork()
                 newRedeemer(
-                    application, card, wallet.network, wallet.endpoint,
+                    application, card, wallet.network, endpoints.effectiveEndpoint(wallet.endpoint),
                     usesTor = isTorEnabledStorageProvider.get() == true
                 )
             } catch (e: Exception) {
@@ -364,7 +367,7 @@ class GiftCardDataSourceImpl(
     private suspend fun readRoute(held: HeldCard): GiftWalletRoute {
         val wallet = persistableWalletProvider.getPersistableWallet() ?: throw GiftCardException.NotAvailable()
         if (wallet.network != held.network) throw GiftCardException.WrongNetwork()
-        return GiftWalletRoute(wallet.endpoint, isTorEnabledStorageProvider.get() == true)
+        return GiftWalletRoute(endpoints.effectiveEndpoint(wallet.endpoint), isTorEnabledStorageProvider.get() == true)
     }
 
     /**

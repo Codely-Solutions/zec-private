@@ -506,7 +506,7 @@ class MigrationWorkerOwnershipTest {
         val wallet = mockk<PersistableWalletProvider> {
             coEvery { getPersistableWallet() } throws IOException("Wallet store temporarily unavailable") andThen null
         }
-        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), mockk(), mockk())
+        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), mockk(), mockk(), mockk())
         val owner = "temporarily-unavailable-owner"
 
         assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(owner))
@@ -525,7 +525,7 @@ class MigrationWorkerOwnershipTest {
             every { allAccounts } returns snapshot
             coEvery { getAllAccounts() } coAnswers { awaitCancellation() }
         }
-        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk())
+        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), accounts, mockk(), mockk())
 
         withTimeout(1.seconds) {
             assertEquals(MigrationSdkLookup.NotReady, resolver.lookup("cold-owner"))
