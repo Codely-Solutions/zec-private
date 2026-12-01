@@ -16,7 +16,8 @@ from hosted_quote_probe import BRIDGE_ARTIFACT, retained_bridge, stage_bridge, s
 from quote_recovery import (
     ARTIFACTS, OPERATOR_ID, PreclaimReservation, REPOSITORY, WORKFLOW,
     diagnostic_stage_for_linked_wallet, require_recovery_reservation_archive, require_transient_quote_failure,
-    resolve, resolve_quotes, same_controller_retry, unused_reservation, verify_delta, verify_receipt_delta,
+    require_wallet_archive_lifetime, resolve, resolve_quotes, same_controller_retry, unused_reservation,
+    verify_delta, verify_receipt_delta,
 )
 from size_workflow_ui_scenario import market_reference_state, quote_footer, quote_footer_needs_scroll, tor_http_failure
 from tor_resident_ui_driver import quote_stage_records
@@ -369,14 +370,31 @@ class QuoteRecoveryTests(unittest.TestCase):
         states = dict(BUILD_JOBS, publish='skipped', hosted_core='skipped', **{QUOTE: 'success'})
         run = self.recovery_run(7, OLD, states, BUILD_ARTIFACTS)
         metadata = self.recovery_metadata(run)
-        require_recovery_reservation_archive('7', OLD, metadata)
+        archive_id = str(run[2][0]['id'])
+        require_recovery_reservation_archive('7', archive_id, OLD, metadata)
         with self.assertRaisesRegex(ValueError, 'original build controller'):
-            require_recovery_reservation_archive('7', MAIN, metadata)
+            require_recovery_reservation_archive('7', archive_id, MAIN, metadata)
+        original_id = archive_id
+        run[2][0]['id'] += 1_000
+        with self.assertRaisesRegex(ValueError, 'differs from the admitted production ID'):
+            require_recovery_reservation_archive('7', original_id, OLD, self.recovery_metadata(run))
+        run[2][0]['id'] -= 1_000
         run[2][0]['expires_at'] = (datetime.now(timezone.utc) + timedelta(hours=24, minutes=45)).isoformat().replace(
             '+00:00', 'Z')
         with self.assertRaisesRegex(ValueError, 'minimum attestation retention'):
-            require_recovery_reservation_archive('7', OLD, self.recovery_metadata(run))
+            require_recovery_reservation_archive('7', archive_id, OLD, self.recovery_metadata(run))
 
+
+    def test_recovery_wallet_rechecks_the_remaining_lifetime_after_queueing(self):
+        now = datetime.now(timezone.utc)
+        expiry = now + timedelta(hours=24, minutes=59, seconds=30)
+        archive = dict(expires_at=expiry.isoformat().replace('+00:00', 'Z'))
+        with patch('quote_recovery.datetime') as clock:
+            clock.now.return_value = now
+            require_wallet_archive_lifetime(archive)
+            clock.now.return_value = now + timedelta(minutes=5)
+            with self.assertRaisesRegex(ValueError, 'minimum attestation retention'):
+                require_wallet_archive_lifetime(archive)
 
     def test_funded_recovery_binds_original_jobs_artifacts_and_reservation(self):
         states = dict(BUILD_JOBS, publish='skipped',
@@ -1129,6 +1147,47 @@ class QuoteRecoveryTests(unittest.TestCase):
                             verify_receipt_delta(root, OLD, MAIN, stage)
                     else:
                         verify_receipt_delta(root, OLD, MAIN, stage)
+
+    def test_funded_recovery_allows_only_reservation_cli_changes(self):
+        root = Path(__file__).resolve().parent.parent
+        original = b'def shared():\n    return 1\n\n\ndef main():\n    reserve()\n'
+        current = original.replace(b'    reserve()\n', b'    check_archive()\n    reserve()\n')
+        changed_shared = current.replace(b'    return 1', b'    return 2')
+        delta = b'.private/hosted_claim.py\0.github/workflows/hosted-core.yml\0'
+        for script in (current, changed_shared):
+            with self.subTest(script=script), patch('quote_recovery.verify_build_candidate'), patch(
+                'quote_recovery.git', side_effect=[OLD.encode(), delta, original, script]
+            ):
+                if script == current:
+                    verify_delta(root, SOURCE, OLD, MAIN, funded=True)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'changed shared funded recovery claim code'):
+                        verify_delta(root, SOURCE, OLD, MAIN, funded=True)
+
+    def test_archive_reservation_binding_preserves_original_wallet_receipt(self):
+        root = Path(__file__).resolve().parent.parent
+        workflow = (root / '.github/workflows/hosted-core.yml').read_bytes().replace(b'\r\n', b'\n')
+        entry = b'          ORIGINAL_PRODUCTION_ID: ${{ inputs.production_id }}\n'
+        self.assertEqual(workflow.count(entry), 1)
+        original = workflow.replace(entry, b'')
+        original = original.replace((b'          from hosted_release import artifact_record, stage\n'
+                       b'          from quote_recovery import require_wallet_archive_lifetime\n'), b'          from hosted_release import artifact, stage\n')
+        original = original.replace((b"          archive = artifact_record(Metadata(), os.environ['PRODUCTION_ID'], 'validated-unsigned-apk',\n"
+                       b'                                    run, controller)\n'
+                       b"          if os.environ['ORIGINAL_CONTROLLER']:\n"
+                       b'              require_wallet_archive_lifetime(archive)\n'
+                       b"          product = {key: archive[key] for key in ('id', 'digest', 'size_in_bytes')}\n"), (b"          product = artifact(Metadata(), os.environ['PRODUCTION_ID'], 'validated-unsigned-apk',\n"
+                       b'                             run, controller)\n'))
+        for linked in (False, True):
+            with patch('quote_recovery.git', side_effect=[
+                OLD.encode(), b'.github/workflows/hosted-core.yml\0', original, workflow,
+            ]):
+                verify_receipt_delta(root, OLD, MAIN, 'Wallet', linked_wallet=linked)
+            changed = workflow.replace(entry, entry.replace(b'inputs.production_id', b'inputs.artifact_id'))
+            with patch('quote_recovery.git', side_effect=[
+                OLD.encode(), b'.github/workflows/hosted-core.yml\0', original, changed,
+            ]), self.assertRaisesRegex(ValueError, 'Wallet execution inputs changed'):
+                verify_receipt_delta(root, OLD, MAIN, 'Wallet', linked_wallet=linked)
 
     def test_original_unsigned_retention_alone_preserves_exact_acceptance_inputs(self):
         root = Path(__file__).resolve().parent.parent

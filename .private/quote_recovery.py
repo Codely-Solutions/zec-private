@@ -71,6 +71,7 @@ PUBLICATION_PATHS = {
 }
 SHARED_ACCEPTANCE_PATHS = {'.private/hosted_release.py', '.private/release_metadata.py'}
 CLAIM_SCRIPT = '.private/hosted_claim.py'
+HOSTED_CORE_WORKFLOW = '.github/workflows/hosted-core.yml'
 RELEASE_WORKFLOW = '.github/workflows/build-release.yml'
 PUBLICATION_JOBS = {
     b'publish', b'draft_readiness', b'resume_draft', b'reconcile',
@@ -181,6 +182,10 @@ def verify_delta(root, source, original, controller, *, funded=False, preclaim_s
             'Quote recovery requires a descendant controller')
     paths = recovery_paths(root, original, controller)
     if funded:
+        if CLAIM_SCRIPT in paths:
+            require(shared_claim_functions(root, original) == shared_claim_functions(root, controller),
+                    'Controller changed shared funded recovery claim code')
+            paths.remove(CLAIM_SCRIPT)
         require(paths <= FUNDED_RECOVERY_PATHS | PUBLICATION_PATHS, 'Controller changed outside funded recovery paths')
         return None
     changed = paths - RECOVERY_PATHS - PUBLICATION_PATHS
@@ -275,13 +280,23 @@ class UnpublishedRun:
         return str(value['id']), producer
 
 
-def require_recovery_reservation_archive(run_id, controller, metadata):
+
+def require_wallet_archive_lifetime(archive):
+    from publication_attestation import archive_expiry, attestation_retention_days
+
+    # Recompute after the hosted wallet runner queues, using its full time budget.
+    attestation_retention_days(archive_expiry(archive), now=datetime.now(timezone.utc) + timedelta(minutes=44))
+
+
+def require_recovery_reservation_archive(run_id, archive_id, controller, metadata):
     require(re.fullmatch(r'[1-9][0-9]*', run_id), 'Exact original APK-producing run required')
     run = metadata.api('/actions/runs/' + run_id)
     require(trusted_producer(run, run_id, maintenance=True) and run['head_sha'] == controller,
             'Recovery reservation requires the original build controller')
     # A funded wallet job can run for up to 44 minutes before publication starts.
-    UnpublishedRun(metadata, run, original=True).retained(ARTIFACTS['production_id'], publication_delay_minutes=44)
+    retained_id, _ = UnpublishedRun(metadata, run, original=True).retained(
+        ARTIFACTS['production_id'], first_attempt=True, publication_delay_minutes=44)
+    require(retained_id == archive_id, 'Recovery reservation archive differs from the admitted production ID')
 
 
 def require_funded_build_rerun(root, source, controller, history, metadata, *, signing):
@@ -638,6 +653,31 @@ def shared_claim_functions(root, revision):
     return b''.join(lines[:command.lineno] + lines[command.end_lineno:])
 
 
+def wallet_claim_wiring(root, revision):
+    source = git(root, 'show', f'{revision}:{HOSTED_CORE_WORKFLOW}')
+    existing = (b'          ORIGINAL_ARTIFACT_RUN: ${{ inputs.original_run }}\n'
+                b'          PREVIOUS_RESERVATION:')
+    guarded = existing.replace(b'          PREVIOUS_RESERVATION:',
+                               b'          ORIGINAL_PRODUCTION_ID: ${{ inputs.production_id }}\n'
+                               b'          PREVIOUS_RESERVATION:')
+    if source.count(guarded) == 1:
+        source = source.replace(guarded, existing, 1)
+    # A recovery wallet checks the same production artifact after the runner queues.
+    # The extra check leaves the verified byte identity and all acceptance steps unchanged.
+    guarded_import = (b'          from hosted_release import artifact_record, stage\n'
+                       b'          from quote_recovery import require_wallet_archive_lifetime\n')
+    guarded_product = (b"          archive = artifact_record(Metadata(), os.environ['PRODUCTION_ID'], 'validated-unsigned-apk',\n"
+                       b'                                    run, controller)\n'
+                       b"          if os.environ['ORIGINAL_CONTROLLER']:\n"
+                       b'              require_wallet_archive_lifetime(archive)\n'
+                       b"          product = {key: archive[key] for key in ('id', 'digest', 'size_in_bytes')}\n")
+    if source.count(guarded_import) == source.count(guarded_product) == 1:
+        source = source.replace(guarded_import, b'          from hosted_release import artifact, stage\n', 1)
+        source = source.replace(guarded_product, (b"          product = artifact(Metadata(), os.environ['PRODUCTION_ID'], 'validated-unsigned-apk',\n"
+                       b'                             run, controller)\n'), 1)
+    return source
+
+
 def verify_receipt_delta(root, producer, controller, stage, *, linked_wallet=False):
     if producer == controller:
         return
@@ -661,6 +701,10 @@ def verify_receipt_delta(root, producer, controller, stage, *, linked_wallet=Fal
         if shared_claim_functions(root, producer) != shared_claim_functions(root, controller):
             raise ReceiptInputsChanged(stage + ' execution inputs changed in the shared claim code')
         changed.remove(CLAIM_SCRIPT)
+    if stage == 'Wallet' and HOSTED_CORE_WORKFLOW in changed:
+        if wallet_claim_wiring(root, producer) != wallet_claim_wiring(root, controller):
+            raise ReceiptInputsChanged('Wallet execution inputs changed in the hosted core workflow')
+        changed.remove(HOSTED_CORE_WORKFLOW)
     if not changed <= paths:
         raise ReceiptInputsChanged(stage + ' execution inputs changed after the passing receipt')
     if RELEASE_WORKFLOW in changed:

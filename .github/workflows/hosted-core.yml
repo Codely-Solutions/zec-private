@@ -145,6 +145,7 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
           ORIGINAL_BUILD_CONTROLLER: ${{ inputs.original_controller }}
           ORIGINAL_ARTIFACT_RUN: ${{ inputs.original_run }}
+          ORIGINAL_PRODUCTION_ID: ${{ inputs.production_id }}
           PREVIOUS_RESERVATION: ${{ inputs.previous_reservation }}
           PRECLAIM_RUN: ${{ inputs.preclaim_run }}
           REHEARSAL: ${{ inputs.source_sha == '' }}
@@ -241,7 +242,8 @@ jobs:
           PYTHONPATH=.private python3 -B - <<'PY'
           import json, os
           from pathlib import Path
-          from hosted_release import artifact, stage
+          from hosted_release import artifact_record, stage
+          from quote_recovery import require_wallet_archive_lifetime
           from release_metadata import Metadata
           path = Path('core-artifact')
           run = os.environ['ZEC_CORE_ARTIFACT_RUN'] or os.environ['GITHUB_RUN_ID']
@@ -250,8 +252,11 @@ jobs:
               stage(path, os.environ['CORE_ID'], 'core-testnet-candidate', run=run, controller=controller)
           else:
               stage(path, os.environ['CORE_ID'], 'core-direct-candidate')
-          product = artifact(Metadata(), os.environ['PRODUCTION_ID'], 'validated-unsigned-apk',
-                             run, controller)
+          archive = artifact_record(Metadata(), os.environ['PRODUCTION_ID'], 'validated-unsigned-apk',
+                                    run, controller)
+          if os.environ['ORIGINAL_CONTROLLER']:
+              require_wallet_archive_lifetime(archive)
+          product = {key: archive[key] for key in ('id', 'digest', 'size_in_bytes')}
           (path/'production.json').write_text(json.dumps(product))
           PY
       - name: Fetch exact original app and direct test harness
