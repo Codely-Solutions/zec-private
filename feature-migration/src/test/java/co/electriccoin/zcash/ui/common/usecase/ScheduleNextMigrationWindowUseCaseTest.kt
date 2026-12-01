@@ -28,13 +28,12 @@ class ScheduleNextMigrationWindowUseCaseTest {
             every { isSent } returns false
             every { scheduledAt } returns now + 1.hours
         }
-        val snapshots = mockk<GetMigrationSnapshotUseCase> {
-            coEvery { this@mockk(owner) } returns LiveMigrationSnapshot(listOf(crossing), listOf(preparation), 50)
-        }
         val sdk = mockk<OrchardMigrationSdk> { coEvery { privacySyncBufferDuration() } returns 15.seconds }
-        val engines = mockk<GetOrchardMigrationSdkUseCase> { coEvery { this@mockk(owner) } returns sdk }
+        val snapshots = mockk<GetMigrationSnapshotUseCase> {
+            coEvery { read(sdk) } returns LiveMigrationSnapshot(listOf(crossing), listOf(preparation), 50)
+        }
         val scheduler = mockk<MigrationScheduler>(relaxUnitFun = true)
-        ScheduleNextMigrationWindowUseCase(snapshots, scheduler, mockk(), engines)(owner)
+        ScheduleNextMigrationWindowUseCase(snapshots, scheduler)(owner, sdk)
         coVerify(exactly = 1) {
             scheduler.scheduleSuccessorAndAwait(owner, 15.seconds, any(), afterManualSubmission = true)
         }
@@ -48,13 +47,12 @@ class ScheduleNextMigrationWindowUseCaseTest {
             every { isSent } returns true
             every { minedHeight } returns null
         }
-        val snapshots = mockk<GetMigrationSnapshotUseCase> {
-            coEvery { this@mockk(owner) } returns LiveMigrationSnapshot(listOf(unmined), emptyList(), 50)
-        }
         val sdk = mockk<OrchardMigrationSdk> { coEvery { privacySyncBufferDuration() } returns 15.seconds }
-        val engines = mockk<GetOrchardMigrationSdkUseCase> { coEvery { this@mockk(owner) } returns sdk }
+        val snapshots = mockk<GetMigrationSnapshotUseCase> {
+            coEvery { read(sdk) } returns LiveMigrationSnapshot(listOf(unmined), emptyList(), 50)
+        }
         val scheduler = mockk<MigrationScheduler>(relaxUnitFun = true)
-        ScheduleNextMigrationWindowUseCase(snapshots, scheduler, mockk(), engines)(owner)
+        ScheduleNextMigrationWindowUseCase(snapshots, scheduler)(owner, sdk)
         coVerify(exactly = 1) {
             scheduler.scheduleSuccessorAndAwait(owner, 15.seconds, any(), afterManualSubmission = true)
         }

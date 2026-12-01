@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.MigrationTransferStates
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.toSnapshot
 import kotlin.time.Clock
@@ -24,6 +25,10 @@ class GetMigrationSnapshotUseCase(
         val sdk =
             (if (accountKeyId != null) getOrchardMigrationSdk(accountKeyId) else getOrchardMigrationSdk())
                 ?: return null
+        return read(sdk)
+    }
+
+    internal suspend fun read(sdk: OrchardMigrationSdk): LiveMigrationSnapshot? {
         val states = sdk.getMigrationTransferStates() ?: return null
         return migrationSnapshotFrom(
             states = states,

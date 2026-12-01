@@ -412,12 +412,17 @@ def require_recovery_reservation_archive(run_id, archive_id, controller, metadat
 
 def require_funded_build_rerun(root, source, controller, history, metadata, prior, *, signing):
     from funded_reuse import select
-    from hosted_claim import PREFIX
-    from release_inputs import version_code
 
     require(signing or os.environ.get('GITHUB_RUN_ATTEMPT') == '1', 'Wallet recovery requires a fresh dispatch')
     require(prior == select(source, controller, metadata, root=root),
             'Build rerun must retain the original funded evidence and upgrade fixture')
+    require_no_reservation(root, source, metadata)
+
+
+def require_no_reservation(root, source, metadata):
+    from hosted_claim import PREFIX
+    from release_inputs import version_code
+
     ref = PREFIX + 'release-' + str(version_code(root, source))
     reservations = metadata.api('/git/matching-refs/' + ref.removeprefix('refs/'))
     require(not any(row['ref'] in (ref, ref + '-preclaim-recovery') for row in reservations),
@@ -522,15 +527,22 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     funded_build_rerun = prior_funded is not None
     fresh_build_rerun = False
     outputs = {'original_controller': original, **{key: value[0] for key, value in builds.items()}}
+    refresh_upgrade = False
     if wallet == 'success':
-        verify_receipt_delta(root, original, controller, 'Wallet')
         receipt = 'hosted-upgrade-receipt' if approved_upgrade else 'hosted-core-receipt'
         other = next(name for name in WALLET_RECEIPTS if name != receipt)
         require(not history.contains(other), 'Ambiguous original wallet receipts')
-        outputs.update(core_receipt_id=history.retained(receipt, first_attempt=True)[0],
-                       core_controller=original, core_run=int(run_id))
-        if prepared == 'success':
-            outputs['prepared_id'] = history.retained('core-direct-candidate', first_attempt=True)[0]
+        try:
+            verify_receipt_delta(root, original, controller, 'Wallet')
+        except ReceiptInputsChanged:
+            if not approved_upgrade or later_build:
+                raise
+            refresh_upgrade = True
+        if not refresh_upgrade:
+            outputs.update(core_receipt_id=history.retained(receipt, first_attempt=True)[0],
+                           core_controller=original, core_run=int(run_id))
+            if prepared == 'success':
+                outputs['prepared_id'] = history.retained('core-direct-candidate', first_attempt=True)[0]
     funded = False
     if funded_build_rerun:
         require(not preclaim_run and not quote_run,
@@ -556,6 +568,17 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     if not same and not preclaim_run:
         verify_delta(root, source, original, controller, funded=funded,
                      preclaim_stage=outputs.get('preclaim_diagnostic'))
+    if refresh_upgrade:
+        from funded_reuse import select
+
+        require(signing or os.environ.get('GITHUB_RUN_ATTEMPT') == '1', 'Wallet recovery requires a fresh dispatch')
+        prior = select(source, original, metadata, root=root)
+        require(prior is not None and prior == select(source, controller, metadata, root=root),
+                'Fresh installed upgrade must retain the original funded evidence and upgrade fixture')
+        for number in history.jobs:
+            history.state('hosted_core / reserve', (None, 'skipped'), attempt=number)
+        require_no_reservation(root, source, metadata)
+        outputs.update(retained_direct_preparation(history, prepared))
     if approved_upgrade or funded_build_rerun:
         outputs['reuse_funded'] = 'true'
     elif funded and not core_run:
@@ -656,12 +679,15 @@ def funded_recovery_artifacts(root, source, history, metadata):
         require(len(existing) == 1, 'Expected the original protected funding reservation')
         verify(value, existing[0]['object']['sha'], metadata)
 
-    result = {}
+    return retained_direct_preparation(history, prepared)
+
+
+def retained_direct_preparation(history, prepared):
     candidates = [row for row in history.artifacts if row['name'] == 'core-direct-candidate']
     require(len(candidates) <= 1, 'Expected one original direct preparation artifact')
     if prepared == 'success' and candidates and candidates[0].get('expired') is False:
-        result['prepared_id'] = history.retained('core-direct-candidate', first_attempt=True)[0]
-    return result
+        return {'prepared_id': history.retained('core-direct-candidate', first_attempt=True)[0]}
+    return {}
 
 
 def unused_reservation(root, source, controller, original_run, original, prior_run, metadata):

@@ -14,6 +14,8 @@ import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LedgerPairingTimedOutException
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.LedgerSelectedDeviceRepository
+import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepository
+import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.LedgerEnrollmentFixture
 import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceResult
 import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceUseCase
@@ -162,6 +164,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
                     pairLedgerDevice = pairLedgerDevice,
                     walletEnrollment = enrollment.access,
                     appAccess = appAccess,
+                    repairTargetRepository = LedgerRepairTargetRepositoryImpl(),
                     selectWalletAccount = mockk(relaxed = true),
                     ledgerSelectedDeviceRepository =
                         mockk<LedgerSelectedDeviceRepository>(relaxed = true) {
@@ -725,6 +728,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
                     pairLedgerDevice = pairLedgerDevice,
                     walletEnrollment = enrollment.access,
                     appAccess = appAccess,
+                    repairTargetRepository = LedgerRepairTargetRepositoryImpl(),
                     selectWalletAccount = mockk(relaxed = true),
                     ledgerSelectedDeviceRepository = ledgerSelectedDeviceRepository,
                     navigateToError = mockk(relaxed = true),
@@ -996,11 +1000,13 @@ abstract class LedgerHandshakeVMFixture {
         navigationRouter: NavigationRouter = mockk(relaxed = true),
         selectedDevice: LedgerBluetoothDevice? = device,
         sourceEntryId: String? = null,
+        repairTargetRepository: LedgerRepairTargetRepository = LedgerRepairTargetRepositoryImpl(),
     ) = LedgerHandshakeVM(
         application = mockk<Application>(relaxed = true),
         pairLedgerDevice = pairLedgerDevice,
         walletEnrollment = enrollment.access,
         appAccess = appAccess,
+        repairTargetRepository = repairTargetRepository,
         selectWalletAccount = selectWalletAccount,
         ledgerSelectedDeviceRepository =
             mockk<LedgerSelectedDeviceRepository>(relaxed = true) {

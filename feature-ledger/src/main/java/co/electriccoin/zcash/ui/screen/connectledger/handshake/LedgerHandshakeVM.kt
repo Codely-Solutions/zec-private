@@ -25,6 +25,7 @@ import co.electriccoin.zcash.ui.common.model.LedgerPairingTimedOutException
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentAccess
 import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentToken
+import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepository
 import co.electriccoin.zcash.ui.common.repository.LedgerSelectedDeviceRepository
 import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceResult
 import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceUseCase
@@ -57,6 +58,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -82,6 +84,7 @@ class LedgerHandshakeVM(
     private val navigationRouter: NavigationRouter,
     private val walletEnrollment: WalletEnrollmentAccess,
     private val appAccess: AppAccessSession,
+    repairTargetRepository: LedgerRepairTargetRepository,
     private val sourceEntryId: String? = null,
 ) : AndroidViewModel(application) {
     private val internalState = MutableStateFlow(LedgerHandshakeInternalState())
@@ -95,7 +98,13 @@ class LedgerHandshakeVM(
     private var automaticStart: Job? = null
 
     val state: StateFlow<LedgerHandshakeState> =
-        combine(internalState, appAccess.grantChanges(), walletEnrollment.ownershipChanges) { internal, _, _ ->
+        combine(
+            internalState,
+            appAccess.grantChanges(),
+            walletEnrollment.ownershipChanges,
+            repairTargetRepository.repairTarget,
+            if (sourceEntryId != null) navigationRouter.activeEntry else flowOf(null),
+        ) { internal, _, _, _, _ ->
             createState(internal)
         }.stateIn(
                 scope = viewModelScope,
@@ -119,7 +128,12 @@ class LedgerHandshakeVM(
         super.onCleared()
     }
 
-    private fun createState(internal: LedgerHandshakeInternalState): LedgerHandshakeState {
+    private fun createState(snapshot: LedgerHandshakeInternalState): LedgerHandshakeState {
+        val internal = if (snapshot.retryPermission?.invoke() == false) {
+            snapshot.copy(issue = LedgerIssue.unknownWithoutRetry)
+        } else {
+            snapshot
+        }
         val sheets = issueSheets(internal)
         val isConnecting = internal.phase == LedgerHandshakePhase.CONNECTING
         val completed = internal.completion?.permits?.invoke() == true

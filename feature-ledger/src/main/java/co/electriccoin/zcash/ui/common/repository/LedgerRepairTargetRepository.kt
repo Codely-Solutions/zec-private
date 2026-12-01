@@ -4,6 +4,8 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentToken
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
 /**
@@ -16,6 +18,8 @@ import kotlinx.coroutines.flow.update
  * scan screen can offer it as the account to pair; the user may still choose another.
  */
 interface LedgerRepairTargetRepository {
+    val repairTarget: StateFlow<LedgerRepairTarget?>
+
     fun set(
         accountUuid: AccountUuid,
         zip32AccountIndex: Zip32AccountIndex?,
@@ -38,6 +42,7 @@ interface LedgerRepairTargetRepository {
 
 class LedgerRepairTargetRepositoryImpl : LedgerRepairTargetRepository {
     private val target = MutableStateFlow<LedgerRepairTarget?>(null)
+    override val repairTarget = target.asStateFlow()
 
     override fun set(
         accountUuid: AccountUuid,

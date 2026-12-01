@@ -258,7 +258,9 @@ class MigrationSendingVM(
                     )
                     migrationDriveOnce.recordCrossingOutcome(args.accountKeyId, result)
                     if ((result as? TransferAttemptOutcome.Executed)?.result is TransferResult.Success) {
-                        migrationFollowUp("schedule next transfer") { scheduleNextMigrationWindow(args.accountKeyId) }
+                        migrationFollowUp("schedule next transfer") {
+                            scheduleNextMigrationWindow(args.accountKeyId, currentSdk)
+                        }
                     }
                     outcome = result
                     canRetry = !singleEntry

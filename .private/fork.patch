@@ -2706,39 +2706,46 @@ index 683867b58..12b3e104c 100644
 -    val error: Exception? = null
 -)
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerRepairTargetRepository.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerRepairTargetRepository.kt
-index 4f4201a1a..5ce5fb05e 100644
+index 4f4201a1a..df2d7fcbb 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerRepairTargetRepository.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/repository/LedgerRepairTargetRepository.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentToken
-@@ -20,0 +22 @@ interface LedgerRepairTargetRepository {
+@@ -5,0 +7,2 @@ import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.asStateFlow
+@@ -17,0 +21,2 @@ interface LedgerRepairTargetRepository {
++    val repairTarget: StateFlow<LedgerRepairTarget?>
++
+@@ -20,0 +26 @@ interface LedgerRepairTargetRepository {
 +        owner: WalletEnrollmentToken,
-@@ -23 +25,5 @@ interface LedgerRepairTargetRepository {
+@@ -23 +29,5 @@ interface LedgerRepairTargetRepository {
 -    fun get(): AccountUuid?
 +    fun get(): AccountUuid? = current()?.accountUuid
 +
 +    fun current(): LedgerRepairTarget?
 +
 +    fun clear(expected: LedgerRepairTarget): Boolean
-@@ -34 +40 @@ class LedgerRepairTargetRepositoryImpl : LedgerRepairTargetRepository {
+@@ -34 +44,2 @@ class LedgerRepairTargetRepositoryImpl : LedgerRepairTargetRepository {
 -    private val target = MutableStateFlow<Target?>(null)
 +    private val target = MutableStateFlow<LedgerRepairTarget?>(null)
-@@ -39 +45,4 @@ class LedgerRepairTargetRepositoryImpl : LedgerRepairTargetRepository {
++    override val repairTarget = target.asStateFlow()
+@@ -39 +50,4 @@ class LedgerRepairTargetRepositoryImpl : LedgerRepairTargetRepository {
 -    ) = target.update { Target(accountUuid, zip32AccountIndex) }
 +        owner: WalletEnrollmentToken,
 +    ) = target.update { LedgerRepairTarget(accountUuid, zip32AccountIndex, owner) }
 +
 +    override fun current(): LedgerRepairTarget? = target.value
-@@ -41 +50 @@ class LedgerRepairTargetRepositoryImpl : LedgerRepairTargetRepository {
+@@ -41 +55 @@ class LedgerRepairTargetRepositoryImpl : LedgerRepairTargetRepository {
 -    override fun get(): AccountUuid? = target.value?.accountUuid
 +    override fun clear(expected: LedgerRepairTarget): Boolean = target.compareAndSet(expected, null)
-@@ -46,5 +54,0 @@ class LedgerRepairTargetRepositoryImpl : LedgerRepairTargetRepository {
+@@ -46,5 +59,0 @@ class LedgerRepairTargetRepositoryImpl : LedgerRepairTargetRepository {
 -
 -    private data class Target(
 -        val accountUuid: AccountUuid,
 -        val zip32AccountIndex: Zip32AccountIndex?,
 -    )
-@@ -51,0 +56,7 @@ class LedgerRepairTargetRepositoryImpl : LedgerRepairTargetRepository {
+@@ -51,0 +61,7 @@ class LedgerRepairTargetRepositoryImpl : LedgerRepairTargetRepository {
 +
 +/** Each repair launch owns a distinct target, including repeated launches for the same account. */
 +class LedgerRepairTarget(
@@ -3528,7 +3535,7 @@ index 3843550b3..5cb691dae 100644
 +                permissionRequest = null,
 +                enableBluetoothRequest = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
-index b80b58884..c5b41d906 100644
+index b80b58884..cf494cb90 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 @@ -11,0 +12,2 @@ import co.electriccoin.zcash.spackle.Twig
@@ -3541,43 +3548,52 @@ index b80b58884..c5b41d906 100644
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -17,0 +26,2 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
+@@ -17,0 +26,3 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentToken
-@@ -25,0 +36,4 @@ import co.electriccoin.zcash.ui.screen.connecthw.neworactive.HWNewOrActiveArgs
++import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepository
+@@ -25,0 +37,4 @@ import co.electriccoin.zcash.ui.screen.connecthw.neworactive.HWNewOrActiveArgs
 +import co.electriccoin.zcash.ui.screen.connectledger.common.ForegroundBluetoothResult
 +import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
 +import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothPromptState
 +import co.electriccoin.zcash.ui.screen.connectledger.common.nextAt
-@@ -32,0 +47 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
+@@ -32,0 +48 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.showFrom
-@@ -37,0 +53 @@ import kotlinx.coroutines.ensureActive
+@@ -37,0 +54 @@ import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.job
-@@ -42 +58,2 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -42 +59,3 @@ import kotlinx.coroutines.flow.WhileSubscribed
 -import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.combine
-@@ -45,0 +63 @@ import kotlinx.coroutines.launch
++import kotlinx.coroutines.flow.flowOf
+@@ -45,0 +65 @@ import kotlinx.coroutines.launch
 +import java.io.IOException
-@@ -64,0 +83,3 @@ class LedgerHandshakeVM(
+@@ -64,0 +85,4 @@ class LedgerHandshakeVM(
 +    private val walletEnrollment: WalletEnrollmentAccess,
 +    private val appAccess: AppAccessSession,
++    repairTargetRepository: LedgerRepairTargetRepository,
 +    private val sourceEntryId: String? = null,
-@@ -68,0 +90,6 @@ class LedgerHandshakeVM(
+@@ -68,0 +93,6 @@ class LedgerHandshakeVM(
 +    private var selectAccountJob: Job? = null
 +    private val accountSelectionAction = MutableStateFlow<Any?>(null)
 +    private var backJob: Job? = null
 +    private val bluetoothResult =
 +        ForegroundBluetoothResult(viewModelScope, navigationRouter, sourceEntryId, ::acceptsDeviceCallback)
 +    private var automaticStart: Job? = null
-@@ -71,3 +98,3 @@ class LedgerHandshakeVM(
+@@ -71,3 +101,9 @@ class LedgerHandshakeVM(
 -        internalState
 -            .map { createState(it) }
 -            .stateIn(
-+        combine(internalState, appAccess.grantChanges(), walletEnrollment.ownershipChanges) { internal, _, _ ->
++        combine(
++            internalState,
++            appAccess.grantChanges(),
++            walletEnrollment.ownershipChanges,
++            repairTargetRepository.repairTarget,
++            if (sourceEntryId != null) navigationRouter.activeEntry else flowOf(null),
++        ) { internal, _, _, _, _ ->
 +            createState(internal)
 +        }.stateIn(
-@@ -80 +107,8 @@ class LedgerHandshakeVM(
+@@ -80 +116,8 @@ class LedgerHandshakeVM(
 -        startHandshake()
 +        if (sourceEntryId == null) {
 +            startHandshake()
@@ -3587,9 +3603,17 @@ index b80b58884..c5b41d906 100644
 +                startHandshake()
 +            }
 +        }
-@@ -90,0 +125 @@ class LedgerHandshakeVM(
+@@ -88 +131,6 @@ class LedgerHandshakeVM(
+-    private fun createState(internal: LedgerHandshakeInternalState): LedgerHandshakeState {
++    private fun createState(snapshot: LedgerHandshakeInternalState): LedgerHandshakeState {
++        val internal = if (snapshot.retryPermission?.invoke() == false) {
++            snapshot.copy(issue = LedgerIssue.unknownWithoutRetry)
++        } else {
++            snapshot
++        }
+@@ -90,0 +139 @@ class LedgerHandshakeVM(
 +        val completed = internal.completion?.permits?.invoke() == true
-@@ -92,2 +127,6 @@ class LedgerHandshakeVM(
+@@ -92,2 +141,6 @@ class LedgerHandshakeVM(
 -            title = stringRes(R.string.ledger_handshake_title),
 -            message = stringRes(R.string.ledger_handshake_message),
 +            title = stringRes(
@@ -3598,17 +3622,17 @@ index b80b58884..c5b41d906 100644
 +            message = stringRes(
 +                if (completed) R.string.ledger_handshake_completed_message else R.string.ledger_handshake_message
 +            ),
-@@ -97,2 +136,2 @@ class LedgerHandshakeVM(
+@@ -97,2 +150,2 @@ class LedgerHandshakeVM(
 -            permissionRequestNonce = internal.permissionRequestNonce,
 -            enableBluetoothRequestNonce = internal.enableBluetoothRequestNonce,
 +            permissionRequest = internal.permissionRequest,
 +            enableBluetoothRequest = internal.enableBluetoothRequest,
-@@ -99,0 +139 @@ class LedgerHandshakeVM(
+@@ -99,0 +153 @@ class LedgerHandshakeVM(
 +            showApprovalCallout = !completed,
-@@ -115,0 +156,2 @@ class LedgerHandshakeVM(
+@@ -115,0 +170,2 @@ class LedgerHandshakeVM(
 +            internal.completion != null -> completionButton(internal.completion)
 +
-@@ -138,0 +181,13 @@ class LedgerHandshakeVM(
+@@ -138,0 +195,13 @@ class LedgerHandshakeVM(
 +    private fun completionButton(completion: LedgerSetupCompletion): ButtonState =
 +        if (completion.permits()) {
 +            ButtonState(
@@ -3622,11 +3646,11 @@ index b80b58884..c5b41d906 100644
 +            )
 +        }
 +
-@@ -179,0 +235 @@ class LedgerHandshakeVM(
+@@ -179,0 +249 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -186,0 +243 @@ class LedgerHandshakeVM(
+@@ -186,0 +257 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -195 +252,8 @@ class LedgerHandshakeVM(
+@@ -195 +266,8 @@ class LedgerHandshakeVM(
 -    fun onBluetoothEnabled() = startHandshake()
 +    fun onBluetoothEnabled() = bluetoothResult.deliver {
 +        startHandshake()
@@ -3636,10 +3660,10 @@ index b80b58884..c5b41d906 100644
 +
 +    internal fun acceptsDeviceCallback() =
 +        backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
-@@ -200 +264 @@ class LedgerHandshakeVM(
+@@ -200 +278 @@ class LedgerHandshakeVM(
 -    fun onBluetoothEnableDeclined() {
 +    fun onBluetoothEnableDeclined() = bluetoothResult.deliver {
-@@ -210 +274,13 @@ class LedgerHandshakeVM(
+@@ -210 +288,13 @@ class LedgerHandshakeVM(
 -        if (handshakeJob?.isActive == true) return
 +        val pending = internalState.value
 +        val canContinueSetup = pending.completion?.permits?.invoke() == true
@@ -3654,7 +3678,7 @@ index b80b58884..c5b41d906 100644
 +        }
 +        val ownerEntry = sourceEntryId?.let { navigationRouter.activeEntry.value }
 +        val appGrant = appAccess.captureCurrentGrant()
-@@ -213,2 +289,6 @@ class LedgerHandshakeVM(
+@@ -213,2 +303,6 @@ class LedgerHandshakeVM(
 -        if (device == null || zip32AccountIndex == null) {
 -            navigationRouter.backToRoot()
 +        if (!appGrant() || device == null || zip32AccountIndex == null) {
@@ -3663,18 +3687,18 @@ index b80b58884..c5b41d906 100644
 +            } else {
 +                showIssue(LedgerIssue.unknownWithoutRetry)
 +            }
-@@ -221,0 +302,2 @@ class LedgerHandshakeVM(
+@@ -221,0 +316,2 @@ class LedgerHandshakeVM(
 +                completion = null,
 +                retryPermission = null,
-@@ -225 +307,3 @@ class LedgerHandshakeVM(
+@@ -225 +321,3 @@ class LedgerHandshakeVM(
 -        handshakeJob = viewModelScope.launch { handshake(device, zip32AccountIndex) }
 +        handshakeJob = viewModelScope.launch {
 +            handshake(device, zip32AccountIndex, ownerEntry, appGrant)
 +        }
-@@ -244,0 +329,2 @@ class LedgerHandshakeVM(
+@@ -244,0 +343,2 @@ class LedgerHandshakeVM(
 +        origin: ActiveNavigationEntry?,
 +        originalGrant: () -> Boolean,
-@@ -245,0 +332,8 @@ class LedgerHandshakeVM(
+@@ -245,0 +346,8 @@ class LedgerHandshakeVM(
 +        val owner = walletEnrollment.capture()
 +        if (owner == null) {
 +            showIssue(LedgerIssue.unknownWithoutRetry)
@@ -3683,10 +3707,10 @@ index b80b58884..c5b41d906 100644
 +        val job = currentCoroutineContext().job
 +        val stillAuthorized = { originalGrant() && walletEnrollment.permits(owner) }
 +        val ownsAttempt = { stillAuthorized() && navigationRouter.isAtActivation(origin, continuousForeground = true) }
-@@ -247 +341 @@ class LedgerHandshakeVM(
+@@ -247 +355 @@ class LedgerHandshakeVM(
 -            val result = pairLedgerDevice(device, zip32AccountIndex)
 +            val result = pairLedgerDevice(device, zip32AccountIndex) { job.isActive && ownsAttempt() }
-@@ -249,4 +343,9 @@ class LedgerHandshakeVM(
+@@ -249,4 +357,9 @@ class LedgerHandshakeVM(
 -            when (result) {
 -                is PairLedgerDeviceResult.Paired -> {
 -                    navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger))
@@ -3700,7 +3724,7 @@ index b80b58884..c5b41d906 100644
 +            if (ownsAttempt()) showHandshakeFailure(e) else showIssue(LedgerIssue.unknownWithoutRetry)
 +        }
 +    }
-@@ -254,3 +353,13 @@ class LedgerHandshakeVM(
+@@ -254,3 +367,13 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.Rebound -> {
 -                    navigationRouter.replace(LedgerConnectedArgs)
 -                }
@@ -3717,16 +3741,13 @@ index b80b58884..c5b41d906 100644
 +                    origin,
 +                    LedgerSetupCompletion(HWNewOrActiveArgs(HWWalletEnrollment.Ledger), stillAuthorized),
 +                )
-@@ -258,3 +367,2 @@ class LedgerHandshakeVM(
+@@ -258,3 +381,48 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.AlreadyAdded -> {
 -                    showAlreadyAdded(result.account)
 -                }
 +            is PairLedgerDeviceResult.Rebound ->
 +                finishSetup(origin, LedgerSetupCompletion(LedgerConnectedArgs, stillAuthorized))
-@@ -262,3 +370,53 @@ class LedgerHandshakeVM(
--                is PairLedgerDeviceResult.WrongLedger -> {
--                    Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
--                    showIssue(LedgerIssue.wrongDevice)
++
 +            PairLedgerDeviceResult.Superseded -> showIssue(LedgerIssue.unknownWithoutRetry)
 +            is PairLedgerDeviceResult.Interrupted -> showIssue(LedgerIssue.unknown) {
 +                stillAuthorized() && result.permitsRetry() && navigationRouter.isAtActivation(origin)
@@ -3772,7 +3793,10 @@ index b80b58884..c5b41d906 100644
 +            }
 +
 +            is LedgerException -> showIssue(failure.toEnrollmentIssue(LedgerIssueContext.ENROLLMENT))
-+
+@@ -262,3 +430,7 @@ class LedgerHandshakeVM(
+-                is PairLedgerDeviceResult.WrongLedger -> {
+-                    Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
+-                    showIssue(LedgerIssue.wrongDevice)
 +            else -> {
 +                internalState.update {
 +                    it.copy(
@@ -3780,9 +3804,9 @@ index b80b58884..c5b41d906 100644
 +                        issue = LedgerIssue.unknown,
 +                        isSheetShown = false,
 +                    )
-@@ -265,0 +424 @@ class LedgerHandshakeVM(
+@@ -265,0 +438 @@ class LedgerHandshakeVM(
 +                navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure))
-@@ -267,14 +426,23 @@ class LedgerHandshakeVM(
+@@ -267,14 +440,23 @@ class LedgerHandshakeVM(
 -        } catch (e: CancellationException) {
 -            throw e
 -        } catch (e: LedgerPairingTimedOutException) {
@@ -3820,9 +3844,9 @@ index b80b58884..c5b41d906 100644
 +                }
 +            } else if (selected == null && canDeliver() && acceptsDeviceCallback()) {
 +                showIssue(LedgerIssue.unknownWithoutRetry)
-@@ -282 +449,0 @@ class LedgerHandshakeVM(
+@@ -282 +463,0 @@ class LedgerHandshakeVM(
 -            navigateToError(ErrorArgs.General(e))
-@@ -286,4 +453,7 @@ class LedgerHandshakeVM(
+@@ -286,4 +467,7 @@ class LedgerHandshakeVM(
 -    private fun onGoToAccountClick(account: WalletAccount) =
 -        viewModelScope.launch {
 -            selectWalletAccount(account, navigateBack = false)
@@ -3834,31 +3858,31 @@ index b80b58884..c5b41d906 100644
 +    ): Boolean? = try {
 +        walletEnrollment.write(existing.owner) {
 +            selectWalletAccount.selectIfAllowed(existing.account, canSelect)
-@@ -290,0 +461,4 @@ class LedgerHandshakeVM(
+@@ -290,0 +475,4 @@ class LedgerHandshakeVM(
 +    } catch (failure: IOException) {
 +        navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure), isStillAllowed = canDeliver)
 +        false
 +    }
-@@ -295,0 +470 @@ class LedgerHandshakeVM(
+@@ -295,0 +484 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -300 +475 @@ class LedgerHandshakeVM(
+@@ -300 +489 @@ class LedgerHandshakeVM(
 -                permissionRequestNonce = it.permissionRequestNonce + 1,
 +                permissionRequest = it.permissionRequest.nextAt(navigationRouter, sourceEntryId),
-@@ -309,0 +485 @@ class LedgerHandshakeVM(
+@@ -309,0 +499 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -316,0 +493 @@ class LedgerHandshakeVM(
+@@ -316,0 +507 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -320 +497 @@ class LedgerHandshakeVM(
+@@ -320 +511 @@ class LedgerHandshakeVM(
 -                enableBluetoothRequestNonce = it.enableBluetoothRequestNonce + 1,
 +                enableBluetoothRequest = it.enableBluetoothRequest.nextAt(navigationRouter, sourceEntryId),
-@@ -325,0 +503 @@ class LedgerHandshakeVM(
+@@ -325,0 +517 @@ class LedgerHandshakeVM(
 +        if (internalState.value.alreadyAdded != null) cancelAccountSelection()
-@@ -333,0 +512,4 @@ class LedgerHandshakeVM(
+@@ -333,0 +526,4 @@ class LedgerHandshakeVM(
 +        if (backJob?.isActive == true) return
 +        bluetoothResult.cancel()
 +        cancelAccountSelection()
 +        automaticStart?.cancel()
-@@ -335 +517,7 @@ class LedgerHandshakeVM(
+@@ -335 +531,7 @@ class LedgerHandshakeVM(
 -        navigationRouter.back()
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
@@ -3867,28 +3891,28 @@ index b80b58884..c5b41d906 100644
 +        accountSelectionAction.value = null
 +        selectAccountJob?.cancel()
 +        selectAccountJob = null
-@@ -338,0 +527 @@ class LedgerHandshakeVM(
+@@ -338,0 +541 @@ class LedgerHandshakeVM(
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -343 +532 @@ class LedgerHandshakeVM(
+@@ -343 +546 @@ class LedgerHandshakeVM(
 -    private fun showIssue(issue: LedgerIssue) {
 +    private fun showIssue(issue: LedgerIssue, retryPermission: (() -> Boolean)? = null) {
-@@ -348,0 +538,2 @@ class LedgerHandshakeVM(
+@@ -348,0 +552,2 @@ class LedgerHandshakeVM(
 +                completion = null,
 +                retryPermission = retryPermission,
-@@ -354 +545 @@ class LedgerHandshakeVM(
+@@ -354 +559 @@ class LedgerHandshakeVM(
 -    private fun showAlreadyAdded(account: WalletAccount) {
 +    private fun showAlreadyAdded(account: ExistingLedgerAccount) {
-@@ -369 +560,3 @@ private data class LedgerHandshakeInternalState(
+@@ -369 +574,3 @@ private data class LedgerHandshakeInternalState(
 -    val alreadyAdded: WalletAccount? = null,
 +    val alreadyAdded: ExistingLedgerAccount? = null,
 +    val completion: LedgerSetupCompletion? = null,
 +    val retryPermission: (() -> Boolean)? = null,
-@@ -372,2 +565,2 @@ private data class LedgerHandshakeInternalState(
+@@ -372,2 +579,2 @@ private data class LedgerHandshakeInternalState(
 -    val permissionRequestNonce: Int = 0,
 -    val enableBluetoothRequestNonce: Int = 0,
 +    val permissionRequest: LedgerBluetoothRequest? = null,
 +    val enableBluetoothRequest: LedgerBluetoothRequest? = null,
-@@ -375,0 +569,4 @@ private data class LedgerHandshakeInternalState(
+@@ -375,0 +583,4 @@ private data class LedgerHandshakeInternalState(
 +private class LedgerSetupCompletion(val destination: Any, val permits: () -> Boolean)
 +
 +private data class ExistingLedgerAccount(val account: WalletAccount, val owner: WalletEnrollmentToken)
@@ -6373,10 +6397,10 @@ index 000000000..aabab9453
 +}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt
 new file mode 100644
-index 000000000..e7fbf3f77
+index 000000000..a9df0f9f7
 --- /dev/null
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,175 @@
 +package co.electriccoin.zcash.ui.screen.connectledger.handshake
 +
 +import androidx.navigation.NavBackStackEntry
@@ -6385,6 +6409,8 @@ index 000000000..e7fbf3f77
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.repository.LedgerRepairTarget
++import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepository
 +import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceResult
 +import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SelectWalletAccountUseCase
@@ -6404,6 +6430,7 @@ index 000000000..e7fbf3f77
 +import kotlin.test.assertFalse
 +import kotlin.test.assertIs
 +import kotlin.test.assertNotNull
++import kotlin.test.assertNull
 +import kotlin.test.assertTrue
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
@@ -6451,7 +6478,11 @@ index 000000000..e7fbf3f77
 +        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
 +        val awaited = CompletableDeferred<Unit>()
 +        val enterRetry = CompletableDeferred<Unit>()
-+        var repairRemains = true
++        val target = mockk<LedgerRepairTarget>()
++        val targets = MutableStateFlow<LedgerRepairTarget?>(target)
++        val repairTarget = mockk<LedgerRepairTargetRepository> {
++            every { repairTarget } returns targets
++        }
 +        val router = mockk<NavigationRouter>(relaxed = true) {
 +            every { activeEntry } returns active
 +            every { pendingNavigation } returns null
@@ -6460,10 +6491,15 @@ index 000000000..e7fbf3f77
 +            coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
 +                awaited.complete(Unit)
 +                enterRetry.await()
-+                PairLedgerDeviceResult.Interrupted { repairRemains }
++                PairLedgerDeviceResult.Interrupted { targets.value === target }
 +            }
 +        }
-+        val vm = vm(pairLedgerDevice = pair, navigationRouter = router, sourceEntryId = entry.id)
++        val vm = vm(
++            pairLedgerDevice = pair,
++            navigationRouter = router,
++            sourceEntryId = entry.id,
++            repairTargetRepository = repairTarget,
++        )
 +        collect(vm)
 +        runCurrent()
 +        awaited.await()
@@ -6474,12 +6510,20 @@ index 000000000..e7fbf3f77
 +        coVerify(exactly = 1) { pair.invoke(device, account, any()) }
 +        val retry = vm.state.value.primaryButton
 +        assertEquals(R.string.ledger_handshake_retry, retry.text.resourceId())
++        assertEquals(
++            R.string.ledger_error_tryAgain,
++            assertNotNull(vm.state.value.errorSheet?.primary).text.resourceId(),
++        )
 +        retry.onClick()
 +        runCurrent()
 +        coVerify(exactly = 2) { pair.invoke(device, account, any()) }
 +
-+        repairRemains = false
-+        vm.state.value.primaryButton.onClick()
++        val formerRetry = vm.state.value.primaryButton
++        targets.value = null
++        runCurrent()
++        assertFalse(vm.state.value.primaryButton.isEnabled)
++        assertNull(assertNotNull(vm.state.value.errorSheet).primary)
++        formerRetry.onClick()
 +        runCurrent()
 +        coVerify(exactly = 2) { pair.invoke(device, account, any()) }
 +        assertFalse(vm.state.value.primaryButton.isEnabled)
@@ -6533,7 +6577,7 @@ index 000000000..e7fbf3f77
 +    }
 +}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVMTest.kt
-index 817fc5154..677c1639e 100644
+index 817fc5154..20dbf50fa 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVMTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVMTest.kt
 @@ -3,0 +4 @@ import android.app.Application
@@ -6543,16 +6587,18 @@ index 817fc5154..677c1639e 100644
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -9,0 +13 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -12,0 +17 @@ import co.electriccoin.zcash.ui.common.repository.LedgerSelectedDeviceRepository
+@@ -12,0 +17,3 @@ import co.electriccoin.zcash.ui.common.repository.LedgerSelectedDeviceRepository
++import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepository
++import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepositoryImpl
 +import co.electriccoin.zcash.ui.common.usecase.LedgerEnrollmentFixture
-@@ -32,0 +38,2 @@ import kotlinx.coroutines.awaitCancellation
+@@ -32,0 +40,2 @@ import kotlinx.coroutines.awaitCancellation
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.flowOf
-@@ -41,0 +49 @@ import kotlinx.coroutines.withContext
+@@ -41,0 +51 @@ import kotlinx.coroutines.withContext
 +import java.io.IOException
-@@ -46,0 +55 @@ import kotlin.test.assertFalse
+@@ -46,0 +57 @@ import kotlin.test.assertFalse
 +import kotlin.test.assertIs
-@@ -61,23 +70 @@ import kotlin.test.assertTrue
+@@ -61,23 +72 @@ import kotlin.test.assertTrue
 -class LedgerHandshakeVMTest {
 -    private val dispatcher = StandardTestDispatcher()
 -
@@ -6577,13 +6623,13 @@ index 817fc5154..677c1639e 100644
 -    }
 -
 +class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
-@@ -90 +77 @@ class LedgerHandshakeVMTest {
+@@ -90 +79 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.Paired
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.Paired
-@@ -96 +83 @@ class LedgerHandshakeVMTest {
+@@ -96 +85 @@ class LedgerHandshakeVMTest {
 -            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account) }
 +            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account, any()) }
-@@ -100,0 +88,23 @@ class LedgerHandshakeVMTest {
+@@ -100,0 +90,23 @@ class LedgerHandshakeVMTest {
 +    @Test
 +    fun losingTheOriginatingWalletStopsPairingAndOffersBack() = runTest(dispatcher) {
 +        val pending = CompletableDeferred<PairLedgerDeviceResult>()
@@ -6607,46 +6653,47 @@ index 817fc5154..677c1639e 100644
 +        verify(exactly = 1) { router.back() }
 +    }
 +
-@@ -107 +117 @@ class LedgerHandshakeVMTest {
+@@ -107 +119 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } coAnswers { pending.await() }
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers { pending.await() }
-@@ -137 +147 @@ class LedgerHandshakeVMTest {
+@@ -137 +149 @@ class LedgerHandshakeVMTest {
 -            coVerify(exactly = 0) { pairLedgerDevice.invoke(any(), any()) }
 +            coVerify(exactly = 0) { pairLedgerDevice.invoke(any(), any(), any()) }
-@@ -152,0 +163,2 @@ class LedgerHandshakeVMTest {
+@@ -152,0 +165,3 @@ class LedgerHandshakeVMTest {
 +                    walletEnrollment = enrollment.access,
 +                    appAccess = appAccess,
-@@ -166 +178 @@ class LedgerHandshakeVMTest {
++                    repairTargetRepository = LedgerRepairTargetRepositoryImpl(),
+@@ -166 +181 @@ class LedgerHandshakeVMTest {
 -            coVerify(exactly = 0) { pairLedgerDevice.invoke(any(), any()) }
 +            coVerify(exactly = 0) { pairLedgerDevice.invoke(any(), any(), any()) }
-@@ -295 +307 @@ class LedgerHandshakeVMTest {
+@@ -295 +310 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } returns
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } returns
-@@ -313 +325 @@ class LedgerHandshakeVMTest {
+@@ -313 +328 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.WrongLedger
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.WrongLedger
-@@ -338 +350 @@ class LedgerHandshakeVMTest {
+@@ -338 +353 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } coAnswers {
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
-@@ -355 +367 @@ class LedgerHandshakeVMTest {
+@@ -355 +370 @@ class LedgerHandshakeVMTest {
 -            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account) }
 +            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account, any()) }
-@@ -384 +396 @@ class LedgerHandshakeVMTest {
+@@ -384 +399 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } returns
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } returns
-@@ -410 +422,3 @@ class LedgerHandshakeVMTest {
+@@ -410 +425,3 @@ class LedgerHandshakeVMTest {
 -            val selectWalletAccount = mockk<SelectWalletAccountUseCase>(relaxed = true)
 +            val selectWalletAccount = mockk<SelectWalletAccountUseCase> {
 +                coEvery { selectIfAllowed(existing, any()) } coAnswers { secondArg<() -> Boolean>()() }
 +            }
-@@ -414 +428,2 @@ class LedgerHandshakeVMTest {
+@@ -414 +431,2 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } returns
 +                        PairLedgerDeviceResult.AlreadyAdded(existing)
-@@ -431 +446 @@ class LedgerHandshakeVMTest {
+@@ -431 +449 @@ class LedgerHandshakeVMTest {
 -            coVerify(exactly = 1) { selectWalletAccount.invoke(existing, false) }
 +            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(existing, any()) }
-@@ -435,0 +451,173 @@ class LedgerHandshakeVMTest {
+@@ -435,0 +454,173 @@ class LedgerHandshakeVMTest {
 +    @Test
 +    fun accountSelectionWaitingForWalletWriteStopsOnBack() = runTest(dispatcher) {
 +        val entry = ActiveNavigationEntry("handshake", null)
@@ -6820,79 +6867,80 @@ index 817fc5154..677c1639e 100644
 +        assertFalse(pending.isStillAllowed())
 +    }
 +
-@@ -442 +630 @@ class LedgerHandshakeVMTest {
+@@ -442 +633 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } coAnswers { pending.await() }
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers { pending.await() }
-@@ -460 +648 @@ class LedgerHandshakeVMTest {
+@@ -460 +651 @@ class LedgerHandshakeVMTest {
 -            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account) }
 +            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account, any()) }
-@@ -470 +658 @@ class LedgerHandshakeVMTest {
+@@ -470 +661 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } coAnswers {
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
-@@ -488 +676 @@ class LedgerHandshakeVMTest {
+@@ -488 +679 @@ class LedgerHandshakeVMTest {
 -            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account) }
 +            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account, any()) }
-@@ -497,0 +686 @@ class LedgerHandshakeVMTest {
+@@ -497,0 +689 @@ class LedgerHandshakeVMTest {
 +}
-@@ -498,0 +688,2 @@ class LedgerHandshakeVMTest {
+@@ -498,0 +691,2 @@ class LedgerHandshakeVMTest {
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
-@@ -505 +696 @@ class LedgerHandshakeVMTest {
+@@ -505 +699 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } coAnswers { pending.await() }
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers { pending.await() }
-@@ -514 +705 @@ class LedgerHandshakeVMTest {
+@@ -514 +708 @@ class LedgerHandshakeVMTest {
 -            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account) }
 +            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account, any()) }
-@@ -524 +715 @@ class LedgerHandshakeVMTest {
+@@ -524 +718 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } coAnswers { pending.await() }
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers { pending.await() }
-@@ -534,0 +726,2 @@ class LedgerHandshakeVMTest {
+@@ -534,0 +729,3 @@ class LedgerHandshakeVMTest {
 +                    walletEnrollment = enrollment.access,
 +                    appAccess = appAccess,
-@@ -547 +740 @@ class LedgerHandshakeVMTest {
++                    repairTargetRepository = LedgerRepairTargetRepositoryImpl(),
+@@ -547 +744 @@ class LedgerHandshakeVMTest {
 -            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account) }
 +            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account, any()) }
-@@ -553,0 +747,3 @@ class LedgerHandshakeVMTest {
+@@ -553,0 +751,3 @@ class LedgerHandshakeVMTest {
 +            val entry = ActiveNavigationEntry("handshake", null)
 +            val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
 +            val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns active }
-@@ -557 +753 @@ class LedgerHandshakeVMTest {
+@@ -557 +757 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } coAnswers {
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
-@@ -565 +761 @@ class LedgerHandshakeVMTest {
+@@ -565 +765 @@ class LedgerHandshakeVMTest {
 -            val vm = vm(pairLedgerDevice = pairLedgerDevice)
 +            val vm = vm(pairLedgerDevice = pairLedgerDevice, navigationRouter = router, sourceEntryId = entry.id)
-@@ -574 +770 @@ class LedgerHandshakeVMTest {
+@@ -574 +774 @@ class LedgerHandshakeVMTest {
 -            assertEquals(1, vm.state.value.enableBluetoothRequestNonce)
 +            assertEquals(1, vm.state.value.enableBluetoothRequest?.sequence)
-@@ -575,0 +772 @@ class LedgerHandshakeVMTest {
+@@ -575,0 +776 @@ class LedgerHandshakeVMTest {
 +            active.value = entry.copy(hostResumed = false)
-@@ -577,0 +775,3 @@ class LedgerHandshakeVMTest {
+@@ -577,0 +779,3 @@ class LedgerHandshakeVMTest {
 +            assertNull(vm.state.value.errorSheet)
 +            active.value = entry
 +            runCurrent()
-@@ -579,0 +780,2 @@ class LedgerHandshakeVMTest {
+@@ -579,0 +784,2 @@ class LedgerHandshakeVMTest {
 +            assertNotNull(vm.state.value.errorSheet?.primary).onClick()
 +            active.value = entry.copy(hostResumed = false)
-@@ -581,0 +784,3 @@ class LedgerHandshakeVMTest {
+@@ -581,0 +788,3 @@ class LedgerHandshakeVMTest {
 +            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account, any()) }
 +            active.value = entry
 +            runCurrent()
-@@ -583 +788 @@ class LedgerHandshakeVMTest {
+@@ -583 +792 @@ class LedgerHandshakeVMTest {
 -            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account) }
 +            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account, any()) }
-@@ -594 +799 @@ class LedgerHandshakeVMTest {
+@@ -594 +803 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } throws failure
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } throws failure
-@@ -611,0 +817 @@ class LedgerHandshakeVMTest {
+@@ -611,0 +821 @@ class LedgerHandshakeVMTest {
 +            runCurrent()
-@@ -623 +829 @@ class LedgerHandshakeVMTest {
+@@ -623 +833 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } coAnswers {
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
-@@ -654 +860 @@ class LedgerHandshakeVMTest {
+@@ -654 +864 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } coAnswers {
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
-@@ -672,0 +879,27 @@ class LedgerHandshakeVMTest {
+@@ -672,0 +883,27 @@ class LedgerHandshakeVMTest {
 +    @Test
 +    fun aBindingFailureThatCompletesAfterBackDoesNotShowAnError() = runTest(dispatcher) {
 +        val router = mockk<NavigationRouter>(relaxed = true)
@@ -6920,10 +6968,10 @@ index 817fc5154..677c1639e 100644
 +        assertNull(vm.state.value.errorSheet)
 +    }
 +
-@@ -679 +912 @@ class LedgerHandshakeVMTest {
+@@ -679 +916 @@ class LedgerHandshakeVMTest {
 -                    coEvery { this@mockk.invoke(any(), any()) } coAnswers {
 +                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
-@@ -696,0 +930,30 @@ class LedgerHandshakeVMTest {
+@@ -696,0 +934,30 @@ class LedgerHandshakeVMTest {
 +}
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
@@ -6954,30 +7002,32 @@ index 817fc5154..677c1639e 100644
 +    fun tearDown() {
 +        Dispatchers.resetMain()
 +    }
-@@ -698 +961 @@ class LedgerHandshakeVMTest {
+@@ -698 +965 @@ class LedgerHandshakeVMTest {
 -    private fun TestScope.failingWith(
 +    protected fun TestScope.failingWith(
-@@ -704 +967 @@ class LedgerHandshakeVMTest {
+@@ -704 +971 @@ class LedgerHandshakeVMTest {
 -                coEvery { this@mockk.invoke(any(), any()) } throws exception
 +                coEvery { this@mockk.invoke(any(), any(), any()) } throws exception
-@@ -712 +975 @@ class LedgerHandshakeVMTest {
+@@ -712 +979 @@ class LedgerHandshakeVMTest {
 -    private fun StringResource.resourceId(): Int = (this as StringResource.ByResource).resource
 +    protected fun StringResource.resourceId(): Int = (this as StringResource.ByResource).resource
-@@ -718 +981 @@ class LedgerHandshakeVMTest {
+@@ -718 +985 @@ class LedgerHandshakeVMTest {
 -    private fun LedgerHandshakeVM.triggerOnCleared() {
 +    protected fun LedgerHandshakeVM.triggerOnCleared() {
-@@ -725 +988 @@ class LedgerHandshakeVMTest {
+@@ -725 +992 @@ class LedgerHandshakeVMTest {
 -    private fun TestScope.collect(vm: LedgerHandshakeVM) {
 +    protected fun TestScope.collect(vm: LedgerHandshakeVM) {
-@@ -729 +992 @@ class LedgerHandshakeVMTest {
+@@ -729 +996 @@ class LedgerHandshakeVMTest {
 -    private fun vm(
 +    protected fun vm(
-@@ -734,0 +998 @@ class LedgerHandshakeVMTest {
+@@ -734,0 +1002,2 @@ class LedgerHandshakeVMTest {
 +        sourceEntryId: String? = null,
-@@ -737,0 +1002,2 @@ class LedgerHandshakeVMTest {
++        repairTargetRepository: LedgerRepairTargetRepository = LedgerRepairTargetRepositoryImpl(),
+@@ -737,0 +1007,3 @@ class LedgerHandshakeVMTest {
 +        walletEnrollment = enrollment.access,
 +        appAccess = appAccess,
-@@ -745,0 +1012 @@ class LedgerHandshakeVMTest {
++        repairTargetRepository = repairTargetRepository,
+@@ -745,0 +1018 @@ class LedgerHandshakeVMTest {
 +        sourceEntryId = sourceEntryId,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/openapp/LedgerOpenAppVMTest.kt
 index ba4415a4b..f655e24d7 100644
@@ -8947,6 +8997,17 @@ index d4aee1768..d91d2959a 100644
 +    } catch (_: Exception) {
 +        error("Could not read the Tor protection setting")
 +    }
+diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetMigrationSnapshotUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetMigrationSnapshotUseCase.kt
+index 083dceaa4..923d162ae 100644
+--- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetMigrationSnapshotUseCase.kt
++++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetMigrationSnapshotUseCase.kt
+@@ -3,0 +4 @@ import cash.z.ecc.android.sdk.MigrationTransferStates
++import cash.z.ecc.android.sdk.OrchardMigrationSdk
+@@ -26,0 +28,4 @@ class GetMigrationSnapshotUseCase(
++        return read(sdk)
++    }
++
++    internal suspend fun read(sdk: OrchardMigrationSdk): LiveMigrationSnapshot? {
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
 index 218b10420..8cee39320 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
@@ -9635,9 +9696,12 @@ index e8ca4f6b1..6554b7338 100644
 @@ -72,0 +92 @@ class RestartMigrationUseCase(
 +        migrationNotifier.cancelStepDue(accountKeyId)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt
-index 7eed67006..5e9151437 100644
+index 7eed67006..c7a679532 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt
+@@ -3 +3 @@ package co.electriccoin.zcash.ui.common.usecase
+-import co.electriccoin.zcash.ui.common.model.toStorageKeyId
++import cash.z.ecc.android.sdk.OrchardMigrationSdk
 @@ -4,0 +5 @@ import co.electriccoin.zcash.work.MigrationScheduler
 +import co.electriccoin.zcash.work.PREP_FAST_TRACK_REARM
 @@ -10,5 +11,2 @@ import kotlin.time.Duration.Companion.seconds
@@ -9648,27 +9712,26 @@ index 7eed67006..5e9151437 100644
 - * [FinalizeMigrationScheduleUseCase] for why this no longer depends on a delivery-mode flag.
 + * Preserves an existing wake or schedules the next preparation or crossing after a manual submission.
 + * If every crossing was sent, the next wake checks mining after the SDK's privacy window.
-@@ -19,0 +18 @@ class ScheduleNextMigrationWindowUseCase(
-+    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
-@@ -21,5 +20,16 @@ class ScheduleNextMigrationWindowUseCase(
+@@ -19 +16,0 @@ class ScheduleNextMigrationWindowUseCase(
+-    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
+@@ -21,5 +18,15 @@ class ScheduleNextMigrationWindowUseCase(
 -    suspend operator fun invoke() {
 -        val next = getMigrationSnapshot()?.nextPending ?: return
 -        val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 -        val delay = delayUntil(next.scheduledAt.epochSeconds)
 -        migrationScheduler.schedule(accountKeyId, delay)
-+    suspend operator fun invoke(accountKeyId: String? = null) {
-+        val owner = accountKeyId ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
++    internal suspend operator fun invoke(owner: String, sdk: OrchardMigrationSdk) {
 +        val version = MigrationScheduler.wakeVersion(owner)
-+        val snapshot = getMigrationSnapshot(owner) ?: return
++        val snapshot = getMigrationSnapshot.read(sdk) ?: return
 +        val nextCrossing = snapshot.nextPending?.scheduledAt
 +        val nextPreparation = snapshot.preparations.filterNot { it.isSent }.minOfOrNull { it.scheduledAt }
 +        val delay = when {
 +            nextPreparation != null && (nextCrossing == null || nextPreparation <= nextCrossing) -> {
-+                val quiet = getOrchardMigrationSdk(owner)?.privacySyncBufferDuration() ?: Duration.ZERO
++                val quiet = sdk.privacySyncBufferDuration()
 +                maxOf(delayUntil(nextPreparation.epochSeconds), quiet, PREP_FAST_TRACK_REARM)
 +            }
 +            nextCrossing != null -> delayUntil(nextCrossing.epochSeconds)
-+            snapshot.isComplete && !snapshot.areAllMined -> getOrchardMigrationSdk(owner)?.privacySyncBufferDuration()
++            snapshot.isComplete && !snapshot.areAllMined -> sdk.privacySyncBufferDuration()
 +            else -> null
 +        } ?: return
 +        migrationScheduler.scheduleSuccessorAndAwait(owner, delay, version, afterManualSubmission = true)
@@ -12853,7 +12916,7 @@ index 9899c12bd..fed64ad27 100644
 @@ -7,0 +8 @@ data class MigrationSendingState(
 +    val canGoBack: Boolean = false,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
-index f6acbc6ca..b933914bf 100644
+index f6acbc6ca..2dccdb0f3 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
@@ -12965,21 +13028,17 @@ index f6acbc6ca..b933914bf 100644
 -                    },
 +                onBack = ::onBack,
 +                canGoBack = !send.loading,
-@@ -117 +140,7 @@ class MigrationSendingVM(
+@@ -117 +140,3 @@ class MigrationSendingVM(
 -    private fun send() = sendLce.execute { sendOnce(useTor = isMigrationTorEnabledStorageProvider.get()) }
 +    private fun send() = sendLce.execute {
 +        sendOnce(useTor = isMigrationTorEnabledStorageProvider.get(args.accountKeyId))
 +    }
-+
+@@ -119 +144,3 @@ class MigrationSendingVM(
+-    fun onBack() = navigationRouter.back()
 +    fun onBack() = sendLce.guardLoading {
 +        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
 +    }
-@@ -119 +148,3 @@ class MigrationSendingVM(
--    fun onBack() = navigationRouter.back()
-+    private fun openResult(route: Any, replace: Boolean = false) = navigationRouter.stageResultFrom(sourceEntryId) {
-+        if (replace) NavigationCommand.Replace(listOf(route)) else NavigationCommand.Forward(listOf(route))
-+    }
-@@ -121,20 +152,10 @@ class MigrationSendingVM(
+@@ -121,20 +148,14 @@ class MigrationSendingVM(
 -    private suspend fun sendOnce(useTor: Boolean) {
 -        val sdk = getOrchardMigrationSdk()
 -        // The engine-mutating send lives entirely under DRIVE_LOCK (via withExclusiveAccess) so it
@@ -13000,6 +13059,10 @@ index f6acbc6ca..b933914bf 100644
 -                }
 -            if (result != null) outcome = result
 -            lockAttempt++
++    private fun openResult(route: Any, replace: Boolean = false) = navigationRouter.stageResultFrom(sourceEntryId) {
++        if (replace) NavigationCommand.Replace(listOf(route)) else NavigationCommand.Forward(listOf(route))
++    }
++
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
@@ -13107,7 +13170,7 @@ index f6acbc6ca..b933914bf 100644
 -        ) {
 +        var canRetry = true
 +        while (canRetry && outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS) {
-@@ -229,3 +247,21 @@ class MigrationSendingVM(
+@@ -229,3 +247,23 @@ class MigrationSendingVM(
 -            withContext(NonCancellable) {
 -                outcome = sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
 -                migrationLog("SendingVM: attempt=${attempt + 1} outcome=$outcome")
@@ -13125,14 +13188,16 @@ index f6acbc6ca..b933914bf 100644
 +                    )
 +                    migrationDriveOnce.recordCrossingOutcome(args.accountKeyId, result)
 +                    if ((result as? TransferAttemptOutcome.Executed)?.result is TransferResult.Success) {
-+                        migrationFollowUp("schedule next transfer") { scheduleNextMigrationWindow(args.accountKeyId) }
++                        migrationFollowUp("schedule next transfer") {
++                            scheduleNextMigrationWindow(args.accountKeyId, currentSdk)
++                        }
 +                    }
 +                    outcome = result
 +                    canRetry = !singleEntry
 +                    logAttempt(attempt + 1, result)
 +                    result
 +                }
-@@ -237,0 +274,18 @@ class MigrationSendingVM(
+@@ -237,0 +276,18 @@ class MigrationSendingVM(
 +    private fun canEnterSend(): Boolean {
 +        val selected = accounts?.allAccounts?.value?.firstOrNull { it.isSelected }
 +            ?.sdkAccount?.accountUuid?.toStorageKeyId()
@@ -13151,7 +13216,7 @@ index f6acbc6ca..b933914bf 100644
 +            (row.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight
 +    }
 +
-@@ -242,0 +297,30 @@ class MigrationSendingVM(
+@@ -242,0 +299,30 @@ class MigrationSendingVM(
 +
 +private suspend fun MigrationDriveOnce.mayBroadcastFor(args: MigrationSendingArgs, sdk: OrchardMigrationSdk): Boolean =
 +    !args.isRecoveryRetry || mayBroadcastCrossing(sdk)
@@ -18011,10 +18076,10 @@ index 000000000..7b9d71825
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCaseTest.kt
 new file mode 100644
-index 000000000..7e982aef8
+index 000000000..4ea600c0b
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCaseTest.kt
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,61 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.OrchardMigrationSdk
@@ -18045,13 +18110,12 @@ index 000000000..7e982aef8
 +            every { isSent } returns false
 +            every { scheduledAt } returns now + 1.hours
 +        }
-+        val snapshots = mockk<GetMigrationSnapshotUseCase> {
-+            coEvery { this@mockk(owner) } returns LiveMigrationSnapshot(listOf(crossing), listOf(preparation), 50)
-+        }
 +        val sdk = mockk<OrchardMigrationSdk> { coEvery { privacySyncBufferDuration() } returns 15.seconds }
-+        val engines = mockk<GetOrchardMigrationSdkUseCase> { coEvery { this@mockk(owner) } returns sdk }
++        val snapshots = mockk<GetMigrationSnapshotUseCase> {
++            coEvery { read(sdk) } returns LiveMigrationSnapshot(listOf(crossing), listOf(preparation), 50)
++        }
 +        val scheduler = mockk<MigrationScheduler>(relaxUnitFun = true)
-+        ScheduleNextMigrationWindowUseCase(snapshots, scheduler, mockk(), engines)(owner)
++        ScheduleNextMigrationWindowUseCase(snapshots, scheduler)(owner, sdk)
 +        coVerify(exactly = 1) {
 +            scheduler.scheduleSuccessorAndAwait(owner, 15.seconds, any(), afterManualSubmission = true)
 +        }
@@ -18065,13 +18129,12 @@ index 000000000..7e982aef8
 +            every { isSent } returns true
 +            every { minedHeight } returns null
 +        }
-+        val snapshots = mockk<GetMigrationSnapshotUseCase> {
-+            coEvery { this@mockk(owner) } returns LiveMigrationSnapshot(listOf(unmined), emptyList(), 50)
-+        }
 +        val sdk = mockk<OrchardMigrationSdk> { coEvery { privacySyncBufferDuration() } returns 15.seconds }
-+        val engines = mockk<GetOrchardMigrationSdkUseCase> { coEvery { this@mockk(owner) } returns sdk }
++        val snapshots = mockk<GetMigrationSnapshotUseCase> {
++            coEvery { read(sdk) } returns LiveMigrationSnapshot(listOf(unmined), emptyList(), 50)
++        }
 +        val scheduler = mockk<MigrationScheduler>(relaxUnitFun = true)
-+        ScheduleNextMigrationWindowUseCase(snapshots, scheduler, mockk(), engines)(owner)
++        ScheduleNextMigrationWindowUseCase(snapshots, scheduler)(owner, sdk)
 +        coVerify(exactly = 1) {
 +            scheduler.scheduleSuccessorAndAwait(owner, 15.seconds, any(), afterManualSubmission = true)
 +        }
@@ -20872,7 +20935,7 @@ index a914d8998..87ab319bd 100644
 +        override val activeEntry: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(null),
 +    ) : NavigationRouter {
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
-index 1918e57fa..4271224fc 100644
+index 1918e57fa..ba130f57f 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
@@ -20931,7 +20994,7 @@ index 1918e57fa..4271224fc 100644
 +        ))
 +        advanceUntilIdle()
 +
-+        coVerify(exactly = 1) { scheduler("fixture-owner") }
++        coVerify(exactly = 1) { scheduler("fixture-owner", sdk) }
 +        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
 +    }
 +
@@ -20943,7 +21006,7 @@ index 1918e57fa..4271224fc 100644
 +                TransferAttemptOutcome.Executed(TransferResult.Success(txId))
 +        }
 +        val schedule = mockk<ScheduleNextMigrationWindowUseCase> {
-+            coEvery { this@mockk("fixture-owner") } throws IllegalStateException("synthetic scheduling failure")
++            coEvery { this@mockk("fixture-owner", sdk) } throws IllegalStateException("synthetic scheduling failure")
 +        }
 +        val snapshot = mockk<GetMigrationSnapshotUseCase> {
 +            coEvery { this@mockk("fixture-owner") } throws IllegalStateException("synthetic SDK read failure")
@@ -20960,7 +21023,7 @@ index 1918e57fa..4271224fc 100644
 +
 +        assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.replacedRoutes)
 +        assertEquals(null, vm.state.value.error)
-+        coVerify(exactly = 1) { schedule("fixture-owner") }
++        coVerify(exactly = 1) { schedule("fixture-owner", sdk) }
 +        coVerify(exactly = 1) { snapshot("fixture-owner") }
 +        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
 +        collectJob.cancel()

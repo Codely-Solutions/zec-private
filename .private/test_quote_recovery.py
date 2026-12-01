@@ -1832,6 +1832,44 @@ class QuoteRecoveryTests(unittest.TestCase):
                 if receipt is None:
                     self.assertNotIn('core_receipt_id', result)
 
+    def test_changed_launcher_refreshes_only_the_unfunded_upgrade(self):
+        primary = 'refs/heads/testnet-claims/release-42'
+        for receipt, reserve, refs, current_fixture, error in (
+            ('hosted-upgrade-receipt', 'skipped', [], 'fixture', None),
+            ('hosted-upgrade-receipt', 'skipped', [], 'changed', 'retain the original funded evidence'),
+            ('hosted-upgrade-receipt', 'skipped', [{'ref': primary}], 'fixture', 'protected funding reservation'),
+            ('hosted-core-receipt', 'success', [], 'fixture', 'Wallet execution inputs changed'),
+        ):
+            with self.subTest(receipt=receipt, refs=refs, fixture=current_fixture):
+                states = dict(BUILD_JOBS, publish='skipped', **{
+                    WALLET: 'success', RESERVE: reserve, PREPARE: 'success', QUOTE: 'success',
+                })
+                original = self.recovery_run(7, OLD, states, [
+                    *BUILD_ARTIFACTS, 'hosted-quote-receipt', 'core-direct-candidate', receipt,
+                ])
+                metadata = self.recovery_metadata(original, refs=refs)
+                with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_build_candidate'), \
+                        patch('quote_recovery.verify_receipt_delta', wraps=verify_receipt_delta), \
+                        patch('release_inputs.version_code', return_value=42), \
+                        patch('acceptance_policy.needs_live_tor_probe', return_value=False), \
+                        patch_environment(GITHUB_RUN_ATTEMPT='1'), \
+                        patch('funded_reuse.select', side_effect=[
+                            {'fixture': 'fixture'}, {'fixture': current_fixture},
+                        ]), \
+                        patch('quote_recovery.git', side_effect=lambda _root, verb, *_:
+                              OLD.encode() if verb == 'merge-base' else b'.private/hosted_emulator_smoke.sh\0'):
+                    if error:
+                        with self.assertRaisesRegex(ValueError, error):
+                            resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+                    else:
+                        result = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+                        self.assertEqual(result['reuse_funded'], 'true')
+                        self.assertEqual(result['prepared_id'], '75')
+                        self.assertEqual({key: result[key] for key in ('production_id', 'core_id', 'quote_id')},
+                                         {'production_id': '71', 'core_id': '72', 'quote_id': '73'})
+                        for key in ('core_receipt_id', 'quote_receipt_id', 'run_missing_core', 'previous_reservation'):
+                            self.assertNotIn(key, result)
+
 
     def test_typed_status_proof_needs_the_same_faucet_helper_and_unused_linked_slot(self):
         states = dict(BUILD_JOBS, publish='skipped', **{

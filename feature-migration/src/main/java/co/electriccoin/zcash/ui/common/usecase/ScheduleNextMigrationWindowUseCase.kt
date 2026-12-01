@@ -1,6 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.work.MigrationScheduler
 import co.electriccoin.zcash.work.PREP_FAST_TRACK_REARM
 import kotlin.time.Clock
@@ -14,22 +14,19 @@ import kotlin.time.Duration.Companion.seconds
 class ScheduleNextMigrationWindowUseCase(
     private val getMigrationSnapshot: GetMigrationSnapshotUseCase,
     private val migrationScheduler: MigrationScheduler,
-    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
-    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
 ) {
-    suspend operator fun invoke(accountKeyId: String? = null) {
-        val owner = accountKeyId ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+    internal suspend operator fun invoke(owner: String, sdk: OrchardMigrationSdk) {
         val version = MigrationScheduler.wakeVersion(owner)
-        val snapshot = getMigrationSnapshot(owner) ?: return
+        val snapshot = getMigrationSnapshot.read(sdk) ?: return
         val nextCrossing = snapshot.nextPending?.scheduledAt
         val nextPreparation = snapshot.preparations.filterNot { it.isSent }.minOfOrNull { it.scheduledAt }
         val delay = when {
             nextPreparation != null && (nextCrossing == null || nextPreparation <= nextCrossing) -> {
-                val quiet = getOrchardMigrationSdk(owner)?.privacySyncBufferDuration() ?: Duration.ZERO
+                val quiet = sdk.privacySyncBufferDuration()
                 maxOf(delayUntil(nextPreparation.epochSeconds), quiet, PREP_FAST_TRACK_REARM)
             }
             nextCrossing != null -> delayUntil(nextCrossing.epochSeconds)
-            snapshot.isComplete && !snapshot.areAllMined -> getOrchardMigrationSdk(owner)?.privacySyncBufferDuration()
+            snapshot.isComplete && !snapshot.areAllMined -> sdk.privacySyncBufferDuration()
             else -> null
         } ?: return
         migrationScheduler.scheduleSuccessorAndAwait(owner, delay, version, afterManualSubmission = true)

@@ -6,6 +6,8 @@ import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.repository.LedgerRepairTarget
+import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepository
 import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceResult
 import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceUseCase
 import co.electriccoin.zcash.ui.common.usecase.SelectWalletAccountUseCase
@@ -25,6 +27,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -72,7 +75,11 @@ class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
         val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
         val awaited = CompletableDeferred<Unit>()
         val enterRetry = CompletableDeferred<Unit>()
-        var repairRemains = true
+        val target = mockk<LedgerRepairTarget>()
+        val targets = MutableStateFlow<LedgerRepairTarget?>(target)
+        val repairTarget = mockk<LedgerRepairTargetRepository> {
+            every { repairTarget } returns targets
+        }
         val router = mockk<NavigationRouter>(relaxed = true) {
             every { activeEntry } returns active
             every { pendingNavigation } returns null
@@ -81,10 +88,15 @@ class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
             coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
                 awaited.complete(Unit)
                 enterRetry.await()
-                PairLedgerDeviceResult.Interrupted { repairRemains }
+                PairLedgerDeviceResult.Interrupted { targets.value === target }
             }
         }
-        val vm = vm(pairLedgerDevice = pair, navigationRouter = router, sourceEntryId = entry.id)
+        val vm = vm(
+            pairLedgerDevice = pair,
+            navigationRouter = router,
+            sourceEntryId = entry.id,
+            repairTargetRepository = repairTarget,
+        )
         collect(vm)
         runCurrent()
         awaited.await()
@@ -95,12 +107,20 @@ class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
         coVerify(exactly = 1) { pair.invoke(device, account, any()) }
         val retry = vm.state.value.primaryButton
         assertEquals(R.string.ledger_handshake_retry, retry.text.resourceId())
+        assertEquals(
+            R.string.ledger_error_tryAgain,
+            assertNotNull(vm.state.value.errorSheet?.primary).text.resourceId(),
+        )
         retry.onClick()
         runCurrent()
         coVerify(exactly = 2) { pair.invoke(device, account, any()) }
 
-        repairRemains = false
-        vm.state.value.primaryButton.onClick()
+        val formerRetry = vm.state.value.primaryButton
+        targets.value = null
+        runCurrent()
+        assertFalse(vm.state.value.primaryButton.isEnabled)
+        assertNull(assertNotNull(vm.state.value.errorSheet).primary)
+        formerRetry.onClick()
         runCurrent()
         coVerify(exactly = 2) { pair.invoke(device, account, any()) }
         assertFalse(vm.state.value.primaryButton.isEnabled)

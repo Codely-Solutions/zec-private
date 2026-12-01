@@ -181,7 +181,7 @@ class MigrationSendingVMTest {
         ))
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { scheduler("fixture-owner") }
+        coVerify(exactly = 1) { scheduler("fixture-owner", sdk) }
         coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
     }
 
@@ -193,7 +193,7 @@ class MigrationSendingVMTest {
                 TransferAttemptOutcome.Executed(TransferResult.Success(txId))
         }
         val schedule = mockk<ScheduleNextMigrationWindowUseCase> {
-            coEvery { this@mockk("fixture-owner") } throws IllegalStateException("synthetic scheduling failure")
+            coEvery { this@mockk("fixture-owner", sdk) } throws IllegalStateException("synthetic scheduling failure")
         }
         val snapshot = mockk<GetMigrationSnapshotUseCase> {
             coEvery { this@mockk("fixture-owner") } throws IllegalStateException("synthetic SDK read failure")
@@ -210,7 +210,7 @@ class MigrationSendingVMTest {
 
         assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.replacedRoutes)
         assertEquals(null, vm.state.value.error)
-        coVerify(exactly = 1) { schedule("fixture-owner") }
+        coVerify(exactly = 1) { schedule("fixture-owner", sdk) }
         coVerify(exactly = 1) { snapshot("fixture-owner") }
         coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
         collectJob.cancel()
