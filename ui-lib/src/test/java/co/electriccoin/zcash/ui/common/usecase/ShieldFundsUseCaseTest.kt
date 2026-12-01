@@ -4,7 +4,9 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.PendingNavigation
+import co.electriccoin.zcash.ui.NavigationRouterImpl
+import co.electriccoin.zcash.ui.Navigator
+import co.electriccoin.zcash.ui.collectPendingForwards
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.datasource.MessageAvailabilityDataSource
@@ -33,6 +35,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -333,25 +336,32 @@ class ShieldFundsUseCaseTest {
 
     @Test
     fun detachedSoftwareShieldPresentsKnownTransactionAfterSameAccountSynchronizerReplacement() =
-        verifyShieldOutcomeAfterEngineReplacement(closeSheet = true)
+        verifyShieldOutcomeAfterEngineReplacement(OriginTransition.CLOSE_SHEET)
 
     @Test
     fun homeShieldPresentsKnownTransactionAfterSameAccountSynchronizerReplacement() =
-        verifyShieldOutcomeAfterEngineReplacement(closeSheet = false)
+        verifyShieldOutcomeAfterEngineReplacement(OriginTransition.STAY)
 
-    private fun verifyShieldOutcomeAfterEngineReplacement(closeSheet: Boolean) =
+    @Test
+    fun homeShieldDeliversThePendingResultAfterTheSameVisitReattaches() =
+        verifyShieldOutcomeAfterEngineReplacement(OriginTransition.RECREATE)
+
+    @Test
+    fun homeShieldDropsTheOldResultAfterLeavingAndReturningToTheSameEntry() =
+        verifyShieldOutcomeAfterEngineReplacement(OriginTransition.LEAVE)
+
+    private enum class OriginTransition { CLOSE_SHEET, STAY, RECREATE, LEAVE }
+
+    private fun verifyShieldOutcomeAfterEngineReplacement(transition: OriginTransition) =
         runTest(dispatcher) {
             val software = shieldableSoftware()
             val home = ActiveNavigationEntry("home", null)
             val sheet = ActiveNavigationEntry("shield-dialog", null, contentEntryId = home.id)
-            val entries = MutableStateFlow<ActiveNavigationEntry?>(
-                if (closeSheet) sheet else home
-            )
-            val pending = PendingNavigation()
-            val navigation = mockk<NavigationRouter> {
-                every { activeEntry } returns entries
-                every { pendingNavigation } returns pending
-            }
+            val closeSheet = transition == OriginTransition.CLOSE_SHEET
+            val navigation = NavigationRouterImpl()
+            var observer = navigation.registerEntryObserver()
+            observer.update(if (closeSheet) sheet else home)
+            val pending = navigation.pendingNavigation
             val error = NavigateToErrorUseCase(navigation)
             val approved = CompletableDeferred<ShieldingApproval>()
             val nativeCreationEnded = CompletableDeferred<Unit>()
@@ -405,17 +415,46 @@ class ShieldFundsUseCaseTest {
             assertTrue(approved.isCompleted)
             if (closeSheet) {
                 assertEquals(NavigationCommand.Back, pending.commands.value[sheet.id]?.buildCommand?.invoke())
-                entries.value = home
+                observer.update(home)
+            }
+            when (transition) {
+                OriginTransition.RECREATE -> observer.closeForConfigurationChange()
+                OriginTransition.LEAVE -> {
+                    observer.update(ActiveNavigationEntry("other", null))
+                    observer.update(home)
+                }
+                else -> Unit
             }
             originalSynchronizer = false
             nativeCreationEnded.complete(Unit)
             runCurrent()
 
-            val item = assertNotNull(pending.commands.value[home.id])
-            val command = item.buildCommand() as NavigationCommand.Forward
-            assertEquals(ErrorArgs.ShieldingError(outcome), error.argsFor(command.routes.single() as ErrorRoute))
-            originalSelection = false
-            assertFalse(item.isStillAllowed())
+            if (transition == OriginTransition.LEAVE) {
+                assertFalse(home.id in pending.commands.value)
+            } else {
+                val item = assertNotNull(pending.commands.value[home.id])
+                var delivered: NavigationCommand.Forward? = null
+                val navigator = mockk<Navigator> {
+                    coEvery { executeCommand(any<NavigationCommand.ForEntry>()) } coAnswers {
+                        val current = firstArg<NavigationCommand.ForEntry>()
+                        if (current.isStillAllowed()) delivered = current.buildCommand() as NavigationCommand.Forward
+                    }
+                }
+                backgroundScope.launch { navigation.collectPendingForwards(navigator) { true } }
+                runCurrent()
+                if (transition == OriginTransition.RECREATE) {
+                    assertEquals(null, navigation.activeEntry.value)
+                    assertEquals(null, delivered)
+                    observer = navigation.registerEntryObserver()
+                    observer.update(home)
+                    runCurrent()
+                }
+                val command = assertNotNull(delivered)
+                assertEquals(ErrorArgs.ShieldingError(outcome), error.argsFor(command.routes.single() as ErrorRoute))
+                originalSelection = false
+                assertFalse(item.isStillAllowed())
+            }
+            observer.close()
         }
 
     private fun useCase(

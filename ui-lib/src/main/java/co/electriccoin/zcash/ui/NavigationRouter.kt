@@ -278,6 +278,7 @@ class NavigationRouterImpl : NavigationRouter {
     private val entryState = MutableStateFlow<ActiveNavigationEntry?>(null)
     private var entryObserver: ActiveNavigationEntryObserver? = null
     private var configurationEntry: ActiveNavigationEntry? = null
+    internal val recreatingEntry get() = configurationEntry
     private var routeActivation = 0L
     private var foregroundActivation = 0L
 
@@ -300,9 +301,9 @@ class NavigationRouterImpl : NavigationRouter {
 
             override fun closeForConfigurationChange() {
                 if (entryObserver === this) {
-                    val previous = entryState.value
-                    close()
-                    configurationEntry = previous
+                    configurationEntry = entryState.value ?: configurationEntry
+                    entryObserver = null
+                    publishActiveEntry(null)
                 }
             }
         }.also {

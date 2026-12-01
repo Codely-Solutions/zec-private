@@ -57,12 +57,13 @@ class ShieldFundsUseCase(
         sourceEntryId: String? = null,
         isStillOrigin: () -> Boolean = { true },
         canUseOriginalAccess: () -> Boolean = { true },
+        canPresentResult: () -> Boolean = isStillOrigin,
     ): () -> Unit {
         val wallet = walletWriteAccess.token()
         return {
             val grant = appAccessSession.grant.value
             val canStartProposal = { isStillOrigin() && canUseOriginalAccess() }
-            shield(account, closeCurrentScreen, sourceEntryId, isStillOrigin, canStartProposal) {
+            shield(account, closeCurrentScreen, sourceEntryId, canPresentResult, canStartProposal) {
                 appAccessSession.permits(grant) && walletWriteAccess.permits(wallet)
             }
         }
@@ -76,7 +77,7 @@ class ShieldFundsUseCase(
         account: WalletAccount,
         closeCurrentScreen: Boolean,
         sourceEntryId: String?,
-        isStillOrigin: () -> Boolean,
+        canPresentResult: () -> Boolean,
         canStartProposal: () -> Boolean,
         sameSession: () -> Boolean,
     ) {
@@ -94,7 +95,7 @@ class ShieldFundsUseCase(
                     val selection = accountDataSource.confirmSelection(account) ?: return@whileOperating
                     val approval = newApproval(account, canStartProposal) { sameSession() && selection.canOperate() }
                     // An admitted SDK submission can return a known result after its engine changes.
-                    val canShowResult = { sameSession() && selection.isSameSelection() && isStillOrigin() }
+                    val canShowResult = { sameSession() && selection.isSameSelection() && canPresentResult() }
                     if (!canStartShield(approval, canStartHere)) return@whileOperating
                     messageAvailabilityDataSource.onShieldingInitiated()
 
