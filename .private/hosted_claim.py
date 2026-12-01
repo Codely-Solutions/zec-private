@@ -139,7 +139,8 @@ def main():
 
         require_recovery_reservation_archive(
             os.environ['ORIGINAL_ARTIFACT_RUN'], os.environ['ORIGINAL_PRODUCTION_ID'], original, metadata,
-            core_id=os.environ['ORIGINAL_TESTNET_ID'], emulator_id=os.environ['ORIGINAL_EMULATOR_ID'])
+            core_id=os.environ['ORIGINAL_TESTNET_ID'], emulator_id=os.environ['ORIGINAL_EMULATOR_ID'],
+            quote_receipt=os.environ['ORIGINAL_QUOTE_RECEIPT'])
     commit = reserve(value, metadata, lambda path, data: post_ref(metadata, path, data))
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as stream:
         stream.write(f'reservation={commit}\nversion={version}\n')

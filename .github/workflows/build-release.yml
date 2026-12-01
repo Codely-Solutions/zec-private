@@ -154,6 +154,7 @@ jobs:
       core_receipt_run: ${{ steps.admission.outputs.core_run }}
       quote_receipt_id: ${{ steps.admission.outputs.quote_receipt_id }}
       quote_receipt_run: ${{ steps.admission.outputs.quote_run }}
+      quote_receipt_controller: ${{ steps.admission.outputs.quote_controller }}
       run_missing_core: ${{ steps.admission.outputs.run_missing_core }}
       previous_reservation: ${{ steps.admission.outputs.previous_reservation }}
       same_controller_retry: ${{ steps.admission.outputs.same_controller_retry }}
@@ -506,6 +507,10 @@ jobs:
       original_run: ${{ inputs.recover_run }}
       original_controller: ${{ needs.admit_hosted.outputs.original_controller }}
       original_quote_id: ${{ needs.admit_hosted.outputs.quote_id }}
+      original_quote_receipt: >-
+        ${{ needs.admit_hosted.outputs.quote_receipt_id
+        && format('{0}:{1}:{2}', needs.admit_hosted.outputs.quote_receipt_id,
+        needs.admit_hosted.outputs.quote_receipt_run, needs.admit_hosted.outputs.quote_receipt_controller) || '' }}
       previous_reservation: ${{ needs.admit_hosted.outputs.previous_reservation }}
       preclaim_run: ${{ inputs.preclaim_run }}
       use_tor: false

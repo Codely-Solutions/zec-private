@@ -98,6 +98,8 @@ ARTIFACT_JOBS = {
 QUOTE_JOBS = ('hosted_quotes / quote-cycles', 'recovery_quotes / quote-cycles')
 WALLET_RECEIPTS = ('hosted-core-receipt', 'hosted-upgrade-receipt')
 TRANSIENT_FAILURE = 'HOSTED_QUOTE_FAILURE transient'
+WALLET_JOB_MINUTES = 44
+PUBLISH_JOB_MINUTES = 15
 
 
 def require_transient_quote_failure(metadata, job):
@@ -360,22 +362,45 @@ def require_wallet_archive_lifetime(archive):
     from publication_attestation import archive_expiry, attestation_retention_days
 
     # Recompute after the hosted wallet runner queues, using its full time budget.
-    attestation_retention_days(archive_expiry(archive), now=datetime.now(timezone.utc) + timedelta(minutes=44))
+    attestation_retention_days(
+        archive_expiry(archive), now=datetime.now(timezone.utc) + timedelta(minutes=WALLET_JOB_MINUTES))
 
 
-def require_recovery_reservation_archive(run_id, archive_id, controller, metadata, *, core_id, emulator_id):
+def require_wallet_recovery_inputs(metadata, run, controller, *, core_id, emulator_id, quote_receipt=''):
+    from hosted_release import artifact_record
+    from publication_attestation import archive_expiry
+
+    through_publisher = datetime.now(timezone.utc) + timedelta(minutes=WALLET_JOB_MINUTES + PUBLISH_JOB_MINUTES)
+    inputs = [
+        (core_id, ARTIFACTS['core_id'], run, controller),
+        (emulator_id, ARTIFACTS['quote_id'], run, controller),
+    ]
+    if quote_receipt:
+        matched = re.fullmatch(r'([1-9][0-9]*):([1-9][0-9]*):([a-f0-9]{40})', quote_receipt)
+        require(matched is not None, 'Exact selected quote receipt and producer required for wallet recovery')
+        receipt_id, receipt_run, receipt_controller = matched.groups()
+        inputs.append((receipt_id, 'hosted-quote-receipt', receipt_run, receipt_controller))
+    for artifact_id, name, producer_run, producer_controller in inputs:
+        archive = artifact_record(metadata, artifact_id, name, producer_run, producer_controller)
+        require(archive_expiry(archive) > through_publisher, f'{name} expires before recovery wallet and signing can finish')
+
+
+def require_recovery_reservation_archive(run_id, archive_id, controller, metadata, *, core_id, emulator_id,
+                                         quote_receipt=''):
     require(re.fullmatch(r'[1-9][0-9]*', run_id), 'Exact original APK-producing run required')
     run = metadata.api('/actions/runs/' + run_id)
     require(trusted_producer(run, run_id, maintenance=True) and run['head_sha'] == controller,
             'Recovery reservation requires the original build controller')
     # A funded wallet job can run for up to 44 minutes before publication starts.
     history = UnpublishedRun(metadata, run, original=True)
-    production = history.retained(ARTIFACTS['production_id'], publication_delay_minutes=44)
+    production = history.retained(ARTIFACTS['production_id'], publication_delay_minutes=WALLET_JOB_MINUTES)
     require(production[0] == archive_id, 'Recovery reservation archive differs from the admitted production ID')
     core = history.retained(ARTIFACTS['core_id'])
     emulator = history.retained(ARTIFACTS['quote_id'])
     require(core[0] == core_id and emulator[0] == emulator_id,
             'Recovery reservation differs from the admitted testnet or emulator APK')
+    require_wallet_recovery_inputs(metadata, run_id, controller, core_id=core_id, emulator_id=emulator_id,
+                                   quote_receipt=quote_receipt)
     archives = (production, core, emulator)
     if any(job['run_attempt'] > 1 for _, job in archives):
         require_unused_build_rerun(history)
@@ -737,6 +762,9 @@ def acceptance_workflow(root, revision, stage, *, linked_wallet=False):
             and admission_env and admission_env.group(1).count(cutoff_env) == 1
             and acceptance.count(cutoff_input) == acceptance.count(cutoff_env) == 1):
         acceptance = acceptance.replace(cutoff_input, b'').replace(cutoff_env, b'')
+    quote_controller_output = b'      quote_receipt_controller: ${{ steps.admission.outputs.quote_controller }}\n'
+    if admit and admit.group().count(quote_controller_output) == acceptance.count(quote_controller_output) == 1:
+        acceptance = acceptance.replace(quote_controller_output, b'')
     # The opposite acceptance job cannot provide artifacts or execute a step for this receipt.
     if stage == 'Quote':
         independent = (b'hosted_core',)
@@ -748,9 +776,19 @@ def acceptance_workflow(root, revision, stage, *, linked_wallet=False):
         acceptance = re.sub(rb'(?ms)^  ' + name + rb':\n.*?(?=^  [^ ]|\Z)', b'', acceptance)
     if stage == 'Wallet':
         core = re.search(rb'(?ms)^  hosted_core:\n.*?(?=^  [^ ]|\Z)', acceptance)
-        input_line = b'      original_quote_id: ${{ needs.admit_hosted.outputs.quote_id }}\n'
-        if core and core.group().count(input_line) == 1:
-            acceptance = acceptance[:core.start()] + core.group().replace(input_line, b'') + acceptance[core.end():]
+        reservation_inputs = (
+            b'      original_quote_id: ${{ needs.admit_hosted.outputs.quote_id }}\n',
+            (b'      original_quote_receipt: >-\n'
+             b'        ${{ needs.admit_hosted.outputs.quote_receipt_id\n'
+             b"        && format('{0}:{1}:{2}', needs.admit_hosted.outputs.quote_receipt_id,\n"
+             b"        needs.admit_hosted.outputs.quote_receipt_run, needs.admit_hosted.outputs.quote_receipt_controller) || '' }}\n"),
+        )
+        if core:
+            body = core.group()
+            for line in reservation_inputs:
+                if body.count(line) == 1:
+                    body = body.replace(line, b'', 1)
+            acceptance = acceptance[:core.start()] + body + acceptance[core.end():]
     unsigned = re.search(rb'(?ms)^  unsigned:\n.*?(?=^  [^ ]|\Z)', acceptance)
     if unsigned:
         archive_retention = (
@@ -789,6 +827,21 @@ def shared_claim_functions(root, revision):
 
 def wallet_claim_wiring(root, revision):
     source = git(root, 'show', f'{revision}:{HOSTED_CORE_WORKFLOW}')
+    # These exact additions check expiry at reservation and at the queued wallet, without changing receipt bytes.
+    expiry_guard = (
+        b"      original_quote_receipt:\n        type: string\n        default: ''\n",
+        b'          ORIGINAL_QUOTE_RECEIPT: ${{ inputs.original_quote_receipt }}\n',
+        (b'          RECOVERY_TESTNET_ID: ${{ inputs.artifact_id }}\n'
+         b'          RECOVERY_EMULATOR_ID: ${{ inputs.original_quote_id }}\n'
+         b'          RECOVERY_QUOTE_RECEIPT: ${{ inputs.original_quote_receipt }}\n'),
+        b'          from quote_recovery import require_wallet_recovery_inputs\n',
+        (b"              require_wallet_recovery_inputs(Metadata(), run, controller, core_id=os.environ['RECOVERY_TESTNET_ID'],\n"
+         b"                                             emulator_id=os.environ['RECOVERY_EMULATOR_ID'],\n"
+         b"                                             quote_receipt=os.environ['RECOVERY_QUOTE_RECEIPT'])\n"),
+    )
+    if all(source.count(part) == 1 for part in expiry_guard):
+        for part in expiry_guard:
+            source = source.replace(part, b'', 1)
     existing = (b'          ORIGINAL_ARTIFACT_RUN: ${{ inputs.original_run }}\n'
                 b'          PREVIOUS_RESERVATION:')
     guarded = existing.replace(b'          PREVIOUS_RESERVATION:',

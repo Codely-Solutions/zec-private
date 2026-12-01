@@ -31,6 +31,9 @@ on:
       original_quote_id:
         type: string
         default: ''
+      original_quote_receipt:
+        type: string
+        default: ''
       previous_reservation:
         type: string
         default: ''
@@ -151,6 +154,7 @@ jobs:
           ORIGINAL_PRODUCTION_ID: ${{ inputs.production_id }}
           ORIGINAL_TESTNET_ID: ${{ inputs.artifact_id }}
           ORIGINAL_EMULATOR_ID: ${{ inputs.original_quote_id }}
+          ORIGINAL_QUOTE_RECEIPT: ${{ inputs.original_quote_receipt }}
           PREVIOUS_RESERVATION: ${{ inputs.previous_reservation }}
           PRECLAIM_RUN: ${{ inputs.preclaim_run }}
           REHEARSAL: ${{ inputs.source_sha == '' }}
@@ -243,12 +247,16 @@ jobs:
           CORE_ID: ${{ needs.prepare-direct.outputs.artifact_id || inputs.artifact_id }}
           PRODUCTION_ID: ${{ inputs.production_id }}
           ORIGINAL_CONTROLLER: ${{ inputs.original_controller }}
+          RECOVERY_TESTNET_ID: ${{ inputs.artifact_id }}
+          RECOVERY_EMULATOR_ID: ${{ inputs.original_quote_id }}
+          RECOVERY_QUOTE_RECEIPT: ${{ inputs.original_quote_receipt }}
         run: |
           PYTHONPATH=.private python3 -B - <<'PY'
           import json, os
           from pathlib import Path
           from hosted_release import artifact_record, stage
           from quote_recovery import require_wallet_archive_lifetime
+          from quote_recovery import require_wallet_recovery_inputs
           from release_metadata import Metadata
           path = Path('core-artifact')
           run = os.environ['ZEC_CORE_ARTIFACT_RUN'] or os.environ['GITHUB_RUN_ID']
@@ -261,6 +269,9 @@ jobs:
                                     run, controller)
           if os.environ['ORIGINAL_CONTROLLER']:
               require_wallet_archive_lifetime(archive)
+              require_wallet_recovery_inputs(Metadata(), run, controller, core_id=os.environ['RECOVERY_TESTNET_ID'],
+                                             emulator_id=os.environ['RECOVERY_EMULATOR_ID'],
+                                             quote_receipt=os.environ['RECOVERY_QUOTE_RECEIPT'])
           product = {key: archive[key] for key in ('id', 'digest', 'size_in_bytes')}
           (path/'production.json').write_text(json.dumps(product))
           PY

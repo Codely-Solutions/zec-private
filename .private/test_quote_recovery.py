@@ -10,13 +10,15 @@ import zipfile
 from test_support import patch_environment, public_baseline_metadata
 
 from acceptance_policy import POLICY_VERSION
+import hosted_claim
 import hosted_release
 from hosted_core import funding_claim_state, network_startup_diagnostics
 from hosted_quote_probe import BRIDGE_ARTIFACT, retained_bridge, stage_bridge, stage_quote_apk
 from quote_recovery import (
     ARTIFACTS, OPERATOR_ID, PreclaimReservation, REPOSITORY, WORKFLOW,
     diagnostic_stage_for_linked_wallet, require_recovery_reservation_archive, require_transient_quote_failure,
-    require_wallet_archive_lifetime, resolve, resolve_quotes, same_controller_retry, unused_reservation,
+    require_wallet_archive_lifetime, require_wallet_recovery_inputs, resolve, resolve_quotes,
+    same_controller_retry, unused_reservation,
     verify_delta, verify_receipt_delta,
 )
 from size_workflow_ui_scenario import market_reference_state, quote_footer, quote_footer_needs_scroll, tor_http_failure
@@ -408,6 +410,46 @@ class QuoteRecoveryTests(unittest.TestCase):
             clock.now.return_value = now + timedelta(minutes=5)
             with self.assertRaisesRegex(ValueError, 'minimum attestation retention'):
                 require_wallet_archive_lifetime(archive)
+
+    def test_linked_claim_ref_is_not_created_when_required_evidence_expires_too_soon(self):
+        states = dict(BUILD_JOBS, publish='skipped', hosted_core='skipped', **{QUOTE: 'success'})
+        previous = 'd' * 40
+        now = datetime.now(timezone.utc)
+        names = (*BUILD_ARTIFACTS, 'hosted-quote-receipt')
+        for position, artifact_name in enumerate(names[1:], 1):
+            run = self.recovery_run(7, OLD, states, names)
+            run[2][position]['expires_at'] = (now + timedelta(minutes=58)).isoformat().replace('+00:00', 'Z')
+            metadata = self.recovery_metadata(run)
+            with self.subTest(artifact=artifact_name), patch_environment(
+                GITHUB_REF='refs/heads/main', GITHUB_RUN_ATTEMPT='1', GITHUB_SHA=MAIN,
+                GITHUB_REPOSITORY=REPOSITORY, GITHUB_RUN_ID='11', REHEARSAL='false', REHEARSAL_NUMBER='1',
+                SOURCE_SHA=SOURCE, ORIGINAL_BUILD_CONTROLLER=OLD, ORIGINAL_ARTIFACT_RUN='7',
+                ORIGINAL_PRODUCTION_ID='71', ORIGINAL_TESTNET_ID='72', ORIGINAL_EMULATOR_ID='73',
+                ORIGINAL_QUOTE_RECEIPT=f'74:7:{OLD}', PREVIOUS_RESERVATION=previous, PRECLAIM_RUN='8',
+            ), patch('quote_recovery.unused_reservation', return_value=PreclaimReservation(previous, '')), \
+                    patch('quote_recovery.verify_delta'), patch('hosted_claim.Metadata', return_value=metadata), \
+                    patch('release_inputs.version_code', return_value=900_000_000), \
+                    patch('hosted_claim.reserve') as reserve:
+                with self.assertRaisesRegex(ValueError, artifact_name):
+                    hosted_claim.main()
+                reserve.assert_not_called()
+
+    def test_queued_wallet_rechecks_test_archives_and_the_selected_quote_receipt(self):
+        now = datetime.now(timezone.utc)
+        states = dict(BUILD_JOBS, publish='skipped', hosted_core='skipped', **{QUOTE: 'success'})
+        for position, name in enumerate(('core-testnet-candidate', 'isolated-ui-repro-apk', 'hosted-quote-receipt'), 1):
+            run = self.recovery_run(7, OLD, states, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
+            run[2][position]['expires_at'] = (now + timedelta(minutes=60)).isoformat().replace('+00:00', 'Z')
+            metadata = self.recovery_metadata(run)
+            with self.subTest(artifact=name), patch('quote_recovery.datetime') as clock:
+                clock.now.return_value = now
+                required = dict(core_id='72', emulator_id='73', quote_receipt=f'74:7:{OLD}')
+                require_wallet_recovery_inputs(metadata, '7', OLD, **required)
+                clock.now.return_value = now + timedelta(minutes=2)
+                with self.assertRaisesRegex(ValueError, name):
+                    require_wallet_recovery_inputs(metadata, '7', OLD, **required)
+                if position == 3:
+                    require_wallet_recovery_inputs(metadata, '7', OLD, core_id='72', emulator_id='73')
 
     def test_funded_recovery_binds_original_jobs_artifacts_and_reservation(self):
         states = dict(BUILD_JOBS, publish='skipped',
@@ -1372,6 +1414,15 @@ class QuoteRecoveryTests(unittest.TestCase):
             b'          ORIGINAL_TESTNET_ID: ${{ inputs.artifact_id }}\n',
             b'          ORIGINAL_EMULATOR_ID: ${{ inputs.original_quote_id }}\n',
             b"      original_quote_id:\n        type: string\n        default: ''\n",
+            b"      original_quote_receipt:\n        type: string\n        default: ''\n",
+            b'          ORIGINAL_QUOTE_RECEIPT: ${{ inputs.original_quote_receipt }}\n',
+            b'          RECOVERY_TESTNET_ID: ${{ inputs.artifact_id }}\n',
+            b'          RECOVERY_EMULATOR_ID: ${{ inputs.original_quote_id }}\n',
+            b'          RECOVERY_QUOTE_RECEIPT: ${{ inputs.original_quote_receipt }}\n',
+            b'          from quote_recovery import require_wallet_recovery_inputs\n',
+            (b"              require_wallet_recovery_inputs(Metadata(), run, controller, core_id=os.environ['RECOVERY_TESTNET_ID'],\n"
+             b"                                             emulator_id=os.environ['RECOVERY_EMULATOR_ID'],\n"
+             b"                                             quote_receipt=os.environ['RECOVERY_QUOTE_RECEIPT'])\n"),
         ):
             self.assertEqual(original.count(line), 1)
             original = original.replace(line, b'')
@@ -1393,6 +1444,27 @@ class QuoteRecoveryTests(unittest.TestCase):
                 OLD.encode(), b'.github/workflows/hosted-core.yml\0', original, changed,
             ]), self.assertRaisesRegex(ValueError, 'Wallet execution inputs changed'):
                 verify_receipt_delta(root, OLD, MAIN, 'Wallet', linked_wallet=linked)
+
+    def test_receipt_controller_output_and_wallet_lifetime_input_preserve_acceptance_identity(self):
+        root = Path(__file__).resolve().parent.parent
+        workflow = (root / '.github/workflows/build-release.yml').read_bytes().replace(b'\r\n', b'\n')
+        output = b'      quote_receipt_controller: ${{ steps.admission.outputs.quote_controller }}\n'
+        start = workflow.index(b'      original_quote_receipt: >-\n')
+        end = workflow.index(b'      previous_reservation:', start)
+        original = (workflow[:start] + workflow[end:]).replace(output, b'')
+        changed = workflow.replace(output, output.replace(b'outputs.quote_controller', b'outputs.original_controller'))
+        for stage in ('Wallet', 'Quote'):
+            for current in (workflow, changed):
+                with self.subTest(stage=stage, compatible=current == workflow), patch(
+                    'quote_recovery.git', side_effect=[
+                        OLD.encode(), b'.github/workflows/build-release.yml\0', original, current,
+                    ],
+                ):
+                    if current == workflow:
+                        verify_receipt_delta(root, OLD, MAIN, stage, linked_wallet=True)
+                    else:
+                        with self.assertRaisesRegex(ValueError, stage + ' execution inputs changed'):
+                            verify_receipt_delta(root, OLD, MAIN, stage, linked_wallet=True)
 
     def test_added_reservation_only_caller_input_preserves_a_passing_wallet_receipt(self):
         root = Path(__file__).resolve().parent.parent
