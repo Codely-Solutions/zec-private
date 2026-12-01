@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerNavigator
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SubmitResult
+import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
 import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
@@ -214,6 +215,62 @@ class ShieldFundsUseCaseTest {
     }
 
     @Test
+    fun retainedSoftwareResultDoesNotAuthorizeHardwarePreparationOutsideTheOriginalVisit() = runTest(dispatcher) {
+        val accounts = listOf(
+            shieldableLedger(),
+            EditAccountFixtures.keystone(isSelected = true).copy(transparentBalance = Zatoshi(200_000)),
+        )
+        for (hardware in accounts) {
+            val prepared = CompletableDeferred<ShieldTransactionProposal>()
+            val proposal = mockk<ShieldTransactionProposal>()
+            val ledger = mockk<LedgerProposalPipeline>(relaxed = true) {
+                coEvery { createShieldProposal(any()) } coAnswers { prepared.await() }
+                every { transactionProposal } returns MutableStateFlow(proposal)
+            }
+            val keystone = mockk<KeystoneProposalRepository>(relaxed = true) {
+                coEvery { createShieldProposal(any()) } coAnswers { prepared.await() }
+                every { transactionProposal } returns MutableStateFlow(proposal)
+            }
+            val operation = ShieldFundsUseCase(
+                keystoneProposalRepository = keystone,
+                ledgerProposalPipeline = ledger,
+                ledgerNavigator = mockk(relaxed = true),
+                zashiProposalRepository = mockk(),
+                navigationRouter = mockk {
+                    every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("home", null))
+                },
+                accountDataSource = selectedAccount(hardware),
+                navigateToError = mockk(),
+                messageAvailabilityDataSource = mockk(relaxed = true),
+                walletWriteAccess = WalletWriteAccess(),
+                appAccessSession = AppAccessSession().apply { unlock() },
+            )
+            var activeVisit = true
+            operation.confirm(
+                account = hardware,
+                closeCurrentScreen = false,
+                sourceEntryId = "home",
+                isStillOrigin = { activeVisit },
+                canPresentResult = { true },
+            )()
+            runCurrent()
+            activeVisit = false
+            prepared.complete(proposal)
+            advanceUntilIdle()
+
+            coVerify(exactly = 0) { ledger.createPCZTFromProposal() }
+            coVerify(exactly = 0) { keystone.createPCZTFromProposal(any()) }
+            coVerify(exactly = 0) { ledger.approveForSigning(any()) }
+            coVerify(exactly = 0) { keystone.approveForSigning(any()) }
+            if (hardware is LedgerAccount) {
+                verify(exactly = 1) { ledger.clear() }
+            } else {
+                verify(exactly = 1) { keystone.clear() }
+            }
+        }
+    }
+
+    @Test
     fun dismissedShieldDoesNotOpenTheHardwareSigner() = runTest(dispatcher) {
         val hardware = shieldableLedger()
         val entries = MutableStateFlow<ActiveNavigationEntry?>(
@@ -347,12 +404,19 @@ class ShieldFundsUseCaseTest {
         verifyShieldOutcomeAfterEngineReplacement(OriginTransition.RECREATE)
 
     @Test
+    fun homeShieldDropsTheQueuedResultWhenAccountSelectionChangesWhileDetached() =
+        verifyShieldOutcomeAfterEngineReplacement(OriginTransition.RECREATE, revokeWhileDetached = true)
+
+    @Test
     fun homeShieldDropsTheOldResultAfterLeavingAndReturningToTheSameEntry() =
         verifyShieldOutcomeAfterEngineReplacement(OriginTransition.LEAVE)
 
     private enum class OriginTransition { CLOSE_SHEET, STAY, RECREATE, LEAVE }
 
-    private fun verifyShieldOutcomeAfterEngineReplacement(transition: OriginTransition) =
+    private fun verifyShieldOutcomeAfterEngineReplacement(
+        transition: OriginTransition,
+        revokeWhileDetached: Boolean = false,
+    ) =
         runTest(dispatcher) {
             val software = shieldableSoftware()
             val home = ActiveNavigationEntry("home", null)
@@ -445,13 +509,19 @@ class ShieldFundsUseCaseTest {
                 if (transition == OriginTransition.RECREATE) {
                     assertEquals(null, navigation.activeEntry.value)
                     assertEquals(null, delivered)
+                    if (revokeWhileDetached) originalSelection = false
                     observer = navigation.registerEntryObserver()
                     observer.update(home)
                     runCurrent()
                 }
-                val command = assertNotNull(delivered)
-                assertEquals(ErrorArgs.ShieldingError(outcome), error.argsFor(command.routes.single() as ErrorRoute))
-                originalSelection = false
+                if (revokeWhileDetached) {
+                    assertEquals(null, delivered)
+                } else {
+                    val command = assertNotNull(delivered)
+                    val errorArgs = error.argsFor(command.routes.single() as ErrorRoute)
+                    assertEquals(ErrorArgs.ShieldingError(outcome), errorArgs)
+                    originalSelection = false
+                }
                 assertFalse(item.isStillAllowed())
             }
             observer.close()

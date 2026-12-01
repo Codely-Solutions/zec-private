@@ -63,7 +63,8 @@ class ShieldFundsUseCase(
         return {
             val grant = appAccessSession.grant.value
             val canStartProposal = { isStillOrigin() && canUseOriginalAccess() }
-            shield(account, closeCurrentScreen, sourceEntryId, canPresentResult, canStartProposal) {
+            val canPresent = if (account is ZodlAccount) canPresentResult else isStillOrigin
+            shield(account, closeCurrentScreen, sourceEntryId, canPresent, canStartProposal) {
                 appAccessSession.permits(grant) && walletWriteAccess.permits(wallet)
             }
         }
