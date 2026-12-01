@@ -109,5 +109,8 @@
   "v3.19.0-private.36": [
     "Use the month and year shown on the date picker when restoring a wallet or setting up a hardware or view-only wallet.",
     "Keep the last month selectable and discard an estimate that no longer matches the date picker."
+  ],
+  "v3.19.0-private.37": [
+    "Keep Retry and Close tied to the error shown, so an older action cannot interrupt or dismiss a newer wallet operation."
   ]
 }

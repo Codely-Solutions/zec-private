@@ -31,20 +31,25 @@ class MutableLce<T>(
     override val error: Flow<LceContent.Error?> = state.map { it.error }
 
     private var job: Job? = null
+    private var generation = 0L
 
     @Suppress("TooGenericExceptionCaught")
     fun execute(block: suspend () -> T) {
+        val execution = ++generation
         job?.cancel()
         _state.update { it.copy(loading = true, content = it.content.takeUnless { c -> c is LceContent.Error }) }
         job =
             scope.launch {
                 try {
                     val result = block()
-                    _state.value = Lce(loading = false, content = LceContent.Success(result))
+                    if (execution == generation) {
+                        _state.value = Lce(loading = false, content = LceContent.Success(result))
+                    }
                 } catch (e: CancellationException) {
-                    _state.update { it.copy(loading = false) }
+                    if (execution == generation) _state.update { it.copy(loading = false) }
                     throw e
                 } catch (e: Throwable) {
+                    if (execution != generation) return@launch
                     Twig.error(e) { "MutableLce: caught error executing block" }
                     _state.update {
                         it.copy(
@@ -52,14 +57,24 @@ class MutableLce<T>(
                             content =
                                 LceContent.Error(
                                     cause = e,
-                                    restart = { execute(block) },
-                                    dismiss = { _state.update { it.copy(content = null) } }
+                                    restart = {
+                                        if (isCurrentError(execution, _state.value)) execute(block)
+                                    },
+                                    dismiss = {
+                                        _state.update { current ->
+                                            if (isCurrentError(execution, current)) current.copy(content = null)
+                                            else current
+                                        }
+                                    }
                                 )
                         )
                     }
                 }
             }
     }
+
+    private fun isCurrentError(execution: Long, current: Lce<T>): Boolean =
+        execution == generation && current.error != null
 }
 
 fun <T> MutableLce<T>.guardLoading(exec: () -> Unit) {

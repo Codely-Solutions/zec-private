@@ -1,0 +1,78 @@
+package co.electriccoin.zcash.ui.screen.deletewallet
+
+import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.common.model.LceError
+import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ResetErrorLifecycleTest {
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun aSupersededResetErrorCannotStartOrDismissTheCurrentRetry() = runTest {
+        val attemptOne = CompletableDeferred<Unit>()
+        val attemptTwo = CompletableDeferred<Unit>()
+        val attemptThree = CompletableDeferred<Unit>()
+        val outcomes = listOf(attemptOne, attemptTwo, attemptThree).iterator()
+        val reset = mockk<ResetZashiUseCase>()
+        coEvery { reset(keepFiles = true) } coAnswers { outcomes.next().await() }
+        val errors = ErrorMapperUseCase(mockk(relaxed = true), mockk(relaxed = true))
+        val vm = ResetZashiVM(mockk(relaxed = true), reset, errors)
+
+        try {
+            assertNotNull(vm.state.value.content).buttonState.onClick()
+            val confirmation = vm.state.first { it.content?.confirmationDialog != null }.content?.confirmationDialog
+            assertNotNull(confirmation).primaryAction.onClick()
+            vm.state.first { it.isLoading && it.error == null }
+            attemptOne.completeExceptionally(IllegalStateException("Synthetic reset failure"))
+            val first = assertIs<LceError.BottomSheet>(vm.state.first { it.error != null }.error).state
+            first.primaryAction.onClick()
+            vm.state.first { it.isLoading && it.error == null }
+            attemptTwo.completeExceptionally(IllegalStateException("Synthetic retry failure"))
+            val second = assertIs<LceError.BottomSheet>(vm.state.first { it.error != null }.error).state
+
+            first.onBack()
+            first.primaryAction.onClick()
+            runCurrent()
+            val current = assertIs<LceError.BottomSheet>(vm.state.value.error).state
+            assertSame(second.primaryAction.onClick, current.primaryAction.onClick)
+            assertSame(second.onBack, current.onBack)
+            coVerify(exactly = 2) { reset(keepFiles = true) }
+
+            second.primaryAction.onClick()
+            vm.state.first { it.isLoading && it.error == null }
+            attemptThree.complete(Unit)
+            val completed = vm.state.first { !it.isLoading }
+            assertNull(completed.error)
+            assertEquals(true, completed.content?.checkboxState?.isChecked)
+            coVerify(exactly = 3) { reset(keepFiles = true) }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+}
