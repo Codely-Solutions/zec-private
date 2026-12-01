@@ -3,12 +3,13 @@ package co.electriccoin.zcash.ui.common.usecase
 import android.content.Context
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import cash.z.ecc.android.sdk.MigrationBlocker
 import cash.z.ecc.android.sdk.MigrationState
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
-import co.electriccoin.zcash.ui.common.model.migration.nextReadyBroadcast
+import co.electriccoin.zcash.ui.common.model.migration.mayOfferBroadcastRetry
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
@@ -44,9 +45,8 @@ import kotlin.time.TimeSource
  * per-account idempotent too).
  *
  * After Task 6 (remove app-open auto-navigation), the ONLY auto-navigation that fires here is the
- * Tor-failure branch: a pending background Tor failure routes to the Sending screen so that
- * MigrationSendingVM's init{} reproduces the exact condition, using its own existing routing to
- * resolve or re-surface the failure. That branch stays scoped to the currently SELECTED account —
+ * Tor-failure branch: a pending background Tor failure offers Progress for an explicit retry.
+ * That branch stays scoped to the currently SELECTED account —
  * it's about what to show the user right now, unlike the driver-start/worker-revival block below.
  *
  * All other migration states (RequiresAttention, ReadyToSend, Overdue, Complete, the
@@ -200,13 +200,16 @@ class CheckMigrationRecoveryUseCase(
     ) {
         if (ownsRecovery(generation) && pendingMigrationTorFailureStorageProvider.get(ownerKey)) {
             val sdk = getOrchardMigrationSdk.fromHydratedAccounts(ownerKey) ?: return
-            // An unavailable read leaves the flag for a later check. A current broadcast-ready
-            // preparation or crossing can be offered for an explicit retry in Progress.
             val states = sdk.getMigrationTransferStates() ?: return
-            if (states.nextReadyBroadcast() != null) {
+            // A proved row may still wait at the scan tip while the SDK can broadcast at its estimate.
+            val awaitsSchedule = states.transfers.any {
+                it.isProved && !it.isSent && it.blocker == MigrationBlocker.SCHEDULE
+            }
+            val estimatedTip = if (awaitsSchedule) sdk.estimatedChainTip() else states.tipHeight
+            if (states.transfers.any { it.mayOfferBroadcastRetry(estimatedTip) }) {
                 migrationLog("MigrationRecovery: pending background Tor failure — offering Progress.")
                 if (ownsRecovery(generation)) requestProgress(ownerKey)
-            } else {
+            } else if (!awaitsSchedule) {
                 migrationLog("MigrationRecovery: no ready broadcast remains — clearing the Tor failure flag.")
                 if (ownsRecovery(generation)) pendingMigrationTorFailureStorageProvider.store(ownerKey, false)
             }

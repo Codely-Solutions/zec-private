@@ -1,12 +1,22 @@
 package co.electriccoin.zcash.ui.common.model.migration
 
+import cash.z.ecc.android.sdk.MigrationBlocker
 import cash.z.ecc.android.sdk.MigrationNextAction
+import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.MigrationTransferStates
 import kotlin.time.Instant
 
-internal fun MigrationTransferStates.nextReadyBroadcast() =
-    transfers.filter { it.ready && !it.isSent && it.action == MigrationNextAction.BROADCAST }
-        .minWithOrNull(compareBy({ it.scheduledHeight }, { it.id }))
+internal fun MigrationTransferState.mayOfferBroadcastRetry(estimatedTip: Long): Boolean =
+    isProved && !isSent && (
+        ready && action == MigrationNextAction.BROADCAST ||
+            blocker == MigrationBlocker.SCHEDULE && scheduledHeight <= estimatedTip
+        )
+
+internal fun MigrationTransferStates.retryBroadcastRow(transferId: Long) =
+    transfers.singleOrNull { it.id == transferId && it.isProved && !it.isSent }
+
+internal fun MigrationTransferState.matchesRetryBroadcast(other: MigrationTransferState): Boolean =
+    id == other.id && scheduledHeight == other.scheduledHeight && anchorBoundaryHeight == other.anchorBoundaryHeight
 
 /**
  * A DERIVED, never-persisted view of the engine's live migration state — the replacement for the

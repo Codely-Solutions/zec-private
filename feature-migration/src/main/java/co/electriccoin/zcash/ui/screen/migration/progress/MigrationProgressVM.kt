@@ -1,7 +1,7 @@
 package co.electriccoin.zcash.ui.screen.migration.progress
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import cash.z.ecc.android.sdk.MigrationTransferStates
 import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -18,7 +18,9 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationPreparationStepD
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferBlocker
 import co.electriccoin.zcash.ui.common.model.migration.formatMigrationDuration
 import co.electriccoin.zcash.ui.common.model.migration.isTestnetBuildFlavor
-import co.electriccoin.zcash.ui.common.model.migration.nextReadyBroadcast
+import co.electriccoin.zcash.ui.common.model.migration.matchesRetryBroadcast
+import co.electriccoin.zcash.ui.common.model.migration.mayOfferBroadcastRetry
+import co.electriccoin.zcash.ui.common.model.migration.retryBroadcastRow
 import co.electriccoin.zcash.ui.common.model.migration.preparationStepStatus
 import co.electriccoin.zcash.ui.common.model.migration.preparationStepTimeLabel
 import co.electriccoin.zcash.ui.common.model.migration.preparationStepTitle
@@ -42,6 +44,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingArgs
 import co.electriccoin.zcash.ui.stageResultFrom
+import co.electriccoin.zcash.work.MigrationDriveOnce
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -50,10 +53,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.math.BigDecimal
 import java.math.MathContext
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import co.electriccoin.zcash.ui.design.R as DesignR
 
@@ -64,6 +68,7 @@ class MigrationProgressVM(
     private val navigationRouter: NavigationRouter,
     private val exchangeRateRepository: ExchangeRateRepository,
     private val errorStateMapper: ErrorMapperUseCase,
+    private val migrationDriveOnce: MigrationDriveOnce,
     private val sourceEntryId: String? = null,
     private val walletActionAccess: WalletActionAccess? = null,
     private val sendAuthorization: MigrationSendAuthorization = MigrationSendAuthorization(),
@@ -120,34 +125,35 @@ class MigrationProgressVM(
         }
 
     private fun recoveryRetry(readout: MigrationLiveReadout): ButtonState? {
-        val owner = args.accountKeyId?.takeIf { args.offerRetry }
-        val nextTransfer = readout.states?.nextReadyBroadcast()
-        return if (owner != null && nextTransfer != null) {
-            val target =
-                MigrationSendingArgs(
-                    accountKeyId = owner,
-                    retryTransferId = nextTransfer.id,
-                    retryScheduledHeight = nextTransfer.scheduledHeight,
-                    retryAnchorBoundaryHeight = nextTransfer.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET,
-                )
-            ButtonState(
-                text = stringRes(DesignR.string.migration_common_retry),
-                onClick = { requestRetry(target) },
-            )
-        } else {
-            null
-        }
+        val owner = args.accountKeyId?.takeIf { args.offerRetry } ?: return null
+        val states = readout.states ?: return null
+        if (states.transfers.none { it.mayOfferBroadcastRetry(readout.estimatedTip) }) return null
+        return ButtonState(
+            text = stringRes(DesignR.string.migration_common_retry),
+            onClick = { requestRetry(owner, states) },
+        )
     }
 
-    private fun requestRetry(target: MigrationSendingArgs) {
-        val origin = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed } ?: return
+    private fun requestRetry(owner: String, displayed: MigrationTransferStates) = sendLce.guardLoading {
+        val origin = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
+            ?: return@guardLoading
         val ownsVisit = { navigationRouter.isAtActivation(origin, continuousForeground = true) }
-        viewModelScope.launch {
+        sendLce.execute(permitsRetry = ownsVisit) {
             val selected = getSelectedWalletAccount()
-            val matches = selected.sdkAccount.accountUuid.toStorageKeyId() == target.accountKeyId
-            if (!matches || !ownsVisit()) return@launch
-            val permits = walletActionAccess?.capture(selected) ?: return@launch
+            if (selected.sdkAccount.accountUuid.toStorageKeyId() != owner || !ownsVisit()) return@execute
+            val permits = walletActionAccess?.capture(selected) ?: return@execute
             val canNavigate = { permits() && ownsVisit() }
+            val row = withTimeoutOrNull(2.seconds) { migrationDriveOnce.readBroadcastForRetry(owner, canNavigate) }
+            if (row == null || displayed.retryBroadcastRow(row.id)?.matchesRetryBroadcast(row) != true) {
+                if (canNavigate()) retryReadout()
+                return@execute
+            }
+            val target = MigrationSendingArgs(
+                accountKeyId = owner,
+                retryTransferId = row.id,
+                retryScheduledHeight = row.scheduledHeight,
+                retryAnchorBoundaryHeight = row.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET,
+            )
             navigationRouter.stageResultFrom(origin.id, canNavigate) {
                 NavigationCommand.Forward(listOf(sendAuthorization.issue(target, permits)))
             }

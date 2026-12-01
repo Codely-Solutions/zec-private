@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.screen.migration.progress
 
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavBackStackEntry
+import cash.z.ecc.android.sdk.MigrationBlocker
 import cash.z.ecc.android.sdk.MigrationNextAction
 import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.MigrationTransferStates
@@ -8,6 +10,7 @@ import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationPreparation
@@ -22,10 +25,13 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveMigrationLiveReadoutUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.util.StringResource
+import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingArgs
+import co.electriccoin.zcash.work.MigrationDriveOnce
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -81,7 +87,7 @@ class MigrationProgressVMTest {
                 every { state } returns MutableStateFlow(ExchangeRateState.OptedOut)
             }
             val vm = MigrationProgressVM(
-                MigrationProgressArgs(owner, offerRetry = true), mockk(), observe, router, rates, mockk()
+                MigrationProgressArgs(owner, offerRetry = true), mockk(), observe, router, rates, mockk(), mockk()
             )
             val observer = backgroundScope.launch { vm.state.collect {} }
             try {
@@ -128,6 +134,7 @@ class MigrationProgressVMTest {
                 router,
                 mockk { every { state } returns MutableStateFlow(ExchangeRateState.OptedOut) },
                 mockk(),
+                mockk(),
                 sourceEntryId = origin.id,
                 walletActionAccess = access,
             )
@@ -151,26 +158,83 @@ class MigrationProgressVMTest {
         }
     }
 
-    private fun readyPreparationReadout() = MigrationLiveReadout(
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun retryUsesTheEngineBroadcastChoiceWhenDisplayOrderAndTipsDiffer() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            val uuid = AccountUuid.new(ByteArray(16) { 8 })
+            val owner = uuid.toStorageKeyId()
+            val account = mockk<WalletAccount> { every { sdkAccount } returns Account.new(uuid) }
+            val origin = ActiveNavigationEntry("migration-progress", null)
+            val earliest = retryPreparation(8L, 90L, ready = true)
+            val engineChoice = retryPreparation(7L, 100L, ready = false)
+            val readout = readyPreparationReadout(listOf(earliest, engineChoice))
+            val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+            val router = mockk<NavigationRouter>(relaxed = true) {
+                every { activeEntry } returns MutableStateFlow(origin)
+                every { pendingNavigation } returns null
+                every { custom(capture(pending)) } returns Unit
+            }
+            val resolver = mockk<MigrationDriveOnce> {
+                coEvery { readBroadcastForRetry(owner, any()) } returns engineChoice
+            }
+            val vm = MigrationProgressVM(
+                MigrationProgressArgs(owner, offerRetry = true),
+                mockk { coEvery { this@mockk() } returns account },
+                mockk { every { this@mockk(owner) } returns flowOf(readout) },
+                router,
+                mockk { every { state } returns MutableStateFlow(ExchangeRateState.OptedOut) },
+                mockk(),
+                resolver,
+                sourceEntryId = origin.id,
+                walletActionAccess = mockk { coEvery { capture(account) } returns { true } },
+            )
+            val observation = backgroundScope.launch { vm.state.collect {} }
+            try {
+                runCurrent()
+                assertNotNull(assertNotNull(vm.state.value.content).recoveryRetry).onClick()
+                runCurrent()
+
+                val command = pending.captured(null) as NavigationCommand.ForEntry
+                assertTrue(command.isStillAllowed())
+                val forwarded = command.buildCommand() as NavigationCommand.Forward
+                val route = forwarded.routes.single() as MigrationSendingArgs
+                assertEquals(engineChoice.id, route.retryTransferId)
+                assertEquals(engineChoice.scheduledHeight, route.retryScheduledHeight)
+                assertEquals(engineChoice.anchorBoundaryHeight, route.retryAnchorBoundaryHeight)
+            } finally {
+                observation.cancelAndJoin()
+                vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private fun readyPreparationReadout(
+        transfers: List<MigrationTransferState> = listOf(retryPreparation(1L, 100L, ready = true)),
+    ) = MigrationLiveReadout(
         states = MigrationTransferStates(
-            transfers = listOf(
-                MigrationTransferState(
-                    id = 1L,
-                    isTransfer = false,
-                    isSent = false,
-                    isProved = true,
-                    scheduledHeight = 100L,
-                    anchorBoundaryHeight = null,
-                    ready = true,
-                    action = MigrationNextAction.BROADCAST,
-                )
-            ),
-            tipHeight = 100L,
+            transfers = transfers,
+            tipHeight = 95L,
         ),
         estimatedTip = 100L,
         estimatedSecondsPerBlock = 75L,
         migrationState = null,
         hasOverdueTransfers = false,
+    )
+
+    private fun retryPreparation(id: Long, height: Long, ready: Boolean) = MigrationTransferState(
+        id = id,
+        isTransfer = false,
+        isSent = false,
+        isProved = true,
+        scheduledHeight = height,
+        anchorBoundaryHeight = 80L,
+        ready = ready,
+        action = MigrationNextAction.BROADCAST.takeIf { ready },
+        blocker = MigrationBlocker.SCHEDULE.takeUnless { ready },
     )
 
     private fun transfer(

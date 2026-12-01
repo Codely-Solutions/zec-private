@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import cash.z.ecc.android.sdk.AttentionReason
 import cash.z.ecc.android.sdk.MigrationNextAction
+import cash.z.ecc.android.sdk.MigrationBlocker
 import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.MigrationTransferStates
@@ -501,6 +502,32 @@ class CheckMigrationRecoveryUseCaseTest {
             coVerify(exactly = 0) { router.replaceAll(MigrationProgressArgs(ownerKey, offerRetry = true)) }
             coVerify(exactly = 1) { storageProvider.store(ownerKey, false) }
         }
+
+    @Test
+    fun aProvedTransferDueAtTheEstimatedTipKeepsTheRetryPrompt() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationTransferStates() } returns MigrationTransferStates(
+                transfers = listOf(
+                    MigrationTransferState(
+                        id = 1L, isTransfer = false, isSent = false, isProved = true,
+                        scheduledHeight = 100L, anchorBoundaryHeight = null, ready = false,
+                        action = null, blocker = MigrationBlocker.SCHEDULE,
+                    )
+                ),
+                tipHeight = 95L,
+            )
+            coEvery { estimatedChainTip() } returns 100L
+        }
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val storage = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
+            coEvery { get(ownerKey) } returns true
+        }
+        useCase(sdk, router, pendingMigrationTorFailureStorageProvider = storage).invoke()
+
+        coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs(ownerKey, offerRetry = true)) }
+        coVerify(exactly = 0) { storage.store(ownerKey, false) }
+        coVerify(exactly = 0) { sdk.nextStep() }
+    }
 
     @Test
     fun requiresAttention_doesNotAutoNavigate() =

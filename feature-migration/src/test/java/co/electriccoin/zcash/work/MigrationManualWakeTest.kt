@@ -20,8 +20,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import java.nio.file.Files
+import java.util.UUID
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -93,6 +96,56 @@ class MigrationManualWakeTest {
             acknowledgment.cancel(false)
             unmockkObject(WorkManager.Companion)
             Files.delete(directory)
+        }
+    }
+
+    @Test
+    fun manualSubmissionAdvancesALaterQueuedOrBlockedWakeInPlace() = runTest {
+        for (state in listOf(WorkInfo.State.ENQUEUED, WorkInfo.State.BLOCKED)) {
+            val owner = "manual-early-wake-$state"
+            val workId = MigrationScheduler.workId(owner)
+            val directory = Files.createTempDirectory("zec-migration-wake")
+            val preferences = mockk<SharedPreferences>(relaxed = true)
+            val context = mockk<Context> {
+                every { noBackupFilesDir } returns directory.toFile()
+                every { getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE) } returns preferences
+                every { getSystemService(Context.ALARM_SERVICE) } returns null
+            }
+            val earlierDelay = 10.seconds
+            val laterDelay = 60.seconds
+            val id = UUID.randomUUID()
+            fun pending(delayMillis: Long) = mockk<WorkInfo> {
+                every { this@mockk.state } returns state
+                every { this@mockk.id } returns id
+                every { runAttemptCount } returns 0
+                every { initialDelayMillis } returns delayMillis
+                every { nextScheduleTimeMillis } returns System.currentTimeMillis() + delayMillis
+            }
+            val running = mockk<WorkInfo> { every { this@mockk.state } returns WorkInfo.State.RUNNING }
+            val updated = slot<OneTimeWorkRequest>()
+            val manager = mockk<WorkManager> {
+                every { getWorkInfosForUniqueWork(workId) } returns
+                    Futures.immediateFuture(listOf(running, pending(laterDelay.inWholeMilliseconds)))
+                every { updateWork(capture(updated)) } returns
+                    Futures.immediateFuture(WorkManager.UpdateResult.APPLIED_IMMEDIATELY)
+                every { getWorkInfoById(id) } returns
+                    Futures.immediateFuture(pending(earlierDelay.inWholeMilliseconds))
+            }
+            mockkObject(WorkManager.Companion)
+            try {
+                every { WorkManager.getInstance(context) } returns manager
+                val version = MigrationScheduler.wakeVersion(owner)
+                MigrationScheduler(context)
+                    .scheduleSuccessorAndAwait(owner, earlierDelay, version, afterManualSubmission = true)
+
+                assertEquals(id, updated.captured.id)
+                assertTrue(updated.captured.workSpec.initialDelay in 1L..(earlierDelay.inWholeMilliseconds + 1000L))
+                verify(exactly = 1) { manager.updateWork(any<OneTimeWorkRequest>()) }
+                verify(exactly = 0) { manager.enqueueUniqueWork(workId, any(), any<OneTimeWorkRequest>()) }
+            } finally {
+                unmockkObject(WorkManager.Companion)
+                Files.delete(directory)
+            }
         }
     }
 }

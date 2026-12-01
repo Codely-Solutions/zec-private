@@ -4,6 +4,7 @@ import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.MigrationAdvanceResult
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
+import cash.z.ecc.android.sdk.MigrationBlocker
 import cash.z.ecc.android.sdk.MigrationNextAction
 import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.MigrationTransferStates
@@ -501,6 +502,18 @@ class MigrationSendingVMTest {
     }
 
     @Test
+    fun recoveryRetryUsesTheSdkDecisionWhenTheScanTipStillWaits() = runTest {
+        val (args, accounts) = recoveryOwner()
+        val sdk = recoverySdk(nextTransferId = 1L, scanReady = false)
+        vm(sdk, FakeNavigationRouter(), useTor = true, args = args, accounts = accounts)
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) {
+            sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
+        }
+    }
+
+    @Test
     fun recoveryRetryWaitsWhileTheCrossingQuietWindowIsUnavailable() = runTest {
         val (args, accounts) = recoveryOwner()
         val sdk = recoverySdk(nextTransferId = 1L)
@@ -617,7 +630,11 @@ class MigrationSendingVMTest {
         return MigrationSendingArgs(account.accountUuid.toStorageKeyId(), 1L, 100L) to accounts
     }
 
-    private fun recoverySdk(nextTransferId: Long, isTransfer: Boolean = true) = mockk<OrchardMigrationSdk> {
+    private fun recoverySdk(
+        nextTransferId: Long,
+        isTransfer: Boolean = true,
+        scanReady: Boolean = true,
+    ) = mockk<OrchardMigrationSdk> {
         coEvery { getMigrationTransferStates() } returns
             MigrationTransferStates(
                 transfers = listOf(
@@ -628,11 +645,12 @@ class MigrationSendingVMTest {
                         isProved = true,
                         scheduledHeight = 100L,
                         anchorBoundaryHeight = null,
-                        ready = true,
-                        action = MigrationNextAction.BROADCAST,
+                        ready = scanReady,
+                        action = MigrationNextAction.BROADCAST.takeIf { scanReady },
+                        blocker = MigrationBlocker.SCHEDULE.takeUnless { scanReady },
                     )
                 ),
-                tipHeight = 101L,
+                tipHeight = if (scanReady) 101L else 95L,
             )
         coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(nextTransferId), null)
         coEvery { executeNextPendingTransfer(any(), any()) } returns

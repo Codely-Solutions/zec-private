@@ -77,31 +77,76 @@ class MigrationScheduler(
         afterManualSubmission: Boolean = false,
     ): Unit = successorWrites.withLock {
         if (migrationResetPending(context) || wakeVersion(accountKeyId) != version) return@withLock
-        val work = WorkManager.getInstance(context).getWorkInfosForUniqueWork(workId(accountKeyId)).await()
+        val manager = WorkManager.getInstance(context)
+        val work = manager.getWorkInfosForUniqueWork(workId(accountKeyId)).await()
         val scheduled = if (afterManualSubmission) {
             work.filter { it.state == WorkInfo.State.ENQUEUED && it.nextScheduleTimeMillis != Long.MAX_VALUE }
                 .minByOrNull { it.nextScheduleTimeMillis }
         } else {
             null
         }
-        val blocked = work.firstOrNull { it.state == WorkInfo.State.BLOCKED }
-        when {
-            scheduled != null -> armFallback(accountKeyId, version) {
-                Wake(scheduled.id, scheduled.runAttemptCount, scheduled.nextScheduleTimeMillis)
+        val pending = scheduled ?: work.firstOrNull { it.state == WorkInfo.State.BLOCKED }
+        val retained = pending != null &&
+            retainPendingWake(manager, accountKeyId, pending, delay, version, afterManualSubmission)
+        if (retained) {
+            return@withLock
+        }
+        // A retiring worker may still be RUNNING when the manual submission returns.
+        // Keep its successor durable without cancelling that worker.
+        val policy = if (afterManualSubmission) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.APPEND
+        val enqueued = enqueueConfirmed(accountKeyId, delay, policy, version)
+        check(enqueued || wakeVersion(accountKeyId) != version) { "Migration scheduling is paused" }
+    }
+
+    private suspend fun retainPendingWake(
+        manager: WorkManager,
+        owner: String,
+        pending: WorkInfo,
+        delay: Duration,
+        version: Long,
+        afterManualSubmission: Boolean,
+    ): Boolean {
+        val existing = pending.toWake()
+        val lag = existing.dueAt - System.currentTimeMillis() - delay.inWholeMilliseconds
+        if (!afterManualSubmission || pending.runAttemptCount != 0 || lag <= 0L) {
+            armFallback(owner, version) { existing }
+            return true
+        }
+        // Updating an unstarted child preserves its enqueue time, parent and owner chain.
+        val initialDelay = (pending.initialDelayMillis - lag).coerceAtLeast(0L).milliseconds
+        val operation = MigrationAccountRetirement.keepWake(owner) {
+            synchronized(wakeVersions) {
+                if (migrationResetPending(context) || owner in completedPlans || wakeVersion(owner) != version) {
+                    null
+                } else {
+                    manager.updateWork(newWorkRequest(owner, initialDelay, pending.id))
+                }
             }
-            blocked != null -> armFallback(accountKeyId, version) {
-                Wake(blocked.id, blocked.runAttemptCount, System.currentTimeMillis() + blocked.initialDelayMillis)
+        } ?: return true
+        return when (operation.await()) {
+            WorkManager.UpdateResult.APPLIED_IMMEDIATELY -> {
+                armFallback(owner, version) {
+                    manager.getWorkInfoById(pending.id).await()
+                        ?.takeIf { it.state == WorkInfo.State.BLOCKED || it.state == WorkInfo.State.ENQUEUED }
+                        ?.toWake()
+                }
+                true
             }
-            else -> {
-                // A retiring worker may still be RUNNING when the manual submission returns.
-                // Give the accepted submission a successor without cancelling the previous worker.
-                val policy =
-                    if (afterManualSubmission) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.APPEND
-                val enqueued = enqueueConfirmed(accountKeyId, delay, policy, version)
-                check(enqueued || wakeVersion(accountKeyId) != version) { "Migration scheduling is paused" }
-            }
+            WorkManager.UpdateResult.APPLIED_FOR_NEXT_RUN -> true
+            WorkManager.UpdateResult.NOT_APPLIED -> false
         }
     }
+
+    private fun WorkInfo.toWake() =
+        Wake(
+            id,
+            runAttemptCount,
+            if (state == WorkInfo.State.BLOCKED) {
+                System.currentTimeMillis() + initialDelayMillis
+            } else {
+                nextScheduleTimeMillis
+            },
+        )
 
     internal suspend fun reconcileScheduledWake(accountKeyId: String, version: Long = wakeVersion(accountKeyId)) {
         if (migrationResetPending(context)) return
@@ -285,8 +330,9 @@ class MigrationScheduler(
 
         fun workId(accountKeyId: String): String = "${WORK_ID_PREFIX}_$accountKeyId"
 
-        fun newWorkRequest(accountKeyId: String, delay: Duration): OneTimeWorkRequest =
+        fun newWorkRequest(accountKeyId: String, delay: Duration, existingId: UUID? = null): OneTimeWorkRequest =
             OneTimeWorkRequestBuilder<MigrationWorker>()
+                .apply { existingId?.let(::setId) }
                 .setConstraints(workConstraints())
                 .setInitialDelay(delay.toJavaDuration())
                 .setInputData(workDataOf(KEY_ACCOUNT_KEY_ID to accountKeyId))

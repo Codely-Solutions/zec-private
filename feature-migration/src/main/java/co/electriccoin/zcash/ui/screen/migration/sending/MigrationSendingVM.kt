@@ -4,7 +4,6 @@ import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
-import cash.z.ecc.android.sdk.MigrationNextAction
 import cash.z.ecc.android.sdk.NetworkPrivacyOptions
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferAttemptOutcome
@@ -22,6 +21,7 @@ import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
 import co.electriccoin.zcash.ui.common.model.migration.migrationFailureMessage
+import co.electriccoin.zcash.ui.common.model.migration.retryBroadcastRow
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
@@ -282,20 +282,12 @@ class MigrationSendingVM(
 
     private suspend fun canRetryTarget(sdk: OrchardMigrationSdk): Boolean {
         if (!args.isRecoveryRetry) return true
-        val ready =
-            canEnterSend() && sdk.getMigrationTransferStates()?.transfers?.any {
-                it.id == args.retryTransferId && it.ready && !it.isSent &&
-                    it.action == MigrationNextAction.BROADCAST &&
-                    it.scheduledHeight == args.retryScheduledHeight &&
-                    (it.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight
-            } == true
-        val next = if (ready) {
-            migrationDriveOnce.readMigrationDecision(sdk, args.accountKeyId, ::canEnterSend)
-                ?.step as? MigrationAdvanceStep.Broadcast
-        } else {
-            null
-        }
-        return next?.transferId == args.retryTransferId
+        val next = migrationDriveOnce.readMigrationDecision(sdk, args.accountKeyId, ::canEnterSend)
+            ?.step as? MigrationAdvanceStep.Broadcast ?: return false
+        if (next.transferId != args.retryTransferId) return false
+        val row = sdk.getMigrationTransferStates()?.retryBroadcastRow(next.transferId) ?: return false
+        return row.scheduledHeight == args.retryScheduledHeight &&
+            (row.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight
     }
 
     companion object {

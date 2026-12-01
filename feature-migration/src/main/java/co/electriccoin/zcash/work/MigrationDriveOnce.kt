@@ -17,6 +17,7 @@ import co.electriccoin.zcash.migration.BuildConfig
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.estimatedSecondsBetweenHeights
+import co.electriccoin.zcash.ui.common.model.migration.retryBroadcastRow
 import co.electriccoin.zcash.ui.common.model.migration.toSnapshot
 import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
@@ -97,6 +98,18 @@ class MigrationDriveOnce(
     suspend fun awaitIdle() = DRIVE_LOCK.withLock { Unit }
 
     internal suspend fun <T> withIdleDrive(block: suspend () -> T): T = DRIVE_LOCK.withLock { block() }
+
+    internal suspend fun readBroadcastForRetry(
+        accountKeyId: String,
+        stillOwns: () -> Boolean,
+    ): MigrationTransferState? = withIdleDrive {
+        if (!stillOwns() || !permitsForeground(accountKeyId)) return@withIdleDrive null
+        submissionTransport.submit(accountKeyId) { sdk ->
+            val step = readMigrationDecision(sdk, accountKeyId, stillOwns)
+                ?.step as? MigrationAdvanceStep.Broadcast ?: return@submit null
+            sdk.getMigrationTransferStates()?.retryBroadcastRow(step.transferId)?.takeIf { stillOwns() }
+        }
+    }
 
     internal fun permitsForeground(accountKeyId: String): Boolean =
         !resetProgress.isPending.value && !MigrationAccountRetirement.blocks(accountKeyId)
