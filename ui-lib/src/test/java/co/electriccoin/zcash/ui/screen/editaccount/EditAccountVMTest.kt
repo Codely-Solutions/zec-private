@@ -820,7 +820,7 @@ class EditAccountVMTest {
         runCurrent()
         assertNotNull(vm.state.value)
         editor.cancel()
-        advanceTimeBy(ANDROID_STATE_FLOW_TIMEOUT + 1)
+        advanceTimeBy(ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds + 1)
 
         accounts.value = listOf(EditAccountFixtures.zodl())
         runCurrent()

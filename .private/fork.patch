@@ -70555,7 +70555,7 @@ index d03354a1e..b6daf564d 100644
 -                name = stringRes("Zodl"),
 +                name = stringRes("ZEC Private"),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVM.kt
-index c930d5920..a5220a7ce 100644
+index c930d5920..ea3a0f090 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVM.kt
 @@ -6,0 +7,2 @@ import androidx.lifecycle.viewModelScope
@@ -70602,7 +70602,7 @@ index c930d5920..a5220a7ce 100644
 -                    old.sdkAccount.accountUuid == new.sdkAccount.accountUuid && old.currentName() == new.currentName()
 +                    old?.sdkAccount?.accountUuid == new?.sdkAccount?.accountUuid &&
 +                        old?.currentName() == new?.currentName()
-@@ -109,9 +120,14 @@ class EditAccountVM(
+@@ -109,9 +120,17 @@ class EditAccountVM(
 -            createState(
 -                account = account,
 -                name = nameCheck.name,
@@ -70624,11 +70624,14 @@ index c930d5920..a5220a7ce 100644
 +            }
 +        }.stateIn(
 +            this,
-+            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, replayExpirationMillis = 0),
++            started = SharingStarted.WhileSubscribed(
++                stopTimeoutMillis = ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds,
++                replayExpirationMillis = 0,
++            ),
 +        )
-@@ -119,0 +136 @@ class EditAccountVM(
+@@ -119,0 +139 @@ class EditAccountVM(
 +        addCloseable(AutoCloseable { navigationRouter.discardResultFrom(sourceEntryId) })
-@@ -121,5 +138,10 @@ class EditAccountVM(
+@@ -121,5 +141,10 @@ class EditAccountVM(
 -            val current = account.first()
 -            if (current == null) {
 -                navigationRouter.back()
@@ -70644,23 +70647,23 @@ index c930d5920..a5220a7ce 100644
 +                } else {
 +                    name.update { it ?: AccountNameLimit.cap(current.currentName()) }
 +                }
-@@ -165 +187 @@ class EditAccountVM(
+@@ -165 +190 @@ class EditAccountVM(
 -        if (colorPickerJob?.isActive == true) return
 +        if (!hasAccount || isSaving.value || colorPickerJob?.isActive == true) return
-@@ -168 +190 @@ class EditAccountVM(
+@@ -168 +193 @@ class EditAccountVM(
 -                navigateToColorPicker(pickedColor.value ?: storedColor.value).collect { color ->
 +                navigateToColorPicker(pickedColor.value ?: storedColor.value, sourceEntryId).collect { color ->
-@@ -174 +196,3 @@ class EditAccountVM(
+@@ -174 +199,3 @@ class EditAccountVM(
 -    private fun onValueChange(value: String) = name.update { AccountNameLimit.cap(value) }
 +    private fun onValueChange(value: String) {
 +        if (hasAccount && !isSaving.value) name.update { AccountNameLimit.cap(value) }
 +    }
-@@ -178 +202 @@ class EditAccountVM(
+@@ -178 +205 @@ class EditAccountVM(
 -        if (saveJob?.isActive == true) return
 +        if (!hasAccount || isSaving.value || colorPickerJob?.isActive == true) return
-@@ -180,0 +205 @@ class EditAccountVM(
+@@ -180,0 +208 @@ class EditAccountVM(
 +        isSaving.value = true
-@@ -182,13 +207 @@ class EditAccountVM(
+@@ -182,13 +210 @@ class EditAccountVM(
 -            viewModelScope.launch {
 -                val current = account.first()
 -                if (current == null) {
@@ -70675,7 +70678,7 @@ index c930d5920..a5220a7ce 100644
 -                if (renamed == null && color == null) return@launch
 -                isSaving.update { true }
 +            viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-@@ -196,8 +209 @@ class EditAccountVM(
+@@ -196,8 +212 @@ class EditAccountVM(
 -                    renamed?.let { renameViewOnlyAccount(it, typed) }
 -                    val isColorSaved = color == null || metadataRepository.setAccountColor(current, color)
 -                    ensureActive()
@@ -70685,13 +70688,13 @@ index c930d5920..a5220a7ce 100644
 -                        navigateToError(ErrorArgs.General(AccountColorNotSavedException()))
 -                    }
 +                    saveEdits(typed, picked)
-@@ -207 +213 @@ class EditAccountVM(
+@@ -207 +216 @@ class EditAccountVM(
 -                    navigateToError(ErrorArgs.General(e))
 +                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = { hasAccount })
-@@ -209 +215 @@ class EditAccountVM(
+@@ -209 +218 @@ class EditAccountVM(
 -                    isSaving.update { false }
 +                    isSaving.value = false
-@@ -213,0 +220,29 @@ class EditAccountVM(
+@@ -213,0 +223,29 @@ class EditAccountVM(
 +    private suspend fun saveEdits(typed: String, picked: Color?) {
 +        val current = account.first() ?: return
 +        val isTaken = current is ViewOnlyAccount &&
@@ -70721,13 +70724,13 @@ index c930d5920..a5220a7ce 100644
 +        }
 +    }
 +
-@@ -215 +250 @@ class EditAccountVM(
+@@ -215 +253 @@ class EditAccountVM(
 -        if (saveJob?.isActive == true) return
 +        if (!hasAccount || isSaving.value) return
-@@ -218,0 +254,2 @@ class EditAccountVM(
+@@ -218,0 +257,2 @@ class EditAccountVM(
 +    private val hasAccount get() = account.replayCache.firstOrNull() != null
 +
-@@ -220,2 +257,6 @@ class EditAccountVM(
+@@ -220,2 +260,6 @@ class EditAccountVM(
 -        saveJob?.cancel()
 -        navigationRouter.back()
 +        viewModelScope.launch {
@@ -120378,7 +120381,7 @@ index 000000000..c16940d77
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt
-index ff4ff7e3b..c1c85fcf6 100644
+index ff4ff7e3b..a346ba5fb 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/editaccount/EditAccountVMTest.kt
 @@ -5,0 +6,3 @@ import cash.z.ecc.android.sdk.model.AccountUuid
@@ -120473,7 +120476,7 @@ index ff4ff7e3b..c1c85fcf6 100644
 +        runCurrent()
 +        assertNotNull(vm.state.value)
 +        editor.cancel()
-+        advanceTimeBy(ANDROID_STATE_FLOW_TIMEOUT + 1)
++        advanceTimeBy(ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds + 1)
 +
 +        accounts.value = listOf(EditAccountFixtures.zodl())
 +        runCurrent()

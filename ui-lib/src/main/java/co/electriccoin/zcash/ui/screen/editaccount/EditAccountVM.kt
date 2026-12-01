@@ -129,7 +129,10 @@ class EditAccountVM(
             }
         }.stateIn(
             this,
-            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, replayExpirationMillis = 0),
+            started = SharingStarted.WhileSubscribed(
+                stopTimeoutMillis = ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds,
+                replayExpirationMillis = 0,
+            ),
         )
 
     init {
