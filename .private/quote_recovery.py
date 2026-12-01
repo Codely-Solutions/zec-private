@@ -352,7 +352,9 @@ def require_unused_build_rerun(history):
             job = history.job(role, number)
             require(history.state(role, allowed, attempt=number) is None or not job.get('steps'),
                     'Build rerun already entered wallet acceptance')
-        require(stopped_build_publisher(history.job('publish', number)),
+        publisher = history.job('publish', number)
+        absent_cancelled_publisher = publisher is None and number < latest and attempt['conclusion'] == 'cancelled'
+        require(absent_cancelled_publisher or stopped_build_publisher(publisher),
                 'Build rerun does not prove signing and publication stopped')
 
 
@@ -410,7 +412,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         for key, name in ARTIFACTS.items() if key != 'core_receipt_id'
     }
     later_build = any(job['run_attempt'] > 1 for _, job in builds.values())
-    after_build_rerun = (later_build and not same and not core_run and initial['conclusion'] == 'failure'
+    after_build_rerun = (later_build and not same and not core_run and initial['conclusion'] in ('failure', 'cancelled')
                          and wallet in (None, 'skipped') and state('hosted_core') == 'skipped')
     prior_funded = None
     if after_build_rerun:

@@ -962,22 +962,43 @@ class QuoteRecoveryTests(unittest.TestCase):
                 else:
                     prior.assert_not_called()
 
-    def test_cancelled_initial_build_keeps_existing_funded_recovery_after_an_unsigned_rerun(self):
+    def test_cancelled_initial_build_uses_only_original_funded_evidence_with_proven_uploads(self):
         original = self.recovery_run(7, OLD, dict(BUILD_JOBS, unsigned='cancelled', hosted_core='skipped'),
-                                     (), conclusion='cancelled')
-        later = self.rerun(original, dict(BUILD_JOBS, publish='skipped', **{QUOTE: 'success'}))
-        later[0]['conclusion'] = 'success'
-        _, _, artifacts = self.recovery_run(7, OLD, {}, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
-        for artifact in artifacts:
-            artifact['created_at'] = '2026-11-22T08:10:00Z'
-        metadata = self.recovery_metadata(original, (*later[:2], artifacts), refs=[])
-        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
-                patch('release_inputs.version_code', return_value=42), \
-                patch('funded_reuse.select', return_value={'core': {}}) as select:
-            result = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
-        self.assertEqual(result['reuse_funded'], 'true')
-        self.assertEqual(result['quote_receipt_id'], '74')
-        select.assert_called_once_with(SOURCE, MAIN, metadata, root=Path('.'))
+                                    (), conclusion='cancelled')
+        funded = {'core': {}}
+        cases = (
+            ('unchanged funded evidence', funded, None),
+            ('new funded evidence', {'core': {'run': 9}}, 'retain the original funded evidence'),
+            ('missing successful upload', funded, 'one successful upload'),
+        )
+        for label, current, error in cases:
+            later = self.rerun(original, dict(BUILD_JOBS, publish='skipped', **{
+                QUOTE: 'success', RESERVE: 'skipped', WALLET: 'skipped',
+            }))
+            later[0]['conclusion'] = 'success'
+            self.prove_rerun_uploads(later)
+            for job in later[1]:
+                if job['conclusion'] == 'skipped':
+                    job['steps'] = []
+            if label == 'missing successful upload':
+                next(job for job in later[1] if job['name'].endswith('unsigned'))['steps'] = []
+            _, _, artifacts = self.recovery_run(7, OLD, {}, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
+            for artifact in artifacts:
+                artifact['created_at'] = '2026-11-22T08:10:00Z'
+            metadata = self.recovery_metadata(original, (*later[:2], artifacts), refs=[])
+            with self.subTest(label=label), patch_environment(GITHUB_RUN_ATTEMPT='1'), \
+                    patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+                    patch('release_inputs.version_code', return_value=42), \
+                    patch('funded_reuse.select', side_effect=[funded, current]) as select:
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+                else:
+                    result = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+                    self.assertEqual(result['reuse_funded'], 'true')
+                    self.assertNotIn('run_missing_core', result)
+                    self.assertEqual(result['quote_receipt_id'], '74')
+                    self.assertEqual([call.args[1] for call in select.call_args_list], [OLD, MAIN])
 
     def test_quote_archive_must_be_uploaded_by_exact_eligible_execution(self):
         quote_controller = 'd' * 40
