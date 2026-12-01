@@ -54,7 +54,7 @@ class DisconnectVM(
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val confirmation = WalletConfirmation(appAccess)
-    private val disconnectLce = mutableLce<Unit>()
+    private val disconnectLce = mutableLce<Unit>().also { it.retireErrorsWhen(appAccess.grantChanges()) }
 
     private val accountKeyId = args.accountKeyId
 
@@ -189,7 +189,7 @@ class DisconnectVM(
 
     private fun onConfirmDisconnect(hwAccount: HWWalletAccount, permits: () -> Boolean) {
         if (disconnectLce.state.value.loading) return
-        disconnectLce.execute {
+        disconnectLce.execute(permitsRetry = permits) {
             if (!permits()) return@execute
             disconnect(hwAccount)
             navigationRouter.stageResultFrom(sourceEntryId) {

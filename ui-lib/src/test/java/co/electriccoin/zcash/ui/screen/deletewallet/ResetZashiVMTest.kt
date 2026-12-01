@@ -73,6 +73,7 @@ class ResetZashiVMTest {
     @get:Rule val directory = TemporaryFolder()
 
     private val navigation = mockk<NavigationRouter>(relaxed = true)
+    private val appAccess = AppAccessSession().apply { unlock() }
     private val sdkData = mockk<ResetWalletSdkDataUseCase>()
     private val biometrics = mockk<BiometricRepository>(relaxed = true)
     private val contacts = mockk<AddressBookRepository>(relaxed = true)
@@ -268,6 +269,21 @@ class ResetZashiVMTest {
         coVerify(exactly = 1) { sdkData() }
         coVerify(exactly = 0) { contacts.delete() }
         coVerify(exactly = 0) { metadata.delete() }
+    }
+
+    @Test
+    fun relockRetiresTheVisibleSettingsResetConfirmation() = runBlocking {
+        createViewModel()
+        assertNotNull(vm.state.value.content).buttonState.onClick()
+        val open = awaitState { it.content?.confirmationDialog != null }
+        val confirmation = assertNotNull(open.content?.confirmationDialog)
+
+        appAccess.lock()
+        appAccess.unlock()
+        confirmation.primaryAction.onClick()
+        awaitState { it.content?.confirmationDialog == null }
+        coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
+        coVerify(exactly = 0) { sdkData() }
     }
 
     @Test
@@ -485,7 +501,7 @@ class ResetZashiVMTest {
         )
         val sendEmail = SendEmailUseCase(RuntimeEnvironment.getApplication(), diagnostics, mockk())
         val errorMapper = ErrorMapperUseCase(sendEmail, mockk(), reportAccess)
-        newViewModel = { ResetZashiVM(navigation, reset, errorMapper) }
+        newViewModel = { ResetZashiVM(navigation, reset, errorMapper, appAccess) }
         vm = newViewModel()
     }
 

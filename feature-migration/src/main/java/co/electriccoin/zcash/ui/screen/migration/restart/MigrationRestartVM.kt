@@ -59,7 +59,7 @@ class MigrationRestartVM(
     )
 
     private val loadLce = mutableLce<Unit>()
-    private val restartLce = mutableLce<Unit>()
+    private val restartLce = mutableLce<Unit>().also { it.retireErrorsWhen(appAccess.grantChanges()) }
     private val summaryFlow = MutableStateFlow<Summary?>(null)
     private val confirmation = WalletConfirmation(appAccess)
 
@@ -133,7 +133,7 @@ class MigrationRestartVM(
 
     private fun onConfirmRestart(owner: String, permits: () -> Boolean) {
         if (restartLce.state.value.loading) return
-        restartLce.execute {
+        restartLce.execute(permitsRetry = permits) {
             if (!permits()) return@execute
             check(getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId() == owner) {
                 "The migration restart belongs to a different account"

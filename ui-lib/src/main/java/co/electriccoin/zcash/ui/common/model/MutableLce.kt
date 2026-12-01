@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -41,8 +42,10 @@ class MutableLce<T>(
         }
     }
 
+    fun execute(block: suspend () -> T) = execute(permitsRetry = { true }, block = block)
+
     @Suppress("TooGenericExceptionCaught")
-    fun execute(block: suspend () -> T) {
+    fun execute(permitsRetry: () -> Boolean, block: suspend () -> T) {
         val execution = ++generation
         job?.cancel()
         _state.update { it.copy(loading = true, content = it.content.takeUnless { c -> c is LceContent.Error }) }
@@ -66,7 +69,9 @@ class MutableLce<T>(
                                 LceContent.Error(
                                     cause = e,
                                     restart = {
-                                        if (isCurrentError(execution, _state.value)) execute(block)
+                                        if (isCurrentError(execution, _state.value) && permitsRetry()) {
+                                            execute(permitsRetry, block)
+                                        }
                                     },
                                     dismiss = {
                                         _state.update { current ->
@@ -74,7 +79,7 @@ class MutableLce<T>(
                                             else current
                                         }
                                     },
-                                    isCurrent = { isCurrentError(execution, _state.value) },
+                                    isCurrent = { isCurrentError(execution, _state.value) && permitsRetry() },
                                 )
                         )
                     }
@@ -84,6 +89,14 @@ class MutableLce<T>(
 
     private fun isCurrentError(execution: Long, current: Lce<T>): Boolean =
         execution == generation && current.error != null
+
+    fun retireErrorsWhen(ownershipChanges: Flow<Unit>) {
+        scope.launch {
+            combine(ownershipChanges, state) { _, current -> current.error }.collect { failure ->
+                if (failure != null && !failure.isCurrent()) failure.dismiss()
+            }
+        }
+    }
 }
 
 fun <T> MutableLce<T>.guardLoading(exec: () -> Unit) {

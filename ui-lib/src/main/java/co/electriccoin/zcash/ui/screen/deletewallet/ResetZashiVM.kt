@@ -5,8 +5,8 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
 import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.common.component.WalletConfirmation
 import co.electriccoin.zcash.ui.common.component.destructive
-import co.electriccoin.zcash.ui.common.component.showOwnedConfirmation
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LceContent
 import co.electriccoin.zcash.ui.common.model.LceState
@@ -32,15 +32,16 @@ class ResetZashiVM(
     private val navigationRouter: NavigationRouter,
     private val resetZashi: ResetZashiUseCase,
     private val errorStateMapper: ErrorMapperUseCase,
+    appAccess: AppAccessSession,
 ) : ViewModel() {
     private val isKeepFilesChecked = MutableStateFlow(true)
-    private val confirmationDialogFlow = MutableStateFlow<ZashiConfirmationState?>(null)
+    private val confirmation = WalletConfirmation(appAccess)
     private val resetLce = mutableLce<Unit>()
 
     val state: StateFlow<LceState<ResetZashiState>> =
         combine(
             isKeepFilesChecked,
-            confirmationDialogFlow,
+            confirmation.state,
             resetLce.state,
             resetZashi.isPending,
             resetZashi.isRunning,
@@ -166,8 +167,11 @@ class ResetZashiVM(
         }
 
         val keepFiles = isKeepFilesChecked.value
-        confirmationDialogFlow.showOwnedConfirmation(
-            onConfirmed = { if (canReview()) onConfirmReset(keepFiles, canReview, awaitHost) },
+        confirmation.show(
+            onConfirmed = { grant ->
+                val permits = { grant() && canReview() }
+                if (permits()) onConfirmReset(keepFiles, permits, awaitHost)
+            },
         ) { confirm, dismiss ->
             ZashiConfirmationState.destructive(
                 title = stringRes(R.string.deleteWallet_sheet_title),

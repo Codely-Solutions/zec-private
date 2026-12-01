@@ -10818,7 +10818,7 @@ index a02a16448..cdd74eb6e 100644
 +fun MigrationRestartScreen(args: MigrationRestartArgs, sourceEntryId: String) {
 +    val vm = koinViewModel<MigrationRestartVM> { parametersOf(args, sourceEntryId) }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVM.kt
-index 67c894c16..7d8d111ac 100644
+index 67c894c16..ce8119fcf 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/restart/MigrationRestartVM.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.Zatoshi
@@ -10848,6 +10848,9 @@ index 67c894c16..7d8d111ac 100644
 +    }
 @@ -38,0 +55 @@ class MigrationRestartVM(
 +        val owner: String,
+@@ -45 +62 @@ class MigrationRestartVM(
+-    private val restartLce = mutableLce<Unit>()
++    private val restartLce = mutableLce<Unit>().also { it.retireErrorsWhen(appAccess.grantChanges()) }
 @@ -47 +64 @@ class MigrationRestartVM(
 -    private val confirmationDialogFlow = MutableStateFlow<ZashiConfirmationState?>(null)
 +    private val confirmation = WalletConfirmation(appAccess)
@@ -10890,18 +10893,19 @@ index 67c894c16..7d8d111ac 100644
 +                onBack = dismiss,
 @@ -101,0 +131 @@ class MigrationRestartVM(
 +        }
-@@ -104,6 +134,2 @@ class MigrationRestartVM(
+@@ -104,9 +134,10 @@ class MigrationRestartVM(
 -    private fun onDismissConfirmation() {
 -        confirmationDialogFlow.value = null
 -    }
 -
 -    private fun onConfirmRestart() {
 -        confirmationDialogFlow.value = null
-+    private fun onConfirmRestart(owner: String, permits: () -> Boolean) {
-+        if (restartLce.state.value.loading) return
-@@ -111,2 +137,7 @@ class MigrationRestartVM(
+-        restartLce.execute {
 -            restartMigration()
 -            navigationRouter.back()
++    private fun onConfirmRestart(owner: String, permits: () -> Boolean) {
++        if (restartLce.state.value.loading) return
++        restartLce.execute(permitsRetry = permits) {
 +            if (!permits()) return@execute
 +            check(getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId() == owner) {
 +                "The migration restart belongs to a different account"
@@ -50158,10 +50162,12 @@ index d6f05cbab..14f324c2c 100644
 +        private fun owns(failure: LceContent.Error): Boolean =
 +            lces.firstNotNullOfOrNull { it.state.value.error } === failure
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt
-index 80c950113..ea19504bb 100644
+index 80c950113..b57bc9a4b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt
-@@ -33,0 +34,9 @@ class MutableLce<T>(
+@@ -15,0 +16 @@ import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.combine
+@@ -33,0 +35,11 @@ class MutableLce<T>(
 +    private var generation = 0L
 +
 +    fun cancel() {
@@ -50171,23 +50177,29 @@ index 80c950113..ea19504bb 100644
 +            current.copy(loading = false, content = current.content.takeUnless { it is LceContent.Error })
 +        }
 +    }
-@@ -36,0 +46 @@ class MutableLce<T>(
++
++    fun execute(block: suspend () -> T) = execute(permitsRetry = { true }, block = block)
+@@ -36 +48,2 @@ class MutableLce<T>(
+-    fun execute(block: suspend () -> T) {
++    fun execute(permitsRetry: () -> Boolean, block: suspend () -> T) {
 +        val execution = ++generation
-@@ -43 +53,3 @@ class MutableLce<T>(
+@@ -43 +56,3 @@ class MutableLce<T>(
 -                    _state.value = Lce(loading = false, content = LceContent.Success(result))
 +                    if (execution == generation) {
 +                        _state.value = Lce(loading = false, content = LceContent.Success(result))
 +                    }
-@@ -45 +57 @@ class MutableLce<T>(
+@@ -45 +60 @@ class MutableLce<T>(
 -                    _state.update { it.copy(loading = false) }
 +                    if (execution == generation) _state.update { it.copy(loading = false) }
-@@ -47,0 +60 @@ class MutableLce<T>(
+@@ -47,0 +63 @@ class MutableLce<T>(
 +                    if (execution != generation) return@launch
-@@ -55,2 +68,10 @@ class MutableLce<T>(
+@@ -55,2 +71,12 @@ class MutableLce<T>(
 -                                    restart = { execute(block) },
 -                                    dismiss = { _state.update { it.copy(content = null) } }
 +                                    restart = {
-+                                        if (isCurrentError(execution, _state.value)) execute(block)
++                                        if (isCurrentError(execution, _state.value) && permitsRetry()) {
++                                            execute(permitsRetry, block)
++                                        }
 +                                    },
 +                                    dismiss = {
 +                                        _state.update { current ->
@@ -50195,11 +50207,19 @@ index 80c950113..ea19504bb 100644
 +                                            else current
 +                                        }
 +                                    },
-+                                    isCurrent = { isCurrentError(execution, _state.value) },
-@@ -62,0 +84,3 @@ class MutableLce<T>(
++                                    isCurrent = { isCurrentError(execution, _state.value) && permitsRetry() },
+@@ -62,0 +89,11 @@ class MutableLce<T>(
 +
 +    private fun isCurrentError(execution: Long, current: Lce<T>): Boolean =
 +        execution == generation && current.error != null
++
++    fun retireErrorsWhen(ownershipChanges: Flow<Unit>) {
++        scope.launch {
++            combine(ownershipChanges, state) { _, current -> current.error }.collect { failure ->
++                if (failure != null && !failure.isCurrent()) failure.dismiss()
++            }
++        }
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/OnboardingState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/OnboardingState.kt
 index a5226c0eb..136612c0a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/OnboardingState.kt
@@ -68905,14 +68925,14 @@ index eb47e1885..c2413d301 100644
 -        private val CLOSE_SYNCHRONIZER_TIMEOUT = 5.seconds
 +        private val PREPARE_RESET_TIMEOUT = 30.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt
-index 4d406e6c2..ddfc09e1e 100644
+index 4d406e6c2..3e097d83e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt
-@@ -5,0 +6,2 @@ import co.electriccoin.zcash.ui.R
+@@ -5,0 +6,3 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
 +import co.electriccoin.zcash.ui.backFrom
-@@ -6,0 +9,3 @@ import co.electriccoin.zcash.ui.common.component.destructive
-+import co.electriccoin.zcash.ui.common.component.showOwnedConfirmation
++import co.electriccoin.zcash.ui.common.component.WalletConfirmation
+@@ -6,0 +10,2 @@ import co.electriccoin.zcash.ui.common.component.destructive
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.LceContent
 @@ -7,0 +13 @@ import co.electriccoin.zcash.ui.common.model.LceState
@@ -68924,16 +68944,24 @@ index 4d406e6c2..ddfc09e1e 100644
 +import kotlinx.coroutines.flow.Flow
 @@ -18,0 +28 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.map
-@@ -35 +45,3 @@ class ResetZashiVM(
+@@ -24,0 +35 @@ class ResetZashiVM(
++    appAccess: AppAccessSession,
+@@ -27 +38 @@ class ResetZashiVM(
+-    private val confirmationDialogFlow = MutableStateFlow<ZashiConfirmationState?>(null)
++    private val confirmation = WalletConfirmation(appAccess)
+@@ -33 +44 @@ class ResetZashiVM(
+-            confirmationDialogFlow,
++            confirmation.state,
+@@ -35 +46,3 @@ class ResetZashiVM(
 -        ) { isKeepFilesChecked, confirmationDialog, lce ->
 +            resetZashi.isPending,
 +            resetZashi.isRunning,
 +        ) { isKeepFilesChecked, confirmationDialog, lce, pending, running ->
-@@ -39 +51,2 @@ class ResetZashiVM(
+@@ -39 +52,2 @@ class ResetZashiVM(
 -                isLoading = lce.loading,
 +                isLoading = lce.loading || running,
 +                isPending = pending,
-@@ -41,2 +54,38 @@ class ResetZashiVM(
+@@ -41,2 +55,38 @@ class ResetZashiVM(
 -        }.withLce(resetLce, errorStateMapper::mapToState)
 -            .stateIn(this, LceState(content = createState(isKeepFilesChecked.value, null, false)))
 +        }.withLce(resetLce) { error ->
@@ -68974,24 +69002,24 @@ index 4d406e6c2..ddfc09e1e 100644
 +        message = stringRes(R.string.wallet_reset_failed),
 +        supportWithoutDiagnostics = true,
 +    )
-@@ -47,0 +97 @@ class ResetZashiVM(
+@@ -47,0 +98 @@ class ResetZashiVM(
 +        isPending: Boolean,
-@@ -49 +99 @@ class ResetZashiVM(
+@@ -49 +100 @@ class ResetZashiVM(
 -        onBack = { navigationRouter.back() },
 +        onBack = { if (!resetZashi.isRunning.value && !resetZashi.isPending.value) navigationRouter.back() },
-@@ -59 +109,5 @@ class ResetZashiVM(
+@@ -59 +110,5 @@ class ResetZashiVM(
 -                text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm),
 +                text = if (isPending) {
 +                    stringRes(R.string.wallet_initialization_retry)
 +                } else {
 +                    stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm)
 +                },
-@@ -61 +115 @@ class ResetZashiVM(
+@@ -61 +116 @@ class ResetZashiVM(
 -                onClick = ::onConfirmClicked
 +                onClick = { onConfirmClicked() }
-@@ -63,0 +118 @@ class ResetZashiVM(
+@@ -63,0 +119 @@ class ResetZashiVM(
 +        isPending = isPending,
-@@ -68,2 +123,21 @@ class ResetZashiVM(
+@@ -68,2 +124,21 @@ class ResetZashiVM(
 -    private fun onConfirmClicked() {
 -        confirmationDialogFlow.value = createConfirmationState()
 +    internal fun bindSettings(
@@ -69015,7 +69043,7 @@ index 4d406e6c2..ddfc09e1e 100644
 +            },
 +            onBack = { navigationRouter.backFrom(sourceEntryId) },
 +        )
-@@ -72,9 +146,21 @@ class ResetZashiVM(
+@@ -72,9 +147,21 @@ class ResetZashiVM(
 -    private fun createConfirmationState(): ZashiConfirmationState =
 -        ZashiConfirmationState.destructive(
 -            title = stringRes(R.string.deleteWallet_sheet_title),
@@ -69046,12 +69074,15 @@ index 4d406e6c2..ddfc09e1e 100644
 +            onConfirmReset()
 +            return
 +        }
-@@ -82,2 +168,13 @@ class ResetZashiVM(
+@@ -82,2 +169,16 @@ class ResetZashiVM(
 -    private fun onDismissConfirmation() {
 -        confirmationDialogFlow.value = null
 +        val keepFiles = isKeepFilesChecked.value
-+        confirmationDialogFlow.showOwnedConfirmation(
-+            onConfirmed = { if (canReview()) onConfirmReset(keepFiles, canReview, awaitHost) },
++        confirmation.show(
++            onConfirmed = { grant ->
++                val permits = { grant() && canReview() }
++                if (permits()) onConfirmReset(keepFiles, permits, awaitHost)
++            },
 +        ) { confirm, dismiss ->
 +            ZashiConfirmationState.destructive(
 +                title = stringRes(R.string.deleteWallet_sheet_title),
@@ -69062,7 +69093,7 @@ index 4d406e6c2..ddfc09e1e 100644
 +                onBack = dismiss,
 +            )
 +        }
-@@ -86,4 +183,11 @@ class ResetZashiVM(
+@@ -86,4 +187,11 @@ class ResetZashiVM(
 -    private fun onConfirmReset() {
 -        confirmationDialogFlow.value = null
 -        resetLce.execute {
@@ -69199,7 +69230,7 @@ index bab188180..57bdb956d 100644
 +fun DisconnectScreen(args: DisconnectArgs, sourceEntryId: String) {
 +    val vm = koinViewModel<DisconnectVM> { parametersOf(args, sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVM.kt
-index a8e2524a5..6c08b1eb8 100644
+index a8e2524a5..c4dd83b38 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -69217,9 +69248,11 @@ index a8e2524a5..6c08b1eb8 100644
 @@ -47,0 +53,2 @@ class DisconnectVM(
 +    appAccess: AppAccessSession,
 +    private val sourceEntryId: String? = null,
-@@ -49 +56 @@ class DisconnectVM(
+@@ -49,2 +56,2 @@ class DisconnectVM(
 -    private val confirmationDialogFlow = MutableStateFlow<ZashiConfirmationState?>(null)
+-    private val disconnectLce = mutableLce<Unit>()
 +    private val confirmation = WalletConfirmation(appAccess)
++    private val disconnectLce = mutableLce<Unit>().also { it.retireErrorsWhen(appAccess.grantChanges()) }
 @@ -54,0 +62 @@ class DisconnectVM(
 +        addCloseable(AutoCloseable { navigationRouter.discardResultFrom(sourceEntryId) })
 @@ -62 +70,3 @@ class DisconnectVM(
@@ -69252,7 +69285,7 @@ index a8e2524a5..6c08b1eb8 100644
 +                icon = R.drawable.ic_disconnect_sheet_info,
 +            )
 +        }
-@@ -165,14 +190,2 @@ class DisconnectVM(
+@@ -165,15 +190,4 @@ class DisconnectVM(
 -    private fun createConfirmationState(hwAccount: HWWalletAccount): ZashiConfirmationState =
 -        ZashiConfirmationState.destructive(
 -            title = stringRes(R.string.deleteWallet_sheet_title),
@@ -69267,9 +69300,10 @@ index a8e2524a5..6c08b1eb8 100644
 -
 -    private fun onConfirmDisconnect(hwAccount: HWWalletAccount) {
 -        confirmationDialogFlow.value = null
+-        disconnectLce.execute {
 +    private fun onConfirmDisconnect(hwAccount: HWWalletAccount, permits: () -> Boolean) {
 +        if (disconnectLce.state.value.loading) return
-@@ -179,0 +193 @@ class DisconnectVM(
++        disconnectLce.execute(permitsRetry = permits) {
 +            if (!permits()) return@execute
 @@ -181,4 +195,6 @@ class DisconnectVM(
 -            if (accountKeyId == null) {
@@ -117326,10 +117360,10 @@ index 000000000..c46294032
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVMTest.kt
 new file mode 100644
-index 000000000..3802e0e1b
+index 000000000..fdba235e5
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVMTest.kt
-@@ -0,0 +1,494 @@
+@@ -0,0 +1,510 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.content.Context
@@ -117405,6 +117439,7 @@ index 000000000..3802e0e1b
 +    @get:Rule val directory = TemporaryFolder()
 +
 +    private val navigation = mockk<NavigationRouter>(relaxed = true)
++    private val appAccess = AppAccessSession().apply { unlock() }
 +    private val sdkData = mockk<ResetWalletSdkDataUseCase>()
 +    private val biometrics = mockk<BiometricRepository>(relaxed = true)
 +    private val contacts = mockk<AddressBookRepository>(relaxed = true)
@@ -117600,6 +117635,21 @@ index 000000000..3802e0e1b
 +        coVerify(exactly = 1) { sdkData() }
 +        coVerify(exactly = 0) { contacts.delete() }
 +        coVerify(exactly = 0) { metadata.delete() }
++    }
++
++    @Test
++    fun relockRetiresTheVisibleSettingsResetConfirmation() = runBlocking {
++        createViewModel()
++        assertNotNull(vm.state.value.content).buttonState.onClick()
++        val open = awaitState { it.content?.confirmationDialog != null }
++        val confirmation = assertNotNull(open.content?.confirmationDialog)
++
++        appAccess.lock()
++        appAccess.unlock()
++        confirmation.primaryAction.onClick()
++        awaitState { it.content?.confirmationDialog == null }
++        coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
++        coVerify(exactly = 0) { sdkData() }
 +    }
 +
 +    @Test
@@ -117817,7 +117867,7 @@ index 000000000..3802e0e1b
 +        )
 +        val sendEmail = SendEmailUseCase(RuntimeEnvironment.getApplication(), diagnostics, mockk())
 +        val errorMapper = ErrorMapperUseCase(sendEmail, mockk(), reportAccess)
-+        newViewModel = { ResetZashiVM(navigation, reset, errorMapper) }
++        newViewModel = { ResetZashiVM(navigation, reset, errorMapper, appAccess) }
 +        vm = newViewModel()
 +    }
 +
@@ -118790,7 +118840,7 @@ index 000000000..ff3773ca2
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt
-index dcd6df2ab..f8fe40bee 100644
+index dcd6df2ab..bd320ab1a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/disconnect/DisconnectVMTest.kt
 @@ -5,0 +6 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -118805,14 +118855,24 @@ index dcd6df2ab..f8fe40bee 100644
 +import kotlin.test.assertFalse
 @@ -56,0 +62 @@ class DisconnectVMTest {
 +    private val appAccess = AppAccessSession().apply { unlock() }
-@@ -188 +194 @@ class DisconnectVMTest {
+@@ -160,0 +167,9 @@ class DisconnectVMTest {
++
++            val currentFailure = assertIs<LceError.BottomSheet>(vm.state.value.error)
++            val retainedRetry = assertNotNull(currentFailure.state.secondaryAction)
++            appAccess.lock()
++            appAccess.unlock()
++            retainedRetry.onClick()
++            runCurrent()
++            assertNull(vm.state.value.error)
++            coVerify(exactly = 2) { disconnect.invoke(account) }
+@@ -188 +203 @@ class DisconnectVMTest {
 -    fun confirmingDisconnectDeletesTheLedgerAccountAndUnwinds() =
 +    fun onlyTheCurrentDisconnectConfirmationDeletesTheLedgerAccount() =
-@@ -196 +202,2 @@ class DisconnectVMTest {
+@@ -196 +211,2 @@ class DisconnectVMTest {
 -            assertNotNull(vm.state.value.content).disconnectButton.onClick()
 +            val screen = assertNotNull(vm.state.value.content)
 +            screen.disconnectButton.onClick()
-@@ -198,3 +205,14 @@ class DisconnectVMTest {
+@@ -198,3 +214,14 @@ class DisconnectVMTest {
 -            assertNotNull(
 -                assertNotNull(vm.state.value.content).confirmationDialog
 -            ).primaryAction.onClick()
@@ -118830,7 +118890,7 @@ index dcd6df2ab..f8fe40bee 100644
 +
 +            replacement.primaryAction.onClick()
 +            replacement.primaryAction.onClick()
-@@ -206,0 +225,34 @@ class DisconnectVMTest {
+@@ -206,0 +234,34 @@ class DisconnectVMTest {
 +    @Test
 +    fun relockRetiresThePromptAndPendingDisconnectRejectsNewConfirmation() = runTest {
 +        val account = ledger(isSelected = true)
@@ -118865,7 +118925,7 @@ index dcd6df2ab..f8fe40bee 100644
 +        coVerify(exactly = 1) { disconnect(account) }
 +    }
 +
-@@ -262,0 +315,24 @@ class DisconnectVMTest {
+@@ -262,0 +324,24 @@ class DisconnectVMTest {
 +    @Test
 +    fun confirmedDisconnectCompletesOnlyThroughTheOwningEntry() = runTest {
 +        val account = keystone(isSelected = true)
@@ -118890,7 +118950,7 @@ index dcd6df2ab..f8fe40bee 100644
 +        verify(exactly = 0) { router.backToRoot() }
 +    }
 +
-@@ -283,44 +359,4 @@ class DisconnectVMTest {
+@@ -283,26 +368,4 @@ class DisconnectVMTest {
 -    fun theDisconnectUseCaseDeletesTheSelectedAccountAndSelectsTheSoftwareWallet() =
 -        runTest {
 -            val account = ledger(isSelected = true).copy(sdkAccount = Account.new(otherUuid))
@@ -118917,9 +118977,14 @@ index dcd6df2ab..f8fe40bee 100644
 -                    coEvery { getAllAccounts() } returns listOf(zodl, account)
 -                    coEvery { getZashiAccount() } returns zodl
 -                }
--
++    fun disconnectingDelegatesSelectionCleanupToAccountDeletion() = runTest {
++        for (selected in listOf(true, false)) {
++            val account = ledger(isSelected = selected).copy(sdkAccount = Account.new(otherUuid))
++            val accounts = mockk<AccountDataSource>(relaxed = true)
+@@ -310 +373 @@ class DisconnectVMTest {
 -            disconnectUseCase(accountDataSource)(account)
--
++            disconnectUseCase(accounts)(account)
+@@ -312,19 +375,3 @@ class DisconnectVMTest {
 -            coVerify(exactly = 1) { accountDataSource.deleteAccount(account) }
 -            coVerify(exactly = 0) { accountDataSource.selectAccount(any<WalletAccount>()) }
 -            coVerify(exactly = 0) { accountDataSource.selectAccount(any<Account>()) }
@@ -118935,33 +119000,28 @@ index dcd6df2ab..f8fe40bee 100644
 -                    coEvery { getAllAccounts() } returns listOf(zodl, stale.copy(isSelected = true))
 -                    coEvery { getZashiAccount() } returns zodl
 -                }
-+    fun disconnectingDelegatesSelectionCleanupToAccountDeletion() = runTest {
-+        for (selected in listOf(true, false)) {
-+            val account = ledger(isSelected = selected).copy(sdkAccount = Account.new(otherUuid))
-+            val accounts = mockk<AccountDataSource>(relaxed = true)
-@@ -328 +364 @@ class DisconnectVMTest {
+-
 -            disconnectUseCase(accountDataSource)(stale)
-+            disconnectUseCase(accounts)(account)
-@@ -330 +366,3 @@ class DisconnectVMTest {
+-
 -            coVerify(exactly = 1) { accountDataSource.selectAccount(zodl) }
 +            coVerify(exactly = 1) { accounts.deleteAccount(account) }
 +            coVerify(exactly = 0) { accounts.selectAccount(any<WalletAccount>()) }
 +            coVerify(exactly = 0) { accounts.selectAccount(any<Account>()) }
-@@ -331,0 +370 @@ class DisconnectVMTest {
+@@ -331,0 +379 @@ class DisconnectVMTest {
 +    }
-@@ -337 +376,5 @@ class DisconnectVMTest {
+@@ -337 +385,5 @@ class DisconnectVMTest {
 -            migrationAppHooks = mockk(relaxed = true),
 +            migrationAppHooks = mockk {
 +                coEvery { retireHardwareAccount(any(), any()) } coAnswers {
 +                    secondArg<suspend () -> Unit>().invoke()
 +                }
 +            },
-@@ -345,0 +389 @@ class DisconnectVMTest {
+@@ -345,0 +398 @@ class DisconnectVMTest {
 +        sourceEntryId: String? = null,
-@@ -359,0 +404,2 @@ class DisconnectVMTest {
+@@ -359,0 +413,2 @@ class DisconnectVMTest {
 +        appAccess = appAccess,
 +        sourceEntryId = sourceEntryId,
-@@ -361,0 +408 @@ class DisconnectVMTest {
+@@ -361,0 +417 @@ class DisconnectVMTest {
 +                reportAccess = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationPolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/donation/DonationPolicyTest.kt
 new file mode 100644

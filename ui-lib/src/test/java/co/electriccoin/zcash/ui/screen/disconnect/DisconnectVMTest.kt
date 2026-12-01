@@ -164,6 +164,15 @@ class DisconnectVMTest {
 
             coVerify(exactly = 2) { disconnect.invoke(account) }
             verify(exactly = 0) { navigationRouter.backToRoot() }
+
+            val currentFailure = assertIs<LceError.BottomSheet>(vm.state.value.error)
+            val retainedRetry = assertNotNull(currentFailure.state.secondaryAction)
+            appAccess.lock()
+            appAccess.unlock()
+            retainedRetry.onClick()
+            runCurrent()
+            assertNull(vm.state.value.error)
+            coVerify(exactly = 2) { disconnect.invoke(account) }
         }
 
     @Test
