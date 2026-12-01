@@ -8,7 +8,6 @@ import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import android.accessibilityservice.AccessibilityService
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiArgs
 import co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsArgs
 import co.electriccoin.zcash.ui.screen.updates.AppUpdateRepository
 import co.electriccoin.zcash.ui.screen.send.Send
@@ -43,9 +42,11 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.provider.AddressBookKeyStorageProvider
+import co.electriccoin.zcash.ui.common.provider.AddressBookProvider
 import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
+import co.electriccoin.zcash.ui.common.provider.MetadataProvider
 import co.electriccoin.zcash.ui.common.provider.MetadataStorageProvider
 import co.electriccoin.zcash.ui.common.provider.HttpClientProvider
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
@@ -97,6 +98,7 @@ class CoreWalletAcceptance {
     private var approvalActions = 0
     private var reviewReadyChecks = 0
     private var reviewReadyWaitMillis = 0L
+    private val resetContactLabel = "Synthetic reset contact"
     private inline fun <reified T : Any> dependency(): T = GlobalContext.get().get()
     // The guarded host briefly preserves this fixture around explicit target-data
     // erasure. It restores only this seed/birthday fixture, never an SDK database.
@@ -120,7 +122,8 @@ class CoreWalletAcceptance {
             val preference = dependency<IsTorEnabledStorageProvider>()
             val modeProbe = stage == "torModeSave" || stage == "torModeResume"
             val walletProvider = dependency<PersistableWalletProvider>()
-            if (!modeProbe || (stage == "torModeSave" && walletProvider.getPersistableWallet() == null)) {
+            val initializeTransport = !modeProbe || (stage == "torModeSave" && walletProvider.getPersistableWallet() == null)
+            if (initializeTransport && stage != "settingsResetVerify") {
                 preference.store(useTor)
                 check(preference.get() == useTor)
             }
@@ -360,7 +363,9 @@ class CoreWalletAcceptance {
                             .put("restoreTransactionState", transaction.overview.transactionState.toString()))
                     }
                 }
-                "settingsReset" -> settingsResetAndRestore(useTor)
+                "settingsReset" -> prepareSettingsReset(keepMetadata = false)
+                "settingsResetKeep" -> prepareSettingsReset(keepMetadata = true)
+                "settingsResetVerify" -> verifySettingsResetAndRestore(useTor)
                 "transport", "transportProbe" -> try {
                     runTransport(probeOnly = stage == "transportProbe")
                 } catch (error: Exception) {
@@ -1237,7 +1242,7 @@ class CoreWalletAcceptance {
 
     @Suppress("DEPRECATION")
     private suspend fun clickUi(text: String, label: String, exact: Boolean = true, maxControlDp: Int = 96) {
-        val node = awaitUi(text, label, exact = exact, clickable = true, maxControlDp = maxControlDp)
+        val node = awaitUi(text, label, exact, clickable = true, maxControlDp = maxControlDp)
         try {
             // Use the exposed accessibility action for this read-only review control.
             if (label == "form_review") {
@@ -1281,23 +1286,21 @@ class CoreWalletAcceptance {
         }
     }
 
-    private suspend fun settingsResetAndRestore(useTor: Boolean) = kotlinx.coroutines.coroutineScope {
+    private suspend fun prepareSettingsReset(keepMetadata: Boolean) {
+        check(Build.HARDWARE in setOf("ranchu", "goldfish"))
         val walletProvider = dependency<PersistableWalletProvider>()
         check(walletProvider.getPersistableWallet() == null) { "Reset probe requires a fresh app install" }
-        check(Build.HARDWARE in setOf("ranchu", "goldfish"))
         check(!checkNotNull(context.getSystemService(KeyguardManager::class.java)).isDeviceSecure)
         val repository = dependency<WalletRepository>()
         repository.markIronwoodAnnouncementShown()
         repository.createNewWallet()
 
         val wallet = withTimeout(120_000) { walletProvider.persistableWallet.filterNotNull().first() }
-        val syncProvider = dependency<SynchronizerProvider>()
+        val address = getOwnedTestnetAddress("settings_reset")
         val account = withTimeout(120_000) { dependency<AccountDataSource>().getZashiAccount() }
-        val address = syncProvider.getSynchronizer().getUnifiedAddress(account.sdkAccount)
-        val walletDb = File(syncProvider.getVotingWalletDbPath())
+        val walletDb = File(dependency<SynchronizerProvider>().getVotingWalletDbPath())
         check(walletDb.isFile)
-
-        dependency<AddressBookRepository>().saveContact("Synthetic reset contact", address, null)
+        dependency<AddressBookRepository>().saveContact(resetContactLabel, address, null)
         check(dependency<MetadataRepository>().setAccountColor(account, Color.Red))
         val contactKey = checkNotNull(dependency<AddressBookKeyStorageProvider>().getAddressBookKey())
         val contacts = checkNotNull(dependency<AddressBookStorageProvider>().getStorageFile(contactKey))
@@ -1305,63 +1308,96 @@ class CoreWalletAcceptance {
         val metadataFiles = dependency<MetadataStorageProvider>().getStorageFiles(metadataKey)
         check(contacts.isFile && metadataFiles.isNotEmpty())
 
-        val observedWalletPresent = kotlinx.coroutines.flow.MutableStateFlow(true)
-        val observerReady = kotlinx.coroutines.CompletableDeferred<Unit>()
-        val observer = launch {
-            walletProvider.persistableWallet.collect {
-                observedWalletPresent.value = it != null
-                observerReady.complete(Unit)
+        val originals = JSONObject()
+        (metadataFiles + contacts).forEach { file ->
+            originals.put(file.absolutePath, fingerprint(file))
+        }
+        // The seed belongs to this blank guest and stays in the app-private fixture across Reset.
+        save(JSONObject()
+            .put("resetSeed", wallet.seedPhrase.joinToString())
+            .put("resetBirthday", checkNotNull(wallet.birthday).value)
+            .put("resetAddress", address)
+            .put("resetSdkFile", walletDb.absolutePath)
+            .put("resetEncryptedFiles", originals)
+            .put("resetKeepMetadata", keepMetadata)
+            .put("resetProcess", android.os.Process.myPid()))
+        waitUi("Receive", "reset_home_ready")
+        resetProbePhase("synthetic_wallet_staged")
+    }
+
+    private suspend fun verifySettingsResetAndRestore(useTor: Boolean) {
+        check(Build.HARDWARE in setOf("ranchu", "goldfish"))
+        val original = fixture()
+        check(original.getInt("resetProcess") != android.os.Process.myPid()) {
+            "Restore verification requires a cold process after Settings Reset"
+        }
+        val keepMetadata = original.getBoolean("resetKeepMetadata")
+        val walletProvider = dependency<PersistableWalletProvider>()
+        val progress = dependency<co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore>()
+        check(!progress.isPending.value && !progress.isSdkInputSuppressed.value)
+        check(walletProvider.getPersistableWallet() == null)
+        check(!File(original.getString("resetSdkFile")).exists()) {
+            "Settings Reset left the SDK wallet database on disk"
+        }
+        val encrypted = original.getJSONObject("resetEncryptedFiles")
+        val files = encrypted.keys().asSequence().toList()
+        check(files.isNotEmpty())
+        for (path in files) {
+            val file = File(path)
+            if (keepMetadata) {
+                check(file.isFile && fingerprint(file) == encrypted.getString(path)) {
+                    "Settings Reset changed a retained encrypted file"
+                }
+            } else {
+                check(!file.exists()) { "Settings Reset left an encrypted file selected for removal" }
             }
         }
-        withTimeout(10_000) { observerReady.await() }
-        suspend fun trace(phase: String, error: Exception? = null) {
-            val freshWallet = runCatching { walletProvider.getPersistableWallet() != null }.getOrNull()
-            android.util.Log.i("ProjectReviewReset", JSONObject()
-                .put("phase", phase)
-                .put("fresh_wallet_present", freshWallet ?: JSONObject.NULL)
-                .put("observed_wallet_present", observedWalletPresent.value)
-                .put("sdk_open", syncProvider.synchronizer.value != null)
-                .put("sdk_file_present", walletDb.exists())
-                .put("contacts_present", contacts.exists())
-                .put("metadata_files_present", metadataFiles.count { it.exists() })
-                .put("error_type", error?.javaClass?.simpleName ?: "none").toString())
-        }
+        val transport = dependency<IsTorEnabledStorageProvider>()
+        check(transport.observe().first() == null)
+        resetProbePhase(if (keepMetadata) "retained_encrypted_files" else "removed_encrypted_files")
 
-        try {
-            trace("metadata_and_observer_ready")
-            dependency<NavigationRouter>().forward(ResetZashiArgs)
-            val keep = context.getString(co.electriccoin.zcash.ui.R.string.deleteWallet_metadataWarn1)
-            val confirm = context.getString(co.electriccoin.zcash.ui.design.R.string.general_confirm)
-            scrollToText(confirm)
-            clickUi(keep, "reset_remove_local_files", exact = false, maxControlDp = 180)
-            clickUi(confirm, "reset_request_confirmation")
-            clickUi(context.getString(co.electriccoin.zcash.ui.R.string.deleteWallet_actionButtonTitle), "reset_confirm")
-            trace("confirmation_tapped")
-            withTimeout(90_000) { observedWalletPresent.first { !it } }
-            val restore = context.getString(co.electriccoin.zcash.ui.R.string.plainOnboarding_button_restoreWallet)
-            waitUi(restore, "reset_returned_to_onboarding")
-            trace("reset_completed")
-
-            check(!walletDb.exists()) { "The settings reset left the SDK wallet database on disk" }
-            check(!contacts.exists() && metadataFiles.none { it.exists() })
-            val transportPreference = dependency<IsTorEnabledStorageProvider>()
-            check(transportPreference.observe().first() == null) { "Reset retained the previous transport preference" }
-            // Reset deliberately clears preferences. Select this isolated probe's transport again before restore.
-            transportPreference.store(useTor)
-            dependency<RestoreWalletUseCase>()(wallet.seedPhrase, useTor, checkNotNull(wallet.birthday))
-            val restored = walletProvider.persistableWallet.filterNotNull().first()
-            check(restored.seedPhrase == wallet.seedPhrase && restored.birthday == wallet.birthday)
-            val restoredAccount = withTimeout(120_000) { dependency<AccountDataSource>().getZashiAccount() }
-            check(syncProvider.getSynchronizer().getUnifiedAddress(restoredAccount.sdkAccount) == address)
-            trace("same_identity_restored")
-        } catch (error: Exception) {
-            trace("failed", error)
-            throw error
-        } finally {
-            observer.cancel()
-            observer.join()
+        transport.store(useTor)
+        val seed = SeedPhrase.new(original.getString("resetSeed"))
+        val birthday = BlockHeight.new(original.getLong("resetBirthday"))
+        val address = original.getString("resetAddress")
+        dependency<RestoreWalletUseCase>()(seed, useTor, birthday)
+        val restored = withTimeout(120_000) { walletProvider.persistableWallet.filterNotNull().first() }
+        check(restored.seedPhrase == seed && restored.birthday == birthday)
+        check(getOwnedTestnetAddress("settings_reset_restore") == address)
+        resetProbePhase("same_identity_restored_after_restart")
+        if (keepMetadata) {
+            requireRestoredSettingsData(address)
+            resetProbePhase("retained_data_decrypted")
         }
+        check(fixtureFile.delete())
     }
+
+    private suspend fun requireRestoredSettingsData(address: String) {
+        val account = withTimeout(120_000) { dependency<AccountDataSource>().getZashiAccount() }
+        withTimeout(30_000) {
+            dependency<AddressBookRepository>().observeContactByAddress(address)
+                .first { it?.name == resetContactLabel }
+            dependency<MetadataRepository>().observeColor(account.sdkAccount.accountUuid).first { it == Color.Red }
+        }
+        val contactKey = checkNotNull(dependency<AddressBookKeyStorageProvider>().getAddressBookKey())
+        val contactFile = checkNotNull(dependency<AddressBookStorageProvider>().getStorageFile(contactKey))
+        val contacts = dependency<AddressBookProvider>().readAddressBookFromFile(contactFile, contactKey)
+        check(contacts.contacts.any { it.name == resetContactLabel && it.address == address })
+        val metadataKey = checkNotNull(dependency<MetadataKeyStorageProvider>().get(account.sdkAccount.accountUuid))
+        val metadataFiles = dependency<MetadataStorageProvider>().getStorageFiles(metadataKey)
+        check(metadataFiles.any { file ->
+            dependency<MetadataProvider>().readMetadataFromFile(file, metadataKey)
+                .accountMetadata.appearance?.color == Color.Red
+        })
+    }
+
+    private fun fingerprint(file: File): String =
+        MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+
+    private fun resetProbePhase(phase: String) {
+        android.util.Log.i("ProjectReviewReset", JSONObject().put("phase", phase).toString())
+    }
+
 
     private suspend fun saveOppositeTorMode(originalTor: Boolean) {
         val walletProvider = dependency<PersistableWalletProvider>()
