@@ -22,6 +22,7 @@ import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
+import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.fixture.WalletFixture
 import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
@@ -63,6 +64,7 @@ class HWDateVM(
     private val branding = brandingOf(args.enrollment, viewOnlyContent)
     private val selection = MutableStateFlow(WalletFixture.SAPLING_ACTIVATION_YEAR_MONTH)
     private val estimateLce = mutableLce<Unit>()
+    private val wheelConfirmation = YearMonthWheelConfirmation()
     private val finalizationLce = mutableLce<Unit>()
     private var backJob: Job? = null
 
@@ -94,6 +96,7 @@ class HWDateVM(
                     isLoading = isLoading,
                     isEnabled = !isLoading,
                 ),
+            wheelConfirmation = wheelConfirmation,
             confirmSelection = { onEstimateClick(yearMonth, it) },
             secondaryButton =
                 ButtonState(

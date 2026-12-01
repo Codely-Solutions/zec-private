@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import co.electriccoin.zcash.ui.design.component.ButtonState
+import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.util.stringRes
 import org.junit.Rule
@@ -37,7 +38,10 @@ class BirthdayPickerSelectionTest {
         val selected = mutableStateOf(initial)
         var proposed = initial
         var confirmed: (() -> Boolean)? = null
+        val attached = mutableStateOf(true)
+        val wheelConfirmation = YearMonthWheelConfirmation()
         compose.setContent {
+            if (!attached.value) return@setContent
             ZcashTheme {
                 BirthdayPickerView(
                     BirthdayPickerState(
@@ -47,6 +51,7 @@ class BirthdayPickerSelectionTest {
                         selection = selected.value,
                         onYearMonthChange = { proposed = it },
                         primaryButton = ButtonState(stringRes("Next")),
+                        wheelConfirmation = wheelConfirmation,
                         confirmSelection = { confirmed = it },
                         secondaryButton = null,
                         dialogButton = null,
@@ -68,8 +73,19 @@ class BirthdayPickerSelectionTest {
             selected.value = proposed
         }
         next.assertIsEnabled().performClick()
+        val selectedBeforeRecreation = compose.runOnIdle {
+            val current = assertNotNull(confirmed)
+            assertTrue(current())
+            assertFalse(original())
+            attached.value = false
+            current
+        }
         compose.runOnIdle {
-            assertTrue(assertNotNull(confirmed)())
+            assertFalse(selectedBeforeRecreation())
+            attached.value = true
+        }
+        compose.runOnIdle {
+            assertTrue(selectedBeforeRecreation())
             assertFalse(original())
         }
     }
@@ -79,6 +95,7 @@ class BirthdayPickerSelectionTest {
     fun finalMonthAndTruncatedYearCanBeConfirmedAtFractionalDensity() {
         val selected = mutableStateOf(YearMonth.of(2020, 4))
         val confirmed = mutableListOf<YearMonth>()
+        val wheelConfirmation = YearMonthWheelConfirmation()
         compose.setContent {
             ZcashTheme {
                 BirthdayPickerView(
@@ -89,6 +106,7 @@ class BirthdayPickerSelectionTest {
                         selection = selected.value,
                         onYearMonthChange = { selected.value = it },
                         primaryButton = ButtonState(stringRes("Next")),
+                        wheelConfirmation = wheelConfirmation,
                         confirmSelection = {
                             assertTrue(it())
                             confirmed += selected.value

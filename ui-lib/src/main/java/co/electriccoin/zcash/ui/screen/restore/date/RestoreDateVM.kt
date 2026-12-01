@@ -18,6 +18,7 @@ import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
+import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.fixture.WalletFixture
 import co.electriccoin.zcash.ui.screen.common.BirthdayPickerState
@@ -50,6 +51,7 @@ class RestoreDateVM(
     @Suppress("MagicNumber")
     private val selection = MutableStateFlow(WalletFixture.SAPLING_ACTIVATION_YEAR_MONTH)
     private val estimateLce = mutableLce<Unit>()
+    private val wheelConfirmation = YearMonthWheelConfirmation()
     private var backJob: Job? = null
 
     val state: StateFlow<LceState<BirthdayPickerState>> =
@@ -68,6 +70,7 @@ class RestoreDateVM(
                     text = stringRes(R.string.general_next),
                     isLoading = isLoading,
                 ),
+            wheelConfirmation = wheelConfirmation,
             confirmSelection = { onEstimateClick(selection, it) },
             secondaryButton = null,
             dialogButton =
