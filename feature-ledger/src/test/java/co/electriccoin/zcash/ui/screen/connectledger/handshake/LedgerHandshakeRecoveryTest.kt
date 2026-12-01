@@ -1,13 +1,16 @@
 package co.electriccoin.zcash.ui.screen.connectledger.handshake
 
 import androidx.navigation.NavBackStackEntry
+import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.LedgerPairingTimedOutException
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.LedgerRepairTarget
 import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepository
+import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceResult
 import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceUseCase
 import co.electriccoin.zcash.ui.common.usecase.SelectWalletAccountUseCase
@@ -148,6 +151,45 @@ class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
 
         assertFalse(vm.state.value.primaryButton.isEnabled)
         coVerify(exactly = 1) { pair.invoke(device, account, any()) }
+    }
+
+    @Test
+    fun aSecondRetryCannotAdoptAReplacementAfterWrongDeviceOrTimeout() = runTest(dispatcher) {
+        for (wrongDevice in listOf(true, false)) {
+            val uuid = AccountUuid.new(ByteArray(16) { 1 })
+            val targets = LedgerRepairTargetRepositoryImpl().apply { set(uuid, account, enrollment.owner) }
+            val original = targets.current()
+            var attempts = 0
+            val pair = mockk<PairLedgerDeviceUseCase> {
+                coEvery { this@mockk.invoke(any(), any(), any()) } answers {
+                    when {
+                        ++attempts == 1 -> PairLedgerDeviceResult.Interrupted { targets.current() === original }
+                        wrongDevice -> PairLedgerDeviceResult.WrongLedger
+                        else -> throw LedgerPairingTimedOutException()
+                    }
+                }
+            }
+            val vm = vm(pairLedgerDevice = pair, repairTargetRepository = targets)
+            collect(vm)
+            runCurrent()
+
+            val firstRetry = vm.state.value.primaryButton
+            firstRetry.onClick()
+            runCurrent()
+            val secondRetry = vm.state.value.primaryButton
+            assertTrue(secondRetry.isEnabled)
+            firstRetry.onClick()
+            runCurrent()
+            assertEquals(2, attempts)
+
+            targets.set(uuid, account, enrollment.owner)
+            runCurrent()
+            assertFalse(vm.state.value.primaryButton.isEnabled)
+            secondRetry.onClick()
+            runCurrent()
+            coVerify(exactly = 2) { pair.invoke(device, account, any()) }
+            vm.triggerOnCleared()
+        }
     }
 
     @Test

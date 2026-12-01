@@ -84,7 +84,7 @@ class LedgerHandshakeVM(
     private val navigationRouter: NavigationRouter,
     private val walletEnrollment: WalletEnrollmentAccess,
     private val appAccess: AppAccessSession,
-    repairTargetRepository: LedgerRepairTargetRepository,
+    private val repairTargetRepository: LedgerRepairTargetRepository,
     private val sourceEntryId: String? = null,
 ) : AndroidViewModel(application) {
     private val internalState = MutableStateFlow(LedgerHandshakeInternalState())
@@ -129,7 +129,7 @@ class LedgerHandshakeVM(
     }
 
     private fun createState(snapshot: LedgerHandshakeInternalState): LedgerHandshakeState {
-        val internal = if (snapshot.retryPermission?.invoke() == false) {
+        val internal = if (snapshot.issue != null && snapshot.retryPermission?.permits() == false) {
             snapshot.copy(issue = LedgerIssue.unknownWithoutRetry)
         } else {
             snapshot
@@ -233,8 +233,7 @@ class LedgerHandshakeVM(
         LedgerIssueSheetBuilder(
             canRequestPermissionsAgain = internal.canRequestPermissionsAgain,
             onTryAgain = {
-                val original = internal.retryPermission
-                if (original == null || internalState.value.retryPermission === original) {
+                if (internal.issueToken != null && internalState.value.issueToken === internal.issueToken) {
                     startHandshake()
                 }
             },
@@ -260,9 +259,10 @@ class LedgerHandshakeVM(
 
     fun onPermissionsDenied(canRequestAgain: Boolean) {
         if (!acceptsDeviceCallback()) return
+        val retryPermission = internalState.value.retryPermission
         cancelHandshake()
         internalState.update { it.copy(canRequestPermissionsAgain = canRequestAgain) }
-        showIssue(LedgerIssue.permissions)
+        showIssue(LedgerIssue.permissions, retryPermission)
     }
 
     /**
@@ -296,35 +296,42 @@ class LedgerHandshakeVM(
         startAuthorizedHandshake(pending.retryPermission)
     }
 
-    private fun startAuthorizedHandshake(retryPermission: (() -> Boolean)?) {
-        if (retryPermission?.invoke() == false) {
+    private fun startAuthorizedHandshake(retryPermission: LedgerRetryAuthority?) {
+        if (retryPermission?.permits() == false) {
             showIssue(LedgerIssue.unknownWithoutRetry)
             return
         }
         val ownerEntry = sourceEntryId?.let { navigationRouter.activeEntry.value }
         val appGrant = appAccess.captureCurrentGrant()
+        val originalTarget = repairTargetRepository.repairTarget.value
+        val owner = walletEnrollment.capture()?.takeIf { appGrant() }
         val device = ledgerSelectedDeviceRepository.get()
         val zip32AccountIndex = ledgerSelectedDeviceRepository.getZip32AccountIndex()
-        if (!appGrant() || device == null || zip32AccountIndex == null) {
-            if (appGrant()) {
+        if (owner == null || device == null || zip32AccountIndex == null) {
+            if (owner != null) {
                 navigationRouter.stageResultFrom(sourceEntryId, appGrant) { NavigationCommand.BackToRoot }
             } else {
                 showIssue(LedgerIssue.unknownWithoutRetry)
             }
             return
         }
+        val retainedPermission = retryPermission ?: LedgerRetryAuthority(ownsIntent = {
+            appGrant() && walletEnrollment.permits(owner) &&
+                repairTargetRepository.repairTarget.value === originalTarget
+        })
         internalState.update {
             it.copy(
                 phase = LedgerHandshakePhase.CONNECTING,
                 issue = null,
+                issueToken = null,
                 alreadyAdded = null,
                 completion = null,
-                retryPermission = null,
+                retryPermission = retainedPermission,
                 isSheetShown = false,
             )
         }
         handshakeJob = viewModelScope.launch {
-            handshake(device, zip32AccountIndex, ownerEntry, appGrant, retryPermission)
+            handshake(device, zip32AccountIndex, ownerEntry, appGrant, owner, retainedPermission)
         }
     }
 
@@ -347,29 +354,25 @@ class LedgerHandshakeVM(
         zip32AccountIndex: Zip32AccountIndex,
         origin: ActiveNavigationEntry?,
         originalGrant: () -> Boolean,
-        retryPermission: (() -> Boolean)?,
+        owner: WalletEnrollmentToken,
+        retryPermission: LedgerRetryAuthority,
     ) {
-        val owner = walletEnrollment.capture()
-        if (owner == null) {
-            showIssue(LedgerIssue.unknownWithoutRetry)
-            return
-        }
         val job = currentCoroutineContext().job
         val stillAuthorized = { originalGrant() && walletEnrollment.permits(owner) }
         val ownsAttempt = {
-            stillAuthorized() && retryPermission?.invoke() != false &&
+            stillAuthorized() && retryPermission.permits() &&
                 navigationRouter.isAtActivation(origin, continuousForeground = true)
         }
-        if (retryPermission?.invoke() == false) {
+        if (!retryPermission.permits()) {
             showIssue(LedgerIssue.unknownWithoutRetry)
             return
         }
         try {
             val result = pairLedgerDevice(device, zip32AccountIndex) { job.isActive && ownsAttempt() }
             currentCoroutineContext().ensureActive()
-            val originalRetryStillValid = result is PairLedgerDeviceResult.Rebound || retryPermission?.invoke() != false
+            val originalRetryStillValid = result is PairLedgerDeviceResult.Rebound || retryPermission.permits()
             if (stillAuthorized() && originalRetryStillValid) {
-                showPairingResult(result, owner, origin, stillAuthorized, ownsAttempt)
+                showPairingResult(result, owner, origin, stillAuthorized, ownsAttempt, retryPermission)
             } else {
                 showIssue(LedgerIssue.unknownWithoutRetry)
             }
@@ -377,7 +380,7 @@ class LedgerHandshakeVM(
             throw e
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            if (ownsAttempt()) showHandshakeFailure(e) else showIssue(LedgerIssue.unknownWithoutRetry)
+            if (ownsAttempt()) showHandshakeFailure(e, retryPermission) else showIssue(LedgerIssue.unknownWithoutRetry)
         }
     }
 
@@ -387,6 +390,7 @@ class LedgerHandshakeVM(
         origin: ActiveNavigationEntry?,
         stillAuthorized: () -> Boolean,
         ownsAttempt: () -> Boolean,
+        retryPermission: LedgerRetryAuthority,
     ) {
         when (result) {
             PairLedgerDeviceResult.Paired ->
@@ -399,8 +403,11 @@ class LedgerHandshakeVM(
                 finishSetup(origin, LedgerSetupCompletion(LedgerConnectedArgs, stillAuthorized))
 
             PairLedgerDeviceResult.Superseded -> showIssue(LedgerIssue.unknownWithoutRetry)
-            is PairLedgerDeviceResult.Interrupted -> showIssue(LedgerIssue.unknown) {
-                stillAuthorized() && result.permitsRetry() && navigationRouter.isAtActivation(origin)
+            is PairLedgerDeviceResult.Interrupted -> {
+                val interrupted = retryPermission.afterInterruption {
+                    result.permitsRetry() && navigationRouter.isAtActivation(origin)
+                }
+                showIssue(LedgerIssue.unknown, interrupted)
             }
             is PairLedgerDeviceResult.AlreadyAdded -> {
                 if (ownsAttempt()) showAlreadyAdded(ExistingLedgerAccount(result.account, owner))
@@ -408,7 +415,8 @@ class LedgerHandshakeVM(
             }
             PairLedgerDeviceResult.WrongLedger -> {
                 Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
-                showIssue(if (ownsAttempt()) LedgerIssue.wrongDevice else LedgerIssue.unknownWithoutRetry)
+                if (ownsAttempt()) showIssue(LedgerIssue.wrongDevice, retryPermission)
+                else showIssue(LedgerIssue.unknownWithoutRetry)
             }
         }
     }
@@ -435,20 +443,22 @@ class LedgerHandshakeVM(
         }
     }
 
-    private fun showHandshakeFailure(failure: Exception) {
+    private fun showHandshakeFailure(failure: Exception, retryPermission: LedgerRetryAuthority) {
         when (failure) {
             is LedgerPairingTimedOutException -> {
                 Twig.warn { "Ledger enrollment failed: ${failure.javaClass.simpleName}" }
-                showIssue(LedgerIssue.disconnectedDuringSetup)
+                showIssue(LedgerIssue.disconnectedDuringSetup, retryPermission)
             }
 
-            is LedgerException -> showIssue(failure.toEnrollmentIssue(LedgerIssueContext.ENROLLMENT))
+            is LedgerException -> showIssue(failure.toEnrollmentIssue(LedgerIssueContext.ENROLLMENT), retryPermission)
 
             else -> {
                 internalState.update {
                     it.copy(
                         phase = LedgerHandshakePhase.IDLE,
                         issue = LedgerIssue.unknown,
+                        issueToken = Any(),
+                        retryPermission = retryPermission,
                         isSheetShown = false,
                     )
                 }
@@ -560,11 +570,12 @@ class LedgerHandshakeVM(
         handshakeJob = null
     }
 
-    private fun showIssue(issue: LedgerIssue, retryPermission: (() -> Boolean)? = null) {
+    private fun showIssue(issue: LedgerIssue, retryPermission: LedgerRetryAuthority? = null) {
         internalState.update {
             it.copy(
                 phase = LedgerHandshakePhase.IDLE,
                 issue = issue,
+                issueToken = Any(),
                 alreadyAdded = null,
                 completion = null,
                 retryPermission = retryPermission,
@@ -585,12 +596,22 @@ class LedgerHandshakeVM(
     }
 }
 
+private class LedgerRetryAuthority(
+    private val ownsIntent: () -> Boolean,
+    private val ownsInterruption: (() -> Boolean)? = null,
+) {
+    fun permits() = ownsIntent() && ownsInterruption?.invoke() != false
+
+    fun afterInterruption(permitsRetry: () -> Boolean) = LedgerRetryAuthority(ownsIntent, permitsRetry)
+}
+
 private data class LedgerHandshakeInternalState(
     val phase: LedgerHandshakePhase = LedgerHandshakePhase.CONNECTING,
     val issue: LedgerIssue? = null,
+    val issueToken: Any? = null,
     val alreadyAdded: ExistingLedgerAccount? = null,
     val completion: LedgerSetupCompletion? = null,
-    val retryPermission: (() -> Boolean)? = null,
+    val retryPermission: LedgerRetryAuthority? = null,
     val isSheetShown: Boolean = false,
     val canRequestPermissionsAgain: Boolean = false,
     val permissionRequest: LedgerBluetoothRequest? = null,
