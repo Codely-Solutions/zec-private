@@ -1286,6 +1286,41 @@ class QuoteRecoveryTests(unittest.TestCase):
                     else:
                         verify_receipt_delta(root, OLD, MAIN, stage)
 
+    def test_fresh_cutoff_wiring_preserves_original_wallet_and_quote_recovery(self):
+        root = Path(__file__).resolve().parents[1]
+        cadence = (root / '.private/maintenance_cadence.py').read_bytes().replace(b'\r\n', b'\n')
+        workflow = (root / '.github/workflows/build-release.yml').read_bytes().replace(b'\r\n', b'\n')
+        old_cadence = cadence.replace(b', reuse_admission=False', b'')
+        start = old_cadence.index(b'    if not reuse_admission:\n')
+        end = old_cadence.index(b"    upstream = changed_marker", start)
+        old_cadence = old_cadence[:start] + old_cadence[end:]
+        start = workflow.index(b'      monthly_cutoff:\n')
+        end = workflow.index(b'      reconciliation_run:\n', start)
+        old_workflow = (workflow[:start] + workflow[end:]).replace(
+            b'          SELECTED_MONTHLY_CUTOFF: ${{ inputs.monthly_cutoff }}\n', b'')
+        changed = b'.private/maintenance_cadence.py\0.private/test_maintenance_cadence.py\0'
+        changed += b'.github/workflows/build-release.yml\0'
+
+        for stage in ('Quote', 'Wallet'):
+            with self.subTest(stage=stage), patch('quote_recovery.git', side_effect=[
+                    OLD.encode(), changed, old_cadence, cadence, old_workflow, workflow]):
+                verify_receipt_delta(root, OLD, MAIN, stage)
+            different = workflow.replace(b'SELECTED_MONTHLY_CUTOFF:', b'CHANGED_ACCEPTANCE_INPUT:', 1)
+            with patch('quote_recovery.git', side_effect=[
+                    OLD.encode(), changed, old_cadence, cadence, old_workflow, different]), \
+                    self.assertRaisesRegex(ValueError, 'shared release workflow'):
+                verify_receipt_delta(root, OLD, MAIN, stage)
+
+        for funded in (False, True):
+            with self.subTest(funded=funded), patch('quote_recovery.verify_build_candidate'), \
+                    patch('quote_recovery.git', side_effect=[OLD.encode(), changed, old_cadence, cadence]):
+                verify_delta(root, SOURCE, OLD, MAIN, funded=funded)
+            different = cadence.replace(b'cutoff is not None', b'cutoff is None', 1)
+            with patch('quote_recovery.verify_build_candidate'), \
+                    patch('quote_recovery.git', side_effect=[OLD.encode(), changed, old_cadence, different]), \
+                    self.assertRaisesRegex(ValueError, 'maintenance admission used by recovery'):
+                verify_delta(root, SOURCE, OLD, MAIN, funded=funded)
+
     def test_funded_recovery_allows_only_reservation_cli_changes(self):
         root = Path(__file__).resolve().parent.parent
         original = b'def shared():\n    return 1\n\n\ndef main():\n    reserve()\n'

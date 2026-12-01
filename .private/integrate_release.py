@@ -21,6 +21,7 @@ RECOVERY_CONTROLS = {
     '.private/release_metadata.py', '.private/publish.py', '.private/signing_wiring.py',
     '.private/verify_public_release.py', '.private/test_publish.py', '.private/MAINTENANCE.md',
     '.private/RELEASE-WORKFLOW.md', '.private/notify.py', '.private/test_notify.py',
+    '.private/quote_recovery.py', '.private/test_quote_recovery.py', '.private/test_maintenance_cadence.py',
 }
 
 
@@ -42,8 +43,12 @@ def integration_base(candidate, controller, original, root, *, recovery=None, fu
 
     if controller != original:
         git('merge-base', '--is-ancestor', original, controller)
-        changes = git('diff', '--no-renames', '--name-only', '-z', original, controller)
-        if set(filter(None, changes.decode().split('\0'))) - RECOVERY_CONTROLS:
+        changes = set(filter(None, git('diff', '--no-renames', '--name-only', '-z', original, controller)
+                             .decode().split('\0')))
+        from quote_recovery import preserve_cadence_recovery
+
+        preserve_cadence_recovery(root, original, controller, changes)
+        if changes - RECOVERY_CONTROLS:
             raise RuntimeError('Main changed outside publication recovery controls')
     if late or candidate == build_controller:
         return controller

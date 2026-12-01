@@ -40,10 +40,16 @@ def attestation_bytes(attestation):
     return data
 
 
-def sign_current_apk(apk, signed, tools, controller, *, attestation=None):
+def sign_current_apk(apk, signed, tools, controller, *, attestation=None, monthly_cutoff=None):
     if attestation is not None:
         attestation_bytes(attestation)
     require_current_controller(controller)
+    if monthly_cutoff is not None:
+        from maintenance_cadence import window
+
+        current = window()
+        require(current is not None and current.isoformat() == monthly_cutoff,
+                'Monthly cutoff changed before signing. Use the original acceptance recovery path.')
     sign_apk(apk, signed, tools)
     require_current_controller(controller)
 
@@ -397,7 +403,10 @@ def main():
                            notes_sha256=hashlib.sha256(notes_text.strip().encode('utf-8')).hexdigest())
     dist=ROOT/'dist';dist.mkdir(exist_ok=True)
     signed=dist/'zec-private-latest.apk'
-    sign_current_apk(apk, signed, tools, controller, attestation=attestation)
+    monthly_cutoff = None
+    if hosted and not recovery and not simulation and origin.get('maintenance', {}).get('kind') == 'routine':
+        monthly_cutoff = os.environ['SELECTED_MONTHLY_CUTOFF']
+    sign_current_apk(apk, signed, tools, controller, attestation=attestation, monthly_cutoff=monthly_cutoff)
     signed_bytes = signed.read_bytes()
     if not simulation:
         require(0 < len(signed_bytes) <= PUBLIC_APK_LIMIT and payload(signed_bytes) == payload(checked_apk),

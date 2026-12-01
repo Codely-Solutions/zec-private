@@ -230,6 +230,9 @@ class PublishMetadataTest(unittest.TestCase):
                 json.dumps(dict(tag='3.19.0-3234', versionCode=3234033, sha=upstream)))
             (private / 'excluded-features.json').write_text('{"forbidden_projects":[]}')
             (private / 'release-revision.json').write_text('{"private_revision":30}')
+            cadence = private / 'maintenance_cadence.py'
+            old_admission = "def admit_cadence(*, preflight_only=False):\n    cutoff = window()\n    return cutoff\n"
+            cadence.write_text(old_admission)
             original = commit('original controller')
             (private / 'custom-candidate.json').write_text(json.dumps(dict(kind='custom', controller=original)))
             (private / 'fork.patch').touch()
@@ -239,6 +242,14 @@ class PublishMetadataTest(unittest.TestCase):
             self.assertEqual(integrate_release.integration_base(candidate, original, original, root), candidate)
             git('checkout', '-q', '--detach', original)
             (private / 'verify_public_release.py').write_text('# verifier repair')
+            (private / 'quote_recovery.py').write_text('# exact recovery binding')
+            cadence.write_text(old_admission.replace('preflight_only=False', 'preflight_only=False, reuse_admission=False')
+                               .replace('    return cutoff\n',
+                                        "    if not reuse_admission:\n"
+                                        "        require(os.environ.get('SELECTED_MONTHLY_CUTOFF') == cutoff.isoformat(),\n"
+                                        "                'Monthly cutoff changed after candidate selection. "
+                                        "Use fresh discovery for the current window.')\n"
+                                        '    return cutoff\n'))
             controller = commit('recovery-only controller repair')
             result = integrate_release.integration_base(candidate, controller, original, root)
             self.assertEqual(git('rev-list', '--parents', '-n', '1', result).split(), [result, controller, candidate])
@@ -367,6 +378,19 @@ class PublishMetadataTest(unittest.TestCase):
                     self.assertRaisesRegex(RuntimeError, 'Protected main moved'):
                 publish.sign_current_apk(Path('unsigned'), Path('signed'), Path('tools'), source)
             self.assertEqual(events, calls)
+
+    def test_fresh_routine_cutoff_is_checked_before_key_use(self):
+        from maintenance_cadence import FIRST_WINDOW
+
+        later = FIRST_WINDOW.replace(year=2027, month=1)
+        args = (Path('unsigned'), Path('signed'), Path('tools'), 'a' * 40)
+        with patch.object(publish, 'require_current_controller'), patch.object(publish, 'sign_apk') as sign, \
+                patch('maintenance_cadence.window', return_value=later):
+            with self.assertRaisesRegex(ValueError, 'cutoff changed before signing'):
+                publish.sign_current_apk(*args, monthly_cutoff=FIRST_WINDOW.isoformat())
+            sign.assert_not_called()
+            publish.sign_current_apk(*args, monthly_cutoff=later.isoformat())
+            sign.assert_called_once()
 
     def test_attestation_requires_exact_bytes(self):
         with tempfile.TemporaryDirectory() as scratch:

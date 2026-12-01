@@ -66,13 +66,14 @@ PUBLICATION_PATHS = {
     '.private/publication_attestation.py',
     '.private/integrate_release.py', '.private/maintenance_watch.py', '.private/test_maintenance_watch.py',
     '.private/test_publish.py', '.private/test_packaging.py', '.private/test_quote_recovery.py',
-    '.private/test_custom_release.py', '.private/test_hosted_release.py',
+    '.private/test_custom_release.py', '.private/test_hosted_release.py', '.private/test_maintenance_cadence.py',
     '.private/RELEASE-WORKFLOW.md', '.private/MAINTENANCE.md', '.private/notify.py', '.private/test_notify.py',
 }
 SHARED_ACCEPTANCE_PATHS = {'.private/hosted_release.py', '.private/release_metadata.py'}
 CLAIM_SCRIPT = '.private/hosted_claim.py'
 HOSTED_CORE_WORKFLOW = '.github/workflows/hosted-core.yml'
 RELEASE_WORKFLOW = '.github/workflows/build-release.yml'
+CADENCE_CHECK = '.private/maintenance_cadence.py'
 PUBLICATION_JOBS = {
     b'publish', b'draft_readiness', b'resume_draft', b'reconcile',
     b'verify_publication', b'record_integration', b'notify', b'validation_recovered', b'failed',
@@ -176,11 +177,48 @@ def recovery_paths(root, original, controller):
     return set(filter(None, delta.decode().split('\0')))
 
 
+def cadence_recovery_source(root, revision):
+    source = ast.parse(git(root, 'show', f'{revision}:{CADENCE_CHECK}'))
+    # Staging selects new candidates. Recoveries import only the admission and verification code.
+    source.body = [node for node in source.body
+                   if not (isinstance(node, ast.FunctionDef) and node.name == 'main' and not node.decorator_list)]
+    admissions = [node for node in source.body
+                  if isinstance(node, ast.FunctionDef) and node.name == 'admit_cadence' and not node.decorator_list]
+    if len(admissions) != 1:
+        raise ReceiptInputsChanged('Cannot establish the original maintenance admission')
+    admission = admissions[0]
+    for index, arg in enumerate(admission.args.kwonlyargs):
+        if arg.arg == 'reuse_admission':
+            exact_check = ast.parse(
+                "if not reuse_admission:\n"
+                "    require(os.environ.get('SELECTED_MONTHLY_CUTOFF') == cutoff.isoformat(),\n"
+                "            'Monthly cutoff changed after candidate selection. "
+                "Use fresh discovery for the current window.')"
+            ).body[0]
+            matches = [node for node in admission.body if ast.dump(node) == ast.dump(exact_check)]
+            if len(matches) != 1 or not isinstance(admission.args.kw_defaults[index], ast.Constant) \
+                    or admission.args.kw_defaults[index].value is not False:
+                raise ReceiptInputsChanged('Cannot establish the freshness-only maintenance cutoff check')
+            admission.body.remove(matches[0])
+            del admission.args.kwonlyargs[index]
+            del admission.args.kw_defaults[index]
+            break
+    return ast.dump(source)
+
+
+def preserve_cadence_recovery(root, producer, controller, paths):
+    if CADENCE_CHECK in paths:
+        if cadence_recovery_source(root, producer) != cadence_recovery_source(root, controller):
+            raise ReceiptInputsChanged('Controller changed maintenance admission used by recovery')
+        paths.remove(CADENCE_CHECK)
+
+
 def verify_delta(root, source, original, controller, *, funded=False, preclaim_stage=None, find_linked_preclaim=None):
     verify_build_candidate(root, source, original)
     require(original != controller and git(root, 'merge-base', original, controller).decode().strip() == original,
             'Quote recovery requires a descendant controller')
     paths = recovery_paths(root, original, controller)
+    preserve_cadence_recovery(root, original, controller, paths)
     if funded:
         if CLAIM_SCRIPT in paths:
             require(shared_claim_functions(root, original) == shared_claim_functions(root, controller),
@@ -664,6 +702,14 @@ def acceptance_workflow(root, revision, stage, *, linked_wallet=False):
     expected = {b'  ' + name + b':' for name in PUBLICATION_JOBS}
     if not marker or len(headers) != len(set(headers)) or not set(headers) <= expected:
         raise ReceiptInputsChanged('Cannot establish the shared release workflow acceptance boundary')
+    cutoff_input = (b'      monthly_cutoff:\n'
+                    b'        description: UTC cutoff used for this routine discovery and preparation\n'
+                    b"        type: string\n        default: ''\n")
+    cutoff_env = b'          SELECTED_MONTHLY_CUTOFF: ${{ inputs.monthly_cutoff }}\n'
+    admit = re.search(rb'(?ms)^  admit_hosted:\n.*?(?=^  [^ ]|\Z)', acceptance)
+    if (admit and admit.group().count(cutoff_env) == 1
+            and acceptance.count(cutoff_input) == acceptance.count(cutoff_env) == 1):
+        acceptance = acceptance.replace(cutoff_input, b'').replace(cutoff_env, b'')
     # The opposite acceptance job cannot provide artifacts or execute a step for this receipt.
     if stage == 'Quote':
         independent = (b'hosted_core',)
@@ -766,6 +812,7 @@ def verify_receipt_delta(root, producer, controller, stage, *, linked_wallet=Fal
             '.github/workflows/quote-bridge.yml',
         }
     changed = set(filter(None, delta.decode().split('\0')))
+    preserve_cadence_recovery(root, producer, controller, changed)
     if CLAIM_SCRIPT in changed:
         if shared_claim_functions(root, producer) != shared_claim_functions(root, controller):
             raise ReceiptInputsChanged(stage + ' execution inputs changed in the shared claim code')
