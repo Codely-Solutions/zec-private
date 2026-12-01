@@ -7,8 +7,9 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
+import co.electriccoin.zcash.ui.common.component.WalletConfirmation
 import co.electriccoin.zcash.ui.common.component.destructive
-import co.electriccoin.zcash.ui.common.component.showOwnedConfirmation
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.groupLce
 import co.electriccoin.zcash.ui.common.model.mutableLce
@@ -43,6 +44,7 @@ class MigrationRestartVM(
     private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
+    appAccess: AppAccessSession,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     override fun onCleared() {
@@ -59,7 +61,7 @@ class MigrationRestartVM(
     private val loadLce = mutableLce<Unit>()
     private val restartLce = mutableLce<Unit>()
     private val summaryFlow = MutableStateFlow<Summary?>(null)
-    private val confirmationDialogFlow = MutableStateFlow<ZashiConfirmationState?>(null)
+    private val confirmation = WalletConfirmation(appAccess)
 
     init {
         loadLce.execute {
@@ -80,14 +82,15 @@ class MigrationRestartVM(
     }
 
     val state: StateFlow<LceState<MigrationRestartState>> =
-        combine(summaryFlow, confirmationDialogFlow) { summary, dialog ->
-            summary?.let { createState(it, dialog) }
+        combine(summaryFlow, confirmation.state, restartLce.state) { summary, dialog, restart ->
+            summary?.let { createState(it, dialog, restart.loading) }
         }.withLce(groupLce(loadLce, restartLce), errorStateMapper::mapToState)
             .stateIn(this)
 
     private fun createState(
         summary: Summary,
         dialog: ZashiConfirmationState?,
+        isRestarting: Boolean,
     ) = MigrationRestartState(
         onBack = { navigationRouter.backFrom(sourceEntryId) },
         body = stringRes(DesignR.string.restartMigration_body),
@@ -101,14 +104,17 @@ class MigrationRestartVM(
         nextButton =
             ButtonState(
                 text = stringRes(DesignR.string.restartMigration_next),
+                isEnabled = !isRestarting,
+                isLoading = isRestarting,
                 onClick = { onNextClicked(summary) },
             ),
         confirmationDialog = dialog,
     )
 
     private fun onNextClicked(summary: Summary) {
-        confirmationDialogFlow.showOwnedConfirmation(
-            onConfirmed = { onConfirmRestart(summary.owner) },
+        if (restartLce.state.value.loading) return
+        confirmation.show(
+            onConfirmed = { permits -> onConfirmRestart(summary.owner, permits) },
         ) { confirm, dismiss ->
             ZashiConfirmationState.destructive(
                 title = stringRes(DesignR.string.restartMigration_confirmTitle),
@@ -125,13 +131,16 @@ class MigrationRestartVM(
         }
     }
 
-    private fun onConfirmRestart(owner: String) {
+    private fun onConfirmRestart(owner: String, permits: () -> Boolean) {
+        if (restartLce.state.value.loading) return
         restartLce.execute {
+            if (!permits()) return@execute
             check(getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId() == owner) {
                 "The migration restart belongs to a different account"
             }
-            restartMigration(owner)
-            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
+            if (restartMigration(owner, permits)) {
+                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
+            }
         }
     }
 }

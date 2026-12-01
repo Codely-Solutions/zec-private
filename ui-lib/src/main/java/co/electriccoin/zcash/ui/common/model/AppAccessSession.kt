@@ -15,6 +15,14 @@ class AppAccessSession {
 
     fun authorizedGrants() = grant.filterNotNull().map { owner -> { permits(owner) } }
 
+    fun grantChanges() = grant.map { Unit }
+
+    /** A check for the current grant alone, including after a later unlock. */
+    fun captureCurrentGrant(): () -> Boolean {
+        val original = grant.value
+        return { permits(original) }
+    }
+
     internal fun unlock() {
         if (activeGrant.value == null) activeGrant.value = Grant()
     }

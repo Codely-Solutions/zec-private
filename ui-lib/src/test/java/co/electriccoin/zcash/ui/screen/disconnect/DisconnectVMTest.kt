@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -41,6 +42,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -57,6 +59,7 @@ class DisconnectVMTest {
     private val defaultUuid = AccountUuid.new(ByteArray(16) { it.toByte() })
     private val sdkAccount = Account.new(defaultUuid)
     private val otherUuid = AccountUuid.new(ByteArray(16) { (it + 16).toByte() })
+    private val appAccess = AppAccessSession().apply { unlock() }
 
     @BeforeTest
     fun setUp() {
@@ -220,6 +223,40 @@ class DisconnectVMTest {
         }
 
     @Test
+    fun relockRetiresThePromptAndPendingDisconnectRejectsNewConfirmation() = runTest {
+        val account = ledger(isSelected = true)
+        val release = CompletableDeferred<Unit>()
+        val disconnect = mockk<DisconnectUseCase> {
+            coEvery { this@mockk.invoke(account) } coAnswers { release.await() }
+        }
+        val vm = vm(MutableStateFlow(account), disconnect)
+        collect(vm)
+        val screen = assertNotNull(vm.state.value.content)
+        screen.disconnectButton.onClick()
+        runCurrent()
+        val retired = assertNotNull(vm.state.value.content?.confirmationDialog)
+
+        appAccess.lock()
+        appAccess.unlock()
+        retired.primaryAction.onClick()
+        runCurrent()
+        assertNull(vm.state.value.content?.confirmationDialog)
+        coVerify(exactly = 0) { disconnect(account) }
+
+        screen.disconnectButton.onClick()
+        runCurrent()
+        assertNotNull(vm.state.value.content?.confirmationDialog).primaryAction.onClick()
+        runCurrent()
+        assertFalse(assertNotNull(vm.state.value.content).disconnectButton.isEnabled)
+        screen.disconnectButton.onClick()
+        runCurrent()
+        assertNull(vm.state.value.content?.confirmationDialog)
+        release.complete(Unit)
+        runCurrent()
+        coVerify(exactly = 1) { disconnect(account) }
+    }
+
+    @Test
     fun theSelectionMovingToZashiAfterDisconnectDoesNotBlankTheScreen() =
         runTest {
             val account = ledger(isSelected = true)
@@ -364,6 +401,7 @@ class DisconnectVMTest {
             },
         disconnect = disconnect,
         navigationRouter = navigationRouter,
+        appAccess = appAccess,
         sourceEntryId = sourceEntryId,
         errorStateMapper =
             ErrorMapperUseCase(

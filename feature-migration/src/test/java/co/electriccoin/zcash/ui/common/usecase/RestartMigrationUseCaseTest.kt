@@ -83,8 +83,8 @@ class RestartMigrationUseCaseTest {
                     migrationTransferStateRepository = transferStateRepository,
                     drive = mockk<MigrationDriveOnce> {
                         every { permitsForeground(accountKeyId) } returns true
-                        coEvery { withExclusiveAccess<Unit>(any(), any()) } coAnswers {
-                            secondArg<suspend () -> Unit>().invoke()
+                        coEvery { withExclusiveAccess<Boolean>(any(), any()) } coAnswers {
+                            secondArg<suspend () -> Boolean>().invoke()
                         }
                     },
                     pendingSchedule = mockk(relaxed = true),
@@ -119,6 +119,8 @@ class RestartMigrationUseCaseTest {
             val callOrder = mutableListOf<String>()
             var busy = true
             val drained = CompletableDeferred<Unit>()
+            val read = CompletableDeferred<Unit>()
+            var permits = true
             coEvery { liveDriver.stopAndJoin(accountKeyId) } coAnswers {
                 callOrder.add("stop")
                 drained.await()
@@ -130,7 +132,10 @@ class RestartMigrationUseCaseTest {
                     accountDataSource = accountDataSource,
                     getOrchardMigrationSdk =
                         mockk<GetOrchardMigrationSdkUseCase> {
-                            coEvery { fromHydratedAccounts(accountKeyId) } returns fakeSdk
+                            coEvery { fromHydratedAccounts(accountKeyId) } coAnswers {
+                                read.await()
+                                fakeSdk
+                            }
                         },
                     migrationScheduler = mockk(relaxed = true),
                     pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
@@ -141,8 +146,8 @@ class RestartMigrationUseCaseTest {
                     migrationTransferStateRepository = transferStateRepository,
                     drive = mockk<MigrationDriveOnce> {
                         every { permitsForeground(accountKeyId) } returns true
-                        coEvery { withExclusiveAccess<Unit>(any(), any()) } coAnswers {
-                            if (busy) null else secondArg<suspend () -> Unit>().invoke()
+                        coEvery { withExclusiveAccess<Boolean>(any(), any()) } coAnswers {
+                            if (busy) null else secondArg<suspend () -> Boolean>().invoke()
                         }
                     },
                     pendingSchedule = mockk(relaxed = true),
@@ -153,6 +158,16 @@ class RestartMigrationUseCaseTest {
             kotlin.test.assertEquals(emptyList(), callOrder)
 
             busy = false
+            val beforeRelock = launch {
+                kotlin.test.assertFalse(useCase(accountKeyId) { permits })
+            }
+            runCurrent()
+            permits = false
+            read.complete(Unit)
+            beforeRelock.join()
+            kotlin.test.assertFalse(fakeSdk.clearMigrationCalled)
+            kotlin.test.assertEquals(emptyList(), callOrder)
+
             val restarting = launch { useCase() }
             runCurrent()
 

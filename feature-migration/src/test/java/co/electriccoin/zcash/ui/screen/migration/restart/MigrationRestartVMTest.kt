@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import io.mockk.every
 import java.util.UUID
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationTransfer
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
@@ -20,9 +21,12 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -33,6 +37,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.time.Instant
@@ -40,6 +45,15 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationRestartVMTest {
+    private val grant = MutableStateFlow(0L)
+    private val appAccess = mockk<AppAccessSession> {
+        every { grantChanges() } returns grant.map { Unit }
+        every { captureCurrentGrant() } answers {
+            val owner = grant.value
+            { grant.value == owner }
+        }
+    }
+
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher())
@@ -54,7 +68,10 @@ class MigrationRestartVMTest {
     fun nextOpensConfirmationAndConfirmRunsUseCaseAndNavigatesBack() =
         runTest {
             val owner = account("00000000-0000-0000-0000-000000000001")
-            val restart = mockk<RestartMigrationUseCase>(relaxed = true)
+            val release = CompletableDeferred<Boolean>()
+            val restart = mockk<RestartMigrationUseCase> {
+                coEvery { this@mockk.invoke(any(), any()) } coAnswers { release.await() }
+            }
             val router = mockk<NavigationRouter>(relaxed = true)
             val vm =
                 MigrationRestartVM(
@@ -65,6 +82,7 @@ class MigrationRestartVMTest {
                     getSelectedWalletAccount = mockk { coEvery { this@mockk() } returns owner },
                     navigationRouter = router,
                     errorStateMapper = fakeErrorMapper(),
+                    appAccess = appAccess,
                 )
 
             // Load completes -> content present, no dialog.
@@ -92,19 +110,33 @@ class MigrationRestartVMTest {
             dialog.primaryAction.onClick()
             val dismissed = vm.state.first { it.content?.let { screen -> screen.confirmationDialog == null } == true }
             requireNotNull(dismissed.content).nextButton.onClick()
-            val replacement = requireNotNull(
+            val beforeRelock = requireNotNull(
                 vm.state.first { it.content?.confirmationDialog != null }.content?.confirmationDialog
             )
             dialog.onBack()
             dialog.primaryAction.onClick()
+            grant.value += 1
+            beforeRelock.primaryAction.onClick()
             advanceUntilIdle()
-            coVerify(exactly = 0) { restart.invoke(any()) }
+            coVerify(exactly = 0) { restart.invoke(any(), any()) }
+
+            val ready = requireNotNull(dismissed.content)
+            ready.nextButton.onClick()
+            val replacement = requireNotNull(
+                vm.state.first { it.content?.confirmationDialog != null }.content?.confirmationDialog
+            )
 
             replacement.primaryAction.onClick()
             replacement.primaryAction.onClick()
+            val working = vm.state.first { it.content?.nextButton?.isLoading == true }
+            assertFalse(requireNotNull(working.content).nextButton.isEnabled)
+            ready.nextButton.onClick()
+            advanceUntilIdle()
+            assertNull(vm.state.value.content?.confirmationDialog)
+            release.complete(true)
             advanceUntilIdle()
             val accountKeyId = owner.sdkAccount.accountUuid.toStorageKeyId()
-            coVerify(exactly = 1) { restart.invoke(accountKeyId) }
+            coVerify(exactly = 1) { restart.invoke(accountKeyId, any()) }
             verify(exactly = 1) { router.back() }
         }
 
@@ -121,6 +153,7 @@ class MigrationRestartVMTest {
             getSelectedWalletAccount = mockk { coEvery { this@mockk() } answers { selected } },
             navigationRouter = router,
             errorStateMapper = fakeErrorMapper(),
+            appAccess = appAccess,
         )
         requireNotNull(vm.state.first { it.content != null }.content).nextButton.onClick()
         val dialog = checkNotNull(
@@ -130,7 +163,7 @@ class MigrationRestartVMTest {
         dialog.primaryAction.onClick()
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { restart.invoke(any()) }
+        coVerify(exactly = 0) { restart.invoke(any(), any()) }
         verify(exactly = 0) { router.back() }
     }
 

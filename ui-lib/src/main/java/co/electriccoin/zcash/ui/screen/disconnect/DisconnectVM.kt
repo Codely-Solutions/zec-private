@@ -8,8 +8,9 @@ import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.component.WalletConfirmation
 import co.electriccoin.zcash.ui.common.component.destructive
-import co.electriccoin.zcash.ui.common.component.showOwnedConfirmation
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.HWWalletAccount
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -29,7 +30,6 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.accountlist.AccountListArgs
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -50,9 +50,10 @@ class DisconnectVM(
     private val disconnect: DisconnectUseCase,
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
+    appAccess: AppAccessSession,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
-    private val confirmationDialogFlow = MutableStateFlow<ZashiConfirmationState?>(null)
+    private val confirmation = WalletConfirmation(appAccess)
     private val disconnectLce = mutableLce<Unit>()
 
     private val accountKeyId = args.accountKeyId
@@ -85,7 +86,7 @@ class DisconnectVM(
         }.mapNotNull { it as? HWWalletAccount }
 
     private val screenStateFlow =
-        combine(hwAccount, confirmationDialogFlow, disconnectLce.state) { hwAccount, confirmationDialog, lce ->
+        combine(hwAccount, confirmation.state, disconnectLce.state) { hwAccount, confirmationDialog, lce ->
             createState(hwAccount, confirmationDialog, lce.loading)
         }
 
@@ -143,6 +144,7 @@ class DisconnectVM(
                     text = stringRes(R.string.disconnectHWWallet_button),
                     style = ButtonStyle.DESTRUCTIVE1,
                     isLoading = isLoading,
+                    isEnabled = !isLoading,
                     onClick = { onDisconnectClick(hwAccount) }
                 ),
             confirmationDialog = confirmationDialog,
@@ -168,8 +170,9 @@ class DisconnectVM(
     private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
     private fun onDisconnectClick(hwAccount: HWWalletAccount) {
-        confirmationDialogFlow.showOwnedConfirmation(
-            onConfirmed = { onConfirmDisconnect(hwAccount) },
+        if (disconnectLce.state.value.loading) return
+        confirmation.show(
+            onConfirmed = { permits -> onConfirmDisconnect(hwAccount, permits) },
         ) { confirm, dismiss ->
             ZashiConfirmationState.destructive(
                 title = stringRes(R.string.deleteWallet_sheet_title),
@@ -184,8 +187,10 @@ class DisconnectVM(
         }
     }
 
-    private fun onConfirmDisconnect(hwAccount: HWWalletAccount) {
+    private fun onConfirmDisconnect(hwAccount: HWWalletAccount, permits: () -> Boolean) {
+        if (disconnectLce.state.value.loading) return
         disconnectLce.execute {
+            if (!permits()) return@execute
             disconnect(hwAccount)
             navigationRouter.stageResultFrom(sourceEntryId) {
                 if (accountKeyId == null) {

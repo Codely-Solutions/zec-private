@@ -47,20 +47,22 @@ class RestartMigrationUseCase(
         invoke(accountKeyId)
     }
 
-    suspend operator fun invoke(accountKeyId: String) {
-        checkNotNull(drive.withExclusiveAccess(accountKeyId) { clearAndStop(accountKeyId) }) {
+    suspend operator fun invoke(accountKeyId: String, permits: () -> Boolean = { true }): Boolean {
+        if (!permits()) return false
+        return checkNotNull(drive.withExclusiveAccess(accountKeyId) { clearAndStop(accountKeyId, permits) }) {
             "A migration step is still in progress. Try restarting again when it finishes."
         }
     }
 
-    private suspend fun clearAndStop(accountKeyId: String) {
-        val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)) {
-            "Migration account is unavailable"
-        }
+    private suspend fun clearAndStop(accountKeyId: String, permits: () -> Boolean): Boolean {
+        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)
         currentCoroutineContext().ensureActive()
+        if (!permits()) return false
+        checkNotNull(sdk) { "Migration account is unavailable" }
         check(drive.permitsForeground(accountKeyId)) { "The migration is no longer current" }
         // Once native erasure starts, finish the app cleanup even if the screen closes.
         withContext(NonCancellable) { clearCommittedPlan(accountKeyId, sdk) }
+        return true
     }
 
     private suspend fun clearCommittedPlan(accountKeyId: String, sdk: OrchardMigrationSdk) {
