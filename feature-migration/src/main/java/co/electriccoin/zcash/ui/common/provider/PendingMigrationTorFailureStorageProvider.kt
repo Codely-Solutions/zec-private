@@ -23,6 +23,8 @@ interface PendingMigrationTorFailureStorageProvider : BooleanStorageProvider {
     /** Reads the pending Tor-failure flag for the explicitly supplied account key, bypassing the selected account. */
     suspend fun get(accountKeyId: String): Boolean
 
+    fun observe(accountKeyId: String): Flow<Boolean>
+
     /** Writes the pending Tor-failure flag for the explicitly supplied account key, bypassing the selected account. */
     suspend fun store(accountKeyId: String, value: Boolean)
 }
@@ -35,6 +37,9 @@ class PendingMigrationTorFailureStorageProviderImpl(
 
     override suspend fun get(accountKeyId: String): Boolean = default(accountKeyId).getValue(preferenceHolder())
 
+    override fun observe(accountKeyId: String): Flow<Boolean> =
+        flow { emitAll(default(accountKeyId).observe(preferenceHolder())) }
+
     override suspend fun store(value: Boolean) = default(currentAccountUuid()).putValue(preferenceHolder(), value)
 
     override suspend fun store(accountKeyId: String, value: Boolean) =
@@ -46,7 +51,7 @@ class PendingMigrationTorFailureStorageProviderImpl(
             if (account == null) {
                 flowOf(false)
             } else {
-                flow { emitAll(default(account.sdkAccount.accountUuid.toStorageKeyId()).observe(preferenceHolder())) }
+                observe(account.sdkAccount.accountUuid.toStorageKeyId())
             }
         }
 

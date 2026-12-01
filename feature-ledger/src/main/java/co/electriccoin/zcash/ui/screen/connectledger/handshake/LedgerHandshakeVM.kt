@@ -12,7 +12,9 @@ import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.LedgerIssue
@@ -47,6 +49,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +81,7 @@ class LedgerHandshakeVM(
     private val navigateToError: NavigateToErrorUseCase,
     private val navigationRouter: NavigationRouter,
     private val walletEnrollment: WalletEnrollmentAccess,
+    private val appAccess: AppAccessSession,
     private val sourceEntryId: String? = null,
 ) : AndroidViewModel(application) {
     private val internalState = MutableStateFlow(LedgerHandshakeInternalState())
@@ -247,10 +251,16 @@ class LedgerHandshakeVM(
      */
     private fun startHandshake() {
         if (!acceptsDeviceCallback() || handshakeJob?.isActive == true) return
+        val ownerEntry = sourceEntryId?.let { navigationRouter.activeEntry.value }
+        val appGrant = appAccess.captureCurrentGrant()
         val device = ledgerSelectedDeviceRepository.get()
         val zip32AccountIndex = ledgerSelectedDeviceRepository.getZip32AccountIndex()
-        if (device == null || zip32AccountIndex == null) {
-            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
+        if (!appGrant() || device == null || zip32AccountIndex == null) {
+            if (appGrant()) {
+                navigationRouter.stageResultFrom(sourceEntryId, appGrant) { NavigationCommand.BackToRoot }
+            } else {
+                showIssue(LedgerIssue.unknownWithoutRetry)
+            }
             return
         }
         internalState.update {
@@ -261,7 +271,11 @@ class LedgerHandshakeVM(
                 isSheetShown = false,
             )
         }
-        handshakeJob = viewModelScope.launch { handshake(device, zip32AccountIndex) }
+        handshakeJob = viewModelScope.launch {
+            handshake(device, zip32AccountIndex) {
+                appGrant() && navigationRouter.isAtActivation(ownerEntry, continuousForeground = true)
+            }
+        }
     }
 
     /**
@@ -281,32 +295,39 @@ class LedgerHandshakeVM(
     private suspend fun handshake(
         device: LedgerBluetoothDevice,
         zip32AccountIndex: Zip32AccountIndex,
+        ownsVisit: () -> Boolean,
     ) {
         val owner = walletEnrollment.capture()
         if (owner == null) {
             showIssue(LedgerIssue.unknownWithoutRetry)
             return
         }
+        val job = currentCoroutineContext().job
+        val mayDeliver = { ownsVisit() && walletEnrollment.permits(owner) }
         try {
-            val result = pairLedgerDevice(device, zip32AccountIndex)
+            val result = pairLedgerDevice(device, zip32AccountIndex) { job.isActive && mayDeliver() }
             currentCoroutineContext().ensureActive()
-            if (walletEnrollment.permits(owner)) showPairingResult(result, owner)
+            if (mayDeliver()) showPairingResult(result, owner, mayDeliver)
             else showIssue(LedgerIssue.unknownWithoutRetry)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            showHandshakeFailure(e)
+            if (mayDeliver()) showHandshakeFailure(e) else showIssue(LedgerIssue.unknownWithoutRetry)
         }
     }
 
-    private fun showPairingResult(result: PairLedgerDeviceResult, owner: WalletEnrollmentToken) {
+    private fun showPairingResult(
+        result: PairLedgerDeviceResult,
+        owner: WalletEnrollmentToken,
+        mayDeliver: () -> Boolean,
+    ) {
         when (result) {
             PairLedgerDeviceResult.Superseded -> showIssue(LedgerIssue.unknownWithoutRetry)
             PairLedgerDeviceResult.Paired ->
-                finishSetup(owner, HWNewOrActiveArgs(HWWalletEnrollment.Ledger))
+                finishSetup(mayDeliver, HWNewOrActiveArgs(HWWalletEnrollment.Ledger))
 
-            is PairLedgerDeviceResult.Rebound -> finishSetup(owner, LedgerConnectedArgs)
+            is PairLedgerDeviceResult.Rebound -> finishSetup(mayDeliver, LedgerConnectedArgs)
             is PairLedgerDeviceResult.AlreadyAdded -> showAlreadyAdded(ExistingLedgerAccount(result.account, owner))
             PairLedgerDeviceResult.WrongLedger -> {
                 Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
@@ -315,14 +336,9 @@ class LedgerHandshakeVM(
         }
     }
 
-    private fun finishSetup(owner: WalletEnrollmentToken, destination: Any) {
-        navigationRouter.stageResultFrom(sourceEntryId) {
-            if (walletEnrollment.permits(owner)) {
-                NavigationCommand.Replace(listOf(destination))
-            } else {
-                showIssue(LedgerIssue.unknownWithoutRetry)
-                null
-            }
+    private fun finishSetup(mayDeliver: () -> Boolean, destination: Any) {
+        navigationRouter.stageResultFrom(sourceEntryId, mayDeliver) {
+            NavigationCommand.Replace(listOf(destination))
         }
     }
 

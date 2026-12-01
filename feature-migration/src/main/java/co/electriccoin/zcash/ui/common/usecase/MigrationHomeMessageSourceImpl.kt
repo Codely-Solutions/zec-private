@@ -352,9 +352,7 @@ class MigrationHomeMessageSourceImpl(
             // variant MigrationCompleteScreen should render.
             isComplete -> navigationRouter.forward(MigrationCompleteArgs(isResidueOnly, accountKeyId))
 
-            // Ready-to-send routes to Progress too — everything is pre-signed, there is nothing
-            // to review; Progress's foreground broadcast loop executes the step silently while
-            // the user watches (TransferReview screen deleted 2026-07-30).
+            // Progress can also reopen an owner's pending Tor recovery from the normal Home card.
             isReadyToSend -> navigationRouter.forward(MigrationProgressArgs(accountKeyId))
 
             isRunActive -> navigationRouter.forward(MigrationProgressArgs(accountKeyId))

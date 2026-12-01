@@ -32,10 +32,11 @@ data class WalletOptionsState(
             isLedger: Boolean,
             onDisconnectClick: () -> Unit,
             onBack: () -> Unit,
+            isLoading: Boolean = false,
         ) = WalletOptionsState(
             title = stringRes(R.string.hwWallet_options_title),
             options =
-                listOf(
+                listOfNotNull(
                     WalletOptionState(
                         icon = imageRes(R.drawable.ic_wallet_options_disconnect),
                         title = stringRes(R.string.hwWallet_options_disconnect_title),
@@ -47,7 +48,7 @@ data class WalletOptionsState(
                             },
                         testTag = WalletOptionsTag.DISCONNECT,
                         onClick = onDisconnectClick,
-                    )
+                    ).takeUnless { isLoading }
                 ),
             dismissButton =
                 ButtonState(
@@ -56,6 +57,7 @@ data class WalletOptionsState(
                     onClick = onBack,
                 ),
             onBack = onBack,
+            isLoading = isLoading,
         )
 
         private fun preview(isLedger: Boolean) =

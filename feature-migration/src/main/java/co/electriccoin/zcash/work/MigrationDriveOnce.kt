@@ -406,6 +406,10 @@ class MigrationDriveOnce(
         accountKeyId: String,
         transferId: Long,
     ): DriveOnceResult {
+        if (pendingMigrationTorFailureStorageProvider.get(accountKeyId)) {
+            // Restoring scheduled work cannot start a new attempt after a terminal Tor failure.
+            return DriveOnceResult.Terminal
+        }
         val candidate = sdk.getMigrationTransferStates()?.transfers?.firstOrNull { it.id == transferId }
         // The SDK chooses again at submission and accepts no expected transfer ID. Its candidate
         // preview can never exempt a submission from the quiet-window check.
@@ -567,9 +571,7 @@ class MigrationDriveOnce(
                 // WorkManager for yet another attempt.
                 migrationLog("MigrationDriveOnce: network error after retries, isTorFailure=${result.isTorFailure}")
                 if (result.isTorFailure) {
-                    // Persist a flag so app-open reconciliation (CheckMigrationRecoveryUseCase)
-                    // routes back through the Sending screen instead of the generic
-                    // manual-confirmation path, and surface a distinct notification.
+                    // Keep the owner's next broadcast held for a fresh authorized retry in Progress.
                     pendingMigrationTorFailureStorageProvider.store(accountKeyId, true)
                     migrationNotifier.notifyMigrationTorFailure(accountKeyId)
                 } else if (snapshotBefore?.nextPending != null) {

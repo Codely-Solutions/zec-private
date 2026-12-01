@@ -21,7 +21,6 @@ import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -148,6 +147,24 @@ class WalletOptionsVMTest {
         }
 
     @Test
+    fun aRestoredSheetCanBeDismissedDuringAccountHydration() = runTest {
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val rows = MutableStateFlow<List<WalletAccount>?>(null)
+        val vm = vm(ledger, router, accounts = rows)
+        val loading = assertNotNull(vm.state.value)
+
+        assertTrue(loading.isLoading)
+        assertTrue(loading.options.isEmpty())
+        loading.dismissButton.onClick()
+        verify(exactly = 1) { router.back() }
+
+        collect(vm)
+        rows.value = listOf(ledger)
+        runCurrent()
+        assertEquals(1, assertNotNull(vm.state.value).options.size)
+    }
+
+    @Test
     fun anAccountThatIsNotAHardwareWalletGoesBack() =
         runTest {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
@@ -163,14 +180,13 @@ class WalletOptionsVMTest {
         target: WalletAccount,
         navigationRouter: NavigationRouter = mockk(relaxed = true),
         sourceEntryId: String? = null,
+        accounts: MutableStateFlow<List<WalletAccount>?> = MutableStateFlow(listOf(zodl, keystone, ledger)),
     ): WalletOptionsVM {
-        val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(zodl, keystone, ledger))
         return WalletOptionsVM(
             args = WalletOptionsArgs(accountKeyId = target.sdkAccount.accountUuid.toStorageKeyId()),
             getWalletAccounts =
                 mockk<GetWalletAccountsUseCase> {
                     every { observe() } returns accounts
-                    every { require() } returns accounts.filterNotNull()
                 },
             navigationRouter = navigationRouter,
             sourceEntryId = sourceEntryId,

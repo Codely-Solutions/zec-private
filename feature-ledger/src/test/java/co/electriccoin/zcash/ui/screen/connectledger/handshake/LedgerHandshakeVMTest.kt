@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LedgerPairingTimedOutException
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.repository.LedgerSelectedDeviceRepository
@@ -72,13 +73,13 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.Paired
+                    coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.Paired
                 }
             val vm = vm(pairLedgerDevice = pairLedgerDevice, navigationRouter = navigationRouter)
             collect(vm)
             runCurrent()
 
-            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account) }
+            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account, any()) }
             verify(exactly = 1) { navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger)) }
             verify(exactly = 0) { navigationRouter.forward(HWNewOrActiveArgs(HWWalletEnrollment.Ledger)) }
         }
@@ -87,7 +88,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
     fun losingTheOriginatingWalletStopsPairingAndOffersBack() = runTest(dispatcher) {
         val pending = CompletableDeferred<PairLedgerDeviceResult>()
         val pairing = mockk<PairLedgerDeviceUseCase> {
-            coEvery { this@mockk.invoke(any(), any()) } coAnswers { pending.await() }
+            coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers { pending.await() }
         }
         val router = mockk<NavigationRouter>(relaxed = true)
         val vm = vm(pairLedgerDevice = pairing, navigationRouter = router)
@@ -112,7 +113,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
             val pending = CompletableDeferred<PairLedgerDeviceResult>()
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } coAnswers { pending.await() }
+                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers { pending.await() }
                 }
             val vm = vm(pairLedgerDevice = pairLedgerDevice)
             collect(vm)
@@ -142,7 +143,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
             runCurrent()
 
             verify(exactly = 1) { navigationRouter.backToRoot() }
-            coVerify(exactly = 0) { pairLedgerDevice.invoke(any(), any()) }
+            coVerify(exactly = 0) { pairLedgerDevice.invoke(any(), any(), any()) }
         }
 
     /**
@@ -159,6 +160,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
                     application = mockk<Application>(relaxed = true),
                     pairLedgerDevice = pairLedgerDevice,
                     walletEnrollment = enrollment.access,
+                    appAccess = appAccess,
                     selectWalletAccount = mockk(relaxed = true),
                     ledgerSelectedDeviceRepository =
                         mockk<LedgerSelectedDeviceRepository>(relaxed = true) {
@@ -172,7 +174,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
             runCurrent()
 
             verify(exactly = 1) { navigationRouter.backToRoot() }
-            coVerify(exactly = 0) { pairLedgerDevice.invoke(any(), any()) }
+            coVerify(exactly = 0) { pairLedgerDevice.invoke(any(), any(), any()) }
         }
 
     /**
@@ -301,7 +303,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } returns
+                    coEvery { this@mockk.invoke(any(), any(), any()) } returns
                         PairLedgerDeviceResult.Rebound(mockk(relaxed = true))
                 }
             val vm = vm(pairLedgerDevice = pairLedgerDevice, navigationRouter = navigationRouter)
@@ -319,7 +321,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.WrongLedger
+                    coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.WrongLedger
                 }
             val vm = vm(pairLedgerDevice = pairLedgerDevice, navigationRouter = navigationRouter)
             collect(vm)
@@ -344,7 +346,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
             var attempts = 0
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } coAnswers {
+                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
                         attempts++
                         if (attempts == 1) {
                             throw mockk<LedgerException.WrongApp>(relaxed = true)
@@ -361,7 +363,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
             assertNotNull(sheet.primary).onClick()
             runCurrent()
 
-            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account) }
+            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account, any()) }
             verify(exactly = 1) { navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger)) }
         }
 
@@ -390,7 +392,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
         runTest(dispatcher) {
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } returns
+                    coEvery { this@mockk.invoke(any(), any(), any()) } returns
                         PairLedgerDeviceResult.AlreadyAdded(mockk(relaxed = true))
                 }
             val vm = vm(pairLedgerDevice = pairLedgerDevice)
@@ -422,7 +424,8 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
+                    coEvery { this@mockk.invoke(any(), any(), any()) } returns
+                        PairLedgerDeviceResult.AlreadyAdded(existing)
                 }
             val vm =
                 vm(
@@ -452,7 +455,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
         val existing = mockk<WalletAccount>(relaxed = true)
         val select = mockk<SelectWalletAccountUseCase>(relaxed = true)
         val pair = mockk<PairLedgerDeviceUseCase> {
-            coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
+            coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
         }
         val vm = vm(pair, select, navigationRouter = router, sourceEntryId = entry.id)
         collect(vm)
@@ -480,7 +483,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
         val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns active }
         val existing = mockk<WalletAccount>(relaxed = true)
         val pair = mockk<PairLedgerDeviceUseCase> {
-            coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
+            coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
         }
         val releaseWrite = CompletableDeferred<Unit>()
         val select = mockk<SelectWalletAccountUseCase> {
@@ -514,7 +517,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
         val existing = mockk<WalletAccount>(relaxed = true)
         val failure = IOException("Synthetic account write failure")
         val pair = mockk<PairLedgerDeviceUseCase> {
-            coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
+            coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
         }
         val select = mockk<SelectWalletAccountUseCase> {
             coEvery { selectIfAllowed(existing, any()) } throws failure andThen true
@@ -541,7 +544,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
         val existing = mockk<WalletAccount>(relaxed = true)
         val router = mockk<NavigationRouter>(relaxed = true)
         val pair = mockk<PairLedgerDeviceUseCase> {
-            coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
+            coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
         }
         val finishWrite = CompletableDeferred<Unit>()
         val select = mockk<SelectWalletAccountUseCase> {
@@ -586,7 +589,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
         }
         val existing = mockk<WalletAccount>(relaxed = true)
         val pair = mockk<PairLedgerDeviceUseCase> {
-            coEvery { this@mockk.invoke(any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
+            coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
         }
         val finishWrite = CompletableDeferred<Unit>()
         val select = mockk<SelectWalletAccountUseCase> {
@@ -623,7 +626,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
             val pending = CompletableDeferred<PairLedgerDeviceResult>()
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } coAnswers { pending.await() }
+                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers { pending.await() }
                 }
             val vm = vm(pairLedgerDevice = pairLedgerDevice)
             collect(vm)
@@ -641,7 +644,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
 
             assertTrue(vm.state.value.isConnecting)
             assertNull(vm.state.value.errorSheet)
-            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account) }
+            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account, any()) }
         }
 
     @Test
@@ -651,7 +654,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
             var attempts = 0
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } coAnswers {
+                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
                         attempts++
                         if (attempts == 1) {
                             throw mockk<LedgerException.UserRejected>(relaxed = true)
@@ -669,7 +672,7 @@ class LedgerHandshakeVMTest : LedgerHandshakeVMFixture() {
                 .onClick()
             runCurrent()
 
-            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account) }
+            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account, any()) }
             assertTrue(vm.state.value.isConnecting)
             assertNull(vm.state.value.errorSheet)
             assertEquals(
@@ -689,7 +692,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             val pending = CompletableDeferred<PairLedgerDeviceResult>()
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } coAnswers { pending.await() }
+                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers { pending.await() }
                 }
             val vm = vm(pairLedgerDevice = pairLedgerDevice)
             collect(vm)
@@ -698,7 +701,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             vm.onPermissionsGranted()
             runCurrent()
 
-            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account) }
+            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account, any()) }
         }
 
     @Test
@@ -708,7 +711,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } coAnswers { pending.await() }
+                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers { pending.await() }
                 }
             val ledgerSelectedDeviceRepository =
                 mockk<LedgerSelectedDeviceRepository>(relaxed = true) {
@@ -720,6 +723,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
                     application = mockk<Application>(relaxed = true),
                     pairLedgerDevice = pairLedgerDevice,
                     walletEnrollment = enrollment.access,
+                    appAccess = appAccess,
                     selectWalletAccount = mockk(relaxed = true),
                     ledgerSelectedDeviceRepository = ledgerSelectedDeviceRepository,
                     navigateToError = mockk(relaxed = true),
@@ -732,7 +736,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             runCurrent()
 
             verify(exactly = 0) { navigationRouter.backToRoot() }
-            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account) }
+            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account, any()) }
             assertTrue(vm.state.value.isConnecting)
         }
 
@@ -745,7 +749,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             var attempts = 0
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } coAnswers {
+                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
                         attempts++
                         if (attempts == 1) {
                             throw mockk<LedgerException.BluetoothDisabled>(relaxed = true)
@@ -776,11 +780,11 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             active.value = entry.copy(hostResumed = false)
             vm.onBluetoothEnabled()
             runCurrent()
-            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account) }
+            coVerify(exactly = 1) { pairLedgerDevice.invoke(device, account, any()) }
             active.value = entry
             runCurrent()
             assertTrue(vm.state.value.isConnecting)
-            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account) }
+            coVerify(exactly = 2) { pairLedgerDevice.invoke(device, account, any()) }
         }
 
     @Suppress("TooGenericExceptionThrown")
@@ -791,7 +795,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             val failure = IllegalStateException("boom")
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } throws failure
+                    coEvery { this@mockk.invoke(any(), any(), any()) } throws failure
                 }
             val vm = vm(pairLedgerDevice = pairLedgerDevice, navigateToError = navigateToError)
             collect(vm)
@@ -821,7 +825,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } coAnswers {
+                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
                         try {
                             awaitCancellation()
                         } finally {
@@ -852,7 +856,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             val pending = CompletableDeferred<PairLedgerDeviceResult>()
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } coAnswers {
+                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
                         withContext(NonCancellable) { pending.await() }
                     }
                 }
@@ -877,7 +881,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
         val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
         val pending = CompletableDeferred<Unit>()
         val pairLedgerDevice = mockk<PairLedgerDeviceUseCase> {
-            coEvery { this@mockk.invoke(any(), any()) } coAnswers {
+            coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
                 withContext(NonCancellable) {
                     pending.await()
                     throw IOException("Binding write failed")
@@ -904,7 +908,7 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
             var isCancelled = false
             val pairLedgerDevice =
                 mockk<PairLedgerDeviceUseCase> {
-                    coEvery { this@mockk.invoke(any(), any()) } coAnswers {
+                    coEvery { this@mockk.invoke(any(), any(), any()) } coAnswers {
                         try {
                             awaitCancellation()
                         } finally {
@@ -927,6 +931,9 @@ class LedgerHandshakeLifecycleVMTest : LedgerHandshakeVMFixture() {
 @OptIn(ExperimentalCoroutinesApi::class)
 abstract class LedgerHandshakeVMFixture {
     internal val enrollment = LedgerEnrollmentFixture()
+    protected val appAccess = mockk<AppAccessSession> {
+        every { captureCurrentGrant() } returns { true }
+    }
     protected val dispatcher = StandardTestDispatcher()
 
     protected val device =
@@ -955,7 +962,7 @@ abstract class LedgerHandshakeVMFixture {
     ): LedgerHandshakeVM {
         val pairLedgerDevice =
             mockk<PairLedgerDeviceUseCase> {
-                coEvery { this@mockk.invoke(any(), any()) } throws exception
+                coEvery { this@mockk.invoke(any(), any(), any()) } throws exception
             }
         val vm = vm(pairLedgerDevice = pairLedgerDevice, navigationRouter = navigationRouter)
         collect(vm)
@@ -991,6 +998,7 @@ abstract class LedgerHandshakeVMFixture {
         application = mockk<Application>(relaxed = true),
         pairLedgerDevice = pairLedgerDevice,
         walletEnrollment = enrollment.access,
+        appAccess = appAccess,
         selectWalletAccount = selectWalletAccount,
         ledgerSelectedDeviceRepository =
             mockk<LedgerSelectedDeviceRepository>(relaxed = true) {

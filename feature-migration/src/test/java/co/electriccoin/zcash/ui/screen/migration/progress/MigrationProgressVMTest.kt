@@ -87,7 +87,8 @@ class MigrationProgressVMTest {
                 every { state } returns MutableStateFlow(ExchangeRateState.OptedOut)
             }
             val vm = MigrationProgressVM(
-                MigrationProgressArgs(owner, offerRetry = true), mockk(), observe, router, rates, mockk(), mockk()
+                MigrationProgressArgs(owner, offerRetry = true), mockk(), observe, router, rates, mockk(), mockk(),
+                mockk(),
             )
             val observer = backgroundScope.launch { vm.state.collect {} }
             try {
@@ -135,6 +136,7 @@ class MigrationProgressVMTest {
                 mockk { every { state } returns MutableStateFlow(ExchangeRateState.OptedOut) },
                 mockk(),
                 mockk(),
+                mockk(),
                 sourceEntryId = origin.id,
                 walletActionAccess = access,
             )
@@ -160,7 +162,7 @@ class MigrationProgressVMTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun retryUsesTheEngineBroadcastChoiceWhenDisplayOrderAndTipsDiffer() = runTest {
+    fun homeProgressReopensRecoveryAndUsesTheEngineBroadcastChoice() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
             val uuid = AccountUuid.new(ByteArray(16) { 8 })
@@ -180,13 +182,14 @@ class MigrationProgressVMTest {
                 coEvery { readBroadcastForRetry(owner, any()) } returns engineChoice
             }
             val vm = MigrationProgressVM(
-                MigrationProgressArgs(owner, offerRetry = true),
+                MigrationProgressArgs(owner),
                 mockk { coEvery { this@mockk() } returns account },
                 mockk { every { this@mockk(owner) } returns flowOf(readout) },
                 router,
                 mockk { every { state } returns MutableStateFlow(ExchangeRateState.OptedOut) },
                 mockk(),
                 resolver,
+                mockk { every { observe(owner) } returns flowOf(true) },
                 sourceEntryId = origin.id,
                 walletActionAccess = mockk { coEvery { capture(account) } returns { true } },
             )

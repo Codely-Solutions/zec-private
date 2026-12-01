@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
 import co.electriccoin.zcash.ui.common.ledger.LedgerNavContributor
 import co.electriccoin.zcash.ui.common.ledger.LedgerNavigator
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -85,6 +86,7 @@ class LedgerKoinGraphSmokeTest {
                 single { LedgerEnrollmentFixture().access }
                 single<LedgerAccountBindingProvider> { mockk(relaxed = true) }
                 single { WalletWriteAccess() }
+                single { AppAccessSession() }
 
                 factory { LedgerOpenAppArgs() }
             }

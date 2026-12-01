@@ -379,6 +379,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         preparation = dict(intake, name='Prepare reviewed wallet acceptance inputs', number=14)
         prepared_driver = dict(driver, number=15)
         setup_steps = (
+            'Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
             'Run actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78',
             'Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
             'Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333',
@@ -391,8 +392,8 @@ class QuoteRecoveryTests(unittest.TestCase):
             ([dict(intake, conclusion='success'), preparation, prepared_driver], True),
             ([preparation, dict(prepared_driver, conclusion='failure')], False),
             *(([dict(intake, name=name, number=number), skipped_intake, driver], True)
-              for number, name in zip((4, 5, 6, 8), setup_steps)),
-            ([dict(intake, name=setup_steps[2], number=6), dict(driver, conclusion='success')], False),
+              for number, name in zip((2, 4, 5, 6, 8), setup_steps)),
+            ([dict(intake, name=setup_steps[3], number=6), dict(driver, conclusion='success')], False),
             ([dict(intake, name='Verify one-use reservation', number=3), skipped_intake, driver], False),
             ([dict(intake, name='Unrecognized prior action'), driver], False),
             ([baseline, intake, driver], False),

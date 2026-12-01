@@ -133,7 +133,7 @@ class MigrationDecisionBoundaryTest {
         applicationContext = mockk(relaxed = true),
         migrationNotifier = notifier,
         isMigrationTorEnabledStorageProvider = mockk { coEvery { this@mockk.get(any<String>()) } returns true },
-        pendingMigrationTorFailureStorageProvider = mockk(),
+        pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
         synchronizerProvider = mockk {
             every { synchronizer } returns MutableStateFlow(sync)
             every { isCurrentEngine(sync) } returns true
@@ -164,7 +164,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(relaxed = true),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(transport)
                 every { isCurrentEngine(transport) } returns true
@@ -204,7 +204,7 @@ class MigrationDriveOnceForegroundTest {
                     true
                 }
             },
-            pendingMigrationTorFailureStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
                 every { isCurrentEngine(sync) } returns true
@@ -244,7 +244,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(relaxed = true),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(relaxed = true),
-            pendingMigrationTorFailureStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
                 every { isCurrentEngine(sync) } returns true
@@ -267,7 +267,7 @@ class MigrationDriveOnceForegroundTest {
     }
 
     @Test
-    fun aSuccessfulCrossingClearsItsRecoveryFlagWithoutLookingUpTheTxIdOnTheWalletSyncRoute() = runTest {
+    fun aTerminalTorFailureHoldsTheScheduledBroadcastAndAnAdmittedCrossingKeepsItsRoute() = runTest {
         val txId = TransactionId.new(ByteArray(32))
         val sync = mockk<Synchronizer>(relaxed = true) {
             every { status } returns MutableStateFlow(Synchronizer.Status.STOPPED)
@@ -284,8 +284,9 @@ class MigrationDriveOnceForegroundTest {
             every { latestObserved } returns null
         }
         val notifier = mockk<co.electriccoin.zcash.ui.common.provider.MigrationNotifier>(relaxed = true)
+        var pendingFailure = true
         val pending = mockk<PendingMigrationTorFailureStorageProvider> {
-            coEvery { this@mockk.get("crossing-owner") } returns true
+            coEvery { this@mockk.get("crossing-owner") } answers { pendingFailure }
             coEvery { store("crossing-owner", false) } returns Unit
         }
         val drive = MigrationDriveOnce(
@@ -305,10 +306,15 @@ class MigrationDriveOnceForegroundTest {
             submissionTransport = fixtureSubmissionTransport { sdk },
         )
 
+        assertEquals(DriveOnceResult.Terminal, drive.run(sdk, "crossing-owner"))
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), true) }
+        coVerify(exactly = 0) { pending.store("crossing-owner", false) }
+
+        pendingFailure = false
         assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "crossing-owner"))
         coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), true) }
         coVerify(exactly = 1) { activity.stampNow() }
-        coVerify(exactly = 1) { pending.store("crossing-owner", false) }
+        coVerify(exactly = 0) { pending.store("crossing-owner", false) }
         coVerify(exactly = 0) { pending.store(any<Boolean>()) }
         coVerify(exactly = 0) { sync.enhanceTransaction(txId) }
         verify(exactly = 0) { notifier.notifyMigrationComplete(any()) }
@@ -332,7 +338,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
                 every { isCurrentEngine(sync) } returns true
@@ -370,7 +376,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(transport)
                 every { isCurrentEngine(transport) } returns true
@@ -406,7 +412,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
                 every { isCurrentEngine(sync) } returns true
@@ -439,7 +445,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
             synchronizerProvider = mockk {
                 every { synchronizer } returns projection
                 every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === replacement }
@@ -477,7 +483,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
                 every { isCurrentEngine(sync) } returns true
@@ -570,7 +576,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = notifier,
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
             synchronizerProvider = synchronizer,
             lastNetworkActivity = mockk(relaxed = true),
             migrationUpgradeNotice = mockk(),
@@ -595,7 +601,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
             synchronizerProvider = mockk(),
             lastNetworkActivity = mockk(),
             migrationUpgradeNotice = mockk(),

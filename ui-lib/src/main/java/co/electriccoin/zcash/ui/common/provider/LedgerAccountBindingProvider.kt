@@ -37,6 +37,13 @@ interface LedgerAccountBindingProvider {
         zip32AccountIndex: Long
     )
 
+    suspend fun saveIfAllowed(
+        accountUuid: AccountUuid,
+        deviceIdentityEncoding: String,
+        zip32AccountIndex: Long,
+        canCommit: () -> Boolean,
+    ): Boolean
+
     suspend fun clear(accountUuid: AccountUuid)
 }
 
@@ -58,14 +65,28 @@ class LedgerAccountBindingProviderImpl(
         deviceIdentityEncoding: String,
         zip32AccountIndex: Long
     ) {
-        bindingDefault(accountUuid).putValue(
-            encryptedPreferenceProvider(),
-            LedgerAccountBindingData(
-                deviceIdentityEncoding = deviceIdentityEncoding,
-                zip32AccountIndex = Zip32AccountIndex.new(zip32AccountIndex),
-            ),
+        val binding = LedgerAccountBindingData(
+            deviceIdentityEncoding = deviceIdentityEncoding,
+            zip32AccountIndex = Zip32AccountIndex.new(zip32AccountIndex),
         )
+        bindingDefault(accountUuid).putValue(encryptedPreferenceProvider(), binding)
         bindingWrites.update { it + 1 }
+    }
+
+    override suspend fun saveIfAllowed(
+        accountUuid: AccountUuid,
+        deviceIdentityEncoding: String,
+        zip32AccountIndex: Long,
+        canCommit: () -> Boolean,
+    ): Boolean {
+        val binding = LedgerAccountBindingData(deviceIdentityEncoding, Zip32AccountIndex.new(zip32AccountIndex))
+        val saved = encryptedPreferenceProvider().putStringWithRollbackIfAllowed(
+            bindingDefault(accountUuid).key,
+            binding.encode(),
+            canCommit,
+        )
+        if (saved) bindingWrites.update { it + 1 }
+        return saved
     }
 
     override suspend fun clear(accountUuid: AccountUuid) {
@@ -108,9 +129,11 @@ private class LedgerBindingPreferenceDefault(
         newValue: LedgerAccountBindingData?
     ) = preferenceProvider.putStringWithRollback(
         key,
-        newValue?.let { "${it.deviceIdentityEncoding}$SEPARATOR${it.zip32AccountIndex.index}" }
+        newValue?.encode(),
     )
 }
+
+private fun LedgerAccountBindingData.encode() = "$deviceIdentityEncoding$SEPARATOR${zip32AccountIndex.index}"
 
 @OptIn(ExperimentalStdlibApi::class)
 private fun AccountUuid.toHex() = value.toHexString()

@@ -46,17 +46,25 @@ class PairLedgerDeviceUseCase(
     suspend operator fun invoke(
         device: LedgerBluetoothDevice,
         zip32AccountIndex: Zip32AccountIndex,
+        canContinue: () -> Boolean = { true },
     ): PairLedgerDeviceResult {
         val target = ledgerRepairTargetRepository.current()
         val owner = (target?.owner ?: walletEnrollment.capture())?.takeIf(walletEnrollment::permits)
             ?: return PairLedgerDeviceResult.Superseded
+        val ownsAttempt = {
+            canContinue() && ledgerRepairTargetRepository.current() === target && walletEnrollment.permits(owner)
+        }
         return try {
-            pairForTarget(device, zip32AccountIndex, target, owner)
+            if (ownsAttempt()) {
+                pairForTarget(device, zip32AccountIndex, target, owner, ownsAttempt)
+            } else {
+                PairLedgerDeviceResult.Superseded
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            if (owns(target, owner)) throw e
+            if (ownsAttempt()) throw e
             PairLedgerDeviceResult.Superseded
         }
     }
@@ -66,22 +74,20 @@ class PairLedgerDeviceUseCase(
         zip32AccountIndex: Zip32AccountIndex,
         target: LedgerRepairTarget?,
         owner: WalletEnrollmentToken,
+        ownsAttempt: () -> Boolean,
     ): PairLedgerDeviceResult {
         val pairing = ledgerDeviceDataSource.pair(device, zip32AccountIndex)
-        if (!owns(target, owner)) return PairLedgerDeviceResult.Superseded
+        if (!ownsAttempt()) return PairLedgerDeviceResult.Superseded
         val ledgerAccounts = accountDataSource.getAllAccounts().filterIsInstance<LedgerAccount>()
         val existing = ledgerAccounts.firstOrNull { account -> account.sdkAccount.ufvk == pairing.ufvk.encoding }
         return when {
             target != null && existing != null && existing.sdkAccount.accountUuid == target.accountUuid ->
-                rebind(existing, pairing, target, owner)
+                rebind(existing, pairing, target, owner, ownsAttempt)
             target == null && existing != null && !existing.isBound ->
-                rebind(existing, pairing, null, owner)
-            else -> stagePairing(target, owner, pairing, ledgerAccounts, existing)
+                rebind(existing, pairing, null, owner, ownsAttempt)
+            else -> stagePairing(target, owner, pairing, ledgerAccounts, existing, ownsAttempt)
         }
     }
-
-    private fun owns(target: LedgerRepairTarget?, owner: WalletEnrollmentToken) =
-        ledgerRepairTargetRepository.current() === target && walletEnrollment.permits(owner)
 
     private suspend fun stagePairing(
         target: LedgerRepairTarget?,
@@ -89,9 +95,10 @@ class PairLedgerDeviceUseCase(
         pairing: LedgerAccountPairing,
         ledgerAccounts: List<LedgerAccount>,
         existing: LedgerAccount?,
+        ownsAttempt: () -> Boolean,
     ): PairLedgerDeviceResult = walletEnrollment.stage(owner) {
         when {
-            !owns(target, owner) -> PairLedgerDeviceResult.Superseded
+            !ownsAttempt() -> PairLedgerDeviceResult.Superseded
             target == null && ledgerAccounts.isEmpty() -> {
                 ledgerPairingRepository.set(pairing, owner)
                 PairLedgerDeviceResult.Paired
@@ -112,23 +119,28 @@ class PairLedgerDeviceUseCase(
         pairing: LedgerAccountPairing,
         target: LedgerRepairTarget?,
         owner: WalletEnrollmentToken,
+        ownsAttempt: () -> Boolean,
     ): PairLedgerDeviceResult = bindingMutex.withLock {
         val uuid = existing.sdkAccount.accountUuid
         walletEnrollment.complete(owner) { synchronizer ->
-            if (!owns(target, owner) || synchronizer.getAccounts().none { it.accountUuid == uuid }) {
+            if (!ownsAttempt() || synchronizer.getAccounts().none { it.accountUuid == uuid }) {
                 return@complete null
             }
             walletEnrollment.write(owner) {
-                if (!owns(target, owner)) return@write null
-                ledgerPairingRepository.clear()
-                ledgerAccountBindingProvider.save(
+                if (!ownsAttempt()) return@write null
+                val saved = ledgerAccountBindingProvider.saveIfAllowed(
                     accountUuid = uuid,
                     deviceIdentityEncoding = pairing.binding.deviceIdentity.encoding,
                     zip32AccountIndex = pairing.binding.zip32AccountIndex.index,
+                    canCommit = ownsAttempt,
                 )
-                val ownsResult = if (target == null) owns(null, owner) else
-                    walletEnrollment.permits(owner) && ledgerRepairTargetRepository.clear(target)
-                PairLedgerDeviceResult.Rebound(existing).takeIf { ownsResult }
+                val canDeliver = saved && ownsAttempt()
+                if (canDeliver && (target == null || ledgerRepairTargetRepository.clear(target))) {
+                    ledgerPairingRepository.clear()
+                    PairLedgerDeviceResult.Rebound(existing)
+                } else {
+                    null
+                }
             }
         } ?: PairLedgerDeviceResult.Superseded
     }

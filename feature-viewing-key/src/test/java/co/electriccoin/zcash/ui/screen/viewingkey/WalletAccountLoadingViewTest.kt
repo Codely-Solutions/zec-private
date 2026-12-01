@@ -28,6 +28,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import kotlin.test.assertTrue
+import co.electriccoin.zcash.ui.R as WalletR
+import co.electriccoin.zcash.ui.design.R as DesignR
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], qualifiers = "en-rUS-w360dp-h640dp-port-xxhdpi")
@@ -59,6 +61,32 @@ class WalletAccountLoadingViewTest {
 
         val dismiss = RuntimeEnvironment.getApplication().getString(R.string.view_only_add_account_dismiss)
         compose.onNodeWithText(dismiss).assertIsDisplayed().performClick()
+        compose.runOnIdle { assertTrue(dismissed) }
+    }
+
+    @Test
+    fun restoredHardwareOptionsShowDismissWhileTheNamedAccountLoads() {
+        var dismissed = false
+        compose.setContent {
+            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
+                WalletOptionsView(
+                    WalletOptionsState.create(
+                        isLedger = true,
+                        onDisconnectClick = { error("Account has not loaded") },
+                        onBack = { dismissed = true },
+                        isLoading = true,
+                    )
+                )
+            }
+        }
+        val application = RuntimeEnvironment.getApplication()
+        compose.onNodeWithText(application.getString(WalletR.string.hwWallet_options_disconnect_title))
+            .assertDoesNotExist()
+        compose.onNode(progress).assertIsDisplayed()
+        capture("hardware-options-loading")
+        compose.onNodeWithText(application.getString(DesignR.string.general_dismiss))
+            .assertIsDisplayed()
+            .performClick()
         compose.runOnIdle { assertTrue(dismissed) }
     }
 

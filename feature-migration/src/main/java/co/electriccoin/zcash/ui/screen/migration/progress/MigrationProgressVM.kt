@@ -29,6 +29,7 @@ import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.withLce
+import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.repository.MigrationLiveReadout
@@ -53,6 +54,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withTimeoutOrNull
 import java.math.BigDecimal
 import java.math.MathContext
@@ -69,12 +71,18 @@ class MigrationProgressVM(
     private val exchangeRateRepository: ExchangeRateRepository,
     private val errorStateMapper: ErrorMapperUseCase,
     private val migrationDriveOnce: MigrationDriveOnce,
+    pendingTorFailure: PendingMigrationTorFailureStorageProvider,
     private val sourceEntryId: String? = null,
     private val walletActionAccess: WalletActionAccess? = null,
     private val sendAuthorization: MigrationSendAuthorization = MigrationSendAuthorization(),
 ) : ViewModel() {
     private val sendLce = mutableLce<Unit>()
     private val retry = MutableStateFlow(0)
+    private val retryOffered = if (args.offerRetry) {
+        flowOf(true)
+    } else {
+        args.accountKeyId?.let(pendingTorFailure::observe) ?: flowOf(false)
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<LceState<MigrationProgressState>> =
@@ -87,7 +95,8 @@ class MigrationProgressVM(
             // row labels, migrationProgressSubtitle) keeps refreshing without a separate ticker
             // element here.
             retry.flatMapLatest { liveReadoutFlow() },
-        ) { rate, readout ->
+            retryOffered,
+        ) { rate, readout, offerRetry ->
             // Everything on this screen derives LIVE from the engine's persisted states — no plan
             // cache to diverge, and no app-side "overdue"/countdown: each row renders purely from
             // the engine's per-transaction status (decision with the product owner 2026-07-31). The measured
@@ -103,7 +112,7 @@ class MigrationProgressVM(
                     secondsPerBlock = secondsPerBlock,
                     nowEpochSeconds = Clock.System.now().epochSeconds,
                     nu7ActivationHeight = readout.nu7ActivationHeight,
-                )?.let { createState(it, rate).copy(recoveryRetry = recoveryRetry(readout)) }
+                )?.let { createState(it, rate).copy(recoveryRetry = recoveryRetry(readout, offerRetry)) }
         }.withLce(sendLce, errorStateMapper::mapToState)
             .stateIn(this)
 
@@ -124,8 +133,8 @@ class MigrationProgressVM(
             emitAll(observeMigrationLiveReadout(accountKeyId))
         }
 
-    private fun recoveryRetry(readout: MigrationLiveReadout): ButtonState? {
-        val owner = args.accountKeyId?.takeIf { args.offerRetry }
+    private fun recoveryRetry(readout: MigrationLiveReadout, offerRetry: Boolean): ButtonState? {
+        val owner = args.accountKeyId?.takeIf { offerRetry }
         val states = readout.states?.takeIf { snapshot ->
             snapshot.transfers.any { it.mayOfferBroadcastRetry(readout.estimatedTip) }
         }
