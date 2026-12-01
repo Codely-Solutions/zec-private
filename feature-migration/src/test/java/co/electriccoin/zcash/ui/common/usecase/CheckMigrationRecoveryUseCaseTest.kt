@@ -66,16 +66,21 @@ class CheckMigrationRecoveryUseCaseTest {
     }
 
     /** A single not-yet-sent transfer, [action] controlling whether it reads as broadcast-ready. */
-    private fun transferState(action: MigrationNextAction?, isTransfer: Boolean = true) =
+    private fun transferState(
+        action: MigrationNextAction?,
+        isTransfer: Boolean = true,
+        blocker: MigrationBlocker? = null,
+    ) =
         MigrationTransferState(
             id = 1L,
             isTransfer = isTransfer,
             isSent = false,
-            isProved = action == MigrationNextAction.BROADCAST,
+            isProved = action == MigrationNextAction.BROADCAST || blocker == MigrationBlocker.SCHEDULE,
             scheduledHeight = 100L,
             anchorBoundaryHeight = null,
             ready = action != null,
             action = action,
+            blocker = blocker,
         )
 
     private fun useCase(
@@ -210,27 +215,6 @@ class CheckMigrationRecoveryUseCaseTest {
             verify(exactly = 0) { notifier.cancelStepDue(any()) }
         } finally {
             MigrationAccountRetirement.restore(goneKey)
-        }
-    }
-
-    private fun removalPreferences(vararg owners: String): Context {
-        val values = owners.associate { "removal_pending_$it" to true }.toMutableMap()
-        val editor = mockk<SharedPreferences.Editor> {
-            every { remove(any()) } answers {
-                values.remove(firstArg<String>())
-                this@mockk
-            }
-            every { commit() } returns true
-            every { apply() } returns Unit
-        }
-        val preferences = mockk<SharedPreferences> {
-            every { all } answers { values.toMap() }
-            every { getBoolean(any(), false) } answers { values[firstArg<String>()] ?: false }
-            every { edit() } returns editor
-        }
-        return mockk {
-            every { getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE) } returns preferences
-            every { getSystemService(Context.ALARM_SERVICE) } returns null
         }
     }
 
@@ -471,7 +455,7 @@ class CheckMigrationRecoveryUseCaseTest {
         }
 
     @Test
-    fun aMissingReadoutRetainsTheFailureUntilAConfirmedEmptyPlanClearsIt() =
+    fun missingReadoutAndEstimatedTipRetainTheFailureUntilThePlanIsConfirmedEmpty() =
         runTest {
             var states: MigrationTransferStates? = null
             val storageProvider =
@@ -484,6 +468,7 @@ class CheckMigrationRecoveryUseCaseTest {
                     coEvery { getMigrationState() } returns MigrationState.InProgress(mockk(relaxed = true))
                     coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
                     coEvery { getMigrationTransferStates() } answers { states }
+                    coEvery { estimatedChainTip() } returns 100L
                 }
             val router = mockk<NavigationRouter>(relaxed = true)
 
@@ -496,38 +481,18 @@ class CheckMigrationRecoveryUseCaseTest {
             coVerify(exactly = 0) { storageProvider.store(ownerKey, false) }
 
             CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
+            states = MigrationTransferStates(listOf(transferState(null, false, MigrationBlocker.SCHEDULE)), 95L)
+            recover()
+            coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs(ownerKey, offerRetry = true)) }
+            coVerify(exactly = 0) { storageProvider.store(ownerKey, false) }
+
+            CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
             states = MigrationTransferStates(transfers = emptyList(), tipHeight = 100L)
             recover()
 
-            coVerify(exactly = 0) { router.replaceAll(MigrationProgressArgs(ownerKey, offerRetry = true)) }
             coVerify(exactly = 1) { storageProvider.store(ownerKey, false) }
+            coVerify(exactly = 0) { sdk.nextStep() }
         }
-
-    @Test
-    fun aProvedTransferDueAtTheEstimatedTipKeepsTheRetryPrompt() = runTest {
-        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-            coEvery { getMigrationTransferStates() } returns MigrationTransferStates(
-                transfers = listOf(
-                    MigrationTransferState(
-                        id = 1L, isTransfer = false, isSent = false, isProved = true,
-                        scheduledHeight = 100L, anchorBoundaryHeight = null, ready = false,
-                        action = null, blocker = MigrationBlocker.SCHEDULE,
-                    )
-                ),
-                tipHeight = 95L,
-            )
-            coEvery { estimatedChainTip() } returns 100L
-        }
-        val router = mockk<NavigationRouter>(relaxed = true)
-        val storage = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
-            coEvery { get(ownerKey) } returns true
-        }
-        useCase(sdk, router, pendingMigrationTorFailureStorageProvider = storage).invoke()
-
-        coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs(ownerKey, offerRetry = true)) }
-        coVerify(exactly = 0) { storage.store(ownerKey, false) }
-        coVerify(exactly = 0) { sdk.nextStep() }
-    }
 
     @Test
     fun requiresAttention_doesNotAutoNavigate() =
@@ -752,4 +717,25 @@ class CheckMigrationRecoveryUseCaseTest {
             kotlin.test.assertEquals(listOf(spendableKeyId), startedAccountKeyIds)
             kotlin.test.assertEquals(listOf(spendableKeyId), scheduledAccountKeyIds)
         }
+}
+
+private fun removalPreferences(vararg owners: String): Context {
+    val values = owners.associate { "removal_pending_$it" to true }.toMutableMap()
+    val editor = mockk<SharedPreferences.Editor> {
+        every { remove(any()) } answers {
+            values.remove(firstArg<String>())
+            this@mockk
+        }
+        every { commit() } returns true
+        every { apply() } returns Unit
+    }
+    val preferences = mockk<SharedPreferences> {
+        every { all } answers { values.toMap() }
+        every { getBoolean(any(), false) } answers { values[firstArg<String>()] ?: false }
+        every { edit() } returns editor
+    }
+    return mockk {
+        every { getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE) } returns preferences
+        every { getSystemService(Context.ALARM_SERVICE) } returns null
+    }
 }

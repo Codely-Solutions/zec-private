@@ -50,12 +50,6 @@ class MigrationScheduler(
     // AlarmManager alarm instead of relying on the WorkManager job itself.
     private val migrationDueAlarmScheduler = MigrationDueAlarmScheduler(context)
 
-    private data class Wake(
-        val request: UUID,
-        val attempt: Int,
-        val dueAt: Long,
-    )
-
     internal suspend fun scheduleAndAwait(accountKeyId: String, delay: Duration, expectedVersion: Long? = null) {
         val startsPlan = expectedVersion == null
         val enqueued = enqueueConfirmed(accountKeyId, delay, ExistingWorkPolicy.REPLACE, expectedVersion, startsPlan)
@@ -79,84 +73,49 @@ class MigrationScheduler(
         if (migrationResetPending(context) || wakeVersion(accountKeyId) != version) return@withLock
         val manager = WorkManager.getInstance(context)
         val work = manager.getWorkInfosForUniqueWork(workId(accountKeyId)).await()
-        val scheduled = if (afterManualSubmission) {
-            work.filter { it.state == WorkInfo.State.ENQUEUED && it.nextScheduleTimeMillis != Long.MAX_VALUE }
-                .minByOrNull { it.nextScheduleTimeMillis }
-        } else {
-            null
-        }
+        val scheduled = work.earliestScheduledWake().takeIf { afterManualSubmission }
         val pending = scheduled ?: work.firstOrNull { it.state == WorkInfo.State.BLOCKED }
-        val retained = pending != null &&
-            retainPendingWake(manager, accountKeyId, pending, delay, version, afterManualSubmission)
-        if (retained) {
-            return@withLock
-        }
-        // A retiring worker may still be RUNNING when the manual submission returns.
-        // Keep its successor durable without cancelling that worker.
-        val policy = if (afterManualSubmission) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.APPEND
-        val enqueued = enqueueConfirmed(accountKeyId, delay, policy, version)
-        check(enqueued || wakeVersion(accountKeyId) != version) { "Migration scheduling is paused" }
-    }
-
-    private suspend fun retainPendingWake(
-        manager: WorkManager,
-        owner: String,
-        pending: WorkInfo,
-        delay: Duration,
-        version: Long,
-        afterManualSubmission: Boolean,
-    ): Boolean {
-        val existing = pending.toWake()
-        val lag = existing.dueAt - System.currentTimeMillis() - delay.inWholeMilliseconds
-        if (!afterManualSubmission || pending.runAttemptCount != 0 || lag <= 0L) {
-            armFallback(owner, version) { existing }
-            return true
-        }
-        // Updating an unstarted child preserves its enqueue time, parent and owner chain.
-        val initialDelay = (pending.initialDelayMillis - lag).coerceAtLeast(0L).milliseconds
-        val operation = MigrationAccountRetirement.keepWake(owner) {
-            synchronized(wakeVersions) {
-                if (migrationResetPending(context) || owner in completedPlans || wakeVersion(owner) != version) {
-                    null
-                } else {
-                    manager.updateWork(newWorkRequest(owner, initialDelay, pending.id))
-                }
-            }
-        } ?: return true
-        return when (operation.await()) {
-            WorkManager.UpdateResult.APPLIED_IMMEDIATELY -> {
-                armFallback(owner, version) {
-                    manager.getWorkInfoById(pending.id).await()
-                        ?.takeIf { it.state == WorkInfo.State.BLOCKED || it.state == WorkInfo.State.ENQUEUED }
-                        ?.toWake()
-                }
+        val retained = if (pending == null) {
+            false
+        } else {
+            val existing = pending.toWake()
+            val earlierDelay = pending.earlierDelay(existing, delay, afterManualSubmission)
+            if (earlierDelay == null) {
+                armFallback(accountKeyId, version) { existing }
                 true
+            } else {
+                // Change the unstarted child while preserving its enqueue time and parent.
+                val update = MigrationAccountRetirement.keepWake(accountKeyId) {
+                    synchronized(wakeVersions) {
+                        val valid = !migrationResetPending(context) && accountKeyId !in completedPlans &&
+                            wakeVersion(accountKeyId) == version
+                        if (valid) manager.updateWork(newWorkRequest(accountKeyId, earlierDelay, pending.id)) else null
+                    }
+                }?.await()
+                if (update == WorkManager.UpdateResult.APPLIED_IMMEDIATELY) {
+                    armFallback(accountKeyId, version) {
+                        manager.getWorkInfoById(pending.id).await()
+                            ?.takeIf { it.state == WorkInfo.State.BLOCKED || it.state == WorkInfo.State.ENQUEUED }
+                            ?.toWake()
+                    }
+                }
+                update != WorkManager.UpdateResult.NOT_APPLIED
             }
-            WorkManager.UpdateResult.APPLIED_FOR_NEXT_RUN -> true
-            WorkManager.UpdateResult.NOT_APPLIED -> false
+        }
+        if (!retained) {
+            // Keep the successor durable without cancelling a retiring worker that is still RUNNING.
+            val policy = if (afterManualSubmission) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.APPEND
+            val enqueued = enqueueConfirmed(accountKeyId, delay, policy, version)
+            check(enqueued || wakeVersion(accountKeyId) != version) { "Migration scheduling is paused" }
         }
     }
-
-    private fun WorkInfo.toWake() =
-        Wake(
-            id,
-            runAttemptCount,
-            if (state == WorkInfo.State.BLOCKED) {
-                System.currentTimeMillis() + initialDelayMillis
-            } else {
-                nextScheduleTimeMillis
-            },
-        )
 
     internal suspend fun reconcileScheduledWake(accountKeyId: String, version: Long = wakeVersion(accountKeyId)) {
         if (migrationResetPending(context)) return
         val manager = WorkManager.getInstance(context)
         val pending = manager.getWorkInfosForUniqueWork(workId(accountKeyId)).await()
-            .filter { it.state == WorkInfo.State.ENQUEUED && it.nextScheduleTimeMillis != Long.MAX_VALUE }
-            .minByOrNull { it.nextScheduleTimeMillis }
-        if (pending != null) armFallback(accountKeyId, version) {
-            Wake(pending.id, pending.runAttemptCount, pending.nextScheduleTimeMillis)
-        }
+            .earliestScheduledWake()
+        if (pending != null) armFallback(accountKeyId, version) { pending.toWake() }
     }
 
     private suspend fun enqueueConfirmed(
@@ -349,6 +308,32 @@ class MigrationScheduler(
             }
     }
 }
+
+private data class Wake(
+    val request: UUID,
+    val attempt: Int,
+    val dueAt: Long,
+)
+
+private fun List<WorkInfo>.earliestScheduledWake() =
+    filter { it.state == WorkInfo.State.ENQUEUED && it.nextScheduleTimeMillis != Long.MAX_VALUE }
+        .minByOrNull { it.nextScheduleTimeMillis }
+
+private fun WorkInfo.earlierDelay(wake: Wake, requested: Duration, afterManualSubmission: Boolean): Duration? {
+    val lag = wake.dueAt - System.currentTimeMillis() - requested.inWholeMilliseconds
+    if (!afterManualSubmission || runAttemptCount != 0 || lag <= 0L) return null
+    return (initialDelayMillis - lag).coerceAtLeast(0L).milliseconds
+}
+
+private fun WorkInfo.toWake() = Wake(
+    request = id,
+    attempt = runAttemptCount,
+    dueAt = if (state == WorkInfo.State.BLOCKED) {
+        System.currentTimeMillis() + initialDelayMillis
+    } else {
+        nextScheduleTimeMillis
+    },
+)
 
 private fun migrationResetPending(context: Context): Boolean =
     GlobalContext.getOrNull()?.getOrNull<ResetProgressStore>()?.isPending?.value == true ||

@@ -125,13 +125,18 @@ class MigrationProgressVM(
         }
 
     private fun recoveryRetry(readout: MigrationLiveReadout): ButtonState? {
-        val owner = args.accountKeyId?.takeIf { args.offerRetry } ?: return null
-        val states = readout.states ?: return null
-        if (states.transfers.none { it.mayOfferBroadcastRetry(readout.estimatedTip) }) return null
-        return ButtonState(
-            text = stringRes(DesignR.string.migration_common_retry),
-            onClick = { requestRetry(owner, states) },
-        )
+        val owner = args.accountKeyId?.takeIf { args.offerRetry }
+        val states = readout.states?.takeIf { snapshot ->
+            snapshot.transfers.any { it.mayOfferBroadcastRetry(readout.estimatedTip) }
+        }
+        return if (owner != null && states != null) {
+            ButtonState(
+                text = stringRes(DesignR.string.migration_common_retry),
+                onClick = { requestRetry(owner, states) },
+            )
+        } else {
+            null
+        }
     }
 
     private fun requestRetry(owner: String, displayed: MigrationTransferStates) = sendLce.guardLoading {

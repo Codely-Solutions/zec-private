@@ -283,10 +283,10 @@ class MigrationSendingVM(
     private suspend fun canRetryTarget(sdk: OrchardMigrationSdk): Boolean {
         if (!args.isRecoveryRetry) return true
         val next = migrationDriveOnce.readMigrationDecision(sdk, args.accountKeyId, ::canEnterSend)
-            ?.step as? MigrationAdvanceStep.Broadcast ?: return false
-        if (next.transferId != args.retryTransferId) return false
-        val row = sdk.getMigrationTransferStates()?.retryBroadcastRow(next.transferId) ?: return false
-        return row.scheduledHeight == args.retryScheduledHeight &&
+            ?.step as? MigrationAdvanceStep.Broadcast
+        val row = next?.takeIf { it.transferId == args.retryTransferId }
+            ?.let { sdk.getMigrationTransferStates()?.retryBroadcastRow(it.transferId) }
+        return row != null && row.scheduledHeight == args.retryScheduledHeight &&
             (row.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight
     }
 
