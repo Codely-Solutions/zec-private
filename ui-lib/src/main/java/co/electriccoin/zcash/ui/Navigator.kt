@@ -4,12 +4,14 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.widget.Toast
 import androidx.navigation.NavHostController
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.serialization.generateHashCode
 import co.electriccoin.zcash.ui.design.KeyboardManager
 import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 import co.electriccoin.zcash.ui.screen.ExternalUrl
 import co.electriccoin.zcash.ui.screen.about.util.WebBrowserUtil
+import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.InternalSerializationApi
@@ -52,6 +54,9 @@ class NavigatorImpl(
         keyboardManager.close()
         if (!canNavigate()) return@withLock false
         val previous = navController.currentBackStackEntry
+        if (command is NavigationCommand.Forward && command.routes.singleOrNull() == ThirdPartyScan &&
+            previous?.destination?.hasRoute<ThirdPartyScan>() == true
+        ) return@withLock true
         executeAfterKeyboard(command)
         navController.currentBackStackEntry !== previous
     }

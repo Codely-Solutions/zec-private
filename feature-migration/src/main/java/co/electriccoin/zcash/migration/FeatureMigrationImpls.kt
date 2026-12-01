@@ -281,7 +281,11 @@ class MigrationAppHooksImpl(
         }
     }
 
-    override suspend fun retireHardwareAccount(accountKeyId: String, deleteAccount: suspend () -> Unit) {
+    override suspend fun retireHardwareAccount(
+        accountKeyId: String,
+        canRemove: () -> Boolean,
+        deleteAccount: suspend () -> Unit,
+    ): Boolean {
         val generation = walletWriteAccess.token()
         val scheduler = MigrationScheduler(context)
         var retirementStarted = false
@@ -289,26 +293,25 @@ class MigrationAppHooksImpl(
         try {
             migrationDriveOnce.withIdleDrive {
                 // A step already inside the drive finishes arming its successor first.
-                MigrationAccountRetirement.begin(accountKeyId)
-                retirementStarted = true
+                if (canRemove()) {
+                    MigrationAccountRetirement.begin(accountKeyId)
+                    retirementStarted = true
+                }
             }
+            if (!retirementStarted) return false
             migrationLiveDriver.stopAndJoin(accountKeyId)
             currentCoroutineContext().ensureActive()
             withContext(NonCancellable) {
                 migrationDriveOnce.withIdleDrive {
-                    checkNotNull(walletWriteAccess.write(generation) {
-                        val recorded = withContext(Dispatchers.IO) {
-                            MigrationWorkerHeartbeat.recordRemovalPending(context, accountKeyId)
-                        }
-                        check(recorded) { "Unable to record migration account removal" }
-                        deleteAccount()
-                    }) {
-                        "The wallet changed before the account could be removed"
+                    deleted = walletWriteAccess.removeHardwareAccount(
+                        context, accountKeyId, generation, canRemove, deleteAccount
+                    )
+                    if (deleted) {
+                        MigrationAccountRetirement.markRemoved(accountKeyId)
+                        launchNavigation.clearMigrationRequests(accountKeyId)
                     }
-                    MigrationAccountRetirement.markRemoved(accountKeyId)
-                    deleted = true
-                    launchNavigation.clearMigrationRequests(accountKeyId)
                 }
+                if (!deleted) return@withContext
                 migrationReadouts.clear(accountKeyId)
                 pendingMigrationSchedule.peek(accountKeyId)?.let { pendingMigrationSchedule.clear(accountKeyId, it) }
                 pendingKeystone.peek(accountKeyId)?.let { pendingKeystone.clear(accountKeyId, it) }
@@ -316,6 +319,7 @@ class MigrationAppHooksImpl(
                 migrationNotifier.cancelStepDue(accountKeyId)
                 cancelRemovedAccountWork(scheduler, accountKeyId)
             }
+            return deleted
         } finally {
             if (retirementStarted && !deleted) {
                 restoreRetirement(accountKeyId, generation)
@@ -383,6 +387,24 @@ class MigrationAppHooksImpl(
         val ACCOUNT_KEY = Regex("[0-9a-fA-F]{32}")
     }
 }
+
+private suspend fun WalletWriteAccess.removeHardwareAccount(
+    context: Context,
+    accountKeyId: String,
+    generation: Long,
+    canRemove: () -> Boolean,
+    deleteAccount: suspend () -> Unit,
+): Boolean = checkNotNull(write(generation) {
+    val admitted = withContext(Dispatchers.IO) {
+        if (!canRemove()) return@withContext false
+        check(MigrationWorkerHeartbeat.recordRemovalPending(context, accountKeyId)) {
+            "Unable to record migration account removal"
+        }
+        true
+    }
+    if (admitted) deleteAccount()
+    admitted
+}) { "The wallet changed before the account could be removed" }
 
 class MigrationNavigatorImpl(
     private val navigationRouter: NavigationRouter,

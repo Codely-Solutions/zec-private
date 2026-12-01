@@ -10,6 +10,8 @@ import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.util.loggableNot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 class DisconnectUseCase(
@@ -25,17 +27,21 @@ class DisconnectUseCase(
      * a Ledger account's stored binding. Account deletion clears the stored selection only if it
      * still names the removed account. The account flow supplies its ordinary fallback.
      */
-    @Suppress("TooGenericExceptionCaught")
-    suspend operator fun invoke(hwAccount: HWWalletAccount) =
+    suspend operator fun invoke(hwAccount: HWWalletAccount, canRemove: () -> Boolean): Boolean =
         withContext(Dispatchers.IO) {
+            val request = currentCoroutineContext()
+            val permits = { request.isActive && canRemove() }
+            if (!permits()) return@withContext false
             biometricRepository.requestBiometrics(
                 BiometricRequest(message = stringRes(R.string.disconnect_hardware_wallet_biometric_message))
             )
 
+            if (!permits()) return@withContext false
             val uuid = hwAccount.sdkAccount.accountUuid
-            migrationAppHooks.retireHardwareAccount(uuid.toStorageKeyId()) {
+            val removed = migrationAppHooks.retireHardwareAccount(uuid.toStorageKeyId(), permits) {
                 accountDataSource.deleteAccount(hwAccount)
             }
-            logger("Hardware account removed")
+            if (removed) logger("Hardware account removed")
+            removed
         }
 }

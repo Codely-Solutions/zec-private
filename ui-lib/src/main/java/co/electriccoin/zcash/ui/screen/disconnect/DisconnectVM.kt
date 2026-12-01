@@ -171,8 +171,17 @@ class DisconnectVM(
 
     private fun onDisconnectClick(hwAccount: HWWalletAccount) {
         if (disconnectLce.state.value.loading) return
+        val entry = sourceEntryId?.let {
+            navigationRouter.activeEntry.value?.takeIf { current -> current.id == it } ?: return
+        }
         confirmation.show(
-            onConfirmed = { permits -> onConfirmDisconnect(hwAccount, permits) },
+            onConfirmed = { permits ->
+                onConfirmDisconnect(hwAccount) {
+                    val current = entry?.let { navigationRouter.activeEntry.value }
+                    permits() && (entry == null || (current?.id == entry.id &&
+                        current.routeActivation == entry.routeActivation))
+                }
+            },
         ) { confirm, dismiss ->
             ZashiConfirmationState.destructive(
                 title = stringRes(R.string.deleteWallet_sheet_title),
@@ -190,8 +199,7 @@ class DisconnectVM(
     private fun onConfirmDisconnect(hwAccount: HWWalletAccount, permits: () -> Boolean) {
         if (disconnectLce.state.value.loading) return
         disconnectLce.execute(permitsRetry = permits) {
-            if (!permits()) return@execute
-            disconnect(hwAccount)
+            if (!permits() || !disconnect(hwAccount, permits)) return@execute
             navigationRouter.stageResultFrom(sourceEntryId) {
                 if (accountKeyId == null) {
                     NavigationCommand.BackToRoot

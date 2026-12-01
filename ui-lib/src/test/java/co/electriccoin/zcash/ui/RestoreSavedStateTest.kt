@@ -11,6 +11,7 @@ import androidx.navigation.toRoute
 import cash.z.ecc.android.bip39.Mnemonics
 import cash.z.ecc.android.sdk.model.SeedPhrase
 import co.electriccoin.zcash.ui.common.viewmodel.SecretState
+import co.electriccoin.zcash.ui.design.KeyboardManager
 import co.electriccoin.zcash.ui.screen.onboarding.Onboarding
 import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
 import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
@@ -18,6 +19,9 @@ import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeight
 import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedArgs
 import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSession
 import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
+import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -97,6 +101,40 @@ class RestoreSavedStateTest {
         restored.showWalletRoot(SecretState.INCOMPLETE) { error("Continue is already open") }
     }
 
+    @Test
+    fun paymentScanWaitsForTheContinueRootAndSurvivesRemount() = runTest {
+        val controller = newController().apply { graph = onboardingGraph(this) }
+        val stale = RestoreTorArgs("prior-session", BLOCK_HEIGHT)
+        controller.navigate(RestoreSeedArgs)
+        controller.navigate(stale)
+        val queue = LaunchNavigationRequests()
+        val navigator = NavigatorImpl(mockk(), controller, mockk<KeyboardManager>(relaxed = true))
+        val deliver = suspend {
+            queue.deliver(
+                walletReady = false,
+                hasAppAccess = controller::hasInterruptedSetupRoot,
+                navigate = navigator::executeLaunchCommand,
+            )
+        }
+        queue.requestThirdPartyScan()
+        deliver()
+        assertEquals(stale, controller.currentBackStackEntry?.toRoute<RestoreTorArgs>())
+
+        controller.showWalletRoot(SecretState.INCOMPLETE) {}
+        deliver()
+        val originalScanner = assertNotNull(controller.currentBackStackEntry)
+        assertTrue(originalScanner.destination.hasRoute<ThirdPartyScan>())
+        assertTrue(queue.changes.value.isEmpty())
+
+        queue.requestThirdPartyScan()
+        deliver()
+        controller.showWalletRoot(SecretState.INCOMPLETE) { error("Keep the acknowledged scan") }
+        assertEquals(originalScanner, controller.currentBackStackEntry)
+        assertTrue(queue.changes.value.isEmpty())
+        assertTrue(controller.popBackStack())
+        assertTrue(controller.currentDestination?.hasRoute<Onboarding>() == true)
+    }
+
     private fun newController() = NavHostController(RuntimeEnvironment.getApplication()).apply {
         navigatorProvider.addNavigator(ComposeNavigator())
     }
@@ -116,6 +154,7 @@ class RestoreSavedStateTest {
                 composable<Onboarding> { }
                 composable<RestoreSeedArgs> { }
                 composable<RestoreTorArgs> { }
+                composable<ThirdPartyScan> { }
             }
         }
 

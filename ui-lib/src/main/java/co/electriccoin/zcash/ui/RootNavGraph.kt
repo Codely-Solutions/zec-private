@@ -254,7 +254,10 @@ private fun CollectLaunchRequests(
             requests.deliverOnChanges(
                 navController,
                 walletReady,
-                hasAppAccess = { lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && appAccess.value() },
+                hasAppAccess = {
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && appAccess.value() &&
+                        (secretState != SecretState.INCOMPLETE || navController.hasInterruptedSetupRoot())
+                },
                 navigate = navigator::executeLaunchCommand,
                 errors = errors,
             )

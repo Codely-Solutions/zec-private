@@ -74,7 +74,11 @@ interface MigrationAppHooks {
      */
     suspend fun cancelMigrationWork(accountKeyId: String? = null)
 
-    suspend fun retireHardwareAccount(accountKeyId: String, deleteAccount: suspend () -> Unit)
+    suspend fun retireHardwareAccount(
+        accountKeyId: String,
+        canRemove: () -> Boolean,
+        deleteAccount: suspend () -> Unit,
+    ): Boolean
 }
 
 /** Installs the migration destinations into the wallet nav graph. */

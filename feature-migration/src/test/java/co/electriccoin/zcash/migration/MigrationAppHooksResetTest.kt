@@ -50,6 +50,7 @@ import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.Flow
@@ -99,7 +100,7 @@ class MigrationAppHooksResetTest {
                 cancel.await()
             }
             val retirement = launch {
-                hooks.retireHardwareAccount(key) {
+                hooks.retireHardwareAccount(key, { true }) {
                     assertTrue(MigrationWorkerHeartbeat.removalPending(context, key))
                     removed.complete(Unit)
                 }
@@ -152,7 +153,7 @@ class MigrationAppHooksResetTest {
             var queuedWake: String? = "existing wake"
 
             assertFailsWith<IllegalStateException> {
-                hooks.retireHardwareAccount(key) {
+                hooks.retireHardwareAccount(key, { true }) {
                     assertEquals(MigrationSdkLookup.RemovalManaged, sdk.lookup(key))
                     assertTrue(MigrationWorkerHeartbeat.removalPending(context, key))
                     assertEquals("existing wake", queuedWake)
@@ -172,6 +173,50 @@ class MigrationAppHooksResetTest {
     }
 
     @Test
+    fun revokedApprovalWhileWaitingForRetirementKeepsAccountAndWork() = runTest {
+        val key = "relocked-retirement-owner"
+        val context = retirementContext()
+        val permitted = MutableStateFlow(true)
+        val waiting = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val driver = mockk<MigrationLiveDriver>(relaxed = true)
+        var entries = 0
+        val drive = mockk<MigrationDriveOnce> {
+            coEvery { withIdleDrive<Unit>(any()) } coAnswers {
+                if (++entries == 2) {
+                    waiting.complete(Unit)
+                    release.await()
+                }
+                firstArg<suspend () -> Unit>().invoke()
+            }
+        }
+        val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
+        val hooks = MigrationAppHooksImpl(
+            mockk(), mockk(), mockk(relaxed = true), mockk(), mockk(), context, reset, driver, drive,
+            mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
+            appAccess = notificationAccess(), navigationRouter = resumedRouter(),
+        )
+        try {
+            val result = async {
+                hooks.retireHardwareAccount(key, { permitted.value }) { error("Stale removal reached deletion") }
+            }
+            waiting.await()
+            assertTrue(MigrationAccountRetirement.blocks(key))
+            assertFalse(MigrationWorkerHeartbeat.removalPending(context, key))
+
+            permitted.value = false
+            release.complete(Unit)
+
+            assertFalse(result.await())
+            assertFalse(MigrationWorkerHeartbeat.removalPending(context, key))
+            assertFalse(MigrationAccountRetirement.blocks(key))
+            coVerify(exactly = 1) { driver.startIfNotRunning(key) }
+        } finally {
+            MigrationAccountRetirement.restore(key)
+        }
+    }
+
+    @Test
     fun retirementRefusesNativeDeletionIfTheDurableGuardCannotBeWritten() = runTest {
         val key = "failed-removal-checkpoint"
         val drive = mockk<MigrationDriveOnce> {
@@ -186,7 +231,7 @@ class MigrationAppHooksResetTest {
         var deletionEntered = false
         try {
             assertFailsWith<IllegalStateException> {
-                hooks.retireHardwareAccount(key) { deletionEntered = true }
+                hooks.retireHardwareAccount(key, { true }) { deletionEntered = true }
             }
             assertFalse(deletionEntered)
             assertFalse(MigrationAccountRetirement.blocks(key))
@@ -221,7 +266,7 @@ class MigrationAppHooksResetTest {
             hooks.restoreNotificationProgress(key, this)
             runCurrent()
             assertTrue(navigation.resolvingMigrationNotice?.ownerKey == key)
-            hooks.retireHardwareAccount(key) {}
+            hooks.retireHardwareAccount(key, { true }) {}
             lookup.complete(listOf(target))
             runCurrent()
 

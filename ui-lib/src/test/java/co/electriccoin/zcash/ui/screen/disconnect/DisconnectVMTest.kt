@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.disconnect
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.PendingNavigation
@@ -15,6 +16,7 @@ import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.usecase.DisconnectUseCase
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
@@ -46,6 +48,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import co.electriccoin.zcash.ui.design.R as UIR
 
 /**
@@ -138,7 +141,7 @@ class DisconnectVMTest {
             val account = keystone(isSelected = true)
             val disconnect =
                 mockk<DisconnectUseCase> {
-                    coEvery { this@mockk(account) } throws IllegalStateException("boom")
+                    coEvery { this@mockk(account, any()) } throws IllegalStateException("boom")
                 }
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val vm = vm(MutableStateFlow(account), disconnect, navigationRouter)
@@ -162,7 +165,7 @@ class DisconnectVMTest {
             tryAgain.onClick()
             runCurrent()
 
-            coVerify(exactly = 2) { disconnect.invoke(account) }
+            coVerify(exactly = 2) { disconnect.invoke(account, any()) }
             verify(exactly = 0) { navigationRouter.backToRoot() }
 
             val currentFailure = assertIs<LceError.BottomSheet>(vm.state.value.error)
@@ -172,7 +175,7 @@ class DisconnectVMTest {
             retainedRetry.onClick()
             runCurrent()
             assertNull(vm.state.value.error)
-            coVerify(exactly = 2) { disconnect.invoke(account) }
+            coVerify(exactly = 2) { disconnect.invoke(account, any()) }
         }
 
     @Test
@@ -203,7 +206,7 @@ class DisconnectVMTest {
     fun onlyTheCurrentDisconnectConfirmationDeletesTheLedgerAccount() =
         runTest {
             val account = ledger(isSelected = true)
-            val disconnect = mockk<DisconnectUseCase>(relaxed = true)
+            val disconnect = successfulDisconnect()
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val vm = vm(MutableStateFlow(account), disconnect, navigationRouter)
             collect(vm)
@@ -221,13 +224,13 @@ class DisconnectVMTest {
             cancelled.onBack()
             cancelled.primaryAction.onClick()
             runCurrent()
-            coVerify(exactly = 0) { disconnect.invoke(account) }
+            coVerify(exactly = 0) { disconnect.invoke(account, any()) }
 
             replacement.primaryAction.onClick()
             replacement.primaryAction.onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { disconnect.invoke(account) }
+            coVerify(exactly = 1) { disconnect.invoke(account, any()) }
             verify(exactly = 1) { navigationRouter.backToRoot() }
         }
 
@@ -236,7 +239,10 @@ class DisconnectVMTest {
         val account = ledger(isSelected = true)
         val release = CompletableDeferred<Unit>()
         val disconnect = mockk<DisconnectUseCase> {
-            coEvery { this@mockk.invoke(account) } coAnswers { release.await() }
+            coEvery { this@mockk.invoke(account, any()) } coAnswers {
+                release.await()
+                true
+            }
         }
         val vm = vm(MutableStateFlow(account), disconnect)
         collect(vm)
@@ -250,7 +256,7 @@ class DisconnectVMTest {
         retired.primaryAction.onClick()
         runCurrent()
         assertNull(vm.state.value.content?.confirmationDialog)
-        coVerify(exactly = 0) { disconnect(account) }
+        coVerify(exactly = 0) { disconnect(account, any()) }
 
         screen.disconnectButton.onClick()
         runCurrent()
@@ -262,7 +268,7 @@ class DisconnectVMTest {
         assertNull(vm.state.value.content?.confirmationDialog)
         release.complete(Unit)
         runCurrent()
-        coVerify(exactly = 1) { disconnect(account) }
+        coVerify(exactly = 1) { disconnect(account, any()) }
     }
 
     @Test
@@ -272,7 +278,10 @@ class DisconnectVMTest {
             val selected = MutableStateFlow<WalletAccount?>(account)
             val disconnect =
                 mockk<DisconnectUseCase> {
-                    coEvery { this@mockk(account) } coAnswers { selected.value = zodl(isSelected = true) }
+                    coEvery { this@mockk(account, any()) } coAnswers {
+                        selected.value = zodl(isSelected = true)
+                        true
+                    }
                 }
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val vm = vm(selected, disconnect, navigationRouter)
@@ -295,7 +304,7 @@ class DisconnectVMTest {
         runTest {
             val zodl = zodl(isSelected = true)
             val ledger = ledger(isSelected = false).copy(sdkAccount = Account.new(otherUuid))
-            val disconnect = mockk<DisconnectUseCase>(relaxed = true)
+            val disconnect = successfulDisconnect()
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val vm =
                 vm(
@@ -315,7 +324,7 @@ class DisconnectVMTest {
             ).primaryAction.onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { disconnect.invoke(ledger) }
+            coVerify(exactly = 1) { disconnect.invoke(ledger, any()) }
             verify(exactly = 1) { navigationRouter.backTo(AccountListArgs::class) }
             verify(exactly = 0) { navigationRouter.backToRoot() }
             verify(exactly = 0) { navigationRouter.back() }
@@ -325,10 +334,16 @@ class DisconnectVMTest {
     fun confirmedDisconnectCompletesOnlyThroughTheOwningEntry() = runTest {
         val account = keystone(isSelected = true)
         val complete = CompletableDeferred<Unit>()
-        val disconnect = mockk<DisconnectUseCase> { coEvery { this@mockk(account) } coAnswers { complete.await() } }
+        val disconnect = mockk<DisconnectUseCase> {
+            coEvery { this@mockk(account, any()) } coAnswers {
+                complete.await()
+                true
+            }
+        }
         val queue = PendingNavigation()
         val router = mockk<NavigationRouter>(relaxed = true) {
             every { pendingNavigation } returns queue
+            every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("disconnect", null))
         }
         val vm = vm(MutableStateFlow(account), disconnect, router, sourceEntryId = "disconnect")
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
@@ -342,6 +357,40 @@ class DisconnectVMTest {
         runCurrent()
 
         assertEquals(NavigationCommand.BackToRoot, queue.commands.value.getValue("disconnect").buildCommand())
+        verify(exactly = 0) { router.backToRoot() }
+    }
+
+    @Test
+    fun coveringAndReturningToDisconnectRevokesTheOriginalVisit() = runTest {
+        val account = keystone(isSelected = true)
+        val entry = ActiveNavigationEntry("disconnect", null, routeActivation = 1)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val permit = CompletableDeferred<() -> Boolean>()
+        val release = CompletableDeferred<Unit>()
+        val disconnect = mockk<DisconnectUseCase> {
+            coEvery { this@mockk(account, any()) } coAnswers {
+                val canRemove = secondArg<() -> Boolean>()
+                permit.complete(canRemove)
+                release.await()
+                canRemove()
+            }
+        }
+        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns active }
+        val vm = vm(MutableStateFlow(account), disconnect, router, sourceEntryId = entry.id)
+        collect(vm)
+        assertNotNull(vm.state.value.content).disconnectButton.onClick()
+        runCurrent()
+        assertNotNull(vm.state.value.content?.confirmationDialog).primaryAction.onClick()
+        val approved = permit.await()
+        assertTrue(approved())
+
+        active.value = entry.copy(hostResumed = false, foregroundActivation = 2)
+        assertTrue(approved())
+        active.value = ActiveNavigationEntry("other", null, routeActivation = 2)
+        active.value = entry.copy(routeActivation = 3)
+        assertFalse(approved())
+        release.complete(Unit)
+        runCurrent()
         verify(exactly = 0) { router.backToRoot() }
     }
 
@@ -370,7 +419,7 @@ class DisconnectVMTest {
             val account = ledger(isSelected = selected).copy(sdkAccount = Account.new(otherUuid))
             val accounts = mockk<AccountDataSource>(relaxed = true)
 
-            disconnectUseCase(accounts)(account)
+            disconnectUseCase(accounts)(account) { true }
 
             coVerify(exactly = 1) { accounts.deleteAccount(account) }
             coVerify(exactly = 0) { accounts.selectAccount(any<WalletAccount>()) }
@@ -378,20 +427,44 @@ class DisconnectVMTest {
         }
     }
 
-    private fun disconnectUseCase(accountDataSource: AccountDataSource) =
+    @Test
+    fun relockDuringBiometricCompletionPreventsRetirement() = runTest {
+        val accounts = mockk<AccountDataSource>(relaxed = true)
+        val biometrics = mockk<BiometricRepository> {
+            coEvery { requestBiometrics(any()) } coAnswers {
+                appAccess.lock()
+                appAccess.unlock()
+            }
+        }
+        val grant = appAccess.captureCurrentGrant()
+
+        assertFalse(disconnectUseCase(accounts, biometrics)(ledger(isSelected = true), grant))
+        coVerify(exactly = 0) { accounts.deleteAccount(any()) }
+    }
+
+    private fun disconnectUseCase(
+        accountDataSource: AccountDataSource,
+        biometrics: BiometricRepository = mockk(relaxed = true),
+    ) =
         DisconnectUseCase(
             accountDataSource = accountDataSource,
-            biometricRepository = mockk(relaxed = true),
+            biometricRepository = biometrics,
             migrationAppHooks = mockk {
-                coEvery { retireHardwareAccount(any(), any()) } coAnswers {
-                    secondArg<suspend () -> Unit>().invoke()
+                coEvery { retireHardwareAccount(any(), any(), any()) } coAnswers {
+                    val permitted = secondArg<() -> Boolean>()()
+                    if (permitted) thirdArg<suspend () -> Unit>().invoke()
+                    permitted
                 }
             },
         )
 
+    private fun successfulDisconnect() = mockk<DisconnectUseCase> {
+        coEvery { this@mockk(any(), any()) } returns true
+    }
+
     private fun vm(
         selected: MutableStateFlow<WalletAccount?>,
-        disconnect: DisconnectUseCase = mockk(relaxed = true),
+        disconnect: DisconnectUseCase = successfulDisconnect(),
         navigationRouter: NavigationRouter = mockk(relaxed = true),
         accounts: MutableStateFlow<List<WalletAccount>?> = MutableStateFlow(null),
         args: DisconnectArgs = DisconnectArgs(),

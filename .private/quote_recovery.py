@@ -216,7 +216,8 @@ def drop_staging_sdk_list(source):
     for statement in source.body:
         if statement is sdk_lookup[0]:
             continue
-        if any(isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id == 'SDK_ARTIFACTS'
+        if any(isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+               and node.id in {'SDK_ARTIFACTS', 'sdk_ready_commit'}
                for node in ast.walk(statement)):
             return
     lists = [node for node in source.body if isinstance(node, ast.Assign) and len(node.targets) == 1
@@ -727,10 +728,13 @@ def acceptance_workflow(root, revision, stage, *, linked_wallet=False):
                     b'        description: UTC cutoff used for this routine discovery and preparation\n'
                     b"        type: string\n        default: ''\n")
     cutoff_env = b'          SELECTED_MONTHLY_CUTOFF: ${{ inputs.monthly_cutoff }}\n'
+    call_inputs = re.search(rb'(?ms)^  workflow_call:\n    inputs:\n(.*?)(?=^    [^ ]|^  [^ ]|^[^ ]|\Z)',
+                            acceptance)
     admit = re.search(rb'(?ms)^  admit_hosted:\n.*?(?=^  [^ ]|\Z)', acceptance)
     admission_env = re.search(rb'(?m)^      - id: admission\n        env:\n((?: {10}[^\n]+\n)+)'
                               rb'^        run: \|\n', admit.group()) if admit else None
-    if (admission_env and admission_env.group(1).count(cutoff_env) == 1
+    if (call_inputs and call_inputs.group(1).count(cutoff_input) == 1
+            and admission_env and admission_env.group(1).count(cutoff_env) == 1
             and acceptance.count(cutoff_input) == acceptance.count(cutoff_env) == 1):
         acceptance = acceptance.replace(cutoff_input, b'').replace(cutoff_env, b'')
     # The opposite acceptance job cannot provide artifacts or execute a step for this receipt.
