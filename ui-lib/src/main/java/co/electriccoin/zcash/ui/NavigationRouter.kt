@@ -92,6 +92,8 @@ data class ActiveNavigationEntry(
     val routeActivation: Long = 0,
     /** Also advances when the host pauses or resumes. */
     val foregroundActivation: Long = 0,
+    /** A continuous resumed host can carry a guarded handoff across its own destinations. */
+    val hostActivation: Long = 0,
 )
 
 internal fun NavigationRouter.bindReportHandoff(allowed: () -> Boolean): () -> Boolean {
@@ -294,6 +296,7 @@ class NavigationRouterImpl : NavigationRouter {
     internal val recreatingEntry get() = configurationEntry
     private var routeActivation = 0L
     private var foregroundActivation = 0L
+    private var hostActivation = 0L
 
     override val activeEntry = entryState.asStateFlow()
     override val pendingNavigation = PendingNavigation()
@@ -326,6 +329,7 @@ class NavigationRouterImpl : NavigationRouter {
 
     private fun publishActiveEntry(entry: ActiveNavigationEntry?) {
         val previous = entryState.value
+        if (previous?.hostResumed != entry?.hostResumed) hostActivation += 1
         if (previous?.id != entry?.id || previous?.hostResumed != entry?.hostResumed) foregroundActivation += 1
         entryState.value = entry?.let {
             val sameVisit = (previous ?: configurationEntry)?.takeIf { old -> old.id == it.id }
@@ -333,6 +337,7 @@ class NavigationRouterImpl : NavigationRouter {
             it.copy(
                 routeActivation = sameVisit?.routeActivation ?: ++routeActivation,
                 foregroundActivation = foregroundActivation,
+                hostActivation = hostActivation,
             )
         }
     }

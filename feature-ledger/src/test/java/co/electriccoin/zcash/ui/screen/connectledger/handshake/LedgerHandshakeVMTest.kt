@@ -36,6 +36,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -933,6 +934,7 @@ abstract class LedgerHandshakeVMFixture {
     internal val enrollment = LedgerEnrollmentFixture()
     protected val appAccess = mockk<AppAccessSession> {
         every { captureCurrentGrant() } returns { true }
+        every { grantChanges() } returns flowOf(Unit)
     }
     protected val dispatcher = StandardTestDispatcher()
 

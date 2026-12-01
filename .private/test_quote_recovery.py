@@ -394,7 +394,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             *(([dict(intake, name=name, number=number), skipped_intake, driver], True)
               for number, name in zip((2, 4, 5, 6, 8), setup_steps)),
             ([dict(intake, name=setup_steps[3], number=6), dict(driver, conclusion='success')], False),
-            ([dict(intake, name='Verify one-use reservation', number=3), skipped_intake, driver], False),
+            ([dict(intake, name='Verify one-use reservation', number=3), skipped_intake, driver], True),
             ([dict(intake, name='Unrecognized prior action'), driver], False),
             ([baseline, intake, driver], False),
             ([intake], False),
@@ -420,6 +420,35 @@ class QuoteRecoveryTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'did not prove'):
                         unused_reservation(Path('.'), SOURCE, MAIN, '7', OLD, '8', metadata)
                     verify.assert_not_called()
+
+    def test_cancelled_wallet_needs_positive_no_driver_evidence(self):
+        prior, reservation = 'd' * 40, 'e' * 40
+        early = dict(name='Verify one-use reservation', number=3, status='completed', conclusion='cancelled')
+        driver = dict(name='Run isolated testnet acceptance', number=14, status='completed', conclusion='skipped')
+        for steps, eligible in (
+            ([early, driver], True),
+            ([dict(early, conclusion='failure'), driver], True),
+            ([early], False),
+            ([early, dict(driver, conclusion='cancelled')], False),
+            ([dict(early, status='in_progress'), driver], False),
+        ):
+            run = self.recovery_run(8, prior, dict(admit_hosted='success', publish='skipped',
+                                                  **{RESERVE: 'success', WALLET: 'cancelled'}), (),
+                                    conclusion='cancelled')
+            next(job for job in run[1] if job['name'].endswith(WALLET))['steps'] = steps
+            metadata = self.recovery_metadata(run, reservation=reservation)
+            with self.subTest(steps=steps), patch('quote_recovery.git', return_value=prior.encode()), \
+                patch('quote_recovery.verify_delta'), patch('release_inputs.version_code', return_value=42), \
+                patch('hosted_claim.verify') as verify, patch('subprocess.check_output') as logs:
+                if eligible:
+                    self.assertEqual(unused_reservation(Path('.'), SOURCE, MAIN, '7', OLD, '8', metadata),
+                                     PreclaimReservation(reservation, 'artifact_intake'))
+                    verify.assert_called_once()
+                else:
+                    with self.assertRaisesRegex(ValueError, 'did not prove'):
+                        unused_reservation(Path('.'), SOURCE, MAIN, '7', OLD, '8', metadata)
+                    verify.assert_not_called()
+                logs.assert_not_called()
 
     def test_recovery_stops_before_funding_when_original_archive_lifetime_is_too_short(self):
         states = dict(BUILD_JOBS, publish='skipped', hosted_core='skipped', **{QUOTE: 'success'})

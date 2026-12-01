@@ -78,11 +78,12 @@ class MigrationProgressVM(
 ) : ViewModel() {
     private val sendLce = mutableLce<Unit>()
     private val retry = MutableStateFlow(0)
-    private val retryOffered = if (args.offerRetry) {
-        flowOf(true)
-    } else {
-        args.accountKeyId?.let(pendingTorFailure::observe) ?: flowOf(false)
-    }
+    private val retryOffered = args.accountKeyId?.let { owner ->
+        val requested = if (args.offerRetry) flowOf(true) else pendingTorFailure.observe(owner)
+        combine(requested, getSelectedWalletAccount.observe()) { retry, selected ->
+            retry && selected?.sdkAccount?.accountUuid?.toStorageKeyId() == owner
+        }
+    } ?: flowOf(false)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<LceState<MigrationProgressState>> =
@@ -168,8 +169,13 @@ class MigrationProgressVM(
                 retryScheduledHeight = row.scheduledHeight,
                 retryAnchorBoundaryHeight = row.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET,
             )
+            val ownsHostVisit = {
+                val current = navigationRouter.activeEntry.value
+                current != null && current.hostResumed && current.hostActivation == origin.hostActivation
+            }
             navigationRouter.stageResultFrom(origin.id, canNavigate) {
-                NavigationCommand.Forward(listOf(sendAuthorization.issue(target, permits)))
+                val authorized = sendAuthorization.issue(target) { ownsHostVisit() && permits() }
+                NavigationCommand.Forward(listOf(authorized))
             }
         }
     }
@@ -182,6 +188,7 @@ class MigrationProgressVM(
     fun navigateBack() = sendLce.guardLoading { navigationRouter.backFrom(sourceEntryId) }
 
     fun retryReadout() {
+        args.accountKeyId?.let(observeMigrationLiveReadout::invalidate)
         retry.value++
     }
 

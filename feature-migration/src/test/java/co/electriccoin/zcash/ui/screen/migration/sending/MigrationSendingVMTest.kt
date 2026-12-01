@@ -676,7 +676,7 @@ class MigrationSendingVMTest {
                 every { permitsForeground(any()) } returns true
                 coEvery { readMigrationDecision(sdk, any(), any(), any()) } coAnswers { sdk.nextStep() }
                 coEvery { mayBroadcastCrossing(sdk) } returns quietWindowReady
-                coEvery { recordCrossingSuccess(any()) } returns Unit
+                coEvery { recordCrossingOutcome(any(), any()) } returns Unit
                 coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
                     secondArg<suspend () -> Any?>().invoke()
                 }

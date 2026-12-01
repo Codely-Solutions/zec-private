@@ -9,6 +9,7 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.spackle.Twig
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
@@ -55,10 +56,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.io.IOException
 
@@ -95,9 +95,9 @@ class LedgerHandshakeVM(
     private var automaticStart: Job? = null
 
     val state: StateFlow<LedgerHandshakeState> =
-        internalState
-            .map { createState(it) }
-            .stateIn(
+        combine(internalState, appAccess.grantChanges(), walletEnrollment.ownershipChanges) { internal, _, _ ->
+            createState(internal)
+        }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
                 initialValue = createState(internalState.value)
@@ -147,6 +147,8 @@ class LedgerHandshakeVM(
         val alreadyAdded = internal.alreadyAdded
         val issue = internal.issue
         return when {
+            internal.completion != null -> completionButton(internal.completion)
+
             alreadyAdded != null -> {
                 ButtonState(
                     text = stringRes(R.string.ledger_error_alreadyAdded_primary),
@@ -169,6 +171,19 @@ class LedgerHandshakeVM(
             }
         }
     }
+
+    private fun completionButton(completion: LedgerSetupCompletion): ButtonState =
+        if (completion.permits()) {
+            ButtonState(
+                text = stringRes(R.string.ledger_connect_continue),
+                onClick = { continueSetup(completion) },
+            )
+        } else {
+            ButtonState(
+                text = stringRes(R.string.ledger_handshake_retry),
+                onClick = ::startHandshake,
+            )
+        }
 
     private fun createErrorSheet(
         internal: LedgerHandshakeInternalState,
@@ -250,7 +265,8 @@ class LedgerHandshakeVM(
      * under it.
      */
     private fun startHandshake() {
-        if (!acceptsDeviceCallback() || handshakeJob?.isActive == true) return
+        val canContinueSetup = internalState.value.completion?.permits?.invoke() == true
+        if (!acceptsDeviceCallback() || handshakeJob?.isActive == true || canContinueSetup) return
         val ownerEntry = sourceEntryId?.let { navigationRouter.activeEntry.value }
         val appGrant = appAccess.captureCurrentGrant()
         val device = ledgerSelectedDeviceRepository.get()
@@ -268,13 +284,12 @@ class LedgerHandshakeVM(
                 phase = LedgerHandshakePhase.CONNECTING,
                 issue = null,
                 alreadyAdded = null,
+                completion = null,
                 isSheetShown = false,
             )
         }
         handshakeJob = viewModelScope.launch {
-            handshake(device, zip32AccountIndex) {
-                appGrant() && navigationRouter.isAtActivation(ownerEntry, continuousForeground = true)
-            }
+            handshake(device, zip32AccountIndex, ownerEntry, appGrant)
         }
     }
 
@@ -295,7 +310,8 @@ class LedgerHandshakeVM(
     private suspend fun handshake(
         device: LedgerBluetoothDevice,
         zip32AccountIndex: Zip32AccountIndex,
-        ownsVisit: () -> Boolean,
+        origin: ActiveNavigationEntry?,
+        originalGrant: () -> Boolean,
     ) {
         val owner = walletEnrollment.capture()
         if (owner == null) {
@@ -303,42 +319,69 @@ class LedgerHandshakeVM(
             return
         }
         val job = currentCoroutineContext().job
-        val mayDeliver = { ownsVisit() && walletEnrollment.permits(owner) }
+        val stillAuthorized = { originalGrant() && walletEnrollment.permits(owner) }
+        val ownsAttempt = { stillAuthorized() && navigationRouter.isAtActivation(origin, continuousForeground = true) }
         try {
-            val result = pairLedgerDevice(device, zip32AccountIndex) { job.isActive && mayDeliver() }
+            val result = pairLedgerDevice(device, zip32AccountIndex) { job.isActive && ownsAttempt() }
             currentCoroutineContext().ensureActive()
-            if (mayDeliver()) showPairingResult(result, owner, mayDeliver)
+            if (stillAuthorized()) showPairingResult(result, owner, origin, stillAuthorized, ownsAttempt)
             else showIssue(LedgerIssue.unknownWithoutRetry)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            if (mayDeliver()) showHandshakeFailure(e) else showIssue(LedgerIssue.unknownWithoutRetry)
+            if (ownsAttempt()) showHandshakeFailure(e) else showIssue(LedgerIssue.unknownWithoutRetry)
         }
     }
 
     private fun showPairingResult(
         result: PairLedgerDeviceResult,
         owner: WalletEnrollmentToken,
-        mayDeliver: () -> Boolean,
+        origin: ActiveNavigationEntry?,
+        stillAuthorized: () -> Boolean,
+        ownsAttempt: () -> Boolean,
     ) {
         when (result) {
-            PairLedgerDeviceResult.Superseded -> showIssue(LedgerIssue.unknownWithoutRetry)
             PairLedgerDeviceResult.Paired ->
-                finishSetup(mayDeliver, HWNewOrActiveArgs(HWWalletEnrollment.Ledger))
+                finishSetup(
+                    origin,
+                    LedgerSetupCompletion(HWNewOrActiveArgs(HWWalletEnrollment.Ledger), stillAuthorized),
+                )
 
-            is PairLedgerDeviceResult.Rebound -> finishSetup(mayDeliver, LedgerConnectedArgs)
-            is PairLedgerDeviceResult.AlreadyAdded -> showAlreadyAdded(ExistingLedgerAccount(result.account, owner))
+            is PairLedgerDeviceResult.Rebound ->
+                finishSetup(origin, LedgerSetupCompletion(LedgerConnectedArgs, stillAuthorized))
+
+            PairLedgerDeviceResult.Superseded -> showIssue(LedgerIssue.unknownWithoutRetry)
+            is PairLedgerDeviceResult.AlreadyAdded -> {
+                if (ownsAttempt()) showAlreadyAdded(ExistingLedgerAccount(result.account, owner))
+                else showIssue(LedgerIssue.unknownWithoutRetry)
+            }
             PairLedgerDeviceResult.WrongLedger -> {
                 Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
-                showIssue(LedgerIssue.wrongDevice)
+                showIssue(if (ownsAttempt()) LedgerIssue.wrongDevice else LedgerIssue.unknownWithoutRetry)
             }
         }
     }
 
-    private fun finishSetup(mayDeliver: () -> Boolean, destination: Any) {
-        navigationRouter.stageResultFrom(sourceEntryId, mayDeliver) {
-            NavigationCommand.Replace(listOf(destination))
+    private fun finishSetup(origin: ActiveNavigationEntry?, completion: LedgerSetupCompletion) {
+        internalState.update { it.copy(phase = LedgerHandshakePhase.IDLE, completion = completion) }
+        stageCompletion(origin, completion)
+    }
+
+    private fun continueSetup(completion: LedgerSetupCompletion) {
+        if (!acceptsDeviceCallback() || internalState.value.completion !== completion) return
+        if (completion.permits()) stageCompletion(sourceEntryId?.let { navigationRouter.activeEntry.value }, completion)
+        else startHandshake()
+    }
+
+    private fun stageCompletion(origin: ActiveNavigationEntry?, completion: LedgerSetupCompletion) {
+        val canDeliver = {
+            internalState.value.completion === completion &&
+                completion.permits() &&
+                navigationRouter.isAtActivation(origin)
+        }
+        navigationRouter.stageResultFrom(sourceEntryId, canDeliver) {
+            NavigationCommand.Replace(listOf(completion.destination))
         }
     }
 
@@ -366,29 +409,39 @@ class LedgerHandshakeVM(
 
     private fun onGoToAccountClick(existing: ExistingLedgerAccount) {
         if (!acceptsDeviceCallback() || selectAccountJob?.isActive == true) return
+        val grant = appAccess.captureCurrentGrant()
+        if (!grant()) return
+        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
         val action = Any()
         accountSelectionAction.value = action
         val ownsAction = { accountSelectionAction.value === action && internalState.value.alreadyAdded == existing }
-        val canDeliver = { ownsAction() && walletEnrollment.permits(existing.owner) }
+        val canDeliver = { ownsAction() && grant() && walletEnrollment.permits(existing.owner) }
         selectAccountJob = viewModelScope.launch {
             val selectionJob = currentCoroutineContext().job
-            val canSelect = { selectionJob.isActive && acceptsDeviceCallback() && canDeliver() }
-            val selected = try {
-                walletEnrollment.write(existing.owner) {
-                    selectWalletAccount.selectIfAllowed(existing.account, canSelect)
-                }
-            } catch (failure: IOException) {
-                navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure), isStillAllowed = canDeliver)
-                return@launch
-            }
+            val originalVisit = { navigationRouter.isAtActivation(origin, continuousForeground = true) }
+            val canSelect = { selectionJob.isActive && originalVisit() && canDeliver() }
+            val selected = writeSelection(existing, canSelect, canDeliver)
             if (selected == true) {
                 navigationRouter.stageResultFrom(sourceEntryId, canDeliver) {
                     NavigationCommand.BackToRoot
                 }
-            } else if (selected == null && ownsAction() && acceptsDeviceCallback()) {
+            } else if (selected == null && canDeliver() && acceptsDeviceCallback()) {
                 showIssue(LedgerIssue.unknownWithoutRetry)
             }
         }
+    }
+
+    private suspend fun writeSelection(
+        existing: ExistingLedgerAccount,
+        canSelect: () -> Boolean,
+        canDeliver: () -> Boolean,
+    ): Boolean? = try {
+        walletEnrollment.write(existing.owner) {
+            selectWalletAccount.selectIfAllowed(existing.account, canSelect)
+        }
+    } catch (failure: IOException) {
+        navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure), isStillAllowed = canDeliver)
+        false
     }
 
     /**
@@ -463,6 +516,7 @@ class LedgerHandshakeVM(
                 phase = LedgerHandshakePhase.IDLE,
                 issue = issue,
                 alreadyAdded = null,
+                completion = null,
                 isSheetShown = true,
             )
         }
@@ -484,11 +538,14 @@ private data class LedgerHandshakeInternalState(
     val phase: LedgerHandshakePhase = LedgerHandshakePhase.CONNECTING,
     val issue: LedgerIssue? = null,
     val alreadyAdded: ExistingLedgerAccount? = null,
+    val completion: LedgerSetupCompletion? = null,
     val isSheetShown: Boolean = false,
     val canRequestPermissionsAgain: Boolean = false,
     val permissionRequest: LedgerBluetoothRequest? = null,
     val enableBluetoothRequest: LedgerBluetoothRequest? = null,
 )
+
+private class LedgerSetupCompletion(val destination: Any, val permits: () -> Boolean)
 
 private data class ExistingLedgerAccount(val account: WalletAccount, val owner: WalletEnrollmentToken)
 

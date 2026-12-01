@@ -120,6 +120,33 @@ class MigrationDecisionBoundaryTest {
         }
     }
 
+    @Test
+    fun retirementClearsTheOldTorHoldAndAcceptedSubmissionInvalidatesTheOwnerReadout() = runTest {
+        val owner = "retired-held-plan"
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        val readouts = mockk<MigrationTransferStateRepository>(relaxed = true)
+        val activity = mockk<LastNetworkActivityStorageProvider>(relaxed = true)
+        val pending = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
+            coEvery { this@mockk.get(owner) } returns true
+        }
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Replan, null)
+        }
+        val drive = drive(mockk(), notifier, readouts, activity, pendingTorFailure = pending)
+
+        assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
+        coVerify(exactly = 1) { pending.store(owner, false) }
+        verify(exactly = 1) { readouts.clear(owner) }
+        verify(exactly = 1) { notifier.notifyRetiredPlan(owner) }
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+
+        val outcome = TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new(ByteArray(32))))
+        drive.recordCrossingOutcome("other-owner", outcome)
+        verify(exactly = 1) { readouts.clear("other-owner") }
+        verify(exactly = 1) { readouts.clear(owner) }
+        coVerify(exactly = 1) { activity.stampNow() }
+    }
+
     private fun drive(
         sync: Synchronizer,
         notifier: MigrationNotifier,
@@ -129,11 +156,12 @@ class MigrationDecisionBoundaryTest {
             every { latestObserved } returns null
         },
         submissionSdk: OrchardMigrationSdk? = null,
+        pendingTorFailure: PendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
     ) = MigrationDriveOnce(
         applicationContext = mockk(relaxed = true),
         migrationNotifier = notifier,
         isMigrationTorEnabledStorageProvider = mockk { coEvery { this@mockk.get(any<String>()) } returns true },
-        pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+        pendingMigrationTorFailureStorageProvider = pendingTorFailure,
         synchronizerProvider = mockk {
             every { synchronizer } returns MutableStateFlow(sync)
             every { isCurrentEngine(sync) } returns true

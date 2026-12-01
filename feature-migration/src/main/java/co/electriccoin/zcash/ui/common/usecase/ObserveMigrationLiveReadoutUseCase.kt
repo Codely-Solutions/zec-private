@@ -40,6 +40,8 @@ class ObserveMigrationLiveReadoutUseCase(
             .map { published -> published ?: fetchFreshReadout(accountKeyId) }
             .flowOn(Dispatchers.Default)
 
+    internal fun invalidate(accountKeyId: String) = migrationTransferStateRepository.clear(accountKeyId)
+
     private suspend fun fetchFreshReadout(accountKeyId: String): MigrationLiveReadout? =
         runCatching { getOrchardMigrationSdk(accountKeyId)?.readUnreconciledLiveReadout() }
             .onFailure { if (it is CancellationException) throw it }

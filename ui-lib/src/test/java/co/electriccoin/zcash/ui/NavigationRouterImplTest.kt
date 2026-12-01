@@ -234,12 +234,29 @@ class NavigationRouterImplTest {
         val after = router.activeEntry.value
         assertEquals(before?.routeActivation, after?.routeActivation)
         assertNotEquals(before?.foregroundActivation, after?.foregroundActivation)
+        assertNotEquals(before?.hostActivation, after?.hostActivation)
 
         recreated.close()
         val replaced = router.registerEntryObserver()
         replaced.update(original)
         assertNotEquals(before?.routeActivation, router.activeEntry.value?.routeActivation)
         replaced.close()
+    }
+
+    @Test
+    fun resumedHostIdentitySurvivesNavigationAndExpiresBeforeAnotherVisit() {
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val entry = ActiveNavigationEntry("progress", null)
+        observer.update(entry)
+        val hostVisit = router.activeEntry.value?.hostActivation
+        observer.update(entry.copy(id = "sending"))
+        observer.update(entry.copy(id = "tor-dialog"))
+        assertEquals(hostVisit, router.activeEntry.value?.hostActivation)
+        observer.update(entry.copy(id = "tor-dialog", hostResumed = false))
+        observer.update(entry.copy(id = "sending"))
+        assertNotEquals(hostVisit, router.activeEntry.value?.hostActivation)
+        observer.close()
     }
 
     @Test

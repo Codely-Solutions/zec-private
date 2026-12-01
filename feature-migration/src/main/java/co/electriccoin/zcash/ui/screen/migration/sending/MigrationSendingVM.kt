@@ -260,7 +260,7 @@ class MigrationSendingVM(
                     val result = currentSdk.executeNextPendingTransfer(
                         NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true
                     )
-                    if (args.isRecoveryRetry) migrationDriveOnce.recordCrossingSuccess(result)
+                    migrationDriveOnce.recordCrossingOutcome(args.accountKeyId, result)
                     outcome = result
                     canRetry = !singleEntry
                     logAttempt(attempt + 1, result)
@@ -310,9 +310,9 @@ private suspend fun NavigationRouter.awaitAuthorizedEntry(
 ): Boolean {
     if (permits?.invoke() != true) return false
     if (entryId != null && !isForegroundAtEntry(entryId)) {
-        activeEntry.first { it?.id == entryId && it.hostResumed }
+        activeEntry.first { !permits() || (it?.id == entryId && it.hostResumed) }
     }
-    return permits.invoke()
+    return permits()
 }
 
 @Suppress("TooGenericExceptionCaught") // Ancillary storage, scheduler and SDK read failures leave the broadcast intact.

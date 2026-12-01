@@ -670,12 +670,14 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
         verify_delta(root, source, original, prior)
     history = UnpublishedRun(metadata, run)
     initial = history.attempt(1)
-    require(initial['conclusion'] == 'failure' and not history.contains(*WALLET_RECEIPTS),
-            'Expected a failed first pre-claim attempt without a wallet receipt')
+    interrupted = initial['conclusion'] == 'cancelled'
+    require(initial['conclusion'] in ('failure', 'cancelled') and not history.contains(*WALLET_RECEIPTS),
+            'Expected a failed or cancelled first pre-claim attempt without a wallet receipt')
     reserve_name, wallet_name = 'hosted_core / reserve', 'hosted_core / wallet'
-    for name, conclusion in (('admit_hosted', 'success'), (reserve_name, 'success'),
-                             (wallet_name, 'failure'), ('publish', 'skipped')):
-        history.state(name, (conclusion,))
+    history.state('admit_hosted', ('success',))
+    history.state(reserve_name, ('success',))
+    history.state(wallet_name, ('failure', 'cancelled') if interrupted else ('failure',))
+    history.state('publish', ('skipped',))
     reserve = history.job(reserve_name, 1)
     for number in range(2, run['run_attempt'] + 1):
         require(history.state(wallet_name, attempt=number) in ('skipped', None),
@@ -689,18 +691,22 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
                 job_timestamp(history.attempt(number).get('run_started_at')),
                 'A later attempt executed a new funding reservation')
     wallet = history.job(wallet_name, 1)
-    stage = ('artifact_intake' if wallet_stopped_at_artifact_intake(wallet)
-             else wallet_log_preclaim_stage(metadata, wallet['id']))
+    if wallet_stopped_at_artifact_intake(wallet, interrupted):
+        stage = 'artifact_intake'
+    else:
+        require(not interrupted, 'Cancelled wallet did not prove it stopped before the driver')
+        stage = wallet_log_preclaim_stage(metadata, wallet['id'])
     value = binding(source, prior, version_code(root, source), int(prior_run), False)
     commit = metadata.api('/git/ref/' + ref_for(value).removeprefix('refs/'))['object']['sha']
     verify(value, commit, metadata)
     return PreclaimReservation(commit, stage)
 
 
-def wallet_stopped_at_artifact_intake(wallet):
+def wallet_stopped_at_artifact_intake(wallet, interrupted=False):
     # GitHub uses these exact names for the pinned actions in the first wallet job.
     intake_names = {
         'Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+        'Verify one-use reservation',
         'Run actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78',
         'Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
         'Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333',
@@ -712,7 +718,8 @@ def wallet_stopped_at_artifact_intake(wallet):
     }
     steps = wallet.get('steps') or ()
     intake = [step for step in steps if step.get('name') in intake_names]
-    failed = [step for step in intake if step.get('conclusion') == 'failure']
+    endings = ('failure', 'cancelled') if interrupted else ('failure',)
+    failed = [step for step in intake if step.get('conclusion') in endings]
     driver = [step for step in steps if step.get('name') == 'Run isolated testnet acceptance']
     return (len(failed) == len(driver) == 1 and len({step['name'] for step in intake}) == len(intake)
             and failed[0].get('status') == driver[0].get('status') == 'completed'

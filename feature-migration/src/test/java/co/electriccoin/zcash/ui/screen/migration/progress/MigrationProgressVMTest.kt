@@ -21,6 +21,7 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.repository.MigrationLiveReadout
+import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveMigrationLiveReadoutUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
@@ -77,17 +78,22 @@ class MigrationProgressVMTest {
     fun unavailableOwnerReadoutRetriesTheSameAccountAndOffersRecoveryForItsReadyPreparation() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         try {
-            val owner = "fixture-owner"
+            val uuid = AccountUuid.new(ByteArray(16) { 6 })
+            val owner = uuid.toStorageKeyId()
+            val account = mockk<WalletAccount> { every { sdkAccount } returns Account.new(uuid) }
+            val selection = MutableStateFlow<WalletAccount?>(account)
+            val selected = mockk<GetSelectedWalletAccountUseCase> { every { observe() } returns selection }
             val readout = readyPreparationReadout()
             val observe = mockk<ObserveMigrationLiveReadoutUseCase> {
                 every { this@mockk(owner) } returnsMany listOf(flowOf(null), flowOf(readout))
+                every { invalidate(owner) } returns Unit
             }
             val router = mockk<NavigationRouter>(relaxed = true)
             val rates = mockk<ExchangeRateRepository> {
                 every { state } returns MutableStateFlow(ExchangeRateState.OptedOut)
             }
             val vm = MigrationProgressVM(
-                MigrationProgressArgs(owner, offerRetry = true), mockk(), observe, router, rates, mockk(), mockk(),
+                MigrationProgressArgs(owner, offerRetry = true), selected, observe, router, rates, mockk(), mockk(),
                 mockk(),
             )
             val observer = backgroundScope.launch { vm.state.collect {} }
@@ -103,6 +109,10 @@ class MigrationProgressVMTest {
 
                 assertNotNull(assertNotNull(vm.state.value.content).recoveryRetry)
                 verify(exactly = 2) { observe(owner) }
+                verify(exactly = 1) { observe.invalidate(owner) }
+                selection.value = null
+                runCurrent()
+                assertNull(assertNotNull(vm.state.value.content).recoveryRetry)
             } finally {
                 observer.cancelAndJoin()
                 vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
@@ -123,6 +133,7 @@ class MigrationProgressVMTest {
             val resolved = CompletableDeferred<WalletAccount>()
             val selected = mockk<GetSelectedWalletAccountUseCase> {
                 coEvery { this@mockk() } coAnswers { resolved.await() }
+                every { observe() } returns MutableStateFlow<WalletAccount?>(account)
             }
             val origin = ActiveNavigationEntry("migration-progress", null, foregroundActivation = 1)
             val active = MutableStateFlow<ActiveNavigationEntry?>(origin)
@@ -173,8 +184,10 @@ class MigrationProgressVMTest {
             val engineChoice = retryPreparation(7L, 100L, ready = false)
             val readout = readyPreparationReadout(listOf(earliest, engineChoice))
             val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+            val active = MutableStateFlow<ActiveNavigationEntry?>(origin)
+            val authorization = MigrationSendAuthorization()
             val router = mockk<NavigationRouter>(relaxed = true) {
-                every { activeEntry } returns MutableStateFlow(origin)
+                every { activeEntry } returns active
                 every { pendingNavigation } returns null
                 every { custom(capture(pending)) } returns Unit
             }
@@ -183,7 +196,10 @@ class MigrationProgressVMTest {
             }
             val vm = MigrationProgressVM(
                 MigrationProgressArgs(owner),
-                mockk { coEvery { this@mockk() } returns account },
+                mockk {
+                    coEvery { this@mockk() } returns account
+                    every { observe() } returns MutableStateFlow<WalletAccount?>(account)
+                },
                 mockk { every { this@mockk(owner) } returns flowOf(readout) },
                 router,
                 mockk { every { state } returns MutableStateFlow(ExchangeRateState.OptedOut) },
@@ -192,6 +208,7 @@ class MigrationProgressVMTest {
                 mockk { every { observe(owner) } returns flowOf(true) },
                 sourceEntryId = origin.id,
                 walletActionAccess = mockk { coEvery { capture(account) } returns { true } },
+                sendAuthorization = authorization,
             )
             val observation = backgroundScope.launch { vm.state.collect {} }
             try {
@@ -206,6 +223,13 @@ class MigrationProgressVMTest {
                 assertEquals(engineChoice.id, route.retryTransferId)
                 assertEquals(engineChoice.scheduledHeight, route.retryScheduledHeight)
                 assertEquals(engineChoice.anchorBoundaryHeight, route.retryAnchorBoundaryHeight)
+                val permits = assertNotNull(authorization.take(route))
+                active.value = origin.copy(id = "sending", foregroundActivation = 1)
+                assertTrue(permits())
+                active.value = origin.copy(id = "tor-dialog", foregroundActivation = 2)
+                assertTrue(permits())
+                active.value = origin.copy(id = "sending", foregroundActivation = 3, hostActivation = 2)
+                assertFalse(permits())
             } finally {
                 observation.cancelAndJoin()
                 vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()

@@ -1,0 +1,111 @@
+package co.electriccoin.zcash.ui.screen.connectledger.handshake
+
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceResult
+import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceUseCase
+import co.electriccoin.zcash.ui.common.usecase.SelectWalletAccountUseCase
+import co.electriccoin.zcash.ui.screen.connectledger.connected.LedgerConnectedArgs
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
+    @Test
+    fun completedRepairResumesItsDeliveryWithoutAnotherDevicePairing() = runTest(dispatcher) {
+        val entry = ActiveNavigationEntry("handshake", null)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val commands = mutableListOf<NavigationCommand.ForEntry>()
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns active
+            every { pendingNavigation } returns null
+            every { custom(any()) } answers {
+                commands += assertIs<NavigationCommand.ForEntry>(
+                    firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(null)
+                )
+            }
+        }
+        val pair = mockk<PairLedgerDeviceUseCase> {
+            coEvery { this@mockk.invoke(any(), any(), any()) } returns
+                PairLedgerDeviceResult.Rebound(mockk(relaxed = true))
+        }
+        val vm = vm(pairLedgerDevice = pair, navigationRouter = router, sourceEntryId = entry.id)
+        collect(vm)
+        runCurrent()
+
+        val completion = commands.single()
+        active.value = entry.copy(hostResumed = false, foregroundActivation = 1)
+        runCurrent()
+        active.value = entry.copy(foregroundActivation = 2)
+        runCurrent()
+
+        assertFalse(vm.state.value.isConnecting)
+        assertTrue(completion.isStillAllowed())
+        assertEquals(NavigationCommand.Replace(listOf(LedgerConnectedArgs)), completion.buildCommand())
+        coVerify(exactly = 1) { pair.invoke(device, account, any()) }
+    }
+
+    @Test
+    fun selectingAnExistingAccountKeepsTheOriginalGrantAndForegroundVisit() = runTest(dispatcher) {
+        for (relock in listOf(false, true)) {
+            val entry = ActiveNavigationEntry("handshake", null, foregroundActivation = 1)
+            val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+            var grant = Any()
+            every { appAccess.captureCurrentGrant() } answers {
+                val original = grant
+                val stillCurrent = { original === grant }
+                stillCurrent
+            }
+            val router = mockk<NavigationRouter>(relaxed = true) {
+                every { activeEntry } returns active
+                every { pendingNavigation } returns null
+            }
+            val existing = mockk<WalletAccount>(relaxed = true)
+            val pair = mockk<PairLedgerDeviceUseCase> {
+                coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.AlreadyAdded(existing)
+            }
+            val shouldCommit = CompletableDeferred<() -> Boolean>()
+            val release = CompletableDeferred<Unit>()
+            val select = mockk<SelectWalletAccountUseCase> {
+                coEvery { selectIfAllowed(existing, any()) } coAnswers {
+                    val canCommit = secondArg<() -> Boolean>()
+                    shouldCommit.complete(canCommit)
+                    release.await()
+                    canCommit()
+                }
+            }
+            val vm = vm(pair, select, navigationRouter = router, sourceEntryId = entry.id)
+            collect(vm)
+            runCurrent()
+
+            assertNotNull(assertNotNull(vm.state.value.errorSheet).primary).onClick()
+            runCurrent()
+            val allowed = shouldCommit.await()
+            assertTrue(allowed())
+            if (relock) grant = Any() else active.value = entry.copy(foregroundActivation = 3)
+            release.complete(Unit)
+            runCurrent()
+
+            assertFalse(allowed())
+            verify(exactly = 0) { router.custom(any()) }
+            vm.triggerOnCleared()
+        }
+    }
+}
