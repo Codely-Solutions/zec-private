@@ -95,7 +95,8 @@ class MigrationScheduler(
             else -> {
                 // A retiring worker may still be RUNNING when the manual submission returns.
                 // Give the accepted submission a successor without cancelling the previous worker.
-                val policy = if (afterManualSubmission) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.APPEND
+                val policy =
+                    if (afterManualSubmission) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.APPEND
                 val enqueued = enqueueConfirmed(accountKeyId, delay, policy, version)
                 check(enqueued || wakeVersion(accountKeyId) != version) { "Migration scheduling is paused" }
             }
