@@ -80,7 +80,10 @@ suspend fun OrchardMigrationSdk.readUnreconciledLiveReadout(): MigrationLiveRead
 interface MigrationTransferStateRepository {
     fun observe(accountKeyId: String): StateFlow<MigrationLiveReadout?>
 
-    fun publish(accountKeyId: String, readout: MigrationLiveReadout)
+    /** Capture before resolving or reading the SDK, so invalidation can revoke the pending result. */
+    fun beginRefresh(accountKeyId: String): Long
+
+    fun publish(accountKeyId: String, generation: Long, readout: MigrationLiveReadout)
 
     /**
      * Resets this account's cached readout to `null` — for a flow that resets the engine's own
@@ -95,19 +98,31 @@ interface MigrationTransferStateRepository {
 }
 
 class MigrationTransferStateRepositoryImpl : MigrationTransferStateRepository {
-    private val perAccount = mutableMapOf<String, MutableStateFlow<MigrationLiveReadout?>>()
-
-    @Synchronized
-    private fun flowFor(accountKeyId: String): MutableStateFlow<MigrationLiveReadout?> =
-        perAccount.getOrPut(accountKeyId) { MutableStateFlow(null) }
-
-    override fun observe(accountKeyId: String): StateFlow<MigrationLiveReadout?> = flowFor(accountKeyId)
-
-    override fun publish(accountKeyId: String, readout: MigrationLiveReadout) {
-        flowFor(accountKeyId).value = readout
+    private class AccountReadout {
+        val state = MutableStateFlow<MigrationLiveReadout?>(null)
+        var generation = 0L
     }
 
+    private val perAccount = mutableMapOf<String, AccountReadout>()
+
+    private fun entry(accountKeyId: String) = perAccount.getOrPut(accountKeyId, ::AccountReadout)
+
+    @Synchronized
+    override fun observe(accountKeyId: String): StateFlow<MigrationLiveReadout?> = entry(accountKeyId).state
+
+    @Synchronized
+    override fun beginRefresh(accountKeyId: String): Long = ++entry(accountKeyId).generation
+
+    @Synchronized
+    override fun publish(accountKeyId: String, generation: Long, readout: MigrationLiveReadout) {
+        val entry = entry(accountKeyId)
+        if (entry.generation == generation) entry.state.value = readout
+    }
+
+    @Synchronized
     override fun clear(accountKeyId: String) {
-        flowFor(accountKeyId).value = null
+        val entry = entry(accountKeyId)
+        entry.generation++
+        entry.state.value = null
     }
 }

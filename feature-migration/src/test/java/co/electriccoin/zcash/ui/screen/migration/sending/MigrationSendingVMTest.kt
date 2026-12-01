@@ -167,9 +167,6 @@ class MigrationSendingVMTest {
             coEvery { executeNextPendingTransfer(any(), any()) } returns
                 TransferAttemptOutcome.Executed(TransferResult.Success(txId))
         }
-        val marker = mockk<PendingMigrationTorFailureStorageProvider> {
-            coEvery { store("fixture-owner", false) } throws IllegalStateException("synthetic storage failure")
-        }
         val schedule = mockk<ScheduleNextMigrationWindowUseCase> {
             coEvery { this@mockk("fixture-owner") } throws IllegalStateException("synthetic scheduling failure")
         }
@@ -180,7 +177,6 @@ class MigrationSendingVMTest {
         val vm = vm(
             sdk = sdk,
             router = router,
-            pendingMigrationTorFailureStorageProvider = marker,
             scheduleNextMigrationWindow = schedule,
             getMigrationSnapshot = snapshot,
         )
@@ -422,18 +418,25 @@ class MigrationSendingVMTest {
     }
 
     @Test
-    fun successfulSendClearsPendingTorFailureFlag() =
+    fun acceptedSubmissionRecordsTheOwnerBeforeNavigation() =
         runTest {
+            val result = TransferAttemptOutcome.Executed(
+                TransferResult.Success(TransactionId.new("txid789".toByteArray()))
+            )
             val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
-            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
-                TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new("txid789".toByteArray())))
+            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns result
             val router = FakeNavigationRouter()
-            val pendingTorFailure = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
+            val drive = mockk<MigrationDriveOnce>(relaxed = true) {
+                every { permitsForeground("fixture-owner") } returns true
+                coEvery { withExclusiveAccess<Any?>("fixture-owner", any()) } coAnswers {
+                    secondArg<suspend () -> Any?>().invoke()
+                }
+            }
 
-            vm(sdk = sdk, router = router, pendingMigrationTorFailureStorageProvider = pendingTorFailure)
+            vm(sdk = sdk, router = router, migrationDriveOnce = drive)
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { pendingTorFailure.store("fixture-owner", false) }
+            coVerify(exactly = 1) { drive.recordCrossingOutcome("fixture-owner", result) }
         }
 
     @Test

@@ -1,9 +1,12 @@
+from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
 import hashlib
 import io
 import json
 from pathlib import Path
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 import zipfile
@@ -19,7 +22,7 @@ from quote_recovery import (
     diagnostic_stage_for_linked_wallet, require_recovery_reservation_archive, require_transient_quote_failure,
     require_wallet_archive_lifetime, require_wallet_recovery_inputs, resolve, resolve_quotes,
     same_controller_retry, unused_reservation,
-    verify_delta, verify_receipt_delta,
+    verify_delta, verify_receipt_delta, wallet_log_preclaim_stage,
 )
 from size_workflow_ui_scenario import market_reference_state, quote_footer, quote_footer_needs_scroll, tor_http_failure
 from tor_resident_ui_driver import quote_stage_records
@@ -449,6 +452,88 @@ class QuoteRecoveryTests(unittest.TestCase):
                         unused_reservation(Path('.'), SOURCE, MAIN, '7', OLD, '8', metadata)
                     verify.assert_not_called()
                 logs.assert_not_called()
+
+    def test_tor_provisioning_failure_preserves_original_build_and_quote(self):
+        states = dict(BUILD_JOBS, publish='skipped', **{
+            QUOTE: 'success', PREPARE: 'success', RESERVE: 'skipped', WALLET: 'skipped',
+            'hosted_core / provision-tor': 'failure',
+        })
+        run = self.recovery_run(7, OLD, states, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'), conclusion='failure')
+        metadata = self.recovery_metadata(run, refs=[])
+        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+                patch('release_inputs.version_code', return_value=42), patch('funded_reuse.select', return_value=None):
+            result = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+        self.assertEqual(result['run_missing_core'], 'true')
+        self.assertEqual(result['quote_receipt_id'], '74')
+
+    def test_cancelled_primary_with_completed_skipped_wallet_can_be_linked_once(self):
+        prior, reservation = 'd' * 40, 'e' * 40
+        states = dict(admit_hosted='success', publish='skipped', **{RESERVE: 'success', WALLET: 'skipped'})
+        for steps in ([], [dict(name='Run isolated testnet acceptance', status='completed', conclusion='success')]):
+            run = self.recovery_run(8, prior, states, (), conclusion='cancelled')
+            next(job for job in run[1] if job['name'].endswith(WALLET))['steps'] = steps
+            metadata = self.recovery_metadata(run, reservation=reservation)
+            with self.subTest(steps=steps), patch('quote_recovery.git', return_value=prior.encode()), \
+                patch('quote_recovery.verify_delta'), patch('release_inputs.version_code', return_value=42), \
+                patch('hosted_claim.verify') as verify, patch('subprocess.check_output') as logs:
+                if steps:
+                    with self.assertRaisesRegex(ValueError, 'Skipped wallet metadata'):
+                        unused_reservation(Path('.'), SOURCE, MAIN, '7', OLD, '8', metadata)
+                    verify.assert_not_called()
+                else:
+                    self.assertEqual(unused_reservation(Path('.'), SOURCE, MAIN, '7', OLD, '8', metadata),
+                                     PreclaimReservation(reservation, 'wallet_not_admitted'))
+                    verify.assert_called_once()
+                logs.assert_not_called()
+
+    def test_guest_failure_reports_positive_no_entry_only_before_wallet_lifecycle(self):
+        launcher = Path(__file__).with_name('hosted_emulator_smoke.sh').read_text(encoding='utf-8')
+        body = launcher.split("<<'PY'\n", 1)[1].split('\nPY\n', 1)[0]
+        guest_script = compile(body, 'hosted_emulator_smoke:guest', 'exec')
+        metadata = SimpleNamespace(gh='gh', repo='isolated-fixture')
+        for failure, stage in (('boot', 'emulator_boot'), ('prep', 'wallet_input_preparation'), ('entry', None)):
+            guest = Mock()
+            guest.adb.side_effect = (SimpleNamespace(stdout=b'x86_64'), SimpleNamespace(stdout=b'35'))
+
+            class Session:
+                def __init__(self, *_args, **_kw):
+                    pass
+
+                def __enter__(self):
+                    if failure == 'boot':
+                        raise OSError('synthetic emulator boot failure')
+                    return guest
+
+                def __exit__(self, *_args):
+                    return False
+
+            def fail_core(*_args, on_lifecycle_entry):
+                if failure == 'entry':
+                    on_lifecycle_entry()
+                raise OSError('synthetic core failure')
+
+            stub = dict(emulator_session=SimpleNamespace(EmulatorSession=Session, SDK=object()),
+                        hosted_core=SimpleNamespace(run=fail_core))
+            output = io.StringIO()
+            with self.subTest(failure=failure), patch_environment({
+                'CODEX_GUARD_OUTPUT': 'unused-isolated-test', 'ZEC_HOSTED_TRANSPORT_PROBE': 'false',
+                'ZEC_HOSTED_PRECLAIM_PROBE': 'false', 'ZEC_HOSTED_CORE_DIR': 'core', 'ZEC_HOSTED_QUOTE_DIR': '',
+                'ZEC_HOSTED_FIXTURE_DIR': 'fixture', 'ZEC_CORE_RESULT': 'unused-result.json',
+            }), patch.dict(sys.modules, stub), redirect_stdout(output), self.assertRaises(OSError):
+                exec(guest_script, {})
+            log = output.getvalue().encode()
+            with patch('quote_recovery.subprocess.check_output', return_value=log):
+                if stage is None:
+                    self.assertEqual(log, b'Hosted wallet lifecycle entered\n')
+                    with self.assertRaisesRegex(ValueError, 'did not prove'):
+                        wallet_log_preclaim_stage(metadata, 42)
+                else:
+                    self.assertEqual(wallet_log_preclaim_stage(metadata, 42), stage)
+            if stage:
+                for extra in (log, b'Hosted wallet lifecycle entered\n', b'CORE_STAGE sender passed\n'):
+                    with patch('quote_recovery.subprocess.check_output', return_value=log + extra):
+                        with self.assertRaisesRegex(ValueError, 'did not prove'):
+                            wallet_log_preclaim_stage(metadata, 42)
 
     def test_recovery_stops_before_funding_when_original_archive_lifetime_is_too_short(self):
         states = dict(BUILD_JOBS, publish='skipped', hosted_core='skipped', **{QUOTE: 'success'})

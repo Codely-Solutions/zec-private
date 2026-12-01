@@ -2,6 +2,9 @@ package co.electriccoin.zcash.ui.common.repository
 
 import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.MigrationTransferStates
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -22,6 +25,30 @@ class MigrationTransferStateRepositoryTest {
     )
 
     @Test
+    fun anInvalidatedNativeReadCannotRestoreThePreviousOwnerState() = runTest {
+        val repo = MigrationTransferStateRepositoryImpl()
+        val started = CompletableDeferred<Unit>()
+        val done = CompletableDeferred<MigrationLiveReadout>()
+        val earlierRead = launch {
+            val generation = repo.beginRefresh("account-1")
+            started.complete(Unit)
+            repo.publish("account-1", generation, done.await())
+        }
+        started.await()
+
+        val other = repo.beginRefresh("account-2")
+        repo.clear("account-1")
+        val current = repo.beginRefresh("account-1")
+        repo.publish("account-1", current, readout(23L))
+        done.complete(readout(11L))
+        earlierRead.join()
+        repo.publish("account-2", other, readout(12L))
+
+        assertEquals(readout(23L), repo.observe("account-1").value)
+        assertEquals(readout(12L), repo.observe("account-2").value)
+    }
+
+    @Test
     fun observe_before_any_publish_is_null() {
         val repo = MigrationTransferStateRepositoryImpl()
         assertNull(repo.observe("account-1").value)
@@ -30,7 +57,7 @@ class MigrationTransferStateRepositoryTest {
     @Test
     fun publish_is_immediately_visible_to_observe() {
         val repo = MigrationTransferStateRepositoryImpl()
-        repo.publish("account-1", readout(42L))
+        repo.publish("account-1", repo.beginRefresh("account-1"), readout(42L))
         assertEquals(
             42L,
             repo
@@ -44,8 +71,8 @@ class MigrationTransferStateRepositoryTest {
     @Test
     fun accounts_are_isolated_from_each_other() {
         val repo = MigrationTransferStateRepositoryImpl()
-        repo.publish("account-1", readout(1L))
-        repo.publish("account-2", readout(2L))
+        repo.publish("account-1", repo.beginRefresh("account-1"), readout(1L))
+        repo.publish("account-2", repo.beginRefresh("account-2"), readout(2L))
         assertEquals(
             1L,
             repo
@@ -71,9 +98,9 @@ class MigrationTransferStateRepositoryTest {
         // null (driver never published for this account at all). The VM tells these apart: the
         // former means "genuinely nothing to show", the latter means "fall back to a direct read".
         val repo = MigrationTransferStateRepositoryImpl()
-        repo.publish("account-1", readout(1L))
+        repo.publish("account-1", repo.beginRefresh("account-1"), readout(1L))
         repo.publish(
-            "account-1",
+            "account-1", repo.beginRefresh("account-1"),
             MigrationLiveReadout(
                 states = null,
                 estimatedTip = -1L,
@@ -94,7 +121,7 @@ class MigrationTransferStateRepositoryTest {
         val repo = MigrationTransferStateRepositoryImpl()
         val first = repo.observe("account-1")
         val second = repo.observe("account-1")
-        repo.publish("account-1", readout(7L))
+        repo.publish("account-1", repo.beginRefresh("account-1"), readout(7L))
         assertEquals(7L, first.value?.states?.tipHeight)
         assertEquals(7L, second.value?.states?.tipHeight)
     }

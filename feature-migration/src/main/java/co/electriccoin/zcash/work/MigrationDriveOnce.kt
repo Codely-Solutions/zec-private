@@ -378,6 +378,7 @@ class MigrationDriveOnce(
         if (outcome is TransferAttemptOutcome.Executed) {
             migrationTransferStateRepository.clear(accountKeyId)
             if (outcome.result is TransferResult.Success) {
+                clearPendingTorFailure(accountKeyId)
                 recordNetworkActivity()
             }
         }
@@ -483,7 +484,6 @@ class MigrationDriveOnce(
             is TransferAttemptOutcome.Executed -> {
                 withContext(NonCancellable) {
                     recordCrossingOutcome(accountKeyId, outcome)
-                    if (outcome.result is TransferResult.Success) clearPendingTorFailure(accountKeyId)
                 }
                 handleExecuted(
                     sdk,
@@ -669,8 +669,15 @@ class MigrationDriveOnce(
             "MigrationDriveOnce: the NU7 activation ($activationHeight) interrupted the run. " +
                 "Cancelling it and offering a new migration."
         )
-        sdk.cancelMigrationRun()
-        migrationUpgradeNotice.markPending(accountKeyId)
+        currentCoroutineContext().ensureActive()
+        withContext(NonCancellable) {
+            if (permitsForeground(accountKeyId)) {
+                sdk.cancelMigrationRun()
+                clearPendingTorFailure(accountKeyId)
+                migrationTransferStateRepository.clear(accountKeyId)
+                migrationUpgradeNotice.markPending(accountKeyId)
+            }
+        }
     }
 
     /**

@@ -13,7 +13,7 @@ allprojects { p ->
             p.android.sourceSets.debug.kotlin.directories.add(new File(reviewDir, 'viewing-key-src').path)
             p.android.sourceSets.debug.manifest.srcFile(new File(reviewDir, 'viewing-key-AndroidManifest.xml'))
         }
-        if (p.path in [':ui-lib', ':feature-viewing-key']) {
+        if (p.path in [':ui-lib', ':feature-viewing-key', ':feature-ledger']) {
             def captureDirectory = p.findProperty('privateReviewCaptureDir')
             if (captureDirectory != null) {
                 p.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {

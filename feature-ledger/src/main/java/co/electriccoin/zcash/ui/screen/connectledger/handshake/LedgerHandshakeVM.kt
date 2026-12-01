@@ -122,15 +122,21 @@ class LedgerHandshakeVM(
     private fun createState(internal: LedgerHandshakeInternalState): LedgerHandshakeState {
         val sheets = issueSheets(internal)
         val isConnecting = internal.phase == LedgerHandshakePhase.CONNECTING
+        val completed = internal.completion?.permits?.invoke() == true
         return LedgerHandshakeState(
-            title = stringRes(R.string.ledger_handshake_title),
-            message = stringRes(R.string.ledger_handshake_message),
+            title = stringRes(
+                if (completed) R.string.ledger_handshake_completed_title else R.string.ledger_handshake_title
+            ),
+            message = stringRes(
+                if (completed) R.string.ledger_handshake_completed_message else R.string.ledger_handshake_message
+            ),
             isConnecting = isConnecting,
             primaryButton = createPrimaryButton(internal, sheets),
             errorSheet = if (internal.isSheetShown) createErrorSheet(internal, sheets) else null,
             permissionRequest = internal.permissionRequest,
             enableBluetoothRequest = internal.enableBluetoothRequest,
             onBack = ::onBack,
+            showApprovalCallout = !completed,
         )
     }
 

@@ -83,8 +83,9 @@ class MigrationLiveDriverImpl(
         // silently skipped and the loop below's own first-iteration resolution decides the
         // loop's fate the same way it always has — this line must never itself decide that.
         runCatching {
+            val generation = migrationTransferStateRepository.beginRefresh(accountKeyId)
             getOrchardMigrationSdk(accountKeyId)?.let { sdk ->
-                migrationTransferStateRepository.publish(accountKeyId, sdk.readUnreconciledLiveReadout())
+                migrationTransferStateRepository.publish(accountKeyId, generation, sdk.readUnreconciledLiveReadout())
             }
         }.onFailure {
             if (it is kotlinx.coroutines.CancellationException) throw it
@@ -181,8 +182,9 @@ class MigrationLiveDriverImpl(
 
     /** Display reads stay outside the drive guard and preserve the last readout on transient failure. */
     private suspend fun publishFreshReadout(sdk: OrchardMigrationSdk, accountKeyId: String) {
+        val generation = migrationTransferStateRepository.beginRefresh(accountKeyId)
         runCatching { sdk.readUnreconciledLiveReadout() }
-            .onSuccess { migrationTransferStateRepository.publish(accountKeyId, it) }
+            .onSuccess { migrationTransferStateRepository.publish(accountKeyId, generation, it) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 }

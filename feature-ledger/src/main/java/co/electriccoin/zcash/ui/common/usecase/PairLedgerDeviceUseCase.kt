@@ -134,8 +134,10 @@ class PairLedgerDeviceUseCase(
                     zip32AccountIndex = pairing.binding.zip32AccountIndex.index,
                     canCommit = ownsAttempt,
                 )
-                val canDeliver = saved && ownsAttempt()
-                if (canDeliver && (target == null || ledgerRepairTargetRepository.clear(target))) {
+                val stillOwnsReceipt =
+                    walletEnrollment.permits(owner) && ledgerRepairTargetRepository.current() === target
+                val canAcknowledge = saved && stillOwnsReceipt
+                if (canAcknowledge && (target == null || ledgerRepairTargetRepository.clear(target))) {
                     ledgerPairingRepository.clear()
                     PairLedgerDeviceResult.Rebound(existing)
                 } else {

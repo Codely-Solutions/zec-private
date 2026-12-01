@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.connectledger.handshake
 
 import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -57,6 +58,9 @@ class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
         runCurrent()
 
         assertFalse(vm.state.value.isConnecting)
+        assertFalse(vm.state.value.showApprovalCallout)
+        assertEquals(R.string.ledger_handshake_completed_title, vm.state.value.title.resourceId())
+        assertEquals(R.string.ledger_connect_continue, vm.state.value.primaryButton.text.resourceId())
         assertTrue(completion.isStillAllowed())
         assertEquals(NavigationCommand.Replace(listOf(LedgerConnectedArgs)), completion.buildCommand())
         coVerify(exactly = 1) { pair.invoke(device, account, any()) }

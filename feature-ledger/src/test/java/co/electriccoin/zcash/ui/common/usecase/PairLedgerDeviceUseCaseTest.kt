@@ -255,8 +255,10 @@ class PairLedgerDeviceUseCaseTest {
         assertEquals("tpk0-previous|3", storage.durable)
         assertEquals(accountUuid, repair.get())
         storage.onStage = null
+        stillAuthorized = true
+        storage.afterCommit = { stillAuthorized = false }
 
-        assertEquals(PairLedgerDeviceResult.Rebound(target), useCase(device, firstAccount))
+        assertEquals(PairLedgerDeviceResult.Rebound(target), useCase(device, firstAccount) { stillAuthorized })
         runCurrent()
         assertEquals("$IDENTITY|4", storage.durable)
         assertEquals(IDENTITY, provider.observe(accountUuid).first()?.deviceIdentityEncoding)
@@ -543,6 +545,7 @@ internal class PublishingPreferenceFixture(initial: String) {
         private set
     var failNextCommit = false
     var onStage: (() -> Unit)? = null
+    var afterCommit: (() -> Unit)? = null
     private var cached: String? = initial
     private val listeners = mutableSetOf<SharedPreferences.OnSharedPreferenceChangeListener>()
     val preferences = mockk<SharedPreferences> {
@@ -566,7 +569,10 @@ internal class PublishingPreferenceFixture(initial: String) {
                 listeners.forEach { it.onSharedPreferenceChanged(preferences, checkNotNull(key)) }
                 val fail = failNextCommit
                 failNextCommit = false
-                if (!fail) durable = staged
+                if (!fail) {
+                    durable = staged
+                    afterCommit?.invoke()
+                }
                 !fail
             }
         }

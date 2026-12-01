@@ -23,6 +23,7 @@ data class LedgerHandshakeState(
     val permissionRequest: LedgerBluetoothRequest?,
     val enableBluetoothRequest: LedgerBluetoothRequest?,
     val onBack: () -> Unit,
+    val showApprovalCallout: Boolean = true,
 ) {
     companion object {
         val previewConnecting =

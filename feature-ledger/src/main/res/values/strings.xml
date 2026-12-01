@@ -31,6 +31,8 @@
     <string name="ledger_openApp_callout_title">Don’t Have the Zcash App?</string>
     <string name="ledger_openApp_callout_message">Install it from My Ledger in Ledger Wallet, then come back.</string>
     <string name="ledger_handshake_title">Approve on Your Ledger</string>
+    <string name="ledger_handshake_completed_title">Ledger approval complete</string>
+    <string name="ledger_handshake_completed_message">Your Ledger approved sharing this Zcash account.</string>
     <string name="ledger_handshake_message">Your Ledger will ask to share your Zcash account with ZEC Private. Check the request and approve it.</string>
     <string name="ledger_handshake_callout_title">Your Recovery Phrase Stays Safe</string>
     <string name="ledger_handshake_callout_message">ZEC Private only gets what it needs to show your balance and prepare payments. Every payment still needs your approval on your Ledger.</string>

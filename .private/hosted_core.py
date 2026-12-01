@@ -187,7 +187,7 @@ def egress_diagnostics(report):
     print('Hosted egress evidence ' + json.dumps(data), flush=True)
 
 
-def run(session, root, fixture, candidate, result):
+def run(session, root, fixture, candidate, result, *, on_lifecycle_entry=None):
     require(os.environ['GITHUB_RUN_ATTEMPT'] == '1', 'Hosted wallet reruns are forbidden')
     require(not os.environ.get('GH_TOKEN') and not os.environ.get('GITHUB_TOKEN'),
             'Wallet runner must not receive a repository token')
@@ -246,6 +246,8 @@ def run(session, root, fixture, candidate, result):
     apk_preparation = prepare(apks, root, SDK)
     direct_lifecycle = not use_tor and not installed_upgrade
     tor_transition = direct_lifecycle and needs_tor_mode_transition(source, baseline=selected['source_sha'])
+    if on_lifecycle_entry is not None:
+        on_lifecycle_entry()
     try:
         lifecycle(session.adb, root, apks, manifest, transport_only=bool(upgrade_probe), upgrade_probe=upgrade_probe,
                   preclaim_check=not (upgrade_probe or installed_upgrade), use_tor=use_tor,

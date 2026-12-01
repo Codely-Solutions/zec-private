@@ -221,9 +221,6 @@ class MigrationSendingVM(
 
     private suspend fun reportSubmitted(txId: TransactionId) {
         // Recovery bookkeeping can be retried by the driver. A failure here must keep the known broadcast result.
-        migrationFollowUp("clear Tor failure") {
-            pendingMigrationTorFailureStorageProvider.store(args.accountKeyId, false)
-        }
         migrationFollowUp("schedule next transfer") { scheduleNextMigrationWindow(args.accountKeyId) }
         val snapshot = migrationFollowUp("read completion") { getMigrationSnapshot(args.accountKeyId) }
         val route =

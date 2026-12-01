@@ -277,7 +277,7 @@ class MigrationLiveDriverTest {
             // +1 for the priming publish at loop start (before the first driveOnce.run() call,
             // 2026-08-0X) on top of the 2 step-driven publishes (NextWake, Terminal — LockBusy still
             // does not publish).
-            verify(exactly = 3) { repository.publish("account-1", any()) }
+            verify(exactly = 3) { repository.publish("account-1", any(), any()) }
         }
 
     @Test
@@ -298,7 +298,7 @@ class MigrationLiveDriverTest {
             val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
             val repository =
                 mockk<MigrationTransferStateRepository>(relaxed = true) {
-                    every { publish(any(), any()) } answers { callOrder.add("publish") }
+                    every { publish(any(), any(), any()) } answers { callOrder.add("publish") }
                 }
             val driver =
                 MigrationLiveDriverImpl(
@@ -387,7 +387,7 @@ class MigrationLiveDriverTest {
             // wait (at 60/120/180/240s — 4 periodic refreshes), then one for the Terminal call:
             // 1 + 1 + 4 + 1 = 7. The old single delay() would have left the repository stale for
             // the whole 250s span instead.
-            verify(exactly = 7) { repository.publish("account-1", any()) }
+            verify(exactly = 7) { repository.publish("account-1", any(), any()) }
             coVerify(exactly = 7) { sdk.getMigrationStateUnreconciled() }
             coVerify(exactly = 0) { sdk.getMigrationState() }
             coVerify(exactly = 0) { sdk.hasOverdueTransfers() }

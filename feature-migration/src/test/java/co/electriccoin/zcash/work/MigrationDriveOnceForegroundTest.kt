@@ -128,6 +128,7 @@ class MigrationDecisionBoundaryTest {
         val activity = mockk<LastNetworkActivityStorageProvider>(relaxed = true)
         val pending = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
             coEvery { this@mockk.get(owner) } returns true
+            coEvery { this@mockk.get("other-owner") } returns true
         }
         val sdk = mockk<OrchardMigrationSdk> {
             coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Replan, null)
@@ -142,9 +143,29 @@ class MigrationDecisionBoundaryTest {
 
         val outcome = TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new(ByteArray(32))))
         drive.recordCrossingOutcome("other-owner", outcome)
+        coVerify(exactly = 1) { pending.store("other-owner", false) }
         verify(exactly = 1) { readouts.clear("other-owner") }
         verify(exactly = 1) { readouts.clear(owner) }
         coVerify(exactly = 1) { activity.stampNow() }
+    }
+
+    @Test
+    fun anUpgradeCancellationClearsOnlyTheRetiredOwnersHold() = runTest {
+        val owner = "upgrade-retirement"
+        val pending = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
+            coEvery { this@mockk.get(owner) } returns true
+        }
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { nextStep() } returns
+                MigrationAdvanceResult(MigrationAdvanceStep.InterruptedByNetworkUpgrade(2_000_000L), null)
+        }
+        val readouts = mockk<MigrationTransferStateRepository>(relaxed = true)
+        val drive = drive(mockk(), mockk(), readouts, pendingTorFailure = pending)
+
+        assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
+        coVerify(exactly = 1) { sdk.cancelMigrationRun() }
+        coVerify(exactly = 1) { pending.store(owner, false) }
+        verify(exactly = 1) { readouts.clear(owner) }
     }
 
     private fun drive(
@@ -168,7 +189,7 @@ class MigrationDecisionBoundaryTest {
             every { hasRecordedSync(sync) } returns true
         },
         lastNetworkActivity = activity,
-        migrationUpgradeNotice = mockk(),
+        migrationUpgradeNotice = mockk(relaxed = true),
         resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
         migrationTransferStateRepository = readouts,
         submissionTransport = fixtureSubmissionTransport { submissionSdk },

@@ -43,11 +43,15 @@ fun LedgerHandshakeView(state: LedgerHandshakeState) {
                         .testTag(LedgerHandshakeTag.PRIMARY_BTN),
             )
         },
-        callout = {
-            LedgerCallout(
-                title = stringResource(R.string.ledger_handshake_callout_title),
-                text = stringResource(R.string.ledger_handshake_callout_message),
-            )
+        callout = if (state.showApprovalCallout) {
+            {
+                LedgerCallout(
+                    title = stringResource(R.string.ledger_handshake_callout_title),
+                    text = stringResource(R.string.ledger_handshake_callout_message),
+                )
+            }
+        } else {
+            null
         },
     ) {
         if (state.isConnecting) {

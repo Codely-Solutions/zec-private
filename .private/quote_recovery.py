@@ -22,6 +22,7 @@ RECOVERY_PATHS = {
     '.private/publish.py', '.private/integrate_release.py', '.private/verify_public_release.py',
     '.private/tor_resident_ui_driver.py', '.private/size_workflow_ui_scenario.py',
     '.private/test_packaging.py', '.private/test_quote_recovery.py', '.private/RELEASE-WORKFLOW.md',
+    '.private/hosted_emulator_smoke.sh',
     '.github/workflows/hosted-core.yml', '.private/hosted_claim.py', '.private/hosted_core.py', '.private/hosted_fixture.py',
 }
 # The protected controller may prepare fresh direct-mode test instrumentation
@@ -458,6 +459,16 @@ def stopped_build_publisher(job):
                         for step in steps))
 
 
+def stopped_before_wallet(history):
+    if any(history.state(name) != 'skipped' for name in
+           ('hosted_core / reserve', 'hosted_core / wallet', 'publish')):
+        return False
+    conclusion = history.attempt(1)['conclusion']
+    failures = ('failure', 'cancelled') if conclusion == 'cancelled' else ('failure',)
+    return any(history.state(name) in failures for name in
+               ('hosted_core / prepare-direct', 'hosted_core / provision-tor'))
+
+
 def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing=False, preclaim_run='', core_run=''):
     from hosted_release import require_current_hosted_upgrade, verify_recovered_receipts
 
@@ -537,7 +548,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         funded = True
     elif (not after_build_rerun and not same and not preclaim_run and wallet != 'success'
             and (initial['conclusion'] == 'cancelled' or (initial['conclusion'] == 'failure'
-                 and (wallet == 'failure' or (wallet == 'skipped' and prepared == 'failure'))))):
+                 and (wallet == 'failure' or stopped_before_wallet(history))))):
         from funded_reuse import select
 
         funded = select(source, controller, metadata, root=root) is not None
@@ -553,8 +564,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         require(not preclaim_run, 'Passing wallet cannot start a linked claim')
     elif not core_run:
         missing_core = state('hosted_core') == 'skipped'
-        stopped_before_wallet = (wallet == 'skipped' and reserve == 'skipped' and prepared == 'failure')
-        require(not same and (missing_core or original_preclaim or stopped_before_wallet),
+        require(not same and (missing_core or original_preclaim or stopped_before_wallet(history)),
                 'Original job did not reach the required boundary: wallet or qualified funded reuse')
         require(publisher == 'skipped' and not history.contains(*WALLET_RECEIPTS),
                 'Wallet recovery requires a stopped publisher and no previous wallet receipt')
@@ -630,7 +640,7 @@ def funded_recovery_artifacts(root, source, history, metadata):
     prepared = state('hosted_core / prepare-direct', ('success', 'failure', 'cancelled', 'skipped', None))
     require(not history.contains(*WALLET_RECEIPTS),
             'Funded recovery requires no previous wallet receipt')
-    require(cancelled or wallet != 'skipped' or (prepared == 'failure' and reserve == 'skipped'),
+    require(cancelled or wallet != 'skipped' or stopped_before_wallet(history),
             'Skipped wallet requires a verified preparation failure')
     require(reserve != 'skipped' or wallet != 'failure' or prepared == 'success',
             'Unfunded wallet failure requires a passing direct preparation')
@@ -676,7 +686,7 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
     reserve_name, wallet_name = 'hosted_core / reserve', 'hosted_core / wallet'
     history.state('admit_hosted', ('success',))
     history.state(reserve_name, ('success',))
-    history.state(wallet_name, ('failure', 'cancelled') if interrupted else ('failure',))
+    wallet_state = history.state(wallet_name, ('failure', 'cancelled', 'skipped') if interrupted else ('failure',))
     history.state('publish', ('skipped',))
     reserve = history.job(reserve_name, 1)
     for number in range(2, run['run_attempt'] + 1):
@@ -691,7 +701,10 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
                 job_timestamp(history.attempt(number).get('run_started_at')),
                 'A later attempt executed a new funding reservation')
     wallet = history.job(wallet_name, 1)
-    if wallet_stopped_at_artifact_intake(wallet, interrupted):
+    if wallet_state == 'skipped':
+        require(not wallet.get('steps'), 'Skipped wallet metadata describes executed steps')
+        stage = 'wallet_not_admitted'
+    elif wallet_stopped_at_artifact_intake(wallet, interrupted):
         stage = 'artifact_intake'
     else:
         require(not interrupted, 'Cancelled wallet did not prove it stopped before the driver')
@@ -734,6 +747,16 @@ def wallet_log_preclaim_stage(metadata, wallet_id):
     lines = [re.sub(rb'^[0-9]{4}-[0-9TZ:.-]+Z ', b'', line) for line in log.splitlines()]
     prefix = b'Hosted lifecycle failed at '
     failure_lines = [line.removeprefix(prefix) for line in lines if line.startswith(prefix)]
+    provision_prefix = b'Hosted wallet provisioning stopped at '
+    provision_lines = [line.removeprefix(provision_prefix) for line in lines if line.startswith(provision_prefix)]
+    if provision_lines:
+        stages = (b'emulator_runtime', b'emulator_image', b'emulator_boot', b'wallet_input_preparation')
+        require(len(log) <= 1024**2 and len(provision_lines) == 1 and not failure_lines
+                and provision_lines[0] in (stage + b', claim state no-POST' for stage in stages)
+                and b'Hosted wallet lifecycle entered' not in lines
+                and not any(line.startswith(b'CORE_STAGE ') for line in lines),
+                'Prior wallet did not prove failure before any funding request')
+        return provision_lines[0].split(b',', 1)[0].decode('ascii')
     recipient, sender = b'CORE_STAGE recipient passed', b'CORE_STAGE sender passed'
     startup_failed = (len(failure_lines) == 1
                       and failure_lines[0] in (b'networkTargets, claim state no-POST',
@@ -1034,9 +1057,6 @@ def resolve_quotes(root, source, controller, original, quote_run, metadata, *, o
     if preclaim and linked:
         require(quote_controller != controller and producer['run_attempt'] == 1,
                 'Linked claim requires the prior stopped quote recovery')
-        history.state('hosted_core / prepare-direct', ('failure',))
-        history.state('hosted_core / reserve', ('skipped',))
-        history.state('hosted_core / wallet', ('skipped',))
-        history.state('publish', ('skipped',))
+        require(stopped_before_wallet(history), 'Linked claim requires a wallet stopped before reservation')
     verify_receipt_delta(root, quote_controller, controller, 'Quote')
     return dict(quote_receipt_id=receipt, quote_controller=quote_controller, quote_run=int(quote_run))
