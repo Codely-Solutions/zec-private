@@ -573,7 +573,7 @@ class AccountListVMTest {
             assertEquals(ADD_ACCOUNT_ICON, button.icon)
             button.onClick()
 
-            verify(exactly = 1) { viewOnlyNavigator.forwardToAddAccount() }
+            coVerify(exactly = 1) { viewOnlyNavigator.forwardToAddAccount(null, any()) }
             verify(exactly = 0) { navigationRouter.forward(any()) }
         }
 

@@ -19,8 +19,8 @@ import kotlinx.coroutines.flow.Flow
  * and reaches ui-lib through [ViewOnlyContent].
  */
 interface ViewOnlyNavigator {
-    /** Opens the "Add Account" options sheet from the Wallets & Hardware screen. */
-    fun forwardToAddAccount()
+    /** Opens Add Account while the originating Wallets & Hardware visit still owns navigation. */
+    suspend fun forwardToAddAccount(sourceEntryId: String?, canOpen: () -> Boolean)
 
     /**
      * Opens the sheet that confirms removing the view-only account [accountKeyId] names

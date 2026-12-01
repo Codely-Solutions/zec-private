@@ -68,7 +68,11 @@ class AccountListVM(
     private var selectionJob: Job? = null
     private val mutableSelectionError = MutableStateFlow<AlertDialogState?>(null)
     val selectionError = mutableSelectionError.asStateFlow()
-    private val openAddAccount: () -> Unit = { openOtherAction(viewOnlyNavigator::forwardToAddAccount) }
+    private val openAddAccount: () -> Unit = {
+        openOtherAction { canOpen ->
+            viewModelScope.launch { viewOnlyNavigator.forwardToAddAccount(sourceEntryId, canOpen) }
+        }
+    }
 
     val state: StateFlow<AccountListState> =
         combine(getWalletAccounts.observe(), observeAccountIcon.observeAll(), ::createState)
@@ -138,14 +142,10 @@ class AccountListVM(
                 is ZodlAccount, null -> null
             }
         }
-        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
         if (buildRoute() == null) return
-        openOtherAction {
+        openOtherAction { canOpen ->
             viewModelScope.launch {
-                navigationRouter.commitFrom(
-                    sourceEntryId,
-                    isStillAllowed = { navigationRouter.isAtActivation(origin, continuousForeground = true) },
-                ) {
+                navigationRouter.commitFrom(sourceEntryId, canOpen) {
                     buildRoute()?.let { NavigationCommand.Forward(listOf(it)) }
                 }
             }
@@ -196,10 +196,11 @@ class AccountListVM(
         )
     }
 
-    private fun openOtherAction(action: () -> Unit) {
+    private fun openOtherAction(action: (() -> Boolean) -> Unit) {
         if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
+        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
         cancelSelection()
-        action()
+        action { navigationRouter.isAtActivation(origin, continuousForeground = true) }
     }
 
     private fun onBack() {

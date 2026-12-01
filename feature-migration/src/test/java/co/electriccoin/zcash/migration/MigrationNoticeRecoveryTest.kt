@@ -107,7 +107,7 @@ class MigrationNoticeRecoveryTest {
         hooks.restoreNotificationProgress(owner, this)
         runCurrent()
         verify(exactly = 2) { navigation.finishMigrationProgress(any(), status, any()) }
-        coVerify(exactly = 0) { accounts.selectAccount(any()) }
+        coVerify(exactly = 0) { accounts.selectAccount(any<WalletAccount>()) }
         coVerify(exactly = 0) { marker.store(any<String>(), any()) }
     }
 }

@@ -6,6 +6,7 @@ import androidx.navigation.toRoute
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.ViewOnlyPendingImportMissingException
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepository
@@ -132,7 +133,11 @@ internal class ViewOnlyAccountImporterImpl(
 internal class ViewOnlyNavigatorImpl(
     private val navigationRouter: NavigationRouter,
 ) : ViewOnlyNavigator {
-    override fun forwardToAddAccount() = navigationRouter.forward(AddVKAccountArgs)
+    override suspend fun forwardToAddAccount(sourceEntryId: String?, canOpen: () -> Boolean) {
+        navigationRouter.commitFrom(sourceEntryId, canOpen) {
+            NavigationCommand.Forward(listOf(AddVKAccountArgs))
+        }
+    }
 
     override fun forwardToImported() = navigationRouter.forward(ImportedVKArgs)
 

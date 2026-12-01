@@ -6608,7 +6608,7 @@ index 459ac8e4e..d6e9cae44 100644
 +    testImplementation(libs.androidx.compose.test.junit)
 +    testImplementation(libs.androidx.compose.test.manifest)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
-index 294506ed1..e260b4051 100644
+index 294506ed1..7bbce3247 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.migration
@@ -6762,7 +6762,7 @@ index 294506ed1..e260b4051 100644
 @@ -179,0 +236,2 @@ class MigrationAppHooksImpl(
 +        }
 +    }
-@@ -181,2 +239,55 @@ class MigrationAppHooksImpl(
+@@ -181,2 +239,45 @@ class MigrationAppHooksImpl(
 -            else -> {
 -                false
 +    private suspend fun notificationDestination(
@@ -6777,19 +6777,9 @@ index 294506ed1..e260b4051 100644
 +        }
 +        if (account == null || !permits()) return null
 +        val replan = if (retiredPlan) replanAccess?.capture(owner) else null
-+        val offerRetry = !retiredPlan && hasPendingTorFailure(owner) && account.isSelected
++        val offerRetry = !retiredPlan && pendingTorFailure.hasPendingFailure(owner) && account.isSelected
 +        val route = if (replan != null) MigrationSetupArgs(owner) else MigrationProgressArgs(owner, offerRetry)
 +        return NoticeDestination(route) { permits() && replan?.invoke() != false }
-+    }
-+
-+    @Suppress("TooGenericExceptionCaught") // Status remains available when the recovery preference cannot be read.
-+    private suspend fun hasPendingTorFailure(owner: String): Boolean = try {
-+        pendingTorFailure.get(owner)
-+    } catch (e: CancellationException) {
-+        throw e
-+    } catch (e: Exception) {
-+        migrationLog("Migration recovery preference unavailable (${e.javaClass.simpleName}).")
-+        false
 +    }
 +
 +    private class NoticeDestination(val route: Any, val canDeliver: () -> Boolean)
@@ -6820,9 +6810,9 @@ index 294506ed1..e260b4051 100644
 +                            !MigrationAccountRetirement.blocks(ownerKey)
 +                    }
 +                }
-@@ -184,0 +296 @@ class MigrationAppHooksImpl(
+@@ -184,0 +286 @@ class MigrationAppHooksImpl(
 +    }
-@@ -186,23 +298,42 @@ class MigrationAppHooksImpl(
+@@ -186,23 +288,42 @@ class MigrationAppHooksImpl(
 -    /**
 -     * Selects the account the tapped notification belongs to (its storage-key id travels in
 -     * [MigrationNotifier.EXTRA_ACCOUNT_KEY_ID]) before the migration screens — which all read the
@@ -6888,12 +6878,12 @@ index 294506ed1..e260b4051 100644
 +        } finally {
 +            if (retirementStarted && !deleted) {
 +                restoreRetirement(accountKeyId, generation)
-@@ -210,4 +340,0 @@ class MigrationAppHooksImpl(
+@@ -210,4 +330,0 @@ class MigrationAppHooksImpl(
 -        }.onFailure {
 -            migrationLog(
 -                "AppHooks: notification account switch failed (${it.message}) — navigating on the selected account."
 -            )
-@@ -217 +344,27 @@ class MigrationAppHooksImpl(
+@@ -217 +334,27 @@ class MigrationAppHooksImpl(
 -    override suspend fun checkRecovery() = checkMigrationRecovery()
 +    private suspend fun restoreRetirement(accountKeyId: String, generation: Long) {
 +        withContext(NonCancellable) {
@@ -6922,7 +6912,7 @@ index 294506ed1..e260b4051 100644
 +            migrationLog("Removed account worker cleanup unavailable (${e.javaClass.simpleName}).")
 +        }
 +    }
-@@ -220,5 +373,17 @@ class MigrationAppHooksImpl(
+@@ -220,5 +363,17 @@ class MigrationAppHooksImpl(
 -        val keys =
 -            accountKeyId?.let { listOf(it) }
 -                ?: runCatching {
@@ -6945,13 +6935,13 @@ index 294506ed1..e260b4051 100644
 +            pendingKeystone.peek(accountKeyId)?.let { pendingKeystone.clear(accountKeyId, it) }
 +            listOf(accountKeyId)
 +        }
-@@ -226 +391,2 @@ class MigrationAppHooksImpl(
+@@ -226 +381,2 @@ class MigrationAppHooksImpl(
 -            MigrationScheduler(context).cancel(key)
 +            if (accountKeyId == null) scheduler.cancelAndWait(key) else scheduler.cancel(key)
 +            withContext(Dispatchers.IO) { MigrationWorkerHeartbeat.clearRemovalPending(context, key) }
-@@ -227,0 +394 @@ class MigrationAppHooksImpl(
+@@ -227,0 +384 @@ class MigrationAppHooksImpl(
 +            migrationNotifier.cancelStepDue(key)
-@@ -229,6 +396 @@ class MigrationAppHooksImpl(
+@@ -229,6 +386 @@ class MigrationAppHooksImpl(
 -        // Belt-and-braces (wallet reset): WorkManager auto-tags every request with its worker
 -        // class name, so a tag sweep also catches jobs whose account key we can no longer resolve.
 -        if (accountKeyId == null) {
@@ -6959,12 +6949,22 @@ index 294506ed1..e260b4051 100644
 -            wm.cancelAllWorkByTag(MigrationWorker::class.java.name)
 -        }
 +        if (accountKeyId == null) migrationNotifier.cancelWalletMigrationNotices()
-@@ -236,0 +399,4 @@ class MigrationAppHooksImpl(
+@@ -236,0 +389,4 @@ class MigrationAppHooksImpl(
 +
 +    private companion object {
 +        val ACCOUNT_KEY = Regex("[0-9a-fA-F]{32}")
 +    }
-@@ -238,0 +405,16 @@ class MigrationAppHooksImpl(
+@@ -238,0 +395,26 @@ class MigrationAppHooksImpl(
++@Suppress("TooGenericExceptionCaught") // Status remains available when the recovery preference cannot be read.
++private suspend fun PendingMigrationTorFailureStorageProvider.hasPendingFailure(owner: String): Boolean = try {
++    get(owner)
++} catch (e: CancellationException) {
++    throw e
++} catch (e: Exception) {
++    migrationLog("Migration recovery preference unavailable (${e.javaClass.simpleName}).")
++    false
++}
++
 +private suspend fun WalletWriteAccess.removeHardwareAccount(
 +    context: Context,
 +    accountKeyId: String,
@@ -14967,7 +14967,7 @@ index 000000000..ae2b82ed3
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationNoticeRecoveryTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationNoticeRecoveryTest.kt
 new file mode 100644
-index 000000000..9f90e7f42
+index 000000000..dbeacb7fb
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationNoticeRecoveryTest.kt
 @@ -0,0 +1,113 @@
@@ -15080,7 +15080,7 @@ index 000000000..9f90e7f42
 +        hooks.restoreNotificationProgress(owner, this)
 +        runCurrent()
 +        verify(exactly = 2) { navigation.finishMigrationProgress(any(), status, any()) }
-+        coVerify(exactly = 0) { accounts.selectAccount(any()) }
++        coVerify(exactly = 0) { accounts.selectAccount(any<WalletAccount>()) }
 +        coVerify(exactly = 0) { marker.store(any<String>(), any()) }
 +    }
 +}
@@ -22858,29 +22858,30 @@ index 3fcfe6745..73737305c 100644
 +            }
 +        }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
-index 38c9b840b..d5d92afe6 100644
+index 38c9b840b..b1aa4b3e9 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.BlockHeight
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -7,0 +9 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +9,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -9,0 +12 @@ import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositor
+@@ -9,0 +13 @@ import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositor
 +import co.electriccoin.zcash.ui.common.usecase.ImportViewOnlyAccountUseCase
-@@ -15,0 +19 @@ import co.electriccoin.zcash.ui.dialogComposable
+@@ -15,0 +20 @@ import co.electriccoin.zcash.ui.dialogComposable
 +import co.electriccoin.zcash.ui.screen.connecthw.CommittedEnrollmentBirthday
-@@ -30,0 +35 @@ import co.electriccoin.zcash.ui.screen.viewingkey.scan.ScanVKScreen
+@@ -30,0 +36 @@ import co.electriccoin.zcash.ui.screen.viewingkey.scan.ScanVKScreen
 +import kotlinx.coroutines.flow.map
-@@ -98,0 +104 @@ internal class ViewOnlyAccountImporterImpl(
+@@ -98,0 +105 @@ internal class ViewOnlyAccountImporterImpl(
 +    private val importViewOnlyAccount: ImportViewOnlyAccountUseCase,
-@@ -99,0 +106,6 @@ internal class ViewOnlyAccountImporterImpl(
+@@ -99,0 +107,6 @@ internal class ViewOnlyAccountImporterImpl(
 +    override val committedBirthdays = pendingImportRepository.pendingImport.map {
 +        it?.committedBirthday
 +    }
 +
 +    override fun committedBirthday() = pendingImportRepository.get()?.committedBirthday
 +
-@@ -102 +114,13 @@ internal class ViewOnlyAccountImporterImpl(
+@@ -102 +115,13 @@ internal class ViewOnlyAccountImporterImpl(
 -    override fun continueWithBirthday(birthday: BlockHeight?) {
 +    override fun continueWithBirthday(birthday: BlockHeight?, sourceEntryId: String?) {
 +        val pending = pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException()
@@ -22895,18 +22896,25 @@ index 38c9b840b..d5d92afe6 100644
 +    }
 +
 +    override suspend fun finishImport(sourceEntryId: String?) {
-@@ -104,2 +128 @@ internal class ViewOnlyAccountImporterImpl(
+@@ -104,2 +129 @@ internal class ViewOnlyAccountImporterImpl(
 -        pendingImportRepository.set(pending.copy(birthday = birthday))
 -        navigationRouter.forward(NameVKArgs)
 +        if (pending.importedAccount != null) importViewOnlyAccount(sourceEntryId)
-@@ -124,3 +147,3 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
+@@ -112 +136,5 @@ internal class ViewOnlyNavigatorImpl(
+-    override fun forwardToAddAccount() = navigationRouter.forward(AddVKAccountArgs)
++    override suspend fun forwardToAddAccount(sourceEntryId: String?, canOpen: () -> Boolean) {
++        navigationRouter.commitFrom(sourceEntryId, canOpen) {
++            NavigationCommand.Forward(listOf(AddVKAccountArgs))
++        }
++    }
+@@ -124,3 +152,3 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
 -            composable<ImportVKArgs> { ImportVKScreen() }
 -            composable<ScanVKArgs> { ScanVKScreen() }
 -            composable<NameVKArgs> { NameVKScreen() }
 +            composable<ImportVKArgs> { ImportVKScreen(it.id) }
 +            composable<ScanVKArgs> { ScanVKScreen(it.id) }
 +            composable<NameVKArgs> { NameVKScreen(it.id) }
-@@ -129 +152 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
+@@ -129 +157 @@ internal class ViewOnlyNavContributorImpl : ViewOnlyNavContributor {
 -            dialogComposable<RemoveVKAccountArgs> { RemoveVKAccountScreen(it.toRoute()) }
 +            dialogComposable<RemoveVKAccountArgs> { RemoveVKAccountScreen(it.toRoute(), it.id) }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/di/FeatureViewingKeyModule.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/di/FeatureViewingKeyModule.kt
@@ -24781,6 +24789,102 @@ index a559fccaa..63dabc47e 100644
 +        verify(exactly = 0) { navigationRouter.replace(any()) }
 +    }
 +
+diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewOnlyNavigatorTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewOnlyNavigatorTest.kt
+new file mode 100644
+index 000000000..71dd39358
+--- /dev/null
++++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewOnlyNavigatorTest.kt
+@@ -0,0 +1,90 @@
++package co.electriccoin.zcash.viewingkey
++
++import android.app.Activity
++import androidx.navigation.NavBackStackEntry
++import androidx.navigation.NavHostController
++import co.electriccoin.zcash.ui.CustomNavigationCommand
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationRouterImpl
++import co.electriccoin.zcash.ui.NavigatorImpl
++import co.electriccoin.zcash.ui.design.KeyboardManager
++import co.electriccoin.zcash.ui.screen.viewingkey.addaccount.AddVKAccountArgs
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.verify
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class ViewOnlyNavigatorTest {
++    @Test
++    fun addAccountCommitsOnlyForTheStillAuthorizedOrigin() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        try {
++            for (change in PendingChange.entries) {
++                val origin = entry("wallet-list")
++                val scanner = entry("scanner")
++                val addAccount = entry("add-account")
++                var currentEntry = origin
++                var appAccess = true
++                var sameVisit = true
++                val controller = mockk<NavHostController> {
++                    every { currentBackStackEntry } answers { currentEntry }
++                    every { navigate(AddVKAccountArgs) } answers { currentEntry = addAccount }
++                }
++                val router = NavigationRouterImpl()
++                val navigator = NavigatorImpl(
++                    activity = mockk<Activity>(),
++                    navController = controller,
++                    keyboardManager = KeyboardManager(isOpen = false, rootSoftwareKeyboardController = null),
++                    canCommitOwnedNavigation = { appAccess },
++                )
++                val accepted = CompletableDeferred<Unit>()
++                val resume = CompletableDeferred<Unit>()
++                val pipeline = backgroundScope.launch {
++                    router.observePipeline().collect { command ->
++                        accepted.complete(Unit)
++                        resume.await()
++                        when (command) {
++                            is CustomNavigationCommand -> navigator.executeCommand(command)
++                            is NavigationCommand -> navigator.executeCommand(command)
++                        }
++                    }
++                }
++                val request = async { ViewOnlyNavigatorImpl(router).forwardToAddAccount(origin.id) { sameVisit } }
++                runCurrent()
++                assertTrue(accepted.isCompleted)
++
++                when (change) {
++                    PendingChange.NONE -> Unit
++                    PendingChange.REPLACED -> currentEntry = scanner
++                    PendingChange.RELOCKED -> appAccess = false
++                    PendingChange.REENTERED -> sameVisit = false
++                }
++                resume.complete(Unit)
++                request.await()
++                val shouldOpen = change == PendingChange.NONE
++                verify(exactly = if (shouldOpen) 1 else 0) { controller.navigate(AddVKAccountArgs) }
++                if (!shouldOpen) assertEquals(if (change == PendingChange.REPLACED) scanner else origin, currentEntry)
++                pipeline.cancel()
++            }
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++
++    private fun entry(entryId: String) = mockk<NavBackStackEntry> { every { id } returns entryId }
++
++    private enum class PendingChange { NONE, REPLACED, RELOCKED, REENTERED }
++}
 diff --git a/gradle.properties b/gradle.properties
 index ec56161b5..9fc9220e1 100644
 --- a/gradle.properties
@@ -67140,13 +67244,18 @@ index 7e103c534..f8a9ba3b7 100644
 +    READY,
 +    UNAVAILABLE,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewonly/ViewOnlyContracts.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewonly/ViewOnlyContracts.kt
-index e348d65c6..b0b716bd6 100644
+index e348d65c6..6fdcd40f8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewonly/ViewOnlyContracts.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/viewonly/ViewOnlyContracts.kt
 @@ -6,0 +7 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 +import co.electriccoin.zcash.ui.screen.connecthw.CommittedEnrollmentBirthday
 @@ -7,0 +9 @@ import co.electriccoin.zcash.ui.screen.connecthw.HWWalletBranding
 +import kotlinx.coroutines.flow.Flow
+@@ -20,2 +22,2 @@ interface ViewOnlyNavigator {
+-    /** Opens the "Add Account" options sheet from the Wallets & Hardware screen. */
+-    fun forwardToAddAccount()
++    /** Opens Add Account while the originating Wallets & Hardware visit still owns navigation. */
++    suspend fun forwardToAddAccount(sourceEntryId: String?, canOpen: () -> Boolean)
 @@ -44,0 +47,3 @@ interface ViewOnlyAccountImporter {
 +    val committedBirthdays: Flow<CommittedEnrollmentBirthday?>
 +
@@ -67355,7 +67464,7 @@ index 9e30ea23f..8d19fc756 100644
 - */
 +/** The wallet sections, in display order. */
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
-index cf6e70098..ad5f77363 100644
+index cf6e70098..2899b894a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 @@ -6,0 +7,2 @@ import cash.z.ecc.android.sdk.model.AccountUuid
@@ -67394,12 +67503,16 @@ index cf6e70098..ad5f77363 100644
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
-@@ -43,0 +68,4 @@ class AccountListVM(
+@@ -43,0 +68,8 @@ class AccountListVM(
 +    private var selectionJob: Job? = null
 +    private val mutableSelectionError = MutableStateFlow<AlertDialogState?>(null)
 +    val selectionError = mutableSelectionError.asStateFlow()
-+    private val openAddAccount: () -> Unit = { openOtherAction(viewOnlyNavigator::forwardToAddAccount) }
-@@ -47 +75,8 @@ class AccountListVM(
++    private val openAddAccount: () -> Unit = {
++        openOtherAction { canOpen ->
++            viewModelScope.launch { viewOnlyNavigator.forwardToAddAccount(sourceEntryId, canOpen) }
++        }
++    }
+@@ -47 +79,8 @@ class AccountListVM(
 -            .stateIn(viewModel = this, initialValue = createState(null, emptyMap()))
 +            .stateIn(
 +                viewModel = this,
@@ -67409,11 +67522,11 @@ index cf6e70098..ad5f77363 100644
 +                    replayExpirationMillis = 0,
 +                ),
 +            )
-@@ -61,2 +96 @@ class AccountListVM(
+@@ -61,2 +100 @@ class AccountListVM(
 -            onKeystonePromoClick = ::onKeystonePromoClick,
 -            onAddAccountClick = ::onAddAccountClick,
 +            onAddAccountClick = openAddAccount,
-@@ -90,20 +124,2 @@ class AccountListVM(
+@@ -90,20 +128,2 @@ class AccountListVM(
 -                onAccountClicks.getOrPut(account.sdkAccount.accountUuid) {
 -                    onAccountClick(account.sdkAccount.accountUuid)
 -                },
@@ -67436,12 +67549,12 @@ index cf6e70098..ad5f77363 100644
 -                    }
 +                account.sdkAccount.accountUuid.let { uuid ->
 +                    onAccountClicks.getOrPut(uuid) { { selectAccount(uuid) } }
-@@ -110,0 +127,4 @@ class AccountListVM(
+@@ -110,0 +131,4 @@ class AccountListVM(
 +            onOptionsClick = if (account is ZodlAccount) null else {
 +                val uuid = account.sdkAccount.accountUuid
 +                onOptionsClicks.getOrPut(uuid) { { openOptions(uuid) } }
 +            },
-@@ -112,0 +133,22 @@ class AccountListVM(
+@@ -112,0 +137,18 @@ class AccountListVM(
 +    private fun openOptions(uuid: AccountUuid) {
 +        val buildRoute = {
 +            when (getWalletAccounts.observe().value?.firstOrNull { it.sdkAccount.accountUuid == uuid }) {
@@ -67450,14 +67563,10 @@ index cf6e70098..ad5f77363 100644
 +                is ZodlAccount, null -> null
 +            }
 +        }
-+        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
 +        if (buildRoute() == null) return
-+        openOtherAction {
++        openOtherAction { canOpen ->
 +            viewModelScope.launch {
-+                navigationRouter.commitFrom(
-+                    sourceEntryId,
-+                    isStillAllowed = { navigationRouter.isAtActivation(origin, continuousForeground = true) },
-+                ) {
++                navigationRouter.commitFrom(sourceEntryId, canOpen) {
 +                    buildRoute()?.let { NavigationCommand.Forward(listOf(it)) }
 +                }
 +            }
@@ -67523,31 +67632,32 @@ index cf6e70098..ad5f77363 100644
 +            onDismissRequest = dismiss,
 +        )
 +    }
-@@ -141,5 +199,5 @@ class AccountListVM(
+@@ -141,5 +199,6 @@ class AccountListVM(
 -    /**
 -     * Opens the "Add Account" options, which offer a hardware wallet only while a vendor is still
 -     * unconnected and always offer importing a viewing key.
 -     */
 -    private fun onAddAccountClick() = viewOnlyNavigator.forwardToAddAccount()
-+    private fun openOtherAction(action: () -> Unit) {
++    private fun openOtherAction(action: (() -> Boolean) -> Unit) {
 +        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
++        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
 +        cancelSelection()
-+        action()
++        action { navigationRouter.isAtActivation(origin, continuousForeground = true) }
 +    }
-@@ -147 +205,4 @@ class AccountListVM(
+@@ -147 +206,4 @@ class AccountListVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        cancelSelection()
 +        navigationRouter.backFrom(sourceEntryId)
 +    }
-@@ -149,2 +210,4 @@ class AccountListVM(
+@@ -149,2 +211,4 @@ class AccountListVM(
 -    companion object {
 -        const val KEYSTONE_PROMO_URL = "https://keyst.one/shop/products/keystone-3-pro?discount=Zodl"
 +    private fun cancelSelection() {
 +        selectionJob?.cancel()
 +        mutableSelectionError.value = null
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -151,0 +215 @@ class AccountListVM(
+@@ -151,0 +216 @@ class AccountListVM(
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListView.kt
 index 9f381262b..6d970b7ba 100644
@@ -116043,7 +116153,7 @@ index 000000000..d111ace9b
 +    fun encoded(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
-index 708658383..d04f171b7 100644
+index 708658383..4a97fe495 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 @@ -7,0 +8,2 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -116219,6 +116329,9 @@ index 708658383..d04f171b7 100644
 +            coVerify(exactly = 0) { selectWalletAccount.selectIfAllowed(any(), any()) }
 @@ -500 +552,0 @@ class AccountListVMTest {
 -            assertNull(state.keystonePromo)
+@@ -524 +576 @@ class AccountListVMTest {
+-            verify(exactly = 1) { viewOnlyNavigator.forwardToAddAccount() }
++            coVerify(exactly = 1) { viewOnlyNavigator.forwardToAddAccount(null, any()) }
 @@ -606,0 +659 @@ class AccountListVMTest {
 +        sourceEntryId: String? = null,
 @@ -615,8 +668 @@ class AccountListVMTest {
