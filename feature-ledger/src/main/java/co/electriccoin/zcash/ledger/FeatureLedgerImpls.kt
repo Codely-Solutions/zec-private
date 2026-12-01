@@ -6,6 +6,7 @@ import androidx.navigation.toRoute
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
 import co.electriccoin.zcash.ui.common.ledger.LedgerNavContributor
@@ -68,9 +69,11 @@ class LedgerNavigatorImpl(
     /**
      * Opens the connect flow to add a Ledger, so no account is left as the target of pairing again.
      */
-    override fun forwardToConnect() {
-        ledgerRepairTargetRepository.clear()
-        navigationRouter.forward(LedgerConnectArgs)
+    override suspend fun forwardToConnect(sourceEntryId: String?, canConnect: () -> Boolean) {
+        navigationRouter.commitFrom(sourceEntryId, canConnect) {
+            ledgerRepairTargetRepository.clear()
+            NavigationCommand.Forward(listOf(LedgerConnectArgs))
+        }
     }
 
     override fun forwardToConnected() = navigationRouter.forward(LedgerConnectedArgs)

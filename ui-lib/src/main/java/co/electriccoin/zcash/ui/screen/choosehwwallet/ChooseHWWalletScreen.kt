@@ -5,10 +5,11 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 @Composable
-fun ChooseHWWalletScreen() {
-    val vm = koinViewModel<ChooseHWWalletVM>()
+fun ChooseHWWalletScreen(sourceEntryId: String) {
+    val vm = koinViewModel<ChooseHWWalletVM> { parametersOf(sourceEntryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     ChooseHWWalletView(state)
 }

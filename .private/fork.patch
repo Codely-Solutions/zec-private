@@ -2064,22 +2064,23 @@ index d6c40f3d0..8c99c403d 100644
 +    testImplementation(libs.androidx.compose.test.junit)
 +    testImplementation(libs.androidx.compose.test.manifest)
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ledger/FeatureLedgerImpls.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ledger/FeatureLedgerImpls.kt
-index e25b11096..f526eebc6 100644
+index e25b11096..34c840c2a 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ledger/FeatureLedgerImpls.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ledger/FeatureLedgerImpls.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.model.BlockHeight
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -7,0 +9 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +9,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -10,0 +13 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerNavigator
+@@ -10,0 +14 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerNavigator
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentAccess
-@@ -16,0 +20 @@ import co.electriccoin.zcash.ui.screen.connectledger.connect.LedgerConnectScreen
+@@ -16,0 +21 @@ import co.electriccoin.zcash.ui.screen.connectledger.connect.LedgerConnectScreen
 +import co.electriccoin.zcash.ui.screen.connecthw.CommittedEnrollmentBirthday
-@@ -28,0 +33 @@ import co.electriccoin.zcash.ui.screen.signledgertransaction.LedgerSignScreen
+@@ -28,0 +34 @@ import co.electriccoin.zcash.ui.screen.signledgertransaction.LedgerSignScreen
 +import kotlinx.coroutines.flow.combine
-@@ -32,0 +38 @@ class LedgerAccountImporterImpl(
+@@ -32,0 +39 @@ class LedgerAccountImporterImpl(
 +    private val walletEnrollment: WalletEnrollmentAccess,
-@@ -34 +40,10 @@ class LedgerAccountImporterImpl(
+@@ -34 +41,8 @@ class LedgerAccountImporterImpl(
 -    override fun hasPendingPairing(): Boolean = ledgerPairingRepository.get() != null
 +    override val committedBirthdays =
 +        combine(ledgerPairingRepository.imported, walletEnrollment.ownershipChanges) { _, _ ->
@@ -2089,26 +2090,35 @@ index e25b11096..f526eebc6 100644
 +    override fun committedBirthday() = currentPairing()
 +        ?.let(ledgerPairingRepository::importedAccount)
 +        ?.let { CommittedEnrollmentBirthday(it.birthday, it.account) }
-+
-+    override fun hasPendingPairing(): Boolean = currentPairing() != null
-@@ -36 +51,6 @@ class LedgerAccountImporterImpl(
+@@ -36 +50,8 @@ class LedgerAccountImporterImpl(
 -    override suspend fun importAccount(birthday: BlockHeight?) = createLedgerAccount(birthday)
++    override fun hasPendingPairing(): Boolean = currentPairing() != null
++
 +    private fun currentPairing() = ledgerPairingRepository.get()?.takeIf { pairing ->
 +        ledgerPairingRepository.owner(pairing)?.let(walletEnrollment::permits) == true
 +    }
 +
 +    override suspend fun importAccount(birthday: BlockHeight?, sourceEntryId: String?) =
 +        createLedgerAccount(birthday, sourceEntryId)
-@@ -43 +63,4 @@ class LedgerNavigatorImpl(
+@@ -43 +64,4 @@ class LedgerNavigatorImpl(
 -    override fun forwardToSign() = navigationRouter.forward(LedgerSignArgs)
 +    override fun forwardToSign(sourceEntryId: String?, canSign: () -> Boolean) =
 +        navigationRouter.stageResultFrom(sourceEntryId, canSign) {
 +            NavigationCommand.Forward(listOf(LedgerSignArgs))
 +        }
-@@ -59 +82 @@ class LedgerNavContributorImpl : LedgerNavContributor {
+@@ -48,3 +72,5 @@ class LedgerNavigatorImpl(
+-    override fun forwardToConnect() {
+-        ledgerRepairTargetRepository.clear()
+-        navigationRouter.forward(LedgerConnectArgs)
++    override suspend fun forwardToConnect(sourceEntryId: String?, canConnect: () -> Boolean) {
++        navigationRouter.commitFrom(sourceEntryId, canConnect) {
++            ledgerRepairTargetRepository.clear()
++            NavigationCommand.Forward(listOf(LedgerConnectArgs))
++        }
+@@ -59 +85 @@ class LedgerNavContributorImpl : LedgerNavContributor {
 -            dialogComposable<LedgerSignArgs> { LedgerSignScreen() }
 +            dialogComposable<LedgerSignArgs> { LedgerSignScreen(it.id) }
-@@ -62,3 +85,3 @@ class LedgerNavContributorImpl : LedgerNavContributor {
+@@ -62,3 +88,3 @@ class LedgerNavContributorImpl : LedgerNavContributor {
 -            composable<LedgerDeviceScanArgs> { LedgerDeviceScanScreen() }
 -            composable<LedgerOpenAppArgs> { LedgerOpenAppScreen(it.toRoute()) }
 -            composable<LedgerHandshakeArgs> { LedgerHandshakeScreen() }
@@ -4303,6 +4313,65 @@ index af5bff4d4..087642f1d 100644
 @@ -125 +136 @@ class LedgerKoinGraphSmokeTest {
 -        koin.koin.get<LedgerSignVM>()
 +        koin.koin.get<LedgerSignVM> { parametersOf("fixture-sign-entry") }
+diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ledger/LedgerNavigatorTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ledger/LedgerNavigatorTest.kt
+new file mode 100644
+index 000000000..0ca49794b
+--- /dev/null
++++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ledger/LedgerNavigatorTest.kt
+@@ -0,0 +1,53 @@
++package co.electriccoin.zcash.ledger
++
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.CustomNavigationCommand
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationRouterImpl
++import co.electriccoin.zcash.ui.common.repository.LedgerRepairTargetRepository
++import co.electriccoin.zcash.ui.screen.connectledger.connect.LedgerConnectArgs
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.verify
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.channels.Channel
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.runTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertIs
++import kotlin.test.assertNull
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class LedgerNavigatorTest {
++    @Test
++    fun openingConnectClearsRepairTargetOnlyForTheAdmittedPicker() = runTest {
++        val router = NavigationRouterImpl()
++        val owner = router.registerEntryObserver()
++        val repairs = mockk<LedgerRepairTargetRepository>(relaxed = true)
++        val navigator = LedgerNavigatorImpl(router, repairs)
++        val entry = mockk<NavBackStackEntry> { every { id } returns "picker" }
++        val commands = Channel<CustomNavigationCommand>()
++        owner.update(ActiveNavigationEntry("picker", null))
++        try {
++            backgroundScope.launch { router.observePipeline().collect { commands.send(it as CustomNavigationCommand) } }
++            var eligible = true
++            val revoked = launch { navigator.forwardToConnect("picker") { eligible } }
++            val pending = commands.receive()
++            eligible = false
++            assertNull(pending.block(entry))
++            revoked.join()
++            verify(exactly = 0) { repairs.clear() }
++
++            val accepted = launch { navigator.forwardToConnect("picker") { true } }
++            val command = assertIs<NavigationCommand.ForEntry>(commands.receive().block(entry))
++            assertEquals(NavigationCommand.Forward(listOf(LedgerConnectArgs)), command.buildCommand())
++            command.acknowledge(true)
++            accepted.join()
++            verify(exactly = 1) { repairs.clear() }
++        } finally {
++            owner.close()
++        }
++    }
++}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/datasource/LedgerSigningDataSourceTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/datasource/LedgerSigningDataSourceTest.kt
 index 353b7220a..053d53844 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/datasource/LedgerSigningDataSourceTest.kt
@@ -22566,8 +22635,40 @@ index 485c76fdd..25ec377aa 100644
 -    val vm = koinViewModel<AddVKAccountVM>()
 +internal fun AddVKAccountScreen(sourceEntryId: String) {
 +    val vm = koinViewModel<AddVKAccountVM> { parametersOf(sourceEntryId) }
+diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/addaccount/AddVKAccountState.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/addaccount/AddVKAccountState.kt
+index 2de40bcc6..25f85b0ff 100644
+--- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/addaccount/AddVKAccountState.kt
++++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/addaccount/AddVKAccountState.kt
+@@ -19,0 +20 @@ internal fun WalletOptionsState.Companion.addAccount(
++    isLoading: Boolean = false,
+@@ -30 +31 @@ internal fun WalletOptionsState.Companion.addAccount(
+-            ).takeIf { canConnectHardwareWallet },
++            ).takeIf { !isLoading && canConnectHardwareWallet },
+@@ -37 +38 @@ internal fun WalletOptionsState.Companion.addAccount(
+-            ),
++            ).takeUnless { isLoading },
+@@ -45,0 +47 @@ internal fun WalletOptionsState.Companion.addAccount(
++    isLoading = isLoading,
+@@ -61,5 +62,0 @@ private fun WalletOptionsState.Companion.addAccountPreview(canConnectHardwareWal
+-
+-internal object AddVKAccountTag {
+-    const val CONNECT_HARDWARE_WALLET = "view_only_add_account_connect_hardware_wallet"
+-    const val IMPORT_VIEWING_KEY = "view_only_add_account_import_viewing_key"
+-}
+diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/addaccount/AddVKAccountTag.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/addaccount/AddVKAccountTag.kt
+new file mode 100644
+index 000000000..1a243175e
+--- /dev/null
++++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/addaccount/AddVKAccountTag.kt
+@@ -0,0 +1,6 @@
++package co.electriccoin.zcash.ui.screen.viewingkey.addaccount
++
++internal object AddVKAccountTag {
++    const val CONNECT_HARDWARE_WALLET = "view_only_add_account_connect_hardware_wallet"
++    const val IMPORT_VIEWING_KEY = "view_only_add_account_import_viewing_key"
++}
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/addaccount/AddVKAccountVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/addaccount/AddVKAccountVM.kt
-index 5196e3dc9..845f3a92b 100644
+index 5196e3dc9..4baa457ed 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/addaccount/AddVKAccountVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/addaccount/AddVKAccountVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -22575,49 +22676,70 @@ index 5196e3dc9..845f3a92b 100644
 @@ -5,0 +7,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.backFrom
 +import co.electriccoin.zcash.ui.commitFrom
-@@ -8,0 +12,2 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
+@@ -7 +9,0 @@ import co.electriccoin.zcash.ui.common.model.canConnectHardwareWallet
+-import co.electriccoin.zcash.ui.common.model.stateIn
+@@ -8,0 +11,2 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 +import co.electriccoin.zcash.ui.isAtActivation
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
-@@ -14,0 +20 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -14,0 +19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.SharingStarted
-@@ -17 +22,0 @@ import kotlinx.coroutines.flow.combine
+@@ -17 +22 @@ import kotlinx.coroutines.flow.combine
 -import kotlinx.coroutines.flow.update
-@@ -29 +34 @@ internal class AddVKAccountVM(
--    getWalletAccounts: GetWalletAccountsUseCase,
-+    private val getWalletAccounts: GetWalletAccountsUseCase,
++import kotlinx.coroutines.flow.stateIn
 @@ -30,0 +36 @@ internal class AddVKAccountVM(
 +    private val sourceEntryId: String? = null,
-@@ -43,2 +49,8 @@ internal class AddVKAccountVM(
+@@ -35,0 +42,2 @@ internal class AddVKAccountVM(
++    private val accounts = getWalletAccounts.observe()
++
+@@ -37,12 +45,8 @@ internal class AddVKAccountVM(
+-        combine(getWalletAccounts.observe(), isHidden) { accounts, isHidden ->
+-            if (accounts == null || isHidden) {
+-                null
+-            } else {
+-                WalletOptionsState.addAccount(
+-                    canConnectHardwareWallet = accounts.canConnectHardwareWallet(),
 -                    onConnectHardwareWalletClick = { hideThenReplaceWith(ChooseHWWalletArgs) },
 -                    onImportClick = { hideThenReplaceWith(ImportVKArgs) },
-+                    onConnectHardwareWalletClick = {
-+                        hideThenReplaceWith(ChooseHWWalletArgs) {
-+                            getWalletAccounts.observe().value?.canConnectHardwareWallet() == true
-+                        }
-+                    },
-+                    onImportClick = {
-+                        hideThenReplaceWith(ImportVKArgs) { getWalletAccounts.observe().value != null }
-+                    },
-@@ -48 +60 @@ internal class AddVKAccountVM(
+-                    onBack = ::onBack,
+-                )
+-            }
 -        }.stateIn(this)
-+        }.stateIn(this, started = SharingStarted.Eagerly)
-@@ -50,2 +62,3 @@ internal class AddVKAccountVM(
++        combine(accounts, isHidden) { rows, hidden ->
++            if (hidden) null else createState(loaded = rows != null, canConnect = rows.canConnectHardwareWallet())
++        }.stateIn(
++            scope = viewModelScope,
++            started = SharingStarted.Eagerly,
++            initialValue =
++                createState(loaded = accounts.value != null, canConnect = accounts.value.canConnectHardwareWallet()),
++        )
+@@ -50,2 +54,14 @@ internal class AddVKAccountVM(
 -    private fun hideThenReplaceWith(route: Any) {
 -        if (navigateJob?.isActive == true) return
++    private fun createState(loaded: Boolean, canConnect: Boolean) =
++        WalletOptionsState.addAccount(
++            canConnectHardwareWallet = canConnect,
++            onConnectHardwareWalletClick = {
++                hideThenReplaceWith(ChooseHWWalletArgs) { accounts.value?.canConnectHardwareWallet() == true }
++            },
++            onImportClick = { hideThenReplaceWith(ImportVKArgs) { accounts.value != null } },
++            onBack = ::onBack,
++            isLoading = !loaded,
++        )
++
 +    private fun hideThenReplaceWith(route: Any, eligible: () -> Boolean) {
 +        if (navigateJob?.isActive == true || !navigationRouter.isForegroundAtEntry(sourceEntryId) || !eligible()) return
 +        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
-@@ -54 +67 @@ internal class AddVKAccountVM(
+@@ -54 +70 @@ internal class AddVKAccountVM(
 -                isHidden.update { true }
 +                isHidden.value = true
-@@ -56 +69,5 @@ internal class AddVKAccountVM(
+@@ -56 +72,5 @@ internal class AddVKAccountVM(
 -                navigationRouter.replace(route)
 +                val canOpen = { navigationRouter.isAtActivation(origin, continuousForeground = true) && eligible() }
 +                val delivered = canOpen() && navigationRouter.commitFrom(sourceEntryId, canOpen) {
 +                    NavigationCommand.Replace(listOf(route))
 +                }
 +                if (!delivered) isHidden.value = false
-@@ -62 +79 @@ internal class AddVKAccountVM(
+@@ -62 +82 @@ internal class AddVKAccountVM(
 -        navigationRouter.back()
 +        navigationRouter.backFrom(sourceEntryId)
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKScreen.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKScreen.kt
@@ -23854,7 +23976,7 @@ index 000000000..64a4f00b3
 +    }
 +}
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/AddVKAccountVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/AddVKAccountVMTest.kt
-index ea2908fe8..7318c4a76 100644
+index ea2908fe8..f9c03013c 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/AddVKAccountVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/AddVKAccountVMTest.kt
 @@ -2,0 +3,6 @@ package co.electriccoin.zcash.ui.screen.viewingkey
@@ -23873,7 +23995,26 @@ index ea2908fe8..7318c4a76 100644
 +import kotlinx.coroutines.CompletableDeferred
 @@ -34,0 +45 @@ import kotlin.test.assertNull
 +import kotlin.test.assertTrue
-@@ -140,0 +152,63 @@ class AddVKAccountVMTest {
+@@ -91 +102 @@ class AddVKAccountVMTest {
+-    fun theSheetWaitsForTheAccounts() =
++    fun restoredSheetCanBeDismissedWhileAccountsLoad() =
+@@ -93,2 +104,7 @@ class AddVKAccountVMTest {
+-            val vm = vm(accounts = null)
+-            collect(vm)
++            val accounts = MutableStateFlow<List<WalletAccount>?>(null)
++            val vm = vm(accounts, navigationRouter)
++            val loading = assertNotNull(vm.state.value)
++            assertTrue(loading.isLoading)
++            assertTrue(loading.options.isEmpty())
++            loading.dismissButton.onClick()
++            verify(exactly = 1) { navigationRouter.back() }
+@@ -96 +112,4 @@ class AddVKAccountVMTest {
+-            assertNull(vm.state.value)
++            collect(vm)
++            accounts.value = listOf(mockk<ZodlAccount>())
++            runCurrent()
++            assertEquals(2, assertNotNull(vm.state.value).options.size)
+@@ -140,0 +160,63 @@ class AddVKAccountVMTest {
 +    @Test
 +    fun ownedImportReplacesTheSheetAndRejectsAnInterveningRoute() = runTest {
 +        for (interrupted in listOf(false, true)) {
@@ -23937,11 +24078,11 @@ index ea2908fe8..7318c4a76 100644
 +        assertEquals(1, assertNotNull(vm.state.value).options.size)
 +    }
 +
-@@ -141,0 +216,3 @@ class AddVKAccountVMTest {
+@@ -141,0 +224,3 @@ class AddVKAccountVMTest {
 +        vm(MutableStateFlow(accounts), navigationRouter)
 +
 +    private fun vm(accounts: MutableStateFlow<List<WalletAccount>?>, router: NavigationRouter, entry: String? = null) =
-@@ -144,2 +221,3 @@ class AddVKAccountVMTest {
+@@ -144,2 +229,3 @@ class AddVKAccountVMTest {
 -                mockk<GetWalletAccountsUseCase> { every { observe() } returns MutableStateFlow(accounts) },
 -            navigationRouter = navigationRouter,
 +                mockk<GetWalletAccountsUseCase> { every { observe() } returns accounts },
@@ -25145,6 +25286,107 @@ index a559fccaa..63dabc47e 100644
 +        verify(exactly = 0) { navigationRouter.replace(any()) }
 +    }
 +
+diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/WalletAccountLoadingViewTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/WalletAccountLoadingViewTest.kt
+new file mode 100644
+index 000000000..b9ee22456
+--- /dev/null
++++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/WalletAccountLoadingViewTest.kt
+@@ -0,0 +1,95 @@
++package co.electriccoin.zcash.ui.screen.viewingkey
++
++import android.graphics.Bitmap
++import androidx.compose.ui.semantics.ProgressBarRangeInfo
++import androidx.compose.ui.semantics.SemanticsProperties
++import androidx.compose.ui.test.SemanticsMatcher
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.test.platform.app.InstrumentationRegistry
++import co.electriccoin.zcash.ui.design.theme.AppearanceMode
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.accountlist.options.WalletOptionsState
++import co.electriccoin.zcash.ui.screen.accountlist.options.WalletOptionsView
++import co.electriccoin.zcash.ui.screen.choosehwwallet.ChooseHWWalletState
++import co.electriccoin.zcash.ui.screen.choosehwwallet.ChooseHWWalletView
++import co.electriccoin.zcash.ui.screen.viewingkey.addaccount.AddVKAccountTag
++import co.electriccoin.zcash.ui.screen.viewingkey.addaccount.addAccount
++import co.electriccoin.zcash.viewingkey.R
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import java.io.File
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [28], qualifiers = "en-rUS-w360dp-h640dp-port-xxhdpi")
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class WalletAccountLoadingViewTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun loadingSheetShowsProgressAndDismissWhileAccountActionsAreUnavailable() {
++        var dismissed = false
++        compose.setContent {
++            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
++                WalletOptionsView(
++                    WalletOptionsState.addAccount(
++                        canConnectHardwareWallet = true,
++                        onConnectHardwareWalletClick = { error("Accounts have not loaded") },
++                        onImportClick = { error("Accounts have not loaded") },
++                        onBack = { dismissed = true },
++                        isLoading = true,
++                    )
++                )
++            }
++        }
++        compose.onNodeWithTag(AddVKAccountTag.CONNECT_HARDWARE_WALLET).assertDoesNotExist()
++        compose.onNodeWithTag(AddVKAccountTag.IMPORT_VIEWING_KEY).assertDoesNotExist()
++        compose.onNode(progress).assertIsDisplayed()
++        capture("add-account-loading")
++
++        val dismiss = RuntimeEnvironment.getApplication().getString(R.string.view_only_add_account_dismiss)
++        compose.onNodeWithText(dismiss).assertIsDisplayed().performClick()
++        compose.runOnIdle { assertTrue(dismissed) }
++    }
++
++    @Test
++    fun hardwarePickerShowsProgressWithoutVendorCards() {
++        compose.setContent {
++            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
++                ChooseHWWalletView(ChooseHWWalletState.preview.copy(cards = emptyList(), isLoading = true))
++            }
++        }
++        compose.onNodeWithTag(ChooseHWWalletState.preview.cards.first().testTag).assertDoesNotExist()
++        compose.onNode(progress).assertIsDisplayed()
++        capture("hardware-picker-loading")
++    }
++
++    private fun capture(name: String) {
++        val directory = System.getProperty("private.review.captureDir")?.let(::File) ?: return
++        check(directory.isDirectory || directory.mkdirs())
++        compose.waitForIdle()
++        val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
++        try {
++            File(directory, "$name.png").outputStream().use {
++                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
++            }
++        } finally {
++            bitmap.recycle()
++        }
++    }
++
++    private val progress = SemanticsMatcher.expectValue(
++        SemanticsProperties.ProgressBarRangeInfo,
++        ProgressBarRangeInfo.Indeterminate,
++    )
++}
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewOnlyNavigatorTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewOnlyNavigatorTest.kt
 new file mode 100644
 index 000000000..71dd39358
@@ -48418,7 +48660,7 @@ index a93926c57..ea68e83d9 100644
 +)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..7ba6bbc6c 100644
+index 4b540bea1..9ce28533c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -47,9 +46,0 @@ import co.electriccoin.zcash.ui.screen.colorpicker.ColorPickerScreen
@@ -48496,6 +48738,9 @@ index 4b540bea1..7ba6bbc6c 100644
 @@ -304 +289 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<RequestArgs> { RequestScreen(it.toRoute()) }
 +        composable<RequestArgs> { RequestScreen(it.toRoute(), it.id) }
+@@ -306 +291 @@ fun NavGraphBuilder.walletNavGraph(
+-        composable<ChooseHWWalletArgs> { ChooseHWWalletScreen() }
++        composable<ChooseHWWalletArgs> { ChooseHWWalletScreen(it.id) }
 @@ -308,12 +293 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<HWNewOrActiveArgs>(typeMap = HWWalletEnrollmentNavType.typeMap) {
 -            HWNewOrActiveScreen(it.toRoute())
@@ -50805,7 +51050,7 @@ index 472ac6b96..29614ac9e 100644
 +    return if (fiatInput) floor().takeIf { it.value > 0L } else this
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/ledger/LedgerContracts.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/ledger/LedgerContracts.kt
-index 996645a58..0549bc82d 100644
+index 996645a58..830e86406 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/ledger/LedgerContracts.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/ledger/LedgerContracts.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.ledger
@@ -50862,6 +51107,9 @@ index 996645a58..0549bc82d 100644
 @@ -98 +127 @@ interface LedgerNavigator {
 -    fun forwardToSign()
 +    fun forwardToSign(sourceEntryId: String? = null, canSign: () -> Boolean = { true })
+@@ -101 +130 @@ interface LedgerNavigator {
+-    fun forwardToConnect()
++    suspend fun forwardToConnect(sourceEntryId: String?, canConnect: () -> Boolean)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
 index b7227e48f..e4b3a9d74 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/ActivityMapper.kt
@@ -68141,6 +68389,12 @@ index e4186b701..7358d2b06 100644
 -    val vm = koinViewModel<WalletOptionsVM> { parametersOf(args) }
 +internal fun WalletOptionsScreen(args: WalletOptionsArgs, sourceEntryId: String) {
 +    val vm = koinViewModel<WalletOptionsVM> { parametersOf(args, sourceEntryId) }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsState.kt
+index 3c3f8c36d..b57a89982 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsState.kt
+@@ -23,0 +24 @@ data class WalletOptionsState(
++    val isLoading: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsVM.kt
 index cf2be7691..0f1660d0a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsVM.kt
@@ -68196,6 +68450,18 @@ index cf2be7691..0f1660d0a 100644
 @@ -73 +100 @@ internal class WalletOptionsVM(
 -        navigationRouter.back()
 +        navigationRouter.backFrom(sourceEntryId)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsView.kt
+index e6009258e..1603f8371 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsView.kt
+@@ -9,0 +10 @@ import androidx.compose.foundation.layout.padding
++import androidx.compose.material3.CircularProgressIndicator
+@@ -12,0 +14 @@ import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
+@@ -58,0 +61,3 @@ private fun Content(
++        if (state.isLoading) {
++            CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
++        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookScreen.kt
 index 78b833300..a1497f2d7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookScreen.kt
@@ -68794,6 +69060,103 @@ index aca66bfef..a29e2ec18 100644
 +    }
 +}
 +
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletScreen.kt
+index 81dc0c069..afec24e39 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletScreen.kt
+@@ -7,0 +8 @@ import org.koin.androidx.compose.koinViewModel
++import org.koin.core.parameter.parametersOf
+@@ -10,2 +11,2 @@ import org.koin.androidx.compose.koinViewModel
+-fun ChooseHWWalletScreen() {
+-    val vm = koinViewModel<ChooseHWWalletVM>()
++fun ChooseHWWalletScreen(sourceEntryId: String) {
++    val vm = koinViewModel<ChooseHWWalletVM> { parametersOf(sourceEntryId) }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletState.kt
+index 3f1e828da..5727606da 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletState.kt
+@@ -13,0 +14 @@ data class ChooseHWWalletState(
++    val isLoading: Boolean = false,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletVM.kt
+index 0cd23f2a0..8c24b03cf 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletVM.kt
+@@ -5 +5 @@ import androidx.lifecycle.viewModelScope
+-import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.backFrom
++import co.electriccoin.zcash.ui.commitFrom
+@@ -14,0 +17,2 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.isAtActivation
++import co.electriccoin.zcash.ui.isForegroundAtEntry
+@@ -15,0 +20 @@ import co.electriccoin.zcash.ui.screen.connectkeystone.connect.ConnectKeystoneAr
++import kotlinx.coroutines.Job
+@@ -18 +22,0 @@ import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.WhileSubscribed
+@@ -20,0 +25 @@ import kotlinx.coroutines.flow.stateIn
++import kotlinx.coroutines.launch
+@@ -25,0 +31 @@ class ChooseHWWalletVM(
++    private val sourceEntryId: String? = null,
+@@ -26,0 +33,3 @@ class ChooseHWWalletVM(
++    private val accounts = getWalletAccounts.observe()
++    private var connectJob: Job? = null
++
+@@ -28,2 +37 @@ class ChooseHWWalletVM(
+-        getWalletAccounts
+-            .observe()
++        accounts
+@@ -33,2 +41,2 @@ class ChooseHWWalletVM(
+-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+-                initialValue = createState(getWalletAccounts.observe().value)
++                started = SharingStarted.Eagerly,
++                initialValue = createState(accounts.value)
+@@ -48 +56 @@ class ChooseHWWalletVM(
+-                    ).takeIf { accounts.canConnectKeystone() },
++                    ).takeIf { accounts != null && accounts.canConnectKeystone() },
+@@ -54 +62 @@ class ChooseHWWalletVM(
+-                    ).takeIf { accounts.canConnectLedger() },
++                    ).takeIf { accounts != null && accounts.canConnectLedger() },
+@@ -56,0 +65 @@ class ChooseHWWalletVM(
++            isLoading = accounts == null,
+@@ -59 +68,9 @@ class ChooseHWWalletVM(
+-    private fun onKeystoneClick() = navigationRouter.forward(ConnectKeystoneArgs)
++    private fun onKeystoneClick() = connect({ it.canConnectKeystone() }) { canOpen ->
++        navigationRouter.commitFrom(sourceEntryId, canOpen) {
++            NavigationCommand.Forward(listOf(ConnectKeystoneArgs))
++        }
++    }
++
++    private fun onLedgerClick() = connect({ it.canConnectLedger() }) { canOpen ->
++        ledgerNavigator.forwardToConnect(sourceEntryId, canOpen)
++    }
+@@ -61 +78,12 @@ class ChooseHWWalletVM(
+-    private fun onLedgerClick() = ledgerNavigator.forwardToConnect()
++    private fun connect(
++        eligible: (List<WalletAccount>) -> Boolean,
++        open: suspend (() -> Boolean) -> Unit,
++    ) {
++        if (connectJob?.isActive == true || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
++        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
++        val canOpen = {
++            navigationRouter.isAtActivation(origin, continuousForeground = true) &&
++                accounts.value?.let(eligible) == true
++        }
++        if (canOpen()) connectJob = viewModelScope.launch { open(canOpen) }
++    }
+@@ -63 +91 @@ class ChooseHWWalletVM(
+-    private fun onBack() = navigationRouter.back()
++    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletView.kt
+index 627756aa8..f544d9bc4 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletView.kt
+@@ -14,0 +15 @@ import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.CircularProgressIndicator
+@@ -96,0 +98,3 @@ fun ChooseHWWalletView(state: ChooseHWWalletState) {
++                if (state.isLoading) {
++                    CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
++                }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerState.kt
 index 68f4d521d..cd2d7112a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerState.kt
@@ -117027,6 +117390,86 @@ index 32d01648d..a9e4d875e 100644
 @@ -95 +147 @@ class SpendableBalanceVMTest {
 -            every { loadedBalances } returns BALANCES
 +            every { loadedBalances } returns balances
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletVMTest.kt
+index 032535da4..5e3dc11c7 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletVMTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/choosehwwallet/ChooseHWWalletVMTest.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.choosehwwallet
++import androidx.navigation.NavBackStackEntry
+@@ -5,0 +7,2 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.CustomNavigationCommand
+@@ -6,0 +10 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.NavigationRouterImpl
+@@ -15,0 +20 @@ import co.electriccoin.zcash.ui.screen.connectkeystone.connect.ConnectKeystoneAr
++import io.mockk.coVerify
+@@ -21,0 +27 @@ import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.launch
+@@ -23,0 +30,2 @@ import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
+@@ -28,0 +37,2 @@ import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
+@@ -47,0 +58,12 @@ class ChooseHWWalletVMTest {
++    @Test
++    fun restoredPickerDoesNotOfferVendorsBeforeHydration() {
++        val accounts = MutableStateFlow<List<WalletAccount>?>(null)
++        val vm = vm(accounts)
++        assertTrue(vm.state.value.isLoading)
++        assertTrue(vm.state.value.cards.isEmpty())
++
++        accounts.value = listOf(keystoneAccount())
++        assertFalse(vm.state.value.isLoading)
++        assertEquals(listOf(ChooseHWWalletTag.LEDGER_CARD), vm.state.value.cards.map { it.testTag })
++    }
++
+@@ -118 +140,31 @@ class ChooseHWWalletVMTest {
+-        verify(exactly = 1) { ledgerNavigator.forwardToConnect() }
++        coVerify(exactly = 1) { ledgerNavigator.forwardToConnect(null, any()) }
++    }
++
++    @Test
++    fun staleKeystoneAndLedgerCardsCannotOpenTheConnectionFlow() {
++        val accounts = MutableStateFlow<List<WalletAccount>?>(emptyList())
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val ledger = mockk<LedgerNavigator>(relaxed = true)
++        val cached = vm(accounts, router, ledger).state.value.cards
++        accounts.value = listOf(keystoneAccount(), ledgerAccount())
++        cached.forEach { it.onClick() }
++
++        verify(exactly = 0) { router.forward(any()) }
++        coVerify(exactly = 0) { ledger.forwardToConnect(any(), any()) }
++    }
++
++    @Test
++    fun queuedConnectionRechecksVendorAtDelivery() = runTest {
++        val accounts = MutableStateFlow<List<WalletAccount>?>(emptyList())
++        val router = NavigationRouterImpl()
++        val owner = router.registerEntryObserver()
++        owner.update(ActiveNavigationEntry("picker", null))
++        val entry = mockk<NavBackStackEntry> { every { id } returns "picker" }
++        val commands = mutableListOf<CustomNavigationCommand>()
++        backgroundScope.launch { router.observePipeline().collect { commands += it as CustomNavigationCommand } }
++        val vm = vm(accounts, router, sourceEntryId = "picker")
++        vm.state.value.cards.first().onClick()
++        runCurrent()
++        accounts.value = listOf(keystoneAccount())
++        assertEquals(null, commands.single().block(entry))
++        owner.close()
+@@ -124,0 +177,7 @@ class ChooseHWWalletVMTest {
++    ): ChooseHWWalletVM = vm(MutableStateFlow(accounts), navigationRouter, ledgerNavigator)
++
++    private fun vm(
++        accounts: MutableStateFlow<List<WalletAccount>?>,
++        navigationRouter: NavigationRouter = mockk(relaxed = true),
++        ledgerNavigator: LedgerNavigator = mockk(relaxed = true),
++        sourceEntryId: String? = null,
+@@ -128 +187 @@ class ChooseHWWalletVMTest {
+-                every { observe() } returns MutableStateFlow(accounts)
++                every { observe() } returns accounts
+@@ -133,0 +193 @@ class ChooseHWWalletVMTest {
++            sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVMTest.kt
 new file mode 100644
 index 000000000..b81b57bee

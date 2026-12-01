@@ -376,10 +376,20 @@ class QuoteRecoveryTests(unittest.TestCase):
         tor_runtime = dict(intake, name='Verify and run the staged Tor binary without a download', number=9)
         driver = dict(name='Run isolated testnet acceptance', number=14, status='completed', conclusion='skipped')
         skipped_intake = dict(intake, conclusion='skipped')
+        setup_steps = (
+            'Run actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78',
+            'Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+            'Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333',
+            'Run oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63',
+        )
         for steps, eligible in (
             ([intake, driver], True),
             ([baseline, skipped_intake, driver], True),
             ([tor_runtime, dict(baseline, conclusion='skipped'), skipped_intake, driver], True),
+            *(([dict(intake, name=name, number=number), skipped_intake, driver], True)
+              for number, name in zip((4, 5, 6, 8), setup_steps)),
+            ([dict(intake, name=setup_steps[2], number=6), dict(driver, conclusion='success')], False),
+            ([dict(intake, name='Verify one-use reservation', number=3), skipped_intake, driver], False),
             ([dict(intake, name='Unrecognized prior action'), driver], False),
             ([baseline, intake, driver], False),
             ([intake], False),

@@ -7,7 +7,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.common.model.canConnectHardwareWallet
-import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
@@ -20,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -31,7 +31,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * stack.
  */
 internal class AddVKAccountVM(
-    private val getWalletAccounts: GetWalletAccountsUseCase,
+    getWalletAccounts: GetWalletAccountsUseCase,
     private val navigationRouter: NavigationRouter,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
@@ -39,25 +39,28 @@ internal class AddVKAccountVM(
 
     private var navigateJob: Job? = null
 
+    private val accounts = getWalletAccounts.observe()
+
     val state: StateFlow<WalletOptionsState?> =
-        combine(getWalletAccounts.observe(), isHidden) { accounts, isHidden ->
-            if (accounts == null || isHidden) {
-                null
-            } else {
-                WalletOptionsState.addAccount(
-                    canConnectHardwareWallet = accounts.canConnectHardwareWallet(),
-                    onConnectHardwareWalletClick = {
-                        hideThenReplaceWith(ChooseHWWalletArgs) {
-                            getWalletAccounts.observe().value?.canConnectHardwareWallet() == true
-                        }
-                    },
-                    onImportClick = {
-                        hideThenReplaceWith(ImportVKArgs) { getWalletAccounts.observe().value != null }
-                    },
-                    onBack = ::onBack,
-                )
-            }
-        }.stateIn(this, started = SharingStarted.Eagerly)
+        combine(accounts, isHidden) { rows, hidden ->
+            if (hidden) null else createState(loaded = rows != null, canConnect = rows.canConnectHardwareWallet())
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue =
+                createState(loaded = accounts.value != null, canConnect = accounts.value.canConnectHardwareWallet()),
+        )
+
+    private fun createState(loaded: Boolean, canConnect: Boolean) =
+        WalletOptionsState.addAccount(
+            canConnectHardwareWallet = canConnect,
+            onConnectHardwareWalletClick = {
+                hideThenReplaceWith(ChooseHWWalletArgs) { accounts.value?.canConnectHardwareWallet() == true }
+            },
+            onImportClick = { hideThenReplaceWith(ImportVKArgs) { accounts.value != null } },
+            onBack = ::onBack,
+            isLoading = !loaded,
+        )
 
     private fun hideThenReplaceWith(route: Any, eligible: () -> Boolean) {
         if (navigateJob?.isActive == true || !navigationRouter.isForegroundAtEntry(sourceEntryId) || !eligible()) return

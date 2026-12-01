@@ -288,7 +288,7 @@ fun NavGraphBuilder.walletNavGraph(
         }
         composable<RequestArgs> { RequestScreen(it.toRoute(), it.id) }
         composable<ConnectKeystoneArgs> { ConnectKeystoneScreen() }
-        composable<ChooseHWWalletArgs> { ChooseHWWalletScreen() }
+        composable<ChooseHWWalletArgs> { ChooseHWWalletScreen(it.id) }
         dialogComposable<KeystoneExplainerScreenArgs> { KeystoneExplainerScreen() }
         hardwareEnrollmentScreens()
         composable<KeystoneConnectedArgs> { KeystoneConnectedScreen() }

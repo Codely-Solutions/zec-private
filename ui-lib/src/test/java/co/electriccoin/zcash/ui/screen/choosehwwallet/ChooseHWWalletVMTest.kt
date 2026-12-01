@@ -1,9 +1,13 @@
 package co.electriccoin.zcash.ui.screen.choosehwwallet
 
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.CustomNavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationRouterImpl
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.ledger.LedgerNavigator
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
@@ -13,19 +17,25 @@ import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.connectkeystone.connect.ConnectKeystoneArgs
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 /**
  * The picker offers a vendor's card only while that vendor is unconnected, and each card routes to
@@ -43,6 +53,18 @@ class ChooseHWWalletVMTest {
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun restoredPickerDoesNotOfferVendorsBeforeHydration() {
+        val accounts = MutableStateFlow<List<WalletAccount>?>(null)
+        val vm = vm(accounts)
+        assertTrue(vm.state.value.isLoading)
+        assertTrue(vm.state.value.cards.isEmpty())
+
+        accounts.value = listOf(keystoneAccount())
+        assertFalse(vm.state.value.isLoading)
+        assertEquals(listOf(ChooseHWWalletTag.LEDGER_CARD), vm.state.value.cards.map { it.testTag })
     }
 
     @Test
@@ -115,22 +137,60 @@ class ChooseHWWalletVMTest {
             .onClick()
 
         verify(exactly = 1) { navigationRouter.forward(ConnectKeystoneArgs) }
-        verify(exactly = 1) { ledgerNavigator.forwardToConnect() }
+        coVerify(exactly = 1) { ledgerNavigator.forwardToConnect(null, any()) }
+    }
+
+    @Test
+    fun staleKeystoneAndLedgerCardsCannotOpenTheConnectionFlow() {
+        val accounts = MutableStateFlow<List<WalletAccount>?>(emptyList())
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val ledger = mockk<LedgerNavigator>(relaxed = true)
+        val cached = vm(accounts, router, ledger).state.value.cards
+        accounts.value = listOf(keystoneAccount(), ledgerAccount())
+        cached.forEach { it.onClick() }
+
+        verify(exactly = 0) { router.forward(any()) }
+        coVerify(exactly = 0) { ledger.forwardToConnect(any(), any()) }
+    }
+
+    @Test
+    fun queuedConnectionRechecksVendorAtDelivery() = runTest {
+        val accounts = MutableStateFlow<List<WalletAccount>?>(emptyList())
+        val router = NavigationRouterImpl()
+        val owner = router.registerEntryObserver()
+        owner.update(ActiveNavigationEntry("picker", null))
+        val entry = mockk<NavBackStackEntry> { every { id } returns "picker" }
+        val commands = mutableListOf<CustomNavigationCommand>()
+        backgroundScope.launch { router.observePipeline().collect { commands += it as CustomNavigationCommand } }
+        val vm = vm(accounts, router, sourceEntryId = "picker")
+        vm.state.value.cards.first().onClick()
+        runCurrent()
+        accounts.value = listOf(keystoneAccount())
+        assertEquals(null, commands.single().block(entry))
+        owner.close()
     }
 
     private fun vm(
         accounts: List<WalletAccount>?,
         navigationRouter: NavigationRouter = mockk(relaxed = true),
         ledgerNavigator: LedgerNavigator = mockk(relaxed = true),
+    ): ChooseHWWalletVM = vm(MutableStateFlow(accounts), navigationRouter, ledgerNavigator)
+
+    private fun vm(
+        accounts: MutableStateFlow<List<WalletAccount>?>,
+        navigationRouter: NavigationRouter = mockk(relaxed = true),
+        ledgerNavigator: LedgerNavigator = mockk(relaxed = true),
+        sourceEntryId: String? = null,
     ): ChooseHWWalletVM {
         val getWalletAccounts =
             mockk<GetWalletAccountsUseCase> {
-                every { observe() } returns MutableStateFlow(accounts)
+                every { observe() } returns accounts
             }
         return ChooseHWWalletVM(
             getWalletAccounts = getWalletAccounts,
             navigationRouter = navigationRouter,
             ledgerNavigator = ledgerNavigator,
+            sourceEntryId = sourceEntryId,
         )
     }
 

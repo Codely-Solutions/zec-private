@@ -11,6 +11,7 @@ data class ChooseHWWalletState(
     val subtitle: StringResource,
     val cards: List<HWWalletCardState>,
     val onBack: () -> Unit,
+    val isLoading: Boolean = false,
 ) {
     companion object {
         val preview =

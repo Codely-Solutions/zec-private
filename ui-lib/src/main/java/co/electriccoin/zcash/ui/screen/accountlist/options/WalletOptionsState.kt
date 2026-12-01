@@ -21,6 +21,7 @@ data class WalletOptionsState(
     val options: List<WalletOptionState>,
     val dismissButton: ButtonState,
     override val onBack: () -> Unit,
+    val isLoading: Boolean = false,
 ) : ModalBottomSheetState {
     companion object {
         val preview: WalletOptionsState = preview(isLedger = false)

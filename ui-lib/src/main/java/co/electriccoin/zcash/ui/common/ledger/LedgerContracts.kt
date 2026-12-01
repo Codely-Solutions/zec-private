@@ -127,7 +127,7 @@ interface LedgerNavigator {
     fun forwardToSign(sourceEntryId: String? = null, canSign: () -> Boolean = { true })
 
     /** Starts connecting a Ledger (the Choose Hardware Wallet entry point). */
-    fun forwardToConnect()
+    suspend fun forwardToConnect(sourceEntryId: String?, canConnect: () -> Boolean)
 
     /** Shows the Ledger connected screen (after Keep Open on the birthday path). */
     fun forwardToConnected()

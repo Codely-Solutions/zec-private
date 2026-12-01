@@ -99,12 +99,20 @@ class AddVKAccountVMTest {
         }
 
     @Test
-    fun theSheetWaitsForTheAccounts() =
+    fun restoredSheetCanBeDismissedWhileAccountsLoad() =
         runTest {
-            val vm = vm(accounts = null)
-            collect(vm)
+            val accounts = MutableStateFlow<List<WalletAccount>?>(null)
+            val vm = vm(accounts, navigationRouter)
+            val loading = assertNotNull(vm.state.value)
+            assertTrue(loading.isLoading)
+            assertTrue(loading.options.isEmpty())
+            loading.dismissButton.onClick()
+            verify(exactly = 1) { navigationRouter.back() }
 
-            assertNull(vm.state.value)
+            collect(vm)
+            accounts.value = listOf(mockk<ZodlAccount>())
+            runCurrent()
+            assertEquals(2, assertNotNull(vm.state.value).options.size)
         }
 
     @Test

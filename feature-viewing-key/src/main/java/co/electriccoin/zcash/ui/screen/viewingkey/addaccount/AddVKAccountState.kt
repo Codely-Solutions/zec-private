@@ -17,6 +17,7 @@ internal fun WalletOptionsState.Companion.addAccount(
     onConnectHardwareWalletClick: () -> Unit,
     onImportClick: () -> Unit,
     onBack: () -> Unit,
+    isLoading: Boolean = false,
 ) = WalletOptionsState(
     title = stringRes(R.string.view_only_add_account),
     options =
@@ -27,14 +28,14 @@ internal fun WalletOptionsState.Companion.addAccount(
                 subtitle = stringRes(R.string.view_only_add_account_hardware_subtitle),
                 testTag = AddVKAccountTag.CONNECT_HARDWARE_WALLET,
                 onClick = onConnectHardwareWalletClick,
-            ).takeIf { canConnectHardwareWallet },
+            ).takeIf { !isLoading && canConnectHardwareWallet },
             WalletOptionState(
                 icon = imageRes(R.drawable.view_only_ic_option_import),
                 title = stringRes(R.string.view_only_add_account_import_title),
                 subtitle = stringRes(R.string.view_only_add_account_import_subtitle),
                 testTag = AddVKAccountTag.IMPORT_VIEWING_KEY,
                 onClick = onImportClick,
-            ),
+            ).takeUnless { isLoading },
         ),
     dismissButton =
         ButtonState(
@@ -43,6 +44,7 @@ internal fun WalletOptionsState.Companion.addAccount(
             onClick = onBack,
         ),
     onBack = onBack,
+    isLoading = isLoading,
 )
 
 internal val WalletOptionsState.Companion.previewAddAccount: WalletOptionsState
@@ -58,8 +60,3 @@ private fun WalletOptionsState.Companion.addAccountPreview(canConnectHardwareWal
         onImportClick = {},
         onBack = {},
     )
-
-internal object AddVKAccountTag {
-    const val CONNECT_HARDWARE_WALLET = "view_only_add_account_connect_hardware_wallet"
-    const val IMPORT_VIEWING_KEY = "view_only_add_account_import_viewing_key"
-}

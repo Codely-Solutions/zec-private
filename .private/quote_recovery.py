@@ -698,8 +698,13 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
 
 
 def wallet_stopped_at_artifact_intake(wallet):
+    # GitHub uses these exact names for the pinned actions in the first wallet job.
     intake_names = {
+        'Run actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78',
+        'Run actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
+        'Run actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333',
         'Verify and run the staged Tor binary without a download',
+        'Run oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63',
         'Retrieve exact private upgrade pair',
         'Fetch bound testnet pair',
     }
