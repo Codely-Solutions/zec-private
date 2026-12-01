@@ -13,6 +13,7 @@ import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.model.TransactionId
 import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
+import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import io.mockk.coEvery
@@ -266,7 +267,7 @@ class MigrationDriveOnceForegroundTest {
     }
 
     @Test
-    fun aSuccessfulCrossingDoesNotRequestTheTxIdOnTheWalletSyncRoute() = runTest {
+    fun aSuccessfulCrossingClearsItsRecoveryFlagWithoutLookingUpTheTxIdOnTheWalletSyncRoute() = runTest {
         val txId = TransactionId.new(ByteArray(32))
         val sync = mockk<Synchronizer>(relaxed = true) {
             every { status } returns MutableStateFlow(Synchronizer.Status.STOPPED)
@@ -283,11 +284,15 @@ class MigrationDriveOnceForegroundTest {
             every { latestObserved } returns null
         }
         val notifier = mockk<co.electriccoin.zcash.ui.common.provider.MigrationNotifier>(relaxed = true)
+        val pending = mockk<PendingMigrationTorFailureStorageProvider> {
+            coEvery { this@mockk.get("crossing-owner") } returns true
+            coEvery { store("crossing-owner", false) } returns Unit
+        }
         val drive = MigrationDriveOnce(
             applicationContext = mockk(relaxed = true),
             migrationNotifier = notifier,
             isMigrationTorEnabledStorageProvider = mockk { coEvery { this@mockk.get("crossing-owner") } returns true },
-            pendingMigrationTorFailureStorageProvider = mockk(),
+            pendingMigrationTorFailureStorageProvider = pending,
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
                 every { isCurrentEngine(sync) } returns true
@@ -303,6 +308,8 @@ class MigrationDriveOnceForegroundTest {
         assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "crossing-owner"))
         coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), true) }
         coVerify(exactly = 1) { activity.stampNow() }
+        coVerify(exactly = 1) { pending.store("crossing-owner", false) }
+        coVerify(exactly = 0) { pending.store(any<Boolean>()) }
         coVerify(exactly = 0) { sync.enhanceTransaction(txId) }
         verify(exactly = 0) { notifier.notifyMigrationComplete(any()) }
     }

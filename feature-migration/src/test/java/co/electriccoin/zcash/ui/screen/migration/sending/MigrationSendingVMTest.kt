@@ -488,13 +488,15 @@ class MigrationSendingVMTest {
         }
 
     @Test
-    fun recoveryRetryUsesCurrentTransferAndTorChoice() = runTest {
-        val (args, accounts) = recoveryOwner()
-        val sdk = recoverySdk(nextTransferId = 1L)
-        vm(sdk, FakeNavigationRouter(), useTor = true, args = args, accounts = accounts)
-        advanceUntilIdle()
-        coVerify(exactly = 1) {
-            sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
+    fun recoveryRetriesTheCurrentTransferOrPreparationUsingTor() = runTest {
+        for (isTransfer in listOf(true, false)) {
+            val (args, accounts) = recoveryOwner()
+            val sdk = recoverySdk(nextTransferId = 1L, isTransfer = isTransfer)
+            vm(sdk, FakeNavigationRouter(), useTor = true, args = args, accounts = accounts)
+            advanceUntilIdle()
+            coVerify(exactly = 1) {
+                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
+            }
         }
     }
 
@@ -615,13 +617,13 @@ class MigrationSendingVMTest {
         return MigrationSendingArgs(account.accountUuid.toStorageKeyId(), 1L, 100L) to accounts
     }
 
-    private fun recoverySdk(nextTransferId: Long) = mockk<OrchardMigrationSdk> {
+    private fun recoverySdk(nextTransferId: Long, isTransfer: Boolean = true) = mockk<OrchardMigrationSdk> {
         coEvery { getMigrationTransferStates() } returns
             MigrationTransferStates(
                 transfers = listOf(
                     MigrationTransferState(
                         id = 1L,
-                        isTransfer = true,
+                        isTransfer = isTransfer,
                         isSent = false,
                         isProved = true,
                         scheduledHeight = 100L,

@@ -8,7 +8,6 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
-import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationPreparation
@@ -121,9 +120,10 @@ class MigrationProgressVM(
 
     private fun recoveryRetry(readout: MigrationLiveReadout): ButtonState? {
         val owner = args.accountKeyId?.takeIf { args.offerRetry }
-        val nextTransfer = readout.states?.transfers?.filter { it.isTransfer && !it.isSent }
-            ?.minByOrNull { it.scheduledHeight }
-        return if (owner != null && nextTransfer?.action == MigrationNextAction.BROADCAST) {
+        val nextTransfer = readout.states?.transfers
+            ?.filter { it.ready && !it.isSent && it.action == MigrationNextAction.BROADCAST }
+            ?.minWithOrNull(compareBy({ it.scheduledHeight }, { it.id }))
+        return if (owner != null && nextTransfer != null) {
             val target =
                 MigrationSendingArgs(
                     accountKeyId = owner,
@@ -133,23 +133,29 @@ class MigrationProgressVM(
                 )
             ButtonState(
                 text = stringRes(DesignR.string.migration_common_retry),
-                onClick = {
-                    viewModelScope.launch {
-                        val selected = getSelectedWalletAccount()
-                        val matches = selected.sdkAccount.accountUuid.toStorageKeyId() == target.accountKeyId
-                        if (!matches || sourceEntryId == null || !navigationRouter.isForegroundAtEntry(sourceEntryId)) {
-                            return@launch
-                        }
-                        val permits = walletActionAccess?.capture(selected) ?: return@launch
-                        val canNavigate = { permits() && navigationRouter.isForegroundAtEntry(sourceEntryId) }
-                        navigationRouter.stageResultFrom(sourceEntryId, canNavigate) {
-                            NavigationCommand.Forward(listOf(sendAuthorization.issue(target, permits)))
-                        }
-                    }
-                },
+                onClick = { requestRetry(target) },
             )
         } else {
             null
+        }
+    }
+
+    private fun requestRetry(target: MigrationSendingArgs) {
+        val origin = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed } ?: return
+        val ownsVisit = {
+            navigationRouter.activeEntry.value?.let {
+                it.id == origin.id && it.foregroundActivation == origin.foregroundActivation && it.hostResumed
+            } == true
+        }
+        viewModelScope.launch {
+            val selected = getSelectedWalletAccount()
+            val matches = selected.sdkAccount.accountUuid.toStorageKeyId() == target.accountKeyId
+            if (!matches || !ownsVisit()) return@launch
+            val permits = walletActionAccess?.capture(selected) ?: return@launch
+            val canNavigate = { permits() && ownsVisit() }
+            navigationRouter.stageResultFrom(origin.id, canNavigate) {
+                NavigationCommand.Forward(listOf(sendAuthorization.issue(target, permits)))
+            }
         }
     }
 

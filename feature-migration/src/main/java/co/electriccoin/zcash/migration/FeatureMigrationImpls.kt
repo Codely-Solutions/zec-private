@@ -168,6 +168,7 @@ class MigrationAppHooksImpl(
     private val appAccess: AppAccessSession,
     private val navigationRouter: NavigationRouter,
     private val replanAccess: MigrationReplanAccess? = null,
+    private val pendingTorFailure: PendingMigrationTorFailureStorageProvider,
 ) : MigrationAppHooks {
     override fun handleIntent(
         intent: Intent,
@@ -240,13 +241,26 @@ class MigrationAppHooksImpl(
         retiredPlan: Boolean,
         permits: () -> Boolean,
     ): NoticeDestination? {
-        val known = permits() && accountDataSource.getAllAccounts().any {
-            it.sdkAccount.accountUuid.toStorageKeyId() == owner
+        val account = if (permits()) {
+            accountDataSource.getAllAccounts().firstOrNull { it.sdkAccount.accountUuid.toStorageKeyId() == owner }
+        } else {
+            null
         }
-        if (!known || !permits()) return null
+        if (account == null || !permits()) return null
         val replan = if (retiredPlan) replanAccess?.capture(owner) else null
-        val route = if (replan != null) MigrationSetupArgs(owner) else MigrationProgressArgs(owner)
+        val offerRetry = !retiredPlan && hasPendingTorFailure(owner) && account.isSelected
+        val route = if (replan != null) MigrationSetupArgs(owner) else MigrationProgressArgs(owner, offerRetry)
         return NoticeDestination(route) { permits() && replan?.invoke() != false }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // Status remains available when the recovery preference cannot be read.
+    private suspend fun hasPendingTorFailure(owner: String): Boolean = try {
+        pendingTorFailure.get(owner)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        migrationLog("Migration recovery preference unavailable (${e.javaClass.simpleName}).")
+        false
     }
 
     private class NoticeDestination(val route: Any, val canDeliver: () -> Boolean)

@@ -459,7 +459,10 @@ class MigrationDriveOnce(
             }
 
             is TransferAttemptOutcome.Executed -> {
-                withContext(NonCancellable) { recordCrossingSuccess(outcome) }
+                withContext(NonCancellable) {
+                    recordCrossingSuccess(outcome)
+                    if (outcome.result is TransferResult.Success) clearPendingTorFailure(accountKeyId)
+                }
                 handleExecuted(
                     sdk,
                     accountKeyId,
@@ -468,6 +471,19 @@ class MigrationDriveOnce(
                     sentWasPrep = nextCandidate?.isTransfer == false,
                 )
             }
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // The reported submission remains authoritative if preference storage fails.
+    private suspend fun clearPendingTorFailure(accountKeyId: String) {
+        try {
+            if (pendingMigrationTorFailureStorageProvider.get(accountKeyId)) {
+                pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            migrationLog("MigrationDriveOnce: could not clear the recovery preference (${e.javaClass.simpleName}).")
         }
     }
 

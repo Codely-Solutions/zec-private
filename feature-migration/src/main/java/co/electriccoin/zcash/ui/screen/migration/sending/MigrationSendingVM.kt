@@ -284,7 +284,7 @@ class MigrationSendingVM(
         if (!args.isRecoveryRetry) return true
         val ready =
             canEnterSend() && sdk.getMigrationTransferStates()?.transfers?.any {
-                it.id == args.retryTransferId && it.isTransfer && !it.isSent &&
+                it.id == args.retryTransferId && it.ready && !it.isSent &&
                     it.action == MigrationNextAction.BROADCAST &&
                     it.scheduledHeight == args.retryScheduledHeight &&
                     (it.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight
