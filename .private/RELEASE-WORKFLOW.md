@@ -54,6 +54,8 @@ For a linked pre-claim recovery, the controller completes quote acceptance befor
 
 The public faucet applies a rolling 24-hour payout cap. Confirm capacity before using the sole linked reservation after an exact cap refusal. Midnight and the health response alone do not establish payout capacity. [Provider quota logic](https://github.com/anukulpandey/zcash-faucet/blob/main/server/server.js)
 
+For an invalid faucet status GET, use the typed no-POST evidence emitted by the original wallet job. A compatible descendant keeps `core_faucet.py` unchanged and carries forward the original APKs and any matching quote receipt. Preserve the original reservation and any existing linked reservation. If the stopped job ran before it emitted typed proof, diagnose it from its own trusted logs and exact controller. A later diagnostic change cannot add evidence to the original run.
+
 Pass the named environment secret references when invoking the reusable release workflow. Their values come from `production-signing` and `maintenance-integration` only in the jobs that select those environments. Keep repository-level copies absent.
 
 ### Discovery delay and recovery monitoring

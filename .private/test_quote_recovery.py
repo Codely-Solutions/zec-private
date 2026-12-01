@@ -1507,6 +1507,46 @@ class QuoteRecoveryTests(unittest.TestCase):
                     self.assertNotIn('core_receipt_id', result)
 
 
+    def test_typed_status_proof_needs_the_same_faucet_helper_and_unused_linked_slot(self):
+        states = dict(BUILD_JOBS, publish='skipped', **{
+            WALLET: 'failure', RESERVE: 'success', PREPARE: 'success', QUOTE: 'success',
+        })
+        producer = self.recovery_run(7, OLD, states, [*BUILD_ARTIFACTS, 'hosted-quote-receipt'])
+        reservation = 'f' * 40
+        primary = 'refs/heads/testnet-claims/release-42'
+        cases = (
+            (b'CORE_STAGE receiptProbe passed\n', b'faucet_readiness_body'),
+            (b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\n', b'faucet_status_body'),
+        )
+        for progress, stage in cases:
+            proof = progress + b'Hosted lifecycle failed at ' + stage + b', claim state no-POST'
+            for path, linked, error in (
+                (b'.private/publish.py\0', False, None),
+                (b'.private/core_faucet.py\0', False, 'Controller changed outside quote recovery paths'),
+                (b'.private/publish.py\0', True, 'already has a protected funding reservation'),
+            ):
+                refs = [dict(ref=primary)]
+                if linked:
+                    refs.append(dict(ref=primary + '-preclaim-recovery'))
+                metadata = self.recovery_metadata(producer, refs=refs, reservation=reservation)
+                with self.subTest(stage=stage, path=path, linked=linked), \
+                        patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_build_candidate'), \
+                        patch('quote_recovery.git', side_effect=lambda _root, verb, *_:
+                              OLD.encode() if verb == 'merge-base' else path), \
+                        patch('quote_recovery.quote_inputs_match', return_value=True), \
+                        patch('release_inputs.version_code', return_value=42), patch('hosted_claim.verify') as verify, \
+                        patch('quote_recovery.subprocess.check_output', return_value=proof):
+                    if error:
+                        with self.assertRaisesRegex(ValueError, error):
+                            resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run='7')
+                    else:
+                        outputs = resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run='7')
+                        self.assertEqual(outputs['previous_reservation'], reservation)
+                        self.assertEqual(outputs['run_missing_core'], 'true')
+                        self.assertEqual(outputs['quote_receipt_id'], '74')
+                    verify.assert_called_once_with(
+                        dict(source=SOURCE, controller=OLD, version=42, run=7, rehearsal=False), reservation, metadata)
+
     def test_linked_preclaim_requires_a_fresh_reservation_before_preparation(self):
         states = dict(BUILD_JOBS, publish='skipped', **{
             WALLET: 'failure', RESERVE: 'success', PREPARE: 'success', QUOTE: 'success',
