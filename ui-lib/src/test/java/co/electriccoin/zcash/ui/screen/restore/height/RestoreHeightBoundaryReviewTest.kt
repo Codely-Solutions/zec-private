@@ -276,7 +276,7 @@ class RestoreHeightBoundaryReviewTest {
     }
 
     @Test
-    fun hardwareManualEntryDiscardsAnEstimateWaitingForTheWheel() = runTest {
+    fun hardwareManualEntryCancelsActiveAndStagedEstimates() = runTest {
         val source = mockk<NavBackStackEntry> { every { id } returns "hardware-picker" }
         val scoped = NavigationRouterImpl()
         val application = mockk<Application>()
@@ -299,28 +299,34 @@ class RestoreHeightBoundaryReviewTest {
                 owned.acknowledge(true)
             }
         }
-        val result = CompletableDeferred<BlockHeight>()
         mockkObject(SdkSynchronizer.Companion)
         try {
-            coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) }
-                .coAnswers { result.await() }
             observe(vm, vm.state) {
                 val state = { assertNotNull(vm.state.value.content) }
-                var wheelReady = true
-                state().confirmSelection { wheelReady }
-                runCurrent()
-                wheelReady = false
-                result.complete(BlockHeight.new(target))
-                runCurrent()
                 val pending = scoped.pendingNavigation.commands
-                assertNotNull(pending.value[source.id])
+                val manual: NavigationCommand = NavigationCommand.Forward(listOf(HWHeightArgs(enrollment)))
+                for (resultBeforeManual in listOf(false, true)) {
+                    val result = CompletableDeferred<BlockHeight>()
+                    coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) }
+                        .coAnswers { result.await() }
+                    var wheelReady = true
+                    state().confirmSelection { wheelReady }
+                    runCurrent()
+                    assertTrue(state().primaryButton.isLoading)
+                    wheelReady = false
+                    if (resultBeforeManual) {
+                        result.complete(BlockHeight.new(target))
+                        runCurrent()
+                        assertNotNull(pending.value[source.id])
+                    }
 
-                assertNotNull(state().secondaryButton).onClick()
-                runCurrent()
-                assertNull(pending.value[source.id])
-                assertEquals(
-                    listOf<NavigationCommand>(NavigationCommand.Forward(listOf(HWHeightArgs(enrollment)))), routes,
-                )
+                    assertNotNull(state().secondaryButton).onClick()
+                    if (!resultBeforeManual) result.complete(BlockHeight.new(target))
+                    runCurrent()
+                    assertNull(pending.value[source.id])
+                    assertEquals(listOf(manual), routes)
+                    routes.clear()
+                }
             }
         } finally {
             unmockkObject(SdkSynchronizer.Companion)

@@ -67630,7 +67630,7 @@ index 2fbf91395..9d6925699 100644
 +            EnrollmentFinalizationView(committed, it.onBack)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
-index 32493930f..989ffade4 100644
+index 32493930f..83f314585 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/date/HWDateVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.ViewModel
@@ -67738,28 +67738,29 @@ index 32493930f..989ffade4 100644
 +                context = application,
 +                date = instant,
 +                network = VersionInfo.NETWORK,
-@@ -111,0 +147,16 @@ class HWDateVM(
+@@ -111,0 +147,3 @@ class HWDateVM(
 +        currentCoroutineContext().ensureActive()
 +        navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = ownsSelection, deliveryReady = stillSelected) {
 +            NavigationCommand.Forward(listOf(HWEstimationArgs(args.enrollment, bday.value)))
+@@ -112,0 +151 @@ class HWDateVM(
++    }
+@@ -114 +153,10 @@ class HWDateVM(
+-    private fun onEnterBlockHeightClick() = navigationRouter.forward(HWHeightArgs(args.enrollment))
++    private fun onEnterBlockHeightClick() {
++        if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return
++        leaveDate {
++            if (createHWWalletAccount.committedBirthday(args.enrollment) == null) {
++                NavigationCommand.Forward(listOf(HWHeightArgs(args.enrollment)))
++            } else {
++                null
++            }
 +        }
 +    }
-+
-+    private fun onEnterBlockHeightClick() =
-+        estimateLce.guardLoading {
-+            if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return@guardLoading
-+            leaveDate {
-+                if (createHWWalletAccount.committedBirthday(args.enrollment) == null) {
-+                    NavigationCommand.Forward(listOf(HWHeightArgs(args.enrollment)))
-+                } else {
-+                    null
-+                }
-+            }
-@@ -114 +165 @@ class HWDateVM(
--    private fun onEnterBlockHeightClick() = navigationRouter.forward(HWHeightArgs(args.enrollment))
-+    private fun onBack() = leaveDate { NavigationCommand.Back }
-@@ -116 +167,10 @@ class HWDateVM(
+@@ -116 +164 @@ class HWDateVM(
 -    private fun onBack() = navigationRouter.back()
++    private fun onBack() = leaveDate { NavigationCommand.Back }
+@@ -118 +166,10 @@ class HWDateVM(
+-    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
 +    private fun leaveDate(command: () -> NavigationCommand?) {
 +        if (finalizationLce.state.value.loading || navigationJob?.isActive == true) return
 +        estimateLce.cancel()
@@ -67770,13 +67771,12 @@ index 32493930f..989ffade4 100644
 +            )
 +        }
 +    }
-@@ -118 +178,3 @@ class HWDateVM(
--    private fun onInfoClick() = navigationRouter.forward(HeightInfoArgs)
+@@ -120 +177,11 @@ class HWDateVM(
+-    private fun onYearMonthChange(yearMonth: YearMonth) = selection.update { yearMonth }
 +    private fun onInfoClick() {
 +        if (createHWWalletAccount.committedBirthday(args.enrollment) == null) navigationRouter.forward(HeightInfoArgs)
 +    }
-@@ -120 +182,7 @@ class HWDateVM(
--    private fun onYearMonthChange(yearMonth: YearMonth) = selection.update { yearMonth }
++
 +    private fun onYearMonthChange(yearMonth: YearMonth) {
 +        if (selection.value != yearMonth && createHWWalletAccount.committedBirthday(args.enrollment) == null) {
 +            estimateLce.cancel()
@@ -123128,10 +123128,10 @@ index 8a8f44aa3..a9696976f 100644
 +        return vm
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
 new file mode 100644
-index 000000000..d2957f686
+index 000000000..e1c4904e4
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
-@@ -0,0 +1,485 @@
+@@ -0,0 +1,491 @@
 +package co.electriccoin.zcash.ui.screen.restore.height
 +
 +import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
@@ -123410,7 +123410,7 @@ index 000000000..d2957f686
 +    }
 +
 +    @Test
-+    fun hardwareManualEntryDiscardsAnEstimateWaitingForTheWheel() = runTest {
++    fun hardwareManualEntryCancelsActiveAndStagedEstimates() = runTest {
 +        val source = mockk<NavBackStackEntry> { every { id } returns "hardware-picker" }
 +        val scoped = NavigationRouterImpl()
 +        val application = mockk<Application>()
@@ -123433,28 +123433,34 @@ index 000000000..d2957f686
 +                owned.acknowledge(true)
 +            }
 +        }
-+        val result = CompletableDeferred<BlockHeight>()
 +        mockkObject(SdkSynchronizer.Companion)
 +        try {
-+            coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) }
-+                .coAnswers { result.await() }
 +            observe(vm, vm.state) {
 +                val state = { assertNotNull(vm.state.value.content) }
-+                var wheelReady = true
-+                state().confirmSelection { wheelReady }
-+                runCurrent()
-+                wheelReady = false
-+                result.complete(BlockHeight.new(target))
-+                runCurrent()
 +                val pending = scoped.pendingNavigation.commands
-+                assertNotNull(pending.value[source.id])
++                val manual: NavigationCommand = NavigationCommand.Forward(listOf(HWHeightArgs(enrollment)))
++                for (resultBeforeManual in listOf(false, true)) {
++                    val result = CompletableDeferred<BlockHeight>()
++                    coEvery { SdkSynchronizer.estimateBirthdayHeight(application, any(), VersionInfo.NETWORK) }
++                        .coAnswers { result.await() }
++                    var wheelReady = true
++                    state().confirmSelection { wheelReady }
++                    runCurrent()
++                    assertTrue(state().primaryButton.isLoading)
++                    wheelReady = false
++                    if (resultBeforeManual) {
++                        result.complete(BlockHeight.new(target))
++                        runCurrent()
++                        assertNotNull(pending.value[source.id])
++                    }
 +
-+                assertNotNull(state().secondaryButton).onClick()
-+                runCurrent()
-+                assertNull(pending.value[source.id])
-+                assertEquals(
-+                    listOf<NavigationCommand>(NavigationCommand.Forward(listOf(HWHeightArgs(enrollment)))), routes,
-+                )
++                    assertNotNull(state().secondaryButton).onClick()
++                    if (!resultBeforeManual) result.complete(BlockHeight.new(target))
++                    runCurrent()
++                    assertNull(pending.value[source.id])
++                    assertEquals(listOf(manual), routes)
++                    routes.clear()
++                }
 +            }
 +        } finally {
 +            unmockkObject(SdkSynchronizer.Companion)

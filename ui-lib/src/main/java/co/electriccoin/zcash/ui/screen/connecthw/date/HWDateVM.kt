@@ -150,17 +150,16 @@ class HWDateVM(
         }
     }
 
-    private fun onEnterBlockHeightClick() =
-        estimateLce.guardLoading {
-            if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return@guardLoading
-            leaveDate {
-                if (createHWWalletAccount.committedBirthday(args.enrollment) == null) {
-                    NavigationCommand.Forward(listOf(HWHeightArgs(args.enrollment)))
-                } else {
-                    null
-                }
+    private fun onEnterBlockHeightClick() {
+        if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return
+        leaveDate {
+            if (createHWWalletAccount.committedBirthday(args.enrollment) == null) {
+                NavigationCommand.Forward(listOf(HWHeightArgs(args.enrollment)))
+            } else {
+                null
             }
         }
+    }
 
     private fun onBack() = leaveDate { NavigationCommand.Back }
 
