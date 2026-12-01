@@ -73,9 +73,10 @@ class RemoveViewOnlyAccountUseCaseTest {
     fun aDismissedAuthenticationRemovesNothing() =
         runTest {
             coEvery { biometricRepository.requestBiometrics(any()) } throws BiometricsCancelledException()
+            val remove = useCase(listOf(zodl, ViewOnlyAccountFixtures.viewOnly()))
 
             assertFailsWith<BiometricsCancelledException> {
-                useCase(listOf(zodl, ViewOnlyAccountFixtures.viewOnly()))(ViewOnlyAccountFixtures.viewOnlyKeyId) { true }
+                remove(ViewOnlyAccountFixtures.viewOnlyKeyId) { true }
             }
 
             coVerify(exactly = 0) { accountDataSource.deleteAccountIfAuthorized(any(), any()) }
@@ -86,9 +87,10 @@ class RemoveViewOnlyAccountUseCaseTest {
     fun aFailedAuthenticationRemovesNothing() =
         runTest {
             coEvery { biometricRepository.requestBiometrics(any()) } throws BiometricsFailureException()
+            val remove = useCase(listOf(zodl, ViewOnlyAccountFixtures.viewOnly()))
 
             assertFailsWith<BiometricsFailureException> {
-                useCase(listOf(zodl, ViewOnlyAccountFixtures.viewOnly()))(ViewOnlyAccountFixtures.viewOnlyKeyId) { true }
+                remove(ViewOnlyAccountFixtures.viewOnlyKeyId) { true }
             }
 
             coVerify(exactly = 0) { accountDataSource.deleteAccountIfAuthorized(any(), any()) }

@@ -22992,7 +22992,7 @@ index e528212fd..2ce3e39bf 100644
 -        val printed = PendingViewOnlyImport(ufvk = UFVK, name = "Savings", birthday = birthday).toString()
 +        val printed = pending(name = "Savings", birthday = birthday).toString()
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt
-index d2223e148..dd1892d3b 100644
+index d2223e148..052367d57 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt
 @@ -4,0 +5 @@ import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
@@ -23072,30 +23072,34 @@ index d2223e148..dd1892d3b 100644
 -
 -            coVerify(exactly = 1) { accountDataSource.deleteAccount(snapshot) }
 +            coVerify(exactly = 1) { accountDataSource.deleteAccountIfAuthorized(viewOnly, any()) }
-@@ -104 +78 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -101,0 +76 @@ class RemoveViewOnlyAccountUseCaseTest {
++            val remove = useCase(listOf(zodl, ViewOnlyAccountFixtures.viewOnly()))
+@@ -104 +79 @@ class RemoveViewOnlyAccountUseCaseTest {
 -                useCase(listOf(zodl, ViewOnlyAccountFixtures.viewOnly()))(ViewOnlyAccountFixtures.viewOnlyKeyId)
-+                useCase(listOf(zodl, ViewOnlyAccountFixtures.viewOnly()))(ViewOnlyAccountFixtures.viewOnlyKeyId) { true }
-@@ -107 +81 @@ class RemoveViewOnlyAccountUseCaseTest {
++                remove(ViewOnlyAccountFixtures.viewOnlyKeyId) { true }
+@@ -107 +82 @@ class RemoveViewOnlyAccountUseCaseTest {
 -            coVerify(exactly = 0) { accountDataSource.deleteAccount(any()) }
 +            coVerify(exactly = 0) { accountDataSource.deleteAccountIfAuthorized(any(), any()) }
-@@ -117 +91 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -114,0 +90 @@ class RemoveViewOnlyAccountUseCaseTest {
++            val remove = useCase(listOf(zodl, ViewOnlyAccountFixtures.viewOnly()))
+@@ -117 +93 @@ class RemoveViewOnlyAccountUseCaseTest {
 -                useCase(listOf(zodl, ViewOnlyAccountFixtures.viewOnly()))(ViewOnlyAccountFixtures.viewOnlyKeyId)
-+                useCase(listOf(zodl, ViewOnlyAccountFixtures.viewOnly()))(ViewOnlyAccountFixtures.viewOnlyKeyId) { true }
-@@ -120 +94 @@ class RemoveViewOnlyAccountUseCaseTest {
++                remove(ViewOnlyAccountFixtures.viewOnlyKeyId) { true }
+@@ -120 +96 @@ class RemoveViewOnlyAccountUseCaseTest {
 -            coVerify(exactly = 0) { accountDataSource.deleteAccount(any()) }
 +            coVerify(exactly = 0) { accountDataSource.deleteAccountIfAuthorized(any(), any()) }
-@@ -126 +100,3 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -126 +102,3 @@ class RemoveViewOnlyAccountUseCaseTest {
 -            val removed = useCase(listOf(zodl, ViewOnlyAccountFixtures.viewOnly()))(ViewOnlyAccountFixtures.zodlKeyId)
 +            val removed = useCase(listOf(zodl, ViewOnlyAccountFixtures.viewOnly()))(
 +                ViewOnlyAccountFixtures.zodlKeyId
 +            ) { true }
-@@ -130 +106 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -130 +108 @@ class RemoveViewOnlyAccountUseCaseTest {
 -            coVerify(exactly = 0) { accountDataSource.deleteAccount(any()) }
 +            coVerify(exactly = 0) { accountDataSource.deleteAccountIfAuthorized(any(), any()) }
-@@ -136 +112 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -136 +114 @@ class RemoveViewOnlyAccountUseCaseTest {
 -            val removed = useCase(listOf(zodl))(ViewOnlyAccountFixtures.viewOnlyKeyId)
 +            val removed = useCase(listOf(zodl))(ViewOnlyAccountFixtures.viewOnlyKeyId) { true }
-@@ -140 +116,20 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -140 +118,20 @@ class RemoveViewOnlyAccountUseCaseTest {
 -            coVerify(exactly = 0) { accountDataSource.deleteAccount(any()) }
 +            coVerify(exactly = 0) { accountDataSource.deleteAccountIfAuthorized(any(), any()) }
 +        }
@@ -23117,7 +23121,7 @@ index d2223e148..dd1892d3b 100644
 +    fun replacementWalletDuringAuthenticationRejectsRemoval() = runTest {
 +        coEvery { biometricRepository.requestBiometrics(any()) } coAnswers {
 +            walletWriteAccess.replaceWallet {}
-@@ -143,10 +138,15 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -143,10 +140,15 @@ class RemoveViewOnlyAccountUseCaseTest {
 -    /**
 -     * [accounts] is what the account is resolved from before the authentication, [current] what
 -     * the data source holds after it.
@@ -23143,10 +23147,10 @@ index d2223e148..dd1892d3b 100644
 +
 +    private fun useCase(accounts: List<WalletAccount>) =
 +        RemoveViewOnlyAccountUseCase(
-@@ -157,0 +158,2 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -157,0 +160,2 @@ class RemoveViewOnlyAccountUseCaseTest {
 +            appAccessSession = appAccessSession,
 +            walletWriteAccess = walletWriteAccess,
-@@ -159 +160,0 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -159 +162,0 @@ class RemoveViewOnlyAccountUseCaseTest {
 -    }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt
 index 9ab95b999..a4f2b5c78 100644
