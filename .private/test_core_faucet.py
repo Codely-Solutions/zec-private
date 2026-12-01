@@ -59,6 +59,24 @@ class ReadinessTest(unittest.TestCase):
                     self.assertFalse((root / 'proof.json').exists())
                     solve.assert_not_called()
 
+    def test_oversized_response_is_only_preclaim_proof_at_the_status_get(self):
+        reply = Mock(status=502)
+        reply.read.return_value = b' ' * 65537
+        client = Mock()
+        client.getresponse.return_value = reply
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with patch_environment({'CORE_FAUCET_LEDGER': str(root / 'proof.json')}), \
+                    patch('core_faucet.TorHTTPS', return_value=client):
+                with self.assertRaises(core_faucet.FaucetStatusInvalidBody) as error:
+                    core_faucet.claim('utest1' + 'a' * 50, root, 12345, True)
+            self.assertEqual(error.exception.http_status, 502)
+            self.assertFalse((root / 'proof.json').exists())
+        self.assertEqual([call.args for call in client.request.call_args_list], [('GET', '/api/status')])
+        reply.read.assert_called_once_with(65537)
+        with self.assertRaises(core_faucet.FaucetResponseTooLarge):
+            core_faucet.request(client, 'POST', '/api/claim')
+
     def test_shared_tor_lifetime_and_no_claim_for_readiness(self):
         events=[]
         @contextmanager

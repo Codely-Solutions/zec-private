@@ -43,6 +43,12 @@ class FaucetStatusInvalidBody(ValueError):
         super().__init__(f'Faucet status GET returned invalid data (HTTP {http_status}); no claim')
 
 
+class FaucetResponseTooLarge(ValueError):
+    def __init__(self, http_status):
+        self.http_status = http_status
+        super().__init__('Testnet funding response exceeds bound')
+
+
 class ProofWorkDeadline(RuntimeError):
     """The proof worker exhausted its allotted runtime."""
 
@@ -101,7 +107,8 @@ def request(client,method,path,body=None):
     client.request(method,path,body=payload,headers={'Connection':'keep-alive','Content-Type':'application/json'})
     reply=client.getresponse()
     raw=reply.read(65537)
-    if len(raw)>65536:raise ValueError('Testnet funding response exceeds bound')
+    if len(raw) > 65536:
+        raise FaucetResponseTooLarge(reply.status)
     return reply.status,raw
 
 
@@ -194,7 +201,10 @@ PARAMS=dict(parallelism=1,tagLength=32,memory=19456,passes=2)
 
 def status_readiness(client):
     """Read public status only; never request a challenge or submit a claim."""
-    status,raw=request(client,'GET','/api/status')
+    try:
+        status, raw = request(client, 'GET', '/api/status')
+    except FaucetResponseTooLarge as error:
+        raise FaucetStatusInvalidBody(error.http_status) from None
     try:
         value = json.loads(raw)
     except (ValueError, RecursionError):

@@ -470,7 +470,7 @@ def run(adb, root, apks, manifest, *, transport_only=False, repeat_cold_start=Fa
             current_stage = 'funding_time_budget'
             raise
         except FaucetStatusInvalidBody:
-            current_stage = 'faucet_status_decode'
+            current_stage = 'faucet_status_body'
             raise
         return private
 

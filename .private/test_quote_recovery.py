@@ -276,7 +276,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         preclaim = b'CORE_STAGE sender passed\nHosted lifecycle failed at preclaim_readiness, claim state no-POST'
         budget = b'CORE_STAGE sender passed\nHosted lifecycle failed at funding_time_budget, claim state no-POST'
         status = (b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\n'
-                  b'Hosted lifecycle failed at faucet_status_decode, claim state no-POST')
+                  b'Hosted lifecycle failed at faucet_status_body, claim state no-POST')
         cap = (b'CORE_STAGE recipient passed\nCORE_STAGE sender passed\n'
                b'Hosted lifecycle failed at funding_setup, claim state no-POST\n'
                b'RuntimeError: Faucet challenge refused: '
