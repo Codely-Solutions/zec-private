@@ -49850,6 +49850,27 @@ index 000000000..dd46e4268
 +private const val MAX_MARKET_PRECISION = 32
 +private const val MIN_MARKET_SCALE = -12
 +private const val MAX_MARKET_SCALE = 18
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/LceState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/LceState.kt
+index d6f05cbab..30ceea21d 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/LceState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/LceState.kt
+@@ -5,0 +6 @@ import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.distinctUntilChanged
+@@ -7 +7,0 @@ import kotlinx.coroutines.flow.map
+-import kotlinx.coroutines.flow.merge
+@@ -34 +34,11 @@ fun groupLce(vararg lces: MutableLce<*>) =
+-            lces.map { lce -> lce.state.map { it.error } }.merge()
++            combine(lces.map { it.state }) { states -> states.firstNotNullOfOrNull { it.error } }
++                .distinctUntilChanged()
++                .map { failure ->
++                    failure?.copy(
++                        restart = { if (owns(failure)) failure.restart() },
++                        dismiss = { if (owns(failure)) failure.dismiss() },
++                    )
++                }
++
++        private fun owns(failure: LceContent.Error): Boolean =
++            lces.firstNotNullOfOrNull { it.state.value.error } === failure
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt
 index 80c950113..9c5ed807d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt
@@ -96599,14 +96620,15 @@ index 000000000..75be961cf
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/MutableLceLifecycleTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/MutableLceLifecycleTest.kt
 new file mode 100644
-index 000000000..2e95c4030
+index 000000000..c3f8e0de6
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/MutableLceLifecycleTest.kt
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,130 @@
 +package co.electriccoin.zcash.ui.common.model
 +
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.launch
 +import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlin.test.Test
@@ -96672,6 +96694,64 @@ index 000000000..2e95c4030
 +        runCurrent()
 +        assertNull(lce.state.value.error)
 +        assertEquals(2, attempts)
++    }
++
++    @Test
++    fun groupedFailureSurvivesRemountAndAnIdleOrSuccessfulSibling() = runTest {
++        val first = MutableLce<Unit>(backgroundScope)
++        val second = MutableLce<String>(backgroundScope)
++        val source = groupLce(first, second)
++        first.execute { error("failed estimate") }
++        runCurrent()
++        val expected = assertNotNull(first.state.value.error).cause
++
++        val errors = mutableListOf<LceContent.Error?>()
++        val initial = backgroundScope.launch { source.error.collect { errors.add(it) } }
++        runCurrent()
++        assertSame(expected, errors.last()?.cause)
++        initial.cancel()
++
++        errors.clear()
++        backgroundScope.launch { source.error.collect { errors.add(it) } }
++        runCurrent()
++        assertSame(expected, errors.last()?.cause)
++        second.execute { "success" }
++        runCurrent()
++        assertSame(expected, errors.last()?.cause)
++    }
++
++    @Test
++    fun groupedActionsApplyOnlyToTheSelectedFailure() = runTest {
++        val first = MutableLce<Unit>(backgroundScope)
++        val second = MutableLce<Unit>(backgroundScope)
++        val source = groupLce(first, second)
++        val errors = mutableListOf<LceContent.Error?>()
++        backgroundScope.launch { source.error.collect { errors.add(it) } }
++        var secondAttempts = 0
++        second.execute {
++            secondAttempts++
++            if (secondAttempts == 1) error("failed confirmation")
++        }
++        runCurrent()
++        val outgoing = assertNotNull(errors.last())
++        first.execute { error("failed load") }
++        runCurrent()
++        val selected = assertNotNull(errors.last())
++        assertSame(first.state.value.error?.cause, selected.cause)
++
++        outgoing.restart()
++        outgoing.dismiss()
++        runCurrent()
++        assertNotNull(second.state.value.error)
++        assertEquals(1, secondAttempts)
++        selected.dismiss()
++        runCurrent()
++        val visible = assertNotNull(errors.last())
++        assertSame(second.state.value.error?.cause, visible.cause)
++        visible.restart()
++        runCurrent()
++        assertEquals(2, secondAttempts)
++        assertNull(errors.last())
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/RecipientAddressPolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/RecipientAddressPolicyTest.kt

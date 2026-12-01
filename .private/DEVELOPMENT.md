@@ -87,6 +87,8 @@ receive it, and a new confirmation or a different month drops the previous resul
 only opens from its original date entry.
 Run `MutableLceLifecycleTest` with the picker and migration Retry tests when changing error actions. Replay the
 outgoing sheet's callbacks after a retry or dismissal and verify that only the visible failure owns those actions.
+For grouped operations, restart collection with one failed operation and one idle sibling. Check that success in the
+sibling preserves the active error, and callbacks follow the error the group currently displays.
 Select `*ProposalPreparationCancellationTest` in both UI and Ledger release JVM tasks for the real software/Keystone/Ledger
 repository guards. The external preparation port deliberately completes independently of cancellation: late success or
 failure must preserve the replacement proposal, and late hardware PCZT creation must preserve the newer preparation

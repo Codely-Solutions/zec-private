@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.model
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -67,5 +68,63 @@ class MutableLceLifecycleTest {
         runCurrent()
         assertNull(lce.state.value.error)
         assertEquals(2, attempts)
+    }
+
+    @Test
+    fun groupedFailureSurvivesRemountAndAnIdleOrSuccessfulSibling() = runTest {
+        val first = MutableLce<Unit>(backgroundScope)
+        val second = MutableLce<String>(backgroundScope)
+        val source = groupLce(first, second)
+        first.execute { error("failed estimate") }
+        runCurrent()
+        val expected = assertNotNull(first.state.value.error).cause
+
+        val errors = mutableListOf<LceContent.Error?>()
+        val initial = backgroundScope.launch { source.error.collect { errors.add(it) } }
+        runCurrent()
+        assertSame(expected, errors.last()?.cause)
+        initial.cancel()
+
+        errors.clear()
+        backgroundScope.launch { source.error.collect { errors.add(it) } }
+        runCurrent()
+        assertSame(expected, errors.last()?.cause)
+        second.execute { "success" }
+        runCurrent()
+        assertSame(expected, errors.last()?.cause)
+    }
+
+    @Test
+    fun groupedActionsApplyOnlyToTheSelectedFailure() = runTest {
+        val first = MutableLce<Unit>(backgroundScope)
+        val second = MutableLce<Unit>(backgroundScope)
+        val source = groupLce(first, second)
+        val errors = mutableListOf<LceContent.Error?>()
+        backgroundScope.launch { source.error.collect { errors.add(it) } }
+        var secondAttempts = 0
+        second.execute {
+            secondAttempts++
+            if (secondAttempts == 1) error("failed confirmation")
+        }
+        runCurrent()
+        val outgoing = assertNotNull(errors.last())
+        first.execute { error("failed load") }
+        runCurrent()
+        val selected = assertNotNull(errors.last())
+        assertSame(first.state.value.error?.cause, selected.cause)
+
+        outgoing.restart()
+        outgoing.dismiss()
+        runCurrent()
+        assertNotNull(second.state.value.error)
+        assertEquals(1, secondAttempts)
+        selected.dismiss()
+        runCurrent()
+        val visible = assertNotNull(errors.last())
+        assertSame(second.state.value.error?.cause, visible.cause)
+        visible.restart()
+        runCurrent()
+        assertEquals(2, secondAttempts)
+        assertNull(errors.last())
     }
 }

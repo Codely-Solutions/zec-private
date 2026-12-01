@@ -3,8 +3,8 @@ package co.electriccoin.zcash.ui.common.model
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.merge
 
 data class LceState<out T>(
     val content: T?,
@@ -31,5 +31,15 @@ fun groupLce(vararg lces: MutableLce<*>) =
             }
 
         override val error: Flow<LceContent.Error?> =
-            lces.map { lce -> lce.state.map { it.error } }.merge()
+            combine(lces.map { it.state }) { states -> states.firstNotNullOfOrNull { it.error } }
+                .distinctUntilChanged()
+                .map { failure ->
+                    failure?.copy(
+                        restart = { if (owns(failure)) failure.restart() },
+                        dismiss = { if (owns(failure)) failure.dismiss() },
+                    )
+                }
+
+        private fun owns(failure: LceContent.Error): Boolean =
+            lces.firstNotNullOfOrNull { it.state.value.error } === failure
     }
