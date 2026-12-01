@@ -963,15 +963,19 @@ class QuoteRecoveryTests(unittest.TestCase):
                     prior.assert_not_called()
 
     def test_cancelled_initial_build_uses_only_original_funded_evidence_with_proven_uploads(self):
-        original = self.recovery_run(7, OLD, dict(BUILD_JOBS, unsigned='cancelled', hosted_core='skipped'),
-                                    (), conclusion='cancelled')
         funded = {'core': {}}
         cases = (
-            ('unchanged funded evidence', funded, None),
-            ('new funded evidence', {'core': {'run': 9}}, 'retain the original funded evidence'),
-            ('missing successful upload', funded, 'one successful upload'),
+            ('unchanged funded evidence', {'hosted_core': 'skipped'}, funded, None),
+            ('no first wallet group', {}, funded, None),
+            ('new funded evidence after an absent group', {}, {'core': {'run': 9}},
+             'retain the original funded evidence'),
+            ('missing successful upload', {}, funded, 'one successful upload'),
+            ('original wallet entered', {WALLET: 'cancelled'}, funded, 'wallet'),
+            ('original wallet failed', {WALLET: 'failure'}, funded, 'wallet'),
         )
-        for label, current, error in cases:
+        for label, initial_states, current, error in cases:
+            original = self.recovery_run(7, OLD, dict(BUILD_JOBS, unsigned='cancelled', **initial_states),
+                                        (), conclusion='cancelled')
             later = self.rerun(original, dict(BUILD_JOBS, publish='skipped', **{
                 QUOTE: 'success', RESERVE: 'skipped', WALLET: 'skipped',
             }))

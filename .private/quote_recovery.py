@@ -412,12 +412,12 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         for key, name in ARTIFACTS.items() if key != 'core_receipt_id'
     }
     later_build = any(job['run_attempt'] > 1 for _, job in builds.values())
-    after_build_rerun = (later_build and not same and not core_run and initial['conclusion'] in ('failure', 'cancelled')
-                         and wallet in (None, 'skipped') and state('hosted_core') == 'skipped')
+    after_build_rerun = later_build and not same and not core_run and wallet != 'success'
     prior_funded = None
     if after_build_rerun:
         from funded_reuse import select
 
+        require(initial['conclusion'] in ('failure', 'cancelled'), 'Expected an interrupted original APK build')
         require_unused_build_rerun(history)
         for record in builds.values():
             history.require_successful_upload(*record)
