@@ -28,6 +28,9 @@ on:
       original_controller:
         type: string
         default: ''
+      original_quote_id:
+        type: string
+        default: ''
       previous_reservation:
         type: string
         default: ''
@@ -146,6 +149,8 @@ jobs:
           ORIGINAL_BUILD_CONTROLLER: ${{ inputs.original_controller }}
           ORIGINAL_ARTIFACT_RUN: ${{ inputs.original_run }}
           ORIGINAL_PRODUCTION_ID: ${{ inputs.production_id }}
+          ORIGINAL_TESTNET_ID: ${{ inputs.artifact_id }}
+          ORIGINAL_EMULATOR_ID: ${{ inputs.original_quote_id }}
           PREVIOUS_RESERVATION: ${{ inputs.previous_reservation }}
           PRECLAIM_RUN: ${{ inputs.preclaim_run }}
           REHEARSAL: ${{ inputs.source_sha == '' }}

@@ -500,6 +500,7 @@ jobs:
       production_id: ${{ needs.admit_hosted.outputs.production_id || needs.unsigned.outputs.artifact_id }}
       original_run: ${{ inputs.recover_run }}
       original_controller: ${{ needs.admit_hosted.outputs.original_controller }}
+      original_quote_id: ${{ needs.admit_hosted.outputs.quote_id }}
       previous_reservation: ${{ needs.admit_hosted.outputs.previous_reservation }}
       preclaim_run: ${{ inputs.preclaim_run }}
       use_tor: false

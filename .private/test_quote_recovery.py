@@ -371,18 +371,18 @@ class QuoteRecoveryTests(unittest.TestCase):
         run = self.recovery_run(7, OLD, states, BUILD_ARTIFACTS)
         metadata = self.recovery_metadata(run)
         archive_id = str(run[2][0]['id'])
-        require_recovery_reservation_archive('7', archive_id, OLD, metadata)
+        require_recovery_reservation_archive('7', archive_id, OLD, metadata, core_id='72', emulator_id='73')
         with self.assertRaisesRegex(ValueError, 'original build controller'):
-            require_recovery_reservation_archive('7', archive_id, MAIN, metadata)
+            require_recovery_reservation_archive('7', archive_id, MAIN, metadata, core_id='72', emulator_id='73')
         original_id = archive_id
         run[2][0]['id'] += 1_000
         with self.assertRaisesRegex(ValueError, 'differs from the admitted production ID'):
-            require_recovery_reservation_archive('7', original_id, OLD, self.recovery_metadata(run))
+            require_recovery_reservation_archive('7', original_id, OLD, self.recovery_metadata(run), core_id='72', emulator_id='73')
         run[2][0]['id'] -= 1_000
         run[2][0]['expires_at'] = (datetime.now(timezone.utc) + timedelta(hours=24, minutes=45)).isoformat().replace(
             '+00:00', 'Z')
         with self.assertRaisesRegex(ValueError, 'minimum attestation retention'):
-            require_recovery_reservation_archive('7', archive_id, OLD, self.recovery_metadata(run))
+            require_recovery_reservation_archive('7', archive_id, OLD, self.recovery_metadata(run), core_id='72', emulator_id='73')
 
 
     def test_recovery_wallet_rechecks_the_remaining_lifetime_after_queueing(self):
@@ -778,7 +778,8 @@ class QuoteRecoveryTests(unittest.TestCase):
     def test_later_original_build_attempt_needs_matching_quote_evidence_before_funding(self):
         original = self.recovery_run(7, OLD, dict(BUILD_JOBS, unsigned='failure', publish='skipped',
                                                   hosted_core='skipped'), ())
-        later = self.rerun(original, dict(BUILD_JOBS, publish='skipped', hosted_core='skipped'))
+        later = self.rerun(original, dict(BUILD_JOBS, publish='skipped', hosted_core='skipped',
+                                         **{RESERVE: 'skipped', WALLET: 'skipped'}))
         _, _, artifacts = self.recovery_run(7, OLD, {}, BUILD_ARTIFACTS)
         for artifact in artifacts:
             artifact['created_at'] = '2026-11-22T08:10:00Z'
@@ -786,6 +787,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         for job in (*original[1], *later[1]):
             if job['conclusion'] == 'skipped':
                 job['steps'] = []
+        self.prove_rerun_uploads(later)
         with patch_environment(GITHUB_RUN_ATTEMPT='1'), patch('funded_reuse.select', return_value=None), \
                 patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
                 patch('release_inputs.version_code', return_value=42):
@@ -819,6 +821,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             for job in (*original[1], *later[1]):
                 if job['conclusion'] == 'skipped':
                     job['steps'] = []
+            self.prove_rerun_uploads(later)
             publisher = next(job for job in later[1] if job['name'] == 'build / publish')
             if case in ('stopped publisher', 'publisher not verified'):
                 publisher['conclusion'] = 'failure'
@@ -878,12 +881,20 @@ class QuoteRecoveryTests(unittest.TestCase):
             if job['conclusion'] == 'skipped':
                 job['steps'] = []
         original[2][1]['created_at'] = '2026-11-22T08:10:00Z'
-        latest_jobs = {'admit_hosted': 'success', 'testnet_apk / testnet': 'success', 'publish': 'skipped'}
+        self.prove_rerun_uploads(original)
+        latest_jobs = {'admit_hosted': 'success', 'testnet_apk / testnet': 'success', 'publish': 'skipped',
+                       RESERVE: 'skipped', WALLET: 'skipped'}
+        evidence = dict(origin={'release': 'v3.19.0-private.33'}, fixture={'version_code': 41})
         cases = (
             ('unreserved', (), '', '1', None),
             ('prior no-POST', (), '8', '1', None),
             ('prior wallet entry', ((WALLET, 'failure'),), '', '1', 'build / ' + WALLET),
             ('prior reservation', ((RESERVE, 'success'),), '', '1', 'build / ' + RESERVE),
+            ('missing latest skip record', (), '', '1', 'build / ' + WALLET),
+            ('unproven upload', (), '', '1', 'one successful upload'),
+            ('outside upload interval', (), '', '1', 'one successful upload'),
+            ('matching funded reuse', (), '', '1', None),
+            ('different funded fixture', (), '', '1', 'retain the original funded evidence'),
             ('entered publisher', (('publish', 'failure'),), '', '1', 'signing and publication stopped'),
             ('repeated recovery dispatch', (), '', '2', 'fresh dispatch'),
             ('claim ref exists', (), '', '1', 'protected funding reservation'),
@@ -898,7 +909,16 @@ class QuoteRecoveryTests(unittest.TestCase):
                 refs.append(dict(ref='refs/heads/testnet-claims/release-42'))
             if case == 'linked ref exists':
                 refs.append(dict(ref='refs/heads/testnet-claims/release-42-preclaim-recovery'))
-            later = self.rerun(original, dict(latest_jobs, **dict(updates)))
+            states = dict(latest_jobs, **dict(updates))
+            if case == 'missing latest skip record':
+                del states[WALLET]
+            later = self.rerun(original, states)
+            self.prove_rerun_uploads(later)
+            testnet = next(job for job in later[1] if job['name'].endswith('testnet_apk / testnet'))
+            if case == 'unproven upload':
+                testnet['steps'] = []
+            if case == 'outside upload interval':
+                testnet['steps'][0]['completed_at'] = '2026-11-22T08:05:00Z'
             for job in later[1]:
                 if job['conclusion'] == 'skipped':
                     job['steps'] = []
@@ -907,20 +927,35 @@ class QuoteRecoveryTests(unittest.TestCase):
             if case == 'lost passing quotes':
                 first = original[0], [job for job in original[1] if not job['name'].endswith(QUOTE)], artifacts
             metadata = self.recovery_metadata(first, (*later[:2], artifacts), refs=refs)
+            funded = evidence if case in ('matching funded reuse', 'different funded fixture') else None
+            latest_funded = None if case == 'different funded fixture' else funded
             with self.subTest(case=case), patch_environment({'GITHUB_RUN_ATTEMPT': attempt}), \
                     patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
                     patch('release_inputs.version_code', return_value=42), \
+                    patch('funded_reuse.select', side_effect=[funded, latest_funded]), \
                     patch('quote_recovery.unused_reservation',
                           return_value=PreclaimReservation('d' * 40, 'preclaim-readiness')) as prior:
                 if error:
                     with self.assertRaisesRegex(ValueError, error):
                         resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run=preclaim_run)
+                    if case in ('missing latest skip record', 'unproven upload', 'outside upload interval'):
+                        with self.assertRaisesRegex(ValueError, error):
+                            require_recovery_reservation_archive('7', '71', OLD, metadata, core_id='72', emulator_id='73')
                     continue
                 result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run=preclaim_run)
-                self.assertEqual(result['run_missing_core'], 'true')
+                if funded is not None:
+                    self.assertEqual(result['reuse_funded'], 'true')
+                    self.assertNotIn('run_missing_core', result)
+                else:
+                    self.assertEqual(result['run_missing_core'], 'true')
                 self.assertEqual(result['quote_receipt_id'], '74')
                 self.assertEqual(result['core_id'], '72')
-                require_recovery_reservation_archive('7', result['production_id'], OLD, metadata)
+                require_recovery_reservation_archive('7', result['production_id'], OLD, metadata,
+                                                     core_id='72', emulator_id='73')
+                for other_core, other_emulator in (('91', '73'), ('72', '92')):
+                    with self.assertRaisesRegex(ValueError, 'admitted testnet or emulator APK'):
+                        require_recovery_reservation_archive('7', result['production_id'], OLD, metadata,
+                                                             core_id=other_core, emulator_id=other_emulator)
                 if preclaim_run:
                     self.assertEqual(result['previous_reservation'], 'd' * 40)
                     prior.assert_called_once()
@@ -1006,6 +1041,14 @@ class QuoteRecoveryTests(unittest.TestCase):
                         self.assertEqual(outputs['quote_receipt_id'], '81')
                         self.assertIn('quote_receipt_sha256', outputs)
                         download.assert_called_once()
+
+    @staticmethod
+    def prove_rerun_uploads(run):
+        roles = ('unsigned', 'emulator', 'testnet_apk / testnet', QUOTE, PREPARE)
+        for job in run[1]:
+            if job['conclusion'] == 'success' and job['name'].removeprefix('build / ') in roles:
+                job['steps'] = [dict(name='Run actions/upload-artifact@fixture', conclusion='success',
+                                     started_at=job['started_at'], completed_at=job['completed_at'])]
 
     @staticmethod
     def rerun(first, states):
@@ -1227,6 +1270,13 @@ class QuoteRecoveryTests(unittest.TestCase):
         entry = b'          ORIGINAL_PRODUCTION_ID: ${{ inputs.production_id }}\n'
         self.assertEqual(workflow.count(entry), 1)
         original = workflow.replace(entry, b'')
+        for line in (
+            b'          ORIGINAL_TESTNET_ID: ${{ inputs.artifact_id }}\n',
+            b'          ORIGINAL_EMULATOR_ID: ${{ inputs.original_quote_id }}\n',
+            b"      original_quote_id:\n        type: string\n        default: ''\n",
+        ):
+            self.assertEqual(original.count(line), 1)
+            original = original.replace(line, b'')
         original = original.replace((b'          from hosted_release import artifact_record, stage\n'
                        b'          from quote_recovery import require_wallet_archive_lifetime\n'), b'          from hosted_release import artifact, stage\n')
         original = original.replace((b"          archive = artifact_record(Metadata(), os.environ['PRODUCTION_ID'], 'validated-unsigned-apk',\n"
@@ -1245,6 +1295,24 @@ class QuoteRecoveryTests(unittest.TestCase):
                 OLD.encode(), b'.github/workflows/hosted-core.yml\0', original, changed,
             ]), self.assertRaisesRegex(ValueError, 'Wallet execution inputs changed'):
                 verify_receipt_delta(root, OLD, MAIN, 'Wallet', linked_wallet=linked)
+
+    def test_added_reservation_only_caller_input_preserves_a_passing_wallet_receipt(self):
+        root = Path(__file__).resolve().parent.parent
+        current = (root / '.github/workflows/build-release.yml').read_bytes().replace(b'\r\n', b'\n')
+        extra = b'      original_quote_id: ${{ needs.admit_hosted.outputs.quote_id }}\n'
+        self.assertEqual(current.count(extra), 1)
+        original = current.replace(extra, b'')
+        for replacement, error in ((current, None),
+                                   (current.replace(extra, extra.replace(b'.quote_id', b'.core_id')),
+                                    'Wallet execution inputs changed')):
+            with patch('quote_recovery.git', side_effect=[
+                OLD.encode(), b'.github/workflows/build-release.yml\0', original, replacement,
+            ]):
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        verify_receipt_delta(root, OLD, MAIN, 'Wallet', linked_wallet=True)
+                else:
+                    verify_receipt_delta(root, OLD, MAIN, 'Wallet', linked_wallet=True)
 
     def test_original_unsigned_retention_alone_preserves_exact_acceptance_inputs(self):
         root = Path(__file__).resolve().parent.parent
