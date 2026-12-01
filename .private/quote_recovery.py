@@ -182,6 +182,7 @@ def cadence_recovery_source(root, revision):
     # Staging selects new candidates. Recoveries import only the admission and verification code.
     source.body = [node for node in source.body
                    if not (isinstance(node, ast.FunctionDef) and node.name == 'main' and not node.decorator_list)]
+    drop_staging_sdk_list(source)
     admissions = [node for node in source.body
                   if isinstance(node, ast.FunctionDef) and node.name == 'admit_cadence' and not node.decorator_list]
     if len(admissions) != 1:
@@ -204,6 +205,26 @@ def cadence_recovery_source(root, revision):
             del admission.args.kw_defaults[index]
             break
     return ast.dump(source)
+
+
+def drop_staging_sdk_list(source):
+    sdk_lookup = [node for node in source.body if isinstance(node, ast.FunctionDef)
+                  and node.name == 'sdk_ready_commit' and not node.decorator_list]
+    if len(sdk_lookup) != 1:
+        return
+    # Keep changes to the registry lookup itself in the comparison.
+    for statement in source.body:
+        if statement is sdk_lookup[0]:
+            continue
+        if any(isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id == 'SDK_ARTIFACTS'
+               for node in ast.walk(statement)):
+            return
+    lists = [node for node in source.body if isinstance(node, ast.Assign) and len(node.targets) == 1
+             and isinstance(node.targets[0], ast.Name) and node.targets[0].id == 'SDK_ARTIFACTS'
+             and isinstance(node.value, ast.Tuple)
+             and all(isinstance(item, ast.Constant) and isinstance(item.value, str) for item in node.value.elts)]
+    if len(lists) == 1:
+        source.body.remove(lists[0])
 
 
 def preserve_cadence_recovery(root, producer, controller, paths):
@@ -707,7 +728,9 @@ def acceptance_workflow(root, revision, stage, *, linked_wallet=False):
                     b"        type: string\n        default: ''\n")
     cutoff_env = b'          SELECTED_MONTHLY_CUTOFF: ${{ inputs.monthly_cutoff }}\n'
     admit = re.search(rb'(?ms)^  admit_hosted:\n.*?(?=^  [^ ]|\Z)', acceptance)
-    if (admit and admit.group().count(cutoff_env) == 1
+    admission_env = re.search(rb'(?m)^      - id: admission\n        env:\n((?: {10}[^\n]+\n)+)'
+                              rb'^        run: \|\n', admit.group()) if admit else None
+    if (admission_env and admission_env.group(1).count(cutoff_env) == 1
             and acceptance.count(cutoff_input) == acceptance.count(cutoff_env) == 1):
         acceptance = acceptance.replace(cutoff_input, b'').replace(cutoff_env, b'')
     # The opposite acceptance job cannot provide artifacts or execute a step for this receipt.

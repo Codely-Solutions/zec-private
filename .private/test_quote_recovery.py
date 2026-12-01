@@ -1294,28 +1294,40 @@ class QuoteRecoveryTests(unittest.TestCase):
         start = old_cadence.index(b'    if not reuse_admission:\n')
         end = old_cadence.index(b"    upstream = changed_marker", start)
         old_cadence = old_cadence[:start] + old_cadence[end:]
+        old_cadence = old_cadence.replace(b",\n                 'lightwallet-client', 'zcash-android-sdk-slipstream'",
+                                          b", 'lightwallet-client'")
+        self.assertNotIn(b'zcash-android-sdk-slipstream', old_cadence)
         start = workflow.index(b'      monthly_cutoff:\n')
         end = workflow.index(b'      reconciliation_run:\n', start)
-        old_workflow = (workflow[:start] + workflow[end:]).replace(
-            b'          SELECTED_MONTHLY_CUTOFF: ${{ inputs.monthly_cutoff }}\n', b'')
+        cutoff_env = b'          SELECTED_MONTHLY_CUTOFF: ${{ inputs.monthly_cutoff }}\n'
+        old_workflow = (workflow[:start] + workflow[end:]).replace(cutoff_env, b'')
+        misplaced = workflow.replace(cutoff_env, b'').replace(
+            b'      - id: admission\n', cutoff_env + b'      - id: admission\n', 1)
         changed = b'.private/maintenance_cadence.py\0.private/test_maintenance_cadence.py\0'
         changed += b'.github/workflows/build-release.yml\0'
 
-        for stage in ('Quote', 'Wallet'):
-            with self.subTest(stage=stage), patch('quote_recovery.git', side_effect=[
+        for stage, linked in (('Quote', False), ('Wallet', False), ('Wallet', True)):
+            with self.subTest(stage=stage, linked=linked), patch('quote_recovery.git', side_effect=[
                     OLD.encode(), changed, old_cadence, cadence, old_workflow, workflow]):
-                verify_receipt_delta(root, OLD, MAIN, stage)
-            different = workflow.replace(b'SELECTED_MONTHLY_CUTOFF:', b'CHANGED_ACCEPTANCE_INPUT:', 1)
-            with patch('quote_recovery.git', side_effect=[
-                    OLD.encode(), changed, old_cadence, cadence, old_workflow, different]), \
-                    self.assertRaisesRegex(ValueError, 'shared release workflow'):
-                verify_receipt_delta(root, OLD, MAIN, stage)
+                verify_receipt_delta(root, OLD, MAIN, stage, linked_wallet=linked)
+            renamed = workflow.replace(b'SELECTED_MONTHLY_CUTOFF:', b'CHANGED_ACCEPTANCE_INPUT:', 1)
+            for different in (renamed, misplaced):
+                with patch('quote_recovery.git', side_effect=[
+                        OLD.encode(), changed, old_cadence, cadence, old_workflow, different]), \
+                        self.assertRaisesRegex(ValueError, 'shared release workflow'):
+                    verify_receipt_delta(root, OLD, MAIN, stage, linked_wallet=linked)
 
         for funded in (False, True):
             with self.subTest(funded=funded), patch('quote_recovery.verify_build_candidate'), \
                     patch('quote_recovery.git', side_effect=[OLD.encode(), changed, old_cadence, cadence]):
                 verify_delta(root, SOURCE, OLD, MAIN, funded=funded)
             different = cadence.replace(b'cutoff is not None', b'cutoff is None', 1)
+            with patch('quote_recovery.verify_build_candidate'), \
+                    patch('quote_recovery.git', side_effect=[OLD.encode(), changed, old_cadence, different]), \
+                    self.assertRaisesRegex(ValueError, 'maintenance admission used by recovery'):
+                verify_delta(root, SOURCE, OLD, MAIN, funded=funded)
+            different = cadence.replace(b'    upstream = changed_marker', b'    verify(SDK_ARTIFACTS)\n'
+                                        b'    upstream = changed_marker', 1)
             with patch('quote_recovery.verify_build_candidate'), \
                     patch('quote_recovery.git', side_effect=[OLD.encode(), changed, old_cadence, different]), \
                     self.assertRaisesRegex(ValueError, 'maintenance admission used by recovery'):
