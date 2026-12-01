@@ -49851,7 +49851,7 @@ index 000000000..dd46e4268
 +private const val MIN_MARKET_SCALE = -12
 +private const val MAX_MARKET_SCALE = 18
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt
-index 80c950113..216657f2c 100644
+index 80c950113..9c5ed807d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt
 @@ -33,0 +34,9 @@ class MutableLce<T>(
@@ -49876,6 +49876,22 @@ index 80c950113..216657f2c 100644
 +                    if (execution == generation) _state.update { it.copy(loading = false) }
 @@ -47,0 +60 @@ class MutableLce<T>(
 +                    if (execution != generation) return@launch
+@@ -55,2 +68,9 @@ class MutableLce<T>(
+-                                    restart = { execute(block) },
+-                                    dismiss = { _state.update { it.copy(content = null) } }
++                                    restart = {
++                                        if (isCurrentError(execution, _state.value)) execute(block)
++                                    },
++                                    dismiss = {
++                                        _state.update { current ->
++                                            if (isCurrentError(execution, current)) current.copy(content = null)
++                                            else current
++                                        }
++                                    }
+@@ -62,0 +83,3 @@ class MutableLce<T>(
++
++    private fun isCurrentError(execution: Long, current: Lce<T>): Boolean =
++        execution == generation && current.error != null
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/OnboardingState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/OnboardingState.kt
 index a5226c0eb..136612c0a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/OnboardingState.kt
@@ -96579,6 +96595,83 @@ index 000000000..75be961cf
 +            IndependentPriceCheck.Unavailable,
 +            IndependentPricePolicy.compare(quote, BigDecimal.ZERO, observations(), now)
 +        )
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/MutableLceLifecycleTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/MutableLceLifecycleTest.kt
+new file mode 100644
+index 000000000..2e95c4030
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/MutableLceLifecycleTest.kt
+@@ -0,0 +1,71 @@
++package co.electriccoin.zcash.ui.common.model
++
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNotNull
++import kotlin.test.assertNull
++import kotlin.test.assertSame
++import kotlin.test.assertTrue
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class MutableLceLifecycleTest {
++    @Test
++    fun theVisibleErrorCanStartOneRetryAndCannotClearItsResult() = runTest {
++        val lce = MutableLce<Int>(backgroundScope)
++        val retryResult = CompletableDeferred<Int>()
++        var attempts = 0
++        lce.execute {
++            attempts += 1
++            if (attempts == 1) error("first attempt")
++            retryResult.await()
++        }
++        runCurrent()
++        val firstError = assertNotNull(lce.state.value.error)
++        firstError.restart()
++        runCurrent()
++        assertTrue(lce.state.value.loading)
++        assertEquals(2, attempts)
++
++        firstError.restart()
++        runCurrent()
++        assertEquals(2, attempts)
++        retryResult.complete(42)
++        runCurrent()
++
++        firstError.dismiss()
++        assertEquals(42, lce.state.value.success)
++        assertFalse(lce.state.value.loading)
++    }
++
++    @Test
++    fun oldActionsLeaveTheNewErrorAndDismissedErrorsCannotRestart() = runTest {
++        val lce = MutableLce<Unit>(backgroundScope)
++        var attempts = 0
++        lce.execute {
++            attempts += 1
++            error("attempt failed")
++        }
++        runCurrent()
++        val firstError = assertNotNull(lce.state.value.error)
++        firstError.restart()
++        runCurrent()
++        val secondError = assertNotNull(lce.state.value.error)
++
++        firstError.dismiss()
++        firstError.restart()
++        runCurrent()
++        assertSame(secondError, lce.state.value.error)
++        assertEquals(2, attempts)
++
++        secondError.dismiss()
++        secondError.restart()
++        runCurrent()
++        assertNull(lce.state.value.error)
++        assertEquals(2, attempts)
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/RecipientAddressPolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/RecipientAddressPolicyTest.kt

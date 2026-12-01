@@ -65,14 +65,24 @@ class MutableLce<T>(
                             content =
                                 LceContent.Error(
                                     cause = e,
-                                    restart = { execute(block) },
-                                    dismiss = { _state.update { it.copy(content = null) } }
+                                    restart = {
+                                        if (isCurrentError(execution, _state.value)) execute(block)
+                                    },
+                                    dismiss = {
+                                        _state.update { current ->
+                                            if (isCurrentError(execution, current)) current.copy(content = null)
+                                            else current
+                                        }
+                                    }
                                 )
                         )
                     }
                 }
             }
     }
+
+    private fun isCurrentError(execution: Long, current: Lce<T>): Boolean =
+        execution == generation && current.error != null
 }
 
 fun <T> MutableLce<T>.guardLoading(exec: () -> Unit) {

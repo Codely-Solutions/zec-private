@@ -85,6 +85,8 @@ Select `RestoreHeightBoundaryReviewTest` for the number parser and all three bir
 reopen the original entry and settle the same month. Verify that the result opens once, a covering screen cannot
 receive it, and a new confirmation or a different month drops the previous result. Verify that a delayed Help action
 only opens from its original date entry.
+Run `MutableLceLifecycleTest` with the picker and migration Retry tests when changing error actions. Replay the
+outgoing sheet's callbacks after a retry or dismissal and verify that only the visible failure owns those actions.
 Select `*ProposalPreparationCancellationTest` in both UI and Ledger release JVM tasks for the real software/Keystone/Ledger
 repository guards. The external preparation port deliberately completes independently of cancellation: late success or
 failure must preserve the replacement proposal, and late hardware PCZT creation must preserve the newer preparation
