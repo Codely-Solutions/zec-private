@@ -24358,7 +24358,7 @@ index 5faf35c95..bd9d61aa1 100644
 +        }
 +        every { preferences.edit() } returns editor
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
-index bef983ac4..f3a1b3aa5 100644
+index bef983ac4..14bb0dd0a 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.viewingkey
@@ -24403,7 +24403,7 @@ index bef983ac4..f3a1b3aa5 100644
 @@ -192 +202 @@ class RemoveVKAccountVMTest {
 -            coVerify(exactly = 0) { removeViewOnlyAccount(any()) }
 +            coVerify(exactly = 0) { removeViewOnlyAccount(any(), any()) }
-@@ -213 +223,75 @@ class RemoveVKAccountVMTest {
+@@ -213 +223,92 @@ class RemoveVKAccountVMTest {
 -    private fun vm(accountKeyId: String = ViewOnlyAccountFixtures.viewOnlyKeyId) =
 +    @Test
 +    fun aCoveredRemovalVisitCannotResumeOnTheSameEntryAfterCredentials() = runTest {
@@ -24456,6 +24456,23 @@ index bef983ac4..f3a1b3aa5 100644
 +    }
 +
 +    @Test
++    fun aRestoredMissingAccountQueuesBackFromItsOwnCoveredSheet() = runTest {
++        currentEntry.value = ActiveNavigationEntry(id = "other", route = "Other")
++        accounts.value = listOf(ViewOnlyAccountFixtures.zodl())
++        val queued = slot<(NavBackStackEntry?) -> NavigationCommand?>()
++        every { navigationRouter.custom(capture(queued)) } answers {}
++        val vm = vm(sourceEntryId = "remove")
++        collect(vm)
++
++        assertNull(vm.state.value)
++        val command = assertIs<NavigationCommand.ForEntry>(queued.captured(null))
++        assertEquals("remove", command.sourceEntryId)
++        assertEquals(NavigationCommand.Back, command.buildCommand())
++        verify(exactly = 0) { navigationRouter.back() }
++        coVerify(exactly = 0) { removeViewOnlyAccount(any(), any()) }
++    }
++
++    @Test
 +    fun aDelayedRemovalErrorCannotOpenAfterLeavingItsVisit() = runTest {
 +        val original = ActiveNavigationEntry(id = "remove", route = "Remove")
 +        currentEntry.value = original
@@ -24480,10 +24497,10 @@ index bef983ac4..f3a1b3aa5 100644
 +        sourceEntryId: String? = null,
 +        errorNavigation: NavigateToErrorUseCase = navigateToError,
 +    ) =
-@@ -218 +302 @@ class RemoveVKAccountVMTest {
+@@ -218 +319 @@ class RemoveVKAccountVMTest {
 -            navigateToError = navigateToError,
 +            navigateToError = errorNavigation,
-@@ -219,0 +304 @@ class RemoveVKAccountVMTest {
+@@ -219,0 +321 @@ class RemoveVKAccountVMTest {
 +            sourceEntryId = sourceEntryId,
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
 index a559fccaa..63dabc47e 100644

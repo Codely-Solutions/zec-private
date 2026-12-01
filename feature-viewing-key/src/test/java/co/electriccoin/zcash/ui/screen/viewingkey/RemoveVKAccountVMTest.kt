@@ -271,6 +271,23 @@ class RemoveVKAccountVMTest {
     }
 
     @Test
+    fun aRestoredMissingAccountQueuesBackFromItsOwnCoveredSheet() = runTest {
+        currentEntry.value = ActiveNavigationEntry(id = "other", route = "Other")
+        accounts.value = listOf(ViewOnlyAccountFixtures.zodl())
+        val queued = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { navigationRouter.custom(capture(queued)) } answers {}
+        val vm = vm(sourceEntryId = "remove")
+        collect(vm)
+
+        assertNull(vm.state.value)
+        val command = assertIs<NavigationCommand.ForEntry>(queued.captured(null))
+        assertEquals("remove", command.sourceEntryId)
+        assertEquals(NavigationCommand.Back, command.buildCommand())
+        verify(exactly = 0) { navigationRouter.back() }
+        coVerify(exactly = 0) { removeViewOnlyAccount(any(), any()) }
+    }
+
+    @Test
     fun aDelayedRemovalErrorCannotOpenAfterLeavingItsVisit() = runTest {
         val original = ActiveNavigationEntry(id = "remove", route = "Remove")
         currentEntry.value = original
