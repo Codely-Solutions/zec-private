@@ -47655,7 +47655,7 @@ index a6896cfd7..61a711eb6 100644
 -                    color = ZashiColors.Text.textLightSupport,
 +                    color = ZashiColors.HintTooltips.defaultFg,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
-index 4d388e80f..04532aa62 100644
+index 4d388e80f..aea582324 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 @@ -14,0 +15 @@ import cash.z.ecc.android.sdk.model.UnifiedFullViewingKey
@@ -47950,11 +47950,11 @@ index 4d388e80f..04532aa62 100644
 +                    // Retirement owns migration and wallet write guards. Leave them available for
 +                    // recovery when the current engine cannot be used immediately.
 +                    val current = synchronizerProvider.synchronizer.value
-+                    checkNotNull(current?.takeIf(synchronizerProvider::isCurrentEngine)) {
++                    checkNotNull(current?.takeIf(::canDeleteFrom)) {
 +                        "Wallet database is temporarily unavailable"
 +                    }
 +                }
-+                if (beforeDelete != null && (!beforeDelete() || !synchronizerProvider.isCurrentEngine(synchronizer))) {
++                if (beforeDelete != null && (!beforeDelete() || !canDeleteFrom(synchronizer))) {
 +                    return@withContext false
 +                }
 @@ -415,3 +548 @@ class AccountDataSourceImpl(
@@ -47964,38 +47964,42 @@ index 4d388e80f..04532aa62 100644
 +                selectedAccountUUIDProvider.clearIfSelected(accountUuid)
 @@ -423,0 +555 @@ class AccountDataSourceImpl(
 +            true
-@@ -446 +578 @@ class AccountDataSourceImpl(
+@@ -425,0 +558,3 @@ class AccountDataSourceImpl(
++    private fun canDeleteFrom(synchronizer: Synchronizer): Boolean =
++        synchronizerProvider.isCurrentEngine(synchronizer) && !walletTransport.isRetired(synchronizer)
++
+@@ -446 +581 @@ class AccountDataSourceImpl(
 -            log(failureMessage, e)
 +            log("$failureMessage (${e.javaClass.simpleName})")
-@@ -483 +615 @@ class AccountDataSourceImpl(
+@@ -483 +618 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -487 +619 @@ class AccountDataSourceImpl(
+@@ -487 +622 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    isSelected = false,
-@@ -497 +629 @@ class AccountDataSourceImpl(
+@@ -497 +632 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -501 +633 @@ class AccountDataSourceImpl(
+@@ -501 +636 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    isSelected = false,
-@@ -515 +647 @@ class AccountDataSourceImpl(
+@@ -515 +650 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    isSelected = false,
-@@ -526 +658 @@ class AccountDataSourceImpl(
+@@ -526 +661 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -532 +664 @@ class AccountDataSourceImpl(
+@@ -532 +667 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    isSelected = false,
-@@ -536,0 +669 @@ class AccountDataSourceImpl(
+@@ -536,0 +672 @@ class AccountDataSourceImpl(
 +    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -539 +672,3 @@ class AccountDataSourceImpl(
+@@ -539 +675,3 @@ class AccountDataSourceImpl(
 -            ledgerAccountBindingProvider.observe(sdkAccount.accountUuid)
 +            accountPreferenceReads.flatMapLatest {
 +                ledgerAccountBindingProvider.observe(sdkAccount.accountUuid).recoverableReads().map { it.getOrNull() }
 +            }
-@@ -549,12 +684,30 @@ class AccountDataSourceImpl(
+@@ -549,12 +687,30 @@ class AccountDataSourceImpl(
 -    private fun observeIsSelected(sdkAccount: Account, allAccounts: List<Account>) =
 -        selectedAccountUUIDProvider
 -            .uuid
@@ -48038,13 +48042,13 @@ index 4d388e80f..04532aa62 100644
 +    private fun isSelected(sdkAccount: Account, uuid: AccountUuid?, count: Int, currentAccountList: Boolean) =
 +        sdkAccount.accountUuid == uuid ||
 +            (currentAccountList && (count == 1 || (uuid == null && !isOrchardOnlyAccount(sdkAccount))))
-@@ -565 +718 @@ class AccountDataSourceImpl(
+@@ -565 +721 @@ class AccountDataSourceImpl(
 -            log("deriving unified address for ${sdkAccount.accountUuid}")
 +            log("deriving a unified address")
-@@ -576 +729 @@ class AccountDataSourceImpl(
+@@ -576 +732 @@ class AccountDataSourceImpl(
 -            log("derived address $address for ${sdkAccount.accountUuid}")
 +            log("derived a unified address")
-@@ -598,6 +751,2 @@ class AccountDataSourceImpl(
+@@ -598,6 +754,2 @@ class AccountDataSourceImpl(
 -                        try {
 -                            it.responseChannel.send(address)
 -                            it.responseChannel.close()
@@ -48053,14 +48057,14 @@ index 4d388e80f..04532aa62 100644
 -                        }
 +                        it.responseChannel.trySend(address)
 +                        it.responseChannel.close()
-@@ -610,2 +759 @@ class AccountDataSourceImpl(
+@@ -610,2 +762 @@ class AccountDataSourceImpl(
 -                "retrying address derivation for ${sdkAccount.accountUuid}, attempt $attempt",
 -                cause as? Exception
 +                "retrying address derivation (${cause.javaClass.simpleName}), attempt $attempt"
-@@ -626 +774 @@ class AccountDataSourceImpl(
+@@ -626 +777 @@ class AccountDataSourceImpl(
 -    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String> =
 +    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String?> =
-@@ -628 +776,12 @@ class AccountDataSourceImpl(
+@@ -628 +779,12 @@ class AccountDataSourceImpl(
 -            emit(synchronizer.getTransparentAddress(sdkAccount))
 +            emit(resolveTransparentReceiver(
 +                mayOmit = isViewOnlyAccount(sdkAccount),
@@ -48074,7 +48078,7 @@ index 4d388e80f..04532aa62 100644
 +                    components.hasP2pkh
 +                },
 +            ))
-@@ -655,0 +815,13 @@ private data class AddressRequest(
+@@ -655,0 +818,13 @@ private data class AddressRequest(
 +private data class SelectedAccountRead(val generation: Long, val result: Result<AccountUuid?>)
 +
 +private data class AccountRows(val generation: Long, val accounts: List<WalletAccount>)
@@ -48088,12 +48092,12 @@ index 4d388e80f..04532aa62 100644
 +        is ViewOnlyAccount -> copy(isSelected = selected)
 +    }
 +
-@@ -659 +831 @@ private data class AccountSnapshot(
+@@ -659 +834 @@ private data class AccountSnapshot(
 -    val transparentAddress: String,
 +    val transparentAddress: String?,
-@@ -661 +832,0 @@ private data class AccountSnapshot(
+@@ -661 +835,0 @@ private data class AccountSnapshot(
 -    val isSelected: Boolean,
-@@ -665,0 +837,15 @@ private const val RETRY_DELAY = 3L
+@@ -665,0 +840,15 @@ private const val RETRY_DELAY = 3L
 +/** Omit only a receiver the SDK confirms the view-only key does not contain. */
 +// The public SDK has no typed missing-receiver exception; confirm the key components before omitting it.
 +@Suppress("TooGenericExceptionCaught")
@@ -48109,7 +48113,7 @@ index 4d388e80f..04532aa62 100644
 +    if (mayOmit && !hasTransparentReceiver()) null else throw failure
 +}
 +
-@@ -667,5 +853,2 @@ private const val RETRY_DELAY = 3L
+@@ -667,5 +856,2 @@ private const val RETRY_DELAY = 3L
 - * Upper bound on how long [AccountDataSourceImpl.requestNextShieldedAddress] waits for
 - * [AccountDataSourceImpl.observeUnifiedAddress]'s collector to deliver a rotated address. The
 - * collector can be unsubscribed during a [kotlinx.coroutines.flow.retryWhen] backoff, so an
@@ -48117,7 +48121,7 @@ index 4d388e80f..04532aa62 100644
 - * address.
 + * Bounds both submission to the rotation collector and delivery of the address. Receive can
 + * use the current address on timeout. A swap that requires a new address must get one first.
-@@ -720,0 +904,3 @@ class AccountDeletionException(
+@@ -720,0 +907,3 @@ class AccountDeletionException(
 +
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
@@ -92037,20 +92041,22 @@ index 5c72d78d5..8f534f0a5 100644
 +        context = mockk(relaxed = true),
 +    )
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt
-index c57c43f26..7464868a7 100644
+index c57c43f26..6420cbd50 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt
 @@ -5,0 +6 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 +import co.electriccoin.zcash.ui.common.model.LedgerAccount
 @@ -10,0 +12 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
-@@ -60 +62 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+@@ -26,0 +29 @@ import kotlin.test.assertTrue
++import kotlin.test.fail
+@@ -60 +63 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 -                selection.clearUUID()
 +                selection.clearIfSelected(accountUuid)
-@@ -80 +82 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+@@ -80 +83 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 -            coVerify(exactly = 0) { selection.clearUUID() }
 +            coVerify(exactly = 0) { selection.clearIfSelected(accountUuid) }
-@@ -84 +86,38 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+@@ -84 +87,48 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 -    fun aStaleSelectedSnapshotDoesNotClearTheSelectionOfAnotherAccount() =
 +    fun protectedDeletionRequiresApprovalAndTheCurrentEngineAtSdkEntry() = runBlocking {
 +        val ledger = mockk<LedgerAccount> { every { sdkAccount } returns account }
@@ -92060,11 +92066,12 @@ index c57c43f26..7464868a7 100644
 +            coEvery { deleteAccount(accountUuid) } returns true
 +        }
 +        val active = MutableStateFlow<Synchronizer?>(synchronizer)
++        val transport = WalletTransportAccess()
 +        val provider = mockk<SynchronizerProvider> {
 +            every { this@mockk.synchronizer } returns active
 +            every { isCurrentEngine(synchronizer) } answers { active.value === synchronizer }
 +        }
-+        val data = dataSource(synchronizer, binding, selection, provider)
++        val data = dataSource(synchronizer, binding, selection, provider, transport)
 +
 +        assertFalse(data.deleteAccountIfAuthorized(ledger) { false })
 +        assertFalse(data.deleteAccountIfAuthorized(ledger) {
@@ -92072,14 +92079,23 @@ index c57c43f26..7464868a7 100644
 +            true
 +        })
 +        assertFailsWith<AccountDeletionException> {
-+            data.deleteAccountIfAuthorized(ledger) { error("No approval or checkpoint without a current engine") }
++            data.deleteAccountIfAuthorized(ledger) { fail("No approval or checkpoint without a current engine") }
++        }
++        active.value = synchronizer
++        assertFalse(data.deleteAccountIfAuthorized(ledger) {
++            transport.retire(synchronizer)
++            true
++        })
++        assertTrue(provider.isCurrentEngine(synchronizer))
++        assertFailsWith<AccountDeletionException> {
++            data.deleteAccountIfAuthorized(ledger) { fail("No checkpoint for a retired engine") }
 +        }
 +        coVerify(exactly = 0) { provider.getSynchronizer() }
 +        coVerify(exactly = 0) { synchronizer.deleteAccount(any()) }
 +        coVerify(exactly = 0) { selection.clearIfSelected(any()) }
 +        coVerify(exactly = 0) { binding.clear(any()) }
 +
-+        active.value = synchronizer
++        transport.retire(null)
 +        assertTrue(data.deleteAccountIfAuthorized(ledger) { true })
 +        coVerifyOrder {
 +            synchronizer.deleteAccount(accountUuid)
@@ -92090,36 +92106,37 @@ index c57c43f26..7464868a7 100644
 +
 +    @Test
 +    fun deletionOnlyOffersTheRemovedAccountForSelectionCleanup() =
-@@ -99 +138 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+@@ -99 +149 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 -            coVerify(exactly = 0) { selection.clearUUID() }
 +            coVerify(exactly = 1) { selection.clearIfSelected(accountUuid) }
-@@ -109 +148 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+@@ -109 +159 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 -                    coEvery { clearUUID() } throws IllegalStateException("preferences unavailable")
 +                    coEvery { clearIfSelected(accountUuid) } throws IllegalStateException("preferences unavailable")
-@@ -124 +163 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+@@ -124 +174 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 -            coVerify(exactly = 1) { selection.clearUUID() }
 +            coVerify(exactly = 1) { selection.clearIfSelected(accountUuid) }
-@@ -133 +172 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+@@ -133 +183 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 -                    coEvery { getUUID() } throws IllegalStateException("preferences unavailable")
 +                    coEvery { clearIfSelected(accountUuid) } throws IllegalStateException("preferences unavailable")
-@@ -152 +191 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+@@ -152 +202 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 -    fun deletingAnUnselectedAccountKeepsTheSelection() =
 +    fun deletingAnUnselectedAccountUsesConditionalCleanup() =
-@@ -165 +204 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+@@ -165 +215 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 -            coVerify(exactly = 0) { selection.clearUUID() }
 +            coVerify(exactly = 1) { selection.clearIfSelected(accountUuid) }
-@@ -232,2 +271 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+@@ -232,2 +282 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 -    ): AccountDataSourceImpl {
 -        val synchronizerProvider =
 +        synchronizerProvider: SynchronizerProvider =
-@@ -237,2 +275,4 @@ class AccountDataSourceImplViewOnlyDeletionTest {
+@@ -237,2 +286,5 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 -            }
 -        return AccountDataSourceImpl(
 +            },
++        walletTransport: WalletTransportAccess = WalletTransportAccess(),
 +    ): AccountDataSourceImpl =
 +        AccountDataSourceImpl(
-+            walletTransport = WalletTransportAccess(),
-@@ -249 +288,0 @@ class AccountDataSourceImplViewOnlyDeletionTest {
++            walletTransport = walletTransport,
+@@ -249 +300,0 @@ class AccountDataSourceImplViewOnlyDeletionTest {
 -    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyImportRetryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyImportRetryTest.kt
 index a425a5c4d..c879277e8 100644

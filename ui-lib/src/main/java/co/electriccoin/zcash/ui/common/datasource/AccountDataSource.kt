@@ -528,11 +528,11 @@ class AccountDataSourceImpl(
                     // Retirement owns migration and wallet write guards. Leave them available for
                     // recovery when the current engine cannot be used immediately.
                     val current = synchronizerProvider.synchronizer.value
-                    checkNotNull(current?.takeIf(synchronizerProvider::isCurrentEngine)) {
+                    checkNotNull(current?.takeIf(::canDeleteFrom)) {
                         "Wallet database is temporarily unavailable"
                     }
                 }
-                if (beforeDelete != null && (!beforeDelete() || !synchronizerProvider.isCurrentEngine(synchronizer))) {
+                if (beforeDelete != null && (!beforeDelete() || !canDeleteFrom(synchronizer))) {
                     return@withContext false
                 }
                 val deleted = synchronizer.deleteAccount(accountUuid)
@@ -554,6 +554,9 @@ class AccountDataSourceImpl(
             }
             true
         }
+
+    private fun canDeleteFrom(synchronizer: Synchronizer): Boolean =
+        synchronizerProvider.isCurrentEngine(synchronizer) && !walletTransport.isRetired(synchronizer)
 
     override suspend fun renameAccount(
         account: ViewOnlyAccount,

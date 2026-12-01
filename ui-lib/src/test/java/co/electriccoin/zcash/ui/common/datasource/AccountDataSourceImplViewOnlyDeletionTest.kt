@@ -26,6 +26,7 @@ import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 /**
  * Deleting a view-only account: the selection is cleared only after the SDK deleted the account and
@@ -91,11 +92,12 @@ class AccountDataSourceImplViewOnlyDeletionTest {
             coEvery { deleteAccount(accountUuid) } returns true
         }
         val active = MutableStateFlow<Synchronizer?>(synchronizer)
+        val transport = WalletTransportAccess()
         val provider = mockk<SynchronizerProvider> {
             every { this@mockk.synchronizer } returns active
             every { isCurrentEngine(synchronizer) } answers { active.value === synchronizer }
         }
-        val data = dataSource(synchronizer, binding, selection, provider)
+        val data = dataSource(synchronizer, binding, selection, provider, transport)
 
         assertFalse(data.deleteAccountIfAuthorized(ledger) { false })
         assertFalse(data.deleteAccountIfAuthorized(ledger) {
@@ -103,14 +105,23 @@ class AccountDataSourceImplViewOnlyDeletionTest {
             true
         })
         assertFailsWith<AccountDeletionException> {
-            data.deleteAccountIfAuthorized(ledger) { error("No approval or checkpoint without a current engine") }
+            data.deleteAccountIfAuthorized(ledger) { fail("No approval or checkpoint without a current engine") }
+        }
+        active.value = synchronizer
+        assertFalse(data.deleteAccountIfAuthorized(ledger) {
+            transport.retire(synchronizer)
+            true
+        })
+        assertTrue(provider.isCurrentEngine(synchronizer))
+        assertFailsWith<AccountDeletionException> {
+            data.deleteAccountIfAuthorized(ledger) { fail("No checkpoint for a retired engine") }
         }
         coVerify(exactly = 0) { provider.getSynchronizer() }
         coVerify(exactly = 0) { synchronizer.deleteAccount(any()) }
         coVerify(exactly = 0) { selection.clearIfSelected(any()) }
         coVerify(exactly = 0) { binding.clear(any()) }
 
-        active.value = synchronizer
+        transport.retire(null)
         assertTrue(data.deleteAccountIfAuthorized(ledger) { true })
         coVerifyOrder {
             synchronizer.deleteAccount(accountUuid)
@@ -273,9 +284,10 @@ class AccountDataSourceImplViewOnlyDeletionTest {
                 every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
                 coEvery { getSynchronizer() } returns synchronizer
             },
+        walletTransport: WalletTransportAccess = WalletTransportAccess(),
     ): AccountDataSourceImpl =
         AccountDataSourceImpl(
-            walletTransport = WalletTransportAccess(),
+            walletTransport = walletTransport,
             synchronizerProvider = synchronizerProvider,
             selectedAccountUUIDProvider = selectedAccountUUIDProvider,
             persistableWalletProvider =
