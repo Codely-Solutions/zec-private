@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.work
 
+import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
 import cash.z.ecc.android.sdk.CloseableSynchronizer
 import cash.z.ecc.android.sdk.MigrationAdvanceResult
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
@@ -140,6 +141,7 @@ class MigrationDecisionBoundaryTest {
         migrationUpgradeNotice = mockk(),
         resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
         migrationTransferStateRepository = readouts,
+        submissionTransport = fixtureSubmissionTransport { null },
     )
 }
 
@@ -172,6 +174,7 @@ class MigrationDriveOnceForegroundTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
         )
 
         assertEquals(DriveOnceResult.NextWake(15.seconds), drive.run(sdk, "quiet-window-owner"))
@@ -212,6 +215,7 @@ class MigrationDriveOnceForegroundTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
         )
 
         assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "transport-owner"))
@@ -247,6 +251,7 @@ class MigrationDriveOnceForegroundTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
         )
         val named = MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(7), null)
         val replaced = MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(8), null)
@@ -291,6 +296,7 @@ class MigrationDriveOnceForegroundTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
         )
 
         assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "crossing-owner"))
@@ -327,6 +333,7 @@ class MigrationDriveOnceForegroundTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk(),
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
         )
 
         assertFalse(drive.mayBroadcastCrossing(sdk))
@@ -365,6 +372,7 @@ class MigrationDriveOnceForegroundTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk(),
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
         )
         val admitted = async { drive.mayBroadcastCrossing(sdk) }
 
@@ -400,6 +408,7 @@ class MigrationDriveOnceForegroundTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk(),
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
         )
 
         assertFalse(drive.mayBroadcastCrossing(sdk))
@@ -434,6 +443,7 @@ class MigrationDriveOnceForegroundTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk(),
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
         )
 
         assertFalse(drive.mayBroadcastCrossing(sdk))
@@ -468,6 +478,7 @@ class MigrationDriveOnceForegroundTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
         )
 
         assertFailsWith<IOException> { drive.run(sdk, "sync-burst-owner") }
@@ -557,6 +568,7 @@ class MigrationDriveOnceForegroundTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
         )
 
         assertEquals(point.result, drive.run(sdk, "cold-sync-burst-owner"))
@@ -581,6 +593,7 @@ class MigrationDriveOnceForegroundTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = reset,
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { null },
         )
         val entered = CompletableDeferred<Unit>()
         val returned = CompletableDeferred<Unit>()

@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.review
 
+import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
 import cash.z.ecc.android.sdk.MigrationSchedule
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.PreparationStep
@@ -366,6 +367,7 @@ class MigrationReviewPlanShapeTest {
         return MigrationReviewVM(
             args = MigrationReviewArgs(mode = MigrationMode.AUTOMATIC),
             getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+            submissionTransport = fixtureSubmissionTransport { sdk },
             pendingKeystone = mockk { every { peek(any()) } returns null },
             pendingMigrationScheduleRepository = mockk<PendingMigrationScheduleRepository>(relaxed = true),
             restartMigrationScheduleRepository =

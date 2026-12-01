@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.sending
 
+import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.MigrationAdvanceResult
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
@@ -682,6 +683,7 @@ class MigrationSendingVMTest {
         pendingMigrationTorFailureDecisionRepository = torDecisionRepository,
         pendingMigrationTorFailureStorageProvider = pendingMigrationTorFailureStorageProvider,
         migrationDriveOnce = migrationDriveOnce,
+        submissionTransport = fixtureSubmissionTransport { sdk },
         sourceEntryId = sourceEntryId,
         accounts = accounts,
     )

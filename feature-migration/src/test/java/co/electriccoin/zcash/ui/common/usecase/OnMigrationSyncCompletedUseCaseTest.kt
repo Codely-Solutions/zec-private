@@ -145,6 +145,7 @@ class OnMigrationSyncCompletedUseCaseTest {
         migrationUpgradeNotice = mockk(),
         resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
         migrationTransferStateRepository = mockk(relaxed = true),
+        submissionTransport = fixtureSubmissionTransport { null },
     )
 
     @Test

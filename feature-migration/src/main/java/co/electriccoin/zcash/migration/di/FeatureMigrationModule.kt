@@ -43,6 +43,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestin
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationReplanAccess
+import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
 import co.electriccoin.zcash.ui.common.usecase.LockOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationHomeMessageSourceImpl
 import co.electriccoin.zcash.ui.common.usecase.ObserveMigrationLiveReadoutUseCase
@@ -128,6 +129,10 @@ val featureMigrationModule =
 
         // Use cases
         factoryOf(::GetOrchardMigrationSdkUseCase)
+        single {
+            val resolve = get<GetOrchardMigrationSdkUseCase>()
+            MigrationSubmissionTransport(get(), resolve::fromHydratedAccounts)
+        }
         factoryOf(::ObserveMigrationLiveReadoutUseCase)
         factoryOf(::GetMigrationSnapshotUseCase)
         factoryOf(::LockOrchardBalanceUseCase)

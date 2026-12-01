@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.work
 
+import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.work.Data
@@ -374,6 +375,7 @@ class MigrationWorkerOwnershipTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
         )
 
         assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
@@ -415,6 +417,7 @@ class MigrationWorkerOwnershipTest {
             migrationUpgradeNotice = mockk(),
             resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
             migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
         )
         val live = async { drive.run(sdk, owner) }
         runCurrent()

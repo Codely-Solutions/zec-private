@@ -21,9 +21,17 @@ class WalletTransportAccess(private val transportGate: WalletSdkTransportGate? =
     private val retired = MutableStateFlow<WeakReference<Synchronizer>?>(null)
     internal val authorityChanges = combine(retired, transportGate?.inputSuspension ?: flowOf(false)) { _, _ -> Unit }
 
+    /** Defers when wallet transport is suspended, while keeping real cancellation visible. */
+    suspend fun <T> withStableEndpoint(block: suspend () -> T): T? =
+        try {
+            whileOperating { block() }
+        } catch (_: TransportSuspended) {
+            null
+        }
+
     internal suspend fun <T> whileOperating(block: suspend (Lease) -> T): T {
         val lease = endpointWrite.withLock {
-            if (transportUnavailable()) throw CancellationException("Wallet transport is temporarily unavailable")
+            if (transportUnavailable()) throw TransportSuspended()
             retain()
         }
         return try {
@@ -79,6 +87,8 @@ class WalletTransportAccess(private val transportGate: WalletSdkTransportGate? =
             }.also { if (it != null) retired.compareAndSet(retirement, null) }
         }
     }
+
+    private class TransportSuspended : CancellationException("Wallet transport is temporarily unavailable")
 
     private fun transportUnavailable() = transportGate?.inputSuspended == true
 

@@ -4,17 +4,23 @@ import cash.z.ecc.android.sdk.model.CreatedTransaction
 import cash.z.ecc.android.sdk.model.FirstClassByteArray
 import cash.z.ecc.android.sdk.model.TransactionSubmitResult
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
+import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.util.CloseableScopeHolderImpl
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -59,6 +65,40 @@ class BroadcastTransportFenceTest {
 
         transport.ifIdleSwitch { switched = true }
         assertTrue(switched)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun migrationRouteReadsAfterAdmissionAndBlocksServerChangesUntilTheCallEnds() = runTest {
+        val gate = WalletSdkTransportGate()
+        val transport = WalletTransportAccess(gate)
+        val first = endpoint("old.example.com")
+        val next = LightWalletEndpoint(host = "new.example.com", port = 9067, isSecure = false)
+        var selected = first
+        val entered = CompletableDeferred<LightWalletEndpoint>()
+        val finish = CompletableDeferred<Unit>()
+        val submit = async {
+            transport.withStableEndpoint {
+                val admitted = selected
+                entered.complete(admitted)
+                finish.await()
+                admitted
+            }
+        }
+        assertEquals(first, entered.await())
+        assertNull(transport.ifIdleSwitch { selected = next })
+        val manual = launch { transport.switchWhenIdle { selected = next } }
+        runCurrent()
+        assertFalse(manual.isCompleted)
+
+        finish.complete(Unit)
+        assertEquals(first, submit.await())
+        manual.join()
+        assertEquals(next, transport.withStableEndpoint { selected })
+        gate.whileRecoveringSeed {
+            assertNull(transport.withStableEndpoint { error("Recovery cannot admit a migration") })
+        }
+        assertEquals(next, transport.withStableEndpoint { selected })
     }
 
     private fun endpoint(host: String) = LightWalletEndpoint(host = host, port = 443, isSecure = true)

@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.review
 
+import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -115,6 +116,7 @@ class MigrationReviewVM(
     private val migrationTorEnabled: IsMigrationTorEnabledStorageProvider,
     private val walletActionAccess: WalletActionAccess,
     private val migrationDrive: MigrationDriveOnce,
+    private val submissionTransport: MigrationSubmissionTransport,
 ) : ViewModel() {
     override fun onCleared() {
         navigationRouter.discardResultFrom(sourceEntryId)
@@ -542,7 +544,14 @@ class MigrationReviewVM(
         spendingKey: UnifiedSpendingKey,
         authority: ConfirmationAuthority,
     ) {
-        val splitResult = reviewed.noteSplit?.let { sdk.submitNoteSplit(it, spendingKey) }
+        val splitResult = reviewed.noteSplit?.let { split ->
+            val result = submissionTransport.submit(accountKeyId) { currentSdk ->
+                if (!authority.canConfirm()) return@submit null
+                currentSdk.submitNoteSplit(split, spendingKey)
+            }
+            if (result == null && !authority.canConfirm()) return
+            checkNotNull(result) { "Migration transport is unavailable" }
+        }
         if (splitResult != null && splitResult !is TransferResult.Success) {
             onSplitFailure(splitResult, sdk, reviewed, accountKeyId, authority.canPresent)
         } else if (authority.canConfirm()) {

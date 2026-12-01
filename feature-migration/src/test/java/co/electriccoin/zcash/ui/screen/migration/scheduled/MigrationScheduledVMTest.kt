@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.scheduled
 
+import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.MigrationBlocker
 import cash.z.ecc.android.sdk.MigrationSchedule
@@ -589,6 +590,7 @@ class MigrationScheduledVMTest {
             coEvery { withExclusiveAccess<Unit>(any(), any()) } coAnswers { secondArg<suspend () -> Unit>().invoke() }
         },
         walletActionAccess = walletActionAccess,
+        submissionTransport = fixtureSubmissionTransport(getOrchardMigrationSdk::fromHydratedAccounts),
         sourceEntryId = sourceEntryId,
     )
 

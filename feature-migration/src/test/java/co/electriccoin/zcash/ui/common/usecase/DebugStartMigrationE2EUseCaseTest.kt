@@ -16,7 +16,8 @@ class DebugStartMigrationE2EUseCaseTest {
         if (!expected) {
             val sdk = mockk<GetOrchardMigrationSdkUseCase>()
             val fixture = DebugStartMigrationE2EUseCase(
-                sdk, mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk(),
+                sdk, mockk(), mockk(), mockk(), mockk(), mockk(), mockk(),
+                fixtureSubmissionTransport { null }, mockk(),
             )
             assertFailsWith<IllegalStateException> { fixture() }
             coVerify(exactly = 0) { sdk() }

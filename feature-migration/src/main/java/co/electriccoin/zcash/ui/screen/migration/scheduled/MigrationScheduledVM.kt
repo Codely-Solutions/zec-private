@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.scheduled
 
+import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.MigrationBlocker
@@ -64,6 +65,7 @@ class MigrationScheduledVM(
     private val isMigrationTorEnabledStorageProvider: IsMigrationTorEnabledStorageProvider,
     private val selectedAccount: GetSelectedWalletAccountUseCase,
     private val drive: MigrationDriveOnce,
+    private val submissionTransport: MigrationSubmissionTransport,
     private val walletActionAccess: WalletActionAccess,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
@@ -172,7 +174,7 @@ class MigrationScheduledVM(
         // After process loss, the engine can drive a signed split without the in-memory batch.
         requireCurrent()
         if (remaining.isNotEmpty()) sdk.storeSignedSchedulePczts(remaining)
-        when (val splitResult = submitSplitIfAwaitingSignature(sdk, pending, states, accountKeyId, requireCurrent)) {
+        when (val splitResult = submitSplitIfAwaitingSignature(pending, states, accountKeyId, requireCurrent)) {
             null, is TransferResult.Success -> {
                 if (!drive.permitsForeground(accountKeyId)) return
                 // The scheduler drives proof work after the signing ceremony has finished.
@@ -188,7 +190,6 @@ class MigrationScheduledVM(
     }
 
     private suspend fun submitSplitIfAwaitingSignature(
-        sdk: OrchardMigrationSdk,
         pending: PendingKeystoneMigrationPczts,
         states: List<MigrationTransferState>,
         accountKeyId: String,
@@ -201,7 +202,10 @@ class MigrationScheduledVM(
         return if (split.needsSignature()) {
             val useTor = isMigrationTorEnabledStorageProvider.get(accountKeyId)
             requireCurrent()
-            sdk.storeSignedNoteSplitPczt(Pczt(signedSplit), NetworkPrivacyOptions(useTor = useTor))
+            checkNotNull(submissionTransport.submit(accountKeyId) { currentSdk ->
+                requireCurrent()
+                currentSdk.storeSignedNoteSplitPczt(Pczt(signedSplit), NetworkPrivacyOptions(useTor = useTor))
+            }) { "Migration transport is unavailable" }
         } else {
             null
         }

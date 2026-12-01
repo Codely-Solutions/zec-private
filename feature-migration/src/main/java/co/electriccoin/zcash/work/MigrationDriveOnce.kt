@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.work
 
+import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
 import cash.z.ecc.android.sdk.MigrationAdvanceResult
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
 import cash.z.ecc.android.sdk.MigrationBlocker
@@ -91,6 +92,7 @@ class MigrationDriveOnce(
     private val migrationUpgradeNotice: MigrationUpgradeNoticeStorageProvider,
     private val resetProgress: ResetProgressStore,
     private val migrationTransferStateRepository: MigrationTransferStateRepository,
+    private val submissionTransport: MigrationSubmissionTransport,
 ) {
     suspend fun awaitIdle() = DRIVE_LOCK.withLock { Unit }
 
@@ -421,15 +423,19 @@ class MigrationDriveOnce(
         val outcome =
             withTimeoutOrNull(BROADCAST_ATTEMPT_TIMEOUT) {
                 executeWithRetries {
-                    val decision = readMigrationDecision(sdk, accountKeyId, onReplan = { replanned = true })
-                    val step = decision?.step as? MigrationAdvanceStep.Broadcast
-                    if (step?.transferId == transferId && mayBroadcastCrossing(sdk) &&
-                        permitsForeground(accountKeyId)
-                    ) {
-                        sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
-                    } else {
-                        TransferAttemptOutcome.NothingDue
-                    }
+                    submissionTransport.submit(accountKeyId) { currentSdk ->
+                        val decision = readMigrationDecision(currentSdk, accountKeyId, onReplan = { replanned = true })
+                        val step = decision?.step as? MigrationAdvanceStep.Broadcast
+                        if (step?.transferId == transferId && mayBroadcastCrossing(currentSdk) &&
+                            permitsForeground(accountKeyId)
+                        ) {
+                            currentSdk.executeNextPendingTransfer(
+                                NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true
+                            )
+                        } else {
+                            TransferAttemptOutcome.NothingDue
+                        }
+                    } ?: TransferAttemptOutcome.NothingDue
                 }
             }
         if (replanned) return DriveOnceResult.Terminal

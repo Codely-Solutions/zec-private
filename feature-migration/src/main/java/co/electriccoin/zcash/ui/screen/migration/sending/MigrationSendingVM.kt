@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.sending
 
+import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
@@ -65,6 +66,7 @@ class MigrationSendingVM(
     private val pendingMigrationTorFailureDecisionRepository: PendingMigrationTorFailureDecisionRepository,
     private val pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider,
     private val migrationDriveOnce: MigrationDriveOnce,
+    private val submissionTransport: MigrationSubmissionTransport,
     private val sourceEntryId: String? = null,
     private val accounts: AccountDataSource? = null,
     sendAuthorization: MigrationSendAuthorization = MigrationSendAuthorization(),
@@ -162,7 +164,7 @@ class MigrationSendingVM(
             failure.value = SendFailure.NotReady
             return
         }
-        when (val o = sendWhenIdle(sdk, useTor, singleEntry = directConsent)) {
+        when (val o = sendWhenIdle(useTor, singleEntry = directConsent)) {
             is TransferAttemptOutcome.Executed -> {
                 when (val r = o.result) {
                     is TransferResult.Success -> reportSubmitted(r.txId)
@@ -203,7 +205,6 @@ class MigrationSendingVM(
     }
 
     private suspend fun sendWhenIdle(
-        sdk: OrchardMigrationSdk,
         useTor: Boolean,
         singleEntry: Boolean,
     ): TransferAttemptOutcome? {
@@ -211,7 +212,7 @@ class MigrationSendingVM(
             if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
             val execution = migrationDriveOnce.withExclusiveAccess(args.accountKeyId) {
                 // The whole readiness loop holds exclusive access, including when no send is due.
-                Result.success(sendReadinessLoop(sdk, useTor, singleEntry))
+                Result.success(sendReadinessLoop(useTor, singleEntry))
             }
             if (execution != null) return execution.getOrThrow()
         }
@@ -239,28 +240,31 @@ class MigrationSendingVM(
      * interleave with a retry or advance its proposed transfer.
      */
     private suspend fun sendReadinessLoop(
-        sdk: OrchardMigrationSdk,
         useTor: Boolean,
         singleEntry: Boolean,
     ): TransferAttemptOutcome? {
         var outcome: TransferAttemptOutcome? = null
         var attempt = 0
-        val approvalAllowsEntry = { !singleEntry || outcome == null }
-        while (outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS && approvalAllowsEntry()) {
+        var canRetry = true
+        while (canRetry && outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS) {
             if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
-            if (!canRetryTarget(sdk)) break
-            if (!args.isRecoveryRetry || migrationDriveOnce.mayBroadcastCrossing(sdk)) {
-                if (!canEnterSend()) return outcome
+            if (!canEnterSend()) return outcome
+            submissionTransport.submit(args.accountKeyId) { currentSdk ->
+                canRetry = canRetryTarget(currentSdk)
+                if (!canRetry || !migrationDriveOnce.mayBroadcastFor(args, currentSdk)) {
+                    return@submit null
+                }
                 currentCoroutineContext().ensureActive()
                 withContext(NonCancellable) {
-                    if (!canEnterSend()) return@withContext
-                    val result = sdk.executeNextPendingTransfer(
+                    if (!canEnterSend()) return@withContext null
+                    val result = currentSdk.executeNextPendingTransfer(
                         NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true
                     )
                     if (args.isRecoveryRetry) migrationDriveOnce.recordCrossingSuccess(result)
                     outcome = result
-                    val outcomeType = (outcome as? TransferAttemptOutcome.Executed)?.result ?: outcome
-                    migrationLog("SendingVM: attempt=${attempt + 1} outcome=${outcomeType.javaClass.simpleName}")
+                    canRetry = !singleEntry
+                    logAttempt(attempt + 1, result)
+                    result
                 }
             }
             attempt++
@@ -298,6 +302,14 @@ class MigrationSendingVM(
         private const val SEND_MAX_ATTEMPTS = 3
         private const val SEND_RETRY_DELAY_MS = 1500L
     }
+}
+
+private suspend fun MigrationDriveOnce.mayBroadcastFor(args: MigrationSendingArgs, sdk: OrchardMigrationSdk): Boolean =
+    !args.isRecoveryRetry || mayBroadcastCrossing(sdk)
+
+private fun logAttempt(attempt: Int, result: TransferAttemptOutcome) {
+    val outcomeType = (result as? TransferAttemptOutcome.Executed)?.result ?: result
+    migrationLog("SendingVM: attempt=$attempt outcome=${outcomeType.javaClass.simpleName}")
 }
 
 private suspend fun NavigationRouter.awaitAuthorizedEntry(

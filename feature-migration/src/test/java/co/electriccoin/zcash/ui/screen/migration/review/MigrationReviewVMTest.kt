@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.review
 
+import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.MigrationSchedule
@@ -1001,6 +1002,7 @@ private fun vm(
     sourceEntryId = sourceEntryId,
     walletActionAccess = walletActionAccess,
     migrationDrive = migrationDrive,
+    submissionTransport = fixtureSubmissionTransport { getOrchardMigrationSdk(it) },
 )
 
 private class FakeNavigationRouter(entryId: String? = null) : NavigationRouter {

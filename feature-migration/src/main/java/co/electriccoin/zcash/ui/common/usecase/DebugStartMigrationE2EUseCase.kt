@@ -37,6 +37,7 @@ class DebugStartMigrationE2EUseCase(
     private val migrationNotifier: MigrationNotifier,
     private val finalizeMigrationSchedule: FinalizeMigrationScheduleUseCase,
     private val zashiSpendingKeyDataSource: ZashiSpendingKeyDataSource,
+    private val submissionTransport: MigrationSubmissionTransport,
     private val context: Context,
 ) {
     suspend operator fun invoke() {
@@ -86,9 +87,12 @@ class DebugStartMigrationE2EUseCase(
             if (sdk.isNoteSplitNeeded()) {
                 val proposal = sdk.prepareNoteSplit()
                 val scheduleFromSplit = sdk.proposeMigrationTransfersFromSplit(proposal)
-                val splitResult = sdk.submitNoteSplit(proposal, zashiSpendingKeyDataSource.getZashiSpendingKey())
+                val spendingKey = zashiSpendingKeyDataSource.getZashiSpendingKey()
+                val splitResult = submissionTransport.submit(accountKeyId) { currentSdk ->
+                    currentSdk.submitNoteSplit(proposal, spendingKey)
+                }
                 if (splitResult !is TransferResult.Success) {
-                    migrationLog("E2E: note split failed (${splitResult.javaClass.simpleName}).")
+                    migrationLog("E2E: note split did not complete.")
                     return
                 }
                 scheduleFromSplit

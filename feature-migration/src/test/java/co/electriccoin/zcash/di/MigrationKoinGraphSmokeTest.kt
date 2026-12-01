@@ -44,6 +44,7 @@ import co.electriccoin.zcash.ui.common.provider.MigrationUpgradeNoticeStoragePro
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
@@ -182,6 +183,7 @@ class MigrationKoinGraphSmokeTest {
                 // Providers
                 single<SynchronizerProvider> { mockk(relaxed = true) }
                 single { WalletActionAccess(AppAccessSession(), WalletWriteAccess(), get()) }
+                single { WalletTransportAccess() }
                 single<LastNetworkActivityStorageProvider> { mockk(relaxed = true) }
                 single<IsMigrationTorEnabledStorageProvider> { mockk(relaxed = true) }
                 single<PendingMigrationTorFailureStorageProvider> { mockk(relaxed = true) }
