@@ -46866,7 +46866,7 @@ index 36840dcc5..ff5e470e8 100644
 +    if (!popBackStack(RestoreSeedArgs, inclusive = false)) {
 +        navigate(RestoreSeedArgs) { popUpTo<Onboarding>() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
-index a93926c57..f913f3c8e 100644
+index a93926c57..d9b2088ba 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 @@ -4,0 +5 @@ import androidx.compose.runtime.Composable
@@ -47026,30 +47026,42 @@ index a93926c57..f913f3c8e 100644
 -            walletViewModel = walletViewModel
 +            walletViewModel = walletViewModel,
 +            appAccess = currentAccess,
-@@ -107 +182,6 @@ fun RootNavGraph(
+@@ -107,25 +182,4 @@ fun RootNavGraph(
 -    LaunchedEffect(secretState, navController) {
-+    LaunchedEffect(secretState, navController, completedResets) {
-+        if (!currentAccess.value()) return@LaunchedEffect
-+        val resetRedirect = secretState == SecretState.NONE && walletViewModel.navigateAfterReset(completedResets) {
-+            navController.navigate(OnboardingGraph) { popUpTo(navController.graph.id) }
-+        }
-+        if (resetRedirect) return@LaunchedEffect
-@@ -117,5 +196,0 @@ fun RootNavGraph(
+-        if (secretState == SecretState.READY &&
+-            navController.currentDestination?.parent?.route != MainAppGraph::class.qualifiedName
+-        ) {
+-            keyboardManager.close()
+-            navController.navigate(MainAppGraph) {
+-                popUpTo(OnboardingGraph) {
+-                    inclusive = true
+-                }
+-            }
 -            // Same pattern as MainActivity.handleMigrationIntent — Home always lands on the
 -            // back stack first, then we redirect on top of it if a migration transfer needs
 -            // attention. isSyncBlocked() (fed into the synchronizer directly) already stopped
 -            // sync regardless of whether this redirect lands — this is routing only.
 -            migrationAppHooks.checkRecovery()
-@@ -123 +198 @@ fun RootNavGraph(
+-        } else if (
 -            secretState == SecretState.NONE &&
-+            secretState in setOf(SecretState.NONE, SecretState.SETTING_UP, SecretState.INCOMPLETE) &&
-@@ -132,0 +208 @@ fun RootNavGraph(
+-            navController.currentDestination?.parent?.route != OnboardingGraph::class.qualifiedName
+-        ) {
+-            keyboardManager.close()
+-            navController.navigate(OnboardingGraph) {
+-                popUpTo(MainAppGraph) {
+-                    inclusive = true
+-                }
+-            }
++    LaunchedEffect(secretState, navController, completedResets) {
++        if (!currentAccess.value()) return@LaunchedEffect
++        val resetRedirect = secretState == SecretState.NONE && walletViewModel.navigateAfterReset(completedResets) {
++            navController.navigate(OnboardingGraph) { popUpTo(navController.graph.id) }
+@@ -132,0 +187,45 @@ fun RootNavGraph(
++        if (resetRedirect) return@LaunchedEffect
++        navController.showWalletRoot(secretState) { keyboardManager.close() }
 +        if (secretState == SecretState.READY) migrationAppHooks.checkRecovery()
-@@ -135,4 +211,69 @@ fun RootNavGraph(
--    LaunchedEffect(secretState, navController) {
--        if (secretState != SecretState.READY) return@LaunchedEffect
--        navController.currentBackStackEntryFlow.first {
--            it.destination.parent?.route == MainAppGraph::class.qualifiedName
++    }
++
 +    CollectLaunchRequests(secretState, navController, launchNavigation, navigator, currentAccess.value)
 +}
 +
@@ -47090,9 +47102,13 @@ index a93926c57..f913f3c8e 100644
 +            isRetrying = retryPending,
 +            onReset = { if (canReset() && !walletViewModel.isWalletReadPending.value) reviewingReset = true },
 +        )
-+    }
+@@ -133,0 +233 @@ fun RootNavGraph(
 +}
-+
+@@ -135,4 +235,26 @@ fun RootNavGraph(
+-    LaunchedEffect(secretState, navController) {
+-        if (secretState != SecretState.READY) return@LaunchedEffect
+-        navController.currentBackStackEntryFlow.first {
+-            it.destination.parent?.route == MainAppGraph::class.qualifiedName
 +@Composable
 +private fun CollectLaunchRequests(
 +    secretState: SecretState,
@@ -47119,7 +47135,7 @@ index a93926c57..f913f3c8e 100644
 +                navigate = navigator::executeLaunchCommand,
 +                errors = errors,
 +            )
-@@ -140,2 +281,36 @@ fun RootNavGraph(
+@@ -140,2 +262,36 @@ fun RootNavGraph(
 -        giftCardLinkStore.isInAppScanRequested.filter { it }.collect {
 -            navigateToRedeemGiftCard.openRequestedInAppScan()
 +    }
@@ -47158,11 +47174,9 @@ index a93926c57..f913f3c8e 100644
 +    DisposableEffect(navController, navigationRouter, lifecycle, activity) {
 +        val stopTracking = navController.trackActiveEntry(navigationRouter, lifecycle) {
 +            activity.isChangingConfigurations
-@@ -142,0 +318,25 @@ fun RootNavGraph(
+@@ -142,0 +299 @@ fun RootNavGraph(
 +        onDispose(stopTracking)
-+    }
-+}
-+
+@@ -145,0 +303,39 @@ fun RootNavGraph(
 +internal fun NavController.trackActiveEntry(
 +    navigationRouter: NavigationRouter,
 +    lifecycle: Lifecycle? = null,
@@ -47184,7 +47198,9 @@ index a93926c57..f913f3c8e 100644
 +        lifecycle?.removeObserver(lifecycleObserver)
 +        removeOnDestinationChangedListener(listener)
 +        if (retainOnConfigurationChange()) observer.closeForConfigurationChange() else observer.close()
-@@ -145,0 +346,15 @@ fun RootNavGraph(
++    }
++}
++
 +internal fun NavBackStackEntry.toActiveNavigationEntry(contentEntryId: String? = id) = ActiveNavigationEntry(
 +    contentEntryId = contentEntryId,
 +    id = id,
@@ -47370,6 +47386,38 @@ index 4b540bea1..3037fa7aa 100644
 @@ -395 +369 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<DisconnectArgs> { DisconnectScreen(it.toRoute()) }
 +        composable<DisconnectArgs> { DisconnectScreen(it.toRoute(), it.id) }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletRootNavigation.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletRootNavigation.kt
+new file mode 100644
+index 000000000..58e1af4db
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletRootNavigation.kt
+@@ -0,0 +1,26 @@
++package co.electriccoin.zcash.ui
++
++import androidx.navigation.NavController
++import androidx.navigation.NavDestination.Companion.hasRoute
++import co.electriccoin.zcash.ui.common.viewmodel.SecretState
++import co.electriccoin.zcash.ui.screen.onboarding.Onboarding
++
++internal inline fun NavController.showWalletRoot(secretState: SecretState, closeKeyboard: () -> Unit) {
++    val destination = currentDestination
++    val parent = destination?.parent
++    val settingUp = secretState == SecretState.NONE || secretState == SecretState.SETTING_UP
++    when {
++        secretState == SecretState.INCOMPLETE && destination?.hasRoute<Onboarding>() != true -> {
++            closeKeyboard()
++            navigate(OnboardingGraph) { popUpTo(graph.id) }
++        }
++        secretState == SecretState.READY && parent?.hasRoute<MainAppGraph>() != true -> {
++            closeKeyboard()
++            navigate(MainAppGraph) { popUpTo(OnboardingGraph) { inclusive = true } }
++        }
++        settingUp && parent?.hasRoute<OnboardingGraph>() != true -> {
++            closeKeyboard()
++            navigate(OnboardingGraph) { popUpTo(MainAppGraph) { inclusive = true } }
++        }
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVM.kt
 index 6450a970f..eb7288d50 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVM.kt
@@ -90097,20 +90145,24 @@ index 000000000..e8b63d191
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreSavedStateTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreSavedStateTest.kt
 new file mode 100644
-index 000000000..4777cf6e0
+index 000000000..06b6f9416
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreSavedStateTest.kt
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,125 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.os.Parcel
 +import androidx.navigation.NavHostController
++import androidx.navigation.NavDestination.Companion.hasRoute
 +import androidx.navigation.compose.ComposeNavigator
 +import androidx.navigation.compose.composable
 +import androidx.navigation.createGraph
++import androidx.navigation.navigation
 +import androidx.navigation.toRoute
 +import cash.z.ecc.android.bip39.Mnemonics
 +import cash.z.ecc.android.sdk.model.SeedPhrase
++import co.electriccoin.zcash.ui.common.viewmodel.SecretState
++import co.electriccoin.zcash.ui.screen.onboarding.Onboarding
 +import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
 +import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
 +import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeight
@@ -90126,6 +90178,7 @@ index 000000000..4777cf6e0
 +import kotlin.test.assertFalse
 +import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
++import kotlin.test.assertTrue
 +
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34])
@@ -90174,6 +90227,27 @@ index 000000000..4777cf6e0
 +        assertEquals(RestoreSeedArgs, restored.currentBackStackEntry?.toRoute<RestoreSeedArgs>())
 +    }
 +
++    @Test
++    fun interruptedSetupReplacesRestoredFormAndKeepsInProcessSetup() {
++        val first = newController().also { it.graph = onboardingGraph(it) }
++        val form = RestoreTorArgs("prior-session", BLOCK_HEIGHT)
++        first.navigate(RestoreSeedArgs)
++        first.navigate(form)
++        first.showWalletRoot(SecretState.SETTING_UP) { error("Live setup must stay open") }
++        assertEquals(form, first.currentBackStackEntry?.toRoute<RestoreTorArgs>())
++
++        val restored = newController().apply {
++            restoreState(assertNotNull(first.saveState()))
++            graph = onboardingGraph(this)
++        }
++        assertEquals(form, restored.currentBackStackEntry?.toRoute<RestoreTorArgs>())
++
++        restored.showWalletRoot(SecretState.INCOMPLETE) {}
++        assertTrue(restored.currentDestination?.hasRoute<Onboarding>() == true)
++        assertNull(restored.previousBackStackEntry)
++        restored.showWalletRoot(SecretState.INCOMPLETE) { error("Continue is already open") }
++    }
++
 +    private fun newController() = NavHostController(RuntimeEnvironment.getApplication()).apply {
 +        navigatorProvider.addNavigator(ComposeNavigator())
 +    }
@@ -90185,6 +90259,15 @@ index 000000000..4777cf6e0
 +            composable<RestoreDateArgs> { }
 +            composable<RestoreEstimationArgs> { }
 +            composable<RestoreTorArgs> { }
++        }
++
++    private fun onboardingGraph(controller: NavHostController) =
++        controller.createGraph(startDestination = OnboardingGraph) {
++            navigation<OnboardingGraph>(startDestination = Onboarding) {
++                composable<Onboarding> { }
++                composable<RestoreSeedArgs> { }
++                composable<RestoreTorArgs> { }
++            }
 +        }
 +
 +    private companion object {

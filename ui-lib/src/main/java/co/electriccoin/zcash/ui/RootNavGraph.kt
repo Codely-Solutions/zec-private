@@ -185,26 +185,7 @@ private fun WalletNavHost(
             navController.navigate(OnboardingGraph) { popUpTo(navController.graph.id) }
         }
         if (resetRedirect) return@LaunchedEffect
-        if (secretState == SecretState.READY &&
-            navController.currentDestination?.parent?.route != MainAppGraph::class.qualifiedName
-        ) {
-            keyboardManager.close()
-            navController.navigate(MainAppGraph) {
-                popUpTo(OnboardingGraph) {
-                    inclusive = true
-                }
-            }
-        } else if (
-            secretState in setOf(SecretState.NONE, SecretState.SETTING_UP, SecretState.INCOMPLETE) &&
-            navController.currentDestination?.parent?.route != OnboardingGraph::class.qualifiedName
-        ) {
-            keyboardManager.close()
-            navController.navigate(OnboardingGraph) {
-                popUpTo(MainAppGraph) {
-                    inclusive = true
-                }
-            }
-        }
+        navController.showWalletRoot(secretState) { keyboardManager.close() }
         if (secretState == SecretState.READY) migrationAppHooks.checkRecovery()
     }
 

@@ -2,12 +2,16 @@ package co.electriccoin.zcash.ui
 
 import android.os.Parcel
 import androidx.navigation.NavHostController
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.ComposeNavigator
 import androidx.navigation.compose.composable
 import androidx.navigation.createGraph
+import androidx.navigation.navigation
 import androidx.navigation.toRoute
 import cash.z.ecc.android.bip39.Mnemonics
 import cash.z.ecc.android.sdk.model.SeedPhrase
+import co.electriccoin.zcash.ui.common.viewmodel.SecretState
+import co.electriccoin.zcash.ui.screen.onboarding.Onboarding
 import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
 import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
 import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeight
@@ -23,6 +27,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -71,6 +76,27 @@ class RestoreSavedStateTest {
         assertEquals(RestoreSeedArgs, restored.currentBackStackEntry?.toRoute<RestoreSeedArgs>())
     }
 
+    @Test
+    fun interruptedSetupReplacesRestoredFormAndKeepsInProcessSetup() {
+        val first = newController().also { it.graph = onboardingGraph(it) }
+        val form = RestoreTorArgs("prior-session", BLOCK_HEIGHT)
+        first.navigate(RestoreSeedArgs)
+        first.navigate(form)
+        first.showWalletRoot(SecretState.SETTING_UP) { error("Live setup must stay open") }
+        assertEquals(form, first.currentBackStackEntry?.toRoute<RestoreTorArgs>())
+
+        val restored = newController().apply {
+            restoreState(assertNotNull(first.saveState()))
+            graph = onboardingGraph(this)
+        }
+        assertEquals(form, restored.currentBackStackEntry?.toRoute<RestoreTorArgs>())
+
+        restored.showWalletRoot(SecretState.INCOMPLETE) {}
+        assertTrue(restored.currentDestination?.hasRoute<Onboarding>() == true)
+        assertNull(restored.previousBackStackEntry)
+        restored.showWalletRoot(SecretState.INCOMPLETE) { error("Continue is already open") }
+    }
+
     private fun newController() = NavHostController(RuntimeEnvironment.getApplication()).apply {
         navigatorProvider.addNavigator(ComposeNavigator())
     }
@@ -82,6 +108,15 @@ class RestoreSavedStateTest {
             composable<RestoreDateArgs> { }
             composable<RestoreEstimationArgs> { }
             composable<RestoreTorArgs> { }
+        }
+
+    private fun onboardingGraph(controller: NavHostController) =
+        controller.createGraph(startDestination = OnboardingGraph) {
+            navigation<OnboardingGraph>(startDestination = Onboarding) {
+                composable<Onboarding> { }
+                composable<RestoreSeedArgs> { }
+                composable<RestoreTorArgs> { }
+            }
         }
 
     private companion object {
