@@ -93,12 +93,15 @@ class RestartMigrationUseCaseTest {
                 )
 
             val reviewed = checkNotNull(fakeSdk.getMigrationTransferStates()).reviewedRows()
+            val recovery = MigrationDriveOnce.captureRecoveryPlan(accountKeyId)
             val different = reviewed.map { it.copy(scheduledHeight = it.scheduledHeight + 1) }
             kotlin.test.assertFalse(useCase.restartReviewed(accountKeyId, different) { true })
             kotlin.test.assertFalse(fakeSdk.clearMigrationCalled)
+            assertTrue(recovery())
             useCase()
 
             assertTrue(fakeSdk.clearMigrationCalled)
+            kotlin.test.assertFalse(recovery())
             verify { scheduler.cancel(accountKeyId) }
             coVerify { torFailure.store(accountKeyId, false) }
             verify { restartSchedule.clearOwner(accountKeyId) }

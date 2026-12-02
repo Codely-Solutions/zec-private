@@ -269,7 +269,7 @@ class MigrationAppHooksImpl(
     override suspend fun checkRecovery() {
         if (!resetProgress.isPending.value) {
             val wallet = walletWriteAccess.token()
-            checkMigrationRecovery { ownerKey ->
+            checkMigrationRecovery { ownerKey, sameRecovery ->
                 MigrationAccountRetirement.admit(ownerKey) {
                     launchNavigation.requestMigrationRecovery(
                         ownerKey,
@@ -278,7 +278,7 @@ class MigrationAppHooksImpl(
                         val selected = accountDataSource.allAccounts.value?.firstOrNull { it.isSelected }
                         selected?.sdkAccount?.accountUuid?.toStorageKeyId() == ownerKey &&
                             walletWriteAccess.token() == wallet && !resetProgress.isPending.value &&
-                            !MigrationAccountRetirement.blocks(ownerKey)
+                            !MigrationAccountRetirement.blocks(ownerKey) && sameRecovery()
                     }
                 }
             }

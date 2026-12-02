@@ -22,6 +22,7 @@ import co.electriccoin.zcash.ui.screen.migration.complete.MigrationCompleteArgs
 import co.electriccoin.zcash.ui.screen.migration.invalid.MigrationTransferInvalidArgs
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
 import co.electriccoin.zcash.work.MigrationAccountRetirement
+import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationScheduler
 import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
@@ -391,9 +392,17 @@ class CheckMigrationRecoveryUseCaseTest {
             crossing = false
             CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
             val deferredOwners = mutableListOf<String>()
-            recovery { deferredOwners += it }
+            var canDeliver: (() -> Boolean)? = null
+            recovery { owner, permits ->
+                deferredOwners += owner
+                canDeliver = permits
+            }
 
             assertEquals(listOf(ownerKey), deferredOwners)
+            val original = checkNotNull(canDeliver)
+            assertTrue(original())
+            MigrationDriveOnce.retireRecoveryPlan(ownerKey)
+            assertFalse(original())
         }
 
     @Test

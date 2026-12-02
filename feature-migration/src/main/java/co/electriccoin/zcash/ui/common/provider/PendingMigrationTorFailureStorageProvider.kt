@@ -40,10 +40,10 @@ class PendingMigrationTorFailureStorageProviderImpl(
     override fun observe(accountKeyId: String): Flow<Boolean> =
         flow { emitAll(default(accountKeyId).observe(preferenceHolder())) }
 
-    override suspend fun store(value: Boolean) = default(currentAccountUuid()).putValue(preferenceHolder(), value)
+    override suspend fun store(value: Boolean) = store(currentAccountUuid(), value)
 
     override suspend fun store(accountKeyId: String, value: Boolean) =
-        default(accountKeyId).putValue(preferenceHolder(), value)
+        preferenceHolder().putStringWithRollback(default(accountKeyId).key, value.toString())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observe(): Flow<Boolean> =

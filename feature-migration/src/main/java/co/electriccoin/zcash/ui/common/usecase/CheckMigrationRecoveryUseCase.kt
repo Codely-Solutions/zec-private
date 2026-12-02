@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
 import co.electriccoin.zcash.work.MigrationAccountRetirement
+import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationScheduler
 import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
@@ -90,8 +91,8 @@ class CheckMigrationRecoveryUseCase(
 ) {
     @Suppress("TooGenericExceptionCaught") // Foreground recovery handles native SDK and storage failures together.
     suspend operator fun invoke(
-        requestProgress: (String) -> Unit = {
-            navigationRouter.replaceAll(MigrationProgressArgs(it, offerRetry = true))
+        requestProgress: (String, () -> Boolean) -> Unit = { owner, permits ->
+            if (permits()) navigationRouter.replaceAll(MigrationProgressArgs(owner, offerRetry = true))
         },
     ) {
         if (!recoveryMutex.tryLock()) return
@@ -110,7 +111,7 @@ class CheckMigrationRecoveryUseCase(
         }
     }
 
-    private suspend fun recoverPersistedWallet(generation: Long, requestProgress: (String) -> Unit) {
+    private suspend fun recoverPersistedWallet(generation: Long, requestProgress: (String, () -> Boolean) -> Unit) {
         if (persistableWalletProvider.getPersistableWallet() == null) return
         val accounts = awaitWithoutReset(accountDataSource.allAccounts, generation) ?: return
         val initialOwner = accounts.firstOrNull { it.isSelected }
@@ -120,8 +121,10 @@ class CheckMigrationRecoveryUseCase(
             val owner = initialOwner ?: awaitWithoutReset(accountDataSource.selectedAccount, generation)
             val ownerKey = owner?.sdkAccount?.accountUuid?.toStorageKeyId()
             if (ownerKey != null && ownsRecovery(generation)) {
-                recoverBroadcast(ownerKey, generation, requestProgress)
-                if (reconciled && ownsRecovery(generation)) lastRun = generation to TimeSource.Monotonic.markNow()
+                val checked = recoverBroadcast(ownerKey, generation, requestProgress)
+                if (checked && reconciled && ownsRecovery(generation)) {
+                    lastRun = generation to TimeSource.Monotonic.markNow()
+                }
             }
         }
     }
@@ -196,22 +199,40 @@ class CheckMigrationRecoveryUseCase(
     private suspend fun recoverBroadcast(
         ownerKey: String,
         generation: Long,
-        requestProgress: (String) -> Unit,
-    ) {
-        if (ownsRecovery(generation) && pendingMigrationTorFailureStorageProvider.get(ownerKey)) {
-            val sdk = getOrchardMigrationSdk.fromHydratedAccounts(ownerKey) ?: return
-            val states = sdk.getMigrationTransferStates() ?: return
-            // A proved row may still wait at the scan tip while the SDK can broadcast at its estimate.
-            val awaitsSchedule = states.transfers.any {
-                it.isProved && !it.isSent && it.blocker == MigrationBlocker.SCHEDULE
+        requestProgress: (String, () -> Boolean) -> Unit,
+    ): Boolean {
+        if (!ownsRecovery(generation) || !pendingMigrationTorFailureStorageProvider.get(ownerKey)) return true
+        return MigrationDriveOnce.tryDrive {
+            val samePlan = MigrationDriveOnce.captureRecoveryPlan(ownerKey)
+            val permits = {
+                ownsRecovery(generation) && samePlan() && !MigrationAccountRetirement.blocks(ownerKey)
             }
-            val estimatedTip = if (awaitsSchedule) sdk.estimatedChainTip() else states.tipHeight
+            if (permits() && pendingMigrationTorFailureStorageProvider.get(ownerKey)) {
+                recoverPendingBroadcast(ownerKey, permits, requestProgress)
+            }
+            true
+        } ?: false
+    }
+
+    private suspend fun recoverPendingBroadcast(
+        ownerKey: String,
+        permits: () -> Boolean,
+        requestProgress: (String, () -> Boolean) -> Unit,
+    ) {
+        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(ownerKey) ?: return
+        val states = sdk.getMigrationTransferStates() ?: return
+        // A proved row may still wait at the scan tip while the SDK can broadcast at its estimate.
+        val awaitsSchedule = states.transfers.any {
+            it.isProved && !it.isSent && it.blocker == MigrationBlocker.SCHEDULE
+        }
+        val estimatedTip = if (awaitsSchedule) sdk.estimatedChainTip() else states.tipHeight
+        if (permits()) {
             if (states.transfers.any { it.mayOfferBroadcastRetry(estimatedTip) }) {
                 migrationLog("MigrationRecovery: pending background Tor failure — offering Progress.")
-                if (ownsRecovery(generation)) requestProgress(ownerKey)
+                requestProgress(ownerKey, permits)
             } else if (!awaitsSchedule) {
                 migrationLog("MigrationRecovery: no ready broadcast remains — clearing the Tor failure flag.")
-                if (ownsRecovery(generation)) pendingMigrationTorFailureStorageProvider.store(ownerKey, false)
+                pendingMigrationTorFailureStorageProvider.store(ownerKey, false)
             }
         }
     }

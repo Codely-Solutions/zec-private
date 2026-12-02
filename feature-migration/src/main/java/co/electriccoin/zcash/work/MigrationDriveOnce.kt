@@ -114,6 +114,19 @@ class MigrationDriveOnce(
     internal fun permitsForeground(accountKeyId: String): Boolean =
         !resetProgress.isPending.value && !MigrationAccountRetirement.blocks(accountKeyId)
 
+    internal suspend fun clearRetiredPlanReminder(accountKeyId: String) =
+        pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
+
+    internal suspend fun clearRetiredPlanReminder(
+        sdk: OrchardMigrationSdk,
+        accountKeyId: String,
+        canWrite: () -> Boolean,
+    ) {
+        if (sdk.getMigrationStateUnreconciled() !is MigrationState.InProgress && canWrite()) {
+            clearRetiredPlanReminder(accountKeyId)
+        }
+    }
+
     // The SDK persists Superseded before returning Replan. A later read cannot retrieve that decision.
     internal suspend fun readMigrationDecision(
         sdk: OrchardMigrationSdk,
@@ -214,16 +227,8 @@ class MigrationDriveOnce(
      * executing) instead of suspending — callers that need to wait should retry using their own
      * existing backoff, not add a second one here.
      */
-    suspend fun <T> withExclusiveAccess(accountKeyId: String, block: suspend () -> T): T? {
-        if (!DRIVE_LOCK.tryLock()) {
-            return null
-        }
-        try {
-            return if (permitsForeground(accountKeyId)) block() else null
-        } finally {
-            DRIVE_LOCK.unlock()
-        }
-    }
+    suspend fun <T> withExclusiveAccess(accountKeyId: String, block: suspend () -> T): T? =
+        tryDrive { if (permitsForeground(accountKeyId)) block() else null }
 
     /**
      * The engine answers `nextStep` at the SCANNED tip, which can lag wall clock by hours in a
@@ -374,6 +379,7 @@ class MigrationDriveOnce(
     }
 
     internal suspend fun recordRetiredPlan(accountKeyId: String) {
+        retireRecoveryPlan(accountKeyId)
         clearPendingTorFailure(accountKeyId)
         migrationTransferStateRepository.clear(accountKeyId)
     }
@@ -753,6 +759,25 @@ class MigrationDriveOnce(
     companion object {
         /** Process-wide: worker and live driver share this one instance. */
         private val DRIVE_LOCK = Mutex()
+        private val recoveryPlans = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+        internal fun captureRecoveryPlan(accountKeyId: String): () -> Boolean {
+            val original = recoveryPlans[accountKeyId]
+            return { recoveryPlans[accountKeyId] === original }
+        }
+
+        internal fun retireRecoveryPlan(accountKeyId: String) {
+            recoveryPlans[accountKeyId] = Any()
+        }
+
+        internal suspend fun <T> tryDrive(block: suspend () -> T): T? {
+            if (!DRIVE_LOCK.tryLock()) return null
+            try {
+                return block()
+            } finally {
+                DRIVE_LOCK.unlock()
+            }
+        }
 
         /**
          * How long a caller that lost the lock race waits before trying again. Deliberately

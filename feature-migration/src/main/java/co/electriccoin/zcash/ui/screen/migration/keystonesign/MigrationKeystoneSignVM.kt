@@ -234,6 +234,8 @@ class MigrationKeystoneSignVM(
     ): UnsignedBatch? = drive.withExclusiveAccess(attempt.accountKeyId) {
         withContext(NonCancellable) {
             if (!canPrepare()) return@withContext null
+            drive.clearRetiredPlanReminder(sdk, attempt.accountKeyId, canPrepare)
+            if (!canPrepare()) return@withContext null
             val reviewed = attempt.reviewed
             val split = reviewed.noteSplit?.let { sdk.createUnsignedNoteSplitPczt(it).toByteArray() }
             if (!canPrepare()) return@withContext null

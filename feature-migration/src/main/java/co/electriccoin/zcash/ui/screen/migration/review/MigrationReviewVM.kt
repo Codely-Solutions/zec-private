@@ -497,6 +497,7 @@ class MigrationReviewVM(
         if (account is KeystoneAccount) {
             confirmKeystone(reviewed, accountKeyId, newTorPreference, authority)
         } else {
+            if (!nativePlanActive) migrationDrive.clearRetiredPlanReminder(accountKeyId)
             confirmSoftwareAutomatic(sdk, reviewed, accountKeyId, newTorPreference, authority)
         }
     }

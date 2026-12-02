@@ -94,6 +94,7 @@ class RestartMigrationUseCase(
     }
 
     private suspend fun clearCommittedPlan(accountKeyId: String, sdk: OrchardMigrationSdk) {
+        MigrationDriveOnce.retireRecoveryPlan(accountKeyId)
         sdk.clearMigration()
         restartMigrationScheduleRepository.clearOwner(accountKeyId)
         pendingSchedule.peek(accountKeyId)?.let { pendingSchedule.clear(accountKeyId, it) }

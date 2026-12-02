@@ -743,6 +743,31 @@ class MigrationReviewAuthorityTest {
     }
 
     @Test
+    fun freshScheduleWaitsForTheOldTorReminderToBePersisted() = runTest {
+        val proposal = schedule(42L, 100_000L)
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
+            coEvery { proposeMigrationTransfers() } returns proposal
+        }
+        val drive = mockk<MigrationDriveOnce> {
+            every { permitsForeground(any()) } returns true
+            coEvery { withExclusiveAccess<Unit>(any(), any()) } coAnswers { secondArg<suspend () -> Unit>().invoke() }
+            coEvery { clearRetiredPlanReminder(any()) } throws java.io.IOException("Test commit unavailable")
+        }
+        val review = vm(
+            router = FakeNavigationRouter(),
+            getOrchardMigrationSdk = migrationSdk(sdk),
+            mode = MigrationMode.AUTOMATIC,
+            migrationDrive = drive,
+        ).currentReview()
+        review.onConfirm()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { drive.clearRetiredPlanReminder(any()) }
+        coVerify(exactly = 0) { sdk.signAndStoreMigrationSchedule(any(), any()) }
+        coVerify(exactly = 0) { sdk.submitNoteSplit(any(), any()) }
+    }
+
+    @Test
     fun automaticConfirmationWaitsForItsReviewAfterAuthenticationAndRetainsAnAdmittedResult() = runTest {
         assertCommittedResult { it.copy(hostResumed = false) }
     }
@@ -993,6 +1018,7 @@ private fun vm(
     biometricRepository: BiometricRepository = mockk(relaxed = true),
     migrationDrive: MigrationDriveOnce = mockk {
         every { permitsForeground(any()) } returns true
+        coEvery { clearRetiredPlanReminder(any()) } returns Unit
         coEvery { withExclusiveAccess<Unit>(any(), any()) } coAnswers { secondArg<suspend () -> Unit>().invoke() }
     },
 ) = MigrationReviewVM(

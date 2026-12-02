@@ -206,6 +206,7 @@ class MigrationTransferInvalidVM(
         withContext(NonCancellable) {
             if (!canEnter()) return@withContext null
             requireCurrentOwner(owner)
+            MigrationDriveOnce.retireRecoveryPlan(owner)
             val restarted = sdk.restartCurrentMigrationStep()
             migrationDriveOnce.recordRetiredPlan(owner)
             if (restarted is MigrationRestartOutcome.Replanned) {

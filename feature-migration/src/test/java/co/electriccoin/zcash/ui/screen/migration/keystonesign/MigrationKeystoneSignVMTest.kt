@@ -767,6 +767,7 @@ class MigrationKeystoneSignVMTest {
     }
 
     private fun drive(): MigrationDriveOnce = mockk {
+        coEvery { clearRetiredPlanReminder(any(), any(), any()) } returns Unit
         coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers { secondArg<suspend () -> Any?>().invoke() }
     }
 
