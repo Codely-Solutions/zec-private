@@ -12,6 +12,7 @@ import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.SynchronizerError
 import co.electriccoin.zcash.ui.common.datasource.WalletSnapshotDataSource
 import co.electriccoin.zcash.ui.common.migration.MigrationHomeMessageSource
 import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
@@ -406,18 +407,30 @@ class HomeVM(
         if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
         val error = homeMessageData.synchronizerError
         val episode = getHomeMessage.currentEngineFailure?.takeIf { it.failure === error }?.episode
+        if (episode == null && error != SynchronizerError.MigrationStateUnavailable) return
         val isSyncError = navigateToError.isSyncError(error)
         val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
         viewModelScope.launch {
             val shown = navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
-                val stillCurrent = !isSyncError ||
-                    (episode != null && getHomeMessage.currentEngineFailure?.episode === episode)
-                stillCurrent && messageData.value === homeMessageData &&
+                messageData.value === homeMessageData &&
                     navigationRouter.isAtActivation(origin, continuousForeground = true)
             }) {
-                NavigationCommand.Forward(listOf(navigateToError.stage(ErrorArgs.SyncError(error, episode))))
+                val current = if (episode == null) error else currentBannerError(error, episode, isSyncError)
+                current?.let {
+                    NavigationCommand.Forward(listOf(navigateToError.stage(ErrorArgs.SyncError(it, episode))))
+                }
             }
             if (shown && isSyncError) shownSyncFailureEpisode = episode
         }
     }
+
+    private fun currentBannerError(
+        displayed: SynchronizerError,
+        episode: Any,
+        canRetrySync: Boolean,
+    ): SynchronizerError? =
+        getHomeMessage.currentEngineFailure
+            ?.takeIf { it.episode === episode }
+            ?.failure
+            ?.takeIf { it === displayed || (canRetrySync && navigateToError.isSyncError(it)) }
 }

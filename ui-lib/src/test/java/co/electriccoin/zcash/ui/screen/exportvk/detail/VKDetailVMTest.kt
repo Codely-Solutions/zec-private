@@ -370,19 +370,56 @@ class VKDetailVMTest {
     }
 
     @Test
-    fun backgroundingTheSameEntryRevokesTheStagedKeyHandoff() = runTest(dispatcher) {
+    fun returningToTheSameEntryCannotReviveTheStagedKeyHandoff() = runTest(dispatcher) {
         val handoff = slot<() -> Boolean>()
         val share = mockk<ShareQRUseCase> {
             coEvery { this@mockk.invoke(any(), any(), any(), any(), any(), capture(handoff)) } returns true
         }
         val router = FakeNavigationRouter().apply { activeEntry.value = ActiveNavigationEntry("key", null) }
+        val firstVisit = checkNotNull(router.activeEntry.value)
         val vm = startedVm(shareQR = share, router = router, sourceEntryId = "key")
         reveal(vm)
         requireNotNull(vm.state.value).secondaryButton.onClick()
         runCurrent()
         assertTrue(handoff.captured())
-        router.activeEntry.value = ActiveNavigationEntry("key", null, hostResumed = false)
-        assertFalse(handoff.captured())
+        val original = handoff.captured
+        router.activeEntry.value = firstVisit.copy(hostResumed = false, foregroundActivation = 1)
+        assertFalse(original())
+        router.activeEntry.value = firstVisit.copy(foregroundActivation = 2)
+        assertFalse(original())
+
+        requireNotNull(vm.state.value).secondaryButton.onClick()
+        runCurrent()
+        assertTrue(handoff.captured())
+        assertFalse(original())
+    }
+
+    @Test
+    fun hidingAndRevealingAgainCannotReviveAKeyShareTap() = runTest(dispatcher) {
+        val handoff = slot<() -> Boolean>()
+        val share = mockk<ShareQRUseCase> {
+            coEvery { this@mockk.invoke(any(), any(), any(), any(), any(), capture(handoff)) } returns true
+        }
+        val vm = startedVm(shareQR = share)
+        reveal(vm)
+        val originalShare = requireNotNull(vm.state.value).secondaryButton
+        originalShare.onClick()
+        runCurrent()
+        val original = handoff.captured
+        assertTrue(original())
+
+        reveal(vm) // Hide.
+        assertFalse(original())
+        reveal(vm)
+        assertFalse(original())
+        originalShare.onClick()
+        runCurrent()
+        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
+
+        requireNotNull(vm.state.value).secondaryButton.onClick()
+        runCurrent()
+        assertTrue(handoff.captured())
+        assertFalse(original())
     }
 
     @Test

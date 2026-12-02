@@ -107,20 +107,20 @@ class ErrorReportHandoffTest {
         val owner = NavigateToErrorUseCase(router)
         val route = owner.stage(args)
         assertTrue(route is SyncErrorArgs)
-        var observation: EngineFailure? = EngineFailure(engine, failure, episode)
-        val errors = MutableStateFlow<SynchronizerError?>(failure)
+        val observation = MutableStateFlow<EngineFailure?>(EngineFailure(engine, failure, episode))
         val provider = mockk<SynchronizerProvider>(relaxed = true) {
-            every { currentEngineFailure } answers { observation }
-            every { resetSynchronizerForFailure(engine, episode) } answers {
-                if (observation?.episode !== episode) {
+            every { currentEngineFailure } answers { observation.value }
+            every { engineFailureChanges } returns observation
+            every { resetSynchronizerForFailure(any()) } answers {
+                if (firstArg<EngineFailure>() !== observation.value) {
                     false
                 } else {
                     access.retire(engine)
+                    observation.value = null
                     resetSynchronizer()
                     true
                 }
             }
-            every { error } returns errors
         }
         val vm = SyncErrorVM(
             args, router, mockk(), provider, mockk<IsTorEnabledUseCase> { every { observe() } returns flowOf(false) },
@@ -134,27 +134,34 @@ class ErrorReportHandoffTest {
             verify(exactly = 0) { provider.resetSynchronizer() }
             assertTrue(commands.isEmpty())
             when (change) {
-                SyncRecoveryChange.ENGINE -> observation = EngineFailure(mockk(), failure)
+                SyncRecoveryChange.ENGINE -> observation.value = EngineFailure(mockk(), failure)
                 SyncRecoveryChange.REPEATED -> {
                     val latest = SynchronizerError.Processor(exception, WeakReference(engine))
-                    observation = EngineFailure(engine, latest, episode)
-                    errors.value = latest
+                    observation.value = EngineFailure(engine, latest, episode)
                 }
                 SyncRecoveryChange.EPISODE -> {
                     val latest = SynchronizerError.Processor(exception, WeakReference(engine))
-                    observation = EngineFailure(engine, latest)
-                    errors.value = latest
+                    observation.value = EngineFailure(engine, latest)
                 }
-                SyncRecoveryChange.RESOLVED -> {
-                    observation = null // The UI projection may still show the old error.
+                SyncRecoveryChange.GENERIC -> {
+                    observation.value = EngineFailure(engine, SynchronizerError.Setup(null), episode)
                 }
+                SyncRecoveryChange.RESOLVED -> observation.value = null
                 SyncRecoveryChange.ENTRY -> active.value = ActiveNavigationEntry("other", null)
                 SyncRecoveryChange.LOCK -> session.lock()
                 SyncRecoveryChange.NONE -> Unit
             }
-            onDrained()
             runCurrent()
             val expected = if (change in setOf(SyncRecoveryChange.NONE, SyncRecoveryChange.REPEATED)) 1 else 0
+            if (change in setOf(SyncRecoveryChange.RESOLVED, SyncRecoveryChange.GENERIC, SyncRecoveryChange.EPISODE)) {
+                assertEquals(
+                    stringRes(co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
+                    vm.state.value.tryAgain.text,
+                )
+                assertTrue(!vm.state.value.tryAgain.isEnabled)
+            }
+            onDrained()
+            runCurrent()
             verify(exactly = expected) { provider.resetSynchronizer() }
             assertEquals(expected, commands.size)
             if (expected == 1) {
@@ -167,7 +174,7 @@ class ErrorReportHandoffTest {
         }
     }
 
-    private enum class SyncRecoveryChange { NONE, REPEATED, RESOLVED, EPISODE, ENGINE, ENTRY, LOCK }
+    private enum class SyncRecoveryChange { NONE, REPEATED, RESOLVED, EPISODE, GENERIC, ENGINE, ENTRY, LOCK }
 
     @Test
     fun uncertainShieldingOffersActivityAndNoFailureReport() {

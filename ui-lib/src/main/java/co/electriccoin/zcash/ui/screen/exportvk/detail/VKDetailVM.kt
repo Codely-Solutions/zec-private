@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -57,8 +57,8 @@ internal class VKDetailVM(
     private val tab = MutableStateFlow(Tab.QR)
 
     val state =
-        combine(key, reveal.changes, tab) { key, grant, tab ->
-            key?.let { createState(it, grant, tab) }
+        combine(key, reveal.changes, tab) { key, permission, tab ->
+            key?.let { createState(it, permission, tab) }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -82,7 +82,7 @@ internal class VKDetailVM(
 
     private fun createState(
         key: String,
-        grant: AppAccessSession.Grant?,
+        permission: SensitiveReveal.Permission?,
         tab: Tab
     ): VKDetailState =
         VKDetailState(
@@ -96,10 +96,10 @@ internal class VKDetailVM(
                         onClick = { onTabClick(item) }
                     )
                 },
-            content = createContent(key, grant != null, tab),
+            content = createContent(key, permission != null, tab),
             disclaimer = stringRes(disclaimerRes(tab)),
-            secondaryButton = createShareButton(grant),
-            primaryButton = createRevealButton(grant != null),
+            secondaryButton = createShareButton(permission),
+            primaryButton = createRevealButton(permission != null),
             onBack = ::onBack
         )
 
@@ -128,12 +128,12 @@ internal class VKDetailVM(
             }
         }
 
-    private fun createShareButton(grant: AppAccessSession.Grant?) =
+    private fun createShareButton(permission: SensitiveReveal.Permission?) =
         ButtonState(
             text = stringRes(R.string.exportViewingKey_share),
             icon = R.drawable.ic_share,
-            isEnabled = grant != null,
-            onClick = { onShareClick(grant) }
+            isEnabled = permission != null,
+            onClick = { onShareClick(permission) }
         )
 
     private fun createRevealButton(isRevealed: Boolean) =
@@ -194,23 +194,27 @@ internal class VKDetailVM(
             }
         }
 
-    private fun onShareClick(grant: AppAccessSession.Grant?) =
+    private fun onShareClick(permission: SensitiveReveal.Permission?) {
+        val origin = sourceEntryId?.let { id ->
+            navigationRouter.activeEntry.value?.takeIf { it.id == id && it.hostResumed } ?: return
+        }
+        val canShare = {
+            navigationRouter.isAtActivation(origin, continuousForeground = true) &&
+                getVK.isCurrent(args.reviewId, args.type) && reveal.permits(permission)
+        }
         viewModelScope.launch {
             val key = key.value ?: return@launch
-            if (!canShare(grant)) return@launch
+            if (!canShare()) return@launch
             shareQR(
                 qrData = key,
                 shareText = stringRes(key),
                 sharePickerText = stringRes(R.string.exportViewingKey_share_picker_title),
                 filenamePrefix = shareFilePrefix,
                 centerIcon = null,
-                isAllowed = { canShare(grant) },
+                isAllowed = canShare,
             )
         }
-
-    private fun canShare(grant: AppAccessSession.Grant?) =
-        navigationRouter.isForegroundAtEntry(sourceEntryId) &&
-            getVK.isCurrent(args.reviewId, args.type) && reveal.permits(grant)
+    }
 
     override fun onCleared() {
         getVK.endReview(args.reviewId)

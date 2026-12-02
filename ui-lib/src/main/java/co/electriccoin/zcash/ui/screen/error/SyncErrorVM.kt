@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.forwardFrom
 import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.whileAtEntry
+import co.electriccoin.zcash.ui.common.provider.EngineFailure
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.usecase.IsTorEnabledUseCase
@@ -20,6 +21,8 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.chooseserver.ChooseServerArgs
 import co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsArgs
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -51,7 +55,7 @@ class SyncErrorVM(
     private val recoveryEngine = route?.let { args.synchronizerError.origin?.get() }
     private val retryPending = MutableStateFlow(false)
     private val recoveryAvailable = recoveryEngine?.let { origin ->
-        synchronizerProvider.error.map { canRecover(origin) }
+        synchronizerProvider.engineFailureChanges.map { matchesRecovery(origin, it) }
     } ?: flowOf(false)
 
     override fun onCleared() {
@@ -120,7 +124,9 @@ class SyncErrorVM(
             recoveryPermission() && route?.let(errorOwner::argsFor) === args &&
                 navigationRouter.isAtActivation(origin, continuousForeground = true)
         }
-        if (ownsVisit() && canRecover(engine) && retryPending.compareAndSet(false, true)) {
+        if (ownsVisit() && matchesRecovery(engine, synchronizerProvider.currentEngineFailure) &&
+            retryPending.compareAndSet(false, true)
+        ) {
             viewModelScope.launch {
                 try {
                     if (retryOriginalEngine(engine, ownsVisit) && ownsVisit()) onBack()
@@ -132,24 +138,38 @@ class SyncErrorVM(
     }
 
     private suspend fun retryOriginalEngine(engine: Synchronizer, ownsVisit: () -> Boolean): Boolean {
-        val episode = args.failureEpisode ?: return false
         var restarted = false
         navigationRouter.whileAtEntry(sourceEntryId, requireForeground = true) {
-            transportAccess.switchWhenIdle {
-                currentCoroutineContext().ensureActive()
-                if (ownsVisit() && canRecover(engine) && !transportAccess.isRetired(engine)) {
-                    restarted = synchronizerProvider.resetSynchronizerForFailure(engine, episode)
+            coroutineScope {
+                var waitingForTransport = true
+                val attempt = launch(start = CoroutineStart.LAZY) {
+                    transportAccess.switchWhenIdle {
+                        waitingForTransport = false
+                        currentCoroutineContext().ensureActive()
+                        val latest = synchronizerProvider.currentEngineFailure
+                            ?.takeIf { matchesRecovery(engine, it) }
+                        if (latest != null && ownsVisit() && !transportAccess.isRetired(engine)) {
+                            restarted = synchronizerProvider.resetSynchronizerForFailure(latest)
+                        }
+                    }
+                }
+                val observation = launch {
+                    synchronizerProvider.engineFailureChanges.first { !matchesRecovery(engine, it) }
+                    if (waitingForTransport) attempt.cancel()
+                }
+                try {
+                    attempt.join()
+                } finally {
+                    observation.cancel()
                 }
             }
         }
         return restarted
     }
 
-    private fun canRecover(engine: Synchronizer): Boolean {
-        val failure = synchronizerProvider.currentEngineFailure ?: return false
-        return failure.engine === engine && failure.episode === args.failureEpisode &&
+    private fun matchesRecovery(engine: Synchronizer, failure: EngineFailure?): Boolean =
+        failure != null && failure.engine === engine && failure.episode === args.failureEpisode &&
             errorOwner.isSyncError(failure.failure)
-    }
 
     private fun onSwitchServerClick() = navigationRouter.forwardFrom(sourceEntryId, ::ownsEntry) { ChooseServerArgs }
 

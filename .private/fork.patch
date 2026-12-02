@@ -49864,7 +49864,7 @@ index 000000000..a9417bed2
 +        }
 +    }.filterNotNull().first()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
-index 67c1e883c..25246eb74 100644
+index 67c1e883c..a11d33ac4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationRouter.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui
@@ -49922,8 +49922,8 @@ index 67c1e883c..25246eb74 100644
 +)
 +
 +internal fun NavigationRouter.bindReportHandoff(allowed: () -> Boolean): () -> Boolean {
-+    val owner = activeEntry.value?.takeIf { it.hostResumed }?.id
-+    return { owner != null && isForegroundAtEntry(owner) && allowed() }
++    val owner = activeEntry.value?.takeIf { it.hostResumed }
++    return { owner != null && isAtActivation(owner, continuousForeground = true) && allowed() }
 +}
 +
 +interface ActiveNavigationEntryObserver {
@@ -54350,33 +54350,35 @@ index 000000000..6845e8826
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SensitiveReveal.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SensitiveReveal.kt
 new file mode 100644
-index 000000000..410204663
+index 000000000..4fd61fe4e
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SensitiveReveal.kt
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,27 @@
 +package co.electriccoin.zcash.ui.common.model
 +
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.combine
 +
-+/** A reveal remains valid only for the app access grant in which it was approved. */
++/** Each reveal has its own permission within the approving app access grant. */
 +internal class SensitiveReveal(private val session: AppAccessSession) {
-+    private val revealedGrant = MutableStateFlow<AppAccessSession.Grant?>(null)
++    class Permission internal constructor(internal val appGrant: AppAccessSession.Grant)
 +
-+    val changes = combine(session.grant, revealedGrant) { active, revealed -> revealed.takeIf { it === active } }
++    private val current = MutableStateFlow<Permission?>(null)
++
++    val changes = combine(session.grant, current) { active, revealed -> revealed?.takeIf { it.appGrant === active } }
 +
 +    val isRevealed: Boolean
-+        get() = session.permits(revealedGrant.value)
++        get() = permits(current.value)
 +
-+    fun permits(grant: AppAccessSession.Grant?): Boolean =
-+        session.permits(grant) && revealedGrant.value === grant
++    fun permits(permission: Permission?): Boolean =
++        permission != null && session.permits(permission.appGrant) && current.value === permission
 +
 +    fun reveal(grant: AppAccessSession.Grant) {
-+        if (session.permits(grant)) revealedGrant.value = grant
++        if (session.permits(grant)) current.value = Permission(grant)
 +    }
 +
 +    fun hide() {
-+        revealedGrant.value = null
++        current.value = null
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SubmitResult.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SubmitResult.kt
@@ -58117,7 +58119,7 @@ index 4b2a09ed5..78ef2e276 100644
 @@ -77,0 +80 @@ class SwapAssetCacheProviderImpl(
 +        val contractAddress: String? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
-index 5ca17bee4..d2a15b5b7 100644
+index 5ca17bee4..af8d43b4d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.WalletCoordinator
@@ -58138,19 +58140,20 @@ index 5ca17bee4..d2a15b5b7 100644
 +    /** The SDK instance before asynchronous app-side decoration. */
 +    val coordinatorEngine: Synchronizer? get() = synchronizer.value
 +
-@@ -40,0 +52,7 @@ interface SynchronizerProvider {
+@@ -40,0 +52,8 @@ interface SynchronizerProvider {
 +    fun isCurrentEngine(engine: Synchronizer): Boolean = synchronizer.value === engine
 +
 +    val currentEngineFailure: EngineFailure? get() = null
++    val engineFailureChanges: Flow<EngineFailure?> get() = error.map { currentEngineFailure }
 +
 +    /** True after wallet-global activity for this engine's observed synced state was recorded. */
 +    fun hasRecordedSync(engine: Synchronizer): Boolean = false
 +
-@@ -53,0 +72,3 @@ interface SynchronizerProvider {
+@@ -53,0 +73,3 @@ interface SynchronizerProvider {
 +
-+    /** Claims the current failure while the caller holds the exclusive transport turn. */
-+    fun resetSynchronizerForFailure(engine: Synchronizer, episode: Any): Boolean = false
-@@ -55,0 +77,7 @@ interface SynchronizerProvider {
++    /** Claims the observed callback while the caller holds the exclusive transport turn. */
++    fun resetSynchronizerForFailure(observed: EngineFailure): Boolean = false
+@@ -55,0 +78,7 @@ interface SynchronizerProvider {
 +data class EngineFailure(
 +    val engine: Synchronizer,
 +    val failure: SynchronizerError,
@@ -58158,14 +58161,14 @@ index 5ca17bee4..d2a15b5b7 100644
 +)
 +
 +@Suppress("TooManyFunctions") // Keeps SDK ownership and callback admission inside the provider.
-@@ -64,0 +93,6 @@ class SynchronizerProviderImpl(
+@@ -64,0 +94,6 @@ class SynchronizerProviderImpl(
 +    migrationSyncGate: WalletMigrationSyncGate,
 +    private val lastNetworkActivity: LastNetworkActivityStorageProvider,
 +    private val walletWriteAccess: WalletWriteAccess,
 +    private val transportAccess: WalletTransportAccess,
 +    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
 +    provisioning: WalletProvisioning? = null,
-@@ -66,3 +100,4 @@ class SynchronizerProviderImpl(
+@@ -66,3 +101,4 @@ class SynchronizerProviderImpl(
 -    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 -
 -    override val error = MutableStateFlow<SynchronizerError?>(null)
@@ -58173,7 +58176,7 @@ index 5ca17bee4..d2a15b5b7 100644
 +    override val error = combine(engineError, migrationSyncGate.error) { engine, migration ->
 +        migration ?: engine?.takeIf { isCurrentEngine(it.engine) }?.failure
 +    }.stateIn(scope, SharingStarted.Eagerly, null)
-@@ -71,0 +107,21 @@ class SynchronizerProviderImpl(
+@@ -71,0 +108,25 @@ class SynchronizerProviderImpl(
 +    @Volatile
 +    private var rebuildingEngine: WeakReference<Synchronizer>? = null
 +
@@ -58185,6 +58188,10 @@ index 5ca17bee4..d2a15b5b7 100644
 +    override val currentEngineFailure: EngineFailure?
 +        get() = engineError.value?.takeIf { isCurrentEngine(it.engine) }
 +
++    override val engineFailureChanges = combine(engineError, walletCoordinator.synchronizer) { _, _ ->
++        currentEngineFailure
++    }.distinctUntilChanged()
++
 +    @Volatile
 +    private var recordedSync: SyncObservation? = null
 +
@@ -58195,7 +58202,7 @@ index 5ca17bee4..d2a15b5b7 100644
 +            observed.scannedHeight == engine.fullyScannedHeight.value
 +    }
 +
-@@ -78,9 +134 @@ class SynchronizerProviderImpl(
+@@ -78,9 +139 @@ class SynchronizerProviderImpl(
 -                    if (synchronizer != null) {
 -                        val pipeline = initializeErrorHandling(synchronizer)
 -
@@ -58206,9 +58213,9 @@ index 5ca17bee4..d2a15b5b7 100644
 -                        }
 -                    }
 +                    synchronizer?.let(::initializeErrorHandling)
-@@ -93,0 +142 @@ class SynchronizerProviderImpl(
+@@ -93,0 +147 @@ class SynchronizerProviderImpl(
 +                        synchronizer?.let { engineError.clearFailureFrom(it) }
-@@ -102,0 +152,19 @@ class SynchronizerProviderImpl(
+@@ -102,0 +157,19 @@ class SynchronizerProviderImpl(
 +        if (provisioning != null) {
 +            scope.launch(Dispatchers.IO) {
 +                synchronizer.flatMapLatest { engine ->
@@ -58228,7 +58235,7 @@ index 5ca17bee4..d2a15b5b7 100644
 +            }
 +        }
 +        val pendingReconciliation = Channel<SyncObservation>(Channel.CONFLATED)
-@@ -104,2 +172,23 @@ class SynchronizerProviderImpl(
+@@ -104,2 +177,23 @@ class SynchronizerProviderImpl(
 -            synchronizer
 -                .flatMapLatest { s -> s?.status ?: emptyFlow() }
 +            for (observation in pendingReconciliation) {
@@ -58254,7 +58261,7 @@ index 5ca17bee4..d2a15b5b7 100644
 +                        ) { status, tip, scanned -> status to SyncObservation(engine, tip, scanned, wallet) }
 +                    }
 +                }
-@@ -107,4 +196,9 @@ class SynchronizerProviderImpl(
+@@ -107,4 +201,9 @@ class SynchronizerProviderImpl(
 -                .collect { status ->
 -                    if (status == Synchronizer.Status.SYNCED) {
 -                        runCatching { migrationSyncedHook.value.onSynced() }
@@ -58268,7 +58275,7 @@ index 5ca17bee4..d2a15b5b7 100644
 +                    if (status == Synchronizer.Status.SYNCED && isObservationEngineCurrent(observation)) {
 +                        recordSyncedObservation(observation)
 +                        if (reachedSynced && ownsObservation(observation)) pendingReconciliation.trySend(observation)
-@@ -115,0 +210,21 @@ class SynchronizerProviderImpl(
+@@ -115,0 +215,21 @@ class SynchronizerProviderImpl(
 +    private fun ownsObservation(observation: SyncObservation): Boolean =
 +        walletWriteAccess.permits(observation.wallet) && isObservationEngineCurrent(observation)
 +
@@ -58290,27 +58297,29 @@ index 5ca17bee4..d2a15b5b7 100644
 +        }
 +    }
 +
-@@ -120 +235 @@ class SynchronizerProviderImpl(
+@@ -120 +240 @@ class SynchronizerProviderImpl(
 -                .first()
 +                .first { isCurrentEngine(it) }
-@@ -135,0 +251,3 @@ class SynchronizerProviderImpl(
-+        val previous = coordinatorEngine
+@@ -135 +255,5 @@ class SynchronizerProviderImpl(
+-    override fun resetSynchronizer() {
++    override fun resetSynchronizer() = restartCoordinator(coordinatorEngine)
++
++    private fun restartCoordinator(previous: Synchronizer?) {
 +        rebuildingEngine = previous?.let(::WeakReference)
 +        previous?.let { engineError.clearFailureFrom(it) }
-@@ -139,2 +257,10 @@ class SynchronizerProviderImpl(
+@@ -139,2 +263,9 @@ class SynchronizerProviderImpl(
 -    private fun initializeErrorHandling(synchronizer: Synchronizer): Flow<SynchronizerError?> {
 -        val pipeline = MutableStateFlow<SynchronizerError?>(null)
-+    override fun resetSynchronizerForFailure(engine: Synchronizer, episode: Any): Boolean {
-+        while (true) {
-+            val current = currentEngineFailure?.takeIf { it.engine === engine && it.episode === episode }
-+                ?: return false
-+            if (engineError.compareAndSet(current, null)) break
-+        }
++    override fun resetSynchronizerForFailure(observed: EngineFailure): Boolean {
++        val engine = observed.engine
++        if (currentEngineFailure !== observed || !engineError.compareAndSet(observed, null) ||
++            !isCurrentEngine(engine)
++        ) return false
 +        transportAccess.retire(engine)
-+        resetSynchronizer()
++        restartCoordinator(engine)
 +        return true
 +    }
-@@ -142,5 +268,13 @@ class SynchronizerProviderImpl(
+@@ -142,5 +273,13 @@ class SynchronizerProviderImpl(
 -        // synchronizer.onCriticalErrorHandler = { error ->
 -        //     Twig.error { "WALLET - Error Critical: $error" }
 -        //     pipeline.update { SynchronizerError.Critical(error)}
@@ -58329,29 +58338,29 @@ index 5ca17bee4..d2a15b5b7 100644
 +                }
 +            }
 +        }
-@@ -148,2 +282,2 @@ class SynchronizerProviderImpl(
+@@ -148,2 +287,2 @@ class SynchronizerProviderImpl(
 -            Twig.error { "WALLET - Error Processor: $error" }
 -            pipeline.update { SynchronizerError.Processor(error) }
 +            Twig.error { "Wallet processor failed" }
 +            recordFailure(SynchronizerError.Processor(error, origin))
-@@ -154 +288 @@ class SynchronizerProviderImpl(
+@@ -154 +293 @@ class SynchronizerProviderImpl(
 -            pipeline.update { null }
 +            engineError.clearFailureFrom(synchronizer)
-@@ -157,2 +291,2 @@ class SynchronizerProviderImpl(
+@@ -157,2 +296,2 @@ class SynchronizerProviderImpl(
 -            Twig.error { "WALLET - Error Setup: $error" }
 -            pipeline.update { SynchronizerError.Setup(error) }
 +            Twig.error { "Wallet synchronizer setup failed" }
 +            recordFailure(SynchronizerError.Setup(error, origin))
-@@ -163 +297 @@ class SynchronizerProviderImpl(
+@@ -163 +302 @@ class SynchronizerProviderImpl(
 -            pipeline.update { SynchronizerError.Chain(x, y) }
 +            recordFailure(SynchronizerError.Chain(x, y))
-@@ -166 +299,0 @@ class SynchronizerProviderImpl(
+@@ -166 +304,0 @@ class SynchronizerProviderImpl(
 -        return pipeline
-@@ -169,0 +303,3 @@ class SynchronizerProviderImpl(
+@@ -169,0 +308,3 @@ class SynchronizerProviderImpl(
 +private fun MutableStateFlow<EngineFailure?>.clearFailureFrom(engine: Synchronizer) =
 +    update { failure -> failure?.takeUnless { it.engine === engine } }
 +
-@@ -219,0 +356,10 @@ internal fun SynchronizerProvider.rawWalletBalances(): Flow<Map<AccountUuid, Acc
+@@ -219,0 +361,10 @@ internal fun SynchronizerProvider.rawWalletBalances(): Flow<Map<AccountUuid, Acc
 +
 +
 +private data class SyncObservation(
@@ -74773,31 +74782,35 @@ index 59f9821db..cfe791811 100644
 -data object SyncErrorArgs
 +data class SyncErrorArgs(val id: String) : ErrorRoute
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorVM.kt
-index c7058657a..e93a3d6da 100644
+index c7058657a..a9e6ecec4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
 +import cash.z.ecc.android.sdk.Synchronizer
-@@ -7,0 +9,5 @@ import co.electriccoin.zcash.ui.R
+@@ -7,0 +9,6 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.backFrom
 +import co.electriccoin.zcash.ui.forwardFrom
 +import co.electriccoin.zcash.ui.isAtActivation
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.whileAtEntry
-@@ -8,0 +15 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.provider.EngineFailure
+@@ -8,0 +16 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
-@@ -10,0 +18 @@ import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
+@@ -10,0 +19 @@ import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 +import co.electriccoin.zcash.ui.common.usecase.WalletReportAccess
-@@ -14,0 +23,3 @@ import co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsArgs
+@@ -14,0 +24,5 @@ import co.electriccoin.zcash.ui.screen.tor.settings.TorSettingsArgs
++import kotlinx.coroutines.CoroutineStart
++import kotlinx.coroutines.coroutineScope
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -17,0 +29,2 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -17,0 +32,3 @@ import kotlinx.coroutines.flow.WhileSubscribed
 +import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.flowOf
-@@ -18,0 +32 @@ import kotlinx.coroutines.flow.map
+@@ -18,0 +36 @@ import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.onStart
-@@ -28 +42,6 @@ class SyncErrorVM(
+@@ -28 +46,6 @@ class SyncErrorVM(
 -    isTorEnabledUseCase: IsTorEnabledUseCase
 +    isTorEnabledUseCase: IsTorEnabledUseCase,
 +    private val errorOwner: NavigateToErrorUseCase,
@@ -74805,13 +74818,13 @@ index c7058657a..e93a3d6da 100644
 +    private val transportAccess: WalletTransportAccess,
 +    private val route: ErrorRoute? = null,
 +    private val sourceEntryId: String? = null,
-@@ -29,0 +49,13 @@ class SyncErrorVM(
+@@ -29,0 +53,13 @@ class SyncErrorVM(
 +    private val reportPermission = reportAccess.bind(viewModelScope)
 +    private val recoveryPermission = reportAccess.captureWallet()
 +    private val recoveryEngine = route?.let { args.synchronizerError.origin?.get() }
 +    private val retryPending = MutableStateFlow(false)
 +    private val recoveryAvailable = recoveryEngine?.let { origin ->
-+        synchronizerProvider.error.map { canRecover(origin) }
++        synchronizerProvider.engineFailureChanges.map { matchesRecovery(origin, it) }
 +    } ?: flowOf(false)
 +
 +    override fun onCleared() {
@@ -74819,7 +74832,7 @@ index c7058657a..e93a3d6da 100644
 +        super.onCleared()
 +    }
 +
-@@ -31,6 +63,7 @@ class SyncErrorVM(
+@@ -31,6 +67,7 @@ class SyncErrorVM(
 -        isTorEnabledUseCase
 -            .observe()
 -            .take(1)
@@ -74833,24 +74846,24 @@ index c7058657a..e93a3d6da 100644
 +        ) { tor, pending, canRetry ->
 +            createState(tor == true, pending, canRetry)
 +        }.stateIn(
-@@ -39 +72 @@ class SyncErrorVM(
+@@ -39 +76 @@ class SyncErrorVM(
 -                initialValue = createState(false)
 +                initialValue = createState(isTorEnabled = false, pending = false, canRetry = false)
-@@ -42 +75 @@ class SyncErrorVM(
+@@ -42 +79 @@ class SyncErrorVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
-@@ -44 +77 @@ class SyncErrorVM(
+@@ -44 +81 @@ class SyncErrorVM(
 -    private fun createState(isTorEnabled: Boolean) =
 +    private fun createState(isTorEnabled: Boolean, pending: Boolean, canRetry: Boolean) =
-@@ -48 +81,4 @@ class SyncErrorVM(
+@@ -48 +85,4 @@ class SyncErrorVM(
 -                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
 +                    text = stringRes(
 +                        if (pending) co.electriccoin.zcash.ui.design.R.string.general_loading
 +                        else co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain
 +                    ),
-@@ -50,0 +87 @@ class SyncErrorVM(
+@@ -50,0 +91 @@ class SyncErrorVM(
 +                    isEnabled = canRetry && !pending,
-@@ -80,2 +117,35 @@ class SyncErrorVM(
+@@ -80,2 +121,17 @@ class SyncErrorVM(
 -        synchronizerProvider.resetSynchronizer()
 -        navigationRouter.back()
 +        val engine = recoveryEngine ?: return
@@ -74859,7 +74872,9 @@ index c7058657a..e93a3d6da 100644
 +            recoveryPermission() && route?.let(errorOwner::argsFor) === args &&
 +                navigationRouter.isAtActivation(origin, continuousForeground = true)
 +        }
-+        if (ownsVisit() && canRecover(engine) && retryPending.compareAndSet(false, true)) {
++        if (ownsVisit() && matchesRecovery(engine, synchronizerProvider.currentEngineFailure) &&
++            retryPending.compareAndSet(false, true)
++        ) {
 +            viewModelScope.launch {
 +                try {
 +                    if (retryOriginalEngine(engine, ownsVisit) && ownsVisit()) onBack()
@@ -74868,45 +74883,59 @@ index c7058657a..e93a3d6da 100644
 +                }
 +            }
 +        }
-+    }
-+
+@@ -84 +140,35 @@ class SyncErrorVM(
+-    private fun onSwitchServerClick() = navigationRouter.forward(ChooseServerArgs)
 +    private suspend fun retryOriginalEngine(engine: Synchronizer, ownsVisit: () -> Boolean): Boolean {
-+        val episode = args.failureEpisode ?: return false
 +        var restarted = false
 +        navigationRouter.whileAtEntry(sourceEntryId, requireForeground = true) {
-+            transportAccess.switchWhenIdle {
-+                currentCoroutineContext().ensureActive()
-+                if (ownsVisit() && canRecover(engine) && !transportAccess.isRetired(engine)) {
-+                    restarted = synchronizerProvider.resetSynchronizerForFailure(engine, episode)
++            coroutineScope {
++                var waitingForTransport = true
++                val attempt = launch(start = CoroutineStart.LAZY) {
++                    transportAccess.switchWhenIdle {
++                        waitingForTransport = false
++                        currentCoroutineContext().ensureActive()
++                        val latest = synchronizerProvider.currentEngineFailure
++                            ?.takeIf { matchesRecovery(engine, it) }
++                        if (latest != null && ownsVisit() && !transportAccess.isRetired(engine)) {
++                            restarted = synchronizerProvider.resetSynchronizerForFailure(latest)
++                        }
++                    }
++                }
++                val observation = launch {
++                    synchronizerProvider.engineFailureChanges.first { !matchesRecovery(engine, it) }
++                    if (waitingForTransport) attempt.cancel()
++                }
++                try {
++                    attempt.join()
++                } finally {
++                    observation.cancel()
 +                }
 +            }
 +        }
 +        return restarted
 +    }
 +
-+    private fun canRecover(engine: Synchronizer): Boolean {
-+        val failure = synchronizerProvider.currentEngineFailure ?: return false
-+        return failure.engine === engine && failure.episode === args.failureEpisode &&
++    private fun matchesRecovery(engine: Synchronizer, failure: EngineFailure?): Boolean =
++        failure != null && failure.engine === engine && failure.episode === args.failureEpisode &&
 +            errorOwner.isSyncError(failure.failure)
-@@ -84 +154,3 @@ class SyncErrorVM(
--    private fun onSwitchServerClick() = navigationRouter.forward(ChooseServerArgs)
-+    private fun onSwitchServerClick() = navigationRouter.forwardFrom(sourceEntryId, ::ownsEntry) { ChooseServerArgs }
 +
-+    private fun onDisableTorClick() = navigationRouter.forwardFrom(sourceEntryId, ::ownsEntry) { TorSettingsArgs }
-@@ -86 +158 @@ class SyncErrorVM(
++    private fun onSwitchServerClick() = navigationRouter.forwardFrom(sourceEntryId, ::ownsEntry) { ChooseServerArgs }
+@@ -86 +176 @@ class SyncErrorVM(
 -    private fun onDisableTorClick() = navigationRouter.forward(TorSettingsArgs)
-+    private fun ownsEntry() = navigationRouter.isForegroundAtEntry(sourceEntryId)
-@@ -88 +160,4 @@ class SyncErrorVM(
++    private fun onDisableTorClick() = navigationRouter.forwardFrom(sourceEntryId, ::ownsEntry) { TorSettingsArgs }
+@@ -88 +178,6 @@ class SyncErrorVM(
 -    private fun sendReportClick() =
++    private fun ownsEntry() = navigationRouter.isForegroundAtEntry(sourceEntryId)
++
 +    private fun sendReportClick() {
 +        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
 +        val allowed = reportPermission()
 +        if (!allowed()) return
-@@ -90,2 +165 @@ class SyncErrorVM(
+@@ -90,2 +185 @@ class SyncErrorVM(
 -            navigationRouter.back()
 -            sendEmailUseCase(args.synchronizerError)
 +            if (sendEmailUseCase(args.synchronizerError, allowed) && allowed()) onBack()
-@@ -92,0 +167 @@ class SyncErrorVM(
+@@ -92,0 +187 @@ class SyncErrorVM(
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/optin/ExchangeRateOptInScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exchangerate/optin/ExchangeRateOptInScreen.kt
 index a39feddb9..330006cf9 100644
@@ -75905,11 +75934,11 @@ index 2905ae45f..743b855c9 100644
 +    val type: VKType,
 +    val reviewId: String,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
-index 50cce4a54..0f61877db 100644
+index 50cce4a54..fe221e24a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
 @@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.isForegroundAtEntry
++import co.electriccoin.zcash.ui.isAtActivation
 +import co.electriccoin.zcash.ui.backFrom
 @@ -8,0 +11,2 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -75939,8 +75968,8 @@ index 50cce4a54..0f61877db 100644
 @@ -45,2 +60,2 @@ internal class VKDetailVM(
 -        combine(key, isRevealed, tab) { key, isRevealed, tab ->
 -            key?.let { createState(it, isRevealed, tab) }
-+        combine(key, reveal.changes, tab) { key, grant, tab ->
-+            key?.let { createState(it, grant, tab) }
++        combine(key, reveal.changes, tab) { key, permission, tab ->
++            key?.let { createState(it, permission, tab) }
 @@ -55,5 +70,9 @@ internal class VKDetailVM(
 -            val loaded = getVK.observe(args.type).first()
 -            if (loaded == null) {
@@ -75958,23 +75987,23 @@ index 50cce4a54..0f61877db 100644
 +                loaded == null
 @@ -66 +85 @@ internal class VKDetailVM(
 -        isRevealed: Boolean,
-+        grant: AppAccessSession.Grant?,
++        permission: SensitiveReveal.Permission?,
 @@ -80 +99 @@ internal class VKDetailVM(
 -            content = createContent(key, isRevealed, tab),
-+            content = createContent(key, grant != null, tab),
++            content = createContent(key, permission != null, tab),
 @@ -82,2 +101,2 @@ internal class VKDetailVM(
 -            secondaryButton = createShareButton(isRevealed),
 -            primaryButton = createRevealButton(isRevealed),
-+            secondaryButton = createShareButton(grant),
-+            primaryButton = createRevealButton(grant != null),
++            secondaryButton = createShareButton(permission),
++            primaryButton = createRevealButton(permission != null),
 @@ -112 +131 @@ internal class VKDetailVM(
 -    private fun createShareButton(isRevealed: Boolean) =
-+    private fun createShareButton(grant: AppAccessSession.Grant?) =
++    private fun createShareButton(permission: SensitiveReveal.Permission?) =
 @@ -116,2 +135,2 @@ internal class VKDetailVM(
 -            isEnabled = isRevealed,
 -            onClick = ::onShareClick
-+            isEnabled = grant != null,
-+            onClick = { onShareClick(grant) }
++            isEnabled = permission != null,
++            onClick = { onShareClick(permission) }
 @@ -154 +173,3 @@ internal class VKDetailVM(
 -            if (!isRevealed.value) {
 +            val grant = appAccessSession.grant.value ?: return@launch
@@ -75992,30 +76021,34 @@ index 50cce4a54..0f61877db 100644
 @@ -172 +193 @@ internal class VKDetailVM(
 -                isRevealed.update { false }
 +                reveal.hide()
-@@ -176 +197 @@ internal class VKDetailVM(
+@@ -176 +197,8 @@ internal class VKDetailVM(
 -    private fun onShareClick() =
-+    private fun onShareClick(grant: AppAccessSession.Grant?) =
-@@ -179 +200 @@ internal class VKDetailVM(
++    private fun onShareClick(permission: SensitiveReveal.Permission?) {
++        val origin = sourceEntryId?.let { id ->
++            navigationRouter.activeEntry.value?.takeIf { it.id == id && it.hostResumed } ?: return
++        }
++        val canShare = {
++            navigationRouter.isAtActivation(origin, continuousForeground = true) &&
++                getVK.isCurrent(args.reviewId, args.type) && reveal.permits(permission)
++        }
+@@ -179 +207 @@ internal class VKDetailVM(
 -            if (!isRevealed.value) return@launch
-+            if (!canShare(grant)) return@launch
-@@ -184 +205 @@ internal class VKDetailVM(
++            if (!canShare()) return@launch
+@@ -184 +212 @@ internal class VKDetailVM(
 -                filenamePrefix = VK_QR_FILENAME_PREFIX,
 +                filenamePrefix = shareFilePrefix,
-@@ -185,0 +207 @@ internal class VKDetailVM(
-+                isAllowed = { canShare(grant) },
-@@ -188,0 +211,4 @@ internal class VKDetailVM(
-+    private fun canShare(grant: AppAccessSession.Grant?) =
-+        navigationRouter.isForegroundAtEntry(sourceEntryId) &&
-+            getVK.isCurrent(args.reviewId, args.type) && reveal.permits(grant)
-+
-@@ -190 +216,2 @@ internal class VKDetailVM(
+@@ -185,0 +214 @@ internal class VKDetailVM(
++                isAllowed = canShare,
+@@ -187,0 +217 @@ internal class VKDetailVM(
++    }
+@@ -190 +220,2 @@ internal class VKDetailVM(
 -        deleteSharedQRImages(VK_QR_FILENAME_PREFIX)
 +        getVK.endReview(args.reviewId)
 +        deleteSharedQRImages(shareFilePrefix)
-@@ -194 +221 @@ internal class VKDetailVM(
+@@ -194 +225 @@ internal class VKDetailVM(
 -    private fun onBack() = navigationRouter.back()
 +    fun onBack() = navigationRouter.backFrom(sourceEntryId)
-@@ -230,2 +256,0 @@ private const val HIDDEN_KEY_PLACEHOLDER_LENGTH = 300
+@@ -230,2 +260,0 @@ private const val HIDDEN_KEY_PLACEHOLDER_LENGTH = 300
 -
 -private const val VK_QR_FILENAME_PREFIX = "zodl_viewing_key_qr_"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/feedback/FeedbackScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/feedback/FeedbackScreen.kt
@@ -76576,7 +76609,7 @@ index 965e55926..61e4d1950 100644
 +                        containerColor = MaterialTheme.colorScheme.tertiary,
 +                        contentColor = MaterialTheme.colorScheme.onTertiary
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
-index ad829ccb0..905fccf6c 100644
+index ad829ccb0..0e47218b2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 @@ -6,0 +7,2 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -76587,14 +76620,16 @@ index ad829ccb0..905fccf6c 100644
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.isAtActivation
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
-@@ -57,0 +64 @@ import kotlinx.coroutines.flow.distinctUntilChanged
+@@ -8,0 +15 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.model.SynchronizerError
+@@ -57,0 +65 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.flowOf
-@@ -66 +73 @@ class HomeVM(
+@@ -66 +74 @@ class HomeVM(
 -    getHomeMessage: GetHomeMessageUseCase,
 +    private val getHomeMessage: GetHomeMessageUseCase,
-@@ -81,0 +89 @@ class HomeVM(
+@@ -81,0 +90 @@ class HomeVM(
 +    private val sourceEntryId: String? = null,
-@@ -83 +91,6 @@ class HomeVM(
+@@ -83 +92,6 @@ class HomeVM(
 -    private var hasSyncErrorBeenShown = false
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
@@ -76602,19 +76637,19 @@ index ad829ccb0..905fccf6c 100644
 +    }
 +
 +    private var shownSyncFailureEpisode: Any? = null
-@@ -116 +129 @@ class HomeVM(
+@@ -116 +130 @@ class HomeVM(
 -    private val isRestoreDialogVisible: Flow<Boolean?> =
 +    private val isRestoreDialogVisible =
-@@ -121 +134 @@ class HomeVM(
+@@ -121 +135 @@ class HomeVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +                started = SharingStarted.Eagerly,
-@@ -159,2 +172,3 @@ class HomeVM(
+@@ -159,2 +173,3 @@ class HomeVM(
 -            isRestoreDialogVisible
 -        ) { message, isRestoreVisible ->
 +            isRestoreDialogVisible,
 +            if (sourceEntryId == null) flowOf(null) else navigationRouter.activeEntry,
 +        ) { message, isRestoreVisible, activeEntry ->
-@@ -171,6 +185 @@ class HomeVM(
+@@ -171,6 +186 @@ class HomeVM(
 -            hasSyncErrorBeenShown =
 -                if (message is HomeMessageData.Error) {
 -                    if (!hasSyncErrorBeenShown) navigateToError.navigateToSyncError(message) else false
@@ -76622,14 +76657,14 @@ index ad829ccb0..905fccf6c 100644
 -                    false
 -                }
 +            showSyncErrorOnce(message, activeEntry)
-@@ -178,4 +187,2 @@ class HomeVM(
+@@ -178,4 +188,2 @@ class HomeVM(
 -            if (!hasRecoveredPendingVotingRoute && isRestoreVisible == true && !hasRestoreSuccessBeenShown) {
 -                hasRestoreSuccessBeenShown = true
 -                navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.RESTORE))
 -            }
 +            val ownsHome = sourceEntryId == null || activeEntry?.id == sourceEntryId
 +            if (ownsHome && isRestoreVisible == true) showRestoreSuccess(activeEntry)
-@@ -188,0 +196,32 @@ class HomeVM(
+@@ -188,0 +197,32 @@ class HomeVM(
 +    private suspend fun showSyncErrorOnce(message: HomeMessageData?, activeEntry: ActiveNavigationEntry?) {
 +        val error = (message as? HomeMessageData.Error)?.synchronizerError
 +        val observed = getHomeMessage.currentEngineFailure
@@ -76662,40 +76697,51 @@ index ad829ccb0..905fccf6c 100644
 +        }
 +    }
 +
-@@ -295,0 +335,2 @@ class HomeVM(
+@@ -295,0 +336,2 @@ class HomeVM(
 +                val shield = shieldFundsFromMessage.action(data.account, sourceEntryId)
 +                val onShield: () -> Unit = { viewModelScope.launch { shield() } }
-@@ -299,2 +340,2 @@ class HomeVM(
+@@ -299,2 +341,2 @@ class HomeVM(
 -                    onClick = ::onShieldFundsMessageClick,
 -                    onButtonClick = ::onShieldFundsMessageButtonClick,
 +                    onClick = onShield,
 +                    onButtonClick = onShield,
-@@ -364,7 +405,18 @@ class HomeVM(
+@@ -364,4 +406,20 @@ class HomeVM(
 -    private fun onShieldFundsMessageClick() = viewModelScope.launch { shieldFundsFromMessage() }
 -
 -    private fun onShieldFundsMessageButtonClick() =
 -        viewModelScope.launch { shieldFundsFromMessage() }
--
--    private fun onWalletErrorMessageClick(homeMessageData: HomeMessageData.Error) =
--        navigateToError(ErrorArgs.SyncError(homeMessageData.synchronizerError))
 +    private fun onWalletErrorMessageClick(homeMessageData: HomeMessageData.Error) {
 +        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
 +        val error = homeMessageData.synchronizerError
 +        val episode = getHomeMessage.currentEngineFailure?.takeIf { it.failure === error }?.episode
++        if (episode == null && error != SynchronizerError.MigrationStateUnavailable) return
 +        val isSyncError = navigateToError.isSyncError(error)
 +        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
 +        viewModelScope.launch {
 +            val shown = navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
-+                val stillCurrent = !isSyncError ||
-+                    (episode != null && getHomeMessage.currentEngineFailure?.episode === episode)
-+                stillCurrent && messageData.value === homeMessageData &&
++                messageData.value === homeMessageData &&
 +                    navigationRouter.isAtActivation(origin, continuousForeground = true)
 +            }) {
-+                NavigationCommand.Forward(listOf(navigateToError.stage(ErrorArgs.SyncError(error, episode))))
++                val current = if (episode == null) error else currentBannerError(error, episode, isSyncError)
++                current?.let {
++                    NavigationCommand.Forward(listOf(navigateToError.stage(ErrorArgs.SyncError(it, episode))))
++                }
 +            }
 +            if (shown && isSyncError) shownSyncFailureEpisode = episode
 +        }
 +    }
+@@ -369,2 +427,9 @@ class HomeVM(
+-    private fun onWalletErrorMessageClick(homeMessageData: HomeMessageData.Error) =
+-        navigateToError(ErrorArgs.SyncError(homeMessageData.synchronizerError))
++    private fun currentBannerError(
++        displayed: SynchronizerError,
++        episode: Any,
++        canRetrySync: Boolean,
++    ): SynchronizerError? =
++        getHomeMessage.currentEngineFailure
++            ?.takeIf { it.episode === episode }
++            ?.failure
++            ?.takeIf { it === displayed || (canRetrySync && navigateToError.isSyncError(it)) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeView.kt
 index 34fb7e33b..20e760331 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeView.kt
@@ -87716,7 +87762,7 @@ index 376f5f34f..e5310958c 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
-index 35d04d186..95a2baabe 100644
+index 35d04d186..29a9eb7c7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
 @@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -87761,16 +87807,16 @@ index 35d04d186..95a2baabe 100644
 +            reveal.changes,
 @@ -69 +76,2 @@ class WalletBackupViewModel(
 -        ) { isRevealed, isRemindMeLaterButtonVisible, wallet, lockoutDuration ->
-+        ) { grant, wallet, lockoutDuration ->
-+            val isRevealed = grant != null
++        ) { permission, wallet, lockoutDuration ->
++            val isRevealed = permission != null
 @@ -79,2 +87,2 @@ class WalletBackupViewModel(
 -                        onClick = ::onRemindMeLaterClick
 -                    ).takeIf { isRemindMeLaterButtonVisible },
-+                        onClick = { onRemindMeLaterClick(grant) }
++                        onClick = { onRemindMeLaterClick(permission) }
 +                    ).takeIf { isRevealed && args.isOpenedFromSeedBackupInfo },
 @@ -99 +107 @@ class WalletBackupViewModel(
 -                                { onWalletBackupSavedClick() }
-+                                { onWalletBackupSavedClick(grant) }
++                                { onWalletBackupSavedClick(permission) }
 @@ -114,0 +123 @@ class WalletBackupViewModel(
 +                        contentDescription = stringRes(DesignR.string.accessibility_recovery_phrase_help),
 @@ -120 +129 @@ class WalletBackupViewModel(
@@ -87782,7 +87828,7 @@ index 35d04d186..95a2baabe 100644
 +                copyPhrase = wallet?.takeIf { isRevealed }?.let { wallet ->
 +                    ButtonState(text = stringRes(R.string.recovery_copy_phrase), onClick = {
 +                        copyRecoveryIfRevealed(
-+                            isRevealed = reveal.permits(grant),
++                            isRevealed = reveal.permits(permission),
 +                            value = { wallet.seedPhrase.split.joinToString(" ") },
 +                            copy = copyRecoveryToClipboard::invoke
 +                        )
@@ -87792,7 +87838,7 @@ index 35d04d186..95a2baabe 100644
 +                    wallet.birthday?.let { birthday ->
 +                        ButtonState(text = stringRes(R.string.recovery_copy_birthday), onClick = {
 +                            copyRecoveryIfRevealed(
-+                                isRevealed = reveal.permits(grant),
++                                isRevealed = reveal.permits(permission),
 +                                value = { birthday.value.toString() },
 +                                copy = copyRecoveryToClipboard::invoke
 +                            )
@@ -87801,14 +87847,14 @@ index 35d04d186..95a2baabe 100644
 +                },
 @@ -146 +176,2 @@ class WalletBackupViewModel(
 -    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = false) }
-+    private fun onRemindMeLaterClick(grant: AppAccessSession.Grant?) =
-+        viewModelScope.launch { if (reveal.permits(grant)) remindWalletBackupLater(false, sourceEntryId) }
++    private fun onRemindMeLaterClick(permission: SensitiveReveal.Permission?) =
++        viewModelScope.launch { if (reveal.permits(permission)) remindWalletBackupLater(false, sourceEntryId) }
 @@ -148 +179 @@ class WalletBackupViewModel(
 -    private fun onWalletBackupSavedClick() =
-+    private fun onWalletBackupSavedClick(grant: AppAccessSession.Grant?) =
++    private fun onWalletBackupSavedClick(permission: SensitiveReveal.Permission?) =
 @@ -150 +181 @@ class WalletBackupViewModel(
 -            onUserSavedWalletBackup()
-+            if (reveal.permits(grant)) onUserSavedWalletBackup(sourceEntryId)
++            if (reveal.permits(permission)) onUserSavedWalletBackup(sourceEntryId)
 @@ -155 +186,2 @@ class WalletBackupViewModel(
 -            if (!isRevealed.value) {
 +            val grant = appAccessSession.grant.value ?: return@launch
@@ -93832,10 +93878,10 @@ index 000000000..4d3555af0
 +private data class Version15SwapSupport(val depositAddress: String)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationResultDeliveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationResultDeliveryTest.kt
 new file mode 100644
-index 000000000..1230460fd
+index 000000000..b213eedfc
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationResultDeliveryTest.kt
-@@ -0,0 +1,605 @@
+@@ -0,0 +1,610 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
@@ -94028,7 +94074,7 @@ index 000000000..1230460fd
 +    }
 +
 +    @Test
-+    fun reportHandoffFollowsTheHostLifecycleAndOriginatingEntry() {
++    fun reportHandoffRequiresOneUninterruptedForegroundVisit() {
 +        install()
 +        compose.runOnIdle {
 +            val owner = object : LifecycleOwner {
@@ -94044,10 +94090,15 @@ index 000000000..1230460fd
 +                assertFalse(canShare())
 +                val fromBackground = router.bindReportHandoff { true }
 +                owner.lifecycle.currentState = Lifecycle.State.RESUMED
-+                assertTrue(canShare())
-+                assertFalse(fromBackground())
-+                controller.navigate(DeliveryOrigin)
 +                assertFalse(canShare())
++                assertFalse(fromBackground())
++                val resumed = router.bindReportHandoff { true }
++                assertTrue(resumed())
++                controller.navigate(DeliveryOrigin)
++                assertFalse(resumed())
++                check(controller.popBackStack())
++                assertFalse(resumed())
++                assertTrue(router.bindReportHandoff { true }())
 +            } finally {
 +                stopTracking()
 +            }
@@ -105832,10 +105883,10 @@ index 000000000..b15a14480
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderMigrationDiagnosticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderMigrationDiagnosticsTest.kt
 new file mode 100644
-index 000000000..7a546fa30
+index 000000000..dbb315800
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderMigrationDiagnosticsTest.kt
-@@ -0,0 +1,325 @@
+@@ -0,0 +1,328 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -105907,6 +105958,9 @@ index 000000000..7a546fa30
 +        assertSame(engine, second.failure.origin?.get())
 +        assertNotSame(first.failure, second.failure)
 +        assertSame(first.episode, second.episode)
++        assertFalse(provider.resetSynchronizerForFailure(first))
++        assertSame(second, provider.currentEngineFailure)
++        verify(exactly = 0) { coordinator.resetSynchronizer() }
 +
 +        assertSame(second.failure, provider.error.value)
 +        checkNotNull(resolved)()
@@ -105917,8 +105971,8 @@ index 000000000..7a546fa30
 +        notify(IOException("Independent failure"))
 +        val independent = checkNotNull(provider.currentEngineFailure)
 +        assertNotSame(first.episode, independent.episode)
-+        assertFalse(provider.resetSynchronizerForFailure(engine, first.episode))
-+        assertTrue(provider.resetSynchronizerForFailure(engine, independent.episode))
++        assertFalse(provider.resetSynchronizerForFailure(first))
++        assertTrue(provider.resetSynchronizerForFailure(independent))
 +        assertNull(provider.currentEngineFailure)
 +        verify(exactly = 1) { coordinator.resetSynchronizer() }
 +    }
@@ -124939,10 +124993,10 @@ index dec0b8db0..1f2fb5248 100644
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorReportHandoffTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorReportHandoffTest.kt
 new file mode 100644
-index 000000000..c3ec14c62
+index 000000000..cca7859c0
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/ErrorReportHandoffTest.kt
-@@ -0,0 +1,368 @@
+@@ -0,0 +1,375 @@
 +package co.electriccoin.zcash.ui.screen.error
 +
 +import android.content.Intent
@@ -125052,20 +125106,20 @@ index 000000000..c3ec14c62
 +        val owner = NavigateToErrorUseCase(router)
 +        val route = owner.stage(args)
 +        assertTrue(route is SyncErrorArgs)
-+        var observation: EngineFailure? = EngineFailure(engine, failure, episode)
-+        val errors = MutableStateFlow<SynchronizerError?>(failure)
++        val observation = MutableStateFlow<EngineFailure?>(EngineFailure(engine, failure, episode))
 +        val provider = mockk<SynchronizerProvider>(relaxed = true) {
-+            every { currentEngineFailure } answers { observation }
-+            every { resetSynchronizerForFailure(engine, episode) } answers {
-+                if (observation?.episode !== episode) {
++            every { currentEngineFailure } answers { observation.value }
++            every { engineFailureChanges } returns observation
++            every { resetSynchronizerForFailure(any()) } answers {
++                if (firstArg<EngineFailure>() !== observation.value) {
 +                    false
 +                } else {
 +                    access.retire(engine)
++                    observation.value = null
 +                    resetSynchronizer()
 +                    true
 +                }
 +            }
-+            every { error } returns errors
 +        }
 +        val vm = SyncErrorVM(
 +            args, router, mockk(), provider, mockk<IsTorEnabledUseCase> { every { observe() } returns flowOf(false) },
@@ -125079,27 +125133,34 @@ index 000000000..c3ec14c62
 +            verify(exactly = 0) { provider.resetSynchronizer() }
 +            assertTrue(commands.isEmpty())
 +            when (change) {
-+                SyncRecoveryChange.ENGINE -> observation = EngineFailure(mockk(), failure)
++                SyncRecoveryChange.ENGINE -> observation.value = EngineFailure(mockk(), failure)
 +                SyncRecoveryChange.REPEATED -> {
 +                    val latest = SynchronizerError.Processor(exception, WeakReference(engine))
-+                    observation = EngineFailure(engine, latest, episode)
-+                    errors.value = latest
++                    observation.value = EngineFailure(engine, latest, episode)
 +                }
 +                SyncRecoveryChange.EPISODE -> {
 +                    val latest = SynchronizerError.Processor(exception, WeakReference(engine))
-+                    observation = EngineFailure(engine, latest)
-+                    errors.value = latest
++                    observation.value = EngineFailure(engine, latest)
 +                }
-+                SyncRecoveryChange.RESOLVED -> {
-+                    observation = null // The UI projection may still show the old error.
++                SyncRecoveryChange.GENERIC -> {
++                    observation.value = EngineFailure(engine, SynchronizerError.Setup(null), episode)
 +                }
++                SyncRecoveryChange.RESOLVED -> observation.value = null
 +                SyncRecoveryChange.ENTRY -> active.value = ActiveNavigationEntry("other", null)
 +                SyncRecoveryChange.LOCK -> session.lock()
 +                SyncRecoveryChange.NONE -> Unit
 +            }
-+            onDrained()
 +            runCurrent()
 +            val expected = if (change in setOf(SyncRecoveryChange.NONE, SyncRecoveryChange.REPEATED)) 1 else 0
++            if (change in setOf(SyncRecoveryChange.RESOLVED, SyncRecoveryChange.GENERIC, SyncRecoveryChange.EPISODE)) {
++                assertEquals(
++                    stringRes(co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
++                    vm.state.value.tryAgain.text,
++                )
++                assertTrue(!vm.state.value.tryAgain.isEnabled)
++            }
++            onDrained()
++            runCurrent()
 +            verify(exactly = expected) { provider.resetSynchronizer() }
 +            assertEquals(expected, commands.size)
 +            if (expected == 1) {
@@ -125112,7 +125173,7 @@ index 000000000..c3ec14c62
 +        }
 +    }
 +
-+    private enum class SyncRecoveryChange { NONE, REPEATED, RESOLVED, EPISODE, ENGINE, ENTRY, LOCK }
++    private enum class SyncRecoveryChange { NONE, REPEATED, RESOLVED, EPISODE, GENERIC, ENGINE, ENTRY, LOCK }
 +
 +    @Test
 +    fun uncertainShieldingOffersActivityAndNoFailureReport() {
@@ -126087,7 +126148,7 @@ index 363420b40..594eb29e7 100644
 +            sourceEntryId = origin,
 +        )
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
-index 32b7d3625..ba70d274e 100644
+index 32b7d3625..f1e3c48d9 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
 @@ -7,0 +8 @@ import androidx.navigation.NavBackStackEntry
@@ -126119,7 +126180,7 @@ index 32b7d3625..ba70d274e 100644
 +                    filenamePrefix = match { it.startsWith("zodl_viewing_key_qr_") },
 +                    centerIcon = null,
 +                    isAllowed = any()
-@@ -281,0 +289,99 @@ class VKDetailVMTest {
+@@ -281,0 +289,136 @@ class VKDetailVMTest {
 +    @Test
 +    fun relockHidesKeyAndRejectsStaleShareEvenAfterUnlock() =
 +        runTest(dispatcher) {
@@ -126204,72 +126265,109 @@ index 32b7d3625..ba70d274e 100644
 +    }
 +
 +    @Test
-+    fun backgroundingTheSameEntryRevokesTheStagedKeyHandoff() = runTest(dispatcher) {
++    fun returningToTheSameEntryCannotReviveTheStagedKeyHandoff() = runTest(dispatcher) {
 +        val handoff = slot<() -> Boolean>()
 +        val share = mockk<ShareQRUseCase> {
 +            coEvery { this@mockk.invoke(any(), any(), any(), any(), any(), capture(handoff)) } returns true
 +        }
 +        val router = FakeNavigationRouter().apply { activeEntry.value = ActiveNavigationEntry("key", null) }
++        val firstVisit = checkNotNull(router.activeEntry.value)
 +        val vm = startedVm(shareQR = share, router = router, sourceEntryId = "key")
 +        reveal(vm)
 +        requireNotNull(vm.state.value).secondaryButton.onClick()
 +        runCurrent()
 +        assertTrue(handoff.captured())
-+        router.activeEntry.value = ActiveNavigationEntry("key", null, hostResumed = false)
-+        assertFalse(handoff.captured())
++        val original = handoff.captured
++        router.activeEntry.value = firstVisit.copy(hostResumed = false, foregroundActivation = 1)
++        assertFalse(original())
++        router.activeEntry.value = firstVisit.copy(foregroundActivation = 2)
++        assertFalse(original())
++
++        requireNotNull(vm.state.value).secondaryButton.onClick()
++        runCurrent()
++        assertTrue(handoff.captured())
++        assertFalse(original())
 +    }
 +
-@@ -286 +392,2 @@ class VKDetailVMTest {
++    @Test
++    fun hidingAndRevealingAgainCannotReviveAKeyShareTap() = runTest(dispatcher) {
++        val handoff = slot<() -> Boolean>()
++        val share = mockk<ShareQRUseCase> {
++            coEvery { this@mockk.invoke(any(), any(), any(), any(), any(), capture(handoff)) } returns true
++        }
++        val vm = startedVm(shareQR = share)
++        reveal(vm)
++        val originalShare = requireNotNull(vm.state.value).secondaryButton
++        originalShare.onClick()
++        runCurrent()
++        val original = handoff.captured
++        assertTrue(original())
++
++        reveal(vm) // Hide.
++        assertFalse(original())
++        reveal(vm)
++        assertFalse(original())
++        originalShare.onClick()
++        runCurrent()
++        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
++
++        requireNotNull(vm.state.value).secondaryButton.onClick()
++        runCurrent()
++        assertTrue(handoff.captured())
++        assertFalse(original())
++    }
++
+@@ -286 +429,2 @@ class VKDetailVMTest {
 -            val vm = startedVm(deleteSharedQRImages = deleteSharedQRImages)
 +            val share = mockk<ShareQRUseCase>(relaxed = true)
 +            val vm = startedVm(shareQR = share, deleteSharedQRImages = deleteSharedQRImages)
-@@ -288,0 +396,5 @@ class VKDetailVMTest {
+@@ -288,0 +433,5 @@ class VKDetailVMTest {
 +            reveal(vm)
 +            requireNotNull(vm.state.value).secondaryButton.onClick()
 +            advanceUntilIdle()
 +            val prefix = io.mockk.slot<String>()
 +            coVerify(exactly = 1) { share(any(), any(), any(), capture(prefix), any(), any()) }
-@@ -292 +404 @@ class VKDetailVMTest {
+@@ -292 +441 @@ class VKDetailVMTest {
 -            verify(exactly = 1) { deleteSharedQRImages("zodl_viewing_key_qr_") }
 +            verify(exactly = 1) { deleteSharedQRImages(prefix.captured) }
-@@ -310 +422 @@ class VKDetailVMTest {
+@@ -310 +459 @@ class VKDetailVMTest {
 -    fun missingKeyNavigatesBackWithoutAState() =
 +    fun missingKeyOffersExplicitBackWithoutAKeyState() =
-@@ -312,2 +424,3 @@ class VKDetailVMTest {
+@@ -312,2 +461,3 @@ class VKDetailVMTest {
 -            val router = FakeNavigationRouter()
 -            val vm = startedVm(key = null, router = router)
 +            val detailId = "restored-key-detail"
 +            val router = FakeNavigationRouter().apply { activeEntry.value = ActiveNavigationEntry(detailId, null) }
 +            val vm = startedVm(key = null, router = router, sourceEntryId = detailId)
-@@ -316 +429,5 @@ class VKDetailVMTest {
+@@ -316 +466,5 @@ class VKDetailVMTest {
 -            assertEquals(1, router.backCount)
 +            assertTrue(vm.isUnavailable.value)
 +            assertTrue(router.guardedBackEntries.isEmpty())
 +            vm.onBack()
 +            assertEquals(listOf(detailId), router.guardedBackEntries)
 +            assertEquals(0, router.backCount)
-@@ -344,0 +462,3 @@ class VKDetailVMTest {
+@@ -344,0 +499,3 @@ class VKDetailVMTest {
 +        appAccessSession: AppAccessSession = AppAccessSession().apply { unlock() },
 +        ownerStillCurrent: MutableStateFlow<Boolean> = MutableStateFlow(true),
 +        sourceEntryId: String? = null,
-@@ -347,2 +467,4 @@ class VKDetailVMTest {
+@@ -347,2 +504,4 @@ class VKDetailVMTest {
 -            mockk<GetVKUseCase> {
 -                every { observe(type) } returns flowOf(key)
 +            mockk<GetVKUseCase>(relaxed = true) {
 +                every { watchReview("review-id", type) } returns ownerStillCurrent
 +                every { isCurrent("review-id", type) } answers { ownerStillCurrent.value }
 +                every { this@mockk.key("review-id", type) } returns key
-@@ -352 +474 @@ class VKDetailVMTest {
+@@ -352 +511 @@ class VKDetailVMTest {
 -                args = VKDetailArgs(type),
 +                args = VKDetailArgs(type, "review-id"),
-@@ -357,0 +480,2 @@ class VKDetailVMTest {
+@@ -357,0 +517,2 @@ class VKDetailVMTest {
 +                appAccessSession = appAccessSession,
 +                sourceEntryId = sourceEntryId,
-@@ -369,0 +494 @@ private class FakeNavigationRouter : NavigationRouter {
+@@ -369,0 +531 @@ private class FakeNavigationRouter : NavigationRouter {
 +    override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
-@@ -371,0 +497 @@ private class FakeNavigationRouter : NavigationRouter {
+@@ -371,0 +534 @@ private class FakeNavigationRouter : NavigationRouter {
 +    val guardedBackEntries = mutableListOf<String>()
-@@ -390 +516,8 @@ private class FakeNavigationRouter : NavigationRouter {
+@@ -390 +553,8 @@ private class FakeNavigationRouter : NavigationRouter {
 -    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        val command = block(null) as? NavigationCommand.ForEntry ?: return
@@ -126280,7 +126378,7 @@ index 32b7d3625..ba70d274e 100644
 +        }
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
-index 60fb65a67..d8bf3c2d2 100644
+index 60fb65a67..3080a3b74 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.home
@@ -126301,18 +126399,24 @@ index 60fb65a67..d8bf3c2d2 100644
 +import co.electriccoin.zcash.ui.common.provider.EngineFailure
 @@ -14,0 +27 @@ import co.electriccoin.zcash.ui.common.usecase.GetHomeMessageUseCase
 +import co.electriccoin.zcash.ui.common.usecase.IsRestoreSuccessDialogVisibleUseCase
-@@ -21,0 +35,3 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -21,0 +35,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.error.ErrorArgs
++import co.electriccoin.zcash.ui.screen.error.ErrorBottomSheet
++import co.electriccoin.zcash.ui.screen.error.ErrorRoute
 +import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.SyncErrorArgs
++import co.electriccoin.zcash.ui.screen.home.error.WalletErrorMessageState
 +import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
-@@ -25,0 +42,2 @@ import kotlinx.coroutines.Dispatchers
+@@ -25,0 +46,2 @@ import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.cancel
 +import kotlinx.coroutines.flow.Flow
-@@ -32,0 +51 @@ import kotlinx.coroutines.test.resetMain
+@@ -32,0 +55 @@ import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.advanceTimeBy
-@@ -39,0 +59 @@ import kotlin.test.assertEquals
+@@ -39,0 +63 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertIs
-@@ -129,0 +150,100 @@ class HomeVMButtonsTest {
+@@ -41,0 +66 @@ import kotlin.test.assertNull
++import kotlin.test.assertSame
+@@ -129,0 +155,161 @@ class HomeVMButtonsTest {
 +    @Test
 +    fun persistentSyncErrorOpensOnlyOnceAndOnlyFromForegroundHome() = runTest {
 +        val messages = MutableStateFlow<HomeMessageData?>(null)
@@ -126413,27 +126517,89 @@ index 60fb65a67..d8bf3c2d2 100644
 +        }
 +    }
 +
-@@ -137,0 +258,5 @@ class HomeVMButtonsTest {
++    @Test
++    fun tappingTheHomeErrorBannerUsesTheCurrentCallbackAtDelivery() = runTest {
++        val messages = MutableStateFlow<HomeMessageData?>(null)
++        val router = NavigationRouterImpl()
++        val routeId = "home"
++        val home = mockk<NavBackStackEntry> { every { id } returns routeId }
++        val observer = router.registerEntryObserver().also { it.update(ActiveNavigationEntry(routeId, null)) }
++        val navigateToError = NavigateToErrorUseCase(router)
++        val opened = mutableListOf<ErrorRoute>()
++        val engine = mockk<Synchronizer>()
++        val sync = SynchronizerError.Processor(mockk<ResponseException> { every { code } returns 503 })
++        val generic = SynchronizerError.Setup(null)
++        var authority: EngineFailure? = EngineFailure(engine, sync)
++        var atDelivery: () -> Unit = {}
++        backgroundScope.launch {
++            router.observePipeline().collect { command ->
++                val scoped = assertIs<CustomNavigationCommand>(command).block(home) as? NavigationCommand.ForEntry
++                if (scoped != null && scoped.isStillAllowed()) {
++                    atDelivery()
++                    val forward = scoped.buildCommand() as? NavigationCommand.Forward
++                    if (forward != null) opened += assertIs<ErrorRoute>(forward.routes.single())
++                    scoped.acknowledge(forward != null)
++                }
++            }
++        }
++        val homeVM = vm(
++            MutableStateFlow(null), messages = messages, router = router,
++            sourceEntryId = routeId, currentFailure = { authority },
++            navigateToError = navigateToError,
++        )
++        try {
++            collect(homeVM)
++            fun tapBanner(error: SynchronizerError, afterTap: SynchronizerError?) {
++                val observed = authority?.copy(failure = error) ?: EngineFailure(engine, error)
++                authority = observed
++                messages.value = HomeMessageData.Error(error)
++                runCurrent()
++                atDelivery = { authority = afterTap?.let { observed.copy(failure = it) } }
++                assertIs<WalletErrorMessageState>(homeVM.state.value?.message).onClick()
++                runCurrent()
++            }
++
++            tapBanner(sync, generic)
++            tapBanner(generic, null)
++            assertEquals(0, opened.size)
++
++            tapBanner(generic, generic)
++            assertIs<ErrorBottomSheet>(opened.single())
++            val genericArgs = assertIs<ErrorArgs.SyncError>(navigateToError.argsFor(opened.single()))
++            assertSame(generic, genericArgs.synchronizerError)
++
++            val latest = SynchronizerError.Processor(mockk<ResponseException> { every { code } returns 502 })
++            tapBanner(sync, latest)
++            assertIs<SyncErrorArgs>(opened.last())
++            assertSame(latest, assertIs<ErrorArgs.SyncError>(navigateToError.argsFor(opened.last())).synchronizerError)
++        } finally {
++            observer.close()
++            homeVM.viewModelScope.cancel()
++        }
++    }
++
+@@ -137,0 +324,6 @@ class HomeVMButtonsTest {
 +        messages: Flow<HomeMessageData?> = flowOf(null),
 +        router: NavigationRouter = mockk(relaxed = true),
 +        sourceEntryId: String? = null,
 +        currentFailure: () -> EngineFailure? = { null },
 +        restoreVisible: Flow<Boolean> = flowOf(false),
-@@ -141 +266,2 @@ class HomeVMButtonsTest {
++        navigateToError: NavigateToErrorUseCase = NavigateToErrorUseCase(router),
+@@ -141 +333,2 @@ class HomeVMButtonsTest {
 -                every { observe() } returns flowOf(null)
 +                every { observe() } returns messages
 +                every { currentEngineFailure } answers { currentFailure() }
-@@ -147,2 +273,4 @@ class HomeVMButtonsTest {
+@@ -147,2 +340,4 @@ class HomeVMButtonsTest {
 -        isRestoreSuccessDialogVisible = mockk(relaxed = true),
 -        navigationRouter = mockk(relaxed = true),
 +        isRestoreSuccessDialogVisible = mockk<IsRestoreSuccessDialogVisibleUseCase> {
 +            every { observe() } returns restoreVisible
 +        },
 +        navigationRouter = router,
-@@ -150 +278 @@ class HomeVMButtonsTest {
+@@ -150 +345 @@ class HomeVMButtonsTest {
 -        navigateToError = mockk(relaxed = true),
-+        navigateToError = NavigateToErrorUseCase(router),
-@@ -166,0 +295 @@ class HomeVMButtonsTest {
++        navigateToError = navigateToError,
+@@ -166,0 +362 @@ class HomeVMButtonsTest {
 +        sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVMTest.kt
 new file mode 100644

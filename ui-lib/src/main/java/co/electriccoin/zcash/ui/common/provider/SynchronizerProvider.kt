@@ -52,6 +52,7 @@ interface SynchronizerProvider {
     fun isCurrentEngine(engine: Synchronizer): Boolean = synchronizer.value === engine
 
     val currentEngineFailure: EngineFailure? get() = null
+    val engineFailureChanges: Flow<EngineFailure?> get() = error.map { currentEngineFailure }
 
     /** True after wallet-global activity for this engine's observed synced state was recorded. */
     fun hasRecordedSync(engine: Synchronizer): Boolean = false
@@ -70,8 +71,8 @@ interface SynchronizerProvider {
 
     fun resetSynchronizer()
 
-    /** Claims the current failure while the caller holds the exclusive transport turn. */
-    fun resetSynchronizerForFailure(engine: Synchronizer, episode: Any): Boolean = false
+    /** Claims the observed callback while the caller holds the exclusive transport turn. */
+    fun resetSynchronizerForFailure(observed: EngineFailure): Boolean = false
 }
 
 data class EngineFailure(
@@ -114,6 +115,10 @@ class SynchronizerProviderImpl(
 
     override val currentEngineFailure: EngineFailure?
         get() = engineError.value?.takeIf { isCurrentEngine(it.engine) }
+
+    override val engineFailureChanges = combine(engineError, walletCoordinator.synchronizer) { _, _ ->
+        currentEngineFailure
+    }.distinctUntilChanged()
 
     @Volatile
     private var recordedSync: SyncObservation? = null
@@ -247,21 +252,21 @@ class SynchronizerProviderImpl(
     override suspend fun getVotingWalletDbPath(): String =
         getSynchronizer().getWalletDbPathForVoting()
 
-    override fun resetSynchronizer() {
-        val previous = coordinatorEngine
+    override fun resetSynchronizer() = restartCoordinator(coordinatorEngine)
+
+    private fun restartCoordinator(previous: Synchronizer?) {
         rebuildingEngine = previous?.let(::WeakReference)
         previous?.let { engineError.clearFailureFrom(it) }
         walletCoordinator.resetSynchronizer()
     }
 
-    override fun resetSynchronizerForFailure(engine: Synchronizer, episode: Any): Boolean {
-        while (true) {
-            val current = currentEngineFailure?.takeIf { it.engine === engine && it.episode === episode }
-                ?: return false
-            if (engineError.compareAndSet(current, null)) break
-        }
+    override fun resetSynchronizerForFailure(observed: EngineFailure): Boolean {
+        val engine = observed.engine
+        if (currentEngineFailure !== observed || !engineError.compareAndSet(observed, null) ||
+            !isCurrentEngine(engine)
+        ) return false
         transportAccess.retire(engine)
-        resetSynchronizer()
+        restartCoordinator(engine)
         return true
     }
 

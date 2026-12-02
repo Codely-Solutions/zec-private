@@ -190,7 +190,7 @@ class NavigationResultDeliveryTest {
     }
 
     @Test
-    fun reportHandoffFollowsTheHostLifecycleAndOriginatingEntry() {
+    fun reportHandoffRequiresOneUninterruptedForegroundVisit() {
         install()
         compose.runOnIdle {
             val owner = object : LifecycleOwner {
@@ -206,10 +206,15 @@ class NavigationResultDeliveryTest {
                 assertFalse(canShare())
                 val fromBackground = router.bindReportHandoff { true }
                 owner.lifecycle.currentState = Lifecycle.State.RESUMED
-                assertTrue(canShare())
-                assertFalse(fromBackground())
-                controller.navigate(DeliveryOrigin)
                 assertFalse(canShare())
+                assertFalse(fromBackground())
+                val resumed = router.bindReportHandoff { true }
+                assertTrue(resumed())
+                controller.navigate(DeliveryOrigin)
+                assertFalse(resumed())
+                check(controller.popBackStack())
+                assertFalse(resumed())
+                assertTrue(router.bindReportHandoff { true }())
             } finally {
                 stopTracking()
             }

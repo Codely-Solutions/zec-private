@@ -73,8 +73,8 @@ class WalletBackupViewModel(
             reveal.changes,
             getPersistableWallet.observe(),
             lockoutDuration
-        ) { grant, wallet, lockoutDuration ->
-            val isRevealed = grant != null
+        ) { permission, wallet, lockoutDuration ->
+            val isRevealed = permission != null
             WalletBackupState(
                 secondaryButton =
                     ButtonState(
@@ -84,7 +84,7 @@ class WalletBackupViewModel(
                             } else {
                                 stringRes(R.string.recoveryPhraseDisplay_button_remindMeLater)
                             },
-                        onClick = { onRemindMeLaterClick(grant) }
+                        onClick = { onRemindMeLaterClick(permission) }
                     ).takeIf { isRevealed && args.isOpenedFromSeedBackupInfo },
                 primaryButton =
                     ButtonState(
@@ -104,7 +104,7 @@ class WalletBackupViewModel(
                             },
                         onClick =
                             if (isRevealed && args.isOpenedFromSeedBackupInfo) {
-                                { onWalletBackupSavedClick(grant) }
+                                { onWalletBackupSavedClick(permission) }
                             } else {
                                 { onRevealClick() }
                             },
@@ -152,7 +152,7 @@ class WalletBackupViewModel(
                 copyPhrase = wallet?.takeIf { isRevealed }?.let { wallet ->
                     ButtonState(text = stringRes(R.string.recovery_copy_phrase), onClick = {
                         copyRecoveryIfRevealed(
-                            isRevealed = reveal.permits(grant),
+                            isRevealed = reveal.permits(permission),
                             value = { wallet.seedPhrase.split.joinToString(" ") },
                             copy = copyRecoveryToClipboard::invoke
                         )
@@ -162,7 +162,7 @@ class WalletBackupViewModel(
                     wallet.birthday?.let { birthday ->
                         ButtonState(text = stringRes(R.string.recovery_copy_birthday), onClick = {
                             copyRecoveryIfRevealed(
-                                isRevealed = reveal.permits(grant),
+                                isRevealed = reveal.permits(permission),
                                 value = { birthday.value.toString() },
                                 copy = copyRecoveryToClipboard::invoke
                             )
@@ -173,12 +173,12 @@ class WalletBackupViewModel(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), null)
 
-    private fun onRemindMeLaterClick(grant: AppAccessSession.Grant?) =
-        viewModelScope.launch { if (reveal.permits(grant)) remindWalletBackupLater(false, sourceEntryId) }
+    private fun onRemindMeLaterClick(permission: SensitiveReveal.Permission?) =
+        viewModelScope.launch { if (reveal.permits(permission)) remindWalletBackupLater(false, sourceEntryId) }
 
-    private fun onWalletBackupSavedClick(grant: AppAccessSession.Grant?) =
+    private fun onWalletBackupSavedClick(permission: SensitiveReveal.Permission?) =
         viewModelScope.launch {
-            if (reveal.permits(grant)) onUserSavedWalletBackup(sourceEntryId)
+            if (reveal.permits(permission)) onUserSavedWalletBackup(sourceEntryId)
         }
 
     private fun onRevealClick() =

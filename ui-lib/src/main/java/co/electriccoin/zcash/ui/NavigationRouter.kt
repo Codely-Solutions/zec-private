@@ -97,8 +97,8 @@ data class ActiveNavigationEntry(
 )
 
 internal fun NavigationRouter.bindReportHandoff(allowed: () -> Boolean): () -> Boolean {
-    val owner = activeEntry.value?.takeIf { it.hostResumed }?.id
-    return { owner != null && isForegroundAtEntry(owner) && allowed() }
+    val owner = activeEntry.value?.takeIf { it.hostResumed }
+    return { owner != null && isAtActivation(owner, continuousForeground = true) && allowed() }
 }
 
 interface ActiveNavigationEntryObserver {

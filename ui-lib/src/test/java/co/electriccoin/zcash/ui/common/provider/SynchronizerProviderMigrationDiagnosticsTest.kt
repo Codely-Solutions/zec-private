@@ -69,6 +69,9 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         assertSame(engine, second.failure.origin?.get())
         assertNotSame(first.failure, second.failure)
         assertSame(first.episode, second.episode)
+        assertFalse(provider.resetSynchronizerForFailure(first))
+        assertSame(second, provider.currentEngineFailure)
+        verify(exactly = 0) { coordinator.resetSynchronizer() }
 
         assertSame(second.failure, provider.error.value)
         checkNotNull(resolved)()
@@ -79,8 +82,8 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         notify(IOException("Independent failure"))
         val independent = checkNotNull(provider.currentEngineFailure)
         assertNotSame(first.episode, independent.episode)
-        assertFalse(provider.resetSynchronizerForFailure(engine, first.episode))
-        assertTrue(provider.resetSynchronizerForFailure(engine, independent.episode))
+        assertFalse(provider.resetSynchronizerForFailure(first))
+        assertTrue(provider.resetSynchronizerForFailure(independent))
         assertNull(provider.currentEngineFailure)
         verify(exactly = 1) { coordinator.resetSynchronizer() }
     }

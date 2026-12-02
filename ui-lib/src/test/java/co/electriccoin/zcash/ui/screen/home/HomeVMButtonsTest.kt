@@ -32,8 +32,12 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
 import co.electriccoin.zcash.ui.design.component.BigIconButtonState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.error.ErrorArgs
+import co.electriccoin.zcash.ui.screen.error.ErrorBottomSheet
+import co.electriccoin.zcash.ui.screen.error.ErrorRoute
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.error.SyncErrorArgs
+import co.electriccoin.zcash.ui.screen.home.error.WalletErrorMessageState
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
 import io.mockk.every
 import io.mockk.mockk
@@ -59,6 +63,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 
 /**
  * Home offers Receive, Send, Pay and Swap for an account that can spend, and only Receive and Swap
@@ -247,6 +252,67 @@ class HomeVMButtonsTest {
         }
     }
 
+    @Test
+    fun tappingTheHomeErrorBannerUsesTheCurrentCallbackAtDelivery() = runTest {
+        val messages = MutableStateFlow<HomeMessageData?>(null)
+        val router = NavigationRouterImpl()
+        val routeId = "home"
+        val home = mockk<NavBackStackEntry> { every { id } returns routeId }
+        val observer = router.registerEntryObserver().also { it.update(ActiveNavigationEntry(routeId, null)) }
+        val navigateToError = NavigateToErrorUseCase(router)
+        val opened = mutableListOf<ErrorRoute>()
+        val engine = mockk<Synchronizer>()
+        val sync = SynchronizerError.Processor(mockk<ResponseException> { every { code } returns 503 })
+        val generic = SynchronizerError.Setup(null)
+        var authority: EngineFailure? = EngineFailure(engine, sync)
+        var atDelivery: () -> Unit = {}
+        backgroundScope.launch {
+            router.observePipeline().collect { command ->
+                val scoped = assertIs<CustomNavigationCommand>(command).block(home) as? NavigationCommand.ForEntry
+                if (scoped != null && scoped.isStillAllowed()) {
+                    atDelivery()
+                    val forward = scoped.buildCommand() as? NavigationCommand.Forward
+                    if (forward != null) opened += assertIs<ErrorRoute>(forward.routes.single())
+                    scoped.acknowledge(forward != null)
+                }
+            }
+        }
+        val homeVM = vm(
+            MutableStateFlow(null), messages = messages, router = router,
+            sourceEntryId = routeId, currentFailure = { authority },
+            navigateToError = navigateToError,
+        )
+        try {
+            collect(homeVM)
+            fun tapBanner(error: SynchronizerError, afterTap: SynchronizerError?) {
+                val observed = authority?.copy(failure = error) ?: EngineFailure(engine, error)
+                authority = observed
+                messages.value = HomeMessageData.Error(error)
+                runCurrent()
+                atDelivery = { authority = afterTap?.let { observed.copy(failure = it) } }
+                assertIs<WalletErrorMessageState>(homeVM.state.value?.message).onClick()
+                runCurrent()
+            }
+
+            tapBanner(sync, generic)
+            tapBanner(generic, null)
+            assertEquals(0, opened.size)
+
+            tapBanner(generic, generic)
+            assertIs<ErrorBottomSheet>(opened.single())
+            val genericArgs = assertIs<ErrorArgs.SyncError>(navigateToError.argsFor(opened.single()))
+            assertSame(generic, genericArgs.synchronizerError)
+
+            val latest = SynchronizerError.Processor(mockk<ResponseException> { every { code } returns 502 })
+            tapBanner(sync, latest)
+            assertIs<SyncErrorArgs>(opened.last())
+            assertSame(latest, assertIs<ErrorArgs.SyncError>(navigateToError.argsFor(opened.last())).synchronizerError)
+        } finally {
+            observer.close()
+            homeVM.viewModelScope.cancel()
+        }
+    }
+
     private fun HomeState.buttons(): List<BigIconButtonState> =
         listOfNotNull(firstButton, secondButton, thirdButton, fourthButton)
 
@@ -260,6 +326,7 @@ class HomeVMButtonsTest {
         sourceEntryId: String? = null,
         currentFailure: () -> EngineFailure? = { null },
         restoreVisible: Flow<Boolean> = flowOf(false),
+        navigateToError: NavigateToErrorUseCase = NavigateToErrorUseCase(router),
     ) = HomeVM(
         getHomeMessage =
             mockk<GetHomeMessageUseCase> {
@@ -275,7 +342,7 @@ class HomeVMButtonsTest {
         },
         navigationRouter = router,
         shieldFundsFromMessage = mockk(relaxed = true),
-        navigateToError = NavigateToErrorUseCase(router),
+        navigateToError = navigateToError,
         navigateToReceive = mockk(relaxed = true),
         navigateToSend = mockk<NavigateToSendUseCase>(relaxed = true),
         navigateToNearPay = mockk<NavigateToNearPayUseCase>(relaxed = true),
