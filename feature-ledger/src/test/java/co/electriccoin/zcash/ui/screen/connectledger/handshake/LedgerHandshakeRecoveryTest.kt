@@ -15,6 +15,7 @@ import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceResult
 import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceUseCase
 import co.electriccoin.zcash.ui.common.usecase.SelectWalletAccountUseCase
 import co.electriccoin.zcash.ui.screen.connectledger.connected.LedgerConnectedArgs
+import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -23,6 +24,7 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -190,6 +192,80 @@ class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
             coVerify(exactly = 2) { pair.invoke(device, account, any()) }
             vm.triggerOnCleared()
         }
+    }
+
+    @Test
+    fun generalErrorReturnRetainsOnlyTheAdmittedPairingIntent() = runTest(dispatcher) {
+        val entry = ActiveNavigationEntry("ledger-handshake", null, routeActivation = 1L)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns active
+            every { pendingNavigation } returns null
+        }
+        val uuid = AccountUuid.new(ByteArray(16) { 1 })
+        val targets = LedgerRepairTargetRepositoryImpl().apply { set(uuid, account, enrollment.owner) }
+        val original = targets.current()
+        var calls = 0
+        val pair = mockk<PairLedgerDeviceUseCase> {
+            coEvery { this@mockk.invoke(any(), any(), any()) } answers {
+                when (++calls) {
+                    1 -> PairLedgerDeviceResult.Interrupted { targets.current() === original }
+                    2 -> error("Test synchronizer unavailable")
+                    else -> PairLedgerDeviceResult.WrongLedger
+                }
+            }
+        }
+        val vm = vm(
+            pairLedgerDevice = pair,
+            navigationRouter = router,
+            sourceEntryId = entry.id,
+            repairTargetRepository = targets,
+            navigateToError = NavigateToErrorUseCase(router),
+        )
+        collect(vm)
+        runCurrent()
+        vm.state.value.primaryButton.onClick()
+        runCurrent()
+        verify(exactly = 1) { router.custom(any()) }
+        active.value = ActiveNavigationEntry("general-error", null, routeActivation = 2L)
+        runCurrent()
+        active.value = entry.copy(routeActivation = 3L)
+        runCurrent()
+        val retry = vm.state.value.primaryButton
+        assertTrue(retry.isEnabled)
+        retry.onClick()
+        runCurrent()
+        targets.set(uuid, account, enrollment.owner)
+        retry.onClick()
+        runCurrent()
+        coVerify(exactly = 3) { pair.invoke(device, account, any()) }
+        vm.triggerOnCleared()
+    }
+
+    @Test
+    fun revokedCompletionRetryCannotStartASecondHandshake() = runTest(dispatcher) {
+        val grant = MutableStateFlow(1)
+        every { appAccess.grantChanges() } returns grant.map { Unit }
+        every { appAccess.captureCurrentGrant() } answers {
+            val original = grant.value
+            val stillAuthorized = { grant.value == original }
+            stillAuthorized
+        }
+        val pair = mockk<PairLedgerDeviceUseCase> {
+            coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.Rebound(mockk())
+        }
+        val vm = vm(pairLedgerDevice = pair)
+        collect(vm)
+        runCurrent()
+        grant.value++
+        runCurrent()
+        val stale = vm.state.value.primaryButton
+        assertEquals(R.string.ledger_handshake_retry, stale.text.resourceId())
+        stale.onClick()
+        stale.onClick()
+        runCurrent()
+        coVerify(exactly = 1) { pair.invoke(device, account, any()) }
+        vm.triggerOnCleared()
     }
 
     @Test

@@ -192,18 +192,12 @@ class LedgerHandshakeVM(
         }
     }
 
-    private fun completionButton(completion: LedgerSetupCompletion): ButtonState =
-        if (completion.permits()) {
-            ButtonState(
-                text = stringRes(R.string.ledger_connect_continue),
-                onClick = { continueSetup(completion) },
-            )
-        } else {
-            ButtonState(
-                text = stringRes(R.string.ledger_handshake_retry),
-                onClick = ::startHandshake,
-            )
-        }
+    private fun completionButton(completion: LedgerSetupCompletion) = ButtonState(
+        text = stringRes(
+            if (completion.permits()) R.string.ledger_connect_continue else R.string.ledger_handshake_retry
+        ),
+        onClick = { continueSetup(completion) },
+    )
 
     private fun createErrorSheet(
         internal: LedgerHandshakeInternalState,
@@ -367,12 +361,13 @@ class LedgerHandshakeVM(
             showIssue(LedgerIssue.unknownWithoutRetry)
             return
         }
+        val admittedIntent = retryPermission.afterAdmission()
         try {
             val result = pairLedgerDevice(device, zip32AccountIndex) { job.isActive && ownsAttempt() }
             currentCoroutineContext().ensureActive()
             val originalRetryStillValid = result is PairLedgerDeviceResult.Rebound || retryPermission.permits()
             if (stillAuthorized() && originalRetryStillValid) {
-                showPairingResult(result, owner, origin, stillAuthorized, ownsAttempt, retryPermission)
+                showPairingResult(result, owner, origin, stillAuthorized, ownsAttempt, admittedIntent)
             } else {
                 showIssue(LedgerIssue.unknownWithoutRetry)
             }
@@ -380,7 +375,7 @@ class LedgerHandshakeVM(
             throw e
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            if (ownsAttempt()) showHandshakeFailure(e, retryPermission) else showIssue(LedgerIssue.unknownWithoutRetry)
+            if (ownsAttempt()) showHandshakeFailure(e, admittedIntent) else showIssue(LedgerIssue.unknownWithoutRetry)
         }
     }
 
@@ -601,6 +596,8 @@ private class LedgerRetryAuthority(
     private val ownsInterruption: (() -> Boolean)? = null,
 ) {
     fun permits() = ownsIntent() && ownsInterruption?.invoke() != false
+
+    fun afterAdmission() = LedgerRetryAuthority(ownsIntent)
 
     fun afterInterruption(permitsRetry: () -> Boolean) = LedgerRetryAuthority(ownsIntent, permitsRetry)
 }

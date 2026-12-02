@@ -345,3 +345,5 @@ Each Ledger pairing attempt retains its original repair target, wallet and app g
 Sync Error Retry holds the originating error, engine, wallet grant and route while broadcast leases drain. Tests cover one admitted rebuild and rejection after engine replacement, route exit or relock.
 
 A restored viewing-key consent route with no live review shows an unavailable message and an entry-scoped Back. The rendered route test uses a cold review store and checks that the acknowledgement and export controls are absent.
+
+Ledger recovery consumes the interruption's visit when a retry starts and keeps the original wallet grant and repair target for later attempts. The tests advance through a General Error dialog and verify that a captured revoked completion Retry never opens a fresh handshake.

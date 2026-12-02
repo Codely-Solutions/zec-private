@@ -3535,7 +3535,7 @@ index 3843550b3..5cb691dae 100644
 +                permissionRequest = null,
 +                enableBluetoothRequest = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
-index b80b58884..b560e0ce1 100644
+index b80b58884..8f2c4f5e3 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 @@ -11,0 +12,2 @@ import co.electriccoin.zcash.spackle.Twig
@@ -3634,36 +3634,30 @@ index b80b58884..b560e0ce1 100644
 @@ -115,0 +170,2 @@ class LedgerHandshakeVM(
 +            internal.completion != null -> completionButton(internal.completion)
 +
-@@ -138,0 +195,13 @@ class LedgerHandshakeVM(
-+    private fun completionButton(completion: LedgerSetupCompletion): ButtonState =
-+        if (completion.permits()) {
-+            ButtonState(
-+                text = stringRes(R.string.ledger_connect_continue),
-+                onClick = { continueSetup(completion) },
-+            )
-+        } else {
-+            ButtonState(
-+                text = stringRes(R.string.ledger_handshake_retry),
-+                onClick = ::startHandshake,
-+            )
-+        }
+@@ -138,0 +195,7 @@ class LedgerHandshakeVM(
++    private fun completionButton(completion: LedgerSetupCompletion) = ButtonState(
++        text = stringRes(
++            if (completion.permits()) R.string.ledger_connect_continue else R.string.ledger_handshake_retry
++        ),
++        onClick = { continueSetup(completion) },
++    )
 +
-@@ -166 +235,5 @@ class LedgerHandshakeVM(
+@@ -166 +229,5 @@ class LedgerHandshakeVM(
 -            onTryAgain = ::startHandshake,
 +            onTryAgain = {
 +                if (internal.issueToken != null && internalState.value.issueToken === internal.issueToken) {
 +                    startHandshake()
 +                }
 +            },
-@@ -179,0 +253 @@ class LedgerHandshakeVM(
+@@ -179,0 +247 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -186,0 +261,2 @@ class LedgerHandshakeVM(
+@@ -186,0 +255,2 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
 +        val retryPermission = internalState.value.retryPermission
-@@ -189 +265 @@ class LedgerHandshakeVM(
+@@ -189 +259 @@ class LedgerHandshakeVM(
 -        showIssue(LedgerIssue.permissions)
 +        showIssue(LedgerIssue.permissions, retryPermission)
-@@ -195 +271,8 @@ class LedgerHandshakeVM(
+@@ -195 +265,8 @@ class LedgerHandshakeVM(
 -    fun onBluetoothEnabled() = startHandshake()
 +    fun onBluetoothEnabled() = bluetoothResult.deliver {
 +        startHandshake()
@@ -3673,10 +3667,10 @@ index b80b58884..b560e0ce1 100644
 +
 +    internal fun acceptsDeviceCallback() =
 +        backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
-@@ -200 +283 @@ class LedgerHandshakeVM(
+@@ -200 +277 @@ class LedgerHandshakeVM(
 -    fun onBluetoothEnableDeclined() {
 +    fun onBluetoothEnableDeclined() = bluetoothResult.deliver {
-@@ -210 +293,15 @@ class LedgerHandshakeVM(
+@@ -210 +287,15 @@ class LedgerHandshakeVM(
 -        if (handshakeJob?.isActive == true) return
 +        val pending = internalState.value
 +        val canContinueSetup = pending.completion?.permits?.invoke() == true
@@ -3693,7 +3687,7 @@ index b80b58884..b560e0ce1 100644
 +        val appGrant = appAccess.captureCurrentGrant()
 +        val originalTarget = repairTargetRepository.repairTarget.value
 +        val owner = walletEnrollment.capture()?.takeIf { appGrant() }
-@@ -213,2 +310,6 @@ class LedgerHandshakeVM(
+@@ -213,2 +304,6 @@ class LedgerHandshakeVM(
 -        if (device == null || zip32AccountIndex == null) {
 -            navigationRouter.backToRoot()
 +        if (owner == null || device == null || zip32AccountIndex == null) {
@@ -3702,27 +3696,27 @@ index b80b58884..b560e0ce1 100644
 +            } else {
 +                showIssue(LedgerIssue.unknownWithoutRetry)
 +            }
-@@ -216,0 +318,4 @@ class LedgerHandshakeVM(
+@@ -216,0 +312,4 @@ class LedgerHandshakeVM(
 +        val retainedPermission = retryPermission ?: LedgerRetryAuthority(ownsIntent = {
 +            appGrant() && walletEnrollment.permits(owner) &&
 +                repairTargetRepository.repairTarget.value === originalTarget
 +        })
-@@ -220,0 +326 @@ class LedgerHandshakeVM(
+@@ -220,0 +320 @@ class LedgerHandshakeVM(
 +                issueToken = null,
-@@ -221,0 +328,2 @@ class LedgerHandshakeVM(
+@@ -221,0 +322,2 @@ class LedgerHandshakeVM(
 +                completion = null,
 +                retryPermission = retainedPermission,
-@@ -225 +333,3 @@ class LedgerHandshakeVM(
+@@ -225 +327,3 @@ class LedgerHandshakeVM(
 -        handshakeJob = viewModelScope.launch { handshake(device, zip32AccountIndex) }
 +        handshakeJob = viewModelScope.launch {
 +            handshake(device, zip32AccountIndex, ownerEntry, appGrant, owner, retainedPermission)
 +        }
-@@ -244,0 +355,4 @@ class LedgerHandshakeVM(
+@@ -244,0 +349,4 @@ class LedgerHandshakeVM(
 +        origin: ActiveNavigationEntry?,
 +        originalGrant: () -> Boolean,
 +        owner: WalletEnrollmentToken,
 +        retryPermission: LedgerRetryAuthority,
-@@ -245,0 +360,10 @@ class LedgerHandshakeVM(
+@@ -245,0 +354,11 @@ class LedgerHandshakeVM(
 +        val job = currentCoroutineContext().job
 +        val stillAuthorized = { originalGrant() && walletEnrollment.permits(owner) }
 +        val ownsAttempt = {
@@ -3733,17 +3727,18 @@ index b80b58884..b560e0ce1 100644
 +            showIssue(LedgerIssue.unknownWithoutRetry)
 +            return
 +        }
-@@ -247 +371 @@ class LedgerHandshakeVM(
++        val admittedIntent = retryPermission.afterAdmission()
+@@ -247 +366 @@ class LedgerHandshakeVM(
 -            val result = pairLedgerDevice(device, zip32AccountIndex)
 +            val result = pairLedgerDevice(device, zip32AccountIndex) { job.isActive && ownsAttempt() }
-@@ -249,4 +373,13 @@ class LedgerHandshakeVM(
+@@ -249,4 +368,13 @@ class LedgerHandshakeVM(
 -            when (result) {
 -                is PairLedgerDeviceResult.Paired -> {
 -                    navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger))
 -                }
 +            val originalRetryStillValid = result is PairLedgerDeviceResult.Rebound || retryPermission.permits()
 +            if (stillAuthorized() && originalRetryStillValid) {
-+                showPairingResult(result, owner, origin, stillAuthorized, ownsAttempt, retryPermission)
++                showPairingResult(result, owner, origin, stillAuthorized, ownsAttempt, admittedIntent)
 +            } else {
 +                showIssue(LedgerIssue.unknownWithoutRetry)
 +            }
@@ -3751,10 +3746,10 @@ index b80b58884..b560e0ce1 100644
 +            throw e
 +        } catch (e: Exception) {
 +            currentCoroutineContext().ensureActive()
-+            if (ownsAttempt()) showHandshakeFailure(e, retryPermission) else showIssue(LedgerIssue.unknownWithoutRetry)
++            if (ownsAttempt()) showHandshakeFailure(e, admittedIntent) else showIssue(LedgerIssue.unknownWithoutRetry)
 +        }
 +    }
-@@ -254,3 +387,14 @@ class LedgerHandshakeVM(
+@@ -254,3 +382,14 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.Rebound -> {
 -                    navigationRouter.replace(LedgerConnectedArgs)
 -                }
@@ -3772,7 +3767,7 @@ index b80b58884..b560e0ce1 100644
 +                    origin,
 +                    LedgerSetupCompletion(HWNewOrActiveArgs(HWWalletEnrollment.Ledger), stillAuthorized),
 +                )
-@@ -258,2 +402,7 @@ class LedgerHandshakeVM(
+@@ -258,2 +397,7 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.AlreadyAdded -> {
 -                    showAlreadyAdded(result.account)
 +            is PairLedgerDeviceResult.Rebound ->
@@ -3782,7 +3777,7 @@ index b80b58884..b560e0ce1 100644
 +            is PairLedgerDeviceResult.Interrupted -> {
 +                val interrupted = retryPermission.afterInterruption {
 +                    result.permitsRetry() && navigationRouter.isAtActivation(origin)
-@@ -260,0 +410,44 @@ class LedgerHandshakeVM(
+@@ -260,0 +405,13 @@ class LedgerHandshakeVM(
 +                showIssue(LedgerIssue.unknown, interrupted)
 +            }
 +            is PairLedgerDeviceResult.AlreadyAdded -> {
@@ -3796,7 +3791,10 @@ index b80b58884..b560e0ce1 100644
 +            }
 +        }
 +    }
-+
+@@ -262,3 +419,40 @@ class LedgerHandshakeVM(
+-                is PairLedgerDeviceResult.WrongLedger -> {
+-                    Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
+-                    showIssue(LedgerIssue.wrongDevice)
 +    private fun finishSetup(origin: ActiveNavigationEntry?, completion: LedgerSetupCompletion) {
 +        internalState.update { it.copy(phase = LedgerHandshakePhase.IDLE, completion = completion) }
 +        stageCompletion(origin, completion)
@@ -3827,10 +3825,7 @@ index b80b58884..b560e0ce1 100644
 +            }
 +
 +            is LedgerException -> showIssue(failure.toEnrollmentIssue(LedgerIssueContext.ENROLLMENT), retryPermission)
-@@ -262,3 +455,9 @@ class LedgerHandshakeVM(
--                is PairLedgerDeviceResult.WrongLedger -> {
--                    Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
--                    showIssue(LedgerIssue.wrongDevice)
++
 +            else -> {
 +                internalState.update {
 +                    it.copy(
@@ -3840,9 +3835,9 @@ index b80b58884..b560e0ce1 100644
 +                        retryPermission = retryPermission,
 +                        isSheetShown = false,
 +                    )
-@@ -265,0 +465 @@ class LedgerHandshakeVM(
+@@ -265,0 +460 @@ class LedgerHandshakeVM(
 +                navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure))
-@@ -267,14 +467,23 @@ class LedgerHandshakeVM(
+@@ -267,14 +462,23 @@ class LedgerHandshakeVM(
 -        } catch (e: CancellationException) {
 -            throw e
 -        } catch (e: LedgerPairingTimedOutException) {
@@ -3880,9 +3875,9 @@ index b80b58884..b560e0ce1 100644
 +                }
 +            } else if (selected == null && canDeliver() && acceptsDeviceCallback()) {
 +                showIssue(LedgerIssue.unknownWithoutRetry)
-@@ -282 +490,0 @@ class LedgerHandshakeVM(
+@@ -282 +485,0 @@ class LedgerHandshakeVM(
 -            navigateToError(ErrorArgs.General(e))
-@@ -286,4 +494,7 @@ class LedgerHandshakeVM(
+@@ -286,4 +489,7 @@ class LedgerHandshakeVM(
 -    private fun onGoToAccountClick(account: WalletAccount) =
 -        viewModelScope.launch {
 -            selectWalletAccount(account, navigateBack = false)
@@ -3894,31 +3889,31 @@ index b80b58884..b560e0ce1 100644
 +    ): Boolean? = try {
 +        walletEnrollment.write(existing.owner) {
 +            selectWalletAccount.selectIfAllowed(existing.account, canSelect)
-@@ -290,0 +502,4 @@ class LedgerHandshakeVM(
+@@ -290,0 +497,4 @@ class LedgerHandshakeVM(
 +    } catch (failure: IOException) {
 +        navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure), isStillAllowed = canDeliver)
 +        false
 +    }
-@@ -295,0 +511 @@ class LedgerHandshakeVM(
+@@ -295,0 +506 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -300 +516 @@ class LedgerHandshakeVM(
+@@ -300 +511 @@ class LedgerHandshakeVM(
 -                permissionRequestNonce = it.permissionRequestNonce + 1,
 +                permissionRequest = it.permissionRequest.nextAt(navigationRouter, sourceEntryId),
-@@ -309,0 +526 @@ class LedgerHandshakeVM(
+@@ -309,0 +521 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -316,0 +534 @@ class LedgerHandshakeVM(
+@@ -316,0 +529 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -320 +538 @@ class LedgerHandshakeVM(
+@@ -320 +533 @@ class LedgerHandshakeVM(
 -                enableBluetoothRequestNonce = it.enableBluetoothRequestNonce + 1,
 +                enableBluetoothRequest = it.enableBluetoothRequest.nextAt(navigationRouter, sourceEntryId),
-@@ -325,0 +544 @@ class LedgerHandshakeVM(
+@@ -325,0 +539 @@ class LedgerHandshakeVM(
 +        if (internalState.value.alreadyAdded != null) cancelAccountSelection()
-@@ -333,0 +553,4 @@ class LedgerHandshakeVM(
+@@ -333,0 +548,4 @@ class LedgerHandshakeVM(
 +        if (backJob?.isActive == true) return
 +        bluetoothResult.cancel()
 +        cancelAccountSelection()
 +        automaticStart?.cancel()
-@@ -335 +558,7 @@ class LedgerHandshakeVM(
+@@ -335 +553,7 @@ class LedgerHandshakeVM(
 -        navigationRouter.back()
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
@@ -3927,41 +3922,43 @@ index b80b58884..b560e0ce1 100644
 +        accountSelectionAction.value = null
 +        selectAccountJob?.cancel()
 +        selectAccountJob = null
-@@ -338,0 +568 @@ class LedgerHandshakeVM(
+@@ -338,0 +563 @@ class LedgerHandshakeVM(
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -343 +573 @@ class LedgerHandshakeVM(
+@@ -343 +568 @@ class LedgerHandshakeVM(
 -    private fun showIssue(issue: LedgerIssue) {
 +    private fun showIssue(issue: LedgerIssue, retryPermission: LedgerRetryAuthority? = null) {
-@@ -347,0 +578 @@ class LedgerHandshakeVM(
+@@ -347,0 +573 @@ class LedgerHandshakeVM(
 +                issueToken = Any(),
-@@ -348,0 +580,2 @@ class LedgerHandshakeVM(
+@@ -348,0 +575,2 @@ class LedgerHandshakeVM(
 +                completion = null,
 +                retryPermission = retryPermission,
-@@ -354 +587 @@ class LedgerHandshakeVM(
+@@ -354 +582 @@ class LedgerHandshakeVM(
 -    private fun showAlreadyAdded(account: WalletAccount) {
 +    private fun showAlreadyAdded(account: ExistingLedgerAccount) {
-@@ -365,0 +599,9 @@ class LedgerHandshakeVM(
+@@ -365,0 +594,11 @@ class LedgerHandshakeVM(
 +private class LedgerRetryAuthority(
 +    private val ownsIntent: () -> Boolean,
 +    private val ownsInterruption: (() -> Boolean)? = null,
 +) {
 +    fun permits() = ownsIntent() && ownsInterruption?.invoke() != false
 +
++    fun afterAdmission() = LedgerRetryAuthority(ownsIntent)
++
 +    fun afterInterruption(permitsRetry: () -> Boolean) = LedgerRetryAuthority(ownsIntent, permitsRetry)
 +}
 +
-@@ -369 +611,4 @@ private data class LedgerHandshakeInternalState(
+@@ -369 +608,4 @@ private data class LedgerHandshakeInternalState(
 -    val alreadyAdded: WalletAccount? = null,
 +    val issueToken: Any? = null,
 +    val alreadyAdded: ExistingLedgerAccount? = null,
 +    val completion: LedgerSetupCompletion? = null,
 +    val retryPermission: LedgerRetryAuthority? = null,
-@@ -372,2 +617,2 @@ private data class LedgerHandshakeInternalState(
+@@ -372,2 +614,2 @@ private data class LedgerHandshakeInternalState(
 -    val permissionRequestNonce: Int = 0,
 -    val enableBluetoothRequestNonce: Int = 0,
 +    val permissionRequest: LedgerBluetoothRequest? = null,
 +    val enableBluetoothRequest: LedgerBluetoothRequest? = null,
-@@ -375,0 +621,4 @@ private data class LedgerHandshakeInternalState(
+@@ -375,0 +618,4 @@ private data class LedgerHandshakeInternalState(
 +private class LedgerSetupCompletion(val destination: Any, val permits: () -> Boolean)
 +
 +private data class ExistingLedgerAccount(val account: WalletAccount, val owner: WalletEnrollmentToken)
@@ -6446,10 +6443,10 @@ index 000000000..aabab9453
 +}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt
 new file mode 100644
-index 000000000..db185f6cb
+index 000000000..a641b62f6
 --- /dev/null
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt
-@@ -0,0 +1,241 @@
+@@ -0,0 +1,317 @@
 +package co.electriccoin.zcash.ui.screen.connectledger.handshake
 +
 +import androidx.navigation.NavBackStackEntry
@@ -6467,6 +6464,7 @@ index 000000000..db185f6cb
 +import co.electriccoin.zcash.ui.common.usecase.PairLedgerDeviceUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SelectWalletAccountUseCase
 +import co.electriccoin.zcash.ui.screen.connectledger.connected.LedgerConnectedArgs
++import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import io.mockk.coEvery
 +import io.mockk.coVerify
 +import io.mockk.every
@@ -6475,6 +6473,7 @@ index 000000000..db185f6cb
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlin.test.Test
@@ -6642,6 +6641,80 @@ index 000000000..db185f6cb
 +            coVerify(exactly = 2) { pair.invoke(device, account, any()) }
 +            vm.triggerOnCleared()
 +        }
++    }
++
++    @Test
++    fun generalErrorReturnRetainsOnlyTheAdmittedPairingIntent() = runTest(dispatcher) {
++        val entry = ActiveNavigationEntry("ledger-handshake", null, routeActivation = 1L)
++        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
++        val router = mockk<NavigationRouter>(relaxed = true) {
++            every { activeEntry } returns active
++            every { pendingNavigation } returns null
++        }
++        val uuid = AccountUuid.new(ByteArray(16) { 1 })
++        val targets = LedgerRepairTargetRepositoryImpl().apply { set(uuid, account, enrollment.owner) }
++        val original = targets.current()
++        var calls = 0
++        val pair = mockk<PairLedgerDeviceUseCase> {
++            coEvery { this@mockk.invoke(any(), any(), any()) } answers {
++                when (++calls) {
++                    1 -> PairLedgerDeviceResult.Interrupted { targets.current() === original }
++                    2 -> error("Test synchronizer unavailable")
++                    else -> PairLedgerDeviceResult.WrongLedger
++                }
++            }
++        }
++        val vm = vm(
++            pairLedgerDevice = pair,
++            navigationRouter = router,
++            sourceEntryId = entry.id,
++            repairTargetRepository = targets,
++            navigateToError = NavigateToErrorUseCase(router),
++        )
++        collect(vm)
++        runCurrent()
++        vm.state.value.primaryButton.onClick()
++        runCurrent()
++        verify(exactly = 1) { router.custom(any()) }
++        active.value = ActiveNavigationEntry("general-error", null, routeActivation = 2L)
++        runCurrent()
++        active.value = entry.copy(routeActivation = 3L)
++        runCurrent()
++        val retry = vm.state.value.primaryButton
++        assertTrue(retry.isEnabled)
++        retry.onClick()
++        runCurrent()
++        targets.set(uuid, account, enrollment.owner)
++        retry.onClick()
++        runCurrent()
++        coVerify(exactly = 3) { pair.invoke(device, account, any()) }
++        vm.triggerOnCleared()
++    }
++
++    @Test
++    fun revokedCompletionRetryCannotStartASecondHandshake() = runTest(dispatcher) {
++        val grant = MutableStateFlow(1)
++        every { appAccess.grantChanges() } returns grant.map { Unit }
++        every { appAccess.captureCurrentGrant() } answers {
++            val original = grant.value
++            val stillAuthorized = { grant.value == original }
++            stillAuthorized
++        }
++        val pair = mockk<PairLedgerDeviceUseCase> {
++            coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.Rebound(mockk())
++        }
++        val vm = vm(pairLedgerDevice = pair)
++        collect(vm)
++        runCurrent()
++        grant.value++
++        runCurrent()
++        val stale = vm.state.value.primaryButton
++        assertEquals(R.string.ledger_handshake_retry, stale.text.resourceId())
++        stale.onClick()
++        stale.onClick()
++        runCurrent()
++        coVerify(exactly = 1) { pair.invoke(device, account, any()) }
++        vm.triggerOnCleared()
 +    }
 +
 +    @Test
