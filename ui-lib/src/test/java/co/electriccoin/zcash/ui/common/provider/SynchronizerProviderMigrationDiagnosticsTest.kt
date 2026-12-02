@@ -22,9 +22,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertEquals
+import kotlin.test.assertNotSame
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -32,6 +35,46 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SynchronizerProviderMigrationDiagnosticsTest {
+    @Test
+    fun processorFailuresAndResolutionKeepTheCurrentEngineIdentity() = runTest {
+        val engine = mockk<Synchronizer>(relaxed = true) {
+            every { status } returns MutableStateFlow(Synchronizer.Status.SYNCING)
+        }
+        var report: ((Throwable) -> Boolean)? = null
+        var resolved: (() -> Unit)? = null
+        every { engine.onProcessorErrorHandler = any() } answers { report = firstArg() }
+        every { engine.onProcessorErrorResolved = any() } answers { resolved = firstArg() }
+        val coordinator = mockk<WalletCoordinator> {
+            every { synchronizer } returns MutableStateFlow<Synchronizer?>(engine)
+            every { isSeedMismatch } returns MutableStateFlow(false)
+        }
+        val provider = SynchronizerProviderImpl(
+            coordinator, mockk(), lazyOf(mockk()), WalletMigrationSyncGate(), mockk(),
+            WalletWriteAccess(), WalletTransportAccess(), backgroundScope,
+        )
+        backgroundScope.launch { provider.synchronizer.collect {} }
+        runCurrent()
+
+        val notify = checkNotNull(report)
+        notify(IOException("Test failure"))
+        runCurrent()
+        val first = checkNotNull(provider.currentEngineFailure)
+        assertSame(engine, first.engine)
+        assertSame(engine, first.failure.origin?.get())
+
+        notify(IOException("Test failure repeated"))
+        runCurrent()
+        val second = checkNotNull(provider.currentEngineFailure)
+        assertSame(engine, second.engine)
+        assertSame(engine, second.failure.origin?.get())
+        assertNotSame(first.failure, second.failure)
+
+        checkNotNull(resolved)()
+        runCurrent()
+        assertNull(provider.currentEngineFailure)
+        assertNull(provider.error.value)
+    }
+
     @Test
     fun admissionReadsTheCoordinatorBeforeTheDisplayProjectionCatchesUp() = runTest {
         val engine = mockk<Synchronizer>(relaxed = true)

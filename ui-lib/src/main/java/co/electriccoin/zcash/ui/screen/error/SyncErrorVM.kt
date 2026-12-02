@@ -7,12 +7,12 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.forwardFrom
 import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.whileAtEntry
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
-import co.electriccoin.zcash.ui.common.provider.engineForError
 import co.electriccoin.zcash.ui.common.usecase.IsTorEnabledUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.common.usecase.WalletReportAccess
@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.take
@@ -46,8 +48,11 @@ class SyncErrorVM(
 ) : ViewModel() {
     private val reportPermission = reportAccess.bind(viewModelScope)
     private val recoveryPermission = reportAccess.captureWallet()
-    private val recoveryEngine = route?.let { synchronizerProvider.engineForError(args.synchronizerError) }
+    private val recoveryEngine = route?.let { args.synchronizerError.origin?.get() }
     private val retryPending = MutableStateFlow(false)
+    private val recoveryAvailable = recoveryEngine?.let { origin ->
+        synchronizerProvider.error.map { canRecover(origin) }
+    } ?: flowOf(false)
 
     override fun onCleared() {
         route?.let(errorOwner::clear)
@@ -55,17 +60,21 @@ class SyncErrorVM(
     }
 
     val state: StateFlow<SyncErrorState> =
-        combine(isTorEnabledUseCase.observe().take(1).onStart { emit(false) }, retryPending) { tor, pending ->
-            createState(tor == true, pending)
+        combine(
+            isTorEnabledUseCase.observe().take(1).onStart { emit(false) },
+            retryPending,
+            recoveryAvailable,
+        ) { tor, pending, canRetry ->
+            createState(tor == true, pending, canRetry)
         }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                initialValue = createState(isTorEnabled = false, pending = false)
+                initialValue = createState(isTorEnabled = false, pending = false, canRetry = false)
             )
 
     private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
-    private fun createState(isTorEnabled: Boolean, pending: Boolean) =
+    private fun createState(isTorEnabled: Boolean, pending: Boolean, canRetry: Boolean) =
         SyncErrorState(
             tryAgain =
                 ButtonState(
@@ -75,7 +84,7 @@ class SyncErrorVM(
                     ),
                     icon = R.drawable.ic_sync_error_try_again,
                     trailingIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_right,
-                    isEnabled = recoveryEngine != null && !pending,
+                    isEnabled = canRetry && !pending,
                     onClick = ::onTryAgainClick
                 ),
             switchServer =
@@ -111,7 +120,7 @@ class SyncErrorVM(
             recoveryPermission() && route?.let(errorOwner::argsFor) === args &&
                 navigationRouter.isAtActivation(origin, continuousForeground = true)
         }
-        if (ownsVisit() && retryPending.compareAndSet(false, true)) {
+        if (ownsVisit() && canRecover(engine) && retryPending.compareAndSet(false, true)) {
             viewModelScope.launch {
                 try {
                     if (retryOriginalEngine(engine, ownsVisit) && ownsVisit()) onBack()
@@ -127,8 +136,7 @@ class SyncErrorVM(
         navigationRouter.whileAtEntry(sourceEntryId, requireForeground = true) {
             transportAccess.switchWhenIdle {
                 currentCoroutineContext().ensureActive()
-                val current = synchronizerProvider.engineForError(args.synchronizerError)
-                if (ownsVisit() && current === engine && !transportAccess.isRetired(engine)) {
+                if (ownsVisit() && canRecover(engine) && !transportAccess.isRetired(engine)) {
                     transportAccess.retire(engine)
                     synchronizerProvider.resetSynchronizer()
                     restarted = true
@@ -138,9 +146,16 @@ class SyncErrorVM(
         return restarted
     }
 
-    private fun onSwitchServerClick() = navigationRouter.forward(ChooseServerArgs)
+    private fun canRecover(engine: Synchronizer): Boolean {
+        val failure = synchronizerProvider.currentEngineFailure ?: return false
+        return failure.engine === engine && errorOwner.isSyncError(failure.failure)
+    }
 
-    private fun onDisableTorClick() = navigationRouter.forward(TorSettingsArgs)
+    private fun onSwitchServerClick() = navigationRouter.forwardFrom(sourceEntryId, ::ownsEntry) { ChooseServerArgs }
+
+    private fun onDisableTorClick() = navigationRouter.forwardFrom(sourceEntryId, ::ownsEntry) { TorSettingsArgs }
+
+    private fun ownsEntry() = navigationRouter.isForegroundAtEntry(sourceEntryId)
 
     private fun sendReportClick() {
         if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return

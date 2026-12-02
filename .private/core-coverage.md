@@ -349,3 +349,5 @@ A restored viewing-key consent route with no live review shows an unavailable me
 Ledger recovery consumes the interruption's visit when a retry starts and keeps the original wallet grant and repair target for later attempts. The tests advance through a General Error dialog and verify that a captured revoked completion Retry never opens a fresh handshake.
 
 New plans require durable retirement of an old Tor broadcast reminder before the first native write. In-progress plans retain their genuine reminder. A queued recovery stops belonging to its original plan at Restart, and the recovery read and any stale reminder cleanup share the migration drive.
+
+Sync Error captures the original engine when it emits the error. Retry stays available throughout repeated qualifying errors from that engine and becomes unavailable when it recovers or is replaced. The existing broadcast lease, grant and foreground visit still fence restart.

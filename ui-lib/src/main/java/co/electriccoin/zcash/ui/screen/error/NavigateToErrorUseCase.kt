@@ -50,7 +50,7 @@ class NavigateToErrorUseCase(
         }
 
     @Suppress("MagicNumber")
-    private fun isSyncError(synchronizerError: SynchronizerError): Boolean =
+    internal fun isSyncError(synchronizerError: SynchronizerError): Boolean =
         synchronizerError.cause
             ?.getCausesAsSequence()
             .orEmpty()

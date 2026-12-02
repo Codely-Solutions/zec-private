@@ -73,9 +73,6 @@ interface SynchronizerProvider {
 
 data class EngineFailure(val engine: Synchronizer, val failure: SynchronizerError)
 
-internal fun SynchronizerProvider.engineForError(failure: SynchronizerError): Synchronizer? =
-    currentEngineFailure?.takeIf { it.failure === failure }?.engine
-
 @OptIn(ExperimentalCoroutinesApi::class)
 class SynchronizerProviderImpl(
     private val walletCoordinator: WalletCoordinator,
@@ -258,6 +255,7 @@ class SynchronizerProviderImpl(
 
     private fun initializeErrorHandling(synchronizer: Synchronizer): Flow<SynchronizerError?> {
         val pipeline = MutableStateFlow<SynchronizerError?>(null)
+        val origin = WeakReference(synchronizer)
 
         // synchronizer.onCriticalErrorHandler = { error ->
         //     Twig.error { "WALLET - Error Critical: $error" }
@@ -266,7 +264,7 @@ class SynchronizerProviderImpl(
         // }
         synchronizer.onProcessorErrorHandler = { error ->
             Twig.error { "Wallet processor failed" }
-            pipeline.update { SynchronizerError.Processor(error) }
+            pipeline.update { SynchronizerError.Processor(error, origin) }
             true
         }
         synchronizer.onProcessorErrorResolved = {
@@ -275,7 +273,7 @@ class SynchronizerProviderImpl(
         }
         synchronizer.onSetupErrorHandler = { error ->
             Twig.error { "Wallet synchronizer setup failed" }
-            pipeline.update { SynchronizerError.Setup(error) }
+            pipeline.update { SynchronizerError.Setup(error, origin) }
             false
         }
         synchronizer.onChainErrorHandler = { x, y ->

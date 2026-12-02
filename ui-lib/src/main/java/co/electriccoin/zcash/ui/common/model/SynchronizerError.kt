@@ -1,20 +1,24 @@
 package co.electriccoin.zcash.ui.common.model
 
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.common.viewmodel.STACKTRACE_LIMIT
+import java.lang.ref.WeakReference
 
 /**
  * Represents all kind of Synchronizer errors
  */
 sealed interface SynchronizerError {
     val cause: Throwable?
+    val origin: WeakReference<Synchronizer>? get() = null
 
     class Critical(
         override val cause: Throwable?
     ) : SynchronizerError
 
     class Processor(
-        override val cause: Throwable?
+        override val cause: Throwable?,
+        override val origin: WeakReference<Synchronizer>? = null,
     ) : SynchronizerError
 
     class Submission(
@@ -22,7 +26,8 @@ sealed interface SynchronizerError {
     ) : SynchronizerError
 
     class Setup(
-        override val cause: Throwable?
+        override val cause: Throwable?,
+        override val origin: WeakReference<Synchronizer>? = null,
     ) : SynchronizerError
 
     data object MigrationStateUnavailable : SynchronizerError {

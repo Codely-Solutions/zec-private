@@ -60,6 +60,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.lang.ref.WeakReference
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -99,15 +100,17 @@ class ErrorReportHandoffTest {
             every { code } returns 503
             every { cause } returns null
         }
-        val failure = SynchronizerError.Processor(exception)
+        val engine = mockk<Synchronizer>()
+        val failure = SynchronizerError.Processor(exception, WeakReference(engine))
         val args = ErrorArgs.SyncError(failure)
         val owner = NavigateToErrorUseCase(router)
         val route = owner.stage(args)
         assertTrue(route is SyncErrorArgs)
-        val engine = mockk<Synchronizer>()
-        var errorEngine = engine
+        var observation: EngineFailure? = EngineFailure(engine, failure)
+        val errors = MutableStateFlow<SynchronizerError?>(failure)
         val provider = mockk<SynchronizerProvider>(relaxed = true) {
-            every { currentEngineFailure } answers { EngineFailure(errorEngine, failure) }
+            every { currentEngineFailure } answers { observation }
+            every { error } returns errors
         }
         val vm = SyncErrorVM(
             args, router, mockk(), provider, mockk<IsTorEnabledUseCase> { every { observe() } returns flowOf(false) },
@@ -121,14 +124,23 @@ class ErrorReportHandoffTest {
             verify(exactly = 0) { provider.resetSynchronizer() }
             assertTrue(commands.isEmpty())
             when (change) {
-                SyncRecoveryChange.ENGINE -> errorEngine = mockk()
+                SyncRecoveryChange.ENGINE -> observation = EngineFailure(mockk(), failure)
+                SyncRecoveryChange.REPEATED -> {
+                    val latest = SynchronizerError.Processor(exception, WeakReference(engine))
+                    observation = EngineFailure(engine, latest)
+                    errors.value = latest
+                }
+                SyncRecoveryChange.RESOLVED -> {
+                    observation = null
+                    errors.value = null
+                }
                 SyncRecoveryChange.ENTRY -> active.value = ActiveNavigationEntry("other", null)
                 SyncRecoveryChange.LOCK -> session.lock()
                 SyncRecoveryChange.NONE -> Unit
             }
             onDrained()
             runCurrent()
-            val expected = if (change == SyncRecoveryChange.NONE) 1 else 0
+            val expected = if (change in setOf(SyncRecoveryChange.NONE, SyncRecoveryChange.REPEATED)) 1 else 0
             verify(exactly = expected) { provider.resetSynchronizer() }
             assertEquals(expected, commands.size)
             if (expected == 1) {
@@ -141,7 +153,7 @@ class ErrorReportHandoffTest {
         }
     }
 
-    private enum class SyncRecoveryChange { NONE, ENGINE, ENTRY, LOCK }
+    private enum class SyncRecoveryChange { NONE, REPEATED, RESOLVED, ENGINE, ENTRY, LOCK }
 
     @Test
     fun uncertainShieldingOffersActivityAndNoFailureReport() {
