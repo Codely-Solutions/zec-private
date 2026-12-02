@@ -285,12 +285,18 @@ class HomeVMButtonsTest {
         )
         try {
             collect(homeVM)
-            fun tapBanner(error: SynchronizerError, afterTap: SynchronizerError?) {
+            fun tapBanner(
+                error: SynchronizerError,
+                afterTap: SynchronizerError?,
+                beforeTap: ((EngineFailure) -> EngineFailure)? = null,
+            ) {
                 val observed = authority?.copy(failure = error) ?: EngineFailure(engine, error)
                 authority = observed
-                messages.value = HomeMessageData.Error(error)
+                messages.value = HomeMessageData.Error(error, observed.episode)
                 runCurrent()
-                atDelivery = { authority = afterTap?.let { observed.copy(failure = it) } }
+                val active = beforeTap?.invoke(observed) ?: observed
+                authority = active
+                atDelivery = { authority = afterTap?.let { active.copy(failure = it) } }
                 assertIs<WalletErrorMessageState>(homeVM.state.value?.message).onClick()
                 runCurrent()
             }
@@ -309,6 +315,14 @@ class HomeVMButtonsTest {
             assertIs<SyncErrorArgs>(opened.last())
             assertSame(latest, assertIs<ErrorArgs.SyncError>(navigateToError.argsFor(opened.last())).synchronizerError)
 
+            tapBanner(sync, latest) { EngineFailure(engine, latest) }
+            assertEquals(2, opened.size)
+
+            tapBanner(sync, latest) { it.copy(failure = latest) }
+            assertEquals(3, opened.size)
+            assertIs<SyncErrorArgs>(opened.last())
+            assertSame(latest, assertIs<ErrorArgs.SyncError>(navigateToError.argsFor(opened.last())).synchronizerError)
+
             authority = null
             messages.value = HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
             runCurrent()
@@ -316,7 +330,7 @@ class HomeVMButtonsTest {
             atDelivery = { migrationUnavailable = false }
             assertIs<WalletErrorMessageState>(homeVM.state.value?.message).onClick()
             runCurrent()
-            assertEquals(2, opened.size)
+            assertEquals(3, opened.size)
 
             migrationUnavailable = true
             atDelivery = {}

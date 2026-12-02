@@ -134,7 +134,6 @@ class MigrationGateImpl(
 }
 
 class MigrationSyncedHookImpl(
-    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
     private val onMigrationSyncCompleted: OnMigrationSyncCompletedUseCase,
     private val accountDataSource: AccountDataSource,
     private val resetProgress: ResetProgressStore,
@@ -144,10 +143,7 @@ class MigrationSyncedHookImpl(
         val selected = accountDataSource.allAccounts.value?.firstOrNull { it.isSelected }
             ?.takeIf { isCurrent() } ?: return
         val accountKeyId = selected.sdkAccount.accountUuid.toStorageKeyId()
-        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)?.takeIf { isCurrent() } ?: return
-        if (sdk.getMigrationStateUnreconciled() is cash.z.ecc.android.sdk.MigrationState.InProgress && isCurrent()) {
-            onMigrationSyncCompleted(accountKeyId, isCurrent)
-        }
+        onMigrationSyncCompleted(accountKeyId, isCurrent)
     }
 }
 

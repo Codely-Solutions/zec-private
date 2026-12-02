@@ -56,7 +56,8 @@ sealed interface HomeMessageData {
     val priority: Int
 
     data class Error(
-        val synchronizerError: SynchronizerError
+        val synchronizerError: SynchronizerError,
+        val failureEpisode: Any? = null,
     ) : RuntimeMessage()
 
     data object Disconnected : RuntimeMessage()

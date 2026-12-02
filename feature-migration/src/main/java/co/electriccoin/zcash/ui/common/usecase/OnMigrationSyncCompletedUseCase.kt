@@ -5,6 +5,7 @@ import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationScheduler
@@ -22,19 +23,27 @@ class OnMigrationSyncCompletedUseCase(
     private val migrationScheduler: MigrationScheduler,
     private val context: Context,
     private val drive: MigrationDriveOnce,
+    private val walletTransport: WalletTransportAccess,
     private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) {
     suspend operator fun invoke(accountKeyId: String, isCurrent: () -> Boolean = { true }) {
         val wallet = walletWriteAccess.token()
+        val permits = {
+            isCurrent() && walletWriteAccess.permits(wallet) && drive.permitsForeground(accountKeyId)
+        }
         drive.withIdleDrive {
-            walletWriteAccess.write(wallet) {
-                if (isCurrent() && drive.permitsForeground(accountKeyId)) reconcileAfterSync(accountKeyId, isCurrent)
+            walletTransport.withStableEndpoint {
+                walletWriteAccess.write(wallet) {
+                    if (permits()) reconcileAfterSync(accountKeyId, permits)
+                }
             }
         }
     }
 
     private suspend fun reconcileAfterSync(accountKeyId: String, isCurrent: () -> Boolean) {
-        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)?.takeIf { isCurrent() } ?: return
+        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)?.takeIf {
+            isCurrent() && it.getMigrationStateUnreconciled() is MigrationState.InProgress && isCurrent()
+        } ?: return
         val proved = sdk.finalizeReadyTransfers()
         if (!isCurrent()) return
         val invalidated = sdk.reconcileInvalidations()

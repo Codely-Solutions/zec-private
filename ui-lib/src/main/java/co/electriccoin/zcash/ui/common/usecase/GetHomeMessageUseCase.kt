@@ -253,7 +253,9 @@ class GetHomeMessageUseCase(
         return when {
             error == null || error == SynchronizerError.MigrationStateUnavailable -> null
             error is SynchronizerError.Processor && error.cause is CancellationException -> null
-            else -> HomeMessageData.Error(error)
+            else -> HomeMessageData.Error(
+                error, currentEngineFailure?.takeIf { it.failure === error }?.episode,
+            )
         }
     }
 

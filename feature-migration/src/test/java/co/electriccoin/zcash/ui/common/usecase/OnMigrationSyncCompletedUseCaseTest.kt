@@ -5,10 +5,13 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.model.Account
+import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.migration.MigrationSyncedHookImpl
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationScheduler
@@ -32,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -42,6 +46,7 @@ class OnMigrationSyncCompletedUseCaseTest {
         migrationScheduler: MigrationScheduler = mockk(relaxed = true),
         context: Context = mockk(relaxed = true),
         drive: MigrationDriveOnce = migrationDrive(),
+        walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
     ) = OnMigrationSyncCompletedUseCase(
         getOrchardMigrationSdk =
             mockk<GetOrchardMigrationSdkUseCase> {
@@ -51,13 +56,21 @@ class OnMigrationSyncCompletedUseCaseTest {
         migrationScheduler = migrationScheduler,
         context = context,
         drive = drive,
+        walletTransport = WalletTransportAccess(),
+        walletWriteAccess = walletWriteAccess,
     )
+
+    private fun activeMigrationSdk() = mockk<OrchardMigrationSdk>(relaxed = true) {
+        coEvery { getMigrationStateUnreconciled() } returnsMany listOf(
+            MigrationState.InProgress(mockk(relaxed = true)), MigrationState.Complete,
+        )
+    }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun aSyncCannotReconcileWhileTheDriverOwnsTheSdkTransfer() = runTest {
         val drive = migrationDrive()
-        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val sdk = activeMigrationSdk()
         val release = CompletableDeferred<Unit>()
         val activeDrive = launch { drive.withIdleDrive { release.await() } }
         runCurrent()
@@ -77,7 +90,7 @@ class OnMigrationSyncCompletedUseCaseTest {
     @Test
     fun aRetiredEngineDoesNotReconcileAfterTheDriveBecomesIdle() = runTest {
         val drive = migrationDrive()
-        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val sdk = activeMigrationSdk()
         val release = CompletableDeferred<Unit>()
         val previousDrive = launch { drive.withIdleDrive { release.await() } }
         runCurrent()
@@ -114,10 +127,11 @@ class OnMigrationSyncCompletedUseCaseTest {
             migrationScheduler = mockk(),
             context = mockk(),
             drive = migrationDrive(),
+            walletTransport = WalletTransportAccess(),
             walletWriteAccess = access,
         )
         val hook = MigrationSyncedHookImpl(
-            resolver, reconcile, accounts, mockk<ResetProgressStore> {
+            reconcile, accounts, mockk<ResetProgressStore> {
                 every { isPending } returns MutableStateFlow(false)
             },
         )
@@ -133,6 +147,44 @@ class OnMigrationSyncCompletedUseCaseTest {
         assertTrue(oldSync.isCompleted)
         assertTrue(reset.isCompleted)
         coVerify(exactly = 0) { accounts.getAllAccounts() }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun resetDrainsAnAdmittedReadBeforeRevokingTheRemainingSyncWork() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val finishRead = CompletableDeferred<Unit>()
+        val sdk = activeMigrationSdk().also { activeSdk ->
+            coEvery { activeSdk.getMigrationStateUnreconciled() } coAnswers {
+                entered.complete(Unit)
+                finishRead.await()
+                MigrationState.InProgress(mockk(relaxed = true))
+            }
+        }
+        val selected = mockk<WalletAccount> {
+            every { isSelected } returns true
+            every { sdkAccount } returns Account.new(AccountUuid.new(ByteArray(16)))
+        }
+        val accounts = mockk<AccountDataSource> {
+            every { allAccounts } returns MutableStateFlow(listOf(selected))
+        }
+        val access = WalletWriteAccess()
+        val reconcile = useCase(sdk, walletWriteAccess = access)
+        val hook = MigrationSyncedHookImpl(reconcile, accounts, mockk {
+            every { isPending } returns MutableStateFlow(false)
+        })
+        val sync = launch { hook.onSynced { true } }
+        entered.await()
+
+        val reset = launch { access.beginReset() }
+        runCurrent()
+        assertFalse(reset.isCompleted)
+        finishRead.complete(Unit)
+        sync.join()
+        reset.join()
+
+        coVerify(exactly = 0) { sdk.finalizeReadyTransfers() }
+        coVerify(exactly = 0) { sdk.reconcileInvalidations() }
     }
 
     private fun migrationDrive() = MigrationDriveOnce(
@@ -151,11 +203,7 @@ class OnMigrationSyncCompletedUseCaseTest {
     @Test
     fun finalizesProofBeforeReconciling() =
         runTest {
-            val sdk =
-                mockk<OrchardMigrationSdk>(relaxed = true) {
-                    coEvery { finalizeReadyTransfers() } returns 0
-                    coEvery { reconcileInvalidations() } returns false
-                }
+            val sdk = activeMigrationSdk()
             val migrationNotifier = mockk<MigrationNotifier>(relaxed = true)
             val migrationScheduler = mockk<MigrationScheduler>(relaxed = true)
 
@@ -178,6 +226,7 @@ class OnMigrationSyncCompletedUseCaseTest {
         runTest {
             val sdk =
                 mockk<OrchardMigrationSdk>(relaxed = true) {
+                    coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
                     coEvery { finalizeReadyTransfers() } returns 0
                     coEvery { reconcileInvalidations() } returns true
                 }

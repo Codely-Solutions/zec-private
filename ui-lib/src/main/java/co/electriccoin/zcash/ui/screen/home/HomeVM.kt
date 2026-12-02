@@ -406,7 +406,7 @@ class HomeVM(
     private fun onWalletErrorMessageClick(homeMessageData: HomeMessageData.Error) {
         if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
         val error = homeMessageData.synchronizerError
-        val episode = getHomeMessage.currentEngineFailure?.takeIf { it.failure === error }?.episode
+        val episode = homeMessageData.failureEpisode
         if (episode == null && error != SynchronizerError.MigrationStateUnavailable) return
         val isSyncError = navigateToError.isSyncError(error)
         val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
