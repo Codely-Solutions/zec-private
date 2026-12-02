@@ -141,12 +141,31 @@ class MigrationDecisionBoundaryTest {
         verify(exactly = 1) { notifier.notifyRetiredPlan(owner) }
         coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
 
+        val originalRequest = MigrationDriveOnce.captureRecoveryPlan("other-owner")
+        val unrelatedRequest = MigrationDriveOnce.captureRecoveryPlan(owner)
         val outcome = TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new(ByteArray(32))))
         drive.recordCrossingOutcome("other-owner", outcome)
+        assertFalse(originalRequest())
+        assertTrue(unrelatedRequest())
         coVerify(exactly = 1) { pending.store("other-owner", false) }
         verify(exactly = 1) { readouts.clear("other-owner") }
         verify(exactly = 1) { readouts.clear(owner) }
         coVerify(exactly = 1) { activity.stampNow() }
+    }
+
+    @Test
+    fun startingANewPlanWritesOnlyWhenAnOldReminderExists() = runTest {
+        val pending = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
+            coEvery { this@mockk.get("fresh-plan") } returns false
+            coEvery { this@mockk.get("retired-plan") } returns true
+        }
+        val drive = drive(mockk(), mockk(), mockk(), pendingTorFailure = pending)
+
+        drive.clearRetiredPlanReminder("fresh-plan")
+        drive.clearRetiredPlanReminder("retired-plan")
+
+        coVerify(exactly = 0) { pending.store("fresh-plan", any()) }
+        coVerify(exactly = 1) { pending.store("retired-plan", false) }
     }
 
     @Test

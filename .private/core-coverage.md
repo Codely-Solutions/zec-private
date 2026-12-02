@@ -346,9 +346,9 @@ Sync Error Retry holds the originating error, engine, wallet grant and route whi
 
 A restored viewing-key consent route with no live review shows an unavailable message and an entry-scoped Back. The rendered route test uses a cold review store and checks that the acknowledgement and export controls are absent.
 
-Ledger recovery consumes the interruption's visit when a retry starts and keeps the original wallet grant and repair target for later attempts. Tests advance through a General Error dialog. A revoked completion offers Back and disables stale approval actions. The recovery layout is rendered at 200% text.
+Ledger recovery consumes the interruption's visit when a retry starts and keeps the original wallet grant and repair target for later attempts. Tests advance through a General Error dialog. A revoked completion offers Back, revokes the queued replacement and ignores actions from the old screen. The recovery layout is rendered at 200% text.
 
-New plans require durable retirement of an old Tor broadcast reminder before the first native write. In-progress plans retain their genuine reminder. A queued recovery stops belonging to its original plan at Restart, and the recovery read and any stale reminder cleanup share the migration drive.
+New plans require durable retirement of an old Tor broadcast reminder before the first native write. In-progress plans retain their genuine reminder. Restart, a successful transfer and a stale reminder clear revoke queued recovery for that migration. The recovery read and cleanup share the migration drive. A fresh plan with no reminder skips the preference write.
 
 Sync Error captures the original engine when it emits the error. Retry stays available throughout repeated qualifying errors from that engine and becomes unavailable when it recovers or is replaced. The existing broadcast lease, grant and foreground visit still fence restart.
 

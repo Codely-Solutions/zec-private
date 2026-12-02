@@ -254,24 +254,50 @@ class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
         val pair = mockk<PairLedgerDeviceUseCase> {
             coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.Rebound(mockk())
         }
-        val router = mockk<NavigationRouter>(relaxed = true)
-        val vm = vm(pairLedgerDevice = pair, navigationRouter = router)
+        val entry = ActiveNavigationEntry("handshake", null)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val commands = mutableListOf<NavigationCommand.ForEntry>()
+        val backstack = mockk<NavBackStackEntry> { every { id } returns entry.id }
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns active
+            every { pendingNavigation } returns null
+            every { custom(any()) } answers {
+                val current = backstack.takeIf { active.value?.id == entry.id }
+                val build = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
+                val command = assertIs<NavigationCommand.ForEntry>(build(current))
+                commands += command
+                command.acknowledge(command.isStillAllowed())
+            }
+        }
+        val vm = vm(pairLedgerDevice = pair, navigationRouter = router, sourceEntryId = entry.id)
         collect(vm)
         runCurrent()
         val originalContinue = vm.state.value.primaryButton
         assertEquals(R.string.ledger_connect_continue, originalContinue.text.resourceId())
+        val originalCompletion = commands.single()
+        assertEquals(entry.id, originalCompletion.sourceEntryId)
+        assertTrue(originalCompletion.isStillAllowed())
         grant.value++
         runCurrent()
         val unavailable = vm.state.value
         assertEquals(R.string.ledger_handshake_unavailable_title, unavailable.title.resourceId())
         assertFalse(unavailable.showApprovalCallout)
         assertEquals(R.string.ledger_handshake_recovery_back, unavailable.primaryButton.text.resourceId())
+        assertFalse(originalCompletion.isStillAllowed())
+
         originalContinue.onClick()
-        runCurrent()
-        verify(exactly = 0) { router.back() }
+        active.value = ActiveNavigationEntry("other", null, foregroundActivation = 2)
         unavailable.primaryButton.onClick()
         runCurrent()
-        verify(exactly = 1) { router.back() }
+        assertEquals(listOf(originalCompletion), commands)
+
+        active.value = entry.copy(foregroundActivation = 3)
+        runCurrent()
+        unavailable.primaryButton.onClick()
+        runCurrent()
+        assertEquals(2, commands.size)
+        assertEquals(entry.id, commands.last().sourceEntryId)
+        assertEquals(NavigationCommand.Back, commands.last().buildCommand())
         coVerify(exactly = 1) { pair.invoke(device, account, any()) }
         vm.triggerOnCleared()
     }

@@ -114,8 +114,11 @@ class MigrationDriveOnce(
     internal fun permitsForeground(accountKeyId: String): Boolean =
         !resetProgress.isPending.value && !MigrationAccountRetirement.blocks(accountKeyId)
 
-    internal suspend fun clearRetiredPlanReminder(accountKeyId: String) =
-        pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
+    internal suspend fun clearRetiredPlanReminder(accountKeyId: String) {
+        if (pendingMigrationTorFailureStorageProvider.get(accountKeyId)) {
+            pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
+        }
+    }
 
     internal suspend fun clearRetiredPlanReminder(
         sdk: OrchardMigrationSdk,
@@ -388,6 +391,7 @@ class MigrationDriveOnce(
         if (outcome is TransferAttemptOutcome.Executed) {
             migrationTransferStateRepository.clear(accountKeyId)
             if (outcome.result is TransferResult.Success) {
+                retireRecoveryPlan(accountKeyId)
                 clearPendingTorFailure(accountKeyId)
                 recordNetworkActivity()
             }

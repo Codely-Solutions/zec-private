@@ -232,6 +232,7 @@ class CheckMigrationRecoveryUseCase(
                 requestProgress(ownerKey, permits)
             } else if (!awaitsSchedule) {
                 migrationLog("MigrationRecovery: no ready broadcast remains — clearing the Tor failure flag.")
+                MigrationDriveOnce.retireRecoveryPlan(ownerKey)
                 pendingMigrationTorFailureStorageProvider.store(ownerKey, false)
             }
         }
