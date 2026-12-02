@@ -2,6 +2,9 @@ package co.electriccoin.zcash.ui.common.model
 
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.BlockHeight
+import co.electriccoin.lightwallet.client.model.ResponseException
+import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
+import co.electriccoin.zcash.ui.design.util.getCausesAsSequence
 import co.electriccoin.zcash.ui.common.viewmodel.STACKTRACE_LIMIT
 import java.lang.ref.WeakReference
 
@@ -48,6 +51,32 @@ sealed interface SynchronizerError {
             cause?.stackTraceToString()
         }
 }
+
+@Suppress("MagicNumber")
+internal fun SynchronizerError.isRetryableSyncFailure(): Boolean =
+    cause
+        ?.getCausesAsSequence()
+        .orEmpty()
+        .any { e ->
+            when {
+                e is ResponseException && e.code in 500..599 -> true
+
+                e is ResponseException &&
+                    e.code == 3200 &&
+                    (500..599)
+                        .any { e.message.orEmpty().contains("$it", true) }
+                -> true
+
+                e is ResponseException &&
+                    e.code == 3200 &&
+                    e.message.orEmpty().contains("Tonic error: transport error", true)
+                -> true
+
+                e is UninitializedTorClientException -> true
+
+                else -> false
+            }
+        }
 
 private fun Throwable.stackTraceToLimitedString(limit: Int) =
     if (stackTraceToString().isNotEmpty()) {

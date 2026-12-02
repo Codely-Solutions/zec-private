@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.provider
 
 import cash.z.ecc.android.sdk.Synchronizer
+import co.electriccoin.lightwallet.client.model.ResponseException
 import cash.z.ecc.android.sdk.WalletCoordinator
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.global.WalletMigrationSyncGate
@@ -83,7 +84,16 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         val independent = checkNotNull(provider.currentEngineFailure)
         assertNotSame(first.episode, independent.episode)
         assertFalse(provider.resetSynchronizerForFailure(first))
-        assertTrue(provider.resetSynchronizerForFailure(independent))
+        val retryable = mockk<ResponseException> { every { code } returns 503 }
+        notify(retryable)
+        val firstRetry = checkNotNull(provider.currentEngineFailure)
+        assertNotSame(independent.episode, firstRetry.episode)
+        notify(IOException("Different classification"))
+        notify(retryable)
+        val latestRetry = checkNotNull(provider.currentEngineFailure)
+        assertNotSame(firstRetry.episode, latestRetry.episode)
+        assertFalse(provider.resetSynchronizerForFailure(firstRetry))
+        assertTrue(provider.resetSynchronizerForFailure(latestRetry))
         assertNull(provider.currentEngineFailure)
         verify(exactly = 1) { coordinator.resetSynchronizer() }
     }

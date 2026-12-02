@@ -9,6 +9,7 @@ import co.electriccoin.zcash.global.WalletMigrationSyncGate
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.migration.MigrationSyncedHook
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
+import co.electriccoin.zcash.ui.common.model.isRetryableSyncFailure
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,6 +54,7 @@ interface SynchronizerProvider {
 
     val currentEngineFailure: EngineFailure? get() = null
     val engineFailureChanges: Flow<EngineFailure?> get() = error.map { currentEngineFailure }
+    val migrationStateUnavailable: Boolean get() = error.value == SynchronizerError.MigrationStateUnavailable
 
     /** True after wallet-global activity for this engine's observed synced state was recorded. */
     fun hasRecordedSync(engine: Synchronizer): Boolean = false
@@ -91,7 +93,7 @@ class SynchronizerProviderImpl(
     // crashes startup with a StackOverflowError (caught on-emulator 2026-07-28). Resolved at
     // first hook fire instead, when the graph is fully built.
     private val migrationSyncedHook: Lazy<MigrationSyncedHook>,
-    migrationSyncGate: WalletMigrationSyncGate,
+    private val migrationSyncGate: WalletMigrationSyncGate,
     private val lastNetworkActivity: LastNetworkActivityStorageProvider,
     private val walletWriteAccess: WalletWriteAccess,
     private val transportAccess: WalletTransportAccess,
@@ -104,6 +106,9 @@ class SynchronizerProviderImpl(
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
     override val isSeedMismatch: StateFlow<Boolean> = walletCoordinator.isSeedMismatch
+
+    override val migrationStateUnavailable: Boolean
+        get() = migrationSyncGate.error.value == SynchronizerError.MigrationStateUnavailable
 
     @Volatile
     private var rebuildingEngine: WeakReference<Synchronizer>? = null
@@ -276,7 +281,10 @@ class SynchronizerProviderImpl(
         fun recordFailure(failure: SynchronizerError) {
             engineError.update { previous ->
                 if (isCurrentEngine(synchronizer)) {
-                    val episode = previous?.takeIf { it.engine === synchronizer }?.episode ?: Any()
+                    val retryable = failure.isRetryableSyncFailure()
+                    val episode = previous?.takeIf {
+                        it.engine === synchronizer && it.failure.isRetryableSyncFailure() == retryable
+                    }?.episode ?: Any()
                     EngineFailure(synchronizer, failure, episode)
                 } else {
                     previous

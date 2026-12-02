@@ -265,6 +265,7 @@ class HomeVMButtonsTest {
         val sync = SynchronizerError.Processor(mockk<ResponseException> { every { code } returns 503 })
         val generic = SynchronizerError.Setup(null)
         var authority: EngineFailure? = EngineFailure(engine, sync)
+        var migrationUnavailable = false
         var atDelivery: () -> Unit = {}
         backgroundScope.launch {
             router.observePipeline().collect { command ->
@@ -280,7 +281,7 @@ class HomeVMButtonsTest {
         val homeVM = vm(
             MutableStateFlow(null), messages = messages, router = router,
             sourceEntryId = routeId, currentFailure = { authority },
-            navigateToError = navigateToError,
+            navigateToError = navigateToError, migrationUnavailable = { migrationUnavailable },
         )
         try {
             collect(homeVM)
@@ -307,6 +308,22 @@ class HomeVMButtonsTest {
             tapBanner(sync, latest)
             assertIs<SyncErrorArgs>(opened.last())
             assertSame(latest, assertIs<ErrorArgs.SyncError>(navigateToError.argsFor(opened.last())).synchronizerError)
+
+            authority = null
+            messages.value = HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
+            runCurrent()
+            migrationUnavailable = true
+            atDelivery = { migrationUnavailable = false }
+            assertIs<WalletErrorMessageState>(homeVM.state.value?.message).onClick()
+            runCurrent()
+            assertEquals(2, opened.size)
+
+            migrationUnavailable = true
+            atDelivery = {}
+            assertIs<WalletErrorMessageState>(homeVM.state.value?.message).onClick()
+            runCurrent()
+            val migrationArgs = assertIs<ErrorArgs.SyncError>(navigateToError.argsFor(opened.last()))
+            assertSame(SynchronizerError.MigrationStateUnavailable, migrationArgs.synchronizerError)
         } finally {
             observer.close()
             homeVM.viewModelScope.cancel()
@@ -327,11 +344,13 @@ class HomeVMButtonsTest {
         currentFailure: () -> EngineFailure? = { null },
         restoreVisible: Flow<Boolean> = flowOf(false),
         navigateToError: NavigateToErrorUseCase = NavigateToErrorUseCase(router),
+        migrationUnavailable: () -> Boolean = { false },
     ) = HomeVM(
         getHomeMessage =
             mockk<GetHomeMessageUseCase> {
                 every { observe() } returns messages
                 every { currentEngineFailure } answers { currentFailure() }
+                every { migrationStateUnavailable } answers { migrationUnavailable() }
             },
         shieldFundsInfoProvider =
             mockk<ShieldFundsInfoProvider> {

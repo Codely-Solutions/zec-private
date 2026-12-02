@@ -57,6 +57,7 @@ class GetHomeMessageUseCase(
     private val synchronizerProvider: SynchronizerProvider,
 ) {
     internal val currentEngineFailure get() = synchronizerProvider.currentEngineFailure
+    internal val migrationStateUnavailable get() = synchronizerProvider.migrationStateUnavailable
 
     @OptIn(FlowPreview::class)
     fun observe(): Flow<HomeMessageData?> =

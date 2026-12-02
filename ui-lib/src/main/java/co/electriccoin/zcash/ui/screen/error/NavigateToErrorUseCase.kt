@@ -1,14 +1,12 @@
 package co.electriccoin.zcash.ui.screen.error
 
-import co.electriccoin.lightwallet.client.model.ResponseException
-import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
 import co.electriccoin.zcash.ui.common.repository.KeystoneFirmwareBelowMinimumException
-import co.electriccoin.zcash.ui.design.util.getCausesAsSequence
+import co.electriccoin.zcash.ui.common.model.isRetryableSyncFailure
 import java.util.UUID
 
 class NavigateToErrorUseCase(
@@ -38,31 +36,8 @@ class NavigateToErrorUseCase(
     }
 
 
-    @Suppress("MagicNumber")
     internal fun isSyncError(synchronizerError: SynchronizerError): Boolean =
-        synchronizerError.cause
-            ?.getCausesAsSequence()
-            .orEmpty()
-            .any { e ->
-                when {
-                    e is ResponseException && e.code in 500..599 -> true
-
-                    e is ResponseException &&
-                        e.code == 3200 &&
-                        (500..599)
-                            .any { e.message.orEmpty().contains("$it", true) }
-                    -> true
-
-                    e is ResponseException &&
-                        e.code == 3200 &&
-                        e.message.orEmpty().contains("Tonic error: transport error", true)
-                    -> true
-
-                    e is UninitializedTorClientException -> true
-
-                    else -> false
-                }
-            }
+        synchronizerError.isRetryableSyncFailure()
 
     internal fun argsFor(route: ErrorRoute): ErrorArgs? = synchronized(pending) { pending[route] }
 

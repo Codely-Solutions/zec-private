@@ -55133,27 +55133,58 @@ index fc77b2184..797b0b8f6 100644
 +        this
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SynchronizerError.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SynchronizerError.kt
-index 4d326c00d..5dba9ef13 100644
+index 4d326c00d..97000f7f9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SynchronizerError.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SynchronizerError.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.model
 +import cash.z.ecc.android.sdk.Synchronizer
-@@ -4,0 +6 @@ import co.electriccoin.zcash.ui.common.viewmodel.STACKTRACE_LIMIT
+@@ -3,0 +5,3 @@ import cash.z.ecc.android.sdk.model.BlockHeight
++import co.electriccoin.lightwallet.client.model.ResponseException
++import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
++import co.electriccoin.zcash.ui.design.util.getCausesAsSequence
+@@ -4,0 +9 @@ import co.electriccoin.zcash.ui.common.viewmodel.STACKTRACE_LIMIT
 +import java.lang.ref.WeakReference
-@@ -10,0 +13 @@ sealed interface SynchronizerError {
+@@ -10,0 +16 @@ sealed interface SynchronizerError {
 +    val origin: WeakReference<Synchronizer>? get() = null
-@@ -17 +20,2 @@ sealed interface SynchronizerError {
+@@ -17 +23,2 @@ sealed interface SynchronizerError {
 -        override val cause: Throwable?
 +        override val cause: Throwable?,
 +        override val origin: WeakReference<Synchronizer>? = null,
-@@ -25 +29,2 @@ sealed interface SynchronizerError {
+@@ -25 +32,2 @@ sealed interface SynchronizerError {
 -        override val cause: Throwable?
 +        override val cause: Throwable?,
 +        override val origin: WeakReference<Synchronizer>? = null,
-@@ -27,0 +33,4 @@ sealed interface SynchronizerError {
+@@ -27,0 +36,4 @@ sealed interface SynchronizerError {
 +    data object MigrationStateUnavailable : SynchronizerError {
 +        override val cause = null
 +    }
++
+@@ -42,0 +55,26 @@ sealed interface SynchronizerError {
++@Suppress("MagicNumber")
++internal fun SynchronizerError.isRetryableSyncFailure(): Boolean =
++    cause
++        ?.getCausesAsSequence()
++        .orEmpty()
++        .any { e ->
++            when {
++                e is ResponseException && e.code in 500..599 -> true
++
++                e is ResponseException &&
++                    e.code == 3200 &&
++                    (500..599)
++                        .any { e.message.orEmpty().contains("$it", true) }
++                -> true
++
++                e is ResponseException &&
++                    e.code == 3200 &&
++                    e.message.orEmpty().contains("Tonic error: transport error", true)
++                -> true
++
++                e is UninitializedTorClientException -> true
++
++                else -> false
++            }
++        }
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/TransactionExplorer.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/TransactionExplorer.kt
 new file mode 100644
@@ -58580,41 +58611,44 @@ index 4b2a09ed5..78ef2e276 100644
 @@ -77,0 +80 @@ class SwapAssetCacheProviderImpl(
 +        val contractAddress: String? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
-index 5ca17bee4..af8d43b4d 100644
+index 5ca17bee4..fe84ac1bc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProvider.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.WalletCoordinator
 +import cash.z.ecc.android.sdk.model.BlockHeight
 @@ -6,0 +8 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 +import co.electriccoin.zcash.global.WalletMigrationSyncGate
-@@ -13,0 +16 @@ import kotlinx.coroutines.SupervisorJob
+@@ -9,0 +12 @@ import co.electriccoin.zcash.ui.common.model.SynchronizerError
++import co.electriccoin.zcash.ui.common.model.isRetryableSyncFailure
+@@ -13,0 +17 @@ import kotlinx.coroutines.SupervisorJob
 +import kotlinx.coroutines.channels.Channel
-@@ -14,0 +18 @@ import kotlinx.coroutines.channels.awaitClose
+@@ -14,0 +19 @@ import kotlinx.coroutines.channels.awaitClose
 +import kotlinx.coroutines.delay
-@@ -20,0 +25 @@ import kotlinx.coroutines.flow.combine
+@@ -20,0 +26 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.collectLatest
-@@ -32,0 +38,3 @@ import kotlinx.coroutines.withContext
+@@ -32,0 +39,3 @@ import kotlinx.coroutines.withContext
 +import java.lang.ref.WeakReference
 +import java.time.Instant
 +import kotlin.time.Duration.Companion.seconds
-@@ -38,0 +47,3 @@ interface SynchronizerProvider {
+@@ -38,0 +48,3 @@ interface SynchronizerProvider {
 +    /** The SDK instance before asynchronous app-side decoration. */
 +    val coordinatorEngine: Synchronizer? get() = synchronizer.value
 +
-@@ -40,0 +52,8 @@ interface SynchronizerProvider {
+@@ -40,0 +53,9 @@ interface SynchronizerProvider {
 +    fun isCurrentEngine(engine: Synchronizer): Boolean = synchronizer.value === engine
 +
 +    val currentEngineFailure: EngineFailure? get() = null
 +    val engineFailureChanges: Flow<EngineFailure?> get() = error.map { currentEngineFailure }
++    val migrationStateUnavailable: Boolean get() = error.value == SynchronizerError.MigrationStateUnavailable
 +
 +    /** True after wallet-global activity for this engine's observed synced state was recorded. */
 +    fun hasRecordedSync(engine: Synchronizer): Boolean = false
 +
-@@ -53,0 +73,3 @@ interface SynchronizerProvider {
+@@ -53,0 +75,3 @@ interface SynchronizerProvider {
 +
 +    /** Claims the observed callback while the caller holds the exclusive transport turn. */
 +    fun resetSynchronizerForFailure(observed: EngineFailure): Boolean = false
-@@ -55,0 +78,7 @@ interface SynchronizerProvider {
+@@ -55,0 +80,7 @@ interface SynchronizerProvider {
 +data class EngineFailure(
 +    val engine: Synchronizer,
 +    val failure: SynchronizerError,
@@ -58622,14 +58656,14 @@ index 5ca17bee4..af8d43b4d 100644
 +)
 +
 +@Suppress("TooManyFunctions") // Keeps SDK ownership and callback admission inside the provider.
-@@ -64,0 +94,6 @@ class SynchronizerProviderImpl(
-+    migrationSyncGate: WalletMigrationSyncGate,
+@@ -64,0 +96,6 @@ class SynchronizerProviderImpl(
++    private val migrationSyncGate: WalletMigrationSyncGate,
 +    private val lastNetworkActivity: LastNetworkActivityStorageProvider,
 +    private val walletWriteAccess: WalletWriteAccess,
 +    private val transportAccess: WalletTransportAccess,
 +    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
 +    provisioning: WalletProvisioning? = null,
-@@ -66,3 +101,4 @@ class SynchronizerProviderImpl(
+@@ -66,3 +103,4 @@ class SynchronizerProviderImpl(
 -    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 -
 -    override val error = MutableStateFlow<SynchronizerError?>(null)
@@ -58637,7 +58671,10 @@ index 5ca17bee4..af8d43b4d 100644
 +    override val error = combine(engineError, migrationSyncGate.error) { engine, migration ->
 +        migration ?: engine?.takeIf { isCurrentEngine(it.engine) }?.failure
 +    }.stateIn(scope, SharingStarted.Eagerly, null)
-@@ -71,0 +108,25 @@ class SynchronizerProviderImpl(
+@@ -71,0 +110,28 @@ class SynchronizerProviderImpl(
++    override val migrationStateUnavailable: Boolean
++        get() = migrationSyncGate.error.value == SynchronizerError.MigrationStateUnavailable
++
 +    @Volatile
 +    private var rebuildingEngine: WeakReference<Synchronizer>? = null
 +
@@ -58663,7 +58700,7 @@ index 5ca17bee4..af8d43b4d 100644
 +            observed.scannedHeight == engine.fullyScannedHeight.value
 +    }
 +
-@@ -78,9 +139 @@ class SynchronizerProviderImpl(
+@@ -78,9 +144 @@ class SynchronizerProviderImpl(
 -                    if (synchronizer != null) {
 -                        val pipeline = initializeErrorHandling(synchronizer)
 -
@@ -58674,9 +58711,9 @@ index 5ca17bee4..af8d43b4d 100644
 -                        }
 -                    }
 +                    synchronizer?.let(::initializeErrorHandling)
-@@ -93,0 +147 @@ class SynchronizerProviderImpl(
+@@ -93,0 +152 @@ class SynchronizerProviderImpl(
 +                        synchronizer?.let { engineError.clearFailureFrom(it) }
-@@ -102,0 +157,19 @@ class SynchronizerProviderImpl(
+@@ -102,0 +162,19 @@ class SynchronizerProviderImpl(
 +        if (provisioning != null) {
 +            scope.launch(Dispatchers.IO) {
 +                synchronizer.flatMapLatest { engine ->
@@ -58696,7 +58733,7 @@ index 5ca17bee4..af8d43b4d 100644
 +            }
 +        }
 +        val pendingReconciliation = Channel<SyncObservation>(Channel.CONFLATED)
-@@ -104,2 +177,23 @@ class SynchronizerProviderImpl(
+@@ -104,2 +182,23 @@ class SynchronizerProviderImpl(
 -            synchronizer
 -                .flatMapLatest { s -> s?.status ?: emptyFlow() }
 +            for (observation in pendingReconciliation) {
@@ -58722,7 +58759,7 @@ index 5ca17bee4..af8d43b4d 100644
 +                        ) { status, tip, scanned -> status to SyncObservation(engine, tip, scanned, wallet) }
 +                    }
 +                }
-@@ -107,4 +201,9 @@ class SynchronizerProviderImpl(
+@@ -107,4 +206,9 @@ class SynchronizerProviderImpl(
 -                .collect { status ->
 -                    if (status == Synchronizer.Status.SYNCED) {
 -                        runCatching { migrationSyncedHook.value.onSynced() }
@@ -58736,7 +58773,7 @@ index 5ca17bee4..af8d43b4d 100644
 +                    if (status == Synchronizer.Status.SYNCED && isObservationEngineCurrent(observation)) {
 +                        recordSyncedObservation(observation)
 +                        if (reachedSynced && ownsObservation(observation)) pendingReconciliation.trySend(observation)
-@@ -115,0 +215,21 @@ class SynchronizerProviderImpl(
+@@ -115,0 +220,21 @@ class SynchronizerProviderImpl(
 +    private fun ownsObservation(observation: SyncObservation): Boolean =
 +        walletWriteAccess.permits(observation.wallet) && isObservationEngineCurrent(observation)
 +
@@ -58758,17 +58795,17 @@ index 5ca17bee4..af8d43b4d 100644
 +        }
 +    }
 +
-@@ -120 +240 @@ class SynchronizerProviderImpl(
+@@ -120 +245 @@ class SynchronizerProviderImpl(
 -                .first()
 +                .first { isCurrentEngine(it) }
-@@ -135 +255,5 @@ class SynchronizerProviderImpl(
+@@ -135 +260,5 @@ class SynchronizerProviderImpl(
 -    override fun resetSynchronizer() {
 +    override fun resetSynchronizer() = restartCoordinator(coordinatorEngine)
 +
 +    private fun restartCoordinator(previous: Synchronizer?) {
 +        rebuildingEngine = previous?.let(::WeakReference)
 +        previous?.let { engineError.clearFailureFrom(it) }
-@@ -139,2 +263,9 @@ class SynchronizerProviderImpl(
+@@ -139,2 +268,9 @@ class SynchronizerProviderImpl(
 -    private fun initializeErrorHandling(synchronizer: Synchronizer): Flow<SynchronizerError?> {
 -        val pipeline = MutableStateFlow<SynchronizerError?>(null)
 +    override fun resetSynchronizerForFailure(observed: EngineFailure): Boolean {
@@ -58780,7 +58817,7 @@ index 5ca17bee4..af8d43b4d 100644
 +        restartCoordinator(engine)
 +        return true
 +    }
-@@ -142,5 +273,13 @@ class SynchronizerProviderImpl(
+@@ -142,5 +278,16 @@ class SynchronizerProviderImpl(
 -        // synchronizer.onCriticalErrorHandler = { error ->
 -        //     Twig.error { "WALLET - Error Critical: $error" }
 -        //     pipeline.update { SynchronizerError.Critical(error)}
@@ -58792,36 +58829,39 @@ index 5ca17bee4..af8d43b4d 100644
 +        fun recordFailure(failure: SynchronizerError) {
 +            engineError.update { previous ->
 +                if (isCurrentEngine(synchronizer)) {
-+                    val episode = previous?.takeIf { it.engine === synchronizer }?.episode ?: Any()
++                    val retryable = failure.isRetryableSyncFailure()
++                    val episode = previous?.takeIf {
++                        it.engine === synchronizer && it.failure.isRetryableSyncFailure() == retryable
++                    }?.episode ?: Any()
 +                    EngineFailure(synchronizer, failure, episode)
 +                } else {
 +                    previous
 +                }
 +            }
 +        }
-@@ -148,2 +287,2 @@ class SynchronizerProviderImpl(
+@@ -148,2 +295,2 @@ class SynchronizerProviderImpl(
 -            Twig.error { "WALLET - Error Processor: $error" }
 -            pipeline.update { SynchronizerError.Processor(error) }
 +            Twig.error { "Wallet processor failed" }
 +            recordFailure(SynchronizerError.Processor(error, origin))
-@@ -154 +293 @@ class SynchronizerProviderImpl(
+@@ -154 +301 @@ class SynchronizerProviderImpl(
 -            pipeline.update { null }
 +            engineError.clearFailureFrom(synchronizer)
-@@ -157,2 +296,2 @@ class SynchronizerProviderImpl(
+@@ -157,2 +304,2 @@ class SynchronizerProviderImpl(
 -            Twig.error { "WALLET - Error Setup: $error" }
 -            pipeline.update { SynchronizerError.Setup(error) }
 +            Twig.error { "Wallet synchronizer setup failed" }
 +            recordFailure(SynchronizerError.Setup(error, origin))
-@@ -163 +302 @@ class SynchronizerProviderImpl(
+@@ -163 +310 @@ class SynchronizerProviderImpl(
 -            pipeline.update { SynchronizerError.Chain(x, y) }
 +            recordFailure(SynchronizerError.Chain(x, y))
-@@ -166 +304,0 @@ class SynchronizerProviderImpl(
+@@ -166 +312,0 @@ class SynchronizerProviderImpl(
 -        return pipeline
-@@ -169,0 +308,3 @@ class SynchronizerProviderImpl(
+@@ -169,0 +316,3 @@ class SynchronizerProviderImpl(
 +private fun MutableStateFlow<EngineFailure?>.clearFailureFrom(engine: Synchronizer) =
 +    update { failure -> failure?.takeUnless { it.engine === engine } }
 +
-@@ -219,0 +361,10 @@ internal fun SynchronizerProvider.rawWalletBalances(): Flow<Map<AccountUuid, Acc
+@@ -219,0 +369,10 @@ internal fun SynchronizerProvider.rawWalletBalances(): Flow<Map<AccountUuid, Acc
 +
 +
 +private data class SyncObservation(
@@ -65230,7 +65270,7 @@ index cb0d758f8..b7537a631 100644
 +            GiftRedemptionDestination(address, permits)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt
-index 4e62574ff..4d9b02aef 100644
+index 4e62574ff..15ff9cba8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt
 @@ -14,0 +15,2 @@ import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
@@ -65240,12 +65280,13 @@ index 4e62574ff..4d9b02aef 100644
 +import kotlinx.coroutines.flow.onStart
 @@ -53,0 +57 @@ class GetHomeMessageUseCase(
 +    private val synchronizerProvider: SynchronizerProvider,
-@@ -55 +59,3 @@ class GetHomeMessageUseCase(
+@@ -55 +59,4 @@ class GetHomeMessageUseCase(
 -    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 +    internal val currentEngineFailure get() = synchronizerProvider.currentEngineFailure
++    internal val migrationStateUnavailable get() = synchronizerProvider.migrationStateUnavailable
 +
 +    @OptIn(FlowPreview::class)
-@@ -56,0 +63,15 @@ class GetHomeMessageUseCase(
+@@ -56,0 +64,15 @@ class GetHomeMessageUseCase(
 +        combine(
 +            observeOrdinaryMessage().onStart { emit(null) },
 +            synchronizerProvider.error.map { it == SynchronizerError.MigrationStateUnavailable }.distinctUntilChanged(),
@@ -65261,20 +65302,20 @@ index 4e62574ff..4d9b02aef 100644
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    private fun observeOrdinaryMessage(): Flow<HomeMessageData?> =
-@@ -98,3 +119 @@ class GetHomeMessageUseCase(
+@@ -98,3 +120 @@ class GetHomeMessageUseCase(
 -        }.debounce(1.seconds)
 -            .distinctUntilChanged()
 -            .map { message -> prioritizeMessage(message) }
 +        }
-@@ -116 +135 @@ class GetHomeMessageUseCase(
+@@ -116 +136 @@ class GetHomeMessageUseCase(
 -                                else -> HomeMessageData.ShieldFunds(transparentBalance)
 +                                else -> HomeMessageData.ShieldFunds(transparentBalance, account)
-@@ -202 +221,3 @@ class GetHomeMessageUseCase(
+@@ -202 +222,3 @@ class GetHomeMessageUseCase(
 -        isTorEnabledStorageProvider.observe().map { it == null }.distinctUntilChanged()
 +        isTorEnabledStorageProvider.observe().recoverableReads()
 +            .map { it.isSuccess && it.getOrNull() == null }
 +            .distinctUntilChanged()
-@@ -230,7 +251,5 @@ class GetHomeMessageUseCase(
+@@ -230,7 +252,5 @@ class GetHomeMessageUseCase(
 -        if (walletSnapshot.synchronizerError == null ||
 -            (
 -                walletSnapshot.synchronizerError is SynchronizerError.Processor &&
@@ -65287,7 +65328,7 @@ index 4e62574ff..4d9b02aef 100644
 +            error == null || error == SynchronizerError.MigrationStateUnavailable -> null
 +            error is SynchronizerError.Processor && error.cause is CancellationException -> null
 +            else -> HomeMessageData.Error(error)
-@@ -238,2 +256,0 @@ class GetHomeMessageUseCase(
+@@ -238,2 +257,0 @@ class GetHomeMessageUseCase(
 -
 -        return HomeMessageData.Error(walletSnapshot.synchronizerError)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetIronwoodBalanceUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetIronwoodBalanceUseCase.kt
@@ -75117,21 +75158,25 @@ index ecf0a7dc2..f624f4c43 100644
 @@ -249,0 +312 @@ class ErrorVM(
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
-index 45fe4b8f4..6c78e5aa6 100644
+index 45fe4b8f4..1f8d50387 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/NavigateToErrorUseCase.kt
-@@ -4,0 +5 @@ import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
+@@ -3,2 +3 @@ package co.electriccoin.zcash.ui.screen.error
+-import co.electriccoin.lightwallet.client.model.ResponseException
+-import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -5,0 +7 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -5,0 +5 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -8 +9,0 @@ import co.electriccoin.zcash.ui.common.model.SynchronizerError
+@@ -8 +7,0 @@ import co.electriccoin.zcash.ui.common.model.SynchronizerError
 -import co.electriccoin.zcash.ui.common.repository.HomeMessageData
-@@ -10,0 +12 @@ import co.electriccoin.zcash.ui.design.util.getCausesAsSequence
+@@ -10 +9,2 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneFirmwareBelowMinimumEx
+-import co.electriccoin.zcash.ui.design.util.getCausesAsSequence
++import co.electriccoin.zcash.ui.common.model.isRetryableSyncFailure
 +import java.util.UUID
-@@ -15 +17 @@ class NavigateToErrorUseCase(
+@@ -15 +15 @@ class NavigateToErrorUseCase(
 -    private var args: ErrorArgs? = null
 +    private val pending = linkedMapOf<ErrorRoute, ErrorArgs>()
-@@ -18,9 +20 @@ class NavigateToErrorUseCase(
+@@ -18,9 +18 @@ class NavigateToErrorUseCase(
 -        this.args = args
 -        when (args) {
 -            is ErrorArgs.ShieldingError -> navigationRouter.navigate(ErrorDialog)
@@ -75142,7 +75187,7 @@ index 45fe4b8f4..6c78e5aa6 100644
 -            is ErrorArgs.KeystoneAccountUnsupported -> navigationRouter.navigate(ErrorBottomSheet)
 -        }
 +        navigationRouter.navigate(stage(args))
-@@ -29,10 +23,9 @@ class NavigateToErrorUseCase(
+@@ -29,10 +21,9 @@ class NavigateToErrorUseCase(
 -    /**
 -     * @return true if [message] is sync error and navigation to sync error screen was performed.
 -     */
@@ -75162,7 +75207,7 @@ index 45fe4b8f4..6c78e5aa6 100644
 +                if (isSyncError(args.synchronizerError)) SyncErrorArgs(id) else ErrorBottomSheet(id)
 +            }
 +            is ErrorArgs.KeystoneFirmwareUpdateRequired, is ErrorArgs.KeystoneAccountUnsupported -> ErrorBottomSheet(id)
-@@ -40,7 +33,3 @@ class NavigateToErrorUseCase(
+@@ -40,7 +31,3 @@ class NavigateToErrorUseCase(
 -
 -    @Suppress("MagicNumber")
 -    private fun navigateToSyncError(args: ErrorArgs.SyncError, navigate: NavigationRouter.(Any) -> Unit) {
@@ -75173,26 +75218,50 @@ index 45fe4b8f4..6c78e5aa6 100644
 +        synchronized(pending) {
 +            if (pending.size >= MAX_PENDING_ERRORS) pending.remove(pending.keys.first())
 +            pending[route] = args
-@@ -47,0 +37 @@ class NavigateToErrorUseCase(
+@@ -47,0 +35 @@ class NavigateToErrorUseCase(
 +        return route
-@@ -49,0 +40 @@ class NavigateToErrorUseCase(
-+
-@@ -51 +42 @@ class NavigateToErrorUseCase(
+@@ -50,25 +37,0 @@ class NavigateToErrorUseCase(
+-    @Suppress("MagicNumber")
 -    private fun isSyncError(synchronizerError: SynchronizerError): Boolean =
-+    internal fun isSyncError(synchronizerError: SynchronizerError): Boolean =
-@@ -76 +67,5 @@ class NavigateToErrorUseCase(
+-        synchronizerError.cause
+-            ?.getCausesAsSequence()
+-            .orEmpty()
+-            .any { e ->
+-                when {
+-                    e is ResponseException && e.code in 500..599 -> true
+-
+-                    e is ResponseException &&
+-                        e.code == 3200 &&
+-                        (500..599)
+-                            .any { e.message.orEmpty().contains("$it", true) }
+-                    -> true
+-
+-                    e is ResponseException &&
+-                        e.code == 3200 &&
+-                        e.message.orEmpty().contains("Tonic error: transport error", true)
+-                    -> true
+-
+-                    e is UninitializedTorClientException -> true
+-
+-                    else -> false
+-                }
+-            }
+@@ -76 +39,8 @@ class NavigateToErrorUseCase(
 -    fun requireCurrentArgs() = args as ErrorArgs
++    internal fun isSyncError(synchronizerError: SynchronizerError): Boolean =
++        synchronizerError.isRetryableSyncFailure()
++
 +    internal fun argsFor(route: ErrorRoute): ErrorArgs? = synchronized(pending) { pending[route] }
 +
 +    internal fun clear(route: ErrorRoute) {
 +        synchronized(pending) { pending.remove(route) }
 +    }
-@@ -78,2 +73,2 @@ class NavigateToErrorUseCase(
+@@ -78,2 +48,2 @@ class NavigateToErrorUseCase(
 -    fun clear() {
 -        args = null
 +    private companion object {
 +        const val MAX_PENDING_ERRORS = 16
-@@ -82,0 +78,20 @@ class NavigateToErrorUseCase(
+@@ -82,0 +53,20 @@ class NavigateToErrorUseCase(
 +fun NavigateToErrorUseCase.showFrom(
 +    sourceEntryId: String?,
 +    args: ErrorArgs,
@@ -75213,10 +75282,10 @@ index 45fe4b8f4..6c78e5aa6 100644
 +
 +sealed interface ErrorRoute
 +
-@@ -83,0 +99,2 @@ sealed interface ErrorArgs {
+@@ -83,0 +74,2 @@ sealed interface ErrorArgs {
 +    data object SeedRecoveryFailed : ErrorArgs
 +
-@@ -85 +102,2 @@ sealed interface ErrorArgs {
+@@ -85 +77,2 @@ sealed interface ErrorArgs {
 -        val synchronizerError: SynchronizerError
 +        val synchronizerError: SynchronizerError,
 +        val failureEpisode: Any? = null,
@@ -77070,7 +77139,7 @@ index 965e55926..61e4d1950 100644
 +                        containerColor = MaterialTheme.colorScheme.tertiary,
 +                        contentColor = MaterialTheme.colorScheme.onTertiary
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
-index ad829ccb0..0e47218b2 100644
+index ad829ccb0..8a982c4a1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 @@ -6,0 +7,2 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -77166,7 +77235,7 @@ index ad829ccb0..0e47218b2 100644
 -                    onButtonClick = ::onShieldFundsMessageButtonClick,
 +                    onClick = onShield,
 +                    onButtonClick = onShield,
-@@ -364,4 +406,20 @@ class HomeVM(
+@@ -364,4 +406,24 @@ class HomeVM(
 -    private fun onShieldFundsMessageClick() = viewModelScope.launch { shieldFundsFromMessage() }
 -
 -    private fun onShieldFundsMessageButtonClick() =
@@ -77183,7 +77252,11 @@ index ad829ccb0..0e47218b2 100644
 +                messageData.value === homeMessageData &&
 +                    navigationRouter.isAtActivation(origin, continuousForeground = true)
 +            }) {
-+                val current = if (episode == null) error else currentBannerError(error, episode, isSyncError)
++                val current = when {
++                    episode != null -> currentBannerError(error, episode, isSyncError)
++                    getHomeMessage.migrationStateUnavailable -> error
++                    else -> null
++                }
 +                current?.let {
 +                    NavigationCommand.Forward(listOf(navigateToError.stage(ErrorArgs.SyncError(it, episode))))
 +                }
@@ -77191,7 +77264,7 @@ index ad829ccb0..0e47218b2 100644
 +            if (shown && isSyncError) shownSyncFailureEpisode = episode
 +        }
 +    }
-@@ -369,2 +427,9 @@ class HomeVM(
+@@ -369,2 +431,9 @@ class HomeVM(
 -    private fun onWalletErrorMessageClick(homeMessageData: HomeMessageData.Error) =
 -        navigateToError(ErrorArgs.SyncError(homeMessageData.synchronizerError))
 +    private fun currentBannerError(
@@ -106344,13 +106417,14 @@ index 000000000..b15a14480
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderMigrationDiagnosticsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderMigrationDiagnosticsTest.kt
 new file mode 100644
-index 000000000..dbb315800
+index 000000000..dbd47cdf9
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SynchronizerProviderMigrationDiagnosticsTest.kt
-@@ -0,0 +1,328 @@
+@@ -0,0 +1,338 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import cash.z.ecc.android.sdk.Synchronizer
++import co.electriccoin.lightwallet.client.model.ResponseException
 +import cash.z.ecc.android.sdk.WalletCoordinator
 +import cash.z.ecc.android.sdk.model.BlockHeight
 +import co.electriccoin.zcash.global.WalletMigrationSyncGate
@@ -106433,7 +106507,16 @@ index 000000000..dbb315800
 +        val independent = checkNotNull(provider.currentEngineFailure)
 +        assertNotSame(first.episode, independent.episode)
 +        assertFalse(provider.resetSynchronizerForFailure(first))
-+        assertTrue(provider.resetSynchronizerForFailure(independent))
++        val retryable = mockk<ResponseException> { every { code } returns 503 }
++        notify(retryable)
++        val firstRetry = checkNotNull(provider.currentEngineFailure)
++        assertNotSame(independent.episode, firstRetry.episode)
++        notify(IOException("Different classification"))
++        notify(retryable)
++        val latestRetry = checkNotNull(provider.currentEngineFailure)
++        assertNotSame(firstRetry.episode, latestRetry.episode)
++        assertFalse(provider.resetSynchronizerForFailure(firstRetry))
++        assertTrue(provider.resetSynchronizerForFailure(latestRetry))
 +        assertNull(provider.currentEngineFailure)
 +        verify(exactly = 1) { coordinator.resetSynchronizer() }
 +    }
@@ -126839,7 +126922,7 @@ index 32b7d3625..f1e3c48d9 100644
 +        }
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
-index 60fb65a67..3080a3b74 100644
+index 60fb65a67..bdbb16ae9 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.home
@@ -126877,7 +126960,7 @@ index 60fb65a67..3080a3b74 100644
 +import kotlin.test.assertIs
 @@ -41,0 +66 @@ import kotlin.test.assertNull
 +import kotlin.test.assertSame
-@@ -129,0 +155,161 @@ class HomeVMButtonsTest {
+@@ -129,0 +155,178 @@ class HomeVMButtonsTest {
 +    @Test
 +    fun persistentSyncErrorOpensOnlyOnceAndOnlyFromForegroundHome() = runTest {
 +        val messages = MutableStateFlow<HomeMessageData?>(null)
@@ -126991,6 +127074,7 @@ index 60fb65a67..3080a3b74 100644
 +        val sync = SynchronizerError.Processor(mockk<ResponseException> { every { code } returns 503 })
 +        val generic = SynchronizerError.Setup(null)
 +        var authority: EngineFailure? = EngineFailure(engine, sync)
++        var migrationUnavailable = false
 +        var atDelivery: () -> Unit = {}
 +        backgroundScope.launch {
 +            router.observePipeline().collect { command ->
@@ -127006,7 +127090,7 @@ index 60fb65a67..3080a3b74 100644
 +        val homeVM = vm(
 +            MutableStateFlow(null), messages = messages, router = router,
 +            sourceEntryId = routeId, currentFailure = { authority },
-+            navigateToError = navigateToError,
++            navigateToError = navigateToError, migrationUnavailable = { migrationUnavailable },
 +        )
 +        try {
 +            collect(homeVM)
@@ -127033,34 +127117,52 @@ index 60fb65a67..3080a3b74 100644
 +            tapBanner(sync, latest)
 +            assertIs<SyncErrorArgs>(opened.last())
 +            assertSame(latest, assertIs<ErrorArgs.SyncError>(navigateToError.argsFor(opened.last())).synchronizerError)
++
++            authority = null
++            messages.value = HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
++            runCurrent()
++            migrationUnavailable = true
++            atDelivery = { migrationUnavailable = false }
++            assertIs<WalletErrorMessageState>(homeVM.state.value?.message).onClick()
++            runCurrent()
++            assertEquals(2, opened.size)
++
++            migrationUnavailable = true
++            atDelivery = {}
++            assertIs<WalletErrorMessageState>(homeVM.state.value?.message).onClick()
++            runCurrent()
++            val migrationArgs = assertIs<ErrorArgs.SyncError>(navigateToError.argsFor(opened.last()))
++            assertSame(SynchronizerError.MigrationStateUnavailable, migrationArgs.synchronizerError)
 +        } finally {
 +            observer.close()
 +            homeVM.viewModelScope.cancel()
 +        }
 +    }
 +
-@@ -137,0 +324,6 @@ class HomeVMButtonsTest {
+@@ -137,0 +341,7 @@ class HomeVMButtonsTest {
 +        messages: Flow<HomeMessageData?> = flowOf(null),
 +        router: NavigationRouter = mockk(relaxed = true),
 +        sourceEntryId: String? = null,
 +        currentFailure: () -> EngineFailure? = { null },
 +        restoreVisible: Flow<Boolean> = flowOf(false),
 +        navigateToError: NavigateToErrorUseCase = NavigateToErrorUseCase(router),
-@@ -141 +333,2 @@ class HomeVMButtonsTest {
++        migrationUnavailable: () -> Boolean = { false },
+@@ -141 +351,3 @@ class HomeVMButtonsTest {
 -                every { observe() } returns flowOf(null)
 +                every { observe() } returns messages
 +                every { currentEngineFailure } answers { currentFailure() }
-@@ -147,2 +340,4 @@ class HomeVMButtonsTest {
++                every { migrationStateUnavailable } answers { migrationUnavailable() }
+@@ -147,2 +359,4 @@ class HomeVMButtonsTest {
 -        isRestoreSuccessDialogVisible = mockk(relaxed = true),
 -        navigationRouter = mockk(relaxed = true),
 +        isRestoreSuccessDialogVisible = mockk<IsRestoreSuccessDialogVisibleUseCase> {
 +            every { observe() } returns restoreVisible
 +        },
 +        navigationRouter = router,
-@@ -150 +345 @@ class HomeVMButtonsTest {
+@@ -150 +364 @@ class HomeVMButtonsTest {
 -        navigateToError = mockk(relaxed = true),
 +        navigateToError = navigateToError,
-@@ -166,0 +362 @@ class HomeVMButtonsTest {
+@@ -166,0 +381 @@ class HomeVMButtonsTest {
 +        sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVMTest.kt
 new file mode 100644

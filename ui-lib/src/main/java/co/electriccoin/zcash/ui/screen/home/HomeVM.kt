@@ -415,7 +415,11 @@ class HomeVM(
                 messageData.value === homeMessageData &&
                     navigationRouter.isAtActivation(origin, continuousForeground = true)
             }) {
-                val current = if (episode == null) error else currentBannerError(error, episode, isSyncError)
+                val current = when {
+                    episode != null -> currentBannerError(error, episode, isSyncError)
+                    getHomeMessage.migrationStateUnavailable -> error
+                    else -> null
+                }
                 current?.let {
                     NavigationCommand.Forward(listOf(navigateToError.stage(ErrorArgs.SyncError(it, episode))))
                 }
