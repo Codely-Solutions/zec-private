@@ -681,6 +681,7 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
         assertEquals(1, router.backCount)
         assertTrue(router.replacedRoutes.isEmpty())
         coVerify(exactly = 0) { schedule(any(), any()) }
+        coVerify(exactly = 1) { schedule.reconcileAfterSubmission(args.accountKeyId, sdk) }
     }
 
     @Test

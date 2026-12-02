@@ -309,9 +309,7 @@ class MigrationSendingVM(
                 if (transfer is TransferResult.NetworkError && transfer.isTorFailure) {
                     migrationDriveOnce.recordTorFailure(args.accountKeyId, recovery)
                 }
-                val allMined = confirmed && migrationFollowUp("schedule next transfer") {
-                    scheduleNextMigrationWindow(args.accountKeyId, sdk)
-                } == true
+                val allMined = scheduleNextMigrationWindow.afterSubmission(args.accountKeyId, sdk, transfer, confirmed)
                 Submission(result, allMined, confirmed)
             } else {
                 null
@@ -350,6 +348,20 @@ class MigrationSendingVM(
         private const val SEND_RETRY_DELAY_MS = 1500L
     }
 }
+
+private suspend fun ScheduleNextMigrationWindowUseCase.afterSubmission(
+    accountKeyId: String,
+    sdk: OrchardMigrationSdk,
+    result: TransferResult?,
+    confirmed: Boolean,
+): Boolean = migrationFollowUp("schedule next transfer") {
+    if (confirmed) {
+        invoke(accountKeyId, sdk)
+    } else {
+        if (result is TransferResult.Success) reconcileAfterSubmission(accountKeyId, sdk)
+        false
+    }
+} == true
 
 private suspend fun MigrationDriveOnce.mayBroadcastFor(args: MigrationSendingArgs, sdk: OrchardMigrationSdk): Boolean =
     !args.isRecoveryRetry || mayBroadcastCrossing(sdk)

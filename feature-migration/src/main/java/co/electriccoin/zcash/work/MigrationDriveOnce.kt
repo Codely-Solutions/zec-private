@@ -505,7 +505,7 @@ class MigrationDriveOnce(
         val outcome =
             withTimeoutOrNull(BROADCAST_ATTEMPT_TIMEOUT) {
                 executeWithRetries { submitScheduledBroadcast(attempt) }
-            }
+            } ?: attempt.acknowledgedSuccess
         if (attempt.replanned) return DriveOnceResult.Terminal
         val recovery = attempt.recovery
         return when (outcome) {
@@ -893,6 +893,8 @@ private class ScheduledBroadcast(val owner: String, val transferId: Long, val us
     var recoveryResolved = false
     var unresolvedSubmission = false
         private set
+    var acknowledgedSuccess: TransferAttemptOutcome.Executed? = null
+        private set
 
     val canClearUnsubmitted get() = calledNative && !unresolvedSubmission
 
@@ -906,8 +908,12 @@ private class ScheduledBroadcast(val owner: String, val transferId: Long, val us
     }
 
     fun observe(outcome: TransferAttemptOutcome) {
-        if (outcome is TransferAttemptOutcome.Executed && outcome.result is TransferResult.NetworkError) {
-            unresolvedSubmission = true
+        if (outcome is TransferAttemptOutcome.Executed) {
+            when (outcome.result) {
+                is TransferResult.NetworkError -> unresolvedSubmission = true
+                is TransferResult.Success -> acknowledgedSuccess = outcome
+                else -> Unit
+            }
         }
     }
 }

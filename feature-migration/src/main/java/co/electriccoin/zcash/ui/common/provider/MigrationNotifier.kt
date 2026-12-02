@@ -245,7 +245,7 @@ class MigrationNotifier(
     fun notifyMigrationRecoveryRequired(accountKeyId: String) = notifyBroadcastRecovery(
         accountKeyId,
         R.string.migration_notification_actionRequiredTitle,
-        R.string.migration_notification_manualConfirmationGeneric,
+        R.string.migration_notification_recoveryAccount,
     )
 
     private fun notifyBroadcastRecovery(accountKeyId: String, title: Int, text: Int) {

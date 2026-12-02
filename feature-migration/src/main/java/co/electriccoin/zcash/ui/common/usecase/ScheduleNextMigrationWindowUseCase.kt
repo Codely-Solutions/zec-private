@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.work.MigrationScheduler
 import co.electriccoin.zcash.work.PREP_FAST_TRACK_REARM
+import co.electriccoin.zcash.work.REARM_FLOOR
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -15,6 +16,12 @@ class ScheduleNextMigrationWindowUseCase(
     private val getMigrationSnapshot: GetMigrationSnapshotUseCase,
     private val migrationScheduler: MigrationScheduler,
 ) {
+    internal suspend fun reconcileAfterSubmission(owner: String, sdk: OrchardMigrationSdk) {
+        val version = MigrationScheduler.wakeVersion(owner)
+        val delay = maxOf(REARM_FLOOR, sdk.privacySyncBufferDuration())
+        migrationScheduler.scheduleSuccessorAndAwait(owner, delay, version, afterManualSubmission = true)
+    }
+
     internal suspend operator fun invoke(owner: String, sdk: OrchardMigrationSdk): Boolean {
         val version = MigrationScheduler.wakeVersion(owner)
         val snapshot = getMigrationSnapshot.read(sdk) ?: return false

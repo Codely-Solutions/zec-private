@@ -1228,6 +1228,7 @@
     <string name="migration_notification_actionRequiredTitle">Migration: Action Required</string>
     <string name="migration_notification_manualConfirmationWithCounts">Transfer %1$d of %2$d is ready. Tap to confirm.</string>
     <string name="migration_notification_manualConfirmationGeneric">A migration transfer is ready. Tap to confirm.</string>
+    <string name="migration_notification_recoveryAccount">Select the migration account in the wallet to continue.</string>
     <string name="migration_notification_torFailureTitle">Migration: Couldn\'t Connect to Tor</string>
     <string name="migration_notification_torFailureText">A scheduled transfer couldn\'t send over Tor. Open ZEC Private to resolve.</string>
     <string name="migration_notification_stepDueText">Open the app to continue your migration.</string>
