@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.BlockSpacing
 import co.electriccoin.zcash.ui.common.model.WalletSnapshot
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
@@ -10,26 +11,32 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 
 interface WalletSnapshotDataSource {
     fun observe(): StateFlow<WalletSnapshot?>
+
+    fun observeCurrentEngine(): Flow<WalletEngineSnapshot?>
 }
 
-class WalletSnapshotDataSourceImpl(
-    synchronizerProvider: SynchronizerProvider,
-    walletRestoringStateProvider: WalletRestoringStateProvider,
-    persistableWalletProvider: PersistableWalletProvider,
-) : WalletSnapshotDataSource {
-    private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+data class WalletEngineSnapshot(val engine: Synchronizer, val snapshot: WalletSnapshot)
 
+class WalletSnapshotDataSourceImpl(
+    private val synchronizerProvider: SynchronizerProvider,
+    walletRestoringStateProvider: WalletRestoringStateProvider,
+    private val persistableWalletProvider: PersistableWalletProvider,
+    scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
+) : WalletSnapshotDataSource {
     @OptIn(ExperimentalCoroutinesApi::class)
-    val flow =
+    private val engineSnapshots =
         synchronizerProvider
             .synchronizer
             .flatMapLatest { synchronizer ->
@@ -54,7 +61,7 @@ class WalletSnapshotDataSourceImpl(
                                 -1L to -1L
                             }
                         }
-                    combine(
+                    val updates: Flow<WalletEngineSnapshot?> = combine(
                         synchronizer.status,
                         synchronizer.progress,
                         synchronizerProvider.error,
@@ -69,10 +76,17 @@ class WalletSnapshotDataSourceImpl(
                             restoringState = restoringState,
                         )
                     }.combine(blocksRemainingFlow) { snapshot, (blocksRemaining, behindSeconds) ->
-                        snapshot.copy(blocksRemaining = blocksRemaining, behindSeconds = behindSeconds)
+                        WalletEngineSnapshot(
+                            synchronizer,
+                            snapshot.copy(blocksRemaining = blocksRemaining, behindSeconds = behindSeconds),
+                        )
                     }
+                    updates.onStart { emit(null) }
                 }
-            }.retainWhileWalletExists(persistableWalletProvider)
+            }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    private val flow =
+        engineSnapshots.map { it?.snapshot }.retainWhileWalletExists(persistableWalletProvider)
             .stateIn(
                 scope = scope,
                 started = SharingStarted.Eagerly,
@@ -80,4 +94,14 @@ class WalletSnapshotDataSourceImpl(
             )
 
     override fun observe(): StateFlow<WalletSnapshot?> = flow
+
+    private val currentEngineSnapshots =
+        combine(engineSnapshots, synchronizerProvider.synchronizer, persistableWalletProvider.persistableWallet) {
+                snapshot, engine, wallet ->
+            snapshot?.takeIf {
+                wallet != null && it.engine === engine && synchronizerProvider.isCurrentEngine(it.engine)
+            }
+        }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    override fun observeCurrentEngine(): Flow<WalletEngineSnapshot?> = currentEngineSnapshots
 }

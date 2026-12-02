@@ -43,7 +43,7 @@ val dataSourceModule =
         singleOf(::ProposalDataSourceImpl) bind ProposalDataSource::class
         singleOf(::RestoreTimestampDataSourceImpl) bind RestoreTimestampDataSource::class
         singleOf(::MessageAvailabilityDataSourceImpl) bind MessageAvailabilityDataSource::class
-        singleOf(::WalletSnapshotDataSourceImpl) bind WalletSnapshotDataSource::class
+        single<WalletSnapshotDataSource> { WalletSnapshotDataSourceImpl(get(), get(), get()) }
         singleOf(::ExchangeRateDataSourceImpl) bind ExchangeRateDataSource::class
         single<FiatCurrencyDataSource> { FiatCurrencyDataSourceImpl(cmcApiProvider = get()) }
         singleOf(::GiftCardDataSourceImpl) bind GiftCardDataSource::class

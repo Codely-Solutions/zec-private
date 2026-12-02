@@ -4,6 +4,7 @@ import cash.z.ecc.android.sdk.Synchronizer
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.MessageAvailabilityDataSource
+import co.electriccoin.zcash.ui.common.datasource.WalletEngineSnapshot
 import co.electriccoin.zcash.ui.common.datasource.WalletSnapshotDataSource
 import co.electriccoin.zcash.ui.common.migration.MigrationHomeMessageSource
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
@@ -25,23 +26,18 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.launch
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.seconds
-import kotlin.time.Instant
+
+private const val OPTIONAL_BANNER_SETTLE_MS = 1_000L
 
 class GetHomeMessageUseCase(
     private val walletBackupMessageUseCase: WalletBackupMessageUseCase,
@@ -63,64 +59,47 @@ class GetHomeMessageUseCase(
     fun observe(): Flow<HomeMessageData?> =
         combine(
             observeOrdinaryMessage().onStart { emit(null) },
+            walletBackupMessageUseCase.observe().onStart { emit(WalletBackupData.Unavailable) },
             synchronizerProvider.error.map { it == SynchronizerError.MigrationStateUnavailable }.distinctUntilChanged(),
-        ) { ordinary, migrationUnavailable ->
-            if (migrationUnavailable && ordinary !is HomeMessageData.Backup) {
-                HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
-            } else {
-                ordinary
+        ) { ordinary, backup, migrationUnavailable ->
+            when {
+                backup is WalletBackupData.Available -> HomeMessageData.Backup
+                migrationUnavailable -> HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
+                else -> ordinary
             }
-        }.debounce(1.seconds)
+        }.distinctUntilChanged().debounce { message ->
+            when (message) {
+                null, is RuntimeMessage, HomeMessageData.Backup -> 0L
+                else -> OPTIONAL_BANNER_SETTLE_MS
+            }
+        }
             .distinctUntilChanged()
+            .conflate()
             .map { message -> prioritizeMessage(message) }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     private fun observeOrdinaryMessage(): Flow<HomeMessageData?> =
-        channelFlow {
-            val messages =
-                combine(
-                    observeRuntimeMessage(),
-                    walletBackupMessageUseCase.observe(),
-                    observeIsTorMessageVisible(),
-                    observeIsExchangeRateMessageVisible(),
-                    combine(
-                        votingHomeMessageSource.observeIsCoinholderPollingMessageVisible(),
-                        crashReportingStorageProvider.observe().map { it == null },
-                    ) { isCoinholderPollingVisible, isCrashReportingVisible ->
-                        TrailingPrioritizedInputs(isCoinholderPollingVisible, isCrashReportingVisible)
-                    },
-                ) { runtimeMessage, backup, isTorAvailable, isCCAvailable, trailing ->
-                    createHomeMessage(
-                        runtimeMessage = runtimeMessage,
-                        backup = backup,
-                        isTorVisible = isTorAvailable,
-                        isCurrencyConversionEnabled = isCCAvailable,
-                        isCoinholderPollingVisible = trailing.isCoinholderPollingVisible,
-                        isCrashReportingVisible = trailing.isCrashReportingVisible,
-                    )
-                }
-
-            launch {
-                walletSnapshotDataSource
-                    .observe()
-                    .map { it?.status }
-                    .distinctUntilChanged()
-                    .flatMapLatest {
-                        when (it) {
-                            null,
-                            Synchronizer.Status.STOPPED,
-                            Synchronizer.Status.INITIALIZING ->
-                                walletBackupMessageUseCase.observe().map { backup ->
-                                    HomeMessageData.Backup.takeIf { backup is WalletBackupData.Available }
-                                }
-
-                            else -> messages
-                        }
-                    }.distinctUntilChanged()
-                    .collect { send(it) }
+        combine(
+            observeRuntimeMessage(),
+            observeIsTorMessageVisible(),
+            observeIsExchangeRateMessageVisible(),
+            combine(
+                votingHomeMessageSource.observeIsCoinholderPollingMessageVisible(),
+                crashReportingStorageProvider.observe().recoverableReads()
+                    .map { it.isSuccess && it.getOrNull() == null },
+            ) { isCoinholderPollingVisible, isCrashReportingVisible ->
+                TrailingPrioritizedInputs(isCoinholderPollingVisible, isCrashReportingVisible)
+            },
+        ) { runtime, isTorAvailable, isCCAvailable, trailing ->
+            runtime?.let {
+                createHomeMessage(
+                    runtimeMessage = it.message,
+                    backup = WalletBackupData.Unavailable,
+                    isTorVisible = isTorAvailable,
+                    isCurrencyConversionEnabled = isCCAvailable,
+                    isCoinholderPollingVisible = trailing.isCoinholderPollingVisible,
+                    isCrashReportingVisible = trailing.isCrashReportingVisible,
+                )
             }
-
-            awaitClose()
         }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -150,11 +129,14 @@ class GetHomeMessageUseCase(
 
     private data class RuntimeMessageInputs(
         val shieldFunds: HomeMessageData.ShieldFunds?,
-        val migration: MigrationHomeMessage?,
+        val migration: EngineMigrationCue?,
         val account: WalletAccount?,
-        val walletSnapshot: WalletSnapshot,
+        val ownedSnapshot: WalletEngineSnapshot?,
         val engineFailure: EngineFailure?,
     )
+
+    private data class ActiveRuntime(val message: RuntimeMessage?)
+    private data class EngineMigrationCue(val engine: Synchronizer, val message: MigrationHomeMessage)
 
     /**
      * [HomeMessageData.CoinholderPolling] and [HomeMessageData.CrashReport] bundled together into
@@ -168,55 +150,53 @@ class GetHomeMessageUseCase(
     )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun observeRuntimeMessage(): Flow<RuntimeMessage?> {
-        return channelFlow {
-            var firstSyncingMessage: HomeMessageData.Syncing? = null
+    private fun observeRuntimeMessage(): Flow<ActiveRuntime?> =
+        flow {
+            var syncingEngine: Synchronizer? = null
+            val current = walletSnapshotDataSource.observeCurrentEngine()
+            val migration = current.map { snapshot ->
+                snapshot?.takeIf { it.snapshot.status.allowsRuntimeMessages() }?.engine
+            }.distinctUntilChanged().flatMapLatest { engine ->
+                if (engine == null) {
+                    flowOf(null)
+                } else {
+                    migrationHomeMessageSource.observe().recoverableReads().map { result ->
+                        result.getOrNull()?.let { EngineMigrationCue(engine, it) }
+                    }
+                        .onStart { emit(null) }
+                }
+            }
             combine(
                 observeShieldFundsMessage(),
-                migrationHomeMessageSource.observe(),
+                migration,
                 accountDataSource.selectedAccount,
-                walletSnapshotDataSource.observe().filterNotNull(),
+                current,
                 synchronizerProvider.engineFailureChanges,
             ) { sf, mig, acc, ws, failure -> RuntimeMessageInputs(sf, mig, acc, ws, failure) }
                 .collect { inputs ->
-                    val shieldFundsMessage = inputs.shieldFunds
-                    val migrationMessage = inputs.migration
-                    val account = inputs.account
-                    val walletSnapshot = inputs.walletSnapshot
-
-                    if (walletSnapshot.status in
-                        listOf(
-                            Synchronizer.Status.STOPPED,
-                            Synchronizer.Status.INITIALIZING
-                        )
-                    ) {
-                        return@collect
+                    val owned = inputs.ownedSnapshot?.takeIf {
+                        it.snapshot.status.allowsRuntimeMessages() && synchronizerProvider.isCurrentEngine(it.engine)
                     }
-
-                    // Priority order: disconnected -> synchronizer error -> syncing -> migration
-                    // -> shield funds. Connectivity/sync issues now lead the chain — a user can't
-                    // act on the migration banner while the wallet is disconnected, erroring, or
-                    // still syncing, so those states take priority over it.
-                    val message =
-                        createDisconnectedMessage(walletSnapshot)
-                            ?: createSynchronizerErrorMessage(inputs.engineFailure)
-                            ?: createSyncingMessage(
-                                walletSnapshot,
-                                syncMessageShownBefore = firstSyncingMessage != null,
-                                someBalance = (account?.spendableShieldedBalance?.value ?: 0) > 0
-                            )
-                            ?: migrationMessage
-                            ?: shieldFundsMessage
-
-                    if (message is HomeMessageData.Syncing && firstSyncingMessage == null) {
-                        firstSyncingMessage = message
-                    } else if (message !is HomeMessageData.Syncing) {
-                        firstSyncingMessage = null
-                    }
-
-                    send(message)
+                    val message = owned?.let { runtimeMessage(inputs, it, it.engine === syncingEngine) }
+                    syncingEngine = owned?.engine?.takeIf { message is HomeMessageData.Syncing }
+                    emit(owned?.let { ActiveRuntime(message) })
                 }
         }
+
+    private fun runtimeMessage(
+        inputs: RuntimeMessageInputs,
+        owned: WalletEngineSnapshot,
+        showSyncing: Boolean,
+    ): RuntimeMessage? {
+        if (owned.snapshot.status == Synchronizer.Status.DISCONNECTED) return HomeMessageData.Disconnected
+        return createSynchronizerErrorMessage(inputs.engineFailure?.takeIf { it.engine === owned.engine })
+            ?: syncingMessageFor(
+                owned.snapshot,
+                syncMessageShownBefore = showSyncing,
+                someBalance = (inputs.account?.spendableShieldedBalance?.value ?: 0) > 0,
+            )
+            ?: inputs.migration?.takeIf { it.engine === owned.engine }?.message
+            ?: inputs.shieldFunds
     }
 
     private fun observeIsExchangeRateMessageVisible() =
@@ -262,20 +242,10 @@ class GetHomeMessageUseCase(
             else -> HomeMessageData.Error(error, observed.episode)
         }
     }
-
-    private fun createDisconnectedMessage(walletSnapshot: WalletSnapshot): HomeMessageData.Disconnected? =
-        if (walletSnapshot.status == Synchronizer.Status.DISCONNECTED) {
-            HomeMessageData.Disconnected
-        } else {
-            null
-        }
-
-    private fun createSyncingMessage(
-        walletSnapshot: WalletSnapshot,
-        syncMessageShownBefore: Boolean,
-        someBalance: Boolean,
-    ): RuntimeMessage? = syncingMessageFor(walletSnapshot, syncMessageShownBefore, someBalance)
 }
+
+private fun Synchronizer.Status.allowsRuntimeMessages() =
+    this != Synchronizer.Status.STOPPED && this != Synchronizer.Status.INITIALIZING
 
 /**
  * Resolves the single [HomeMessageData] to show, applying the MOB-1787 rule that an urgent
