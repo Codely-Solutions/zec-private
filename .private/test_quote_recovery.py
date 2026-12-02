@@ -19,7 +19,8 @@ from hosted_core import funding_claim_state, network_startup_diagnostics
 from hosted_quote_probe import BRIDGE_ARTIFACT, retained_bridge, stage_bridge, stage_quote_apk
 from quote_recovery import (
     ARTIFACTS, OPERATOR_ID, PreclaimReservation, REPOSITORY, WORKFLOW,
-    diagnostic_stage_for_linked_wallet, require_recovery_reservation_archive, require_transient_quote_failure,
+    diagnostic_stage_for_linked_wallet, direct_preparation_matches, require_recovery_reservation_archive,
+    require_transient_quote_failure,
     require_wallet_archive_lifetime, require_wallet_recovery_inputs, resolve, resolve_quotes,
     same_controller_retry, unused_reservation,
     verify_delta, verify_receipt_delta, wallet_log_preclaim_stage,
@@ -45,6 +46,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         # These fixtures exercise run/job decisions. Archive and receipt validation uses separate fixtures.
         self.verify_receipts = self.enterContext(patch.object(hosted_release, 'verify_recovered_receipts'))
         self.enterContext(patch('quote_recovery.verify_receipt_delta'))
+        self.enterContext(patch('quote_recovery.direct_preparation_matches', return_value=True))
 
     def test_only_a_durable_zero_request_cutoff_can_prove_no_post_after_ledger_creation(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -1869,6 +1871,51 @@ class QuoteRecoveryTests(unittest.TestCase):
                                          {'production_id': '71', 'core_id': '72', 'quote_id': '73'})
                         for key in ('core_receipt_id', 'quote_receipt_id', 'run_missing_core', 'previous_reservation'):
                             self.assertNotIn(key, result)
+
+    def test_preparation_repair_refreshes_the_unfunded_harness_and_rejects_a_stale_linked_one(self):
+        states = dict(BUILD_JOBS, publish='skipped', **{
+            WALLET: 'success', RESERVE: 'skipped', PREPARE: 'success', QUOTE: 'success',
+        })
+        original = self.recovery_run(7, OLD, states, [
+            *BUILD_ARTIFACTS, 'hosted-quote-receipt', 'core-direct-candidate', 'hosted-upgrade-receipt',
+        ])
+        jobs = dict(admit_hosted='success', publish='failure', **{
+            WALLET: 'success', RESERVE: 'skipped', PREPARE: 'skipped', QUOTE: 'success',
+        })
+        stale = self.recovery_run(8, MAIN, jobs, ['hosted-upgrade-receipt', 'hosted-quote-receipt'])
+        delta = b'.private/prepare_direct_core.py\0'
+        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_build_candidate'), \
+                patch('quote_recovery.verify_receipt_delta', wraps=verify_receipt_delta), \
+                patch('quote_recovery.direct_preparation_matches', wraps=direct_preparation_matches), \
+                patch('release_inputs.version_code', return_value=42), \
+                patch('acceptance_policy.needs_live_tor_probe', return_value=False), \
+                patch_environment(GITHUB_RUN_ATTEMPT='1'), \
+                patch('funded_reuse.select', return_value={'fixture': 'pair'}), \
+                patch('quote_recovery.git', side_effect=lambda _root, verb, *_:
+                      OLD.encode() if verb == 'merge-base' else delta):
+            metadata = self.recovery_metadata(original, refs=[])
+            result = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+            self.assertEqual(result['reuse_funded'], 'true')
+            self.assertEqual({key: result[key] for key in ('production_id', 'core_id', 'quote_id')},
+                             {'production_id': '71', 'core_id': '72', 'quote_id': '73'})
+            for key in ('prepared_id', 'core_receipt_id', 'run_missing_core', 'previous_reservation'):
+                self.assertNotIn(key, result)
+
+            metadata = self.recovery_metadata(original, stale, refs=[])
+            with self.assertRaisesRegex(ValueError, 'direct preparation from different inputs'):
+                resolve(Path('.'), SOURCE, MAIN, '7', metadata, core_run='8', signing=True)
+
+    def test_direct_preparation_delta_compares_only_the_preparation_job(self):
+        workflow = (Path(__file__).parents[1] / '.github/workflows/hosted-core.yml').read_bytes()
+        workflow = workflow.replace(b'\r\n', b'\n')
+        launcher_only = workflow.replace(b'timeout-minutes: 44', b'timeout-minutes: 45', 1)
+        preparation = workflow.replace(b'timeout-minutes: 38', b'timeout-minutes: 39', 1)
+        shared_defaults = workflow.replace(b'permissions: {}', b'permissions: read-all', 1)
+        for changed, match in ((launcher_only, True), (preparation, False), (shared_defaults, False)):
+            self.assertNotEqual(workflow, changed)
+            with self.subTest(match=match), patch('quote_recovery.git', side_effect=[
+                    b'.github/workflows/hosted-core.yml\0', workflow, changed]):
+                self.assertEqual(direct_preparation_matches(Path('.'), OLD, MAIN), match)
 
     def test_signer_can_keep_replacement_upgrade_after_launcher_repair(self):
         original_jobs = dict(BUILD_JOBS, publish='skipped', **{

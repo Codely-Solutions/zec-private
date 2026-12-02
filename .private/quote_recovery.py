@@ -33,6 +33,12 @@ DIRECT_RECOVERY_PATHS = {
     '.private/prepare_direct_core.py', '.private/test_acceptance_policy.py',
     '.private/test_hosted_release.py', '.private/core-coverage.md',
 }
+DIRECT_PREPARATION_INPUTS = {
+    '.private/acceptance_policy.py', '.private/core-wallet/src/co/electriccoin/zcash/app/CoreWalletAcceptance.kt',
+    '.private/prepare_direct_core.py', '.private/pull_hosted_fixture.sh', '.private/hosted-fixture.json',
+    '.private/hosted_core.py', '.private/hosted_fixture.py', '.private/hosted_release.py',
+    '.private/published_history.py', '.private/release_metadata.py',
+}
 PRECLAIM_DIAGNOSTIC_PATHS = {
     '.private/core_testnet_driver.py',
     '.private/core-wallet/src/co/electriccoin/zcash/app/CoreWalletAcceptance.kt',
@@ -534,6 +540,8 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         require(not history.contains(other), 'Ambiguous original wallet receipts')
         try:
             verify_receipt_delta(root, original, controller, 'Wallet')
+            if approved_upgrade and not direct_preparation_matches(root, original, controller):
+                raise ReceiptInputsChanged('Wallet direct preparation inputs changed')
         except ReceiptInputsChanged:
             if not approved_upgrade or later_build:
                 raise
@@ -581,11 +589,11 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
             history.state('hosted_core / reserve', (None, 'skipped'), attempt=number)
         require_no_reservation(root, source, metadata)
         if not core_run:
-            outputs.update(retained_direct_preparation(history, prepared))
+            outputs.update(retained_direct_preparation(root, history, prepared, controller))
     if approved_upgrade or funded_build_rerun:
         outputs['reuse_funded'] = 'true'
     elif funded and not core_run:
-        outputs.update(funded_recovery_artifacts(root, source, history, metadata))
+        outputs.update(funded_recovery_artifacts(root, source, controller, history, metadata))
         outputs['reuse_funded'] = 'true'
     elif wallet == 'success':
         require(not preclaim_run, 'Passing wallet cannot start a linked claim')
@@ -653,7 +661,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     return outputs
 
 
-def funded_recovery_artifacts(root, source, history, metadata):
+def funded_recovery_artifacts(root, source, controller, history, metadata):
     from hosted_claim import binding, ref_for, verify
     from release_inputs import version_code
 
@@ -682,13 +690,34 @@ def funded_recovery_artifacts(root, source, history, metadata):
         require(len(existing) == 1, 'Expected the original protected funding reservation')
         verify(value, existing[0]['object']['sha'], metadata)
 
-    return retained_direct_preparation(history, prepared)
+    return retained_direct_preparation(root, history, prepared, controller)
 
 
-def retained_direct_preparation(history, prepared):
+def direct_preparation_matches(root, producer, controller):
+    if producer == controller:
+        return True
+    delta = git(root, 'diff', '--no-renames', '--name-only', '-z', producer, controller)
+    changed = set(filter(None, delta.decode().split('\0')))
+    if changed & DIRECT_PREPARATION_INPUTS:
+        return False
+    if HOSTED_CORE_WORKFLOW not in changed:
+        return True
+
+    def prepare_job(revision):
+        workflow = git(root, 'show', f'{revision}:{HOSTED_CORE_WORKFLOW}')
+        jobs = re.findall(rb'(?ms)^  prepare-direct:\n.*?(?=^  [^ ]|^\S|\Z)', workflow)
+        defaults, marker, _ = workflow.partition(b'\njobs:\n')
+        return (defaults, jobs[0]) if marker and len(jobs) == 1 else None
+
+    original, current = prepare_job(producer), prepare_job(controller)
+    return original is not None and original == current
+
+
+def retained_direct_preparation(root, history, prepared, controller):
     candidates = [row for row in history.artifacts if row['name'] == 'core-direct-candidate']
     require(len(candidates) <= 1, 'Expected one original direct preparation artifact')
-    if prepared == 'success' and candidates and candidates[0].get('expired') is False:
+    if (prepared == 'success' and candidates and candidates[0].get('expired') is False
+            and direct_preparation_matches(root, history.run['head_sha'], controller)):
         return {'prepared_id': history.retained('core-direct-candidate', first_attempt=True)[0]}
     return {}
 
@@ -1061,6 +1090,8 @@ def resolve_core(root, source, controller, original, core_run, metadata, *, orig
         require(original_history.state('hosted_core / prepare-direct') == 'success',
                 'Prior upgrade requires a passing direct preparation job')
         prepared_history = original_history
+    require(direct_preparation_matches(root, prepared_history.run['head_sha'], core_controller),
+            'Wallet recovery used direct preparation from different inputs')
     result.update(prepared_id=prepared_history.retained('core-direct-candidate', first_attempt=True)[0],
                   prepared_run=prepared_history.run['id'], prepared_controller=prepared_history.run['head_sha'])
     if funded:
