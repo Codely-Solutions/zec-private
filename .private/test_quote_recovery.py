@@ -135,7 +135,10 @@ class QuoteRecoveryTests(unittest.TestCase):
             'quote': 'does not match the original release APKs',
             'repeated-dispatch': 'fresh dispatch',
             'funded-success': None, 'funded-failure': None, 'funded-signing': None, 'funded-prepared': None,
-            'success-without-funded': 'requires qualified funded reuse',
+            'success-after-build-failure': None,
+            'success-without-build-failure': 'did not recover a failed original APK producer',
+            'success-without-quote': 'Expected one original artifact: hosted-quote-receipt',
+            'success-with-reservation': 'protected funding reservation',
             'funded-downgrade': 'retain the original funded evidence and fixture',
             'funded-other-fixture': 'retain the original funded evidence and fixture',
             'funded-linked': 'cannot use a pre-claim recovery reservation',
@@ -148,9 +151,15 @@ class QuoteRecoveryTests(unittest.TestCase):
             funded = scenario.startswith('funded-')
             signing = scenario.startswith('funded-signing')
             run['conclusion'] = 'failure' if scenario == 'funded-failure' or not (
-                funded or scenario == 'success-without-funded') else 'success'
+                funded or scenario.startswith('success-')) else 'success'
             if run['conclusion'] == 'success':
                 second[3] = job('publish', 2, 'skipped')
+            if scenario.startswith('success-') and scenario != 'success-without-build-failure':
+                first.append(job('testnet_apk / testnet', 1, 'failure'))
+            if scenario == 'success-without-quote':
+                artifacts.pop()
+            if scenario == 'success-with-reservation':
+                claims = [dict(ref='refs/heads/testnet-claims/release-42')]
             if scenario in ('claim', 'repeated-link', 'funded-signing-reservation'):
                 claims = [dict(ref='refs/heads/testnet-claims/release-42-preclaim-recovery')]
             elif scenario == 'linked':

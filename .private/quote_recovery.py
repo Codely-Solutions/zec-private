@@ -141,7 +141,6 @@ def rerun_before_wallet(root, source, controller, run, latest_jobs, metadata, *,
         require(select(source, controller, metadata, root=root) == original_funded,
                 'Build rerun recovery must retain the original funded evidence and fixture')
     else:
-        require(run['conclusion'] == 'failure', 'Successful build rerun requires qualified funded reuse')
         verify_delta(root, source, original, controller)
     run_id = str(run['id'])
     jobs_by_attempt = {}
@@ -163,6 +162,14 @@ def rerun_before_wallet(root, source, controller, run, latest_jobs, metadata, *,
         require(publisher is not None and stopped_unpublished(publisher),
                 'Original attempt does not prove signing and publication stopped')
         jobs_by_attempt[number] = names
+
+    if original_funded is None and run['conclusion'] == 'success':
+        initial = jobs_by_attempt[1]
+        build_jobs = (job for key, (_, job) in RERUN_PRODUCERS.items() if key != 'quote_receipt_id')
+        require(any(initial.get(job, {}).get('conclusion') == 'failure' for job in build_jobs),
+                'Successful rerun did not recover a failed original APK producer')
+        require(jobs_by_attempt[run['run_attempt']]['build / publish']['conclusion'] == 'skipped',
+                'Successful rerun must have skipped publication')
 
     artifacts = metadata.pages(f'/actions/runs/{run_id}/artifacts', 'artifacts')
     require(not any(row['name'] in ('hosted-core-receipt', 'hosted-upgrade-receipt')
