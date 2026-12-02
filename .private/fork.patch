@@ -67320,60 +67320,63 @@ index e9705b8e7..c1f3fdc00 100644
 +
 +    internal fun observeSendReview() = observeNullable().map { it as? SendTransactionProposal }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveSeedMismatchUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveSeedMismatchUseCase.kt
-index 546900ef8..9b0cd9881 100644
+index 546900ef8..818bca8e0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveSeedMismatchUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveSeedMismatchUseCase.kt
 @@ -3,0 +4 @@ import co.electriccoin.zcash.spackle.Twig
 +import co.electriccoin.zcash.ui.LaunchNavigationRequests
 @@ -4,0 +6 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -8 +10,4 @@ import kotlinx.coroutines.CancellationException
+@@ -8 +10,3 @@ import kotlinx.coroutines.CancellationException
 -import kotlinx.coroutines.flow.filter
-+import kotlinx.coroutines.channels.Channel
-+import kotlinx.coroutines.coroutineScope
-+import kotlinx.coroutines.flow.collect
-+import kotlinx.coroutines.launch
-@@ -13,2 +18 @@ import kotlinx.coroutines.flow.filter
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.isActive
+@@ -11,4 +15,2 @@ import kotlinx.coroutines.flow.filter
+- * Runs [RecoverFromSeedMismatchUseCase] whenever [SynchronizerProvider.isSeedMismatch] flips to `true`.
+- * Collects forever and is launched once from the application class, so recovery does not depend on the
 - * UI lifecycle. A terminal [SeedMismatchRecoveryException] is routed to the error screen; other failures
 - * are logged and the collector keeps running.
-+ * UI lifecycle. A persistent mismatch offers help for the initiating wallet.
-@@ -19,0 +24,2 @@ class ObserveSeedMismatchUseCase(
++ * Observes the SDK for mismatch episodes independently of the UI lifecycle. A repeated mismatch after
++ * the stored wallet was reread offers help for the initiating wallet.
+@@ -19,0 +22,2 @@ class ObserveSeedMismatchUseCase(
 +    private val launchNavigation: LaunchNavigationRequests,
 +    private val walletWriteAccess: WalletWriteAccess,
-@@ -21,4 +27,9 @@ class ObserveSeedMismatchUseCase(
--    suspend operator fun invoke() {
+@@ -22,3 +26,8 @@ class ObserveSeedMismatchUseCase(
 -        synchronizerProvider.isSeedMismatch
 -            .filter { it }
 -            .collect { runRecovery() }
-+    suspend operator fun invoke(): Unit = coroutineScope {
-+        val signals = Channel<Long>(Channel.CONFLATED)
-+        launch {
-+            // Withdrawing the SDK input clears the old coordinator's signal during a recovery.
-+            synchronizerProvider.isSeedMismatch.collect { if (it) signals.trySend(walletWriteAccess.token()) }
++        val mismatch = synchronizerProvider.isSeedMismatch
++        while (currentCoroutineContext().isActive) {
++            mismatch.first { it }
++            val reopened = runRecovery(walletWriteAccess.token())
++            // A successful read retry already witnessed the clear. Collect afresh so a new true
++            // is visible even when the SDK's StateFlow conflates the intervening false.
++            if (!reopened) mismatch.first { !it }
 +        }
-+        for (token in signals) {
-+            if (synchronizerProvider.isSeedMismatch.value) runRecovery(token)
-+        }
-@@ -28 +39,3 @@ class ObserveSeedMismatchUseCase(
+@@ -28,3 +37,7 @@ class ObserveSeedMismatchUseCase(
 -    private suspend fun runRecovery() {
-+    private suspend fun runRecovery(token: Long) {
-+        val stillApplies = { walletWriteAccess.permits(token) }
-+        if (!stillApplies()) return
-@@ -30 +43,2 @@ class ObserveSeedMismatchUseCase(
+-        try {
 -            recoverFromSeedMismatch()
-+            recoverFromSeedMismatch(token)
-+            launchNavigation.updateSeedRecoveryError(null, stillApplies)
-@@ -33,3 +46,0 @@ class ObserveSeedMismatchUseCase(
++    private suspend fun runRecovery(token: Long): Boolean {
++        val stillApplies = { walletWriteAccess.permits(token) }
++        if (!stillApplies()) return false
++        return try {
++            recoverFromSeedMismatch(token).also {
++                launchNavigation.updateSeedRecoveryError(null, stillApplies)
++            }
+@@ -33,3 +45,0 @@ class ObserveSeedMismatchUseCase(
 -        } catch (e: SeedMismatchRecoveryException) {
 -            Twig.error(e) { "Seed-mismatch recovery failed, retries exhausted" }
 -            navigateToError(ErrorArgs.General(e))
-@@ -37 +48,5 @@ class ObserveSeedMismatchUseCase(
+@@ -37 +47,6 @@ class ObserveSeedMismatchUseCase(
 -            Twig.error(e) { "Seed-mismatch recovery failed" }
 +            Twig.error { "Seed-mismatch recovery failed (${e.javaClass.simpleName})" }
 +            if (stillApplies()) {
 +                val failure = navigateToError.stage(ErrorArgs.SeedRecoveryFailed)
 +                launchNavigation.updateSeedRecoveryError(failure, stillApplies)
 +            }
++            false
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnAddressScannedUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnAddressScannedUseCase.kt
 index e9a9371db..5d1b10eb8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnAddressScannedUseCase.kt
@@ -68577,7 +68580,7 @@ index eb7d61b0d..158090118 100644
 +        ?.takeIf { item.intent == null && item.uri == null && item.htmlText == null }
 +        ?.let { ClipboardTextIdentity(description.timestamp, description.label?.toString(), it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RecoverFromSeedMismatchUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RecoverFromSeedMismatchUseCase.kt
-index 4ed2d4b85..f1814a32e 100644
+index 4ed2d4b85..175477b94 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RecoverFromSeedMismatchUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RecoverFromSeedMismatchUseCase.kt
 @@ -3,4 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -68606,9 +68609,10 @@ index 4ed2d4b85..f1814a32e 100644
 -    private val walletCoordinator: WalletCoordinator,
 +    private val sdkRecovery: WalletSeedRecovery,
 +    private val walletWriteAccess: WalletWriteAccess,
-@@ -25,25 +13,9 @@ class RecoverFromSeedMismatchUseCase(
+@@ -25 +13 @@ class RecoverFromSeedMismatchUseCase(
 -    private var failedAttempts = 0
--
++    private var attemptedVersion: Long? = null
+@@ -27,31 +15,4 @@ class RecoverFromSeedMismatchUseCase(
 -    @Suppress("ThrowsCount")
 -    suspend operator fun invoke() {
 -        val wallet = persistableWalletProvider.getPersistableWallet() ?: return
@@ -68632,16 +68636,7 @@ index 4ed2d4b85..f1814a32e 100644
 -                        "(attempt $failedAttempts/$MAX_RECOVERY_ATTEMPTS)"
 -                }
 -                throw SeedMismatchRecoveryException(failedAttempts)
-+    private var attemptedVersion: Long? = null
-+
-+    suspend operator fun invoke(version: Long) {
-+        if (!walletWriteAccess.permits(version) || persistableWalletProvider.getPersistableWallet() == null) return
-+        walletWriteAccess.withSdkRecovery(version) {
-+            if (attemptedVersion == version) throw SeedMismatchRecoveryException()
-+            val reopened = sdkRecovery.reopen({ walletWriteAccess.permits(version) }) {
-+                attemptedVersion = version
-+                persistableWalletProvider.retryRead()
-@@ -51,7 +23,2 @@ class RecoverFromSeedMismatchUseCase(
+-            }
 -        if (!erased) {
 -            failedAttempts += 1
 -            Twig.error {
@@ -68649,9 +68644,11 @@ index 4ed2d4b85..f1814a32e 100644
 -                    "(attempt $failedAttempts/$MAX_RECOVERY_ATTEMPTS)"
 -            }
 -            throw SeedMismatchRecoveryException(failedAttempts)
-+            if (reopened != null) attemptedVersion = version
-+            if (reopened == false) throw SeedMismatchRecoveryException()
-@@ -59,18 +25,0 @@ class RecoverFromSeedMismatchUseCase(
++    /** Returns whether the SDK acknowledged withdrawal and a fresh encrypted read was requested. */
++    suspend operator fun invoke(version: Long): Boolean {
++        if (!walletWriteAccess.permits(version) || persistableWalletProvider.getPersistableWallet() == null) {
++            return false
+@@ -59,8 +20,5 @@ class RecoverFromSeedMismatchUseCase(
 -
 -        failedAttempts = 0
 -
@@ -68660,7 +68657,12 @@ index 4ed2d4b85..f1814a32e 100644
 -            Twig.error {
 -                "Seed-mismatch recovery: skipping store() — the persisted wallet changed during the erase " +
 -                    "(cleared by a concurrent Reset Zashi, or replaced by a concurrent wallet restore)"
--            }
++        return walletWriteAccess.withSdkRecovery(version) {
++            if (attemptedVersion == version) throw SeedMismatchRecoveryException()
++            val reopened = sdkRecovery.reopen({ walletWriteAccess.permits(version) }) {
++                attemptedVersion = version
++                persistableWalletProvider.retryRead()
+@@ -68,9 +26,4 @@ class RecoverFromSeedMismatchUseCase(
 -            return
 -        }
 -
@@ -68670,7 +68672,11 @@ index 4ed2d4b85..f1814a32e 100644
 -    companion object {
 -        private const val MAX_RECOVERY_ATTEMPTS = 3
 -        private val ERASE_TIMEOUT = 30.seconds
-@@ -80,14 +29 @@ class RecoverFromSeedMismatchUseCase(
++            if (reopened != null) attemptedVersion = version
++            if (reopened == false) throw SeedMismatchRecoveryException()
++            reopened == true
++        } ?: false
+@@ -80,14 +33 @@ class RecoverFromSeedMismatchUseCase(
 -/**
 - * Wallet identity is network plus seed phrase. `walletInitMode` is excluded because it is not serialized
 - * and reflects process state rather than identity.
@@ -115169,57 +115175,56 @@ index 5479877f8..30b13ab5b 100644
 -        isSwapRefundWarningDismissed: FakeIsSwapRefundWarningDismissedStorageProvider =
 +        isSwapRefundWarningDismissed: IsSwapRefundWarningDismissedStorageProvider =
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveSeedMismatchUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveSeedMismatchUseCaseTest.kt
-index 638b04663..05b067c8e 100644
+index 638b04663..41bd07381 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveSeedMismatchUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ObserveSeedMismatchUseCaseTest.kt
-@@ -2,0 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
-+import cash.z.ecc.android.sdk.fixture.WalletFixture
-+import cash.z.ecc.android.sdk.model.PersistableWallet
-+import cash.z.ecc.android.sdk.model.SeedPhrase
-+import cash.z.ecc.android.sdk.model.ZcashNetwork
-+import cash.z.ecc.android.sdk.WalletInitMode
+@@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.usecase
 +import co.electriccoin.zcash.ui.LaunchNavigationRequests
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -3,0 +11 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+@@ -3,0 +7,2 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -4,0 +13 @@ import co.electriccoin.zcash.ui.screen.error.ErrorArgs
++import co.electriccoin.zcash.ui.common.provider.seedRecoveryFixture
+@@ -4,0 +10 @@ import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 +import co.electriccoin.zcash.ui.screen.error.ErrorRoute
-@@ -10 +19,5 @@ import io.mockk.mockk
--import io.mockk.verify
+@@ -10,0 +17,5 @@ import io.mockk.verify
 +import kotlin.test.assertFalse
 +import kotlin.test.assertIs
 +import kotlin.test.assertEquals
 +import kotlin.test.assertTrue
 +import kotlin.test.Test
-@@ -11,0 +25 @@ import kotlinx.coroutines.CancellationException
+@@ -11,0 +23 @@ import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CompletableDeferred
-@@ -17,2 +30,0 @@ import kotlinx.coroutines.test.runTest
+@@ -17,2 +28,0 @@ import kotlinx.coroutines.test.runTest
 -import kotlin.test.Test
 -import kotlin.test.assertTrue
-@@ -23 +35 @@ import kotlin.test.assertTrue
+@@ -21,3 +31,2 @@ import kotlin.test.assertTrue
+- * MOB-1397: [ObserveSeedMismatchUseCase] runs recovery on every `true` flip of
+- * [SynchronizerProvider.isSeedMismatch], keeps collecting after a failed recovery, and routes a terminal
 - * [SeedMismatchRecoveryException] to the error screen.
-+ * recovery failure to the error screen.
-@@ -33 +45,3 @@ class ObserveSeedMismatchUseCaseTest {
++ * Seed recovery retries the stored wallet once, continues observing SDK state, and offers Support
++ * for the current wallet after a terminal recovery failure.
+@@ -33 +42,3 @@ class ObserveSeedMismatchUseCaseTest {
 -    private val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
 +    private val navigateToError = NavigateToErrorUseCase(mockk())
 +    private val launchNavigation = LaunchNavigationRequests()
 +    private val walletWriteAccess = WalletWriteAccess()
-@@ -39,0 +54,2 @@ class ObserveSeedMismatchUseCaseTest {
+@@ -39,0 +51,2 @@ class ObserveSeedMismatchUseCaseTest {
 +            launchNavigation = launchNavigation,
 +            walletWriteAccess = walletWriteAccess,
-@@ -45 +61 @@ class ObserveSeedMismatchUseCaseTest {
+@@ -45 +58 @@ class ObserveSeedMismatchUseCaseTest {
 -            coEvery { recoverFromSeedMismatch() } returns Unit
-+            coEvery { recoverFromSeedMismatch(any()) } returns Unit
-@@ -52 +68 @@ class ObserveSeedMismatchUseCaseTest {
++            coEvery { recoverFromSeedMismatch(any()) } returns false
+@@ -52 +65 @@ class ObserveSeedMismatchUseCaseTest {
 -            coVerify(exactly = 1) { recoverFromSeedMismatch() }
 +            coVerify(exactly = 1) { recoverFromSeedMismatch(any()) }
-@@ -56 +72 @@ class ObserveSeedMismatchUseCaseTest {
+@@ -56 +69 @@ class ObserveSeedMismatchUseCaseTest {
 -    fun recoveryFailureIsLoggedAndDoesNotCrashTheCollector() =
 +    fun recoveryFailureQueuesSupportAndDoesNotCrashTheCollector() =
-@@ -58 +74 @@ class ObserveSeedMismatchUseCaseTest {
+@@ -58 +71 @@ class ObserveSeedMismatchUseCaseTest {
 -            coEvery { recoverFromSeedMismatch() } throws RuntimeException("erase failed")
 +            coEvery { recoverFromSeedMismatch(any()) } throws RuntimeException("reopen failed")
-@@ -69,2 +85,5 @@ class ObserveSeedMismatchUseCaseTest {
+@@ -69,2 +82,5 @@ class ObserveSeedMismatchUseCaseTest {
 -            coVerify(exactly = 2) { recoverFromSeedMismatch() }
 -            verify(exactly = 0) { navigateToError(any(), any()) }
 +            coVerify(exactly = 2) { recoverFromSeedMismatch(any()) }
@@ -115227,7 +115232,7 @@ index 638b04663..05b067c8e 100644
 +                listOf(LaunchNavigationRequests.Kind.SEED_RECOVERY_ERROR),
 +                launchNavigation.changes.value.map { it.kind },
 +            )
-@@ -74,6 +93,6 @@ class ObserveSeedMismatchUseCaseTest {
+@@ -74,6 +90,6 @@ class ObserveSeedMismatchUseCaseTest {
 -    fun terminalFailureRoutesToNavigateToError() =
 -        runTest {
 -            val exception = SeedMismatchRecoveryException(3)
@@ -115240,7 +115245,7 @@ index 638b04663..05b067c8e 100644
 +        launchNavigation.requestGiftScan()
 +        backgroundScope.launch { useCase() }
 +        runCurrent()
-@@ -81,2 +100,15 @@ class ObserveSeedMismatchUseCaseTest {
+@@ -81,2 +97,40 @@ class ObserveSeedMismatchUseCaseTest {
 -            isSeedMismatchState.value = true
 -            runCurrent()
 +        isSeedMismatchState.value = true
@@ -115258,8 +115263,7 @@ index 638b04663..05b067c8e 100644
 +            attempts++
 +            accepts
 +        }
-@@ -84 +116,27 @@ class ObserveSeedMismatchUseCaseTest {
--            verify(exactly = 1) { navigateToError(ErrorArgs.General(exception), any()) }
++
 +        tryDelivery()
 +        assertEquals(0, attempts)
 +        unlocked = true
@@ -115284,31 +115288,37 @@ index 638b04663..05b067c8e 100644
 +        runCurrent()
 +        assertFalse(launchNavigation.changes.value.isEmpty())
 +        walletWriteAccess.beginReset()
-+
+@@ -84 +138,2 @@ class ObserveSeedMismatchUseCaseTest {
+-            verify(exactly = 1) { navigateToError(ErrorArgs.General(exception), any()) }
 +        launchNavigation.deliver(walletReady = true, hasAppAccess = { true }) { _, _ ->
 +            error("A previous wallet's failure must not be presented")
-@@ -85,0 +144,2 @@ class ObserveSeedMismatchUseCaseTest {
+@@ -85,0 +141,2 @@ class ObserveSeedMismatchUseCaseTest {
 +        assertTrue(launchNavigation.changes.value.isEmpty())
 +    }
-@@ -89 +149 @@ class ObserveSeedMismatchUseCaseTest {
+@@ -89 +146 @@ class ObserveSeedMismatchUseCaseTest {
 -     * [recoveryFailureIsLoggedAndDoesNotCrashTheCollector] a further flip must not retrigger recovery.
 +     * [recoveryFailureQueuesSupportAndDoesNotCrashTheCollector] a further flip must not retrigger recovery.
-@@ -94 +154 @@ class ObserveSeedMismatchUseCaseTest {
+@@ -94 +151 @@ class ObserveSeedMismatchUseCaseTest {
 -            coEvery { recoverFromSeedMismatch() } throws CancellationException("cancelled")
 +            coEvery { recoverFromSeedMismatch(any()) } throws CancellationException("cancelled")
-@@ -106,2 +166,2 @@ class ObserveSeedMismatchUseCaseTest {
+@@ -106,2 +163,2 @@ class ObserveSeedMismatchUseCaseTest {
 -            coVerify(exactly = 1) { recoverFromSeedMismatch() }
 -            verify(exactly = 0) { navigateToError(any(), any()) }
 +            coVerify(exactly = 1) { recoverFromSeedMismatch(any()) }
 +            assertTrue(launchNavigation.changes.value.isEmpty())
-@@ -108,0 +169,24 @@ class ObserveSeedMismatchUseCaseTest {
+@@ -108,0 +166,57 @@ class ObserveSeedMismatchUseCaseTest {
 +
 +    @Test
 +    fun renewedMismatchWhileRereadingProducesOneSupportRoute() = runTest {
 +        val pending = CompletableDeferred<Unit>()
 +        var reads = 0
 +        coEvery { recoverFromSeedMismatch(any()) } coAnswers {
-+            if (++reads == 1) pending.await() else throw SeedMismatchRecoveryException()
++            if (++reads == 1) {
++                pending.await()
++                true
++            } else {
++                throw SeedMismatchRecoveryException()
++            }
 +        }
 +        backgroundScope.launch { useCase() }
 +        runCurrent()
@@ -115325,6 +115335,34 @@ index 638b04663..05b067c8e 100644
 +        assertEquals(2, reads)
 +        assertEquals(listOf(LaunchNavigationRequests.Kind.SEED_RECOVERY_ERROR),
 +            launchNavigation.changes.value.map { it.kind })
++    }
++
++    @Test
++    fun renewedMismatchStillOffersSupportWhenTheClearIsConflated() = runTest {
++        val walletProvider = mockk<PersistableWalletProvider> {
++            coEvery { getPersistableWallet() } returns mockk()
++            every { retryRead() } answers { isSeedMismatchState.value = true }
++        }
++        val sdkRecovery = seedRecoveryFixture {
++            isSeedMismatchState.value = false
++            true
++        }
++        val recovery = RecoverFromSeedMismatchUseCase(walletProvider, sdkRecovery, walletWriteAccess)
++        val observe = ObserveSeedMismatchUseCase(
++            synchronizerProvider, recovery, navigateToError, launchNavigation, walletWriteAccess,
++        )
++        backgroundScope.launch { observe() }
++        runCurrent()
++
++        isSeedMismatchState.value = true
++        runCurrent()
++
++        verify(exactly = 1) { walletProvider.retryRead() }
++        assertTrue(isSeedMismatchState.value)
++        assertEquals(
++            listOf(LaunchNavigationRequests.Kind.SEED_RECOVERY_ERROR),
++            launchNavigation.changes.value.map { it.kind },
++        )
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateUseCaseTest.kt
 index 180f68307..0bfca0776 100644

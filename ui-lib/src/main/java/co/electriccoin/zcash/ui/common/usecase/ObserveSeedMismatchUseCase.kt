@@ -7,15 +7,13 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 
 /**
- * Runs [RecoverFromSeedMismatchUseCase] whenever [SynchronizerProvider.isSeedMismatch] flips to `true`.
- * Collects forever and is launched once from the application class, so recovery does not depend on the
- * UI lifecycle. A persistent mismatch offers help for the initiating wallet.
+ * Observes the SDK for mismatch episodes independently of the UI lifecycle. A repeated mismatch after
+ * the stored wallet was reread offers help for the initiating wallet.
  */
 class ObserveSeedMismatchUseCase(
     private val synchronizerProvider: SynchronizerProvider,
@@ -24,24 +22,25 @@ class ObserveSeedMismatchUseCase(
     private val launchNavigation: LaunchNavigationRequests,
     private val walletWriteAccess: WalletWriteAccess,
 ) {
-    suspend operator fun invoke(): Unit = coroutineScope {
-        val signals = Channel<Long>(Channel.CONFLATED)
-        launch {
-            // Withdrawing the SDK input clears the old coordinator's signal during a recovery.
-            synchronizerProvider.isSeedMismatch.collect { if (it) signals.trySend(walletWriteAccess.token()) }
-        }
-        for (token in signals) {
-            if (synchronizerProvider.isSeedMismatch.value) runRecovery(token)
+    suspend operator fun invoke() {
+        val mismatch = synchronizerProvider.isSeedMismatch
+        while (currentCoroutineContext().isActive) {
+            mismatch.first { it }
+            val reopened = runRecovery(walletWriteAccess.token())
+            // A successful read retry already witnessed the clear. Collect afresh so a new true
+            // is visible even when the SDK's StateFlow conflates the intervening false.
+            if (!reopened) mismatch.first { !it }
         }
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun runRecovery(token: Long) {
+    private suspend fun runRecovery(token: Long): Boolean {
         val stillApplies = { walletWriteAccess.permits(token) }
-        if (!stillApplies()) return
-        try {
-            recoverFromSeedMismatch(token)
-            launchNavigation.updateSeedRecoveryError(null, stillApplies)
+        if (!stillApplies()) return false
+        return try {
+            recoverFromSeedMismatch(token).also {
+                launchNavigation.updateSeedRecoveryError(null, stillApplies)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -50,6 +49,7 @@ class ObserveSeedMismatchUseCase(
                 val failure = navigateToError.stage(ErrorArgs.SeedRecoveryFailed)
                 launchNavigation.updateSeedRecoveryError(failure, stillApplies)
             }
+            false
         }
     }
 }

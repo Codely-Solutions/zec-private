@@ -12,9 +12,12 @@ class RecoverFromSeedMismatchUseCase(
 ) {
     private var attemptedVersion: Long? = null
 
-    suspend operator fun invoke(version: Long) {
-        if (!walletWriteAccess.permits(version) || persistableWalletProvider.getPersistableWallet() == null) return
-        walletWriteAccess.withSdkRecovery(version) {
+    /** Returns whether the SDK acknowledged withdrawal and a fresh encrypted read was requested. */
+    suspend operator fun invoke(version: Long): Boolean {
+        if (!walletWriteAccess.permits(version) || persistableWalletProvider.getPersistableWallet() == null) {
+            return false
+        }
+        return walletWriteAccess.withSdkRecovery(version) {
             if (attemptedVersion == version) throw SeedMismatchRecoveryException()
             val reopened = sdkRecovery.reopen({ walletWriteAccess.permits(version) }) {
                 attemptedVersion = version
@@ -22,7 +25,8 @@ class RecoverFromSeedMismatchUseCase(
             }
             if (reopened != null) attemptedVersion = version
             if (reopened == false) throw SeedMismatchRecoveryException()
-        }
+            reopened == true
+        } ?: false
     }
 }
 
