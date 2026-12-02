@@ -267,7 +267,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ScanArgs> { ScanZashiAddressScreen(it.toRoute(), it.id) }
         composable(NavigationTargets.EXPORT_PRIVATE_DATA) { WrapExportPrivateData(it.id) }
         composable<ExportVKArgs> { ExportVKScreen(it.id) }
-        dialogComposable<ExportVKConfirmArgs> { ExportVKConfirmScreen(it.toRoute()) }
+        dialogComposable<ExportVKConfirmArgs> { ExportVKConfirmScreen(it.toRoute(), it.id) }
         composable<VKDetailArgs> { VKDetailScreen(it.toRoute(), it.id) }
         composable(NavigationTargets.NOT_ENOUGH_SPACE) {
             WrapNotEnoughSpace(
@@ -318,7 +318,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<ErrorDialog> { AndroidErrorDialog(it.toRoute()) }
         dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it.toRoute()) }
         dialogComposable<ExchangeRateUnavailableArgs> { ExchangeRateUnavailableScreen(it.id) }
-        dialogComposable<SyncErrorArgs> { SyncErrorScreen(it.toRoute()) }
+        dialogComposable<SyncErrorArgs> { SyncErrorScreen(it.toRoute(), it.id) }
         dialogComposable<SpendableBalanceArgs> { SpendableBalanceScreen(it.id) }
         dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen() }
         composable<CrashReportOptIn> { AndroidCrashReportOptIn() }

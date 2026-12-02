@@ -10,8 +10,8 @@ import org.koin.core.parameter.parametersOf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ExportVKConfirmScreen(args: ExportVKConfirmArgs) {
-    val vm = koinViewModel<ExportVKConfirmVM> { parametersOf(args) }
+fun ExportVKConfirmScreen(args: ExportVKConfirmArgs, sourceEntryId: String) {
+    val vm = koinViewModel<ExportVKConfirmVM> { parametersOf(args, sourceEntryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     ExportVKConfirmView(state = state)
 }

@@ -31,6 +31,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -76,16 +77,16 @@ class ExportVKConfirmVMTest {
             val vm = startedVm()
 
             assertEquals(3, requireNotNull(vm.state.value).checkboxes.size)
-            assertFalse(requireNotNull(vm.state.value).exportButton.isEnabled)
+            assertFalse(requireNotNull(requireNotNull(vm.state.value).exportButton).isEnabled)
 
             check(vm, 0)
             check(vm, 1)
-            assertFalse(requireNotNull(vm.state.value).exportButton.isEnabled)
+            assertFalse(requireNotNull(requireNotNull(vm.state.value).exportButton).isEnabled)
 
             check(vm, 2)
             val state = requireNotNull(vm.state.value)
             assertTrue(state.checkboxes.all { it.isChecked })
-            assertTrue(state.exportButton.isEnabled)
+            assertTrue(requireNotNull(state.exportButton).isEnabled)
         }
 
     @Test
@@ -100,7 +101,7 @@ class ExportVKConfirmVMTest {
 
             val state = requireNotNull(vm.state.value)
             assertEquals(listOf(true, false, true), state.checkboxes.map { it.isChecked })
-            assertFalse(state.exportButton.isEnabled)
+            assertFalse(requireNotNull(state.exportButton).isEnabled)
         }
 
     @Test
@@ -112,7 +113,7 @@ class ExportVKConfirmVMTest {
             check(vm, 1)
             check(vm, 2)
 
-            requireNotNull(vm.state.value).exportButton.onClick()
+            requireNotNull(requireNotNull(vm.state.value).exportButton).onClick()
 
             assertEquals(
                 ExportVKArgs::class to listOf<Any>(VKDetailArgs(VKType.FULL, "review-id")), router.replacedFrom.single()
@@ -140,13 +141,15 @@ class ExportVKConfirmVMTest {
         val ownerStillCurrent = MutableStateFlow(true)
         val vm = startedVm(router, ownerStillCurrent)
         repeat(3) { check(vm, it) }
-        val previous = requireNotNull(vm.state.value).exportButton
+        val previous = requireNotNull(requireNotNull(vm.state.value).exportButton)
         assertTrue(previous.isEnabled)
 
         ownerStillCurrent.value = false
         previous.onClick()
         advanceUntilIdle()
-        assertFalse(requireNotNull(vm.state.value).exportButton.isEnabled)
+        val unavailable = requireNotNull(vm.state.value)
+        assertNull(unavailable.exportButton)
+        assertTrue(unavailable.checkboxes.isEmpty())
         assertTrue(router.replacedFrom.isEmpty())
     }
 

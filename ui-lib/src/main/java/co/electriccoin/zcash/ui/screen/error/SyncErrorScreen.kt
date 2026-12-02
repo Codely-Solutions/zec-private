@@ -13,14 +13,14 @@ import org.koin.core.parameter.parametersOf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun SyncErrorScreen(route: SyncErrorArgs) {
+internal fun SyncErrorScreen(route: SyncErrorArgs, sourceEntryId: String) {
     val useCase = koinInject<NavigateToErrorUseCase>()
     val args = useCase.argsFor(route) as? ErrorArgs.SyncError
     if (args == null) {
         UnavailableErrorView()
         return
     }
-    val vm = koinViewModel<SyncErrorVM> { parametersOf(args, route) }
+    val vm = koinViewModel<SyncErrorVM> { parametersOf(args, route, sourceEntryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     SyncErrorView(state = state)
 }

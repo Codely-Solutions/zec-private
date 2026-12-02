@@ -51,6 +51,8 @@ interface SynchronizerProvider {
 
     fun isCurrentEngine(engine: Synchronizer): Boolean = synchronizer.value === engine
 
+    val currentEngineFailure: EngineFailure? get() = null
+
     /** True after wallet-global activity for this engine's observed synced state was recorded. */
     fun hasRecordedSync(engine: Synchronizer): Boolean = false
 
@@ -69,6 +71,11 @@ interface SynchronizerProvider {
     fun resetSynchronizer()
 }
 
+data class EngineFailure(val engine: Synchronizer, val failure: SynchronizerError)
+
+internal fun SynchronizerProvider.engineForError(failure: SynchronizerError): Synchronizer? =
+    currentEngineFailure?.takeIf { it.failure === failure }?.engine
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class SynchronizerProviderImpl(
     private val walletCoordinator: WalletCoordinator,
@@ -85,9 +92,9 @@ class SynchronizerProviderImpl(
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
     provisioning: WalletProvisioning? = null,
 ) : SynchronizerProvider {
-    private val engineError = MutableStateFlow<SynchronizerError?>(null)
+    private val engineError = MutableStateFlow<EngineFailure?>(null)
     override val error = combine(engineError, migrationSyncGate.error) { engine, migration ->
-        migration ?: engine
+        migration ?: engine?.failure
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
     override val isSeedMismatch: StateFlow<Boolean> = walletCoordinator.isSeedMismatch
@@ -99,6 +106,9 @@ class SynchronizerProviderImpl(
 
     override fun isCurrentEngine(engine: Synchronizer): Boolean =
         coordinatorEngine === engine && rebuildingEngine?.get() !== engine
+
+    override val currentEngineFailure: EngineFailure?
+        get() = engineError.value?.takeIf { isCurrentEngine(it.engine) }
 
     @Volatile
     private var recordedSync: SyncObservation? = null
@@ -121,9 +131,11 @@ class SynchronizerProviderImpl(
 
                         launch {
                             pipeline.collect { new ->
-                                engineError.update { new }
+                                engineError.value = new?.let { EngineFailure(synchronizer, it) }
                             }
                         }
+                    } else {
+                        engineError.value = null
                     }
 
                     send(synchronizer)

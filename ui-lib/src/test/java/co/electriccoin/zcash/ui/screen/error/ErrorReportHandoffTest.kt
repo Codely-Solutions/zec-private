@@ -2,7 +2,11 @@ package co.electriccoin.zcash.ui.screen.error
 
 import android.content.Intent
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavBackStackEntry
+import cash.z.ecc.android.sdk.Synchronizer
+import co.electriccoin.lightwallet.client.model.ResponseException
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -13,7 +17,10 @@ import co.electriccoin.zcash.ui.common.model.MutableLce
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.EngineFailure
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
@@ -61,6 +68,81 @@ import kotlin.test.assertTrue
 @Config(sdk = [34])
 @OptIn(ExperimentalCoroutinesApi::class)
 class ErrorReportHandoffTest {
+    @Test
+    fun syncRetryWaitsForBroadcastAndOnlyRebuildsTheOriginalEngineFromItsEntry() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            for (change in SyncRecoveryChange.entries) verifySyncRetry(change)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private suspend fun TestScope.verifySyncRetry(change: SyncRecoveryChange) {
+        val access = WalletTransportAccess()
+        val onDrained = access.whileOperating { it.retainUntilDrain() }
+        val entry = ActiveNavigationEntry("sync-error", null)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val commands = mutableListOf<NavigationCommand.ForEntry>()
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns active
+            every { custom(any()) } answers {
+                commands += firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(null) as NavigationCommand.ForEntry
+            }
+        }
+        val session = AppAccessSession().apply { unlock() }
+        val accounts = mockk<AccountDataSource> { every { selectedAccount } returns MutableStateFlow(null) }
+        val permission = WalletReportAccess(
+            session, WalletWriteAccess(), ObserveSelectedWalletAccountUseCase(accounts), router
+        )
+        val exception = mockk<ResponseException> {
+            every { code } returns 503
+            every { cause } returns null
+        }
+        val failure = SynchronizerError.Processor(exception)
+        val args = ErrorArgs.SyncError(failure)
+        val owner = NavigateToErrorUseCase(router)
+        val route = owner.stage(args)
+        assertTrue(route is SyncErrorArgs)
+        val engine = mockk<Synchronizer>()
+        var errorEngine = engine
+        val provider = mockk<SynchronizerProvider>(relaxed = true) {
+            every { currentEngineFailure } answers { EngineFailure(errorEngine, failure) }
+        }
+        val vm = SyncErrorVM(
+            args, router, mockk(), provider, mockk<IsTorEnabledUseCase> { every { observe() } returns flowOf(false) },
+            owner, permission, access, route, entry.id,
+        )
+        val states = backgroundScope.launch { vm.state.collect {} }
+        try {
+            runCurrent()
+            vm.state.value.tryAgain.onClick()
+            runCurrent()
+            verify(exactly = 0) { provider.resetSynchronizer() }
+            assertTrue(commands.isEmpty())
+            when (change) {
+                SyncRecoveryChange.ENGINE -> errorEngine = mockk()
+                SyncRecoveryChange.ENTRY -> active.value = ActiveNavigationEntry("other", null)
+                SyncRecoveryChange.LOCK -> session.lock()
+                SyncRecoveryChange.NONE -> Unit
+            }
+            onDrained()
+            runCurrent()
+            val expected = if (change == SyncRecoveryChange.NONE) 1 else 0
+            verify(exactly = expected) { provider.resetSynchronizer() }
+            assertEquals(expected, commands.size)
+            if (expected == 1) {
+                assertEquals(entry.id, commands.single().sourceEntryId)
+                assertTrue(access.isRetired(engine))
+            }
+        } finally {
+            states.cancel()
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    private enum class SyncRecoveryChange { NONE, ENGINE, ENTRY, LOCK }
+
     @Test
     fun uncertainShieldingOffersActivityAndNoFailureReport() {
         val router = mockk<NavigationRouter>(relaxed = true)
@@ -205,6 +287,7 @@ class ErrorReportHandoffTest {
         val syncVm = SyncErrorVM(
             ErrorArgs.SyncError(SynchronizerError.Critical(failure)), router, send, mockk(),
             mockk<IsTorEnabledUseCase> { every { observe() } returns flowOf(false) }, owner, permission,
+            WalletTransportAccess(),
         )
         val partial = SubmitProposalState.Result(SubmitResult.Partial(listOf("synthetic-tx"), listOf("synthetic")))
         val progress = TransactionProgressVM(

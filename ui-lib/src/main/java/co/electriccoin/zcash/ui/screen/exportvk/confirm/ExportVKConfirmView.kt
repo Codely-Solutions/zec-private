@@ -49,19 +49,35 @@ internal fun ExportVKConfirmView(
 ) {
     ZodlInfoBottomSheetView(
         state = state,
-        primaryButton = state?.exportButton,
-        secondaryButton = state?.cancelButton,
+        primaryButton = state?.let { it.exportButton ?: it.cancelButton },
+        secondaryButton = state?.takeIf { it.exportButton != null }?.cancelButton,
         sheetState = sheetState,
         contentPadding = PaddingValues(0.dp),
     ) { innerState ->
+        val unavailable = innerState.exportButton == null
         Text(
             modifier = Modifier.padding(ZodlInfoBottomSheetDefaults.contentPadding),
-            text = stringResource(R.string.exportViewingKey_confirm_title),
+            text = stringResource(
+                if (unavailable) {
+                    R.string.private_viewing_key_unavailable_title
+                } else {
+                    R.string.exportViewingKey_confirm_title
+                }
+            ),
             color = ZashiColors.Text.textPrimary,
             style = ZashiTypography.textXl,
             fontWeight = FontWeight.SemiBold,
         )
         Spacer(16.dp)
+        if (unavailable) {
+            Text(
+                modifier = Modifier.padding(ZodlInfoBottomSheetDefaults.contentPadding),
+                text = stringResource(R.string.private_viewing_key_unavailable_message),
+                color = ZashiColors.Text.textTertiary,
+                style = ZashiTypography.textSm,
+            )
+            return@ZodlInfoBottomSheetView
+        }
         AlertCard(
             modifier =
                 Modifier

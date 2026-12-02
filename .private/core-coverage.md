@@ -341,3 +341,7 @@ An authorized Reset bars new wallet transport when its pending marker is written
 A restored Payment Review whose original approval is gone shows Back even before account hydration. Ordinary and ZIP-321 route-restoration tests use the real proposal observer with an empty review store. The Export Viewing Key picker keeps an on-screen Back while the account loads. A rendered test exercises that control. Migration Restart retires the run's handoffs, wake and notifications after the native clear even when the Tor reminder preference cannot be committed.
 
 Each Ledger pairing attempt retains its original repair target, wallet and app grant. Production handshake regressions keep Retry tied to the displayed issue after a second timeout or wrong-device result, including a repeated repair for the same account.
+
+Sync Error Retry holds the originating error, engine, wallet grant and route while broadcast leases drain. Tests cover one admitted rebuild and rejection after engine replacement, route exit or relock.
+
+A restored viewing-key consent route with no live review shows an unavailable message and an entry-scoped Back. The rendered route test uses a cold review store and checks that the acknowledgement and export controls are absent.

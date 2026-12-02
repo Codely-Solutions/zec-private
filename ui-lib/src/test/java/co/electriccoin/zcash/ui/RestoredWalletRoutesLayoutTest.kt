@@ -47,6 +47,8 @@ import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.usecase.CancelSwapQuoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.usecase.GetVKUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
@@ -70,6 +72,9 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.error.SyncErrorArgs
 import co.electriccoin.zcash.ui.screen.error.SyncErrorScreen
 import co.electriccoin.zcash.ui.screen.home.HomeArgs
+import co.electriccoin.zcash.ui.screen.exportvk.confirm.ExportVKConfirmArgs
+import co.electriccoin.zcash.ui.screen.exportvk.confirm.ExportVKConfirmScreen
+import co.electriccoin.zcash.ui.screen.exportvk.confirm.ExportVKConfirmVM
 import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
 import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailScreenContent
 import co.electriccoin.zcash.ui.screen.qrcode.QrCodeScreenContent
@@ -658,6 +663,24 @@ class RestoredWalletRoutesLayoutTest {
         coVerify(exactly = 0) { submit(any()) }
     }
 
+    @Test
+    fun restoredViewingKeyConsentOffersBackWithNoExportReview() {
+        install()
+        every { router.custom(any()) } answers {
+            val entry = controller.currentBackStackEntry
+            val command = firstArg<(androidx.navigation.NavBackStackEntry?) -> NavigationCommand?>()(entry)
+            check(command is NavigationCommand.ForEntry && command.sourceEntryId == entry?.id)
+            check(command.isStillAllowed() && command.buildCommand() == NavigationCommand.Back)
+            check(controller.popBackStack())
+        }
+        compose.runOnIdle { controller.navigate(ExportVKConfirmArgs("old-process-review")) }
+        compose.onNodeWithText(context.getString(R.string.private_viewing_key_unavailable_message)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.exportViewingKey_confirm_check_trust)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.exportViewingKey_confirm_export)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.general_back), ignoreCase = true).performClick()
+        compose.onNodeWithText("Wallet home").assertIsDisplayed()
+    }
+
     private fun emptyAccounts() = mockk<AccountDataSource> {
         every { selectedAccount } returns flowOf(null)
         every { allAccounts } returns MutableStateFlow(null)
@@ -682,6 +705,8 @@ class RestoredWalletRoutesLayoutTest {
         val dependencies = module {
             single<NavigationRouter> { router }
             single { NavigateToErrorUseCase(router) }
+            single { GetVKUseCase(accounts, WalletWriteAccess()) }
+            viewModel { parameters -> ExportVKConfirmVM(parameters.get(), router, get(), parameters.get()) }
             viewModel { parameters ->
                 ORSwapConfirmationVM(
                     swaps, cancelQuote, mockk(), router, mockk(), mockk(), AppAccessSession(), parameters.get(),
@@ -711,7 +736,8 @@ class RestoredWalletRoutesLayoutTest {
                             composable<HomeArgs> { Text("Wallet home") }
                             dialogComposable<ErrorDialog> { AndroidErrorDialog(it.toRoute()) }
                             dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it.toRoute()) }
-                            dialogComposable<SyncErrorArgs> { SyncErrorScreen(it.toRoute()) }
+                            dialogComposable<SyncErrorArgs> { SyncErrorScreen(it.toRoute(), it.id) }
+                            dialogComposable<ExportVKConfirmArgs> { ExportVKConfirmScreen(it.toRoute(), it.id) }
                             composable<ORSwapConfirmationArgs> { ORSwapConfirmationScreen(it.id) }
                             composable<RequestArgs> {
                                 RequestScreenContent(RequestState.Loading(loadingBack))

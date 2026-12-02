@@ -8,7 +8,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 internal data class ExportVKConfirmState(
     val checkboxes: List<CheckboxState>,
     val cancelButton: ButtonState,
-    val exportButton: ButtonState,
+    val exportButton: ButtonState?,
     override val onBack: () -> Unit,
 ) : ModalBottomSheetState {
     companion object {
