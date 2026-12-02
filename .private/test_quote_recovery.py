@@ -1918,6 +1918,19 @@ class QuoteRecoveryTests(unittest.TestCase):
                     b'.github/workflows/hosted-core.yml\0', workflow, changed]):
                 self.assertEqual(direct_preparation_matches(Path('.'), OLD, MAIN), match)
 
+    def test_preparation_reads_shared_workflow_scope_in_either_position(self):
+        workflow = (Path(__file__).parents[1] / '.github/workflows/hosted-core.yml').read_bytes()
+        workflow = workflow.replace(b'\r\n', b'\n')
+        post_jobs = workflow + b'\nenv:\n  PREPARATION_SETTING: new\n'
+        sibling = b'\n  "provision-tor" :\n'
+        quoted = workflow.replace(b'\n  provision-tor:\n', sibling, 1)
+        launcher = quoted.replace(sibling + b'    if: ', sibling + b'    if: always() && ', 1)
+        self.assertNotEqual(quoted, launcher)
+        for original, current, matches in ((workflow, post_jobs, False), (quoted, launcher, True)):
+            with self.subTest(matches=matches), patch('quote_recovery.git', side_effect=[
+                    b'.github/workflows/hosted-core.yml\0', original, current]):
+                self.assertEqual(direct_preparation_matches(Path('.'), OLD, MAIN), matches)
+
     def test_direct_preparation_fingerprint_covers_fixture_verification_helper(self):
         with patch('quote_recovery.git', return_value=b'.private/preserve_upgrade_fixture.py\0'):
             self.assertFalse(direct_preparation_matches(Path('.'), OLD, MAIN))

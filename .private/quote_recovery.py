@@ -705,9 +705,16 @@ def direct_preparation_matches(root, producer, controller):
 
     def prepare_job(revision):
         workflow = git(root, 'show', f'{revision}:{HOSTED_CORE_WORKFLOW}')
-        jobs = re.findall(rb'(?ms)^  prepare-direct:\n.*?(?=^  [A-Za-z_][\w-]*:|^\w|\Z)', workflow)
-        defaults, marker, _ = workflow.partition(b'\njobs:\n')
-        return (defaults, jobs[0]) if marker and len(jobs) == 1 else None
+        before, marker, remainder = workflow.partition(b'\njobs:\n')
+        if not marker:
+            return None
+        key = rb'''(?:[A-Za-z_][\w-]*|'[^'\r\n]+'|"[^"\r\n]+")[ \t]*:'''
+        boundary = re.search(rb'(?m)^' + key, remainder)
+        jobs, after = (remainder[:boundary.start()], remainder[boundary.start():]) if boundary else (remainder, b'')
+        entries = re.split(rb'(?m)(?=^  ' + key + rb')', jobs)
+        shape = rb'''^  (?:prepare-direct|'prepare-direct'|"prepare-direct")[ \t]*:'''
+        prepare = [entry for entry in entries if re.match(shape, entry)]
+        return (before, after, prepare[0]) if len(prepare) == 1 else None
 
     original, current = prepare_job(producer), prepare_job(controller)
     return original is not None and original == current
