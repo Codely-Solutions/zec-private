@@ -412,8 +412,9 @@ class HomeVM(
         val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
         viewModelScope.launch {
             val shown = navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
-                messageData.value === homeMessageData &&
-                    navigationRouter.isAtActivation(origin, continuousForeground = true)
+                val visible = messageData.value as? HomeMessageData.Error
+                val sameBanner = visible === homeMessageData || (episode != null && visible?.failureEpisode === episode)
+                sameBanner && navigationRouter.isAtActivation(origin, continuousForeground = true)
             }) {
                 val current = when {
                     episode != null -> currentBannerError(error, episode, isSyncError)

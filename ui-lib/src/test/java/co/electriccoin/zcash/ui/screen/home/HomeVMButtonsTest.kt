@@ -41,6 +41,7 @@ import co.electriccoin.zcash.ui.screen.home.error.WalletErrorMessageState
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -266,11 +267,14 @@ class HomeVMButtonsTest {
         val generic = SynchronizerError.Setup(null)
         var authority: EngineFailure? = EngineFailure(engine, sync)
         var migrationUnavailable = false
+        var beforeEligibility: suspend () -> Unit = {}
         var atDelivery: () -> Unit = {}
         backgroundScope.launch {
             router.observePipeline().collect { command ->
-                val scoped = assertIs<CustomNavigationCommand>(command).block(home) as? NavigationCommand.ForEntry
-                if (scoped != null && scoped.isStillAllowed()) {
+                val scoped = (assertIs<CustomNavigationCommand>(command).block(home) as? NavigationCommand.ForEntry)
+                    ?: return@collect
+                beforeEligibility()
+                if (scoped.isStillAllowed()) {
                     atDelivery()
                     val forward = scoped.buildCommand() as? NavigationCommand.Forward
                     if (forward != null) opened += assertIs<ErrorRoute>(forward.routes.single())
@@ -323,6 +327,24 @@ class HomeVMButtonsTest {
             assertIs<SyncErrorArgs>(opened.last())
             assertSame(latest, assertIs<ErrorArgs.SyncError>(navigateToError.argsFor(opened.last())).synchronizerError)
 
+            val displayed = checkNotNull(authority).copy(failure = sync)
+            authority = displayed
+            messages.value = HomeMessageData.Error(sync, displayed.episode)
+            runCurrent()
+            val deliver = CompletableDeferred<Unit>()
+            beforeEligibility = { deliver.await() }
+            atDelivery = {}
+            assertIs<WalletErrorMessageState>(homeVM.state.value?.message).onClick()
+            runCurrent()
+            authority = displayed.copy(failure = latest)
+            messages.value = HomeMessageData.Error(latest, displayed.episode)
+            runCurrent()
+            deliver.complete(Unit)
+            runCurrent()
+            beforeEligibility = {}
+            assertEquals(4, opened.size)
+            assertSame(latest, assertIs<ErrorArgs.SyncError>(navigateToError.argsFor(opened.last())).synchronizerError)
+
             authority = null
             messages.value = HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
             runCurrent()
@@ -330,7 +352,7 @@ class HomeVMButtonsTest {
             atDelivery = { migrationUnavailable = false }
             assertIs<WalletErrorMessageState>(homeVM.state.value?.message).onClick()
             runCurrent()
-            assertEquals(3, opened.size)
+            assertEquals(4, opened.size)
 
             migrationUnavailable = true
             atDelivery = {}

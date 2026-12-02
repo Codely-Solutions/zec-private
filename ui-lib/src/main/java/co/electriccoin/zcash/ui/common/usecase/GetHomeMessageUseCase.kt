@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import co.electriccoin.zcash.ui.common.model.WalletSnapshot
 import co.electriccoin.zcash.ui.common.provider.CrashReportingStorageProvider
+import co.electriccoin.zcash.ui.common.provider.EngineFailure
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.recoverableReads
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -148,7 +149,8 @@ class GetHomeMessageUseCase(
         val shieldFunds: HomeMessageData.ShieldFunds?,
         val migration: MigrationHomeMessage?,
         val account: WalletAccount?,
-        val walletSnapshot: WalletSnapshot
+        val walletSnapshot: WalletSnapshot,
+        val engineFailure: EngineFailure?,
     )
 
     /**
@@ -170,8 +172,9 @@ class GetHomeMessageUseCase(
                 observeShieldFundsMessage(),
                 migrationHomeMessageSource.observe(),
                 accountDataSource.selectedAccount,
-                walletSnapshotDataSource.observe().filterNotNull()
-            ) { sf, mig, acc, ws -> RuntimeMessageInputs(sf, mig, acc, ws) }
+                walletSnapshotDataSource.observe().filterNotNull(),
+                synchronizerProvider.engineFailureChanges,
+            ) { sf, mig, acc, ws, failure -> RuntimeMessageInputs(sf, mig, acc, ws, failure) }
                 .collect { inputs ->
                     val shieldFundsMessage = inputs.shieldFunds
                     val migrationMessage = inputs.migration
@@ -193,7 +196,7 @@ class GetHomeMessageUseCase(
                     // still syncing, so those states take priority over it.
                     val message =
                         createDisconnectedMessage(walletSnapshot)
-                            ?: createSynchronizerErrorMessage(walletSnapshot)
+                            ?: createSynchronizerErrorMessage(inputs.engineFailure)
                             ?: createSyncingMessage(
                                 walletSnapshot,
                                 syncMessageShownBefore = firstSyncingMessage != null,
@@ -248,14 +251,12 @@ class GetHomeMessageUseCase(
         return result
     }
 
-    private fun createSynchronizerErrorMessage(walletSnapshot: WalletSnapshot): HomeMessageData.Error? {
-        val error = walletSnapshot.synchronizerError
+    private fun createSynchronizerErrorMessage(observed: EngineFailure?): HomeMessageData.Error? {
+        val error = observed?.failure ?: return null
         return when {
-            error == null || error == SynchronizerError.MigrationStateUnavailable -> null
+            error == SynchronizerError.MigrationStateUnavailable -> null
             error is SynchronizerError.Processor && error.cause is CancellationException -> null
-            else -> HomeMessageData.Error(
-                error, currentEngineFailure?.takeIf { it.failure === error }?.episode,
-            )
+            else -> HomeMessageData.Error(error, observed.episode)
         }
     }
 
