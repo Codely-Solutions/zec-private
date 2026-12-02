@@ -1908,6 +1908,7 @@ class QuoteRecoveryTests(unittest.TestCase):
     def test_direct_preparation_delta_compares_only_the_preparation_job(self):
         workflow = (Path(__file__).parents[1] / '.github/workflows/hosted-core.yml').read_bytes()
         workflow = workflow.replace(b'\r\n', b'\n')
+        workflow = workflow.replace(b'    timeout-minutes: 38', b'  # Direct job timeout\n    timeout-minutes: 38', 1)
         launcher_only = workflow.replace(b'timeout-minutes: 44', b'timeout-minutes: 45', 1)
         preparation = workflow.replace(b'timeout-minutes: 38', b'timeout-minutes: 39', 1)
         shared_defaults = workflow.replace(b'permissions: {}', b'permissions: read-all', 1)
@@ -1916,6 +1917,10 @@ class QuoteRecoveryTests(unittest.TestCase):
             with self.subTest(match=match), patch('quote_recovery.git', side_effect=[
                     b'.github/workflows/hosted-core.yml\0', workflow, changed]):
                 self.assertEqual(direct_preparation_matches(Path('.'), OLD, MAIN), match)
+
+    def test_direct_preparation_fingerprint_covers_fixture_verification_helper(self):
+        with patch('quote_recovery.git', return_value=b'.private/preserve_upgrade_fixture.py\0'):
+            self.assertFalse(direct_preparation_matches(Path('.'), OLD, MAIN))
 
     def test_signer_can_keep_replacement_upgrade_after_launcher_repair(self):
         original_jobs = dict(BUILD_JOBS, publish='skipped', **{

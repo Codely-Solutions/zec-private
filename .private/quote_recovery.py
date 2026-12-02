@@ -37,7 +37,7 @@ DIRECT_PREPARATION_INPUTS = {
     '.private/acceptance_policy.py', '.private/core-wallet/src/co/electriccoin/zcash/app/CoreWalletAcceptance.kt',
     '.private/prepare_direct_core.py', '.private/pull_hosted_fixture.sh', '.private/hosted-fixture.json',
     '.private/hosted_core.py', '.private/hosted_fixture.py', '.private/hosted_release.py',
-    '.private/published_history.py', '.private/release_metadata.py',
+    '.private/preserve_upgrade_fixture.py', '.private/published_history.py', '.private/release_metadata.py',
 }
 PRECLAIM_DIAGNOSTIC_PATHS = {
     '.private/core_testnet_driver.py',
@@ -705,7 +705,7 @@ def direct_preparation_matches(root, producer, controller):
 
     def prepare_job(revision):
         workflow = git(root, 'show', f'{revision}:{HOSTED_CORE_WORKFLOW}')
-        jobs = re.findall(rb'(?ms)^  prepare-direct:\n.*?(?=^  [^ ]|^\S|\Z)', workflow)
+        jobs = re.findall(rb'(?ms)^  prepare-direct:\n.*?(?=^  [A-Za-z_][\w-]*:|^\w|\Z)', workflow)
         defaults, marker, _ = workflow.partition(b'\njobs:\n')
         return (defaults, jobs[0]) if marker and len(jobs) == 1 else None
 
