@@ -456,6 +456,43 @@ class MigrationDriveOnceForegroundTest {
         coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
     }
 
+    @Test
+    fun syncStartingWhileTheTorJournalIsWrittenDefersTheScheduledBroadcast() = runTest {
+        val owner = "deferred-tor-owner"
+        val row = crossing(7)
+        val statusUpdates = MutableStateFlow(Synchronizer.Status.STOPPED)
+        val sync = mockk<Synchronizer> { every { status } returns statusUpdates }
+        val writeStarted = CompletableDeferred<Unit>()
+        val completeWrite = CompletableDeferred<Unit>()
+        var written: MigrationBroadcastRecovery? = null
+        val pending = mockk<PendingMigrationTorFailureStorageProvider> {
+            coEvery { readRecovery(owner) } answers { written }
+            coEvery { writeRecovery(owner, any()) } coAnswers {
+                val value = secondArg<MigrationBroadcastRecovery?>()
+                if (value != null) {
+                    writeStarted.complete(Unit)
+                    completeWrite.await()
+                }
+                written = value
+            }
+        }
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(row.id), null)
+            coEvery { getMigrationTransferStates() } returns MigrationTransferStates(listOf(row), 20L)
+            coEvery { privacySyncBufferDuration() } returns 15.seconds
+        }
+        val drive = torDrive(sync, sdk, pending, mockk(relaxed = true))
+        val outcome = async { drive.run(sdk, owner) }
+
+        writeStarted.await()
+        statusUpdates.value = Synchronizer.Status.SYNCING
+        completeWrite.complete(Unit)
+
+        assertIs<DriveOnceResult.NextWake>(outcome.await())
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+        assertNull(written)
+    }
+
     private fun torDrive(
         synchronizer: Synchronizer,
         sdk: OrchardMigrationSdk,

@@ -608,6 +608,39 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
     }
 
     @Test
+    fun syncStartingDuringTheRetryJournalWritePreservesThePreviousHold() = runTest {
+        val (args, accounts) = recoveryOwner()
+        val sdk = recoverySdk(nextTransferId = 1L)
+        val previous = MigrationBroadcastRecovery.legacy
+        val armed = previous.copy(submissionUncertain = true)
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        var quiet = true
+        val drive = mockk<MigrationDriveOnce> {
+            every { permitsForeground(any()) } returns true
+            coEvery { readMigrationDecision(sdk, args.accountKeyId, any(), any()) } coAnswers { sdk.nextStep() }
+            coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
+                secondArg<suspend () -> Any?>().invoke()
+            }
+            coEvery { mayBroadcastCrossing(sdk) } answers { quiet }
+            coEvery { armBroadcastRecovery(args.accountKeyId, any(), previous) } coAnswers {
+                started.complete(Unit)
+                finish.await()
+                armed
+            }
+            coEvery { restoreRecoveryIfUnsubmitted(args.accountKeyId, armed, previous) } returns Unit
+        }
+        vm(sdk, FakeNavigationRouter(), args = args, accounts = accounts, migrationDriveOnce = drive)
+        started.await()
+        quiet = false
+        finish.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+        coVerify(exactly = 1) { drive.restoreRecoveryIfUnsubmitted(args.accountKeyId, armed, previous) }
+    }
+
+    @Test
     fun recoveryRetryLeavesReplacementTransferAndMarkerUntouched() = runTest {
         val (args, accounts) = recoveryOwner()
         val sdk = recoverySdk(nextTransferId = 2L)

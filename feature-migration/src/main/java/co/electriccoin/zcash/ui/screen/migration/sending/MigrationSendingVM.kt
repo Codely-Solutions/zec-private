@@ -274,22 +274,34 @@ class MigrationSendingVM(
         useTor: Boolean,
     ): Submission? {
         if (!canEnterSend()) return null
+        val previous = target?.recovery
         val recovery = target?.let {
             migrationDriveOnce.armBroadcastRecovery(args.accountKeyId, it.row, it.recovery)
         }
-        return if (canEnterSend()) {
-            val result = sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
-            migrationDriveOnce.recordCrossingOutcome(args.accountKeyId, result, recovery)
-            val transfer = (result as? TransferAttemptOutcome.Executed)?.result
-            if (transfer is TransferResult.NetworkError && transfer.isTorFailure) {
-                migrationDriveOnce.recordTorFailure(args.accountKeyId, recovery)
+        var entered = false
+        return try {
+            val quiet = recovery == null || migrationDriveOnce.mayBroadcastCrossing(sdk)
+            if (quiet && canEnterSend()) {
+                entered = true
+                val result = sdk.executeNextPendingTransfer(
+                    NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true,
+                )
+                migrationDriveOnce.recordCrossingOutcome(args.accountKeyId, result, recovery)
+                val transfer = (result as? TransferAttemptOutcome.Executed)?.result
+                if (transfer is TransferResult.NetworkError && transfer.isTorFailure) {
+                    migrationDriveOnce.recordTorFailure(args.accountKeyId, recovery)
+                }
+                val allMined = transfer is TransferResult.Success && migrationFollowUp("schedule next transfer") {
+                    scheduleNextMigrationWindow(args.accountKeyId, sdk)
+                } == true
+                Submission(result, allMined)
+            } else {
+                null
             }
-            val allMined = transfer is TransferResult.Success && migrationFollowUp("schedule next transfer") {
-                scheduleNextMigrationWindow(args.accountKeyId, sdk)
-            } == true
-            Submission(result, allMined)
-        } else {
-            null
+        } finally {
+            if (!entered && recovery != null) {
+                migrationDriveOnce.restoreRecoveryIfUnsubmitted(args.accountKeyId, recovery, previous)
+            }
         }
     }
 

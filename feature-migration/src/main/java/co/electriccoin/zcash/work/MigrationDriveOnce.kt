@@ -426,6 +426,21 @@ class MigrationDriveOnce(
         return recovery
     }
 
+    internal suspend fun restoreRecoveryIfUnsubmitted(
+        accountKeyId: String,
+        armed: MigrationBroadcastRecovery,
+        previous: MigrationBroadcastRecovery?,
+    ) {
+        if (armed == previous) return
+        withContext(NonCancellable) {
+            updateRecovery {
+                if (pendingMigrationTorFailureStorageProvider.readRecovery(accountKeyId) == armed) {
+                    pendingMigrationTorFailureStorageProvider.writeRecovery(accountKeyId, previous)
+                }
+            }
+        }
+    }
+
     internal suspend fun recordTorFailure(accountKeyId: String, recovery: MigrationBroadcastRecovery?) {
         updateRecovery {
             pendingMigrationTorFailureStorageProvider.writeRecovery(
@@ -560,16 +575,26 @@ class MigrationDriveOnce(
             if (step?.transferId != attempt.transferId || !mayBroadcastCrossing(sdk) ||
                 !permitsForeground(attempt.owner)
             ) return@submit TransferAttemptOutcome.NothingDue
+            val previous = attempt.recovery
             if (attempt.useTor) {
                 val row = sdk.getMigrationTransferStates()?.retryBroadcastRow(attempt.transferId)
-                if (row == null || attempt.recovery?.permitsRetry(row) == false) {
+                if (row == null || previous?.permitsRetry(row) == false) {
                     return@submit TransferAttemptOutcome.NothingDue
                 }
-                attempt.recovery = armBroadcastRecovery(attempt.owner, row, attempt.recovery)
+                attempt.recovery = armBroadcastRecovery(attempt.owner, row, previous)
             }
-            if (!permitsForeground(attempt.owner)) return@submit TransferAttemptOutcome.NothingDue
-            attempt.calledNative = true
-            sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = attempt.useTor), useEstimatedTip = true)
+            val armed = attempt.recovery
+            try {
+                val quiet = armed == null || mayBroadcastCrossing(sdk)
+                if (!quiet || !permitsForeground(attempt.owner)) return@submit TransferAttemptOutcome.NothingDue
+                attempt.calledNative = true
+                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = attempt.useTor), useEstimatedTip = true)
+            } finally {
+                if (!attempt.calledNative && armed != null) {
+                    restoreRecoveryIfUnsubmitted(attempt.owner, armed, previous)
+                    attempt.recovery = previous
+                }
+            }
         } ?: TransferAttemptOutcome.NothingDue
     }
 
