@@ -119,14 +119,22 @@ class HomeVM(
             )
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val messageState =
-        messageData.flatMapLatest { message ->
-            val explainer = if (message is HomeMessageData.ShieldFunds) {
+    private val shieldExplainerEnabled =
+        messageData.map { it is HomeMessageData.ShieldFunds }.distinctUntilChanged().flatMapLatest { shielding ->
+            if (shielding) {
                 shieldFundsInfoProvider.observe().recoverableReads().map { it.getOrNull() ?: true }
             } else {
-                flowOf(false)
+                flowOf(true)
             }
-            explainer.map { createMessageState(message, it) }
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(0, 0),
+            initialValue = true
+        )
+
+    private val messageState =
+        combine(messageData, shieldExplainerEnabled) { message, explainer ->
+            createMessageState(message, explainer)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(0, 0),

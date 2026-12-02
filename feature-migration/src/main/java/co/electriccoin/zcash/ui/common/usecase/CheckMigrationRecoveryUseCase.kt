@@ -124,7 +124,9 @@ class CheckMigrationRecoveryUseCase(
         val initialOwner = accounts.firstOrNull { it.isSelected }
         val reconciled = reviveAccountWorkers(accounts, generation)
         if (ownsRecovery(generation)) {
-            val removalsReconciled = accounts.isNotEmpty() && reconcileRemovalNotices(generation)
+            val removalsReconciled = accounts.isNotEmpty() && attemptRemovalReconciliation {
+                reconcileRemovalNotices(generation)
+            }
             val owner = initialOwner ?: awaitWithoutReset(accountDataSource.selectedAccount, generation)
             val ownerKey = owner?.sdkAccount?.accountUuid?.toStorageKeyId()
             if (ownerKey != null && ownsRecovery(generation)) {
@@ -156,13 +158,19 @@ class CheckMigrationRecoveryUseCase(
             MigrationDriveOnce.tryDrive {
                 walletTransport.withStableEndpoint {
                     val engine = synchronizerProvider.synchronizer.value ?: return@withStableEndpoint false
-                    val ownsAccountRead = { ownsRecovery(generation) && synchronizerProvider.isCurrentEngine(engine) }
+                    val ownsAccountRead = {
+                        ownsRecovery(generation) && synchronizerProvider.isCurrentEngine(engine) &&
+                            !walletTransport.isRetired(engine)
+                    }
                     if (!ownsAccountRead()) return@withStableEndpoint false
                     val accounts = withTimeoutOrNull(2.seconds) { engine.getAccounts() }
                         ?.takeIf { it.isNotEmpty() } ?: return@withStableEndpoint false
                     val accountKeys = accounts.map { it.accountUuid.toStorageKeyId() }.toSet()
-                    pending.all { owner ->
-                        reconcileRemoval(owner, survives = owner in accountKeys, ownsAccountRead = ownsAccountRead)
+                    pending.fold(true) { allReconciled, owner ->
+                        val reconciled = attemptRemovalReconciliation {
+                            reconcileRemoval(owner, survives = owner in accountKeys, ownsAccountRead = ownsAccountRead)
+                        }
+                        allReconciled && reconciled
                     }
                 }
             } == true
@@ -289,6 +297,16 @@ class CheckMigrationRecoveryUseCase(
             lastRun = null
         }
     }
+}
+
+@Suppress("TooGenericExceptionCaught") // Keep this maintenance failure separate from surviving account recovery.
+private suspend fun attemptRemovalReconciliation(block: suspend () -> Boolean): Boolean = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    migrationLog("MigrationRecovery: removed-account cleanup unavailable (${e.javaClass.simpleName}).")
+    false
 }
 
 /**

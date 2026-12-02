@@ -31,6 +31,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import java.io.IOException
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -46,6 +47,29 @@ class ShieldFundsFromMessageUseCaseTest {
 
     @AfterTest
     fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun unreadableOptOutOffersTheExplainerWithoutConfirmingAShield() = runTest {
+        val account = EditAccountFixtures.zodl()
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val home = ActiveNavigationEntry("home", null)
+        observer.update(home)
+        val preference = mockk<ShieldFundsInfoProvider> {
+            coEvery { get() } throws IOException("unreadable fixture preference")
+        }
+        val access = mockk<WalletActionAccess> { coEvery { capture(account) } returns { true } }
+        val shield = mockk<ShieldFundsUseCase>()
+        try {
+            ShieldFundsFromMessageUseCase(shield, router, preference, access).action(account, home.id).invoke()
+
+            val offered = assertNotNull(router.pendingNavigation.commands.value[home.id])
+            assertEquals(NavigationCommand.Forward(listOf(ShieldFundsInfo)), offered.buildCommand())
+            coVerify(exactly = 0) { shield.confirm(any(), any(), any(), any(), any(), any()) }
+        } finally {
+            observer.close()
+        }
+    }
 
     @Test
     fun shieldExplainerCannotFollowAReplacedHomeVisitOrWalletGrant() = runTest {

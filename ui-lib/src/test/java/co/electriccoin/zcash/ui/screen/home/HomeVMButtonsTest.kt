@@ -46,6 +46,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,6 +54,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -64,6 +66,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -397,6 +400,34 @@ class HomeVMButtonsTest {
             runCurrent()
             assertIs<WalletErrorMessageState>(home.state.value?.message)
         } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun migrationHelpDoesNotWaitForAShieldingReadThatCannotCancelImmediately() = runTest {
+        val account = zodl()
+        val messages = MutableStateFlow<HomeMessageData?>(null)
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val home = vm(MutableStateFlow(account), messages = messages, shieldInfo = flow {
+            entered.complete(Unit)
+            withContext(NonCancellable) { release.await() }
+            emit(true)
+        })
+        try {
+            collect(home)
+            messages.value = HomeMessageData.ShieldFunds(Zatoshi(1L), account)
+            entered.await()
+            runCurrent()
+            assertIs<ShieldFundsMessageState>(home.state.value?.message)
+
+            messages.value = HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
+            runCurrent()
+            assertIs<WalletErrorMessageState>(home.state.value?.message)
+            assertFalse(release.isCompleted)
+        } finally {
+            release.complete(Unit)
             home.viewModelScope.cancel()
         }
     }

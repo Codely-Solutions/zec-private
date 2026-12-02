@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -9,6 +10,7 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
 import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
+import kotlinx.coroutines.CancellationException
 
 class ShieldFundsFromMessageUseCase(
     private val shieldFunds: ShieldFundsUseCase,
@@ -29,7 +31,7 @@ class ShieldFundsFromMessageUseCase(
             }
             val stillCurrent = { access() && stillOnVisit() }
             if (!stillCurrent()) return@shield
-            val showExplainer = shieldFundsInfoProvider.get()
+            val showExplainer = shouldShowExplainer()
             if (!stillCurrent()) return@shield
             if (showExplainer) {
                 navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = stillCurrent) {
@@ -46,6 +48,16 @@ class ShieldFundsFromMessageUseCase(
                 ).invoke()
             }
         }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // An unavailable optional choice keeps explicit review.
+    private suspend fun shouldShowExplainer(): Boolean = try {
+        shieldFundsInfoProvider.get()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Twig.warn { "Shielding explainer preference unavailable (${e.javaClass.simpleName})." }
+        true
     }
 }
 

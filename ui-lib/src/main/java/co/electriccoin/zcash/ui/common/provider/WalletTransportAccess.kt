@@ -80,7 +80,7 @@ class WalletTransportAccess(
         retired.value = synchronizer?.let(::WeakReference)
     }
 
-    internal fun isRetired(synchronizer: Synchronizer): Boolean =
+    fun isRetired(synchronizer: Synchronizer): Boolean =
         transportUnavailable || retired.value?.get() === synchronizer
 
     internal fun awaitingEndpointReplacement(current: Synchronizer?): Boolean {

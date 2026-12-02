@@ -91,8 +91,10 @@ fun ShieldFundsInfoView(
                 fontWeight = FontWeight.SemiBold,
             )
         }
-        Spacer(24.dp)
-        ZashiCheckbox(state = innerState.checkbox)
+        innerState.checkbox?.let {
+            Spacer(24.dp)
+            ZashiCheckbox(state = it)
+        }
         Spacer(28.dp)
         ZashiButton(
             state = innerState.secondaryButton,

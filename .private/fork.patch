@@ -8969,7 +8969,7 @@ index fd3ae4479..32096c85c 100644
 +    override fun clearOwner(accountKeyId: String) {
 +        pending.update { entries -> entries.filterKeys { it.first != accountKeyId } }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt
-index 9451c3bae..af3743999 100644
+index 9451c3bae..1edb6069f 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt
 @@ -6 +6 @@ import androidx.work.WorkManager
@@ -9068,7 +9068,7 @@ index 9451c3bae..af3743999 100644
 +            migrationLog("MigrationRecovery: unavailable (${e.javaClass.simpleName}). Retry on next trigger.")
 +        } finally {
 +            recoveryMutex.unlock()
-@@ -86,13 +119,18 @@ class CheckMigrationRecoveryUseCase(
+@@ -86,13 +119,20 @@ class CheckMigrationRecoveryUseCase(
 -        // No wallet YET — on a cold start this fires before the synchronizer initializes, and
 -        // silently consuming the throttle window here left recovery permanently ineffective
 -        // (observed live: 1st call = SDK null + throttle stamped, 2nd call 3s later = throttled;
@@ -9090,7 +9090,9 @@ index 9451c3bae..af3743999 100644
 +        val initialOwner = accounts.firstOrNull { it.isSelected }
 +        val reconciled = reviveAccountWorkers(accounts, generation)
 +        if (ownsRecovery(generation)) {
-+            val removalsReconciled = accounts.isNotEmpty() && reconcileRemovalNotices(generation)
++            val removalsReconciled = accounts.isNotEmpty() && attemptRemovalReconciliation {
++                reconcileRemovalNotices(generation)
++            }
 +            val owner = initialOwner ?: awaitWithoutReset(accountDataSource.selectedAccount, generation)
 +            val ownerKey = owner?.sdkAccount?.accountUuid?.toStorageKeyId()
 +            if (ownerKey != null && ownsRecovery(generation)) {
@@ -9100,10 +9102,10 @@ index 9451c3bae..af3743999 100644
 +                    lastRun = generation to TimeSource.Monotonic.markNow()
 +                }
 +            }
-@@ -100 +138 @@ class CheckMigrationRecoveryUseCase(
+@@ -100 +140 @@ class CheckMigrationRecoveryUseCase(
 -        val sdk = getOrchardMigrationSdk()
 +    }
-@@ -102,46 +140,2 @@ class CheckMigrationRecoveryUseCase(
+@@ -102,46 +142,10 @@ class CheckMigrationRecoveryUseCase(
 -        // The whole engine-reading/routing body below is guarded (2026-08-07): a "database is
 -        // locked" throw here used to be unguarded and would crash the app-open/foreground-return
 -        // path — this use case drives navigation, not a screen with its own LCE error state to
@@ -9152,7 +9154,15 @@ index 9451c3bae..af3743999 100644
 -                        }
 +    private fun ownsRecovery(generation: Long): Boolean =
 +        !resetPending.value && MigrationScheduler.walletWakeVersion() == generation
-@@ -149,9 +143,23 @@ class CheckMigrationRecoveryUseCase(
++
++    @OptIn(ExperimentalCoroutinesApi::class)
++    private suspend fun <T : Any> awaitWithoutReset(values: Flow<T?>, generation: Long): T? =
++        combine(resetPending, MigrationScheduler.walletWakeVersions) { pending, current ->
++            !pending && current == generation
++        }.flatMapLatest { current ->
++            if (current) values.filterNotNull() else flowOf(null)
++        }.first()
+@@ -149,8 +153,19 @@ class CheckMigrationRecoveryUseCase(
 -                        MigrationWorkerRunState.ABSENT -> {
 -                            // Revival: recovers the DURABLE background chain after process kill, device
 -                            // reboot, or an app upgrade that cleared WorkManager state — the live driver
@@ -9161,15 +9171,6 @@ index 9451c3bae..af3743999 100644
 -                                "MigrationRecovery: migration worker absent for $accountKeyId — scheduling now."
 -                            )
 -                            scheduleNow(accountKeyId)
--                        }
-+    @OptIn(ExperimentalCoroutinesApi::class)
-+    private suspend fun <T : Any> awaitWithoutReset(values: Flow<T?>, generation: Long): T? =
-+        combine(resetPending, MigrationScheduler.walletWakeVersions) { pending, current ->
-+            !pending && current == generation
-+        }.flatMapLatest { current ->
-+            if (current) values.filterNotNull() else flowOf(null)
-+        }.first()
-+
 +    private suspend fun reconcileRemovalNotices(generation: Long): Boolean =
 +        withContext(Dispatchers.IO) {
 +            val pending = MigrationWorkerHeartbeat.accountKeyIds(context)
@@ -9178,14 +9179,20 @@ index 9451c3bae..af3743999 100644
 +            MigrationDriveOnce.tryDrive {
 +                walletTransport.withStableEndpoint {
 +                    val engine = synchronizerProvider.synchronizer.value ?: return@withStableEndpoint false
-+                    val ownsAccountRead = { ownsRecovery(generation) && synchronizerProvider.isCurrentEngine(engine) }
++                    val ownsAccountRead = {
++                        ownsRecovery(generation) && synchronizerProvider.isCurrentEngine(engine) &&
++                            !walletTransport.isRetired(engine)
++                    }
 +                    if (!ownsAccountRead()) return@withStableEndpoint false
 +                    val accounts = withTimeoutOrNull(2.seconds) { engine.getAccounts() }
 +                        ?.takeIf { it.isNotEmpty() } ?: return@withStableEndpoint false
 +                    val accountKeys = accounts.map { it.accountUuid.toStorageKeyId() }.toSet()
-+                    pending.all { owner ->
-+                        reconcileRemoval(owner, survives = owner in accountKeys, ownsAccountRead = ownsAccountRead)
-@@ -159,0 +168,18 @@ class CheckMigrationRecoveryUseCase(
++                    pending.fold(true) { allReconciled, owner ->
++                        val reconciled = attemptRemovalReconciliation {
++                            reconcileRemoval(owner, survives = owner in accountKeys, ownsAccountRead = ownsAccountRead)
+@@ -157,0 +173 @@ class CheckMigrationRecoveryUseCase(
++                        allReconciled && reconciled
+@@ -159,0 +176,46 @@ class CheckMigrationRecoveryUseCase(
 +            } == true
 +        }
 +
@@ -9204,10 +9211,39 @@ index 9451c3bae..af3743999 100644
 +                ownsAccountRead().also { current ->
 +                    if (current) MigrationWorkerHeartbeat.clearRemovalPending(context, owner)
 +                }
-@@ -160,0 +187,2 @@ class CheckMigrationRecoveryUseCase(
++            }
 +        }
 +    }
-@@ -162,35 +190,84 @@ class CheckMigrationRecoveryUseCase(
++
++    @Suppress("TooGenericExceptionCaught") // A transient failure stays with the owner that could not be restored.
++    private suspend fun reviveAccountWorkers(accounts: List<WalletAccount>, generation: Long): Boolean {
++        // The process-scoped driver accelerates committed migrations. WorkManager keeps the same work
++        // alive after process death, reboot or an update. Recover both for every spendable account.
++        var reconciled = true
++        for (account in accounts.filter { it.isSpendable }) {
++            try {
++                val accountKey = account.sdkAccount.accountUuid.toStorageKeyId()
++                val wakeVersion = MigrationScheduler.wakeVersion(accountKey, generation)
++                    ?.takeUnless { resetPending.value } ?: return false
++                val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKey)
++                if (sdk == null) {
++                    reconciled = false
++                    continue
++                }
++                if (sdk.getMigrationStateUnreconciled() is MigrationState.InProgress && ownsRecovery(generation)) {
++                    migrationLiveDriver.startIfNotRunning(accountKey)
++                    reviveScheduledWorker(accountKey, wakeVersion)
++                }
++            } catch (e: CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                migrationLog("MigrationRecovery: account worker unavailable (${e.javaClass.simpleName}).")
++                reconciled = false
+@@ -160,0 +223,3 @@ class CheckMigrationRecoveryUseCase(
++        }
++        return reconciled
++    }
+@@ -162,35 +227,55 @@ class CheckMigrationRecoveryUseCase(
 -            if (pendingMigrationTorFailureStorageProvider.get()) {
 -                // The flag only records THAT a background attempt once failed on Tor, not what the
 -                // engine's next due transfer needs NOW — the plan moves on (proving, dependency
@@ -9243,35 +9279,6 @@ index 9451c3bae..af3743999 100644
 -                            "(next transfer action=${nextTransfer?.action}) — clearing."
 -                    )
 -                    pendingMigrationTorFailureStorageProvider.store(false)
-+    @Suppress("TooGenericExceptionCaught") // A transient failure stays with the owner that could not be restored.
-+    private suspend fun reviveAccountWorkers(accounts: List<WalletAccount>, generation: Long): Boolean {
-+        // The process-scoped driver accelerates committed migrations. WorkManager keeps the same work
-+        // alive after process death, reboot or an update. Recover both for every spendable account.
-+        var reconciled = true
-+        for (account in accounts.filter { it.isSpendable }) {
-+            try {
-+                val accountKey = account.sdkAccount.accountUuid.toStorageKeyId()
-+                val wakeVersion = MigrationScheduler.wakeVersion(accountKey, generation)
-+                    ?.takeUnless { resetPending.value } ?: return false
-+                val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKey)
-+                if (sdk == null) {
-+                    reconciled = false
-+                    continue
-+                }
-+                if (sdk.getMigrationStateUnreconciled() is MigrationState.InProgress && ownsRecovery(generation)) {
-+                    migrationLiveDriver.startIfNotRunning(accountKey)
-+                    reviveScheduledWorker(accountKey, wakeVersion)
-+                }
-+            } catch (e: CancellationException) {
-+                throw e
-+            } catch (e: Exception) {
-+                migrationLog("MigrationRecovery: account worker unavailable (${e.javaClass.simpleName}).")
-+                reconciled = false
-+            }
-+        }
-+        return reconciled
-+    }
-+
 +    private suspend fun reviveScheduledWorker(accountKey: String, wakeVersion: Long) {
 +        val state = getWorkerRunState(accountKey)
 +        if (resetPending.value || MigrationScheduler.wakeVersion(accountKey) != wakeVersion) return
@@ -9327,7 +9334,7 @@ index 9451c3bae..af3743999 100644
 +                states.transfers.any { recovery.permitsRetry(it) && it.mayOfferBroadcastRetry(estimatedTip) } -> {
 +                    migrationLog("MigrationRecovery: a held broadcast is ready for explicit recovery.")
 +                    requestProgress(ownerKey, permits)
-@@ -199,10 +275,0 @@ class CheckMigrationRecoveryUseCase(
+@@ -199,10 +283,0 @@ class CheckMigrationRecoveryUseCase(
 -            // No stale write-ahead plan clearing anymore: nothing plan-shaped is persisted app-side —
 -            // the engine's own state is the single, authoritative record (a commit that never happened
 -            // simply leaves the engine NotStarted, and every screen renders that live).
@@ -9338,16 +9345,16 @@ index 9451c3bae..af3743999 100644
 -                e
 -            )
 -            throttleMutex.withLock { lastRunMark = null }
-@@ -215 +282 @@ class CheckMigrationRecoveryUseCase(
+@@ -215 +290 @@ class CheckMigrationRecoveryUseCase(
 -        private val throttleMutex = Mutex()
 +        private val recoveryMutex = Mutex()
-@@ -218 +285 @@ class CheckMigrationRecoveryUseCase(
+@@ -218 +293 @@ class CheckMigrationRecoveryUseCase(
 -        private var lastRunMark: TimeSource.Monotonic.ValueTimeMark? = null
 +        private var lastRun: Pair<Long, TimeSource.Monotonic.ValueTimeMark>? = null
-@@ -222 +289 @@ class CheckMigrationRecoveryUseCase(
+@@ -222 +297 @@ class CheckMigrationRecoveryUseCase(
 -            lastRunMark = null
 +            lastRun = null
-@@ -227,15 +293,0 @@ class CheckMigrationRecoveryUseCase(
+@@ -227,14 +302,9 @@ class CheckMigrationRecoveryUseCase(
 -/**
 - * Production implementation of the migration-worker active check — reads WorkManager unique work
 - * state (per-account unique work name). Extracted so [CheckMigrationRecoveryUseCase] tests can
@@ -9362,8 +9369,16 @@ index 9451c3bae..af3743999 100644
 -                MigrationScheduler.workId(accountKeyId)
 -            ).get()
 -    }.any { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING }
--
-@@ -247,3 +299 @@ internal suspend fun isMigrationWorkerActiveInWorkManager(context: Context, acco
++@Suppress("TooGenericExceptionCaught") // Keep this maintenance failure separate from surviving account recovery.
++private suspend fun attemptRemovalReconciliation(block: suspend () -> Boolean): Boolean = try {
++    block()
++} catch (e: CancellationException) {
++    throw e
++} catch (e: Exception) {
++    migrationLog("MigrationRecovery: removed-account cleanup unavailable (${e.javaClass.simpleName}).")
++    false
++}
+@@ -247,3 +317 @@ internal suspend fun isMigrationWorkerActiveInWorkManager(context: Context, acco
 - * [isMigrationWorkerActiveInWorkManager] collapses the first two together, which is all
 - * [OnMigrationSyncCompletedUseCase] needs; this finer state is what
 - * [CheckMigrationRecoveryUseCase]'s app-open trigger needs.
@@ -18819,21 +18834,26 @@ index 000000000..a1ff987d1
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationRemovalRecoveryTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationRemovalRecoveryTest.kt
 new file mode 100644
-index 000000000..eb6a1e2d3
+index 000000000..b650708ee
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationRemovalRecoveryTest.kt
-@@ -0,0 +1,192 @@
+@@ -0,0 +1,252 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Context
++import cash.z.ecc.android.sdk.MigrationNextAction
 +import cash.z.ecc.android.sdk.MigrationState
++import cash.z.ecc.android.sdk.MigrationTransferState
++import cash.z.ecc.android.sdk.MigrationTransferStates
 +import cash.z.ecc.android.sdk.OrchardMigrationSdk
 +import cash.z.ecc.android.sdk.Synchronizer
 +import cash.z.ecc.android.sdk.fixture.AccountFixture
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 +import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
++import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
 +import io.mockk.coEvery
 +import io.mockk.coVerify
@@ -18876,6 +18896,7 @@ index 000000000..eb6a1e2d3
 +        sync: Synchronizer = mockk { coEvery { getAccounts() } returns listOf(testSdkAccount) },
 +        isCurrentSync: () -> Boolean = { true },
 +        reset: MutableStateFlow<Boolean> = MutableStateFlow(false),
++        transport: WalletTransportAccess = WalletTransportAccess(),
 +    ) = CheckMigrationRecoveryUseCase(
 +        getOrchardMigrationSdk = mockk { coEvery { fromHydratedAccounts(ownerKey) } returns sdk },
 +        persistableWalletProvider = mockk { coEvery { getPersistableWallet() } returns mockk(relaxed = true) },
@@ -18895,6 +18916,7 @@ index 000000000..eb6a1e2d3
 +            every { synchronizer } returns MutableStateFlow(sync)
 +            every { isCurrentEngine(sync) } answers { isCurrentSync() }
 +        },
++        walletTransport = transport,
 +        resetPending = reset,
 +        cancelRemovedWake = cancelRemovedWake,
 +    )
@@ -18938,27 +18960,54 @@ index 000000000..eb6a1e2d3
 +    }
 +
 +    @Test
-+    fun failedRecoveryClearKeepsTheRemovalMarkerForTheNextForegroundPass() = runTest {
++    fun failedRemovalCleanupKeepsItsMarkerAndDoesNotBlockOtherOwners() = runTest {
 +        val goneKey = "00000000000000000000000000000002"
-+        val heartbeat = removalPreferences(goneKey)
++        val nextGoneKey = "00000000000000000000000000000003"
++        val heartbeat = removalPreferences(goneKey, nextGoneKey)
 +        var writable = false
 +        val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
-+            coEvery { readRecovery(ownerKey) } returns null
++            coEvery { readRecovery(ownerKey) } returns MigrationBroadcastRecovery.legacy
 +            coEvery { writeRecovery(goneKey, null) } answers {
 +                if (!writable) throw IOException("fixture commit failure")
 +            }
 +        }
++        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
++            coEvery { getMigrationTransferStates() } returns MigrationTransferStates(
++                transfers = listOf(
++                    MigrationTransferState(
++                        id = 1L,
++                        isTransfer = true,
++                        isSent = false,
++                        isProved = true,
++                        scheduledHeight = 100L,
++                        anchorBoundaryHeight = null,
++                        ready = true,
++                        action = MigrationNextAction.BROADCAST,
++                        blocker = null,
++                    )
++                ),
++                tipHeight = 101L,
++            )
++        }
++        val offered = mutableListOf<String>()
++        val requestProgress = { owner: String, permits: () -> Boolean ->
++            if (permits()) offered.add(owner)
++            Unit
++        }
 +        val coordinator = useCase(
-+            sdk = mockk(relaxed = true),
++            sdk = sdk,
 +            context = heartbeat,
 +            pendingMigrationTorFailureStorageProvider = savedRecovery,
 +        )
 +
-+        coordinator()
++        coordinator(requestProgress)
 +        assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
++        assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, nextGoneKey))
++        assertEquals(listOf(ownerKey), offered)
 +        writable = true
-+        coordinator()
++        coordinator(requestProgress)
 +        assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
++        coVerify(exactly = 1) { savedRecovery.writeRecovery(nextGoneKey, null) }
 +        coVerify(exactly = 2) { savedRecovery.writeRecovery(goneKey, null) }
 +    }
 +
@@ -19011,6 +19060,32 @@ index 000000000..eb6a1e2d3
 +        ).invoke()
 +
 +        assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
++        coVerify(exactly = 0) { savedRecovery.writeRecovery(any(), any()) }
++    }
++
++    @Test
++    fun aTransportRetiredEngineCannotSupplyTheAccountRoster() = runTest {
++        val goneKey = "00000000000000000000000000000002"
++        val heartbeat = removalPreferences(goneKey)
++        val sync = mockk<Synchronizer>()
++        val transport = mockk<WalletTransportAccess> {
++            coEvery { withStableEndpoint<Boolean>(any()) } coAnswers { firstArg<suspend () -> Boolean>().invoke() }
++            every { isRetired(sync) } returns true
++        }
++        val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
++            coEvery { readRecovery(ownerKey) } returns null
++        }
++
++        useCase(
++            sdk = mockk(relaxed = true),
++            context = heartbeat,
++            sync = sync,
++            transport = transport,
++            pendingMigrationTorFailureStorageProvider = savedRecovery,
++        ).invoke()
++
++        assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
++        coVerify(exactly = 0) { sync.getAccounts() }
 +        coVerify(exactly = 0) { savedRecovery.writeRecovery(any(), any()) }
 +    }
 +
@@ -60234,7 +60309,7 @@ index 000000000..7100f0972
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletTransportAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletTransportAccess.kt
 new file mode 100644
-index 000000000..f87866668
+index 000000000..6e07a4e86
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletTransportAccess.kt
 @@ -0,0 +1,125 @@
@@ -60320,7 +60395,7 @@ index 000000000..f87866668
 +        retired.value = synchronizer?.let(::WeakReference)
 +    }
 +
-+    internal fun isRetired(synchronizer: Synchronizer): Boolean =
++    fun isRetired(synchronizer: Synchronizer): Boolean =
 +        transportUnavailable || retired.value?.get() === synchronizer
 +
 +    internal fun awaitingEndpointReplacement(current: Synchronizer?): Boolean {
@@ -70779,21 +70854,24 @@ index a893e714e..7c28a8ef9 100644
 @@ -66,0 +68 @@ class ShareQRUseCase(
 +            isAllowed = isAllowed,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
-index 73da2bea1..68e9ae475 100644
+index 73da2bea1..34382356a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
-@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
+@@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.spackle.Twig
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -3,0 +6,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -3,0 +7,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.NavigationRouterImpl
 +import co.electriccoin.zcash.ui.stageResultFrom
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
-@@ -4,0 +10 @@ import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
+@@ -4,0 +11 @@ import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
-@@ -10,0 +17 @@ class ShieldFundsFromMessageUseCase(
+@@ -5,0 +13 @@ import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
++import kotlinx.coroutines.CancellationException
+@@ -10,0 +19 @@ class ShieldFundsFromMessageUseCase(
 +    private val walletActionAccess: WalletActionAccess,
-@@ -12,5 +19,29 @@ class ShieldFundsFromMessageUseCase(
+@@ -12,5 +21,29 @@ class ShieldFundsFromMessageUseCase(
 -    suspend operator fun invoke() {
 -        if (shieldFundsInfoProvider.get()) {
 -            navigationRouter.forward(ShieldFundsInfo)
@@ -70812,7 +70890,7 @@ index 73da2bea1..68e9ae475 100644
 +            }
 +            val stillCurrent = { access() && stillOnVisit() }
 +            if (!stillCurrent()) return@shield
-+            val showExplainer = shieldFundsInfoProvider.get()
++            val showExplainer = shouldShowExplainer()
 +            if (!stillCurrent()) return@shield
 +            if (showExplainer) {
 +                navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = stillCurrent) {
@@ -70828,7 +70906,18 @@ index 73da2bea1..68e9ae475 100644
 +                    canPresentResult = { original == null || navigationRouter.retainsVisit(original) },
 +                ).invoke()
 +            }
-@@ -19,0 +51,5 @@ class ShieldFundsFromMessageUseCase(
+@@ -18,0 +52,10 @@ class ShieldFundsFromMessageUseCase(
++
++    @Suppress("TooGenericExceptionCaught") // An unavailable optional choice keeps explicit review.
++    private suspend fun shouldShowExplainer(): Boolean = try {
++        shieldFundsInfoProvider.get()
++    } catch (e: CancellationException) {
++        throw e
++    } catch (e: Exception) {
++        Twig.warn { "Shielding explainer preference unavailable (${e.javaClass.simpleName})." }
++        true
++    }
+@@ -19,0 +63,5 @@ class ShieldFundsFromMessageUseCase(
 +
 +private fun NavigationRouter.retainsVisit(visit: ActiveNavigationEntry): Boolean =
 +    (activeEntry.value ?: (this as? NavigationRouterImpl)?.recreatingEntry)?.let {
@@ -78659,7 +78748,7 @@ index 965e55926..61e4d1950 100644
 +                        containerColor = MaterialTheme.colorScheme.tertiary,
 +                        contentColor = MaterialTheme.colorScheme.onTertiary
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
-index ad829ccb0..4d6034426 100644
+index ad829ccb0..7ef54eed7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 @@ -6,0 +7,2 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -78692,34 +78781,42 @@ index ad829ccb0..4d6034426 100644
 +    }
 +
 +    private var shownSyncFailureEpisode: Any? = null
-@@ -103,0 +121 @@ class HomeVM(
+@@ -103,0 +121,14 @@ class HomeVM(
 +    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -105,5 +123,7 @@ class HomeVM(
++    private val shieldExplainerEnabled =
++        messageData.map { it is HomeMessageData.ShieldFunds }.distinctUntilChanged().flatMapLatest { shielding ->
++            if (shielding) {
++                shieldFundsInfoProvider.observe().recoverableReads().map { it.getOrNull() ?: true }
++            } else {
++                flowOf(true)
++            }
++        }.stateIn(
++            scope = viewModelScope,
++            started = SharingStarted.WhileSubscribed(0, 0),
++            initialValue = true
++        )
++
+@@ -105,5 +136,2 @@ class HomeVM(
 -        combine(
 -            messageData,
 -            shieldFundsInfoProvider.observe(),
 -        ) { message, isShieldFundsInfoEnabled ->
 -            createMessageState(message, isShieldFundsInfoEnabled)
-+        messageData.flatMapLatest { message ->
-+            val explainer = if (message is HomeMessageData.ShieldFunds) {
-+                shieldFundsInfoProvider.observe().recoverableReads().map { it.getOrNull() ?: true }
-+            } else {
-+                flowOf(false)
-+            }
-+            explainer.map { createMessageState(message, it) }
-@@ -116 +136 @@ class HomeVM(
++        combine(messageData, shieldExplainerEnabled) { message, explainer ->
++            createMessageState(message, explainer)
+@@ -116 +144 @@ class HomeVM(
 -    private val isRestoreDialogVisible: Flow<Boolean?> =
 +    private val isRestoreDialogVisible =
-@@ -121 +141 @@ class HomeVM(
+@@ -121 +149 @@ class HomeVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +                started = SharingStarted.Eagerly,
-@@ -159,2 +179,3 @@ class HomeVM(
+@@ -159,2 +187,3 @@ class HomeVM(
 -            isRestoreDialogVisible
 -        ) { message, isRestoreVisible ->
 +            isRestoreDialogVisible,
 +            if (sourceEntryId == null) flowOf(null) else navigationRouter.activeEntry,
 +        ) { message, isRestoreVisible, activeEntry ->
-@@ -171,6 +192 @@ class HomeVM(
+@@ -171,6 +200 @@ class HomeVM(
 -            hasSyncErrorBeenShown =
 -                if (message is HomeMessageData.Error) {
 -                    if (!hasSyncErrorBeenShown) navigateToError.navigateToSyncError(message) else false
@@ -78727,14 +78824,14 @@ index ad829ccb0..4d6034426 100644
 -                    false
 -                }
 +            showSyncErrorOnce(message, activeEntry)
-@@ -178,4 +194,2 @@ class HomeVM(
+@@ -178,4 +202,2 @@ class HomeVM(
 -            if (!hasRecoveredPendingVotingRoute && isRestoreVisible == true && !hasRestoreSuccessBeenShown) {
 -                hasRestoreSuccessBeenShown = true
 -                navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.RESTORE))
 -            }
 +            val ownsHome = sourceEntryId == null || activeEntry?.id == sourceEntryId
 +            if (ownsHome && isRestoreVisible == true) showRestoreSuccess(activeEntry)
-@@ -188,0 +203,32 @@ class HomeVM(
+@@ -188,0 +211,32 @@ class HomeVM(
 +    private suspend fun showSyncErrorOnce(message: HomeMessageData?, activeEntry: ActiveNavigationEntry?) {
 +        val error = (message as? HomeMessageData.Error)?.synchronizerError
 +        val observed = getHomeMessage.currentEngineFailure
@@ -78767,15 +78864,15 @@ index ad829ccb0..4d6034426 100644
 +        }
 +    }
 +
-@@ -295,0 +342,2 @@ class HomeVM(
+@@ -295,0 +350,2 @@ class HomeVM(
 +                val shield = shieldFundsFromMessage.action(data.account, sourceEntryId)
 +                val onShield: () -> Unit = { viewModelScope.launch { shield() } }
-@@ -299,2 +347,2 @@ class HomeVM(
+@@ -299,2 +355,2 @@ class HomeVM(
 -                    onClick = ::onShieldFundsMessageClick,
 -                    onButtonClick = ::onShieldFundsMessageButtonClick,
 +                    onClick = onShield,
 +                    onButtonClick = onShield,
-@@ -364,4 +412,25 @@ class HomeVM(
+@@ -364,4 +420,25 @@ class HomeVM(
 -    private fun onShieldFundsMessageClick() = viewModelScope.launch { shieldFundsFromMessage() }
 -
 -    private fun onShieldFundsMessageButtonClick() =
@@ -78805,7 +78902,7 @@ index ad829ccb0..4d6034426 100644
 +            if (shown && isSyncError) shownSyncFailureEpisode = episode
 +        }
 +    }
-@@ -369,2 +438,9 @@ class HomeVM(
+@@ -369,2 +446,9 @@ class HomeVM(
 -    private fun onWalletErrorMessageClick(homeMessageData: HomeMessageData.Error) =
 -        navigateToError(ErrorArgs.SyncError(homeMessageData.synchronizerError))
 +    private fun currentBannerError(
@@ -78867,37 +78964,63 @@ index ea8607953..b4ff6b3ee 100644
 -    val vm = koinViewModel<ShieldFundsInfoVM>()
 +fun AndroidShieldFundsInfo(sourceEntryId: String) {
 +    val vm = koinViewModel<ShieldFundsInfoVM> { parametersOf(sourceEntryId) }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoState.kt
+index 9b7aa3131..98f21deb3 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoState.kt
+@@ -11 +11 @@ data class ShieldFundsInfoState(
+-    val checkbox: CheckboxState,
++    val checkbox: CheckboxState?,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVM.kt
-index 7a5c97497..332f80405 100644
+index 7a5c97497..ee334a415 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVM.kt
 @@ -6 +5,0 @@ import androidx.lifecycle.viewModelScope
 -import cash.z.ecc.android.sdk.model.Zatoshi
-@@ -8,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
++import co.electriccoin.zcash.spackle.Twig
+@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -30,0 +31 @@ class ShieldFundsInfoVM(
+@@ -10,0 +12 @@ import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
++import co.electriccoin.zcash.ui.common.provider.recoverableReads
+@@ -18,0 +21 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
++import kotlinx.coroutines.CancellationException
+@@ -22,0 +26 @@ import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.map
+@@ -30,0 +35 @@ class ShieldFundsInfoVM(
 +    private val sourceEntryId: String? = null,
-@@ -31,0 +33,5 @@ class ShieldFundsInfoVM(
+@@ -31,0 +37,12 @@ class ShieldFundsInfoVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
 +
-@@ -37 +43,3 @@ class ShieldFundsInfoVM(
++    private val preference =
++        shieldFundsInfoProvider.observe().recoverableReads().map { it.getOrNull() }.stateIn(
++            scope = viewModelScope,
++            started = SharingStarted.WhileSubscribed(0, 0),
++            initialValue = null,
++        )
++
+@@ -35 +52 @@ class ShieldFundsInfoVM(
+-            shieldFundsInfoProvider.observe(),
++            preference,
+@@ -37 +54,3 @@ class ShieldFundsInfoVM(
 -            val transparentAmount = account?.transparentBalance ?: Zatoshi(0)
 +            val confirm = account?.takeIf { it.isSpendable && it.isShieldingAvailable == true }?.let {
 +                shieldFunds.confirm(it, closeCurrentScreen = true, sourceEntryId)
 +            }
-@@ -42 +50,2 @@ class ShieldFundsInfoVM(
+@@ -42 +61,2 @@ class ShieldFundsInfoVM(
 -                        onClick = ::onShieldClick,
 +                        onClick = confirm ?: {},
 +                        isEnabled = confirm != null,
-@@ -52,5 +61,7 @@ class ShieldFundsInfoVM(
+@@ -52,6 +72,8 @@ class ShieldFundsInfoVM(
 -                    stringRes(
 -                        R.string.home_message_transparent_balance_subtitle,
 -                        stringRes(transparentAmount, HIDDEN).asPrivacySensitive(),
 -                        CURRENCY_TICKER
 -                    ),
+-                checkbox =
 +                    account?.transparentBalance?.let { amount ->
 +                        stringRes(
 +                            R.string.home_message_transparent_balance_subtitle,
@@ -78905,9 +79028,38 @@ index 7a5c97497..332f80405 100644
 +                            CURRENCY_TICKER
 +                        )
 +                    } ?: stringRes(R.string.shield_balance_unavailable),
-@@ -75,2 +85,0 @@ class ShieldFundsInfoVM(
++                checkbox = infoEnabled?.let {
+@@ -61 +83 @@ class ShieldFundsInfoVM(
+-                        isChecked = !infoEnabled
++                        isChecked = !it
+@@ -62,0 +85 @@ class ShieldFundsInfoVM(
++                }
+@@ -70 +93,10 @@ class ShieldFundsInfoVM(
+-    private fun onCheckboxClick() = viewModelScope.launch { shieldFundsInfoProvider.flip() }
++    @Suppress("TooGenericExceptionCaught") // Keep the last saved checkbox state after a failed write.
++    private fun onCheckboxClick() = viewModelScope.launch {
++        try {
++            shieldFundsInfoProvider.flip()
++        } catch (e: CancellationException) {
++            throw e
++        } catch (e: Exception) {
++            Twig.warn { "Shielding explainer preference could not be saved (${e.javaClass.simpleName})." }
++        }
++    }
+@@ -75,2 +106,0 @@ class ShieldFundsInfoVM(
 -
 -    private fun onShieldClick() = shieldFunds(closeCurrentScreen = true)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoView.kt
+index 661dda27d..487e30990 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoView.kt
+@@ -94,2 +94,4 @@ fun ShieldFundsInfoView(
+-        Spacer(24.dp)
+-        ZashiCheckbox(state = innerState.checkbox)
++        innerState.checkbox?.let {
++            Spacer(24.dp)
++            ZashiCheckbox(state = it)
++        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/ephemeral/EphemeralHotfixScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/ephemeral/EphemeralHotfixScreen.kt
 index 5d228be72..e103d1c31 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/hotfix/ephemeral/EphemeralHotfixScreen.kt
@@ -119126,10 +119278,10 @@ index 000000000..b8c618ed9
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt
 new file mode 100644
-index 000000000..cf666864e
+index 000000000..24e2f4d7b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt
-@@ -0,0 +1,176 @@
+@@ -0,0 +1,200 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -119163,6 +119315,7 @@ index 000000000..cf666864e
 +import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
++import java.io.IOException
 +import kotlin.test.AfterTest
 +import kotlin.test.BeforeTest
 +import kotlin.test.Test
@@ -119178,6 +119331,29 @@ index 000000000..cf666864e
 +
 +    @AfterTest
 +    fun tearDown() = Dispatchers.resetMain()
++
++    @Test
++    fun unreadableOptOutOffersTheExplainerWithoutConfirmingAShield() = runTest {
++        val account = EditAccountFixtures.zodl()
++        val router = NavigationRouterImpl()
++        val observer = router.registerEntryObserver()
++        val home = ActiveNavigationEntry("home", null)
++        observer.update(home)
++        val preference = mockk<ShieldFundsInfoProvider> {
++            coEvery { get() } throws IOException("unreadable fixture preference")
++        }
++        val access = mockk<WalletActionAccess> { coEvery { capture(account) } returns { true } }
++        val shield = mockk<ShieldFundsUseCase>()
++        try {
++            ShieldFundsFromMessageUseCase(shield, router, preference, access).action(account, home.id).invoke()
++
++            val offered = assertNotNull(router.pendingNavigation.commands.value[home.id])
++            assertEquals(NavigationCommand.Forward(listOf(ShieldFundsInfo)), offered.buildCommand())
++            coVerify(exactly = 0) { shield.confirm(any(), any(), any(), any(), any(), any()) }
++        } finally {
++            observer.close()
++        }
++    }
 +
 +    @Test
 +    fun shieldExplainerCannotFollowAReplacedHomeVisitOrWalletGrant() = runTest {
@@ -128748,7 +128924,7 @@ index 32b7d3625..f1e3c48d9 100644
 +        }
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
-index 60fb65a67..3bf13886a 100644
+index 60fb65a67..094b4f2a0 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.home
@@ -128781,19 +128957,23 @@ index 60fb65a67..3bf13886a 100644
 +import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
 @@ -23,0 +46 @@ import io.mockk.mockk
 +import kotlinx.coroutines.CompletableDeferred
-@@ -25,0 +49,2 @@ import kotlinx.coroutines.Dispatchers
+@@ -25,0 +49,3 @@ import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.cancel
 +import kotlinx.coroutines.flow.Flow
-@@ -27,0 +53 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -27,0 +54 @@ import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.flow
-@@ -32,0 +59 @@ import kotlinx.coroutines.test.resetMain
+@@ -29,0 +57 @@ import kotlinx.coroutines.launch
++import kotlinx.coroutines.withContext
+@@ -32,0 +61 @@ import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.advanceTimeBy
-@@ -39,0 +67 @@ import kotlin.test.assertEquals
+@@ -39,0 +69,2 @@ import kotlin.test.assertEquals
++import kotlin.test.assertFalse
 +import kotlin.test.assertIs
-@@ -41,0 +70,2 @@ import kotlin.test.assertNull
+@@ -41,0 +73,2 @@ import kotlin.test.assertNull
 +import kotlin.test.assertSame
 +import java.io.IOException
-@@ -129,0 +160,244 @@ class HomeVMButtonsTest {
+@@ -129,0 +163,272 @@ class HomeVMButtonsTest {
 +    @Test
 +    fun persistentSyncErrorOpensOnlyOnceAndOnlyFromForegroundHome() = runTest {
 +        val messages = MutableStateFlow<HomeMessageData?>(null)
@@ -129038,7 +129218,35 @@ index 60fb65a67..3bf13886a 100644
 +        }
 +    }
 +
-@@ -137,0 +412,8 @@ class HomeVMButtonsTest {
++    @Test
++    fun migrationHelpDoesNotWaitForAShieldingReadThatCannotCancelImmediately() = runTest {
++        val account = zodl()
++        val messages = MutableStateFlow<HomeMessageData?>(null)
++        val entered = CompletableDeferred<Unit>()
++        val release = CompletableDeferred<Unit>()
++        val home = vm(MutableStateFlow(account), messages = messages, shieldInfo = flow {
++            entered.complete(Unit)
++            withContext(NonCancellable) { release.await() }
++            emit(true)
++        })
++        try {
++            collect(home)
++            messages.value = HomeMessageData.ShieldFunds(Zatoshi(1L), account)
++            entered.await()
++            runCurrent()
++            assertIs<ShieldFundsMessageState>(home.state.value?.message)
++
++            messages.value = HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
++            runCurrent()
++            assertIs<WalletErrorMessageState>(home.state.value?.message)
++            assertFalse(release.isCompleted)
++        } finally {
++            release.complete(Unit)
++            home.viewModelScope.cancel()
++        }
++    }
++
+@@ -137,0 +443,8 @@ class HomeVMButtonsTest {
 +        messages: Flow<HomeMessageData?> = flowOf(null),
 +        router: NavigationRouter = mockk(relaxed = true),
 +        sourceEntryId: String? = null,
@@ -129047,35 +129255,35 @@ index 60fb65a67..3bf13886a 100644
 +        navigateToError: NavigateToErrorUseCase = NavigateToErrorUseCase(router),
 +        migrationUnavailable: () -> Boolean = { false },
 +        shieldInfo: Flow<Boolean> = flowOf(false),
-@@ -141 +423,3 @@ class HomeVMButtonsTest {
+@@ -141 +454,3 @@ class HomeVMButtonsTest {
 -                every { observe() } returns flowOf(null)
 +                every { observe() } returns messages
 +                every { currentEngineFailure } answers { currentFailure() }
 +                every { migrationStateUnavailable } answers { migrationUnavailable() }
-@@ -145 +429 @@ class HomeVMButtonsTest {
+@@ -145 +460 @@ class HomeVMButtonsTest {
 -                every { observe() } returns flowOf(false)
 +                every { observe() } returns shieldInfo
-@@ -147,2 +431,4 @@ class HomeVMButtonsTest {
+@@ -147,2 +462,4 @@ class HomeVMButtonsTest {
 -        isRestoreSuccessDialogVisible = mockk(relaxed = true),
 -        navigationRouter = mockk(relaxed = true),
 +        isRestoreSuccessDialogVisible = mockk<IsRestoreSuccessDialogVisibleUseCase> {
 +            every { observe() } returns restoreVisible
 +        },
 +        navigationRouter = router,
-@@ -150 +436 @@ class HomeVMButtonsTest {
+@@ -150 +467 @@ class HomeVMButtonsTest {
 -        navigateToError = mockk(relaxed = true),
 +        navigateToError = navigateToError,
-@@ -158 +444 @@ class HomeVMButtonsTest {
+@@ -158 +475 @@ class HomeVMButtonsTest {
 -        homeMessageMapper = mockk(relaxed = true),
 +        homeMessageMapper = HomeMessageMapper(),
-@@ -166,0 +453 @@ class HomeVMButtonsTest {
+@@ -166,0 +484 @@ class HomeVMButtonsTest {
 +        sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVMTest.kt
 new file mode 100644
-index 000000000..0d0ede36d
+index 000000000..71773b93e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVMTest.kt
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,117 @@
 +package co.electriccoin.zcash.ui.screen.home.shieldfunds
 +
 +import androidx.lifecycle.viewModelScope
@@ -129088,6 +129296,8 @@ index 000000000..0d0ede36d
 +import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ShieldFundsUseCase
 +import co.electriccoin.zcash.ui.design.util.stringRes
++import io.mockk.coEvery
++import io.mockk.coVerify
 +import io.mockk.every
 +import io.mockk.mockk
 +import kotlinx.coroutines.Dispatchers
@@ -129095,16 +129305,19 @@ index 000000000..0d0ede36d
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.cancelAndJoin
 +import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.test.UnconfinedTestDispatcher
 +import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
++import java.io.IOException
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertNotEquals
 +import kotlin.test.assertNotNull
++import kotlin.test.assertNull
 +import kotlin.test.assertTrue
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
@@ -129117,7 +129330,10 @@ index 000000000..0d0ede36d
 +            val wallet = EditAccountFixtures.zodl()
 +            val selected = MutableStateFlow<WalletAccount?>(wallet)
 +            val accounts = mockk<AccountDataSource> { every { selectedAccount } returns selected }
-+            val info = mockk<ShieldFundsInfoProvider> { every { observe() } returns MutableStateFlow(true) }
++            val info = mockk<ShieldFundsInfoProvider> {
++                every { observe() } returns MutableStateFlow(true)
++                coEvery { flip() } throws IOException("unwritable fixture preference")
++            }
 +            val eligible = wallet.copy(transparentBalance = Zatoshi(200_000))
 +            val shield = mockk<ShieldFundsUseCase> {
 +                every { confirm(eligible, true, "shield-info", any(), any(), any()) } returns {}
@@ -129138,6 +129354,44 @@ index 000000000..0d0ede36d
 +
 +                selected.value = eligible
 +                assertTrue(assertNotNull(vm.state.value).primaryButton.isEnabled)
++                assertNotNull(vm.state.value?.checkbox).onClick()
++                coVerify(exactly = 1) { info.flip() }
++                assertFalse(assertNotNull(vm.state.value?.checkbox).isChecked)
++            } finally {
++                collecting.cancelAndJoin()
++                vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
++            }
++        } finally {
++            Dispatchers.resetMain()
++        }
++    }
++
++    @Test
++    fun unreadableOptOutLeavesShieldingConfirmationAndCloseAvailable() = runTest {
++        val dispatcher = UnconfinedTestDispatcher(testScheduler)
++        Dispatchers.setMain(dispatcher)
++        try {
++            val wallet = EditAccountFixtures.zodl().copy(transparentBalance = Zatoshi(200_000))
++            val accounts = mockk<AccountDataSource> {
++                every { selectedAccount } returns MutableStateFlow(wallet)
++            }
++            val info = mockk<ShieldFundsInfoProvider> {
++                every { observe() } returns flow { throw IOException("unreadable fixture preference") }
++            }
++            var confirms = 0
++            val shield = mockk<ShieldFundsUseCase> {
++                every { confirm(wallet, true, "shield-info", any(), any(), any()) } returns { confirms++ }
++            }
++            val vm = ShieldFundsInfoVM(GetSelectedWalletAccountUseCase(accounts), info, mockk(), shield, "shield-info")
++            val collecting = backgroundScope.launch(dispatcher) { vm.state.collect {} }
++            try {
++                val visible = assertNotNull(vm.state.value)
++                assertNull(visible.checkbox)
++                assertTrue(visible.primaryButton.isEnabled)
++                assertTrue(visible.secondaryButton.isEnabled)
++                assertEquals(0, confirms)
++                visible.primaryButton.onClick()
++                assertEquals(1, confirms)
 +            } finally {
 +                collecting.cancelAndJoin()
 +                vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()

@@ -1,14 +1,19 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Context
+import cash.z.ecc.android.sdk.MigrationNextAction
 import cash.z.ecc.android.sdk.MigrationState
+import cash.z.ecc.android.sdk.MigrationTransferState
+import cash.z.ecc.android.sdk.MigrationTransferStates
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -51,6 +56,7 @@ class MigrationRemovalRecoveryTest {
         sync: Synchronizer = mockk { coEvery { getAccounts() } returns listOf(testSdkAccount) },
         isCurrentSync: () -> Boolean = { true },
         reset: MutableStateFlow<Boolean> = MutableStateFlow(false),
+        transport: WalletTransportAccess = WalletTransportAccess(),
     ) = CheckMigrationRecoveryUseCase(
         getOrchardMigrationSdk = mockk { coEvery { fromHydratedAccounts(ownerKey) } returns sdk },
         persistableWalletProvider = mockk { coEvery { getPersistableWallet() } returns mockk(relaxed = true) },
@@ -70,6 +76,7 @@ class MigrationRemovalRecoveryTest {
             every { synchronizer } returns MutableStateFlow(sync)
             every { isCurrentEngine(sync) } answers { isCurrentSync() }
         },
+        walletTransport = transport,
         resetPending = reset,
         cancelRemovedWake = cancelRemovedWake,
     )
@@ -113,27 +120,54 @@ class MigrationRemovalRecoveryTest {
     }
 
     @Test
-    fun failedRecoveryClearKeepsTheRemovalMarkerForTheNextForegroundPass() = runTest {
+    fun failedRemovalCleanupKeepsItsMarkerAndDoesNotBlockOtherOwners() = runTest {
         val goneKey = "00000000000000000000000000000002"
-        val heartbeat = removalPreferences(goneKey)
+        val nextGoneKey = "00000000000000000000000000000003"
+        val heartbeat = removalPreferences(goneKey, nextGoneKey)
         var writable = false
         val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
-            coEvery { readRecovery(ownerKey) } returns null
+            coEvery { readRecovery(ownerKey) } returns MigrationBroadcastRecovery.legacy
             coEvery { writeRecovery(goneKey, null) } answers {
                 if (!writable) throw IOException("fixture commit failure")
             }
         }
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationTransferStates() } returns MigrationTransferStates(
+                transfers = listOf(
+                    MigrationTransferState(
+                        id = 1L,
+                        isTransfer = true,
+                        isSent = false,
+                        isProved = true,
+                        scheduledHeight = 100L,
+                        anchorBoundaryHeight = null,
+                        ready = true,
+                        action = MigrationNextAction.BROADCAST,
+                        blocker = null,
+                    )
+                ),
+                tipHeight = 101L,
+            )
+        }
+        val offered = mutableListOf<String>()
+        val requestProgress = { owner: String, permits: () -> Boolean ->
+            if (permits()) offered.add(owner)
+            Unit
+        }
         val coordinator = useCase(
-            sdk = mockk(relaxed = true),
+            sdk = sdk,
             context = heartbeat,
             pendingMigrationTorFailureStorageProvider = savedRecovery,
         )
 
-        coordinator()
+        coordinator(requestProgress)
         assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
+        assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, nextGoneKey))
+        assertEquals(listOf(ownerKey), offered)
         writable = true
-        coordinator()
+        coordinator(requestProgress)
         assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
+        coVerify(exactly = 1) { savedRecovery.writeRecovery(nextGoneKey, null) }
         coVerify(exactly = 2) { savedRecovery.writeRecovery(goneKey, null) }
     }
 
@@ -186,6 +220,32 @@ class MigrationRemovalRecoveryTest {
         ).invoke()
 
         assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
+        coVerify(exactly = 0) { savedRecovery.writeRecovery(any(), any()) }
+    }
+
+    @Test
+    fun aTransportRetiredEngineCannotSupplyTheAccountRoster() = runTest {
+        val goneKey = "00000000000000000000000000000002"
+        val heartbeat = removalPreferences(goneKey)
+        val sync = mockk<Synchronizer>()
+        val transport = mockk<WalletTransportAccess> {
+            coEvery { withStableEndpoint<Boolean>(any()) } coAnswers { firstArg<suspend () -> Boolean>().invoke() }
+            every { isRetired(sync) } returns true
+        }
+        val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
+            coEvery { readRecovery(ownerKey) } returns null
+        }
+
+        useCase(
+            sdk = mockk(relaxed = true),
+            context = heartbeat,
+            sync = sync,
+            transport = transport,
+            pendingMigrationTorFailureStorageProvider = savedRecovery,
+        ).invoke()
+
+        assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
+        coVerify(exactly = 0) { sync.getAccounts() }
         coVerify(exactly = 0) { savedRecovery.writeRecovery(any(), any()) }
     }
 
