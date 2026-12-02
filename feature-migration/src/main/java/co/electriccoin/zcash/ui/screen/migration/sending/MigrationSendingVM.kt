@@ -286,6 +286,9 @@ class MigrationSendingVM(
                 val result = sdk.executeNextPendingTransfer(
                     NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true,
                 )
+                if (result !is TransferAttemptOutcome.Executed && recovery != null) {
+                    migrationDriveOnce.restoreRecoveryIfUnsubmitted(args.accountKeyId, recovery, previous)
+                }
                 migrationDriveOnce.recordCrossingOutcome(args.accountKeyId, result, recovery)
                 val transfer = (result as? TransferAttemptOutcome.Executed)?.result
                 if (transfer is TransferResult.NetworkError && transfer.isTorFailure) {

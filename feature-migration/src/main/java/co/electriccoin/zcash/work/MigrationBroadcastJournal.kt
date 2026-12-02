@@ -1,0 +1,64 @@
+package co.electriccoin.zcash.work
+
+import cash.z.ecc.android.sdk.MigrationTransferState
+import co.electriccoin.zcash.migration.migrationLog
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
+import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+
+/** Coordinates durable recovery updates while the migration drive owns the submission. */
+internal class MigrationBroadcastJournal(private val storage: PendingMigrationTorFailureStorageProvider) {
+    suspend fun arm(
+        owner: String,
+        row: MigrationTransferState,
+        previous: MigrationBroadcastRecovery?,
+    ): MigrationBroadcastRecovery {
+        val armed = when {
+            previous == null -> MigrationBroadcastRecovery.begin(row)
+            previous.transfer == null -> MigrationBroadcastRecovery.begin(row, previous.id)
+            else -> previous.copy(submissionUncertain = true)
+        }
+        if (previous != armed) storage.writeRecovery(owner, armed)
+        return armed
+    }
+
+    suspend fun restoreIfUnsubmitted(
+        owner: String,
+        armed: MigrationBroadcastRecovery,
+        previous: MigrationBroadcastRecovery?,
+    ) {
+        if (armed == previous) return
+        withContext(NonCancellable) {
+            update {
+                if (storage.readRecovery(owner) == armed) storage.writeRecovery(owner, previous)
+            }
+        }
+    }
+
+    suspend fun recordTorFailure(owner: String, recovery: MigrationBroadcastRecovery?) {
+        // The SDK reports broadcast timeouts as Tor errors. An armed journal remains uncertain.
+        if (recovery == null) update { storage.writeRecovery(owner, MigrationBroadcastRecovery.legacy) }
+    }
+
+    suspend fun clear(owner: String, recoveryId: String?) {
+        update {
+            val current = storage.readRecovery(owner)
+            if (current != null && (recoveryId == null || current.id == recoveryId)) {
+                storage.writeRecovery(owner, null)
+            }
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // A failed update leaves the durable state authoritative.
+    private suspend fun update(block: suspend () -> Unit) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            migrationLog("Could not update migration broadcast recovery (" + e.javaClass.simpleName + ").")
+        }
+    }
+}

@@ -641,6 +641,31 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
     }
 
     @Test
+    fun sdkNotReadyLeavesTheOriginalExplicitRecoveryRecord() = runTest {
+        val (args, accounts) = recoveryOwner()
+        val sdk = recoverySdk(nextTransferId = 1L)
+        val previous = MigrationBroadcastRecovery.legacy
+        val armed = previous.copy(submissionUncertain = true)
+        val drive = mockk<MigrationDriveOnce> {
+            every { permitsForeground(any()) } returns true
+            coEvery { readMigrationDecision(sdk, args.accountKeyId, any(), any()) } coAnswers { sdk.nextStep() }
+            coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
+                secondArg<suspend () -> Any?>().invoke()
+            }
+            coEvery { mayBroadcastCrossing(sdk) } returns true
+            coEvery { armBroadcastRecovery(args.accountKeyId, any(), previous) } returns armed
+            coEvery { restoreRecoveryIfUnsubmitted(args.accountKeyId, armed, previous) } returns Unit
+            coEvery { recordCrossingOutcome(args.accountKeyId, any(), armed) } returns Unit
+        }
+        coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns TransferAttemptOutcome.NothingDue
+        vm(sdk, FakeNavigationRouter(), args = args, accounts = accounts, migrationDriveOnce = drive)
+        advanceUntilIdle()
+
+        coVerify(atLeast = 1) { sdk.executeNextPendingTransfer(any(), any()) }
+        coVerify(atLeast = 1) { drive.restoreRecoveryIfUnsubmitted(args.accountKeyId, armed, previous) }
+    }
+
+    @Test
     fun recoveryRetryLeavesReplacementTransferAndMarkerUntouched() = runTest {
         val (args, accounts) = recoveryOwner()
         val sdk = recoverySdk(nextTransferId = 2L)
@@ -784,6 +809,7 @@ abstract class MigrationSendingFixture {
                 coEvery { readMigrationDecision(sdk, any(), any(), any()) } coAnswers { sdk.nextStep() }
                 coEvery { mayBroadcastCrossing(sdk) } returns quietWindowReady
                 coEvery { armBroadcastRecovery(any(), any(), any()) } returns MigrationBroadcastRecovery.legacy
+                coEvery { restoreRecoveryIfUnsubmitted(any(), any(), any()) } returns Unit
                 coEvery { recordCrossingOutcome(any(), any(), any()) } returns Unit
                 coEvery { recordTorFailure(any(), any()) } returns Unit
                 coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
