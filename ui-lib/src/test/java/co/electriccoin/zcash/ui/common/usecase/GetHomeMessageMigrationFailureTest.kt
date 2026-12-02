@@ -12,6 +12,7 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -21,6 +22,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class GetHomeMessageMigrationFailureTest {
@@ -28,8 +30,9 @@ class GetHomeMessageMigrationFailureTest {
         snapshots: StateFlow<WalletSnapshot?>,
         errors: StateFlow<SynchronizerError?>,
         failures: StateFlow<EngineFailure?> = MutableStateFlow(null),
+        backup: Flow<WalletBackupData> = flowOf(WalletBackupData.Unavailable),
     ) = GetHomeMessageUseCase(
-        walletBackupMessageUseCase = mockk { every { observe() } returns flowOf(WalletBackupData.Unavailable) },
+        walletBackupMessageUseCase = mockk { every { observe() } returns backup },
         crashReportingStorageProvider = mockk { every { observe() } returns flowOf(false) },
         walletSnapshotDataSource = mockk { every { observe() } returns snapshots },
         exchangeRateRepository = mockk { every { state } returns MutableStateFlow(ExchangeRateState.OptedOut) },
@@ -103,5 +106,44 @@ class GetHomeMessageMigrationFailureTest {
         failures.value = replacement
         advanceTimeBy(1001)
         assertEquals(HomeMessageData.Error(latest, replacement.episode), messages.last())
+    }
+
+    @Test
+    fun inactiveAndMissingSnapshotsClearTheStaleEngineBanner() = runTest {
+        val failure = SynchronizerError.Processor(IllegalStateException("previous engine"))
+        val observed = EngineFailure(mockk<Synchronizer>(), failure)
+        val active = WalletSnapshot(
+            status = Synchronizer.Status.SYNCED,
+            progress = PercentDecimal(1f),
+            synchronizerError = failure,
+            isSpendable = true,
+            restoringState = WalletRestoringState.INITIATING,
+        )
+        val snapshots = MutableStateFlow<WalletSnapshot?>(active)
+        val errors = MutableStateFlow<SynchronizerError?>(null)
+        val failures = MutableStateFlow<EngineFailure?>(observed)
+        val backup = MutableStateFlow<WalletBackupData>(WalletBackupData.Unavailable)
+        val useCase = useCase(snapshots, errors, failures, backup)
+        val messages = mutableListOf<HomeMessageData?>()
+        backgroundScope.launch { useCase.observe().collect { messages += it } }
+
+        for (status in listOf(Synchronizer.Status.STOPPED, Synchronizer.Status.INITIALIZING, null)) {
+            snapshots.value = active
+            failures.value = observed
+            advanceTimeBy(1001)
+            assertEquals(HomeMessageData.Error(failure, observed.episode), messages.last())
+
+            snapshots.value = status?.let { active.copy(status = it) }
+            failures.value = null
+            advanceTimeBy(1001)
+            assertNull(messages.last())
+        }
+
+        errors.value = SynchronizerError.MigrationStateUnavailable
+        advanceTimeBy(1001)
+        assertEquals(HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable), messages.last())
+        backup.value = WalletBackupData.Available(WalletBackupLockoutDuration.TWO_DAYS)
+        advanceTimeBy(1001)
+        assertEquals(HomeMessageData.Backup, messages.last())
     }
 }

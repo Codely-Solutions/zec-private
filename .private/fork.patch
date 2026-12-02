@@ -65774,7 +65774,7 @@ index cb0d758f8..b7537a631 100644
 +            GiftRedemptionDestination(address, permits)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt
-index 4e62574ff..3aeff28b4 100644
+index 4e62574ff..a381af9c1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageUseCase.kt
 @@ -13,0 +14 @@ import co.electriccoin.zcash.ui.common.provider.CrashReportingStorageProvider
@@ -65782,17 +65782,19 @@ index 4e62574ff..3aeff28b4 100644
 @@ -14,0 +16,2 @@ import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 +import co.electriccoin.zcash.ui.common.provider.recoverableReads
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-@@ -37,0 +41 @@ import kotlinx.coroutines.flow.map
+@@ -32 +34,0 @@ import kotlinx.coroutines.flow.distinctUntilChanged
+-import kotlinx.coroutines.flow.emptyFlow
+@@ -37,0 +40 @@ import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.onStart
-@@ -53,0 +58 @@ class GetHomeMessageUseCase(
+@@ -53,0 +57 @@ class GetHomeMessageUseCase(
 +    private val synchronizerProvider: SynchronizerProvider,
-@@ -55 +60,4 @@ class GetHomeMessageUseCase(
+@@ -55 +59,4 @@ class GetHomeMessageUseCase(
 -    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 +    internal val currentEngineFailure get() = synchronizerProvider.currentEngineFailure
 +    internal val migrationStateUnavailable get() = synchronizerProvider.migrationStateUnavailable
 +
 +    @OptIn(FlowPreview::class)
-@@ -56,0 +65,15 @@ class GetHomeMessageUseCase(
+@@ -56,0 +64,15 @@ class GetHomeMessageUseCase(
 +        combine(
 +            observeOrdinaryMessage().onStart { emit(null) },
 +            synchronizerProvider.error.map { it == SynchronizerError.MigrationStateUnavailable }.distinctUntilChanged(),
@@ -65808,33 +65810,46 @@ index 4e62574ff..3aeff28b4 100644
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    private fun observeOrdinaryMessage(): Flow<HomeMessageData?> =
-@@ -98,3 +121 @@ class GetHomeMessageUseCase(
+@@ -84,2 +106,2 @@ class GetHomeMessageUseCase(
+-                    .filterNotNull()
+-                    .map { it.status }
++                    .map { it?.status }
++                    .distinctUntilChanged()
+@@ -87,0 +110 @@ class GetHomeMessageUseCase(
++                            null,
+@@ -89 +112,4 @@ class GetHomeMessageUseCase(
+-                            Synchronizer.Status.INITIALIZING -> emptyFlow()
++                            Synchronizer.Status.INITIALIZING ->
++                                walletBackupMessageUseCase.observe().map { backup ->
++                                    HomeMessageData.Backup.takeIf { backup is WalletBackupData.Available }
++                                }
+@@ -98,3 +124 @@ class GetHomeMessageUseCase(
 -        }.debounce(1.seconds)
 -            .distinctUntilChanged()
 -            .map { message -> prioritizeMessage(message) }
 +        }
-@@ -116 +137 @@ class GetHomeMessageUseCase(
+@@ -116 +140 @@ class GetHomeMessageUseCase(
 -                                else -> HomeMessageData.ShieldFunds(transparentBalance)
 +                                else -> HomeMessageData.ShieldFunds(transparentBalance, account)
-@@ -131 +152,2 @@ class GetHomeMessageUseCase(
+@@ -131 +155,2 @@ class GetHomeMessageUseCase(
 -        val walletSnapshot: WalletSnapshot
 +        val walletSnapshot: WalletSnapshot,
 +        val engineFailure: EngineFailure?,
-@@ -153,2 +175,3 @@ class GetHomeMessageUseCase(
+@@ -153,2 +178,3 @@ class GetHomeMessageUseCase(
 -                walletSnapshotDataSource.observe().filterNotNull()
 -            ) { sf, mig, acc, ws -> RuntimeMessageInputs(sf, mig, acc, ws) }
 +                walletSnapshotDataSource.observe().filterNotNull(),
 +                synchronizerProvider.engineFailureChanges,
 +            ) { sf, mig, acc, ws, failure -> RuntimeMessageInputs(sf, mig, acc, ws, failure) }
-@@ -176 +199 @@ class GetHomeMessageUseCase(
+@@ -176 +202 @@ class GetHomeMessageUseCase(
 -                            ?: createSynchronizerErrorMessage(walletSnapshot)
 +                            ?: createSynchronizerErrorMessage(inputs.engineFailure)
-@@ -202 +225,3 @@ class GetHomeMessageUseCase(
+@@ -202 +228,3 @@ class GetHomeMessageUseCase(
 -        isTorEnabledStorageProvider.observe().map { it == null }.distinctUntilChanged()
 +        isTorEnabledStorageProvider.observe().recoverableReads()
 +            .map { it.isSuccess && it.getOrNull() == null }
 +            .distinctUntilChanged()
-@@ -229,8 +254,6 @@ class GetHomeMessageUseCase(
+@@ -229,8 +257,6 @@ class GetHomeMessageUseCase(
 -    private fun createSynchronizerErrorMessage(walletSnapshot: WalletSnapshot): HomeMessageData.Error? {
 -        if (walletSnapshot.synchronizerError == null ||
 -            (
@@ -65849,7 +65864,7 @@ index 4e62574ff..3aeff28b4 100644
 +            error == SynchronizerError.MigrationStateUnavailable -> null
 +            error is SynchronizerError.Processor && error.cause is CancellationException -> null
 +            else -> HomeMessageData.Error(error, observed.episode)
-@@ -238,2 +260,0 @@ class GetHomeMessageUseCase(
+@@ -238,2 +263,0 @@ class GetHomeMessageUseCase(
 -
 -        return HomeMessageData.Error(walletSnapshot.synchronizerError)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetIronwoodBalanceUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetIronwoodBalanceUseCase.kt
@@ -113963,10 +113978,10 @@ index 1e55b67e9..14d17a25c 100644
 +            assertTrue(destination.permitsSubmission())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageMigrationFailureTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageMigrationFailureTest.kt
 new file mode 100644
-index 000000000..5db6d279e
+index 000000000..477a0aa48
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageMigrationFailureTest.kt
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,149 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -113981,6 +113996,7 @@ index 000000000..5db6d279e
 +import io.mockk.every
 +import io.mockk.mockk
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.flow.flowOf
@@ -113990,6 +114006,7 @@ index 000000000..5db6d279e
 +import kotlinx.coroutines.test.runTest
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
++import kotlin.test.assertNull
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class GetHomeMessageMigrationFailureTest {
@@ -113997,8 +114014,9 @@ index 000000000..5db6d279e
 +        snapshots: StateFlow<WalletSnapshot?>,
 +        errors: StateFlow<SynchronizerError?>,
 +        failures: StateFlow<EngineFailure?> = MutableStateFlow(null),
++        backup: Flow<WalletBackupData> = flowOf(WalletBackupData.Unavailable),
 +    ) = GetHomeMessageUseCase(
-+        walletBackupMessageUseCase = mockk { every { observe() } returns flowOf(WalletBackupData.Unavailable) },
++        walletBackupMessageUseCase = mockk { every { observe() } returns backup },
 +        crashReportingStorageProvider = mockk { every { observe() } returns flowOf(false) },
 +        walletSnapshotDataSource = mockk { every { observe() } returns snapshots },
 +        exchangeRateRepository = mockk { every { state } returns MutableStateFlow(ExchangeRateState.OptedOut) },
@@ -114072,6 +114090,45 @@ index 000000000..5db6d279e
 +        failures.value = replacement
 +        advanceTimeBy(1001)
 +        assertEquals(HomeMessageData.Error(latest, replacement.episode), messages.last())
++    }
++
++    @Test
++    fun inactiveAndMissingSnapshotsClearTheStaleEngineBanner() = runTest {
++        val failure = SynchronizerError.Processor(IllegalStateException("previous engine"))
++        val observed = EngineFailure(mockk<Synchronizer>(), failure)
++        val active = WalletSnapshot(
++            status = Synchronizer.Status.SYNCED,
++            progress = PercentDecimal(1f),
++            synchronizerError = failure,
++            isSpendable = true,
++            restoringState = WalletRestoringState.INITIATING,
++        )
++        val snapshots = MutableStateFlow<WalletSnapshot?>(active)
++        val errors = MutableStateFlow<SynchronizerError?>(null)
++        val failures = MutableStateFlow<EngineFailure?>(observed)
++        val backup = MutableStateFlow<WalletBackupData>(WalletBackupData.Unavailable)
++        val useCase = useCase(snapshots, errors, failures, backup)
++        val messages = mutableListOf<HomeMessageData?>()
++        backgroundScope.launch { useCase.observe().collect { messages += it } }
++
++        for (status in listOf(Synchronizer.Status.STOPPED, Synchronizer.Status.INITIALIZING, null)) {
++            snapshots.value = active
++            failures.value = observed
++            advanceTimeBy(1001)
++            assertEquals(HomeMessageData.Error(failure, observed.episode), messages.last())
++
++            snapshots.value = status?.let { active.copy(status = it) }
++            failures.value = null
++            advanceTimeBy(1001)
++            assertNull(messages.last())
++        }
++
++        errors.value = SynchronizerError.MigrationStateUnavailable
++        advanceTimeBy(1001)
++        assertEquals(HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable), messages.last())
++        backup.value = WalletBackupData.Available(WalletBackupLockoutDuration.TWO_DAYS)
++        advanceTimeBy(1001)
++        assertEquals(HomeMessageData.Backup, messages.last())
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetReloadableSwapQuoteUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetReloadableSwapQuoteUseCaseTest.kt

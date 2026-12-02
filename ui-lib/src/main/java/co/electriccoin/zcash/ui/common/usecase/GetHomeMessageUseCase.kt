@@ -32,7 +32,6 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -104,12 +103,16 @@ class GetHomeMessageUseCase(
             launch {
                 walletSnapshotDataSource
                     .observe()
-                    .filterNotNull()
-                    .map { it.status }
+                    .map { it?.status }
+                    .distinctUntilChanged()
                     .flatMapLatest {
                         when (it) {
+                            null,
                             Synchronizer.Status.STOPPED,
-                            Synchronizer.Status.INITIALIZING -> emptyFlow()
+                            Synchronizer.Status.INITIALIZING ->
+                                walletBackupMessageUseCase.observe().map { backup ->
+                                    HomeMessageData.Backup.takeIf { backup is WalletBackupData.Available }
+                                }
 
                             else -> messages
                         }
