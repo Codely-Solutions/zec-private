@@ -7608,6 +7608,23 @@ index 459ac8e4e..d6e9cae44 100644
 +    testImplementation(libs.robolectric)
 +    testImplementation(libs.androidx.compose.test.junit)
 +    testImplementation(libs.androidx.compose.test.manifest)
+diff --git a/feature-migration/src/main/AndroidManifest.xml b/feature-migration/src/main/AndroidManifest.xml
+index a86423914..f20452d20 100644
+--- a/feature-migration/src/main/AndroidManifest.xml
++++ b/feature-migration/src/main/AndroidManifest.xml
+@@ -3,0 +4,2 @@
++    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
++
+@@ -13,0 +16,9 @@
++        <receiver
++            android:name="co.electriccoin.zcash.work.MigrationWakeBootReceiver"
++            android:enabled="false"
++            android:exported="false">
++            <intent-filter>
++                <action android:name="android.intent.action.BOOT_COMPLETED" />
++            </intent-filter>
++        </receiver>
++
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 index 294506ed1..578c72a50 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
@@ -15486,21 +15503,43 @@ index 79bb58513..872e90f1c 100644
 - * `completeRun`'s effects must NOT fire.
 + * the finished-migration log applies only to a genuine completion.
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt
-index b0f6f5e02..2e0b9e478 100644
+index b0f6f5e02..c27ef67bb 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt
-@@ -8 +8 @@ import co.electriccoin.zcash.migration.migrationLog
+@@ -4,0 +5 @@ import android.app.PendingIntent
++import android.content.ComponentName
+@@ -6,0 +8 @@ import android.content.Intent
++import android.content.pm.PackageManager
+@@ -8 +10 @@ import co.electriccoin.zcash.migration.migrationLog
 -import co.electriccoin.zcash.ui.common.model.accountIdOffset
 +import co.electriccoin.zcash.ui.common.provider.migrationIntentAction
-@@ -39 +39 @@ class MigrationDueAlarmScheduler(
+@@ -39 +41 @@ class MigrationDueAlarmScheduler(
 -        migrationLog("MigrationDueAlarmScheduler: arming ready-to-send alarm for $accountKeyId in $delay")
 +        migrationLog("MigrationDueAlarmScheduler: arming a migration fallback alarm.")
-@@ -50,0 +51 @@ class MigrationDueAlarmScheduler(
+@@ -47,0 +50,17 @@ class MigrationDueAlarmScheduler(
++    @Suppress("TooGenericExceptionCaught") // The ordinary timer remains valid if Android rejects the boot component.
++    internal fun updateBootRegistration(enabled: Boolean) {
++        try {
++            val manager = context.packageManager
++            val component = ComponentName(context, MigrationWakeBootReceiver::class.java)
++            val state = manager.getComponentEnabledSetting(component)
++            val currentlyEnabled = state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
++            if (enabled != currentlyEnabled) {
++                val desired = if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
++                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
++                manager.setComponentEnabledSetting(component, desired, PackageManager.DONT_KILL_APP)
++            }
++        } catch (e: Exception) {
++            migrationLog("Could not update the migration boot receiver (${e.javaClass.simpleName}).")
++        }
++    }
++
+@@ -50,0 +70 @@ class MigrationDueAlarmScheduler(
 +                action = migrationIntentAction(ACTION_TRANSFER_DUE, accountKeyId)
-@@ -55 +56 @@ class MigrationDueAlarmScheduler(
+@@ -55 +75 @@ class MigrationDueAlarmScheduler(
 -            ALARM_REQUEST_CODE_BASE + accountIdOffset(accountKeyId),
 +            ALARM_REQUEST_CODE,
-@@ -64,6 +65,2 @@ class MigrationDueAlarmScheduler(
+@@ -64,6 +84,2 @@ class MigrationDueAlarmScheduler(
 -        // Per-account request code = base + accountIdOffset(...) (offset range 0..0xFFFF). Hex base,
 -        // same self-documenting scheme as MigrationNotifier's request-code bases (0x10_0000/0x20_0000),
 -        // spaced ≥ 0x10000 from them so the ranges can't overlap even by accident. (A getBroadcast
@@ -15678,7 +15717,7 @@ index 41f7bb347..ca03c8dfd 100644
 +        runCatching { sdk.readUnreconciledLiveReadout() }
 +            .onSuccess { migrationTransferStateRepository.publish(accountKeyId, generation, it) }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt
-index 1886de6a8..4de71f2ce 100644
+index 1886de6a8..2b29fb3ed 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationScheduler.kt
 @@ -8,0 +9,2 @@ import androidx.work.OneTimeWorkRequestBuilder
@@ -15703,7 +15742,7 @@ index 1886de6a8..4de71f2ce 100644
 @@ -31 +46 @@ class MigrationScheduler(
 -    private val context: Context
 +    private val context: Context,
-@@ -38,17 +53,130 @@ class MigrationScheduler(
+@@ -38,17 +53,131 @@ class MigrationScheduler(
 -    fun schedule(accountKeyId: String, delay: Duration) {
 -        migrationLog("MigrationScheduler: scheduling next migration transfer for $accountKeyId in $delay")
 -        WorkManager.getInstance(context).enqueueUniqueWork(
@@ -15843,6 +15882,7 @@ index 1886de6a8..4de71f2ce 100644
 +                        )
 +                        val delay = (wake.dueAt - System.currentTimeMillis()).milliseconds + WORKER_LATE_MARGIN
 +                        migrationDueAlarmScheduler.schedule(accountKeyId, delay.coerceAtLeast(Duration.ZERO))
++                        migrationDueAlarmScheduler.updateBootRegistration(enabled = true)
 +                    }
 +                }
 +            }
@@ -15851,7 +15891,7 @@ index 1886de6a8..4de71f2ce 100644
 +        } catch (e: Exception) {
 +            migrationLog("MigrationScheduler: fallback alarm unavailable (${e.javaClass.simpleName}).")
 +        }
-@@ -58,2 +186,22 @@ class MigrationScheduler(
+@@ -58,2 +187,22 @@ class MigrationScheduler(
 -        migrationLog("MigrationScheduler: cancelling the migration work chain for $accountKeyId")
 -        WorkManager.getInstance(context).cancelUniqueWork(workId(accountKeyId))
 +        cancelWork(accountKeyId)
@@ -15876,13 +15916,11 @@ index 1886de6a8..4de71f2ce 100644
 +        completedPlans.remove(accountKeyId)
 +        migrationLog("MigrationScheduler: cancelling a migration work chain.")
 +        val operation = WorkManager.getInstance(context).cancelUniqueWork(workId(accountKeyId))
-@@ -61,0 +210 @@ class MigrationScheduler(
+@@ -61,0 +211,2 @@ class MigrationScheduler(
++        refreshBootRegistration(context, migrationDueAlarmScheduler)
 +        operation
-@@ -64,0 +214,65 @@ class MigrationScheduler(
+@@ -64,0 +216,64 @@ class MigrationScheduler(
 +        private val successorWrites = Mutex()
-+        // A resumed WorkManager read cannot arm an alarm for a chain already replaced or cancelled.
-+        private val wakeVersions = mutableMapOf<String, Long>()
-+        private val completedPlans = mutableSetOf<String>()
 +        private var wakeClock = 0L
 +        private val walletWakeVersion = MutableStateFlow(0L)
 +        internal val walletWakeVersions = walletWakeVersion.asStateFlow()
@@ -15903,6 +15941,7 @@ index 1886de6a8..4de71f2ce 100644
 +                    null
 +                } else {
 +                    MigrationWorkerHeartbeat.stampRun(context, accountKeyId, requestId, attempt)
++                    refreshBootRegistration(context, MigrationDueAlarmScheduler(context))
 +                    advanceWakeVersion(accountKeyId)
 +                }
 +            }
@@ -15936,6 +15975,7 @@ index 1886de6a8..4de71f2ce 100644
 +                    advanceWakeVersion(accountKeyId)
 +                    MigrationDueAlarmScheduler(context).cancel(accountKeyId)
 +                    MigrationWorkerHeartbeat.clear(context, accountKeyId)
++                    refreshBootRegistration(context, MigrationDueAlarmScheduler(context))
 +                    onCleared(firstCompletion)
 +                }
 +            }
@@ -15944,15 +15984,53 @@ index 1886de6a8..4de71f2ce 100644
 +        private fun advanceWakeVersion(accountKeyId: String): Long =
 +            (++wakeClock).also { wakeVersions[accountKeyId] = it }
 +
-@@ -70,0 +285,2 @@ class MigrationScheduler(
+@@ -70,0 +286,2 @@ class MigrationScheduler(
 +        private const val RETRY_BACKOFF_SHIFT_LIMIT = 20
 +
-@@ -76 +292 @@ class MigrationScheduler(
+@@ -76 +293 @@ class MigrationScheduler(
 -        fun newWorkRequest(accountKeyId: String, delay: Duration): OneTimeWorkRequest =
 +        fun newWorkRequest(accountKeyId: String, delay: Duration, existingId: UUID? = null): OneTimeWorkRequest =
-@@ -77,0 +294 @@ class MigrationScheduler(
+@@ -77,0 +295 @@ class MigrationScheduler(
 +                .apply { existingId?.let(::setId) }
-@@ -93,0 +311,30 @@ class MigrationScheduler(
+@@ -93,0 +312,68 @@ class MigrationScheduler(
++
++// A resumed WorkManager read cannot arm an alarm for a chain already replaced or cancelled.
++private val wakeVersions = mutableMapOf<String, Long>()
++private val completedPlans = mutableSetOf<String>()
++
++internal fun restoreMigrationFallbackAfterBoot(
++    context: Context,
++    alarms: MigrationDueAlarmScheduler = MigrationDueAlarmScheduler(context),
++    now: () -> Long = System::currentTimeMillis,
++) {
++    for (owner in MigrationWorkerHeartbeat.accountKeyIds(context)) {
++        MigrationAccountRetirement.keepWake(owner) {
++            synchronized(wakeVersions) {
++                if (!migrationResetPending(context) && owner !in completedPlans) {
++                    MigrationWorkerHeartbeat.pendingWakeAt(context, owner)?.let { due ->
++                        val delay = (due - now()).milliseconds + MigrationScheduler.WORKER_LATE_MARGIN
++                        alarms.schedule(owner, delay.coerceAtLeast(Duration.ZERO))
++                    }
++                }
++            }
++        }
++    }
++    synchronized(wakeVersions) {
++        if (!migrationResetPending(context)) refreshBootRegistration(context, alarms)
++    }
++}
++
++@Suppress("TooGenericExceptionCaught") // An optional boot reminder must not affect worker admission.
++private fun refreshBootRegistration(context: Context, alarms: MigrationDueAlarmScheduler) {
++    try {
++        val pending = MigrationWorkerHeartbeat.accountKeyIds(context).any {
++            MigrationWorkerHeartbeat.pendingWakeAt(context, it) != null
++        }
++        alarms.updateBootRegistration(pending)
++    } catch (e: Exception) {
++        migrationLog("Could not read migration fallback reminders (${e.javaClass.simpleName}).")
++    }
++}
 +
 +private data class Wake(
 +    val request: UUID,
@@ -15984,7 +16062,7 @@ index 1886de6a8..4de71f2ce 100644
 +    GlobalContext.getOrNull()?.getOrNull<ResetProgressStore>()?.isPending?.value == true ||
 +        ResetProgressStore.hasPendingMarker(context)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationTransferDueReceiver.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationTransferDueReceiver.kt
-index adcdb7013..1d97e5299 100644
+index adcdb7013..29bebac5f 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationTransferDueReceiver.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationTransferDueReceiver.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
@@ -16022,7 +16100,7 @@ index adcdb7013..1d97e5299 100644
 -                "lastRunAt=$lastRunAt) — raising the step-due fallback notification."
 -        )
 -        migrationNotifier.notifyMigrationStepDue(accountKeyId)
-@@ -55,7 +49,19 @@ class MigrationTransferDueReceiver :
+@@ -55,7 +49,13 @@ class MigrationTransferDueReceiver :
 -    private companion object {
 -        /**
 -         * A run that started slightly BEFORE the recorded expected time (WorkManager dispatching
@@ -16043,12 +16121,46 @@ index adcdb7013..1d97e5299 100644
 +): Boolean {
 +    if (expectedRunAt == null || expectedRunAt > now - MigrationScheduler.WORKER_LATE_MARGIN.inWholeMilliseconds) {
 +        return false
-+    }
+@@ -62,0 +63 @@ class MigrationTransferDueReceiver :
++    return !workerStartedForWake(expectedRunAt, lastRunAt, expectedRequest, startedRequest)
+@@ -63,0 +65,13 @@ class MigrationTransferDueReceiver :
++
++internal fun workerStartedForWake(
++    expectedRunAt: Long,
++    lastRunAt: Long?,
++    expectedRequest: String?,
++    startedRequest: String?,
++): Boolean =
 +    // An already scheduled alarm from an older install only has account-level timestamps.
-+    return if (expectedRequest == null) {
-+        lastRunAt == null || lastRunAt < expectedRunAt - EARLY_WORKER_TOLERANCE_MILLIS
++    if (expectedRequest == null) {
++        lastRunAt != null && lastRunAt >= expectedRunAt - EARLY_WORKER_TOLERANCE_MILLIS
 +    } else {
-+        !startedRequest.coversWorkerAttempt(expectedRequest)
++        startedRequest.coversWorkerAttempt(expectedRequest)
++    }
+diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWakeBootReceiver.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWakeBootReceiver.kt
+new file mode 100644
+index 000000000..929bd09aa
+--- /dev/null
++++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWakeBootReceiver.kt
+@@ -0,0 +1,18 @@
++package co.electriccoin.zcash.work
++
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import co.electriccoin.zcash.migration.migrationLog
++
++class MigrationWakeBootReceiver : BroadcastReceiver() {
++    @Suppress("TooGenericExceptionCaught") // WorkManager remains available when the optional alarm cannot rearm.
++    override fun onReceive(context: Context, intent: Intent) {
++        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
++        try {
++            restoreMigrationFallbackAfterBoot(context)
++        } catch (e: Exception) {
++            migrationLog("Could not restore migration fallback reminders (${e.javaClass.simpleName}).")
++        }
++    }
++}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt
 index d7cac7de3..1c3fe6a1a 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt
@@ -16189,7 +16301,7 @@ index d7cac7de3..1c3fe6a1a 100644
 +    private fun retryWhileRemoving(accountKeyId: String): Result =
 +        if (MigrationAccountRetirement.isRemoved(accountKeyId)) Result.success() else Result.retry()
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorkerHeartbeat.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorkerHeartbeat.kt
-index 5a7def039..bdf7782ba 100644
+index 5a7def039..4fa85eb4c 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorkerHeartbeat.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorkerHeartbeat.kt
 @@ -4,0 +5 @@ import androidx.core.content.edit
@@ -16199,7 +16311,7 @@ index 5a7def039..bdf7782ba 100644
 - * actually STARTED. [MigrationTransferDueReceiver]'s alarm fires a late-margin after the expected
 + * expected and which WorkManager request should run. [stampRun] records that actual worker
 + * entry. [MigrationTransferDueReceiver]'s alarm fires a late-margin after the expected
-@@ -19,2 +20,23 @@ object MigrationWorkerHeartbeat {
+@@ -19,2 +20,38 @@ object MigrationWorkerHeartbeat {
 -    fun stampScheduled(context: Context, accountKeyId: String, dueAtEpochMillis: Long) {
 -        prefs(context).edit { putLong(KEY_NEXT_WAKE + accountKeyId, dueAtEpochMillis) }
 +    /** Accounts with app-owned fallback state, including accounts unavailable from the SDK during reset. */
@@ -16225,9 +16337,8 @@ index 5a7def039..bdf7782ba 100644
 +            putLong(KEY_LAST_RUN + accountKeyId, System.currentTimeMillis())
 +            putString(KEY_LAST_REQUEST + accountKeyId, requestIdentity(request, attempt))
 +        }
-@@ -23,2 +45,13 @@ object MigrationWorkerHeartbeat {
--    fun stampRun(context: Context, accountKeyId: String) {
--        prefs(context).edit { putLong(KEY_LAST_RUN + accountKeyId, System.currentTimeMillis()) }
++    }
++
 +    internal fun hasStarted(context: Context, accountKeyId: String, request: UUID, attempt: Int): Boolean =
 +        prefs(context).getString(KEY_LAST_REQUEST + accountKeyId, null)
 +            .coversWorkerAttempt(requestIdentity(request, attempt))
@@ -16241,12 +16352,26 @@ index 5a7def039..bdf7782ba 100644
 +            expectedRequest = storage.getString(KEY_NEXT_REQUEST + accountKeyId, null),
 +            startedRequest = storage.getString(KEY_LAST_REQUEST + accountKeyId, null),
 +        )
-@@ -27,2 +60,2 @@ object MigrationWorkerHeartbeat {
+@@ -23,2 +60,11 @@ object MigrationWorkerHeartbeat {
+-    fun stampRun(context: Context, accountKeyId: String) {
+-        prefs(context).edit { putLong(KEY_LAST_RUN + accountKeyId, System.currentTimeMillis()) }
++    internal fun pendingWakeAt(context: Context, accountKeyId: String): Long? {
++        val storage = prefs(context)
++        val expected = storage.getLong(KEY_NEXT_WAKE + accountKeyId, -1L).takeIf { it >= 0 } ?: return null
++        return expected.takeUnless {
++            workerStartedForWake(
++                expectedRunAt = expected,
++                lastRunAt = storage.getLong(KEY_LAST_RUN + accountKeyId, -1L).takeIf { it >= 0 },
++                expectedRequest = storage.getString(KEY_NEXT_REQUEST + accountKeyId, null),
++                startedRequest = storage.getString(KEY_LAST_REQUEST + accountKeyId, null),
++            )
++        }
+@@ -27,2 +73,2 @@ object MigrationWorkerHeartbeat {
 -    fun nextWakeAt(context: Context, accountKeyId: String): Long? =
 -        prefs(context).getLong(KEY_NEXT_WAKE + accountKeyId, -1L).takeIf { it >= 0 }
 +    internal fun removalPending(context: Context, accountKeyId: String): Boolean =
 +        prefs(context).getBoolean(KEY_REMOVAL_PENDING + accountKeyId, false)
-@@ -30,2 +63,9 @@ object MigrationWorkerHeartbeat {
+@@ -30,2 +76,9 @@ object MigrationWorkerHeartbeat {
 -    fun lastRunAt(context: Context, accountKeyId: String): Long? =
 -        prefs(context).getLong(KEY_LAST_RUN + accountKeyId, -1L).takeIf { it >= 0 }
 +    /** Record before native deletion; a restarted process must resolve ownership before notifying. */
@@ -16258,14 +16383,21 @@ index 5a7def039..bdf7782ba 100644
 +            prefs(context).edit().remove(KEY_REMOVAL_PENDING + accountKeyId).commit()
 +        }
 +    }
-@@ -36,0 +77,2 @@ object MigrationWorkerHeartbeat {
+@@ -36,0 +90,2 @@ object MigrationWorkerHeartbeat {
 +            remove(KEY_NEXT_REQUEST + accountKeyId)
 +            remove(KEY_LAST_REQUEST + accountKeyId)
-@@ -44,0 +87,16 @@ object MigrationWorkerHeartbeat {
+@@ -40,3 +94,0 @@ object MigrationWorkerHeartbeat {
+-    private fun prefs(context: Context) =
+-        context.getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE)
+-
+@@ -44,0 +97,19 @@ object MigrationWorkerHeartbeat {
 +    private const val KEY_NEXT_REQUEST = "next_wake_request_"
 +    private const val KEY_LAST_REQUEST = "last_run_request_"
 +    private const val KEY_REMOVAL_PENDING = "removal_pending_"
 +}
++
++private fun prefs(context: Context) =
++    context.getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE)
 +
 +private fun requestIdentity(request: UUID, attempt: Int) = "$request:$attempt"
 +
@@ -25052,6 +25184,115 @@ index 000000000..96f7af97c
 +        assertFalse(migrationWorkerIsLate(due, scheduled, scheduled - 30_000L))
 +        assertTrue(migrationWorkerIsLate(due, scheduled, scheduled - 30_001L))
 +        assertTrue(migrationWorkerIsLate(due, scheduled, null))
++    }
++}
+diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWakeBootReceiverTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWakeBootReceiverTest.kt
+new file mode 100644
+index 000000000..f2435b43e
+--- /dev/null
++++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWakeBootReceiverTest.kt
+@@ -0,0 +1,103 @@
++package co.electriccoin.zcash.work
++
++import android.content.ComponentName
++import android.content.Context
++import android.content.Intent
++import android.content.pm.PackageManager
++import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
++import co.electriccoin.zcash.ui.screen.deletewallet.ResetStage
++import io.mockk.mockk
++import io.mockk.verify
++import kotlinx.coroutines.test.runTest
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import java.util.UUID
++import kotlin.test.assertEquals
++import kotlin.time.Duration
++import kotlin.time.Duration.Companion.minutes
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class MigrationWakeBootReceiverTest {
++    private val context get() = RuntimeEnvironment.getApplication()
++    private val now = 1_000_000L
++    private val request = UUID(0L, 1L)
++
++    @Test
++    fun bootReceiverKeepsRegistrationOnlyWhileAnExpectedWakeIsOutstanding() {
++        val component = ComponentName(context, MigrationWakeBootReceiver::class.java)
++        val manager = context.packageManager
++        val receiver = MigrationWakeBootReceiver()
++        val alarms = MigrationDueAlarmScheduler(context)
++        try {
++            MigrationWorkerHeartbeat.stampScheduled(context, "owner", request, 0, System.currentTimeMillis())
++            alarms.updateBootRegistration(enabled = true)
++            assertEquals(PackageManager.COMPONENT_ENABLED_STATE_ENABLED, manager.getComponentEnabledSetting(component))
++
++            MigrationWorkerHeartbeat.stampRun(context, "owner", request, 0)
++            receiver.onReceive(context, Intent("example.migration.UNRELATED"))
++            assertEquals(PackageManager.COMPONENT_ENABLED_STATE_ENABLED, manager.getComponentEnabledSetting(component))
++
++            receiver.onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
++            assertEquals(PackageManager.COMPONENT_ENABLED_STATE_DISABLED, manager.getComponentEnabledSetting(component))
++        } finally {
++            alarms.cancel("owner")
++            MigrationWorkerHeartbeat.clear(context, "owner")
++            alarms.updateBootRegistration(enabled = false)
++        }
++    }
++
++    @Test
++    fun bootRestoresOnlyOutstandingOwnersAtTheOriginalLateDeadline() {
++        val alarms = mockk<MigrationDueAlarmScheduler>(relaxUnitFun = true)
++        MigrationWorkerHeartbeat.stampScheduled(context, "future", request, 0, now + 60_000L)
++        MigrationWorkerHeartbeat.stampScheduled(context, "overdue", request, 1, now - 180_000L)
++        MigrationWorkerHeartbeat.stampRun(context, "overdue", request, 0)
++        MigrationWorkerHeartbeat.stampScheduled(context, "covered", request, 1, now)
++        MigrationWorkerHeartbeat.stampRun(context, "covered", request, 2)
++        MigrationWorkerHeartbeat.stampScheduled(context, "another-request", request, 0, now)
++        MigrationWorkerHeartbeat.stampRun(context, "another-request", UUID(0L, 2L), 4)
++        MigrationWorkerHeartbeat.stampScheduled(context, "retired", request, 0, now)
++        MigrationAccountRetirement.begin("retired")
++        MigrationAccountRetirement.markRemoved("retired")
++        try {
++            restoreMigrationFallbackAfterBoot(context, alarms) { now }
++
++            verify(exactly = 1) { alarms.schedule("future", 3.minutes) }
++            verify(exactly = 1) { alarms.schedule("overdue", Duration.ZERO) }
++            verify(exactly = 1) { alarms.schedule("another-request", 2.minutes) }
++            verify(exactly = 0) { alarms.schedule("covered", any()) }
++            verify(exactly = 0) { alarms.schedule("retired", any()) }
++            verify(exactly = 1) { alarms.updateBootRegistration(true) }
++        } finally {
++            MigrationAccountRetirement.restore("retired")
++        }
++    }
++
++    @Test
++    fun bootReadsLegacyStampsAndLeavesADurableResetAlone() = runTest {
++        val alarms = mockk<MigrationDueAlarmScheduler>(relaxUnitFun = true)
++        context.getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE).edit()
++            .putLong("next_wake_at_legacy", now)
++            .putLong("last_run_at_legacy", now - 30_001L)
++            .apply()
++        val reset = ResetProgressStore(context, mockk(relaxed = true))
++        reset.store(ResetStage.ERASE_SDK)
++        try {
++            restoreMigrationFallbackAfterBoot(context, alarms) { now }
++            verify(exactly = 0) { alarms.schedule(any(), any()) }
++            verify(exactly = 0) { alarms.updateBootRegistration(any()) }
++        } finally {
++            reset.store(null)
++        }
++
++        restoreMigrationFallbackAfterBoot(context, alarms) { now }
++        verify(exactly = 1) { alarms.schedule("legacy", 2.minutes) }
++        MigrationWorkerHeartbeat.clear(context, "legacy")
++        restoreMigrationFallbackAfterBoot(context, alarms) { now }
++        verify(exactly = 1) { alarms.updateBootRegistration(false) }
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerFailureRoutingTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerFailureRoutingTest.kt

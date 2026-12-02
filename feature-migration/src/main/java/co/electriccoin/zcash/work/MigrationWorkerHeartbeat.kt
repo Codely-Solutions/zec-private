@@ -57,6 +57,19 @@ object MigrationWorkerHeartbeat {
         )
     }
 
+    internal fun pendingWakeAt(context: Context, accountKeyId: String): Long? {
+        val storage = prefs(context)
+        val expected = storage.getLong(KEY_NEXT_WAKE + accountKeyId, -1L).takeIf { it >= 0 } ?: return null
+        return expected.takeUnless {
+            workerStartedForWake(
+                expectedRunAt = expected,
+                lastRunAt = storage.getLong(KEY_LAST_RUN + accountKeyId, -1L).takeIf { it >= 0 },
+                expectedRequest = storage.getString(KEY_NEXT_REQUEST + accountKeyId, null),
+                startedRequest = storage.getString(KEY_LAST_REQUEST + accountKeyId, null),
+            )
+        }
+    }
+
     internal fun removalPending(context: Context, accountKeyId: String): Boolean =
         prefs(context).getBoolean(KEY_REMOVAL_PENDING + accountKeyId, false)
 
@@ -79,15 +92,15 @@ object MigrationWorkerHeartbeat {
         }
     }
 
-    private fun prefs(context: Context) =
-        context.getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE)
-
     private const val KEY_NEXT_WAKE = "next_wake_at_"
     private const val KEY_LAST_RUN = "last_run_at_"
     private const val KEY_NEXT_REQUEST = "next_wake_request_"
     private const val KEY_LAST_REQUEST = "last_run_request_"
     private const val KEY_REMOVAL_PENDING = "removal_pending_"
 }
+
+private fun prefs(context: Context) =
+    context.getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE)
 
 private fun requestIdentity(request: UUID, attempt: Int) = "$request:$attempt"
 

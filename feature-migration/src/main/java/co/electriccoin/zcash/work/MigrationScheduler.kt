@@ -172,6 +172,7 @@ class MigrationScheduler(
                         )
                         val delay = (wake.dueAt - System.currentTimeMillis()).milliseconds + WORKER_LATE_MARGIN
                         migrationDueAlarmScheduler.schedule(accountKeyId, delay.coerceAtLeast(Duration.ZERO))
+                        migrationDueAlarmScheduler.updateBootRegistration(enabled = true)
                     }
                 }
             }
@@ -207,14 +208,12 @@ class MigrationScheduler(
         val operation = WorkManager.getInstance(context).cancelUniqueWork(workId(accountKeyId))
         migrationDueAlarmScheduler.cancel(accountKeyId)
         MigrationWorkerHeartbeat.clear(context, accountKeyId)
+        refreshBootRegistration(context, migrationDueAlarmScheduler)
         operation
     }
 
     companion object {
         private val successorWrites = Mutex()
-        // A resumed WorkManager read cannot arm an alarm for a chain already replaced or cancelled.
-        private val wakeVersions = mutableMapOf<String, Long>()
-        private val completedPlans = mutableSetOf<String>()
         private var wakeClock = 0L
         private val walletWakeVersion = MutableStateFlow(0L)
         internal val walletWakeVersions = walletWakeVersion.asStateFlow()
@@ -235,6 +234,7 @@ class MigrationScheduler(
                     null
                 } else {
                     MigrationWorkerHeartbeat.stampRun(context, accountKeyId, requestId, attempt)
+                    refreshBootRegistration(context, MigrationDueAlarmScheduler(context))
                     advanceWakeVersion(accountKeyId)
                 }
             }
@@ -268,6 +268,7 @@ class MigrationScheduler(
                     advanceWakeVersion(accountKeyId)
                     MigrationDueAlarmScheduler(context).cancel(accountKeyId)
                     MigrationWorkerHeartbeat.clear(context, accountKeyId)
+                    refreshBootRegistration(context, MigrationDueAlarmScheduler(context))
                     onCleared(firstCompletion)
                 }
             }
@@ -306,6 +307,44 @@ class MigrationScheduler(
                     .setRequiredNetworkType(NetworkType.CONNECTED)
                     .build()
             }
+    }
+}
+
+// A resumed WorkManager read cannot arm an alarm for a chain already replaced or cancelled.
+private val wakeVersions = mutableMapOf<String, Long>()
+private val completedPlans = mutableSetOf<String>()
+
+internal fun restoreMigrationFallbackAfterBoot(
+    context: Context,
+    alarms: MigrationDueAlarmScheduler = MigrationDueAlarmScheduler(context),
+    now: () -> Long = System::currentTimeMillis,
+) {
+    for (owner in MigrationWorkerHeartbeat.accountKeyIds(context)) {
+        MigrationAccountRetirement.keepWake(owner) {
+            synchronized(wakeVersions) {
+                if (!migrationResetPending(context) && owner !in completedPlans) {
+                    MigrationWorkerHeartbeat.pendingWakeAt(context, owner)?.let { due ->
+                        val delay = (due - now()).milliseconds + MigrationScheduler.WORKER_LATE_MARGIN
+                        alarms.schedule(owner, delay.coerceAtLeast(Duration.ZERO))
+                    }
+                }
+            }
+        }
+    }
+    synchronized(wakeVersions) {
+        if (!migrationResetPending(context)) refreshBootRegistration(context, alarms)
+    }
+}
+
+@Suppress("TooGenericExceptionCaught") // An optional boot reminder must not affect worker admission.
+private fun refreshBootRegistration(context: Context, alarms: MigrationDueAlarmScheduler) {
+    try {
+        val pending = MigrationWorkerHeartbeat.accountKeyIds(context).any {
+            MigrationWorkerHeartbeat.pendingWakeAt(context, it) != null
+        }
+        alarms.updateBootRegistration(pending)
+    } catch (e: Exception) {
+        migrationLog("Could not read migration fallback reminders (${e.javaClass.simpleName}).")
     }
 }
 

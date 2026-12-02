@@ -60,10 +60,18 @@ internal fun migrationWorkerIsLate(
     if (expectedRunAt == null || expectedRunAt > now - MigrationScheduler.WORKER_LATE_MARGIN.inWholeMilliseconds) {
         return false
     }
-    // An already scheduled alarm from an older install only has account-level timestamps.
-    return if (expectedRequest == null) {
-        lastRunAt == null || lastRunAt < expectedRunAt - EARLY_WORKER_TOLERANCE_MILLIS
-    } else {
-        !startedRequest.coversWorkerAttempt(expectedRequest)
-    }
+    return !workerStartedForWake(expectedRunAt, lastRunAt, expectedRequest, startedRequest)
 }
+
+internal fun workerStartedForWake(
+    expectedRunAt: Long,
+    lastRunAt: Long?,
+    expectedRequest: String?,
+    startedRequest: String?,
+): Boolean =
+    // An already scheduled alarm from an older install only has account-level timestamps.
+    if (expectedRequest == null) {
+        lastRunAt != null && lastRunAt >= expectedRunAt - EARLY_WORKER_TOLERANCE_MILLIS
+    } else {
+        startedRequest.coversWorkerAttempt(expectedRequest)
+    }

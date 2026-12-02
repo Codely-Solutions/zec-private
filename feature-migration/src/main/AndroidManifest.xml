@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <application>
 
         <!-- Fired by MigrationDueAlarmScheduler's AlarmManager alarm when a scheduled migration
@@ -10,6 +12,15 @@
         <receiver
             android:name="co.electriccoin.zcash.work.MigrationTransferDueReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name="co.electriccoin.zcash.work.MigrationWakeBootReceiver"
+            android:enabled="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

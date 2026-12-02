@@ -2,8 +2,10 @@ package co.electriccoin.zcash.work
 
 import android.app.AlarmManager
 import android.app.PendingIntent
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.provider.migrationIntentAction
 import kotlin.time.Duration
@@ -43,6 +45,23 @@ class MigrationDueAlarmScheduler(
     fun cancel(accountKeyId: String) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         alarmManager.cancel(pendingIntent(accountKeyId))
+    }
+
+    @Suppress("TooGenericExceptionCaught") // The ordinary timer remains valid if Android rejects the boot component.
+    internal fun updateBootRegistration(enabled: Boolean) {
+        try {
+            val manager = context.packageManager
+            val component = ComponentName(context, MigrationWakeBootReceiver::class.java)
+            val state = manager.getComponentEnabledSetting(component)
+            val currentlyEnabled = state == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            if (enabled != currentlyEnabled) {
+                val desired = if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+                manager.setComponentEnabledSetting(component, desired, PackageManager.DONT_KILL_APP)
+            }
+        } catch (e: Exception) {
+            migrationLog("Could not update the migration boot receiver (${e.javaClass.simpleName}).")
+        }
     }
 
     private fun pendingIntent(accountKeyId: String): PendingIntent {
