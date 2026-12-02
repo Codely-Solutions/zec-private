@@ -131,8 +131,7 @@ class ErrorReportHandoffTest {
                     errors.value = latest
                 }
                 SyncRecoveryChange.RESOLVED -> {
-                    observation = null
-                    errors.value = null
+                    observation = null // The UI projection may still show the old error.
                 }
                 SyncRecoveryChange.ENTRY -> active.value = ActiveNavigationEntry("other", null)
                 SyncRecoveryChange.LOCK -> session.lock()

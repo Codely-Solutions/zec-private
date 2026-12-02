@@ -351,3 +351,5 @@ Ledger recovery consumes the interruption's visit when a retry starts and keeps 
 New plans require durable retirement of an old Tor broadcast reminder before the first native write. In-progress plans retain their genuine reminder. A queued recovery stops belonging to its original plan at Restart, and the recovery read and any stale reminder cleanup share the migration drive.
 
 Sync Error captures the original engine when it emits the error. Retry stays available throughout repeated qualifying errors from that engine and becomes unavailable when it recovers or is replaced. The existing broadcast lease, grant and foreground visit still fence restart.
+
+Sync Retry reads the SDK callback's active failure directly while the error presentation catches up. Home waits for its foreground entry and shows a single automatic dialog for successive qualifying failures until the condition clears. Tests cover callback resolution before the presentation resumes, a retained transport lease, successive Home emissions under a dialog, and reopening after resolution.

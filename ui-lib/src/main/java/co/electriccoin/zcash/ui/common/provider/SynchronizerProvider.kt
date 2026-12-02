@@ -91,7 +91,7 @@ class SynchronizerProviderImpl(
 ) : SynchronizerProvider {
     private val engineError = MutableStateFlow<EngineFailure?>(null)
     override val error = combine(engineError, migrationSyncGate.error) { engine, migration ->
-        migration ?: engine?.failure
+        migration ?: engine?.takeIf { isCurrentEngine(it.engine) }?.failure
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
     override val isSeedMismatch: StateFlow<Boolean> = walletCoordinator.isSeedMismatch
@@ -123,17 +123,7 @@ class SynchronizerProviderImpl(
             .synchronizer
             .flatMapLatest { synchronizer ->
                 channelFlow {
-                    if (synchronizer != null) {
-                        val pipeline = initializeErrorHandling(synchronizer)
-
-                        launch {
-                            pipeline.collect { new ->
-                                engineError.value = new?.let { EngineFailure(synchronizer, it) }
-                            }
-                        }
-                    } else {
-                        engineError.value = null
-                    }
+                    synchronizer?.let(::initializeErrorHandling)
 
                     send(synchronizer)
                     awaitClose {
@@ -141,6 +131,7 @@ class SynchronizerProviderImpl(
                         synchronizer?.onProcessorErrorResolved = null
                         synchronizer?.onSetupErrorHandler = null
                         synchronizer?.onChainErrorHandler = null
+                        synchronizer?.let { engineError.clearFailureFrom(it) }
                     }
                 }
             }.stateIn(
@@ -249,41 +240,44 @@ class SynchronizerProviderImpl(
         getSynchronizer().getWalletDbPathForVoting()
 
     override fun resetSynchronizer() {
-        rebuildingEngine = walletCoordinator.synchronizer.value?.let(::WeakReference)
+        val previous = coordinatorEngine
+        rebuildingEngine = previous?.let(::WeakReference)
+        previous?.let { engineError.clearFailureFrom(it) }
         walletCoordinator.resetSynchronizer()
     }
 
-    private fun initializeErrorHandling(synchronizer: Synchronizer): Flow<SynchronizerError?> {
-        val pipeline = MutableStateFlow<SynchronizerError?>(null)
+    private fun initializeErrorHandling(synchronizer: Synchronizer) {
         val origin = WeakReference(synchronizer)
-
-        // synchronizer.onCriticalErrorHandler = { error ->
-        //     Twig.error { "WALLET - Error Critical: $error" }
-        //     pipeline.update { SynchronizerError.Critical(error)}
-        //     false
-        // }
+        // Update retry authority in the SDK callback. UI collection may be scheduled later.
+        fun recordFailure(failure: SynchronizerError) {
+            engineError.update { previous ->
+                if (isCurrentEngine(synchronizer)) EngineFailure(synchronizer, failure) else previous
+            }
+        }
         synchronizer.onProcessorErrorHandler = { error ->
             Twig.error { "Wallet processor failed" }
-            pipeline.update { SynchronizerError.Processor(error, origin) }
+            recordFailure(SynchronizerError.Processor(error, origin))
             true
         }
         synchronizer.onProcessorErrorResolved = {
             Twig.error { "WALLET - Processor error resolved" }
-            pipeline.update { null }
+            engineError.clearFailureFrom(synchronizer)
         }
         synchronizer.onSetupErrorHandler = { error ->
             Twig.error { "Wallet synchronizer setup failed" }
-            pipeline.update { SynchronizerError.Setup(error, origin) }
+            recordFailure(SynchronizerError.Setup(error, origin))
             false
         }
         synchronizer.onChainErrorHandler = { x, y ->
             Twig.error { "WALLET - Error Chain: $x, $y" }
-            pipeline.update { SynchronizerError.Chain(x, y) }
+            recordFailure(SynchronizerError.Chain(x, y))
         }
 
-        return pipeline
     }
 }
+
+private fun MutableStateFlow<EngineFailure?>.clearFailureFrom(engine: Synchronizer) =
+    update { failure -> failure?.takeUnless { it.engine === engine } }
 
 /**
  * MOB-1723: retains the last non-null value of UI-facing wallet-derived state across the gap in

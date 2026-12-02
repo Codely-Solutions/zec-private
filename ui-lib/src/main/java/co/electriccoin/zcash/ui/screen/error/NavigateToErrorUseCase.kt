@@ -7,7 +7,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
-import co.electriccoin.zcash.ui.common.repository.HomeMessageData
 import co.electriccoin.zcash.ui.common.repository.KeystoneFirmwareBelowMinimumException
 import co.electriccoin.zcash.ui.design.util.getCausesAsSequence
 import java.util.UUID
@@ -38,16 +37,6 @@ class NavigateToErrorUseCase(
         return route
     }
 
-    /**
-     * @return true if [message] is sync error and navigation to sync error screen was performed.
-     */
-    fun navigateToSyncError(message: HomeMessageData.Error): Boolean =
-        if (isSyncError(message.synchronizerError)) {
-            invoke(ErrorArgs.SyncError(message.synchronizerError))
-            true
-        } else {
-            false
-        }
 
     @Suppress("MagicNumber")
     internal fun isSyncError(synchronizerError: SynchronizerError): Boolean =

@@ -4,8 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.isAtActivation
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.WalletSnapshotDataSource
 import co.electriccoin.zcash.ui.common.migration.MigrationHomeMessageSource
@@ -56,6 +61,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -163,8 +169,9 @@ class HomeVM(
     val uiLifecyclePipeline =
         combine(
             messageData,
-            isRestoreDialogVisible
-        ) { message, isRestoreVisible ->
+            isRestoreDialogVisible,
+            if (sourceEntryId == null) flowOf(null) else navigationRouter.activeEntry,
+        ) { message, isRestoreVisible, activeEntry ->
             if (!hasAttemptedPendingVotingRouteRecovery) {
                 hasAttemptedPendingVotingRouteRecovery = true
                 hasRecoveredPendingVotingRoute = votingHomeHooks.recoverPendingRouteIfNeeded()
@@ -175,12 +182,7 @@ class HomeVM(
                 votingHomeHooks.resumePendingShareTracking()
             }
 
-            hasSyncErrorBeenShown =
-                if (message is HomeMessageData.Error) {
-                    if (!hasSyncErrorBeenShown) navigateToError.navigateToSyncError(message) else false
-                } else {
-                    false
-                }
+            showSyncErrorOnce(message, activeEntry)
 
             if (!hasRecoveredPendingVotingRoute && isRestoreVisible == true && !hasRestoreSuccessBeenShown) {
                 hasRestoreSuccessBeenShown = true
@@ -192,6 +194,21 @@ class HomeVM(
                 started = SharingStarted.WhileSubscribed(1.seconds, Duration.ZERO),
                 initialValue = Unit
             )
+
+    private suspend fun showSyncErrorOnce(message: HomeMessageData?, activeEntry: ActiveNavigationEntry?) {
+        val error = (message as? HomeMessageData.Error)?.synchronizerError?.takeIf(navigateToError::isSyncError)
+        val fromHome = sourceEntryId == null || activeEntry?.id == sourceEntryId
+        if (error == null) {
+            hasSyncErrorBeenShown = false
+        } else if (fromHome && !hasSyncErrorBeenShown && navigationRouter.isForegroundAtEntry(sourceEntryId)) {
+            hasSyncErrorBeenShown = navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
+                messageData.value === message &&
+                    navigationRouter.isAtActivation(activeEntry, continuousForeground = true)
+            }) {
+                NavigationCommand.Forward(listOf(navigateToError.stage(ErrorArgs.SyncError(error))))
+            }
+        }
+    }
 
     private var onPayButtonClickJob: Job? = null
 

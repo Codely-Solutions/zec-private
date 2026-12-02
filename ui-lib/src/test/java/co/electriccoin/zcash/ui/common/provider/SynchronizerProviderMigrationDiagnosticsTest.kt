@@ -57,7 +57,6 @@ class SynchronizerProviderMigrationDiagnosticsTest {
 
         val notify = checkNotNull(report)
         notify(IOException("Test failure"))
-        runCurrent()
         val first = checkNotNull(provider.currentEngineFailure)
         assertSame(engine, first.engine)
         assertSame(engine, first.failure.origin?.get())
@@ -69,9 +68,11 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         assertSame(engine, second.failure.origin?.get())
         assertNotSame(first.failure, second.failure)
 
+        assertSame(second.failure, provider.error.value)
         checkNotNull(resolved)()
-        runCurrent()
         assertNull(provider.currentEngineFailure)
+        assertSame(second.failure, provider.error.value)
+        runCurrent()
         assertNull(provider.error.value)
     }
 
