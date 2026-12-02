@@ -243,7 +243,7 @@ class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
     }
 
     @Test
-    fun revokedCompletionRetryCannotStartASecondHandshake() = runTest(dispatcher) {
+    fun revokedCompletionOffersBackAndCannotDeliverTheOldApproval() = runTest(dispatcher) {
         val grant = MutableStateFlow(1)
         every { appAccess.grantChanges() } returns grant.map { Unit }
         every { appAccess.captureCurrentGrant() } answers {
@@ -254,16 +254,24 @@ class LedgerHandshakeRecoveryTest : LedgerHandshakeVMFixture() {
         val pair = mockk<PairLedgerDeviceUseCase> {
             coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.Rebound(mockk())
         }
-        val vm = vm(pairLedgerDevice = pair)
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val vm = vm(pairLedgerDevice = pair, navigationRouter = router)
         collect(vm)
         runCurrent()
+        val originalContinue = vm.state.value.primaryButton
+        assertEquals(R.string.ledger_connect_continue, originalContinue.text.resourceId())
         grant.value++
         runCurrent()
-        val stale = vm.state.value.primaryButton
-        assertEquals(R.string.ledger_handshake_retry, stale.text.resourceId())
-        stale.onClick()
-        stale.onClick()
+        val unavailable = vm.state.value
+        assertEquals(R.string.ledger_handshake_unavailable_title, unavailable.title.resourceId())
+        assertFalse(unavailable.showApprovalCallout)
+        assertEquals(R.string.ledger_handshake_recovery_back, unavailable.primaryButton.text.resourceId())
+        originalContinue.onClick()
         runCurrent()
+        verify(exactly = 0) { router.back() }
+        unavailable.primaryButton.onClick()
+        runCurrent()
+        verify(exactly = 1) { router.back() }
         coVerify(exactly = 1) { pair.invoke(device, account, any()) }
         vm.triggerOnCleared()
     }

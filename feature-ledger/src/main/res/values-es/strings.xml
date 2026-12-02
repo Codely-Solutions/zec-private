@@ -31,6 +31,9 @@
     <string name="ledger_openApp_callout_title">¿No tienes la aplicación Zcash?</string>
     <string name="ledger_openApp_callout_message">Instálala desde Mi Ledger en Ledger Wallet y luego vuelve.</string>
     <string name="ledger_handshake_title">Aprueba en tu Ledger</string>
+    <string name="ledger_handshake_unavailable_title">Configuración de Ledger no disponible</string>
+    <string name="ledger_handshake_unavailable_message">Vuelve atrás e inicia de nuevo la configuración de Ledger.</string>
+    <string name="ledger_handshake_recovery_back">Atrás</string>
     <string name="ledger_handshake_message">Tu Ledger te pedirá compartir tu cuenta de Zcash con ZEC Private. Revisa la solicitud y apruébala.</string>
     <string name="ledger_handshake_callout_title">Tu frase de recuperación está a salvo</string>
     <string name="ledger_handshake_callout_message">ZEC Private solo recibe lo necesario para mostrar tu saldo y preparar pagos. Cada pago sigue necesitando tu aprobación en tu Ledger.</string>

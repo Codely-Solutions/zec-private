@@ -33,6 +33,9 @@
     <string name="ledger_handshake_title">Approve on Your Ledger</string>
     <string name="ledger_handshake_completed_title">Ledger approval complete</string>
     <string name="ledger_handshake_completed_message">Your Ledger approved sharing this Zcash account.</string>
+    <string name="ledger_handshake_unavailable_title">Ledger setup unavailable</string>
+    <string name="ledger_handshake_unavailable_message">Go back and start Ledger setup again.</string>
+    <string name="ledger_handshake_recovery_back">Back</string>
     <string name="ledger_handshake_message">Your Ledger will ask to share your Zcash account with ZEC Private. Check the request and approve it.</string>
     <string name="ledger_handshake_callout_title">Your Recovery Phrase Stays Safe</string>
     <string name="ledger_handshake_callout_message">ZEC Private only gets what it needs to show your balance and prepare payments. Every payment still needs your approval on your Ledger.</string>

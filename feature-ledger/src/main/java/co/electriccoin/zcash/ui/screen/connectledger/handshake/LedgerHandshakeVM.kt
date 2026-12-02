@@ -136,21 +136,32 @@ class LedgerHandshakeVM(
         }
         val sheets = issueSheets(snapshot)
         val isConnecting = internal.phase == LedgerHandshakePhase.CONNECTING
-        val completed = internal.completion?.permits?.invoke() == true
+        val completion = internal.completion
+        val completed = completion?.permits?.invoke() == true
+        val unavailable = completion != null && !completed
         return LedgerHandshakeState(
             title = stringRes(
-                if (completed) R.string.ledger_handshake_completed_title else R.string.ledger_handshake_title
+                when {
+                    completed -> R.string.ledger_handshake_completed_title
+                    unavailable -> R.string.ledger_handshake_unavailable_title
+                    else -> R.string.ledger_handshake_title
+                }
             ),
             message = stringRes(
-                if (completed) R.string.ledger_handshake_completed_message else R.string.ledger_handshake_message
+                when {
+                    completed -> R.string.ledger_handshake_completed_message
+                    unavailable -> R.string.ledger_handshake_unavailable_message
+                    else -> R.string.ledger_handshake_message
+                }
             ),
             isConnecting = isConnecting,
-            primaryButton = createPrimaryButton(internal, sheets),
+            primaryButton = completion?.let { completionButton(it, completed) }
+                ?: createPrimaryButton(internal, sheets),
             errorSheet = if (internal.isSheetShown) createErrorSheet(internal, sheets) else null,
             permissionRequest = internal.permissionRequest,
             enableBluetoothRequest = internal.enableBluetoothRequest,
             onBack = ::onBack,
-            showApprovalCallout = !completed,
+            showApprovalCallout = completion == null,
         )
     }
 
@@ -167,7 +178,6 @@ class LedgerHandshakeVM(
         val alreadyAdded = internal.alreadyAdded
         val issue = internal.issue
         return when {
-            internal.completion != null -> completionButton(internal.completion)
 
             alreadyAdded != null -> {
                 ButtonState(
@@ -192,11 +202,11 @@ class LedgerHandshakeVM(
         }
     }
 
-    private fun completionButton(completion: LedgerSetupCompletion) = ButtonState(
+    private fun completionButton(completion: LedgerSetupCompletion, permitsContinue: Boolean) = ButtonState(
         text = stringRes(
-            if (completion.permits()) R.string.ledger_connect_continue else R.string.ledger_handshake_retry
+            if (permitsContinue) R.string.ledger_connect_continue else R.string.ledger_handshake_recovery_back
         ),
-        onClick = { continueSetup(completion) },
+        onClick = { actOnCompletion(completion, permitsContinue) },
     )
 
     private fun createErrorSheet(
@@ -421,10 +431,14 @@ class LedgerHandshakeVM(
         stageCompletion(origin, completion)
     }
 
-    private fun continueSetup(completion: LedgerSetupCompletion) {
+    private fun actOnCompletion(completion: LedgerSetupCompletion, permitsContinue: Boolean) {
         if (!acceptsDeviceCallback() || internalState.value.completion !== completion) return
-        if (completion.permits()) stageCompletion(sourceEntryId?.let { navigationRouter.activeEntry.value }, completion)
-        else startHandshake()
+        if (completion.permits() != permitsContinue) return
+        if (permitsContinue) {
+            stageCompletion(sourceEntryId?.let { navigationRouter.activeEntry.value }, completion)
+        } else {
+            onBack()
+        }
     }
 
     private fun stageCompletion(origin: ActiveNavigationEntry?, completion: LedgerSetupCompletion) {

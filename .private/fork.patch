@@ -3535,7 +3535,7 @@ index 3843550b3..5cb691dae 100644
 +                permissionRequest = null,
 +                enableBluetoothRequest = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
-index b80b58884..8f2c4f5e3 100644
+index b80b58884..316761881 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeVM.kt
 @@ -11,0 +12,2 @@ import co.electriccoin.zcash.spackle.Twig
@@ -3613,51 +3613,64 @@ index b80b58884..8f2c4f5e3 100644
 +            snapshot
 +        }
 +        val sheets = issueSheets(snapshot)
-@@ -90,0 +139 @@ class LedgerHandshakeVM(
-+        val completed = internal.completion?.permits?.invoke() == true
-@@ -92,2 +141,6 @@ class LedgerHandshakeVM(
+@@ -90,0 +139,3 @@ class LedgerHandshakeVM(
++        val completion = internal.completion
++        val completed = completion?.permits?.invoke() == true
++        val unavailable = completion != null && !completed
+@@ -92,2 +143,14 @@ class LedgerHandshakeVM(
 -            title = stringRes(R.string.ledger_handshake_title),
 -            message = stringRes(R.string.ledger_handshake_message),
 +            title = stringRes(
-+                if (completed) R.string.ledger_handshake_completed_title else R.string.ledger_handshake_title
++                when {
++                    completed -> R.string.ledger_handshake_completed_title
++                    unavailable -> R.string.ledger_handshake_unavailable_title
++                    else -> R.string.ledger_handshake_title
++                }
 +            ),
 +            message = stringRes(
-+                if (completed) R.string.ledger_handshake_completed_message else R.string.ledger_handshake_message
++                when {
++                    completed -> R.string.ledger_handshake_completed_message
++                    unavailable -> R.string.ledger_handshake_unavailable_message
++                    else -> R.string.ledger_handshake_message
++                }
 +            ),
-@@ -97,2 +150,2 @@ class LedgerHandshakeVM(
+@@ -95 +158,2 @@ class LedgerHandshakeVM(
+-            primaryButton = createPrimaryButton(internal, sheets),
++            primaryButton = completion?.let { completionButton(it, completed) }
++                ?: createPrimaryButton(internal, sheets),
+@@ -97,2 +161,2 @@ class LedgerHandshakeVM(
 -            permissionRequestNonce = internal.permissionRequestNonce,
 -            enableBluetoothRequestNonce = internal.enableBluetoothRequestNonce,
 +            permissionRequest = internal.permissionRequest,
 +            enableBluetoothRequest = internal.enableBluetoothRequest,
-@@ -99,0 +153 @@ class LedgerHandshakeVM(
-+            showApprovalCallout = !completed,
-@@ -115,0 +170,2 @@ class LedgerHandshakeVM(
-+            internal.completion != null -> completionButton(internal.completion)
+@@ -99,0 +164 @@ class LedgerHandshakeVM(
++            showApprovalCallout = completion == null,
+@@ -115,0 +181 @@ class LedgerHandshakeVM(
 +
-@@ -138,0 +195,7 @@ class LedgerHandshakeVM(
-+    private fun completionButton(completion: LedgerSetupCompletion) = ButtonState(
+@@ -138,0 +205,7 @@ class LedgerHandshakeVM(
++    private fun completionButton(completion: LedgerSetupCompletion, permitsContinue: Boolean) = ButtonState(
 +        text = stringRes(
-+            if (completion.permits()) R.string.ledger_connect_continue else R.string.ledger_handshake_retry
++            if (permitsContinue) R.string.ledger_connect_continue else R.string.ledger_handshake_recovery_back
 +        ),
-+        onClick = { continueSetup(completion) },
++        onClick = { actOnCompletion(completion, permitsContinue) },
 +    )
 +
-@@ -166 +229,5 @@ class LedgerHandshakeVM(
+@@ -166 +239,5 @@ class LedgerHandshakeVM(
 -            onTryAgain = ::startHandshake,
 +            onTryAgain = {
 +                if (internal.issueToken != null && internalState.value.issueToken === internal.issueToken) {
 +                    startHandshake()
 +                }
 +            },
-@@ -179,0 +247 @@ class LedgerHandshakeVM(
+@@ -179,0 +257 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -186,0 +255,2 @@ class LedgerHandshakeVM(
+@@ -186,0 +265,2 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
 +        val retryPermission = internalState.value.retryPermission
-@@ -189 +259 @@ class LedgerHandshakeVM(
+@@ -189 +269 @@ class LedgerHandshakeVM(
 -        showIssue(LedgerIssue.permissions)
 +        showIssue(LedgerIssue.permissions, retryPermission)
-@@ -195 +265,8 @@ class LedgerHandshakeVM(
+@@ -195 +275,8 @@ class LedgerHandshakeVM(
 -    fun onBluetoothEnabled() = startHandshake()
 +    fun onBluetoothEnabled() = bluetoothResult.deliver {
 +        startHandshake()
@@ -3667,10 +3680,10 @@ index b80b58884..8f2c4f5e3 100644
 +
 +    internal fun acceptsDeviceCallback() =
 +        backJob?.isActive != true && navigationRouter.isForegroundAtEntry(sourceEntryId)
-@@ -200 +277 @@ class LedgerHandshakeVM(
+@@ -200 +287 @@ class LedgerHandshakeVM(
 -    fun onBluetoothEnableDeclined() {
 +    fun onBluetoothEnableDeclined() = bluetoothResult.deliver {
-@@ -210 +287,15 @@ class LedgerHandshakeVM(
+@@ -210 +297,15 @@ class LedgerHandshakeVM(
 -        if (handshakeJob?.isActive == true) return
 +        val pending = internalState.value
 +        val canContinueSetup = pending.completion?.permits?.invoke() == true
@@ -3687,7 +3700,7 @@ index b80b58884..8f2c4f5e3 100644
 +        val appGrant = appAccess.captureCurrentGrant()
 +        val originalTarget = repairTargetRepository.repairTarget.value
 +        val owner = walletEnrollment.capture()?.takeIf { appGrant() }
-@@ -213,2 +304,6 @@ class LedgerHandshakeVM(
+@@ -213,2 +314,6 @@ class LedgerHandshakeVM(
 -        if (device == null || zip32AccountIndex == null) {
 -            navigationRouter.backToRoot()
 +        if (owner == null || device == null || zip32AccountIndex == null) {
@@ -3696,27 +3709,27 @@ index b80b58884..8f2c4f5e3 100644
 +            } else {
 +                showIssue(LedgerIssue.unknownWithoutRetry)
 +            }
-@@ -216,0 +312,4 @@ class LedgerHandshakeVM(
+@@ -216,0 +322,4 @@ class LedgerHandshakeVM(
 +        val retainedPermission = retryPermission ?: LedgerRetryAuthority(ownsIntent = {
 +            appGrant() && walletEnrollment.permits(owner) &&
 +                repairTargetRepository.repairTarget.value === originalTarget
 +        })
-@@ -220,0 +320 @@ class LedgerHandshakeVM(
+@@ -220,0 +330 @@ class LedgerHandshakeVM(
 +                issueToken = null,
-@@ -221,0 +322,2 @@ class LedgerHandshakeVM(
+@@ -221,0 +332,2 @@ class LedgerHandshakeVM(
 +                completion = null,
 +                retryPermission = retainedPermission,
-@@ -225 +327,3 @@ class LedgerHandshakeVM(
+@@ -225 +337,3 @@ class LedgerHandshakeVM(
 -        handshakeJob = viewModelScope.launch { handshake(device, zip32AccountIndex) }
 +        handshakeJob = viewModelScope.launch {
 +            handshake(device, zip32AccountIndex, ownerEntry, appGrant, owner, retainedPermission)
 +        }
-@@ -244,0 +349,4 @@ class LedgerHandshakeVM(
+@@ -244,0 +359,4 @@ class LedgerHandshakeVM(
 +        origin: ActiveNavigationEntry?,
 +        originalGrant: () -> Boolean,
 +        owner: WalletEnrollmentToken,
 +        retryPermission: LedgerRetryAuthority,
-@@ -245,0 +354,11 @@ class LedgerHandshakeVM(
+@@ -245,0 +364,11 @@ class LedgerHandshakeVM(
 +        val job = currentCoroutineContext().job
 +        val stillAuthorized = { originalGrant() && walletEnrollment.permits(owner) }
 +        val ownsAttempt = {
@@ -3728,10 +3741,10 @@ index b80b58884..8f2c4f5e3 100644
 +            return
 +        }
 +        val admittedIntent = retryPermission.afterAdmission()
-@@ -247 +366 @@ class LedgerHandshakeVM(
+@@ -247 +376 @@ class LedgerHandshakeVM(
 -            val result = pairLedgerDevice(device, zip32AccountIndex)
 +            val result = pairLedgerDevice(device, zip32AccountIndex) { job.isActive && ownsAttempt() }
-@@ -249,4 +368,13 @@ class LedgerHandshakeVM(
+@@ -249,4 +378,13 @@ class LedgerHandshakeVM(
 -            when (result) {
 -                is PairLedgerDeviceResult.Paired -> {
 -                    navigationRouter.replace(HWNewOrActiveArgs(HWWalletEnrollment.Ledger))
@@ -3749,7 +3762,7 @@ index b80b58884..8f2c4f5e3 100644
 +            if (ownsAttempt()) showHandshakeFailure(e, admittedIntent) else showIssue(LedgerIssue.unknownWithoutRetry)
 +        }
 +    }
-@@ -254,3 +382,14 @@ class LedgerHandshakeVM(
+@@ -254,3 +392,17 @@ class LedgerHandshakeVM(
 -                is PairLedgerDeviceResult.Rebound -> {
 -                    navigationRouter.replace(LedgerConnectedArgs)
 -                }
@@ -3767,17 +3780,17 @@ index b80b58884..8f2c4f5e3 100644
 +                    origin,
 +                    LedgerSetupCompletion(HWNewOrActiveArgs(HWWalletEnrollment.Ledger), stillAuthorized),
 +                )
-@@ -258,2 +397,7 @@ class LedgerHandshakeVM(
--                is PairLedgerDeviceResult.AlreadyAdded -> {
--                    showAlreadyAdded(result.account)
++
 +            is PairLedgerDeviceResult.Rebound ->
 +                finishSetup(origin, LedgerSetupCompletion(LedgerConnectedArgs, stillAuthorized))
-+
+@@ -258,2 +410,4 @@ class LedgerHandshakeVM(
+-                is PairLedgerDeviceResult.AlreadyAdded -> {
+-                    showAlreadyAdded(result.account)
 +            PairLedgerDeviceResult.Superseded -> showIssue(LedgerIssue.unknownWithoutRetry)
 +            is PairLedgerDeviceResult.Interrupted -> {
 +                val interrupted = retryPermission.afterInterruption {
 +                    result.permitsRetry() && navigationRouter.isAtActivation(origin)
-@@ -260,0 +405,13 @@ class LedgerHandshakeVM(
+@@ -260,0 +415,39 @@ class LedgerHandshakeVM(
 +                showIssue(LedgerIssue.unknown, interrupted)
 +            }
 +            is PairLedgerDeviceResult.AlreadyAdded -> {
@@ -3791,19 +3804,20 @@ index b80b58884..8f2c4f5e3 100644
 +            }
 +        }
 +    }
-@@ -262,3 +419,40 @@ class LedgerHandshakeVM(
--                is PairLedgerDeviceResult.WrongLedger -> {
--                    Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
--                    showIssue(LedgerIssue.wrongDevice)
++
 +    private fun finishSetup(origin: ActiveNavigationEntry?, completion: LedgerSetupCompletion) {
 +        internalState.update { it.copy(phase = LedgerHandshakePhase.IDLE, completion = completion) }
 +        stageCompletion(origin, completion)
 +    }
 +
-+    private fun continueSetup(completion: LedgerSetupCompletion) {
++    private fun actOnCompletion(completion: LedgerSetupCompletion, permitsContinue: Boolean) {
 +        if (!acceptsDeviceCallback() || internalState.value.completion !== completion) return
-+        if (completion.permits()) stageCompletion(sourceEntryId?.let { navigationRouter.activeEntry.value }, completion)
-+        else startHandshake()
++        if (completion.permits() != permitsContinue) return
++        if (permitsContinue) {
++            stageCompletion(sourceEntryId?.let { navigationRouter.activeEntry.value }, completion)
++        } else {
++            onBack()
++        }
 +    }
 +
 +    private fun stageCompletion(origin: ActiveNavigationEntry?, completion: LedgerSetupCompletion) {
@@ -3816,7 +3830,10 @@ index b80b58884..8f2c4f5e3 100644
 +            NavigationCommand.Replace(listOf(completion.destination))
 +        }
 +    }
-+
+@@ -262,3 +455,18 @@ class LedgerHandshakeVM(
+-                is PairLedgerDeviceResult.WrongLedger -> {
+-                    Twig.warn { "Ledger enrollment: the Ledger is not the account's" }
+-                    showIssue(LedgerIssue.wrongDevice)
 +    private fun showHandshakeFailure(failure: Exception, retryPermission: LedgerRetryAuthority) {
 +        when (failure) {
 +            is LedgerPairingTimedOutException -> {
@@ -3835,9 +3852,9 @@ index b80b58884..8f2c4f5e3 100644
 +                        retryPermission = retryPermission,
 +                        isSheetShown = false,
 +                    )
-@@ -265,0 +460 @@ class LedgerHandshakeVM(
+@@ -265,0 +474 @@ class LedgerHandshakeVM(
 +                navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure))
-@@ -267,14 +462,23 @@ class LedgerHandshakeVM(
+@@ -267,14 +476,23 @@ class LedgerHandshakeVM(
 -        } catch (e: CancellationException) {
 -            throw e
 -        } catch (e: LedgerPairingTimedOutException) {
@@ -3875,9 +3892,9 @@ index b80b58884..8f2c4f5e3 100644
 +                }
 +            } else if (selected == null && canDeliver() && acceptsDeviceCallback()) {
 +                showIssue(LedgerIssue.unknownWithoutRetry)
-@@ -282 +485,0 @@ class LedgerHandshakeVM(
+@@ -282 +499,0 @@ class LedgerHandshakeVM(
 -            navigateToError(ErrorArgs.General(e))
-@@ -286,4 +489,7 @@ class LedgerHandshakeVM(
+@@ -286,4 +503,7 @@ class LedgerHandshakeVM(
 -    private fun onGoToAccountClick(account: WalletAccount) =
 -        viewModelScope.launch {
 -            selectWalletAccount(account, navigateBack = false)
@@ -3889,31 +3906,31 @@ index b80b58884..8f2c4f5e3 100644
 +    ): Boolean? = try {
 +        walletEnrollment.write(existing.owner) {
 +            selectWalletAccount.selectIfAllowed(existing.account, canSelect)
-@@ -290,0 +497,4 @@ class LedgerHandshakeVM(
+@@ -290,0 +511,4 @@ class LedgerHandshakeVM(
 +    } catch (failure: IOException) {
 +        navigateToError.showFrom(sourceEntryId, ErrorArgs.General(failure), isStillAllowed = canDeliver)
 +        false
 +    }
-@@ -295,0 +506 @@ class LedgerHandshakeVM(
+@@ -295,0 +520 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -300 +511 @@ class LedgerHandshakeVM(
+@@ -300 +525 @@ class LedgerHandshakeVM(
 -                permissionRequestNonce = it.permissionRequestNonce + 1,
 +                permissionRequest = it.permissionRequest.nextAt(navigationRouter, sourceEntryId),
-@@ -309,0 +521 @@ class LedgerHandshakeVM(
+@@ -309,0 +535 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -316,0 +529 @@ class LedgerHandshakeVM(
+@@ -316,0 +543 @@ class LedgerHandshakeVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -320 +533 @@ class LedgerHandshakeVM(
+@@ -320 +547 @@ class LedgerHandshakeVM(
 -                enableBluetoothRequestNonce = it.enableBluetoothRequestNonce + 1,
 +                enableBluetoothRequest = it.enableBluetoothRequest.nextAt(navigationRouter, sourceEntryId),
-@@ -325,0 +539 @@ class LedgerHandshakeVM(
+@@ -325,0 +553 @@ class LedgerHandshakeVM(
 +        if (internalState.value.alreadyAdded != null) cancelAccountSelection()
-@@ -333,0 +548,4 @@ class LedgerHandshakeVM(
+@@ -333,0 +562,4 @@ class LedgerHandshakeVM(
 +        if (backJob?.isActive == true) return
 +        bluetoothResult.cancel()
 +        cancelAccountSelection()
 +        automaticStart?.cancel()
-@@ -335 +553,7 @@ class LedgerHandshakeVM(
+@@ -335 +567,7 @@ class LedgerHandshakeVM(
 -        navigationRouter.back()
 +        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
@@ -3922,20 +3939,20 @@ index b80b58884..8f2c4f5e3 100644
 +        accountSelectionAction.value = null
 +        selectAccountJob?.cancel()
 +        selectAccountJob = null
-@@ -338,0 +563 @@ class LedgerHandshakeVM(
+@@ -338,0 +577 @@ class LedgerHandshakeVM(
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -343 +568 @@ class LedgerHandshakeVM(
+@@ -343 +582 @@ class LedgerHandshakeVM(
 -    private fun showIssue(issue: LedgerIssue) {
 +    private fun showIssue(issue: LedgerIssue, retryPermission: LedgerRetryAuthority? = null) {
-@@ -347,0 +573 @@ class LedgerHandshakeVM(
+@@ -347,0 +587 @@ class LedgerHandshakeVM(
 +                issueToken = Any(),
-@@ -348,0 +575,2 @@ class LedgerHandshakeVM(
+@@ -348,0 +589,2 @@ class LedgerHandshakeVM(
 +                completion = null,
 +                retryPermission = retryPermission,
-@@ -354 +582 @@ class LedgerHandshakeVM(
+@@ -354 +596 @@ class LedgerHandshakeVM(
 -    private fun showAlreadyAdded(account: WalletAccount) {
 +    private fun showAlreadyAdded(account: ExistingLedgerAccount) {
-@@ -365,0 +594,11 @@ class LedgerHandshakeVM(
+@@ -365,0 +608,11 @@ class LedgerHandshakeVM(
 +private class LedgerRetryAuthority(
 +    private val ownsIntent: () -> Boolean,
 +    private val ownsInterruption: (() -> Boolean)? = null,
@@ -3947,18 +3964,18 @@ index b80b58884..8f2c4f5e3 100644
 +    fun afterInterruption(permitsRetry: () -> Boolean) = LedgerRetryAuthority(ownsIntent, permitsRetry)
 +}
 +
-@@ -369 +608,4 @@ private data class LedgerHandshakeInternalState(
+@@ -369 +622,4 @@ private data class LedgerHandshakeInternalState(
 -    val alreadyAdded: WalletAccount? = null,
 +    val issueToken: Any? = null,
 +    val alreadyAdded: ExistingLedgerAccount? = null,
 +    val completion: LedgerSetupCompletion? = null,
 +    val retryPermission: LedgerRetryAuthority? = null,
-@@ -372,2 +614,2 @@ private data class LedgerHandshakeInternalState(
+@@ -372,2 +628,2 @@ private data class LedgerHandshakeInternalState(
 -    val permissionRequestNonce: Int = 0,
 -    val enableBluetoothRequestNonce: Int = 0,
 +    val permissionRequest: LedgerBluetoothRequest? = null,
 +    val enableBluetoothRequest: LedgerBluetoothRequest? = null,
-@@ -375,0 +618,4 @@ private data class LedgerHandshakeInternalState(
+@@ -375,0 +632,4 @@ private data class LedgerHandshakeInternalState(
 +private class LedgerSetupCompletion(val destination: Any, val permits: () -> Boolean)
 +
 +private data class ExistingLedgerAccount(val account: WalletAccount, val owner: WalletEnrollmentToken)
@@ -4439,7 +4456,7 @@ index af6a0fa1d..a2c901dbf 100644
 +        if (!acceptsDeviceCallback() || repairJob?.isActive == true) return
 +        repairJob = viewModelScope.launch { navigateToLedgerRepair(sourceEntryId) }
 diff --git a/feature-ledger/src/main/res/values-es/strings.xml b/feature-ledger/src/main/res/values-es/strings.xml
-index 2657577a0..9a1311342 100644
+index 2657577a0..d2dc83a51 100644
 --- a/feature-ledger/src/main/res/values-es/strings.xml
 +++ b/feature-ledger/src/main/res/values-es/strings.xml
 @@ -7 +7 @@
@@ -4454,27 +4471,30 @@ index 2657577a0..9a1311342 100644
 @@ -25 +25 @@
 -    <string name="ledger_connect_turnOn_callout_message">La vinculación funciona mejor desde la pantalla de inicio. Zodl abre la aplicación Zcash por ti en el paso 3.</string>
 +    <string name="ledger_connect_turnOn_callout_message">La vinculación funciona mejor desde la pantalla de inicio. ZEC Private abre la aplicación Zcash por ti en el paso 3.</string>
-@@ -34 +34 @@
+@@ -34 +34,4 @@
 -    <string name="ledger_handshake_message">Tu Ledger te pedirá compartir tu cuenta de Zcash con Zodl. Revisa la solicitud y apruébala.</string>
++    <string name="ledger_handshake_unavailable_title">Configuración de Ledger no disponible</string>
++    <string name="ledger_handshake_unavailable_message">Vuelve atrás e inicia de nuevo la configuración de Ledger.</string>
++    <string name="ledger_handshake_recovery_back">Atrás</string>
 +    <string name="ledger_handshake_message">Tu Ledger te pedirá compartir tu cuenta de Zcash con ZEC Private. Revisa la solicitud y apruébala.</string>
-@@ -36 +36 @@
+@@ -36 +39 @@
 -    <string name="ledger_handshake_callout_message">Zodl solo recibe lo necesario para mostrar tu saldo y preparar pagos. Cada pago sigue necesitando tu aprobación en tu Ledger.</string>
 +    <string name="ledger_handshake_callout_message">ZEC Private solo recibe lo necesario para mostrar tu saldo y preparar pagos. Cada pago sigue necesitando tu aprobación en tu Ledger.</string>
-@@ -75,2 +75,2 @@
+@@ -75,2 +78,2 @@
 -    <string name="ledger_error_permissions_message">Zodl necesita acceso a Bluetooth para conectarse a tu Ledger. Activa el Bluetooth en Ajustes para continuar.</string>
 -    <string name="ledger_error_permissions_inlineTitle">Zodl necesita acceso a Bluetooth para conectarse a tu Ledger.</string>
 +    <string name="ledger_error_permissions_message">ZEC Private necesita acceso a Bluetooth para conectarse a tu Ledger. Activa el Bluetooth en Ajustes para continuar.</string>
 +    <string name="ledger_error_permissions_inlineTitle">ZEC Private necesita acceso a Bluetooth para conectarse a tu Ledger.</string>
-@@ -80 +80 @@
+@@ -80 +83 @@
 -    <string name="ledger_error_alreadyAdded_message">Esta cuenta ya está conectada a Zodl.</string>
 +    <string name="ledger_error_alreadyAdded_message">Esta cuenta ya está conectada a ZEC Private.</string>
-@@ -95,2 +95,2 @@
+@@ -95,2 +98,2 @@
 -    <string name="ledger_error_unknown_message">Zodl no pudo conectarse a tu Ledger. Asegúrate de que esté desbloqueado y cerca, e inténtalo de nuevo.</string>
 -    <string name="ledger_error_unknown_inlineMessage">Zodl no pudo conectarse a tu Ledger.\nAsegúrate de que esté desbloqueado y cerca, e inténtalo de nuevo.</string>
 +    <string name="ledger_error_unknown_message">ZEC Private no pudo conectarse a tu Ledger. Asegúrate de que esté desbloqueado y cerca, e inténtalo de nuevo.</string>
 +    <string name="ledger_error_unknown_inlineMessage">ZEC Private no pudo conectarse a tu Ledger.\nAsegúrate de que esté desbloqueado y cerca, e inténtalo de nuevo.</string>
 diff --git a/feature-ledger/src/main/res/values/strings.xml b/feature-ledger/src/main/res/values/strings.xml
-index 48b59db8e..2e5042a36 100644
+index 48b59db8e..0b181102a 100644
 --- a/feature-ledger/src/main/res/values/strings.xml
 +++ b/feature-ledger/src/main/res/values/strings.xml
 @@ -7 +7 @@
@@ -4489,23 +4509,26 @@ index 48b59db8e..2e5042a36 100644
 @@ -25 +25 @@
 -    <string name="ledger_connect_turnOn_callout_message">Pairing works best from the home screen. Zodl opens the Zcash app for you in step 3.</string>
 +    <string name="ledger_connect_turnOn_callout_message">Pairing works best from the home screen. ZEC Private opens the Zcash app for you in step 3.</string>
-@@ -34 +34,3 @@
+@@ -34 +34,6 @@
 -    <string name="ledger_handshake_message">Your Ledger will ask to share your Zcash account with Zodl. Check the request and approve it.</string>
 +    <string name="ledger_handshake_completed_title">Ledger approval complete</string>
 +    <string name="ledger_handshake_completed_message">Your Ledger approved sharing this Zcash account.</string>
++    <string name="ledger_handshake_unavailable_title">Ledger setup unavailable</string>
++    <string name="ledger_handshake_unavailable_message">Go back and start Ledger setup again.</string>
++    <string name="ledger_handshake_recovery_back">Back</string>
 +    <string name="ledger_handshake_message">Your Ledger will ask to share your Zcash account with ZEC Private. Check the request and approve it.</string>
-@@ -36 +38 @@
+@@ -36 +41 @@
 -    <string name="ledger_handshake_callout_message">Zodl only gets what it needs to show your balance and prepare payments. Every payment still needs your approval on your Ledger.</string>
 +    <string name="ledger_handshake_callout_message">ZEC Private only gets what it needs to show your balance and prepare payments. Every payment still needs your approval on your Ledger.</string>
-@@ -75,2 +77,2 @@
+@@ -75,2 +80,2 @@
 -    <string name="ledger_error_permissions_message">Zodl needs Bluetooth access to connect to your Ledger. Turn on Bluetooth in Settings to continue.</string>
 -    <string name="ledger_error_permissions_inlineTitle">Zodl needs Bluetooth access to connect to your Ledger.</string>
 +    <string name="ledger_error_permissions_message">ZEC Private needs Bluetooth access to connect to your Ledger. Turn on Bluetooth in Settings to continue.</string>
 +    <string name="ledger_error_permissions_inlineTitle">ZEC Private needs Bluetooth access to connect to your Ledger.</string>
-@@ -80 +82 @@
+@@ -80 +85 @@
 -    <string name="ledger_error_alreadyAdded_message">This account is already connected to Zodl.</string>
 +    <string name="ledger_error_alreadyAdded_message">This account is already connected to ZEC Private.</string>
-@@ -95,2 +97,2 @@
+@@ -95,2 +100,2 @@
 -    <string name="ledger_error_unknown_message">Zodl couldn’t connect to your Ledger. Make sure it’s unlocked and nearby, then try again.</string>
 -    <string name="ledger_error_unknown_inlineMessage">Zodl couldn’t connect to your Ledger.\nMake sure it’s unlocked and nearby, then try again.</string>
 +    <string name="ledger_error_unknown_message">ZEC Private couldn’t connect to your Ledger. Make sure it’s unlocked and nearby, then try again.</string>
@@ -6368,17 +6391,21 @@ index 000000000..6294fa39c
 +}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeCompletionViewTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeCompletionViewTest.kt
 new file mode 100644
-index 000000000..aabab9453
+index 000000000..b6de5d0e7
 --- /dev/null
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeCompletionViewTest.kt
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,110 @@
 +package co.electriccoin.zcash.ui.screen.connectledger.handshake
 +
++import android.content.res.Configuration
 +import android.graphics.Bitmap
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.ui.platform.LocalDensity
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
++import androidx.compose.ui.unit.Density
 +import androidx.test.platform.app.InstrumentationRegistry
 +import co.electriccoin.zcash.ledger.R
 +import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -6422,18 +6449,55 @@ index 000000000..aabab9453
 +        compose.onNodeWithText("Your Ledger approved sharing this Zcash account.").assertIsDisplayed()
 +        compose.onNodeWithText("Approve on Your Ledger").assertDoesNotExist()
 +        compose.onNodeWithText("Your Recovery Phrase Stays Safe").assertDoesNotExist()
-+        capture()
++        capture("ledger-approval-complete.png")
 +        compose.onNodeWithText("Continue").performClick()
 +        assertTrue(continued)
 +    }
 +
-+    private fun capture() {
++    @Test
++    fun expiredApprovalOffersOnlyBackWithLargeText() {
++        val context = InstrumentationRegistry.getInstrumentation().targetContext
++        val config = Configuration(context.resources.configuration).apply { fontScale = 2f }
++        var returned = false
++        compose.setContent {
++            CompositionLocalProvider(
++                LocalDensity provides Density(
++                    LocalDensity.current.density,
++                    config.fontScale,
++                ),
++            ) {
++                ZcashTheme(appearanceMode = AppearanceMode.DARK) {
++                    LedgerHandshakeView(
++                        LedgerHandshakeState.previewConnecting.copy(
++                            title = stringRes(R.string.ledger_handshake_unavailable_title),
++                            message = stringRes(R.string.ledger_handshake_unavailable_message),
++                            isConnecting = false,
++                            showApprovalCallout = false,
++                            primaryButton = ButtonState(stringRes(R.string.ledger_handshake_recovery_back)) {
++                                returned = true
++                            },
++                        )
++                    )
++                }
++            }
++        }
++
++        compose.onNodeWithText("Ledger setup unavailable").assertIsDisplayed()
++        compose.onNodeWithText("Go back and start Ledger setup again.").assertIsDisplayed()
++        compose.onNodeWithText("Retry").assertDoesNotExist()
++        compose.onNodeWithText("Your Recovery Phrase Stays Safe").assertDoesNotExist()
++        capture("ledger-approval-unavailable-large-text.png")
++        compose.onNodeWithText("Back").performClick()
++        assertTrue(returned)
++    }
++
++    private fun capture(name: String) {
 +        val directory = System.getProperty("private.review.captureDir")?.let(::File) ?: return
 +        check(directory.isDirectory || directory.mkdirs())
 +        compose.waitForIdle()
 +        val bitmap = checkNotNull(InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot())
 +        try {
-+            File(directory, "ledger-approval-complete.png").outputStream().use {
++            File(directory, name).outputStream().use {
 +                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
 +            }
 +        } finally {
@@ -6443,10 +6507,10 @@ index 000000000..aabab9453
 +}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt
 new file mode 100644
-index 000000000..a641b62f6
+index 000000000..0d74055a0
 --- /dev/null
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/connectledger/handshake/LedgerHandshakeRecoveryTest.kt
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,325 @@
 +package co.electriccoin.zcash.ui.screen.connectledger.handshake
 +
 +import androidx.navigation.NavBackStackEntry
@@ -6692,7 +6756,7 @@ index 000000000..a641b62f6
 +    }
 +
 +    @Test
-+    fun revokedCompletionRetryCannotStartASecondHandshake() = runTest(dispatcher) {
++    fun revokedCompletionOffersBackAndCannotDeliverTheOldApproval() = runTest(dispatcher) {
 +        val grant = MutableStateFlow(1)
 +        every { appAccess.grantChanges() } returns grant.map { Unit }
 +        every { appAccess.captureCurrentGrant() } answers {
@@ -6703,16 +6767,24 @@ index 000000000..a641b62f6
 +        val pair = mockk<PairLedgerDeviceUseCase> {
 +            coEvery { this@mockk.invoke(any(), any(), any()) } returns PairLedgerDeviceResult.Rebound(mockk())
 +        }
-+        val vm = vm(pairLedgerDevice = pair)
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val vm = vm(pairLedgerDevice = pair, navigationRouter = router)
 +        collect(vm)
 +        runCurrent()
++        val originalContinue = vm.state.value.primaryButton
++        assertEquals(R.string.ledger_connect_continue, originalContinue.text.resourceId())
 +        grant.value++
 +        runCurrent()
-+        val stale = vm.state.value.primaryButton
-+        assertEquals(R.string.ledger_handshake_retry, stale.text.resourceId())
-+        stale.onClick()
-+        stale.onClick()
++        val unavailable = vm.state.value
++        assertEquals(R.string.ledger_handshake_unavailable_title, unavailable.title.resourceId())
++        assertFalse(unavailable.showApprovalCallout)
++        assertEquals(R.string.ledger_handshake_recovery_back, unavailable.primaryButton.text.resourceId())
++        originalContinue.onClick()
 +        runCurrent()
++        verify(exactly = 0) { router.back() }
++        unavailable.primaryButton.onClick()
++        runCurrent()
++        verify(exactly = 1) { router.back() }
 +        coVerify(exactly = 1) { pair.invoke(device, account, any()) }
 +        vm.triggerOnCleared()
 +    }
