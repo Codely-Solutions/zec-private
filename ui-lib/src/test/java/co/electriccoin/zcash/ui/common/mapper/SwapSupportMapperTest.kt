@@ -23,7 +23,8 @@ class SwapSupportMapperTest {
     fun incompleteDepositKeepsExactRequiredTokenAmount() {
         val quoteStatus = mockk<SwapQuoteStatus> {
             every { status } returns SwapStatus.INCOMPLETE_DEPOSIT
-            every { amountInFormatted } returns BigDecimal("0.22283949")
+            every { amountInFormatted } returns BigDecimal.ZERO
+            every { quotedAmountIn } returns BigDecimal("0.22283949")
             every { depositedAmountFormatted } returns BigDecimal("0.1")
             every { originAsset } returns SwapAssetTestFixture.zecAsset()
             every { deadline } returns Instant.fromEpochSeconds(0)

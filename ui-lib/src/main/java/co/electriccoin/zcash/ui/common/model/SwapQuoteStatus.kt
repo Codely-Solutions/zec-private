@@ -19,9 +19,10 @@ interface SwapQuoteStatus {
     val mode: SwapMode
 
     val amountInFormatted: BigDecimal
-    val amountInUsd: BigDecimal
+    val amountInUsd: BigDecimal?
     val amountOutFormatted: BigDecimal
-    val amountOutUsd: BigDecimal
+    val amountOutUsd: BigDecimal?
+    val quotedAmountIn: BigDecimal get() = amountInFormatted
     val quotedAmountOut: BigDecimal get() = amountOutFormatted
     val executedAmountIn: BigDecimal? get() = null
     val executedAmountOut: BigDecimal? get() = null

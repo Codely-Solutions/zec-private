@@ -29,11 +29,11 @@ data class NearSwapQuoteStatus(
             require(details.amountOutFormatted == null || details.amountOutFormatted.signum() >= 0) {
                 "Swap status has negative formatted output"
             }
-            // Input USD unit pricing divides by the effective amountInFormatted (swapDetails value when present),
-            // so reject a non-positive server-supplied value to avoid a divide-by-zero. A null value is
-            // fine: it falls back to the quote's amountInFormatted, which is already guarded.
-            require(details.amountInFormatted == null || details.amountInFormatted.signum() > 0) {
-                "Swap status has non-positive amountInFormatted=${details.amountInFormatted}"
+            require(details.amountIn == null || details.amountIn.signum() >= 0) {
+                "Swap status has negative input"
+            }
+            require(details.amountInFormatted == null || details.amountInFormatted.signum() >= 0) {
+                "Swap status has negative formatted input"
             }
             require(details.refundedAmount == null || details.refundedAmount.signum() >= 0) {
                 "Swap status has negative refund"
@@ -121,10 +121,7 @@ data class NearSwapQuoteStatus(
 
     override val mode: SwapMode = quote.mode
 
-    override val amountInFormatted: BigDecimal = response.swapDetails?.amountInFormatted ?: quote.amountInFormatted
-
-    override val amountInUsd: BigDecimal = response.swapDetails?.amountInUsd ?: quote.amountInUsd
-
+    override val quotedAmountIn: BigDecimal = quote.amountInFormatted
     override val quotedAmountOut: BigDecimal = quote.amountOutFormatted
 
     override val executedAmountIn: BigDecimal? =
@@ -140,9 +137,20 @@ data class NearSwapQuoteStatus(
     override val destinationTransactionIds: List<String> =
         response.swapDetails?.destinationChainTxHashes?.map { it.hash }.orEmpty()
 
+    override val amountInFormatted: BigDecimal = executedAmountIn ?: quotedAmountIn
     override val amountOutFormatted: BigDecimal = executedAmountOut ?: quotedAmountOut
 
-    override val amountOutUsd: BigDecimal = response.swapDetails?.amountOutUsd ?: quote.amountOutUsd
+    override val amountInUsd: BigDecimal? = when (executedAmountIn?.signum()) {
+        null -> quote.amountInUsd
+        0 -> BigDecimal.ZERO
+        else -> response.swapDetails?.amountInUsd
+    }
+
+    override val amountOutUsd: BigDecimal? = when (executedAmountOut?.signum()) {
+        null -> quote.amountOutUsd
+        0 -> BigDecimal.ZERO
+        else -> response.swapDetails?.amountOutUsd
+    }
 
     override val depositedAmountFormatted: BigDecimal? = response.swapDetails?.depositedAmountFormatted
         ?: response.swapDetails?.depositedAmount?.movePointLeft(origin.decimals)
