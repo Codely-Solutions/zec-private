@@ -439,7 +439,7 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
             val router = FakeNavigationRouter()
             val drive = mockk<MigrationDriveOnce>(relaxed = true) {
                 every { permitsForeground("fixture-owner") } returns true
-                coEvery { confirmsRecovery(sdk, result, null) } returns true
+                coEvery { verifyAcknowledgedBroadcast(sdk, result, null) } returns true
                 coEvery { withExclusiveAccess<Any?>("fixture-owner", any()) } coAnswers {
                     secondArg<suspend () -> Any?>().invoke()
                 }
@@ -656,7 +656,7 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
             coEvery { mayBroadcastCrossing(sdk) } returns true
             coEvery { armBroadcastRecovery(args.accountKeyId, any(), previous) } returns armed
             coEvery { restoreRecoveryIfUnsubmitted(args.accountKeyId, armed, previous) } returns Unit
-            coEvery { confirmsRecovery(sdk, TransferAttemptOutcome.NothingDue, armed) } returns false
+            coEvery { verifyAcknowledgedBroadcast(sdk, TransferAttemptOutcome.NothingDue, armed) } returns false
             coEvery { recordCrossingOutcome(args.accountKeyId, any(), armed, false) } returns Unit
         }
         coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns TransferAttemptOutcome.NothingDue
@@ -681,7 +681,7 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
         assertEquals(1, router.backCount)
         assertTrue(router.replacedRoutes.isEmpty())
         coVerify(exactly = 0) { schedule(any(), any()) }
-        coVerify(exactly = 1) { schedule.reconcileAfterSubmission(args.accountKeyId, sdk) }
+        coVerify(exactly = 1) { schedule.reconcileAfterSubmission(args.accountKeyId) }
     }
 
     @Test
@@ -829,7 +829,7 @@ abstract class MigrationSendingFixture {
                 coEvery { mayBroadcastCrossing(sdk) } returns quietWindowReady
                 coEvery { armBroadcastRecovery(any(), any(), any()) } returns MigrationBroadcastRecovery.legacy
                 coEvery { restoreRecoveryIfUnsubmitted(any(), any(), any()) } returns Unit
-                coEvery { confirmsRecovery(any(), any(), any()) } answers {
+                coEvery { verifyAcknowledgedBroadcast(any(), any(), any()) } answers {
                     val result = secondArg<TransferAttemptOutcome>() as? TransferAttemptOutcome.Executed
                     thirdArg<MigrationBroadcastRecovery?>() == null && result?.result is TransferResult.Success
                 }

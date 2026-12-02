@@ -25,17 +25,17 @@ import co.electriccoin.zcash.ui.common.voting.VotingHomeMessageSource
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
 
 private const val OPTIONAL_BANNER_SETTLE_MS = 1_000L
 
@@ -55,7 +55,6 @@ class GetHomeMessageUseCase(
     internal val currentEngineFailure get() = synchronizerProvider.currentEngineFailure
     internal val migrationStateUnavailable get() = synchronizerProvider.migrationStateUnavailable
 
-    @OptIn(FlowPreview::class)
     fun observe(): Flow<HomeMessageData?> =
         combine(
             observeOrdinaryMessage().onStart { emit(null) },
@@ -67,12 +66,9 @@ class GetHomeMessageUseCase(
                 migrationUnavailable -> HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
                 else -> ordinary
             }
-        }.distinctUntilChanged().debounce { message ->
-            when (message) {
-                null, is RuntimeMessage, HomeMessageData.Backup -> 0L
-                else -> OPTIONAL_BANNER_SETTLE_MS
-            }
         }
+            .distinctUntilChanged()
+            .settleOptionalCues()
             .distinctUntilChanged()
             .conflate()
             .map { message -> prioritizeMessage(message) }
@@ -246,6 +242,22 @@ class GetHomeMessageUseCase(
 
 private fun Synchronizer.Status.allowsRuntimeMessages() =
     this != Synchronizer.Status.STOPPED && this != Synchronizer.Status.INITIALIZING
+
+@OptIn(ExperimentalCoroutinesApi::class)
+private fun Flow<HomeMessageData?>.settleOptionalCues(): Flow<HomeMessageData?> = flow {
+    var clearBeforeOptional = false
+    this@settleOptionalCues.transformLatest { message ->
+        val immediate = message == null || message is RuntimeMessage || message == HomeMessageData.Backup
+        if (immediate) {
+            clearBeforeOptional = message != null
+        } else {
+            if (clearBeforeOptional) emit(null)
+            clearBeforeOptional = false
+            delay(OPTIONAL_BANNER_SETTLE_MS)
+        }
+        emit(message)
+    }.collect { emit(it) }
+}
 
 /**
  * Resolves the single [HomeMessageData] to show, applying the MOB-1787 rule that an urgent

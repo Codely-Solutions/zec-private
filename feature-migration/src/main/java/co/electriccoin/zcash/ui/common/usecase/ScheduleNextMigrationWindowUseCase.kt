@@ -16,10 +16,9 @@ class ScheduleNextMigrationWindowUseCase(
     private val getMigrationSnapshot: GetMigrationSnapshotUseCase,
     private val migrationScheduler: MigrationScheduler,
 ) {
-    internal suspend fun reconcileAfterSubmission(owner: String, sdk: OrchardMigrationSdk) {
+    internal suspend fun reconcileAfterSubmission(owner: String) {
         val version = MigrationScheduler.wakeVersion(owner)
-        val delay = maxOf(REARM_FLOOR, sdk.privacySyncBufferDuration())
-        migrationScheduler.scheduleSuccessorAndAwait(owner, delay, version, afterManualSubmission = true)
+        migrationScheduler.scheduleSuccessorAndAwait(owner, REARM_FLOOR, version, afterManualSubmission = true)
     }
 
     internal suspend operator fun invoke(owner: String, sdk: OrchardMigrationSdk): Boolean {

@@ -34,6 +34,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.TestScope
 import java.io.IOException
 import java.time.Instant
 import kotlin.test.Test
@@ -161,6 +162,7 @@ class MigrationDecisionBoundaryTest {
             ),
         )
         coEvery { pending.readRecovery("other-owner") } returns held
+        assertTrue(drive.verifyAcknowledgedBroadcast(sdk, outcome, null))
         drive.recordCrossingOutcome("other-owner", outcome, held, recoveryResolved = true)
         assertFalse(originalRequest())
         assertTrue(unrelatedRequest())
@@ -827,7 +829,7 @@ class MigrationBroadcastJournalTest {
         val owner = "unconfirmed-broadcast-owner"
         val held = crossing(7)
         val other = crossing(8)
-        var readout = MigrationTransferStates(listOf(held, other), 20L)
+        var readout: MigrationTransferStates? = MigrationTransferStates(listOf(held, other), 20L)
         var recovery: MigrationBroadcastRecovery? = null
         val pending = mockk<PendingMigrationTorFailureStorageProvider> {
             coEvery { readRecovery(owner) } answers { recovery }
@@ -852,6 +854,10 @@ class MigrationBroadcastJournalTest {
         assertTrue(recovery?.permitsRetry(held) == true && recovery?.submissionUncertain == true)
         coVerify(exactly = 0) { pending.writeRecovery(owner, null) }
         verify(exactly = 0) { notifier.notifyMigrationComplete(owner) }
+        readout = null
+        assertEquals(DriveOnceResult.NextWake(REARM_FLOOR), drive.run(sdk, owner))
+        verify(exactly = 0) { notifier.notifyMigrationRecoveryRequired(owner) }
+        readout = MigrationTransferStates(listOf(held, other.copy(isSent = true)), 20L)
         assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
         verify(exactly = 1) { notifier.notifyMigrationRecoveryRequired(owner) }
         coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
@@ -859,9 +865,19 @@ class MigrationBroadcastJournalTest {
 
     @Test
     fun verificationTimeoutPreservesTheAcknowledgedBroadcastAndQuietWindow() = runTest {
+        verifyAcknowledgementAfterInterruption(cancelParent = false)
+    }
+
+    @Test
+    fun cancellingTheWorkerPreservesTheAcknowledgedBroadcastAndQuietWindow() = runTest {
+        verifyAcknowledgementAfterInterruption(cancelParent = true)
+    }
+
+    private suspend fun TestScope.verifyAcknowledgementAfterInterruption(cancelParent: Boolean) {
         val owner = "broadcast-acknowledged-before-timeout"
         val held = crossing(7)
         var verifying = false
+        val verifierStarted = CompletableDeferred<Unit>()
         var recovery: MigrationBroadcastRecovery? = null
         val pending = mockk<PendingMigrationTorFailureStorageProvider> {
             coEvery { readRecovery(owner) } answers { recovery }
@@ -875,6 +891,7 @@ class MigrationBroadcastJournalTest {
             coEvery { getMigrationTransferStates() } coAnswers {
                 if (verifying) {
                     verifying = false
+                    verifierStarted.complete(Unit)
                     awaitCancellation()
                 }
                 MigrationTransferStates(listOf(held), 20L)
@@ -892,7 +909,15 @@ class MigrationBroadcastJournalTest {
         val notifier = mockk<MigrationNotifier>(relaxed = true)
         val drive = torDrive(sync, sdk, pending, notifier, activity)
 
-        assertIs<DriveOnceResult.NextWake>(drive.run(sdk, owner))
+        val worker = async { drive.run(sdk, owner) }
+        verifierStarted.await()
+        if (cancelParent) {
+            worker.cancel()
+            worker.join()
+            assertTrue(worker.isCancelled)
+        } else {
+            assertEquals(DriveOnceResult.NextWake(REARM_FLOOR), worker.await())
+        }
         assertTrue(recovery?.permitsRetry(held) == true && recovery?.submissionUncertain == true)
         coVerify(exactly = 1) { activity.stampNow() }
         coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }

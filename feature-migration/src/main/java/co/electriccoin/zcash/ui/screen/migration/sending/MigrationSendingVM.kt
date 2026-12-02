@@ -302,7 +302,7 @@ class MigrationSendingVM(
                     migrationDriveOnce.restoreRecoveryIfUnsubmitted(args.accountKeyId, recovery, previous)
                 }
                 val transfer = (result as? TransferAttemptOutcome.Executed)?.result
-                val confirmed = migrationDriveOnce.confirmsRecovery(sdk, result, recovery)
+                val confirmed = migrationDriveOnce.verifyAcknowledgedBroadcast(sdk, result, recovery)
                 migrationDriveOnce.recordCrossingOutcome(
                     args.accountKeyId, result, recovery, recoveryResolved = confirmed,
                 )
@@ -358,7 +358,7 @@ private suspend fun ScheduleNextMigrationWindowUseCase.afterSubmission(
     if (confirmed) {
         invoke(accountKeyId, sdk)
     } else {
-        if (result is TransferResult.Success) reconcileAfterSubmission(accountKeyId, sdk)
+        if (result is TransferResult.Success) reconcileAfterSubmission(accountKeyId)
         false
     }
 } == true

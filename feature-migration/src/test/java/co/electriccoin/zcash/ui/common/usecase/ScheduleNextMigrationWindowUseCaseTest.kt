@@ -63,11 +63,10 @@ class ScheduleNextMigrationWindowUseCaseTest {
     @Test
     fun reconciliationUsesAnOwnedWakeEvenWhenTheSnapshotCannotBeRead() = runTest {
         val owner = "reconciliation-fixture"
-        val sdk = mockk<OrchardMigrationSdk> { coEvery { privacySyncBufferDuration() } returns 15.seconds }
         val scheduler = mockk<MigrationScheduler>(relaxUnitFun = true)
         val snapshots = mockk<GetMigrationSnapshotUseCase>()
 
-        ScheduleNextMigrationWindowUseCase(snapshots, scheduler).reconcileAfterSubmission(owner, sdk)
+        ScheduleNextMigrationWindowUseCase(snapshots, scheduler).reconcileAfterSubmission(owner)
 
         coVerify(exactly = 1) {
             scheduler.scheduleSuccessorAndAwait(owner, 60.seconds, any(), afterManualSubmission = true)

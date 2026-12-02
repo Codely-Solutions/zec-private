@@ -412,15 +412,20 @@ class MigrationDriveOnce(
                 clearPendingTorFailure(accountKeyId, recovery.id)
             }
         }
-        recordNetworkActivity()
     }
 
-    internal suspend fun confirmsRecovery(
+    internal suspend fun verifyAcknowledgedBroadcast(
         sdk: OrchardMigrationSdk,
         outcome: TransferAttemptOutcome,
         recovery: MigrationBroadcastRecovery?,
-    ): Boolean = (outcome as? TransferAttemptOutcome.Executed)?.result is TransferResult.Success &&
-        (recovery == null || broadcastJournal.observesSent(sdk, recovery))
+    ): Boolean {
+        if ((outcome as? TransferAttemptOutcome.Executed)?.result !is TransferResult.Success) return false
+        // Record the acknowledged crossing before the separate SDK row read can suspend.
+        withContext(NonCancellable) { recordNetworkActivity() }
+        return recovery == null || withTimeoutOrNull(STATUS_READ_TIMEOUT) {
+            broadcastJournal.observesSent(sdk, recovery)
+        } == true
+    }
 
     internal suspend fun armBroadcastRecovery(
         accountKeyId: String,
@@ -465,15 +470,19 @@ class MigrationDriveOnce(
         accountKeyId: String,
         transferId: Long,
     ): DriveOnceResult {
-        val states = sdk.getMigrationTransferStates()
         val recovery = pendingMigrationTorFailureStorageProvider.readRecovery(accountKeyId)
+        val states = if (recovery == null) {
+            sdk.getMigrationTransferStates()
+        } else {
+            withTimeoutOrNull(STATUS_READ_TIMEOUT) { sdk.getMigrationTransferStates() }
+        }
         if (recovery != null) {
             if (!recovery.isResolved(states)) {
                 val due = states?.retryBroadcastRow(transferId)
                 if (due != null && recovery.permitsRetry(due) && permitsForeground(accountKeyId)) {
                     migrationNotifier.notifyMigrationRecoveryRequired(accountKeyId)
                 }
-                return DriveOnceResult.Terminal
+                return if (states == null) DriveOnceResult.NextWake(REARM_FLOOR) else DriveOnceResult.Terminal
             }
             migrationNotifier.cancelTorFailure(accountKeyId)
             clearPendingTorFailure(accountKeyId, recovery.id)
@@ -558,7 +567,7 @@ class MigrationDriveOnce(
             }
         }
         return if (result is TransferResult.Success && recovery != null && !attempt.recoveryResolved) {
-            scheduleNextWake(sdk, owner, floor = REARM_FLOOR)
+            DriveOnceResult.NextWake(REARM_FLOOR)
         } else {
             handleExecuted(sdk, owner, result, snapshotBefore, sentWasPrep)
         }
@@ -591,7 +600,7 @@ class MigrationDriveOnce(
                 sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = attempt.useTor), useEstimatedTip = true)
                     .also { outcome ->
                         attempt.observe(outcome)
-                        attempt.recoveryResolved = confirmsRecovery(sdk, outcome, attempt.recovery)
+                        attempt.recoveryResolved = verifyAcknowledgedBroadcast(sdk, outcome, attempt.recovery)
                     }
             } finally {
                 val armed = attempt.recovery

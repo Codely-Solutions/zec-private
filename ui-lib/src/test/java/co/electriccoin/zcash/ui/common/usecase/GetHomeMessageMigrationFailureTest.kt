@@ -44,6 +44,7 @@ class GetHomeMessageMigrationFailureTest {
         actualSnapshots: WalletSnapshotDataSource? = null,
         actualSynchronizers: SynchronizerProvider? = null,
         actualBackup: WalletBackupMessageUseCase? = null,
+        showTorOptIn: Boolean = false,
     ) = GetHomeMessageUseCase(
         walletBackupMessageUseCase = actualBackup ?: mockk { every { observe() } returns backup },
         crashReportingStorageProvider = mockk { every { observe() } returns flowOf(false) },
@@ -54,7 +55,9 @@ class GetHomeMessageMigrationFailureTest {
         accountDataSource = mockk { every { selectedAccount } returns flowOf(null) },
         messageAvailabilityDataSource = mockk(relaxUnitFun = true),
         cache = HomeMessageCacheRepositoryImpl(mockk()),
-        isTorEnabledStorageProvider = mockk { every { observe() } returns flowOf(false) },
+        isTorEnabledStorageProvider = mockk {
+            every { observe() } returns flowOf(false.takeUnless { showTorOptIn })
+        },
         migrationHomeMessageSource = mockk { every { observe() } returns flowOf(null) },
         votingHomeMessageSource = mockk {
             every { observeIsCoinholderPollingMessageVisible() } returns flowOf(false)
@@ -242,6 +245,30 @@ class GetHomeMessageMigrationFailureTest {
         advanceTimeBy(30_001)
         assertEquals(2, attempts)
         assertEquals(HomeMessageData.Backup, messages.last())
+    }
+
+    @Test
+    fun clearingMigrationHelpDoesNotWaitForAnEligibleOptionalCue() = runTest {
+        val unavailable = SynchronizerError.MigrationStateUnavailable
+        val snapshots = MutableStateFlow<WalletSnapshot?>(
+            WalletSnapshot(
+                status = Synchronizer.Status.SYNCED,
+                progress = PercentDecimal(1f),
+                synchronizerError = null,
+                isSpendable = true,
+                restoringState = WalletRestoringState.INITIATING,
+            ),
+        )
+        val errors = MutableStateFlow<SynchronizerError?>(unavailable)
+        val useCase = useCase(snapshots, errors, showTorOptIn = true)
+        val messages = mutableListOf<HomeMessageData?>()
+        backgroundScope.launch { useCase.observe().collect { messages += it } }
+        runCurrent()
+        assertEquals(HomeMessageData.Error(unavailable), messages.last())
+
+        errors.value = null
+        runCurrent()
+        assertNull(messages.last())
     }
 
     private fun engine(
