@@ -2376,7 +2376,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..feca032d3 100644
+index ec56161b5..63c488518 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -22321,6 +22321,40 @@ index 000000000..dd46e4268
 +private const val MAX_MARKET_PRECISION = 32
 +private const val MIN_MARKET_SCALE = -12
 +private const val MAX_MARKET_SCALE = 18
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt
+index 80c950113..0bebfd636 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/MutableLce.kt
+@@ -33,0 +34 @@ class MutableLce<T>(
++    private var generation = 0L
+@@ -36,0 +38 @@ class MutableLce<T>(
++        val execution = ++generation
+@@ -43 +45,3 @@ class MutableLce<T>(
+-                    _state.value = Lce(loading = false, content = LceContent.Success(result))
++                    if (execution == generation) {
++                        _state.value = Lce(loading = false, content = LceContent.Success(result))
++                    }
+@@ -45 +49 @@ class MutableLce<T>(
+-                    _state.update { it.copy(loading = false) }
++                    if (execution == generation) _state.update { it.copy(loading = false) }
+@@ -47,0 +52 @@ class MutableLce<T>(
++                    if (execution != generation) return@launch
+@@ -55,2 +60,9 @@ class MutableLce<T>(
+-                                    restart = { execute(block) },
+-                                    dismiss = { _state.update { it.copy(content = null) } }
++                                    restart = {
++                                        if (isCurrentError(execution, _state.value)) execute(block)
++                                    },
++                                    dismiss = {
++                                        _state.update { current ->
++                                            if (isCurrentError(execution, current)) current.copy(content = null)
++                                            else current
++                                        }
++                                    }
+@@ -62,0 +75,3 @@ class MutableLce<T>(
++
++    private fun isCurrentError(execution: Long, current: Lce<T>): Boolean =
++        execution == generation && current.error != null
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/RecipientAddressPolicy.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/RecipientAddressPolicy.kt
 new file mode 100644
 index 000000000..abe615b28
@@ -37469,6 +37503,111 @@ index 000000000..75be961cf
 +        )
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/MutableLceLifecycleTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/MutableLceLifecycleTest.kt
+new file mode 100644
+index 000000000..35567e453
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/MutableLceLifecycleTest.kt
+@@ -0,0 +1,99 @@
++package co.electriccoin.zcash.ui.common.model
++
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.awaitCancellation
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.withContext
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNotNull
++import kotlin.test.assertNull
++import kotlin.test.assertSame
++import kotlin.test.assertTrue
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class MutableLceLifecycleTest {
++    @Test
++    fun theVisibleErrorCanStartOneRetryAndCannotClearItsResult() = runTest {
++        val lce = MutableLce<Int>(backgroundScope)
++        val retryResult = CompletableDeferred<Int>()
++        var attempts = 0
++        lce.execute {
++            attempts += 1
++            if (attempts == 1) error("first attempt")
++            retryResult.await()
++        }
++        runCurrent()
++        val firstError = assertNotNull(lce.state.value.error)
++        firstError.restart()
++        runCurrent()
++        assertTrue(lce.state.value.loading)
++        assertEquals(2, attempts)
++
++        firstError.restart()
++        runCurrent()
++        assertEquals(2, attempts)
++        retryResult.complete(42)
++        runCurrent()
++
++        firstError.dismiss()
++        assertEquals(42, lce.state.value.success)
++        assertFalse(lce.state.value.loading)
++    }
++
++    @Test
++    fun anOlderCancellationCannotClearNewerLoading() = runTest {
++        val lce = MutableLce<Int>(backgroundScope)
++        val cleanup = CompletableDeferred<Unit>()
++        val result = CompletableDeferred<Int>()
++        lce.execute {
++            try {
++                awaitCancellation()
++            } finally {
++                withContext(NonCancellable) { cleanup.await() }
++            }
++        }
++        runCurrent()
++        lce.execute { result.await() }
++        runCurrent()
++
++        cleanup.complete(Unit)
++        runCurrent()
++        assertTrue(lce.state.value.loading)
++        assertNull(lce.state.value.error)
++        result.complete(42)
++        runCurrent()
++        assertEquals(42, lce.state.value.success)
++    }
++
++    @Test
++    fun oldActionsLeaveTheNewErrorAndDismissedErrorsCannotRestart() = runTest {
++        val lce = MutableLce<Unit>(backgroundScope)
++        var attempts = 0
++        lce.execute {
++            attempts += 1
++            error("attempt failed")
++        }
++        runCurrent()
++        val firstError = assertNotNull(lce.state.value.error)
++        firstError.restart()
++        runCurrent()
++        val secondError = assertNotNull(lce.state.value.error)
++
++        firstError.dismiss()
++        firstError.restart()
++        runCurrent()
++        assertSame(secondError, lce.state.value.error)
++        assertEquals(2, attempts)
++
++        secondError.dismiss()
++        secondError.restart()
++        runCurrent()
++        assertNull(lce.state.value.error)
++        assertEquals(2, attempts)
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/RecipientAddressPolicyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/RecipientAddressPolicyTest.kt
 new file mode 100644
 index 000000000..3650f1216
@@ -42858,6 +42997,90 @@ index 000000000..5e7424826
 +        next.performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
 +        compose.runOnIdle {
 +            assertEquals(listOf(YearMonth.of(2020, 12), YearMonth.of(2018, 12)), confirmed)
++        }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetErrorLifecycleTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetErrorLifecycleTest.kt
+new file mode 100644
+index 000000000..488cdfab0
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetErrorLifecycleTest.kt
+@@ -0,0 +1,78 @@
++package co.electriccoin.zcash.ui.screen.deletewallet
++
++import androidx.lifecycle.viewModelScope
++import co.electriccoin.zcash.ui.common.model.LceError
++import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.mockk
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.cancel
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertIs
++import kotlin.test.assertNotNull
++import kotlin.test.assertNull
++import kotlin.test.assertSame
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class ResetErrorLifecycleTest {
++    @BeforeTest
++    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
++
++    @AfterTest
++    fun tearDown() = Dispatchers.resetMain()
++
++    @Test
++    fun aSupersededResetErrorCannotStartOrDismissTheCurrentRetry() = runTest {
++        val attemptOne = CompletableDeferred<Unit>()
++        val attemptTwo = CompletableDeferred<Unit>()
++        val attemptThree = CompletableDeferred<Unit>()
++        val outcomes = listOf(attemptOne, attemptTwo, attemptThree).iterator()
++        val reset = mockk<ResetZashiUseCase>()
++        coEvery { reset(keepFiles = true) } coAnswers { outcomes.next().await() }
++        val errors = ErrorMapperUseCase(mockk(relaxed = true), mockk(relaxed = true))
++        val vm = ResetZashiVM(mockk(relaxed = true), reset, errors)
++
++        try {
++            assertNotNull(vm.state.value.content).buttonState.onClick()
++            val confirmation = vm.state.first { it.content?.confirmationDialog != null }.content?.confirmationDialog
++            assertNotNull(confirmation).primaryAction.onClick()
++            vm.state.first { it.isLoading && it.error == null }
++            attemptOne.completeExceptionally(IllegalStateException("Synthetic reset failure"))
++            val first = assertIs<LceError.BottomSheet>(vm.state.first { it.error != null }.error).state
++            first.primaryAction.onClick()
++            vm.state.first { it.isLoading && it.error == null }
++            attemptTwo.completeExceptionally(IllegalStateException("Synthetic retry failure"))
++            val second = assertIs<LceError.BottomSheet>(vm.state.first { it.error != null }.error).state
++
++            first.onBack()
++            first.primaryAction.onClick()
++            runCurrent()
++            val current = assertIs<LceError.BottomSheet>(vm.state.value.error).state
++            assertSame(second.primaryAction.onClick, current.primaryAction.onClick)
++            assertSame(second.onBack, current.onBack)
++            coVerify(exactly = 2) { reset(keepFiles = true) }
++
++            second.primaryAction.onClick()
++            vm.state.first { it.isLoading && it.error == null }
++            attemptThree.complete(Unit)
++            val completed = vm.state.first { !it.isLoading }
++            assertNull(completed.error)
++            assertEquals(true, completed.content?.checkboxState?.isChecked)
++            coVerify(exactly = 3) { reset(keepFiles = true) }
++        } finally {
++            vm.viewModelScope.cancel()
 +        }
 +    }
 +}
