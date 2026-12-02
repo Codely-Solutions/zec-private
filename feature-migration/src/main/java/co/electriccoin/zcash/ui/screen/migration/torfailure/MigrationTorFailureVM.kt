@@ -56,7 +56,7 @@ class MigrationTorFailureVM(
     // Keep the saved Tor preference and leave the decision repository untouched.
     private fun onTryAgain() {
         navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
-            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId, offerRetry = true)))
+            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId)))
         }
     }
 

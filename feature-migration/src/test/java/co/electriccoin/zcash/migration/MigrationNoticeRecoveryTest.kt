@@ -14,7 +14,6 @@ import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
-import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
@@ -33,7 +32,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertTrue
 
@@ -59,10 +57,6 @@ class MigrationNoticeRecoveryTest {
         val accounts = mockk<AccountDataSource> {
             coEvery { getAllAccounts() } returns listOf(known, unselected)
         }
-        val marker = mockk<PendingMigrationTorFailureStorageProvider> {
-            coEvery { this@mockk.get(owner) } returns true
-            coEvery { this@mockk.get(other) } returns true
-        }
         val grants = MutableSharedFlow<() -> Boolean>(replay = 1)
         val navigation = spyk(LaunchNavigationRequests())
         val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
@@ -73,7 +67,6 @@ class MigrationNoticeRecoveryTest {
             navigationRouter = mockk<NavigationRouter> {
                 every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("home", null))
             },
-            pendingTorFailure = marker,
         )
         val notice = Intent(context, MainActivity::class.java).apply {
             putExtra(MigrationNotifier.EXTRA_OPEN_MIGRATION, true)
@@ -82,10 +75,10 @@ class MigrationNoticeRecoveryTest {
 
         assertTrue(hooks.handleIntent(notice, this))
         runCurrent()
-        coVerify(exactly = 0) { marker.get(any<String>()) }
+        coVerify(exactly = 0) { accounts.getAllAccounts() }
         grants.emit { true }
         runCurrent()
-        val retry = NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(owner, offerRetry = true)))
+        val retry = NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(owner)))
         verify(exactly = 1) { navigation.finishMigrationProgress(any(), retry, any()) }
 
         hooks.restoreNotificationProgress(owner, this)
@@ -97,17 +90,11 @@ class MigrationNoticeRecoveryTest {
         val otherStatus = NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(other)))
         verify(exactly = 1) { navigation.finishMigrationProgress(any(), otherStatus, any()) }
 
-        coEvery { marker.get(owner) } returns false
         hooks.restoreNotificationProgress(owner, this)
         runCurrent()
         val status = NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(owner)))
-        verify(exactly = 1) { navigation.finishMigrationProgress(any(), status, any()) }
+        verify(exactly = 3) { navigation.finishMigrationProgress(any(), status, any()) }
 
-        coEvery { marker.get(owner) } throws IOException("fixture unavailable")
-        hooks.restoreNotificationProgress(owner, this)
-        runCurrent()
-        verify(exactly = 2) { navigation.finishMigrationProgress(any(), status, any()) }
         coVerify(exactly = 0) { accounts.selectAccount(any<WalletAccount>()) }
-        coVerify(exactly = 0) { marker.store(any<String>(), any()) }
     }
 }

@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.screen.migration.complete.MigrationCompleteArgs
@@ -90,7 +91,8 @@ class CheckMigrationRecoveryUseCaseTest {
         pendingMigrationTorFailure: Boolean = false,
         pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider =
             mockk(relaxed = true) {
-                coEvery { this@mockk.get(ownerKey) } returns pendingMigrationTorFailure
+                coEvery { readRecovery(ownerKey) } returns
+                    MigrationBroadcastRecovery.legacy.takeIf { pendingMigrationTorFailure }
             },
         // Default: the worker is already RUNNING in tests so the reconciliation branch is a no-op,
         // keeping existing test behaviour unchanged. Override to test reconciliation explicitly.
@@ -386,7 +388,7 @@ class CheckMigrationRecoveryUseCaseTest {
             )
             recovery()
             assertEquals(otherAccount, selected.value)
-            coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs(ownerKey, offerRetry = true)) }
+            coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs(ownerKey)) }
 
             selected.value = testWalletAccount
             crossing = false
@@ -429,16 +431,13 @@ class CheckMigrationRecoveryUseCaseTest {
         }
 
     @Test
-    fun pendingTorFailureIsStale_whenNextTransferStillNeedsProof_clearsFlagInsteadOfNavigating() =
+    fun aHeldTransferTemporarilyNeedingProofKeepsItsRecoveryWithoutOpeningProgress() =
         runTest {
-            // Regression: the flag only records THAT a background attempt once failed on Tor, not
-            // what the engine's next due transfer needs NOW. Observed live: the flag survived from
-            // an old Tor failure while the actual next-due transfer was stuck needing PROVE for an
-            // unrelated reason (a stale anchor checkpoint) — navigating to Sending here just hits a
-            // guaranteed AwaitingProof and shows a "Couldn't Send" sheet on every app open.
+            val row = transferState(MigrationNextAction.PROVE)
+            val held = MigrationBroadcastRecovery.begin(row).copy(submissionUncertain = false)
             val storageProvider =
                 mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
-                    coEvery { this@mockk.get(ownerKey) } returns true
+                    coEvery { readRecovery(ownerKey) } returns held
                 }
             val sdk =
                 mockk<OrchardMigrationSdk>(relaxed = true) {
@@ -447,7 +446,7 @@ class CheckMigrationRecoveryUseCaseTest {
                     coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
                     coEvery { getMigrationTransferStates() } returns
                         MigrationTransferStates(
-                            transfers = listOf(transferState(MigrationNextAction.PROVE)),
+                            transfers = listOf(row),
                             tipHeight = 100L,
                         )
                 }
@@ -459,17 +458,19 @@ class CheckMigrationRecoveryUseCaseTest {
                 pendingMigrationTorFailureStorageProvider = storageProvider,
             ).invoke()
 
-            coVerify(exactly = 0) { router.replaceAll(MigrationProgressArgs(ownerKey, offerRetry = true)) }
-            coVerify(exactly = 1) { storageProvider.store(ownerKey, false) }
+            coVerify(exactly = 0) { router.replaceAll(MigrationProgressArgs(ownerKey)) }
+            coVerify(exactly = 0) { storageProvider.writeRecovery(ownerKey, null) }
         }
 
     @Test
-    fun missingReadoutAndEstimatedTipRetainTheFailureUntilThePlanIsConfirmedEmpty() =
+    fun missingReadoutDoesNotDiscardRecoveryUntilTheOriginalTransferIsObservedSent() =
         runTest {
             var states: MigrationTransferStates? = null
+            val row = transferState(null, false, MigrationBlocker.SCHEDULE)
+            val held = MigrationBroadcastRecovery.begin(row).copy(submissionUncertain = false)
             val storageProvider =
                 mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
-                    coEvery { this@mockk.get(ownerKey) } returns true
+                    coEvery { readRecovery(ownerKey) } returns held
                 }
             val sdk =
                 mockk<OrchardMigrationSdk>(relaxed = true) {
@@ -487,19 +488,19 @@ class CheckMigrationRecoveryUseCaseTest {
                 pendingMigrationTorFailureStorageProvider = storageProvider,
             )
             recover()
-            coVerify(exactly = 0) { storageProvider.store(ownerKey, false) }
+            coVerify(exactly = 0) { storageProvider.writeRecovery(ownerKey, null) }
 
             CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
-            states = MigrationTransferStates(listOf(transferState(null, false, MigrationBlocker.SCHEDULE)), 95L)
+            states = MigrationTransferStates(listOf(row), 95L)
             recover()
-            coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs(ownerKey, offerRetry = true)) }
-            coVerify(exactly = 0) { storageProvider.store(ownerKey, false) }
+            coVerify(exactly = 1) { router.replaceAll(MigrationProgressArgs(ownerKey)) }
+            coVerify(exactly = 0) { storageProvider.writeRecovery(ownerKey, null) }
 
             CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
-            states = MigrationTransferStates(transfers = emptyList(), tipHeight = 100L)
+            states = MigrationTransferStates(transfers = listOf(row.copy(isSent = true)), tipHeight = 100L)
             recover()
 
-            coVerify(exactly = 1) { storageProvider.store(ownerKey, false) }
+            coVerify(exactly = 1) { storageProvider.writeRecovery(ownerKey, null) }
             coVerify(exactly = 0) { sdk.nextStep() }
         }
 

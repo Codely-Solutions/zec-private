@@ -16,6 +16,7 @@ import cash.z.ecc.android.sdk.TransferResult
 import co.electriccoin.zcash.migration.BuildConfig
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.model.migration.estimatedSecondsBetweenHeights
 import co.electriccoin.zcash.ui.common.model.migration.retryBroadcastRow
 import co.electriccoin.zcash.ui.common.model.migration.toSnapshot
@@ -32,6 +33,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -101,13 +103,17 @@ class MigrationDriveOnce(
 
     internal suspend fun readBroadcastForRetry(
         accountKeyId: String,
+        recovery: MigrationBroadcastRecovery,
         stillOwns: () -> Boolean,
     ): MigrationTransferState? = withIdleDrive {
         if (!stillOwns() || !permitsForeground(accountKeyId)) return@withIdleDrive null
+        if (pendingMigrationTorFailureStorageProvider.readRecovery(accountKeyId) != recovery) return@withIdleDrive null
         submissionTransport.submit(accountKeyId) { sdk ->
             val step = readMigrationDecision(sdk, accountKeyId, stillOwns)
                 ?.step as? MigrationAdvanceStep.Broadcast ?: return@submit null
-            sdk.getMigrationTransferStates()?.retryBroadcastRow(step.transferId)?.takeIf { stillOwns() }
+            sdk.getMigrationTransferStates()?.retryBroadcastRow(step.transferId)?.takeIf {
+                recovery.permitsRetry(it) && stillOwns()
+            }
         }
     }
 
@@ -384,17 +390,47 @@ class MigrationDriveOnce(
     internal suspend fun recordRetiredPlan(accountKeyId: String) {
         retireRecoveryPlan(accountKeyId)
         clearPendingTorFailure(accountKeyId)
+        migrationNotifier.cancelTorFailure(accountKeyId)
         migrationTransferStateRepository.clear(accountKeyId)
     }
 
-    internal suspend fun recordCrossingOutcome(accountKeyId: String, outcome: TransferAttemptOutcome) {
+    internal suspend fun recordCrossingOutcome(
+        accountKeyId: String,
+        outcome: TransferAttemptOutcome,
+        recovery: MigrationBroadcastRecovery? = null,
+    ) {
         if (outcome is TransferAttemptOutcome.Executed) {
             migrationTransferStateRepository.clear(accountKeyId)
             if (outcome.result is TransferResult.Success) {
                 retireRecoveryPlan(accountKeyId)
-                clearPendingTorFailure(accountKeyId)
+                if (recovery != null) {
+                    migrationNotifier.cancelTorFailure(accountKeyId)
+                    clearPendingTorFailure(accountKeyId, recovery.id)
+                }
                 recordNetworkActivity()
             }
+        }
+    }
+
+    internal suspend fun armBroadcastRecovery(
+        accountKeyId: String,
+        row: MigrationTransferState,
+        previous: MigrationBroadcastRecovery? = null,
+    ): MigrationBroadcastRecovery {
+        val recovery = when {
+            previous == null -> MigrationBroadcastRecovery.begin(row)
+            previous.transfer == null -> MigrationBroadcastRecovery.begin(row, previous.id)
+            else -> previous.copy(submissionUncertain = true)
+        }
+        if (previous != recovery) pendingMigrationTorFailureStorageProvider.writeRecovery(accountKeyId, recovery)
+        return recovery
+    }
+
+    internal suspend fun recordTorFailure(accountKeyId: String, recovery: MigrationBroadcastRecovery?) {
+        updateRecovery {
+            pendingMigrationTorFailureStorageProvider.writeRecovery(
+                accountKeyId, recovery?.copy(submissionUncertain = false) ?: MigrationBroadcastRecovery.legacy,
+            )
         }
     }
 
@@ -426,17 +462,20 @@ class MigrationDriveOnce(
         accountKeyId: String,
         transferId: Long,
     ): DriveOnceResult {
-        if (pendingMigrationTorFailureStorageProvider.get(accountKeyId)) {
-            // Restoring scheduled work cannot start a new attempt after a terminal Tor failure.
-            return DriveOnceResult.Terminal
+        val states = sdk.getMigrationTransferStates()
+        val recovery = pendingMigrationTorFailureStorageProvider.readRecovery(accountKeyId)
+        if (recovery != null) {
+            if (!recovery.isResolved(states)) return DriveOnceResult.Terminal
+            migrationNotifier.cancelTorFailure(accountKeyId)
+            clearPendingTorFailure(accountKeyId, recovery.id)
         }
-        val candidate = sdk.getMigrationTransferStates()?.transfers?.firstOrNull { it.id == transferId }
+        val candidate = states?.transfers?.firstOrNull { it.id == transferId }
         // The SDK chooses again at submission and accepts no expected transfer ID. Its candidate
         // preview can never exempt a submission from the quiet-window check.
         return if (!mayBroadcastCrossing(sdk)) {
             DriveOnceResult.NextWake(sdk.privacySyncBufferDuration())
         } else {
-            attemptBroadcast(sdk, accountKeyId, transferId, candidate)
+            withActiveBroadcast(accountKeyId) { attemptBroadcast(sdk, accountKeyId, transferId, candidate) }
         }
     }
 
@@ -449,30 +488,17 @@ class MigrationDriveOnce(
     ): DriveOnceResult {
         val snapshotBefore = sdk.snapshot()
         val useTor = isMigrationTorEnabledStorageProvider.get(accountKeyId)
-        var replanned = false
+        val attempt = ScheduledBroadcast(accountKeyId, transferId, useTor)
 
         // Bound cancellable work. The endpoint lease remains held while an entered synchronous
         // Tor SDK call returns. After a timeout, the SDK's pending-transfer and duplicate checks
         // reconcile any server-side submission before advancing the plan.
         val outcome =
             withTimeoutOrNull(BROADCAST_ATTEMPT_TIMEOUT) {
-                executeWithRetries {
-                    submissionTransport.submit(accountKeyId) { currentSdk ->
-                        val decision = readMigrationDecision(currentSdk, accountKeyId, onReplan = { replanned = true })
-                        val step = decision?.step as? MigrationAdvanceStep.Broadcast
-                        if (step?.transferId == transferId && mayBroadcastCrossing(currentSdk) &&
-                            permitsForeground(accountKeyId)
-                        ) {
-                            currentSdk.executeNextPendingTransfer(
-                                NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true
-                            )
-                        } else {
-                            TransferAttemptOutcome.NothingDue
-                        }
-                    } ?: TransferAttemptOutcome.NothingDue
-                }
+                executeWithRetries { submitScheduledBroadcast(attempt) }
             }
-        if (replanned) return DriveOnceResult.Terminal
+        if (attempt.replanned) return DriveOnceResult.Terminal
+        val recovery = attempt.recovery
         return when (outcome) {
             null -> {
                 migrationLog(
@@ -483,6 +509,7 @@ class MigrationDriveOnce(
 
             is TransferAttemptOutcome.NothingDue -> {
                 // The estimate raced ahead of the engine's own due check — re-arm normally.
+                if (attempt.calledNative) recovery?.let { clearPendingTorFailure(accountKeyId, it.id) }
                 migrationLog("MigrationDriveOnce: NothingDue — waiting for the next window.")
                 scheduleNextWake(sdk, accountKeyId)
             }
@@ -491,13 +518,22 @@ class MigrationDriveOnce(
                 // Defensive: nextStep said Broadcast, so the engine had a proved transaction — a
                 // proof can only have vanished through a concurrent reorg/rescan. Re-arm floored;
                 // the next run re-asks the engine from scratch.
+                recovery?.let { clearPendingTorFailure(accountKeyId, it.id) }
                 migrationLog("MigrationDriveOnce: broadcast is awaiting proof. Scheduling a wake.")
                 scheduleNextWake(sdk, accountKeyId, floor = REARM_FLOOR)
             }
 
             is TransferAttemptOutcome.Executed -> {
                 withContext(NonCancellable) {
-                    recordCrossingOutcome(accountKeyId, outcome)
+                    recordCrossingOutcome(accountKeyId, outcome, recovery)
+                    val result = outcome.result
+                    when {
+                        result is TransferResult.NetworkError && result.isTorFailure ->
+                            recordTorFailure(accountKeyId, recovery)
+                        result !is TransferResult.Success -> recovery?.let {
+                            clearPendingTorFailure(accountKeyId, it.id)
+                        }
+                    }
                 }
                 handleExecuted(
                     sdk,
@@ -510,16 +546,50 @@ class MigrationDriveOnce(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught") // The reported submission remains authoritative if preference storage fails.
-    private suspend fun clearPendingTorFailure(accountKeyId: String) {
-        try {
-            if (pendingMigrationTorFailureStorageProvider.get(accountKeyId)) {
-                pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
+    private class ScheduledBroadcast(val owner: String, val transferId: Long, val useTor: Boolean) {
+        var replanned = false
+        var recovery: MigrationBroadcastRecovery? = null
+        var calledNative = false
+    }
+
+    private suspend fun submitScheduledBroadcast(attempt: ScheduledBroadcast): TransferAttemptOutcome {
+        attempt.calledNative = false
+        return submissionTransport.submit(attempt.owner) { sdk ->
+            val decision = readMigrationDecision(sdk, attempt.owner, onReplan = { attempt.replanned = true })
+            val step = decision?.step as? MigrationAdvanceStep.Broadcast
+            if (step?.transferId != attempt.transferId || !mayBroadcastCrossing(sdk) ||
+                !permitsForeground(attempt.owner)
+            ) return@submit TransferAttemptOutcome.NothingDue
+            if (attempt.useTor) {
+                val row = sdk.getMigrationTransferStates()?.retryBroadcastRow(attempt.transferId)
+                if (row == null || attempt.recovery?.permitsRetry(row) == false) {
+                    return@submit TransferAttemptOutcome.NothingDue
+                }
+                attempt.recovery = armBroadcastRecovery(attempt.owner, row, attempt.recovery)
             }
+            if (!permitsForeground(attempt.owner)) return@submit TransferAttemptOutcome.NothingDue
+            attempt.calledNative = true
+            sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = attempt.useTor), useEstimatedTip = true)
+        } ?: TransferAttemptOutcome.NothingDue
+    }
+
+    private suspend fun clearPendingTorFailure(accountKeyId: String, recoveryId: String? = null) {
+        updateRecovery {
+            val current = pendingMigrationTorFailureStorageProvider.readRecovery(accountKeyId)
+            if (current != null && (recoveryId == null || current.id == recoveryId)) {
+                pendingMigrationTorFailureStorageProvider.writeRecovery(accountKeyId, null)
+            }
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught") // The durable in-flight record remains authoritative.
+    private suspend fun updateRecovery(update: suspend () -> Unit) {
+        try {
+            update()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            migrationLog("MigrationDriveOnce: could not clear the recovery preference (${e.javaClass.simpleName}).")
+            migrationLog("MigrationDriveOnce: could not update the recovery preference (${e.javaClass.simpleName}).")
         }
     }
 
@@ -590,8 +660,6 @@ class MigrationDriveOnce(
                 // WorkManager for yet another attempt.
                 migrationLog("MigrationDriveOnce: network error after retries, isTorFailure=${result.isTorFailure}")
                 if (result.isTorFailure) {
-                    // Keep the owner's next broadcast held for a fresh authorized retry in Progress.
-                    pendingMigrationTorFailureStorageProvider.store(accountKeyId, true)
                     migrationNotifier.notifyMigrationTorFailure(accountKeyId)
                 } else if (snapshotBefore?.nextPending != null) {
                     // Nothing else re-arms a future attempt for a non-retryable failure — the
@@ -763,6 +831,19 @@ class MigrationDriveOnce(
     companion object {
         /** Process-wide: worker and live driver share this one instance. */
         private val DRIVE_LOCK = Mutex()
+        private val activeBroadcast = MutableStateFlow<String?>(null)
+        internal val activeBroadcastOwner: StateFlow<String?> = activeBroadcast
+
+        /** Call only while owning the drive lock. A running submission is not a recovery action. */
+        internal suspend fun <T> withActiveBroadcast(accountKeyId: String, block: suspend () -> T): T {
+            activeBroadcast.value = accountKeyId
+            return try {
+                block()
+            } finally {
+                activeBroadcast.value = null
+            }
+        }
+
         private val recoveryPlans = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
         internal fun captureRecoveryPlan(accountKeyId: String): () -> Boolean {

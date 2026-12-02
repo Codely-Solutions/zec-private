@@ -7,6 +7,8 @@ import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
+import co.electriccoin.zcash.ui.common.model.migration.MigrationRecoveryTransfer
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
@@ -122,6 +124,27 @@ class MigrationTorPreferenceAccountScopingTest {
             // unknown key returns the default (true)
             assertTrue(provider.get("ffffffffffffffff"))
         }
+
+    @Test
+    fun aNewProviderReadsLegacyAndTypedRecoveryFromOnlyThePersistedAccountsKey() = runTest {
+        val account = account(UUID.fromString("00000000-0000-0000-0000-000000000003"))
+        val key = account.sdkAccount.accountUuid.toStorageKeyId()
+        val prefs = InMemoryPreferenceProvider()
+        val holder = mockk<StandardPreferenceProvider> { coEvery { this@mockk() } returns prefs }
+        val datasource = FakeAccountDataSource(MutableStateFlow<WalletAccount?>(account))
+        val record = MigrationBroadcastRecovery(MigrationRecoveryTransfer(7L, 101L, false), "attempt", true)
+        val preferenceKey = PreferenceKey("pending_migration_tor_failure_" + key)
+        prefs.putString(preferenceKey, "true")
+        val first = PendingMigrationTorFailureStorageProviderImpl(holder, datasource)
+
+        assertEquals(MigrationBroadcastRecovery.legacy, first.readRecovery(key))
+        first.writeRecovery(key, record)
+        val reopened = PendingMigrationTorFailureStorageProviderImpl(holder, datasource)
+        assertEquals(record, reopened.readRecovery(key))
+        assertEquals(null, reopened.readRecovery("00000000000000000000000000001234"))
+        reopened.writeRecovery(key, null)
+        assertEquals(null, first.readRecovery(key))
+    }
 
     @Test
     fun pendingTorFailureStoreByAccountKeyIdTargetsThatAccount() =

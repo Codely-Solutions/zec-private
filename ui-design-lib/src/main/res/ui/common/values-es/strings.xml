@@ -1133,6 +1133,7 @@
     <string name="migration_common_allow">Permitir</string>
     <string name="migration_common_continue">Continuar</string>
     <string name="migration_common_retry">Reintentar</string>
+    <string name="migration_common_resume">Reanudar migración</string>
     <string name="migration_common_dismiss">Descartar</string>
     <string name="migration_common_continueWithoutTor">Continuar sin Tor</string>
     <string name="migration_common_tryAgain">Intentar de nuevo</string>

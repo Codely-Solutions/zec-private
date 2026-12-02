@@ -19,6 +19,7 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferBlocker
 import co.electriccoin.zcash.ui.common.model.migration.formatMigrationDuration
 import co.electriccoin.zcash.ui.common.model.migration.isTestnetBuildFlavor
 import co.electriccoin.zcash.ui.common.model.migration.matchesRetryBroadcast
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.model.migration.mayOfferBroadcastRetry
 import co.electriccoin.zcash.ui.common.model.migration.retryBroadcastRow
 import co.electriccoin.zcash.ui.common.model.migration.preparationStepStatus
@@ -78,12 +79,15 @@ class MigrationProgressVM(
 ) : ViewModel() {
     private val sendLce = mutableLce<Unit>()
     private val retry = MutableStateFlow(0)
-    private val retryOffered = args.accountKeyId?.let { owner ->
-        val requested = if (args.offerRetry) flowOf(true) else pendingTorFailure.observe(owner)
-        combine(requested, getSelectedWalletAccount.observe()) { retry, selected ->
-            retry && selected?.sdkAccount?.accountUuid?.toStorageKeyId() == owner
+    private val pendingRecovery = args.accountKeyId?.let { owner ->
+        combine(
+            pendingTorFailure.observeRecovery(owner),
+            getSelectedWalletAccount.observe(),
+            MigrationDriveOnce.activeBroadcastOwner,
+        ) { recovery, selected, activeOwner ->
+            recovery?.takeIf { activeOwner != owner && selected?.sdkAccount?.accountUuid?.toStorageKeyId() == owner }
         }
-    } ?: flowOf(false)
+    } ?: flowOf(null)
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val state: StateFlow<LceState<MigrationProgressState>> =
@@ -96,8 +100,8 @@ class MigrationProgressVM(
             // row labels, migrationProgressSubtitle) keeps refreshing without a separate ticker
             // element here.
             retry.flatMapLatest { liveReadoutFlow() },
-            retryOffered,
-        ) { rate, readout, offerRetry ->
+            pendingRecovery,
+        ) { rate, readout, recovery ->
             // Everything on this screen derives LIVE from the engine's persisted states — no plan
             // cache to diverge, and no app-side "overdue"/countdown: each row renders purely from
             // the engine's per-transaction status (decision with the product owner 2026-07-31). The measured
@@ -113,7 +117,7 @@ class MigrationProgressVM(
                     secondsPerBlock = secondsPerBlock,
                     nowEpochSeconds = Clock.System.now().epochSeconds,
                     nu7ActivationHeight = readout.nu7ActivationHeight,
-                )?.let { createState(it, rate).copy(recoveryRetry = recoveryRetry(readout, offerRetry)) }
+                )?.let { createState(it, rate).copy(recoveryRetry = recoveryRetry(readout, recovery)) }
         }.withLce(sendLce, errorStateMapper::mapToState)
             .stateIn(this)
 
@@ -134,22 +138,30 @@ class MigrationProgressVM(
             emitAll(observeMigrationLiveReadout(accountKeyId))
         }
 
-    private fun recoveryRetry(readout: MigrationLiveReadout, offerRetry: Boolean): ButtonState? {
-        val owner = args.accountKeyId?.takeIf { offerRetry }
-        val states = readout.states?.takeIf { snapshot ->
-            snapshot.transfers.any { it.mayOfferBroadcastRetry(readout.estimatedTip) }
+    private fun recoveryRetry(readout: MigrationLiveReadout, recovery: MigrationBroadcastRecovery?): ButtonState? {
+        val owner = args.accountKeyId
+        val states = readout.states
+        if (owner == null || recovery == null || states == null) return null
+        val canRetry = states.transfers.any {
+            recovery.permitsRetry(it) && it.mayOfferBroadcastRetry(readout.estimatedTip)
         }
-        return if (owner != null && states != null) {
-            ButtonState(
-                text = stringRes(DesignR.string.migration_common_retry),
-                onClick = { requestRetry(owner, states) },
-            )
+        val label = if (recovery.transfer == null || recovery.submissionUncertain) {
+            DesignR.string.migration_common_resume
+        } else {
+            DesignR.string.migration_common_retry
+        }
+        return if (canRetry) {
+            ButtonState(text = stringRes(label), onClick = { requestRetry(owner, states, recovery) })
         } else {
             null
         }
     }
 
-    private fun requestRetry(owner: String, displayed: MigrationTransferStates) = sendLce.guardLoading {
+    private fun requestRetry(
+        owner: String,
+        displayed: MigrationTransferStates,
+        recovery: MigrationBroadcastRecovery,
+    ) = sendLce.guardLoading {
         val origin = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
             ?: return@guardLoading
         val ownsVisit = { navigationRouter.isAtActivation(origin, continuousForeground = true) }
@@ -158,7 +170,9 @@ class MigrationProgressVM(
             if (selected.sdkAccount.accountUuid.toStorageKeyId() != owner || !ownsVisit()) return@execute
             val permits = walletActionAccess?.capture(selected) ?: return@execute
             val canNavigate = { permits() && ownsVisit() }
-            val row = withTimeoutOrNull(2.seconds) { migrationDriveOnce.readBroadcastForRetry(owner, canNavigate) }
+            val row = withTimeoutOrNull(2.seconds) {
+                migrationDriveOnce.readBroadcastForRetry(owner, recovery, canNavigate)
+            }
             if (row == null || displayed.retryBroadcastRow(row.id)?.matchesRetryBroadcast(row) != true) {
                 if (canNavigate()) retryReadout()
                 return@execute
@@ -174,7 +188,7 @@ class MigrationProgressVM(
                 current != null && current.hostResumed && current.hostActivation == origin.hostActivation
             }
             navigationRouter.stageResultFrom(origin.id, canNavigate) {
-                val authorized = sendAuthorization.issue(target) { ownsHostVisit() && permits() }
+                val authorized = sendAuthorization.issue(target, recovery) { ownsHostVisit() && permits() }
                 NavigationCommand.Forward(listOf(authorized))
             }
         }

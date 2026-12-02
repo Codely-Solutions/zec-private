@@ -5,6 +5,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import cash.z.ecc.android.sdk.MigrationBlocker
 import cash.z.ecc.android.sdk.MigrationState
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -92,7 +93,7 @@ class CheckMigrationRecoveryUseCase(
     @Suppress("TooGenericExceptionCaught") // Foreground recovery handles native SDK and storage failures together.
     suspend operator fun invoke(
         requestProgress: (String, () -> Boolean) -> Unit = { owner, permits ->
-            if (permits()) navigationRouter.replaceAll(MigrationProgressArgs(owner, offerRetry = true))
+            if (permits()) navigationRouter.replaceAll(MigrationProgressArgs(owner))
         },
     ) {
         if (!recoveryMutex.tryLock()) return
@@ -201,14 +202,17 @@ class CheckMigrationRecoveryUseCase(
         generation: Long,
         requestProgress: (String, () -> Boolean) -> Unit,
     ): Boolean {
-        if (!ownsRecovery(generation) || !pendingMigrationTorFailureStorageProvider.get(ownerKey)) return true
+        if (!ownsRecovery(generation) ||
+            pendingMigrationTorFailureStorageProvider.readRecovery(ownerKey) == null
+        ) return true
         return MigrationDriveOnce.tryDrive {
             val samePlan = MigrationDriveOnce.captureRecoveryPlan(ownerKey)
             val permits = {
                 ownsRecovery(generation) && samePlan() && !MigrationAccountRetirement.blocks(ownerKey)
             }
-            if (permits() && pendingMigrationTorFailureStorageProvider.get(ownerKey)) {
-                recoverPendingBroadcast(ownerKey, permits, requestProgress)
+            val recovery = pendingMigrationTorFailureStorageProvider.readRecovery(ownerKey)
+            if (permits() && recovery != null) {
+                recoverPendingBroadcast(ownerKey, recovery, permits, requestProgress)
             }
             true
         } ?: false
@@ -216,6 +220,7 @@ class CheckMigrationRecoveryUseCase(
 
     private suspend fun recoverPendingBroadcast(
         ownerKey: String,
+        recovery: MigrationBroadcastRecovery,
         permits: () -> Boolean,
         requestProgress: (String, () -> Boolean) -> Unit,
     ) {
@@ -227,13 +232,17 @@ class CheckMigrationRecoveryUseCase(
         }
         val estimatedTip = if (awaitsSchedule) sdk.estimatedChainTip() else states.tipHeight
         if (permits()) {
-            if (states.transfers.any { it.mayOfferBroadcastRetry(estimatedTip) }) {
-                migrationLog("MigrationRecovery: pending background Tor failure — offering Progress.")
-                requestProgress(ownerKey, permits)
-            } else if (!awaitsSchedule) {
-                migrationLog("MigrationRecovery: no ready broadcast remains — clearing the Tor failure flag.")
-                MigrationDriveOnce.retireRecoveryPlan(ownerKey)
-                pendingMigrationTorFailureStorageProvider.store(ownerKey, false)
+            when {
+                recovery.isResolved(states) -> {
+                    MigrationDriveOnce.retireRecoveryPlan(ownerKey)
+                    migrationNotifier.cancelTorFailure(ownerKey)
+                    pendingMigrationTorFailureStorageProvider.writeRecovery(ownerKey, null)
+                }
+
+                states.transfers.any { recovery.permitsRetry(it) && it.mayOfferBroadcastRetry(estimatedTip) } -> {
+                    migrationLog("MigrationRecovery: a held broadcast is ready for explicit recovery.")
+                    requestProgress(ownerKey, permits)
+                }
             }
         }
     }

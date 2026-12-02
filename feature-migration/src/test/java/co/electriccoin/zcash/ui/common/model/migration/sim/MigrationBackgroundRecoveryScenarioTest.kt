@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.usecase.CheckMigrationRecoveryUseCase
@@ -118,7 +119,8 @@ class MigrationBackgroundRecoveryScenarioTest {
         navigationRouter = navigationRouter,
         pendingMigrationTorFailureStorageProvider =
             mockk<PendingMigrationTorFailureStorageProvider> {
-                coEvery { this@mockk.get(any()) } returns pendingMigrationTorFailure
+                coEvery { readRecovery(any()) } returns
+                    MigrationBroadcastRecovery.legacy.takeIf { pendingMigrationTorFailure }
             },
         accountDataSource =
             mockk<AccountDataSource>(relaxed = true) {

@@ -6,6 +6,8 @@ import cash.z.ecc.android.sdk.MigrationBlocker
 import cash.z.ecc.android.sdk.MigrationNextAction
 import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.MigrationTransferStates
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
+import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -83,7 +85,11 @@ class MigrationProgressVMTest {
             val account = mockk<WalletAccount> { every { sdkAccount } returns Account.new(uuid) }
             val selection = MutableStateFlow<WalletAccount?>(account)
             val selected = mockk<GetSelectedWalletAccountUseCase> { every { observe() } returns selection }
-            val readout = readyPreparationReadout()
+            val row = retryPreparation(1L, 100L, ready = true)
+            val readout = readyPreparationReadout(listOf(row))
+            val recovery = MutableStateFlow<MigrationBroadcastRecovery?>(
+                MigrationBroadcastRecovery.begin(row).copy(submissionUncertain = false)
+            )
             val observe = mockk<ObserveMigrationLiveReadoutUseCase> {
                 every { this@mockk(owner) } returnsMany listOf(flowOf(null), flowOf(readout))
                 every { invalidate(owner) } returns Unit
@@ -94,7 +100,7 @@ class MigrationProgressVMTest {
             }
             val vm = MigrationProgressVM(
                 MigrationProgressArgs(owner, offerRetry = true), selected, observe, router, rates, mockk(), mockk(),
-                mockk(),
+                mockk { every { observeRecovery(owner) } returns recovery },
             )
             val observer = backgroundScope.launch { vm.state.collect {} }
             try {
@@ -108,8 +114,24 @@ class MigrationProgressVMTest {
                 runCurrent()
 
                 assertNotNull(assertNotNull(vm.state.value.content).recoveryRetry)
+                MigrationDriveOnce.withActiveBroadcast(owner) {
+                    runCurrent()
+                    assertNull(assertNotNull(vm.state.value.content).recoveryRetry)
+                }
+                runCurrent()
+                assertNotNull(assertNotNull(vm.state.value.content).recoveryRetry)
                 verify(exactly = 2) { observe(owner) }
                 verify(exactly = 1) { observe.invalidate(owner) }
+                val original = recovery.value
+                recovery.value = null
+                runCurrent()
+                assertNull(assertNotNull(vm.state.value.content).recoveryRetry)
+
+                recovery.value = MigrationBroadcastRecovery.begin(retryPreparation(2L, 101L, ready = true))
+                runCurrent()
+                assertNull(assertNotNull(vm.state.value.content).recoveryRetry)
+
+                recovery.value = original
                 selection.value = null
                 runCurrent()
                 assertNull(assertNotNull(vm.state.value.content).recoveryRetry)
@@ -147,7 +169,7 @@ class MigrationProgressVMTest {
                 mockk { every { state } returns MutableStateFlow(ExchangeRateState.OptedOut) },
                 mockk(),
                 mockk(),
-                mockk(),
+                legacyRecovery(owner),
                 sourceEntryId = origin.id,
                 walletActionAccess = access,
             )
@@ -192,7 +214,7 @@ class MigrationProgressVMTest {
                 every { custom(capture(pending)) } returns Unit
             }
             val resolver = mockk<MigrationDriveOnce> {
-                coEvery { readBroadcastForRetry(owner, any()) } returns engineChoice
+                coEvery { readBroadcastForRetry(owner, MigrationBroadcastRecovery.legacy, any()) } returns engineChoice
             }
             val vm = MigrationProgressVM(
                 MigrationProgressArgs(owner),
@@ -205,7 +227,7 @@ class MigrationProgressVMTest {
                 mockk { every { state } returns MutableStateFlow(ExchangeRateState.OptedOut) },
                 mockk(),
                 resolver,
-                mockk { every { observe(owner) } returns flowOf(true) },
+                legacyRecovery(owner),
                 sourceEntryId = origin.id,
                 walletActionAccess = mockk { coEvery { capture(account) } returns { true } },
                 sendAuthorization = authorization,
@@ -223,13 +245,14 @@ class MigrationProgressVMTest {
                 assertEquals(engineChoice.id, route.retryTransferId)
                 assertEquals(engineChoice.scheduledHeight, route.retryScheduledHeight)
                 assertEquals(engineChoice.anchorBoundaryHeight, route.retryAnchorBoundaryHeight)
-                val permits = assertNotNull(authorization.take(route))
+                val request = assertNotNull(authorization.take(route))
+                assertEquals(MigrationBroadcastRecovery.legacy.id, request.recoveryId)
                 active.value = origin.copy(id = "sending", foregroundActivation = 1)
-                assertTrue(permits())
+                assertTrue(request.permits())
                 active.value = origin.copy(id = "tor-dialog", foregroundActivation = 2)
-                assertTrue(permits())
+                assertTrue(request.permits())
                 active.value = origin.copy(id = "sending", foregroundActivation = 3, hostActivation = 2)
-                assertFalse(permits())
+                assertFalse(request.permits())
             } finally {
                 observation.cancelAndJoin()
                 vm.viewModelScope.coroutineContext[Job]?.cancelAndJoin()
@@ -238,6 +261,9 @@ class MigrationProgressVMTest {
             Dispatchers.resetMain()
         }
     }
+
+    private fun legacyRecovery(owner: String): PendingMigrationTorFailureStorageProvider =
+        mockk { every { observeRecovery(owner) } returns flowOf(MigrationBroadcastRecovery.legacy) }
 
     private fun readyPreparationReadout(
         transfers: List<MigrationTransferState> = listOf(retryPreparation(1L, 100L, ready = true)),

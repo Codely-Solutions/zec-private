@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.screen.migration.sending.MigrationSendingArgs
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
@@ -8,16 +9,24 @@ import java.util.concurrent.atomic.AtomicReference
 class MigrationSendAuthorization {
     private val pending = AtomicReference<Request?>(null)
 
-    fun issue(target: MigrationSendingArgs, permits: () -> Boolean): MigrationSendingArgs {
+    fun issue(
+        target: MigrationSendingArgs,
+        recovery: MigrationBroadcastRecovery? = null,
+        permits: () -> Boolean,
+    ): MigrationSendingArgs {
         val scoped = target.copy(authorizationId = UUID.randomUUID().toString())
-        pending.set(Request(scoped, permits))
+        pending.set(Request(scoped, recovery?.id, permits))
         return scoped
     }
 
-    fun take(target: MigrationSendingArgs): (() -> Boolean)? {
+    internal fun take(target: MigrationSendingArgs): Request? {
         val request = pending.get() ?: return null
-        return if (request.target == target && pending.compareAndSet(request, null)) request.permits else null
+        return request.takeIf { it.target == target && pending.compareAndSet(it, null) }
     }
 
-    private class Request(val target: MigrationSendingArgs, val permits: () -> Boolean)
+    internal class Request(
+        val target: MigrationSendingArgs,
+        val recoveryId: String?,
+        val permits: () -> Boolean,
+    )
 }

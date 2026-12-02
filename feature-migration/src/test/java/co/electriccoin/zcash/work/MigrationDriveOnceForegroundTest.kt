@@ -4,6 +4,8 @@ import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
 import cash.z.ecc.android.sdk.CloseableSynchronizer
 import cash.z.ecc.android.sdk.MigrationAdvanceResult
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
+import cash.z.ecc.android.sdk.MigrationNextAction
+import cash.z.ecc.android.sdk.NetworkPrivacyOptions
 import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.MigrationTransferStates
 import cash.z.ecc.android.sdk.TransferAttemptOutcome
@@ -11,6 +13,7 @@ import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.model.TransactionId
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
@@ -54,7 +57,14 @@ class MigrationDecisionBoundaryTest {
             val readouts = mockk<MigrationTransferStateRepository>(relaxed = true)
             val sdk = mockk<OrchardMigrationSdk> {
                 coEvery { nextStep() } returnsMany (List(priorReads) { broadcast } + listOf(replan, null))
-                coEvery { getMigrationTransferStates() } returns null
+                val crossing = MigrationTransferState(
+                    id = 7, isTransfer = true, isSent = false, isProved = true,
+                    scheduledHeight = 10L, anchorBoundaryHeight = 5L,
+                )
+                coEvery { getMigrationTransferStates() } returns MigrationTransferStates(listOf(crossing), 20L)
+                coEvery { estimatedChainTip() } returns 20L
+                coEvery { estimatedSecondsPerBlock() } returns 75L
+                every { nu7ActivationHeight } returns null
                 coEvery { privacySyncBufferDuration() } returns 15.seconds
                 coEvery { executeNextPendingTransfer(any(), true) } returns TransferAttemptOutcome.AwaitingProof(7)
             }
@@ -127,8 +137,8 @@ class MigrationDecisionBoundaryTest {
         val readouts = mockk<MigrationTransferStateRepository>(relaxed = true)
         val activity = mockk<LastNetworkActivityStorageProvider>(relaxed = true)
         val pending = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
-            coEvery { this@mockk.get(owner) } returns true
-            coEvery { this@mockk.get("other-owner") } returns true
+            coEvery { readRecovery(owner) } returns MigrationBroadcastRecovery.legacy
+            coEvery { readRecovery("other-owner") } returns MigrationBroadcastRecovery.legacy
         }
         val sdk = mockk<OrchardMigrationSdk> {
             coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Replan, null)
@@ -136,7 +146,7 @@ class MigrationDecisionBoundaryTest {
         val drive = drive(mockk(), notifier, readouts, activity, pendingTorFailure = pending)
 
         assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
-        coVerify(exactly = 1) { pending.store(owner, false) }
+        coVerify(exactly = 1) { pending.writeRecovery(owner, null) }
         verify(exactly = 1) { readouts.clear(owner) }
         verify(exactly = 1) { notifier.notifyRetiredPlan(owner) }
         coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
@@ -144,10 +154,11 @@ class MigrationDecisionBoundaryTest {
         val originalRequest = MigrationDriveOnce.captureRecoveryPlan("other-owner")
         val unrelatedRequest = MigrationDriveOnce.captureRecoveryPlan(owner)
         val outcome = TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new(ByteArray(32))))
-        drive.recordCrossingOutcome("other-owner", outcome)
+        drive.recordCrossingOutcome("other-owner", outcome, MigrationBroadcastRecovery.legacy)
         assertFalse(originalRequest())
         assertTrue(unrelatedRequest())
-        coVerify(exactly = 1) { pending.store("other-owner", false) }
+        coVerify(exactly = 1) { pending.writeRecovery("other-owner", null) }
+        verify(exactly = 1) { notifier.cancelTorFailure("other-owner") }
         verify(exactly = 1) { readouts.clear("other-owner") }
         verify(exactly = 1) { readouts.clear(owner) }
         coVerify(exactly = 1) { activity.stampNow() }
@@ -172,18 +183,20 @@ class MigrationDecisionBoundaryTest {
     fun anUpgradeCancellationClearsOnlyTheRetiredOwnersHold() = runTest {
         val owner = "upgrade-retirement"
         val pending = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
-            coEvery { this@mockk.get(owner) } returns true
+            coEvery { readRecovery(owner) } returns MigrationBroadcastRecovery.legacy
         }
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
             coEvery { nextStep() } returns
                 MigrationAdvanceResult(MigrationAdvanceStep.InterruptedByNetworkUpgrade(2_000_000L), null)
         }
         val readouts = mockk<MigrationTransferStateRepository>(relaxed = true)
-        val drive = drive(mockk(), mockk(), readouts, pendingTorFailure = pending)
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        val drive = drive(mockk(), notifier, readouts, pendingTorFailure = pending)
 
         assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
         coVerify(exactly = 1) { sdk.cancelMigrationRun() }
-        coVerify(exactly = 1) { pending.store(owner, false) }
+        coVerify(exactly = 1) { pending.writeRecovery(owner, null) }
+        verify(exactly = 1) { notifier.cancelTorFailure(owner) }
         verify(exactly = 1) { readouts.clear(owner) }
     }
 
@@ -196,7 +209,7 @@ class MigrationDecisionBoundaryTest {
             every { latestObserved } returns null
         },
         submissionSdk: OrchardMigrationSdk? = null,
-        pendingTorFailure: PendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+        pendingTorFailure: PendingMigrationTorFailureStorageProvider = noSavedRecovery(),
     ) = MigrationDriveOnce(
         applicationContext = mockk(relaxed = true),
         migrationNotifier = notifier,
@@ -232,7 +245,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(relaxed = true),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+            pendingMigrationTorFailureStorageProvider = noSavedRecovery(),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(transport)
                 every { isCurrentEngine(transport) } returns true
@@ -272,7 +285,7 @@ class MigrationDriveOnceForegroundTest {
                     true
                 }
             },
-            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+            pendingMigrationTorFailureStorageProvider = noSavedRecovery(),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
                 every { isCurrentEngine(sync) } returns true
@@ -312,7 +325,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(relaxed = true),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(relaxed = true),
-            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+            pendingMigrationTorFailureStorageProvider = noSavedRecovery(),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
                 every { isCurrentEngine(sync) } returns true
@@ -340,9 +353,15 @@ class MigrationDriveOnceForegroundTest {
         val sync = mockk<Synchronizer>(relaxed = true) {
             every { status } returns MutableStateFlow(Synchronizer.Status.STOPPED)
         }
+        val original = crossing(7)
+        val successor = crossing(8)
+        var scheduled = original
+        var readout = MigrationTransferStates(listOf(original, successor), 20L)
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-            coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(7), null)
-            coEvery { getMigrationTransferStates() } returns null
+            coEvery { nextStep() } answers {
+                MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(scheduled.id), null)
+            }
+            coEvery { getMigrationTransferStates() } answers { readout }
             coEvery { privacySyncBufferDuration() } returns 15.seconds
             coEvery { executeNextPendingTransfer(any(), true) } returns
                 TransferAttemptOutcome.Executed(TransferResult.Success(txId))
@@ -352,10 +371,13 @@ class MigrationDriveOnceForegroundTest {
             every { latestObserved } returns null
         }
         val notifier = mockk<co.electriccoin.zcash.ui.common.provider.MigrationNotifier>(relaxed = true)
-        var pendingFailure = true
+        var marker = MigrationBroadcastRecovery.begin(original).copy(submissionUncertain = false)
         val pending = mockk<PendingMigrationTorFailureStorageProvider> {
-            coEvery { this@mockk.get("crossing-owner") } answers { pendingFailure }
-            coEvery { store("crossing-owner", false) } returns Unit
+            coEvery { readRecovery("crossing-owner") } answers { marker }
+            coEvery { writeRecovery("crossing-owner", null) } throws IOException("preference cleanup unavailable")
+            coEvery { writeRecovery("crossing-owner", ofType(MigrationBroadcastRecovery::class)) } answers {
+                marker = checkNotNull(secondArg())
+            }
         }
         val drive = MigrationDriveOnce(
             applicationContext = mockk(relaxed = true),
@@ -376,17 +398,98 @@ class MigrationDriveOnceForegroundTest {
 
         assertEquals(DriveOnceResult.Terminal, drive.run(sdk, "crossing-owner"))
         coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), true) }
-        coVerify(exactly = 0) { pending.store("crossing-owner", false) }
+        coVerify(exactly = 0) { pending.writeRecovery(any(), any()) }
 
-        pendingFailure = false
+        readout = MigrationTransferStates(listOf(original.copy(isSent = true), successor), 20L)
+        scheduled = successor
         assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "crossing-owner"))
-        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), true) }
+        coVerify(exactly = 1) {
+            sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true)
+        }
         coVerify(exactly = 1) { activity.stampNow() }
-        coVerify(exactly = 0) { pending.store("crossing-owner", false) }
-        coVerify(exactly = 0) { pending.store(any<Boolean>()) }
+        coVerify(exactly = 2) { pending.writeRecovery("crossing-owner", null) }
+        assertTrue(marker.permitsRetry(successor))
+        assertFalse(marker.permitsRetry(original))
         coVerify(exactly = 0) { sync.enhanceTransaction(txId) }
         verify(exactly = 0) { notifier.notifyMigrationComplete(any()) }
     }
+
+    @Test
+    fun torAttemptIsJournaledBeforeSubmissionAndAResultWriteFailureKeepsTheHold() = runTest {
+        val owner = "tor-journal-owner"
+        val row = crossing(7)
+        var written: MigrationBroadcastRecovery? = null
+        var rejectWrites = true
+        val pending = mockk<PendingMigrationTorFailureStorageProvider> {
+            coEvery { readRecovery(owner) } answers { written }
+            coEvery { writeRecovery(owner, any()) } answers {
+                val record = secondArg<MigrationBroadcastRecovery?>()
+                if (rejectWrites || record?.submissionUncertain == false) throw IOException("storage unavailable")
+                written = record
+            }
+        }
+        val sync = mockk<Synchronizer>(relaxed = true) {
+            every { status } returns MutableStateFlow(Synchronizer.Status.STOPPED)
+        }
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(row.id), null)
+            coEvery { getMigrationTransferStates() } returns MigrationTransferStates(listOf(row), 20L)
+            coEvery { privacySyncBufferDuration() } returns 15.seconds
+            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } answers {
+                assertTrue(written?.permitsRetry(row) == true && written?.submissionUncertain == true)
+                TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
+            }
+        }
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        val drive = torDrive(sync, sdk, pending, notifier)
+
+        assertFailsWith<IOException> { drive.run(sdk, owner) }
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+
+        rejectWrites = false
+        assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
+        assertTrue(written?.submissionUncertain == true)
+        verify(exactly = 1) { notifier.notifyMigrationTorFailure(owner) }
+
+        val restoredDrive = torDrive(sync, sdk, pending, notifier)
+        assertEquals(DriveOnceResult.Terminal, restoredDrive.run(sdk, owner))
+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
+    }
+
+    private fun torDrive(
+        synchronizer: Synchronizer,
+        sdk: OrchardMigrationSdk,
+        pending: PendingMigrationTorFailureStorageProvider,
+        notifier: MigrationNotifier,
+    ) = MigrationDriveOnce(
+        applicationContext = mockk(relaxed = true),
+        migrationNotifier = notifier,
+        isMigrationTorEnabledStorageProvider = mockk { coEvery { this@mockk.get(any<String>()) } returns true },
+        pendingMigrationTorFailureStorageProvider = pending,
+        synchronizerProvider = mockk {
+            every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
+            every { isCurrentEngine(synchronizer) } returns true
+        },
+        lastNetworkActivity = mockk {
+            coEvery { get() } returns Instant.EPOCH
+            every { latestObserved } returns null
+        },
+        migrationUpgradeNotice = mockk(),
+        resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+        migrationTransferStateRepository = mockk(relaxed = true),
+        submissionTransport = fixtureSubmissionTransport { sdk },
+    )
+
+    private fun crossing(id: Long) = MigrationTransferState(
+        id = id,
+        isTransfer = true,
+        isSent = false,
+        isProved = true,
+        scheduledHeight = 10L,
+        anchorBoundaryHeight = 5L,
+        ready = true,
+        action = MigrationNextAction.BROADCAST,
+    )
 
     @Test
     fun walletSyncStartingDuringTheQuietPeriodReadBlocksManualCrossing() = runTest {
@@ -406,7 +509,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+            pendingMigrationTorFailureStorageProvider = noSavedRecovery(),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
                 every { isCurrentEngine(sync) } returns true
@@ -444,7 +547,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+            pendingMigrationTorFailureStorageProvider = noSavedRecovery(),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(transport)
                 every { isCurrentEngine(transport) } returns true
@@ -480,7 +583,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+            pendingMigrationTorFailureStorageProvider = noSavedRecovery(),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
                 every { isCurrentEngine(sync) } returns true
@@ -513,7 +616,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+            pendingMigrationTorFailureStorageProvider = noSavedRecovery(),
             synchronizerProvider = mockk {
                 every { synchronizer } returns projection
                 every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === replacement }
@@ -551,7 +654,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+            pendingMigrationTorFailureStorageProvider = noSavedRecovery(),
             synchronizerProvider = mockk {
                 every { synchronizer } returns MutableStateFlow(sync)
                 every { isCurrentEngine(sync) } returns true
@@ -644,7 +747,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = notifier,
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+            pendingMigrationTorFailureStorageProvider = noSavedRecovery(),
             synchronizerProvider = synchronizer,
             lastNetworkActivity = mockk(relaxed = true),
             migrationUpgradeNotice = mockk(),
@@ -669,7 +772,7 @@ class MigrationDriveOnceForegroundTest {
             applicationContext = mockk(),
             migrationNotifier = mockk(),
             isMigrationTorEnabledStorageProvider = mockk(),
-            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+            pendingMigrationTorFailureStorageProvider = noSavedRecovery(),
             synchronizerProvider = mockk(),
             lastNetworkActivity = mockk(),
             migrationUpgradeNotice = mockk(),
@@ -700,3 +803,6 @@ class MigrationDriveOnceForegroundTest {
         assertNull(drive.withExclusiveAccess<Unit>("foreground-fixture") { error("Work began during pending reset") })
     }
 }
+
+private fun noSavedRecovery(): PendingMigrationTorFailureStorageProvider =
+    mockk(relaxed = true) { coEvery { readRecovery(any()) } returns null }

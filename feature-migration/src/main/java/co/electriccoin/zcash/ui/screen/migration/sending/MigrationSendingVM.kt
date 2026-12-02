@@ -5,10 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
 import cash.z.ecc.android.sdk.NetworkPrivacyOptions
+import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferAttemptOutcome
 import cash.z.ecc.android.sdk.TransferResult
-import cash.z.ecc.android.sdk.model.TransactionId
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -21,6 +21,7 @@ import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
 import co.electriccoin.zcash.ui.common.model.migration.migrationFailureMessage
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.model.migration.retryBroadcastRow
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
@@ -72,11 +73,14 @@ class MigrationSendingVM(
 ) : ViewModel() {
     private val sendLce = mutableLce<Unit>()
     private val failure = MutableStateFlow<SendFailure?>(null)
+    private val authorization = sourceEntryId?.let { sendAuthorization.take(args) }
     private val canOperate: (() -> Boolean)? =
-        if (sourceEntryId == null) ({ true }) else sendAuthorization.take(args)
+        if (sourceEntryId == null) ({ true }) else authorization?.permits
     private var fallbackId: String? = null
 
     private data class Submission(val outcome: TransferAttemptOutcome?, val allMined: Boolean)
+
+    private data class RetryTarget(val row: MigrationTransferState, val recovery: MigrationBroadcastRecovery)
 
     private sealed interface SendFailure {
         fun message(): StringResource =
@@ -169,7 +173,11 @@ class MigrationSendingVM(
         when (val o = submission.outcome) {
             is TransferAttemptOutcome.Executed -> {
                 when (val r = o.result) {
-                    is TransferResult.Success -> reportSubmitted(r.txId, submission.allMined)
+                    is TransferResult.Success -> {
+                        val route = if (submission.allMined) MigrationCompleteArgs(accountKeyId = args.accountKeyId)
+                        else MigrationSuccessArgs(r.txId.txIdString())
+                        openResult(route, replace = true)
+                    }
 
                     // A NetworkError whose failure is specifically Tor-attributable is routed to its own
                     // sheet (offering "continue without Tor") instead of the generic "Couldn't Send" one,
@@ -221,16 +229,6 @@ class MigrationSendingVM(
         return Submission(null, false)
     }
 
-    private fun reportSubmitted(txId: TransactionId, allMined: Boolean) {
-        val route =
-            if (allMined) {
-                MigrationCompleteArgs(accountKeyId = args.accountKeyId)
-            } else {
-                MigrationSuccessArgs(txId.txIdString())
-            }
-        openResult(route, replace = true)
-    }
-
     /**
      * Runs under [MigrationDriveOnce.withExclusiveAccess] so the background driver cannot
      * interleave with a retry or advance its proposed transfer.
@@ -247,31 +245,52 @@ class MigrationSendingVM(
             if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
             if (!canEnterSend()) break
             submissionTransport.submit(args.accountKeyId) { currentSdk ->
-                canRetry = canRetryTarget(currentSdk)
+                val target = if (args.isRecoveryRetry) readRetryTarget(currentSdk) else null
+                canRetry = !args.isRecoveryRetry || target != null
                 if (!canRetry || !migrationDriveOnce.mayBroadcastFor(args, currentSdk)) {
                     return@submit null
                 }
                 currentCoroutineContext().ensureActive()
-                withContext(NonCancellable) {
-                    if (!canEnterSend()) return@withContext null
-                    val result = currentSdk.executeNextPendingTransfer(
-                        NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true
-                    )
-                    migrationDriveOnce.recordCrossingOutcome(args.accountKeyId, result)
-                    if ((result as? TransferAttemptOutcome.Executed)?.result is TransferResult.Success) {
-                        allMined = migrationFollowUp("schedule next transfer") {
-                            scheduleNextMigrationWindow(args.accountKeyId, currentSdk)
-                        } == true
+                val submitted = withContext(NonCancellable) {
+                    MigrationDriveOnce.withActiveBroadcast(args.accountKeyId) {
+                        executeReviewedBroadcast(currentSdk, target, useTor)
                     }
+                }
+                submitted?.outcome?.also { result ->
+                    allMined = submitted.allMined
                     outcome = result
                     canRetry = !singleEntry
                     logAttempt(attempt + 1, result)
-                    result
                 }
             }
             attempt++
         }
         return Submission(outcome, allMined)
+    }
+
+    private suspend fun executeReviewedBroadcast(
+        sdk: OrchardMigrationSdk,
+        target: RetryTarget?,
+        useTor: Boolean,
+    ): Submission? {
+        if (!canEnterSend()) return null
+        val recovery = target?.let {
+            migrationDriveOnce.armBroadcastRecovery(args.accountKeyId, it.row, it.recovery)
+        }
+        return if (canEnterSend()) {
+            val result = sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
+            migrationDriveOnce.recordCrossingOutcome(args.accountKeyId, result, recovery)
+            val transfer = (result as? TransferAttemptOutcome.Executed)?.result
+            if (transfer is TransferResult.NetworkError && transfer.isTorFailure) {
+                migrationDriveOnce.recordTorFailure(args.accountKeyId, recovery)
+            }
+            val allMined = transfer is TransferResult.Success && migrationFollowUp("schedule next transfer") {
+                scheduleNextMigrationWindow(args.accountKeyId, sdk)
+            } == true
+            Submission(result, allMined)
+        } else {
+            null
+        }
     }
 
     private fun canEnterSend(): Boolean {
@@ -282,14 +301,18 @@ class MigrationSendingVM(
             migrationDriveOnce.permitsForeground(args.accountKeyId)
     }
 
-    private suspend fun canRetryTarget(sdk: OrchardMigrationSdk): Boolean {
-        if (!args.isRecoveryRetry) return true
+    private suspend fun readRetryTarget(sdk: OrchardMigrationSdk): RetryTarget? {
+        val recovery = pendingMigrationTorFailureStorageProvider.readRecovery(args.accountKeyId)
+            ?.takeIf { sourceEntryId == null || it.id == authorization?.recoveryId } ?: return null
         val next = migrationDriveOnce.readMigrationDecision(sdk, args.accountKeyId, ::canEnterSend)
             ?.step as? MigrationAdvanceStep.Broadcast
         val row = next?.takeIf { it.transferId == args.retryTransferId }
             ?.let { sdk.getMigrationTransferStates()?.retryBroadcastRow(it.transferId) }
-        return row != null && row.scheduledHeight == args.retryScheduledHeight &&
-            (row.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight
+        return row?.takeIf {
+            it.scheduledHeight == args.retryScheduledHeight &&
+                (it.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight &&
+                recovery.permitsRetry(it)
+        }?.let { RetryTarget(it, recovery) }
     }
 
     companion object {

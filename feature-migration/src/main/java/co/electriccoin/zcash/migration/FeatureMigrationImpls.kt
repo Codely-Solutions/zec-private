@@ -168,7 +168,6 @@ class MigrationAppHooksImpl(
     private val appAccess: AppAccessSession,
     private val navigationRouter: NavigationRouter,
     private val replanAccess: MigrationReplanAccess? = null,
-    private val pendingTorFailure: PendingMigrationTorFailureStorageProvider,
 ) : MigrationAppHooks {
     override fun handleIntent(
         intent: Intent,
@@ -248,8 +247,7 @@ class MigrationAppHooksImpl(
         }
         if (account == null || !permits()) return null
         val replan = if (retiredPlan) replanAccess?.capture(owner) else null
-        val offerRetry = !retiredPlan && pendingTorFailure.hasPendingFailure(owner) && account.isSelected
-        val route = if (replan != null) MigrationSetupArgs(owner) else MigrationProgressArgs(owner, offerRetry)
+        val route = if (replan != null) MigrationSetupArgs(owner) else MigrationProgressArgs(owner)
         return NoticeDestination(route) { permits() && replan?.invoke() != false }
     }
 
@@ -273,7 +271,7 @@ class MigrationAppHooksImpl(
                 MigrationAccountRetirement.admit(ownerKey) {
                     launchNavigation.requestMigrationRecovery(
                         ownerKey,
-                        NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(ownerKey, offerRetry = true)))
+                        NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(ownerKey)))
                     ) {
                         val selected = accountDataSource.allAccounts.value?.firstOrNull { it.isSelected }
                         selected?.sdkAccount?.accountUuid?.toStorageKeyId() == ownerKey &&
@@ -390,16 +388,6 @@ class MigrationAppHooksImpl(
     private companion object {
         val ACCOUNT_KEY = Regex("[0-9a-fA-F]{32}")
     }
-}
-
-@Suppress("TooGenericExceptionCaught") // Status remains available when the recovery preference cannot be read.
-private suspend fun PendingMigrationTorFailureStorageProvider.hasPendingFailure(owner: String): Boolean = try {
-    get(owner)
-} catch (e: CancellationException) {
-    throw e
-} catch (e: Exception) {
-    migrationLog("Migration recovery preference unavailable (${e.javaClass.simpleName}).")
-    false
 }
 
 private suspend fun WalletWriteAccess.removeHardwareAccount(

@@ -248,7 +248,11 @@ class MigrationNotifier(
                 .setAutoCancel(true)
                 .build()
 
-        NotificationManagerCompat.from(context).notify(accountKeyId, NOTIFICATION_ID_PROGRESS, notification)
+        NotificationManagerCompat.from(context).notify(accountKeyId, NOTIFICATION_ID_TOR_FAILURE, notification)
+    }
+
+    fun cancelTorFailure(accountKeyId: String) {
+        NotificationManagerCompat.from(context).cancel(accountKeyId, NOTIFICATION_ID_TOR_FAILURE)
     }
 
     /**
@@ -354,6 +358,7 @@ class MigrationNotifier(
      */
     fun cancel(accountKeyId: String) {
         NotificationManagerCompat.from(context).cancel(accountKeyId, NOTIFICATION_ID_PROGRESS)
+        cancelTorFailure(accountKeyId)
     }
 
     /** Clears migration notices whose owner is absent from both the wallet and its heartbeat. */
@@ -407,6 +412,7 @@ class MigrationNotifier(
 
         private const val NOTIFICATION_ID_PROGRESS = 0x10_0000
         private const val NOTIFICATION_ID_STEP_DUE = 0x40_0000
+        private const val NOTIFICATION_ID_TOR_FAILURE = 0x50_0000
         private const val REQUEST_CODE_MIGRATION = 0x10_0000
     }
 }

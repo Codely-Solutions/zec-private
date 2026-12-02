@@ -1,9 +1,10 @@
 package co.electriccoin.zcash.ui.common.provider
 
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
-import co.electriccoin.zcash.preference.model.entry.BooleanPreferenceDefault
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
+import co.electriccoin.zcash.preference.model.entry.StringPreferenceDefault
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -11,39 +12,43 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
 
-/**
- * Persisted flag remembering that a background migration send attempt failed specifically because
- * of Tor connectivity and hasn't been resolved yet. Keyed per-account (see [AccountDataSource]) so
- * a Keystone account's background Tor failure never routes the Zashi account into recovery. Set to
- * `true` when `MigrationWorker` hits a non-retryable network error while Tor was in use; cleared on
- * a subsequent successful transfer. Backed by regular (non-encrypted) app storage, wiped on uninstall.
- */
+/** Persists a pending or interrupted migration broadcast for its original wallet account. */
 interface PendingMigrationTorFailureStorageProvider : BooleanStorageProvider {
-    /** Reads the pending Tor-failure flag for the explicitly supplied account key, bypassing the selected account. */
-    suspend fun get(accountKeyId: String): Boolean
+    suspend fun readRecovery(accountKeyId: String): MigrationBroadcastRecovery?
 
-    fun observe(accountKeyId: String): Flow<Boolean>
+    fun observeRecovery(accountKeyId: String): Flow<MigrationBroadcastRecovery?>
 
-    /** Writes the pending Tor-failure flag for the explicitly supplied account key, bypassing the selected account. */
-    suspend fun store(accountKeyId: String, value: Boolean)
+    suspend fun writeRecovery(accountKeyId: String, recovery: MigrationBroadcastRecovery?)
+
+    suspend fun get(accountKeyId: String): Boolean = readRecovery(accountKeyId) != null
+
+    suspend fun store(accountKeyId: String, value: Boolean) =
+        writeRecovery(accountKeyId, MigrationBroadcastRecovery.legacy.takeIf { value })
 }
 
 class PendingMigrationTorFailureStorageProviderImpl(
     private val preferenceHolder: StandardPreferenceProvider,
     private val accountDataSource: AccountDataSource,
 ) : PendingMigrationTorFailureStorageProvider {
-    override suspend fun get(): Boolean = default(currentAccountUuid()).getValue(preferenceHolder())
+    override suspend fun get(): Boolean = get(currentAccountUuid())
 
-    override suspend fun get(accountKeyId: String): Boolean = default(accountKeyId).getValue(preferenceHolder())
+    override suspend fun readRecovery(accountKeyId: String): MigrationBroadcastRecovery? =
+        preference(accountKeyId).getValue(preferenceHolder()).decodeRecovery()
 
-    override fun observe(accountKeyId: String): Flow<Boolean> =
-        flow { emitAll(default(accountKeyId).observe(preferenceHolder())) }
+    override fun observeRecovery(accountKeyId: String): Flow<MigrationBroadcastRecovery?> =
+        flow { emitAll(preference(accountKeyId).observe(preferenceHolder()).map { it.decodeRecovery() }) }
 
     override suspend fun store(value: Boolean) = store(currentAccountUuid(), value)
 
-    override suspend fun store(accountKeyId: String, value: Boolean) =
-        preferenceHolder().putStringWithRollback(default(accountKeyId).key, value.toString())
+    override suspend fun writeRecovery(accountKeyId: String, recovery: MigrationBroadcastRecovery?) =
+        preferenceHolder().putStringWithRollback(
+            preference(accountKeyId).key,
+            recovery?.let { Json.encodeToString(it) },
+        )
 
     @OptIn(ExperimentalCoroutinesApi::class)
     override fun observe(): Flow<Boolean> =
@@ -51,23 +56,28 @@ class PendingMigrationTorFailureStorageProviderImpl(
             if (account == null) {
                 flowOf(false)
             } else {
-                observe(account.sdkAccount.accountUuid.toStorageKeyId())
+                observeRecovery(account.sdkAccount.accountUuid.toStorageKeyId()).map { it != null }
             }
         }
 
-    override suspend fun clear() = default(currentAccountUuid()).clear(preferenceHolder())
+    override suspend fun clear() = writeRecovery(currentAccountUuid(), null)
 
     override suspend fun flip() = store(!get())
 
     private suspend fun currentAccountUuid(): String =
-        accountDataSource
-            .getSelectedAccount()
-            .sdkAccount.accountUuid
-            .toStorageKeyId()
+        accountDataSource.getSelectedAccount().sdkAccount.accountUuid.toStorageKeyId()
 
-    private fun default(accountUuid: String) =
-        BooleanPreferenceDefault(
-            key = PreferenceKey("pending_migration_tor_failure_$accountUuid"),
-            defaultValue = false
-        )
+    private fun preference(accountUuid: String) =
+        StringPreferenceDefault(PreferenceKey("pending_migration_tor_failure_$accountUuid"), "")
 }
+
+private fun String.decodeRecovery(): MigrationBroadcastRecovery? =
+    when (this) {
+        "", "false" -> null
+        "true" -> MigrationBroadcastRecovery.legacy
+        else -> try {
+            Json.decodeFromString<MigrationBroadcastRecovery>(this)
+        } catch (_: SerializationException) {
+            MigrationBroadcastRecovery.legacy
+        }
+    }

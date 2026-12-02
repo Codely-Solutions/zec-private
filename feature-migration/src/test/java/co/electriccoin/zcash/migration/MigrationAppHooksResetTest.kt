@@ -89,7 +89,6 @@ class MigrationAppHooksResetTest {
             mockk(), mockk(), LaunchNavigationRequests(), mockk(), mockk(relaxed = true), context, reset, driver, drive,
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             appAccess = notificationAccess(), navigationRouter = resumedRouter(),
-            pendingTorFailure = mockk(relaxed = true),
         )
         mockkConstructor(MigrationScheduler::class)
         try {
@@ -149,7 +148,6 @@ class MigrationAppHooksResetTest {
             mockk(), mockk(), mockk(), mockk(), mockk(), context, reset, driver, drive,
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             appAccess = notificationAccess(), navigationRouter = resumedRouter(),
-            pendingTorFailure = mockk(relaxed = true),
         )
         mockkConstructor(MigrationScheduler::class)
         try {
@@ -200,7 +198,6 @@ class MigrationAppHooksResetTest {
             mockk(), mockk(), mockk(relaxed = true), mockk(), mockk(), context, reset, driver, drive,
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             appAccess = notificationAccess(), navigationRouter = resumedRouter(),
-            pendingTorFailure = mockk(relaxed = true),
         )
         try {
             val result = async {
@@ -239,7 +236,6 @@ class MigrationAppHooksResetTest {
             mockk(), mockk(), mockk(relaxed = true), mockk(), mockk(), context, reset, driver, drive,
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             appAccess = notificationAccess(), navigationRouter = resumedRouter(),
-            pendingTorFailure = mockk(relaxed = true),
         )
         try {
             val removed = hooks.retireHardwareAccount(key, { permitted.value }) { beforeDelete ->
@@ -267,7 +263,6 @@ class MigrationAppHooksResetTest {
             mockk(), mockk(), mockk(), mockk(), mockk(), retirementContext(commitSucceeds = false), reset,
             mockk(relaxed = true), drive, mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             appAccess = notificationAccess(), navigationRouter = resumedRouter(),
-            pendingTorFailure = mockk(relaxed = true),
         )
         var deletionEntered = false
         try {
@@ -302,7 +297,6 @@ class MigrationAppHooksResetTest {
             mockk(), mockk(), navigation, accounts, mockk(relaxed = true), retirementContext(), reset,
             mockk(relaxed = true), drive, mockk(relaxed = true), mockk(relaxed = true), readouts,
             appAccess = notificationAccess(), navigationRouter = resumedRouter(),
-            pendingTorFailure = mockk(relaxed = true),
         )
         mockkConstructor(MigrationScheduler::class)
         try {
@@ -351,7 +345,6 @@ class MigrationAppHooksResetTest {
             mockk(), mockk(), mockk(relaxed = true), accounts, notifier, context, pendingReset(), driver, driveOnce,
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             appAccess = notificationAccess(), navigationRouter = resumedRouter(),
-            pendingTorFailure = mockk(relaxed = true),
         )
         mockkObject(WorkManager.Companion)
         try {
@@ -406,7 +399,6 @@ class MigrationAppHooksResetTest {
             pendingReset(), mockk(relaxed = true), mockk(relaxed = true),
             mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true),
             appAccess = notificationAccess(), navigationRouter = resumedRouter(),
-            pendingTorFailure = mockk(relaxed = true),
         )
         mockkObject(WorkManager.Companion)
         mockkConstructor(MigrationScheduler::class)
@@ -469,7 +461,6 @@ class MigrationAppHooksResetTest {
             mockk(), mockk(), launchNavigation, accounts, mockk(), mockk(), progress,
             mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), writeAccess,
             appAccess = notificationAccess(), navigationRouter = resumedRouter(),
-            pendingTorFailure = mockk(relaxed = true),
         )
         val command = NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(ownerKey)))
         coEvery { accounts.getAllAccounts() } throws IllegalStateException("fixture lookup failed")
@@ -512,7 +503,6 @@ class MigrationAppHooksResetTest {
             mockk(), mockk(), navigation, accounts, mockk(), mockk(), reset,
             mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), WalletWriteAccess(reset),
             appAccess = notificationAccess(grants), navigationRouter = resumedRouter(),
-            pendingTorFailure = mockk(relaxed = true),
         )
         mockkObject(WorkManager.Companion)
         try {
@@ -570,7 +560,6 @@ class MigrationAppHooksResetTest {
             mockk(), mockk(), navigation, accounts, mockk(), mockk(), reset,
             mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), WalletWriteAccess(reset),
             appAccess = notificationAccess(grants), navigationRouter = resumedRouter(), replanAccess = replan,
-            pendingTorFailure = mockk(relaxed = true),
         )
         val expected = NavigationCommand.ReplaceAll(listOf(MigrationSetupArgs(owner)))
         val status = NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(owner)))
