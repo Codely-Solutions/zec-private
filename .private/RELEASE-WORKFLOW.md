@@ -20,7 +20,7 @@ If preparation or recovery changes the SHA, compare the replacement with the app
 
 Identify the last verified stage and keep the original run, candidate SHA and artifact IDs. Use the original artifacts while their digests and provenance still match.
 
-Use the [Kotlin resolution procedure](DEVELOPMENT.md#kotlin-plugin-resolution) for missing build-plugin metadata. The emulator and bridge can recover a verified miss within their existing job. If recovery fails, diagnose the exact repository, coordinate and restored cache before retrying. Retain passing producers and receipts; retire only proven stale entries when necessary.
+Use the [Kotlin resolution procedure](DEVELOPMENT.md#kotlin-plugin-resolution) for missing build-plugin metadata. The emulator and bridge can recover a verified miss within their existing job. If it stops before tasks, distinguish a missing pin from a repository rate limit or a cached miss. Confirm the exact pinned metadata is served and let in-flight sibling producers finish. Then rerun only the failed producers and their dependents on the original run so successful APKs and receipts keep their provenance. Retire only proven stale cache entries when necessary.
 
 | Last verified stage | Next action and required evidence |
 | --- | --- |
