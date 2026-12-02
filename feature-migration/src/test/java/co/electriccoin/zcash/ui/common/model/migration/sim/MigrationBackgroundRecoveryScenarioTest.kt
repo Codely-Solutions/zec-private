@@ -112,6 +112,7 @@ class MigrationBackgroundRecoveryScenarioTest {
             mockk<GetOrchardMigrationSdkUseCase> {
                 coEvery { fromHydratedAccounts(any()) } returns driver.sdk
             },
+        synchronizerProvider = mockk(),
         persistableWalletProvider =
             mockk<PersistableWalletProvider>(relaxed = true) {
                 coEvery { getPersistableWallet() } returns mockk(relaxed = true)

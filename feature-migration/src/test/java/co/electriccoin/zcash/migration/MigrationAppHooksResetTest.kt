@@ -83,6 +83,10 @@ class MigrationAppHooksResetTest {
                 if (++driveEntries == 1) drain.await()
                 firstArg<suspend () -> Unit>().invoke()
             }
+            coEvery { forgetRetiredRecovery(key) } answers {
+                assertTrue(cancel.isCompleted)
+                assertTrue(MigrationWorkerHeartbeat.removalPending(context, key))
+            }
         }
         val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
         val hooks = MigrationAppHooksImpl(
@@ -129,6 +133,7 @@ class MigrationAppHooksResetTest {
             assertFalse(MigrationWorkerHeartbeat.removalPending(context, key))
             assertTrue(MigrationAccountRetirement.blocks(key))
             coVerify(exactly = 0) { driver.startIfNotRunning(key) }
+            coVerify(exactly = 1) { drive.forgetRetiredRecovery(key) }
         } finally {
             MigrationAccountRetirement.restore(key)
             unmockkConstructor(MigrationScheduler::class)

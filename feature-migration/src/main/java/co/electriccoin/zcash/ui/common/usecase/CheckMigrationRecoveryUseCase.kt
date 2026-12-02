@@ -15,6 +15,8 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
 import co.electriccoin.zcash.work.MigrationAccountRetirement
 import co.electriccoin.zcash.work.MigrationDriveOnce
@@ -34,8 +36,10 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
@@ -74,6 +78,8 @@ class CheckMigrationRecoveryUseCase(
     private val context: Context,
     private val migrationLiveDriver: MigrationLiveDriver,
     private val migrationNotifier: MigrationNotifier,
+    private val synchronizerProvider: SynchronizerProvider,
+    private val walletTransport: WalletTransportAccess = WalletTransportAccess(),
     /** Extracted for testability — production default checks WorkManager. */
     private val getWorkerRunState: suspend (String) -> MigrationWorkerRunState = {
         migrationWorkerRunState(context, it)
@@ -118,12 +124,13 @@ class CheckMigrationRecoveryUseCase(
         val initialOwner = accounts.firstOrNull { it.isSelected }
         val reconciled = reviveAccountWorkers(accounts, generation)
         if (ownsRecovery(generation)) {
-            if (accounts.isNotEmpty()) reconcileRemovalNotices(accounts, generation)
+            val removalsReconciled = accounts.isNotEmpty() && reconcileRemovalNotices(generation)
             val owner = initialOwner ?: awaitWithoutReset(accountDataSource.selectedAccount, generation)
             val ownerKey = owner?.sdkAccount?.accountUuid?.toStorageKeyId()
             if (ownerKey != null && ownsRecovery(generation)) {
                 val checked = recoverBroadcast(ownerKey, generation, requestProgress)
-                if (checked && reconciled && ownsRecovery(generation)) {
+                val allChecksPassed = checked && reconciled && removalsReconciled
+                if (allChecksPassed && ownsRecovery(generation)) {
                     lastRun = generation to TimeSource.Monotonic.markNow()
                 }
             }
@@ -141,22 +148,44 @@ class CheckMigrationRecoveryUseCase(
             if (current) values.filterNotNull() else flowOf(null)
         }.first()
 
-    private suspend fun reconcileRemovalNotices(accounts: List<WalletAccount>, generation: Long) =
+    private suspend fun reconcileRemovalNotices(generation: Long): Boolean =
         withContext(Dispatchers.IO) {
-            val accountKeys = accounts.map { it.sdkAccount.accountUuid.toStorageKeyId() }.toSet()
-            for (key in MigrationWorkerHeartbeat.accountKeyIds(context)) {
-                MigrationAccountRetirement.admit(key) {
-                    if (ownsRecovery(generation) && MigrationWorkerHeartbeat.removalPending(context, key)) {
-                        if (key !in accountKeys) {
-                            migrationNotifier.cancel(key)
-                            migrationNotifier.cancelStepDue(key)
-                            cancelRemovedWake(key)
-                        }
-                        MigrationWorkerHeartbeat.clearRemovalPending(context, key)
+            val pending = MigrationWorkerHeartbeat.accountKeyIds(context)
+                .filter { MigrationWorkerHeartbeat.removalPending(context, it) }
+            if (pending.isEmpty()) return@withContext true
+            MigrationDriveOnce.tryDrive {
+                walletTransport.withStableEndpoint {
+                    val engine = synchronizerProvider.synchronizer.value ?: return@withStableEndpoint false
+                    val ownsAccountRead = { ownsRecovery(generation) && synchronizerProvider.isCurrentEngine(engine) }
+                    if (!ownsAccountRead()) return@withStableEndpoint false
+                    val accounts = withTimeoutOrNull(2.seconds) { engine.getAccounts() }
+                        ?.takeIf { it.isNotEmpty() } ?: return@withStableEndpoint false
+                    val accountKeys = accounts.map { it.accountUuid.toStorageKeyId() }.toSet()
+                    pending.all { owner ->
+                        reconcileRemoval(owner, survives = owner in accountKeys, ownsAccountRead = ownsAccountRead)
                     }
+                }
+            } == true
+        }
+
+    private suspend fun reconcileRemoval(owner: String, survives: Boolean, ownsAccountRead: () -> Boolean): Boolean {
+        val retiring = MigrationAccountRetirement.blocks(owner) && !MigrationAccountRetirement.isRemoved(owner)
+        return when {
+            !ownsAccountRead() || retiring -> false
+            !MigrationWorkerHeartbeat.removalPending(context, owner) -> true
+            else -> {
+                if (!survives) {
+                    migrationNotifier.cancel(owner)
+                    migrationNotifier.cancelStepDue(owner)
+                    cancelRemovedWake(owner)
+                    if (ownsAccountRead()) pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
+                }
+                ownsAccountRead().also { current ->
+                    if (current) MigrationWorkerHeartbeat.clearRemovalPending(context, owner)
                 }
             }
         }
+    }
 
     @Suppress("TooGenericExceptionCaught") // A transient failure stays with the owner that could not be restored.
     private suspend fun reviveAccountWorkers(accounts: List<WalletAccount>, generation: Long): Boolean {

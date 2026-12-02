@@ -9,6 +9,7 @@ import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.MigrationTransferStates
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -19,6 +20,7 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.screen.migration.complete.MigrationCompleteArgs
 import co.electriccoin.zcash.ui.screen.migration.invalid.MigrationTransferInvalidArgs
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
@@ -106,7 +108,7 @@ class CheckMigrationRecoveryUseCaseTest {
         resetState: MutableStateFlow<Boolean> = MutableStateFlow(false),
         context: Context = mockk(relaxed = true),
         migrationNotifier: MigrationNotifier = mockk(relaxed = true),
-        cancelRemovedWake: (String) -> Unit = {},
+        sync: Synchronizer? = null,
         getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase =
             mockk<GetOrchardMigrationSdkUseCase> {
                 if (sdk != null) {
@@ -133,42 +135,12 @@ class CheckMigrationRecoveryUseCaseTest {
         reconcileScheduledWake = reconcileScheduledWake,
         migrationLiveDriver = migrationLiveDriver,
         migrationNotifier = migrationNotifier,
+        synchronizerProvider = mockk<SynchronizerProvider> {
+            every { synchronizer } returns MutableStateFlow(sync)
+            if (sync != null) every { isCurrentEngine(sync) } returns true
+        },
         resetPending = resetState,
-        cancelRemovedWake = cancelRemovedWake,
     )
-
-    @Test
-    fun foregroundRecoveryClearsGoneOwnerNoticesWithoutAWorkerAndRetainsTheSurvivingWake() = runTest {
-        val goneKey = "00000000000000000000000000000002"
-        val heartbeat = removalPreferences(ownerKey, goneKey)
-        val notifier = mockk<MigrationNotifier>(relaxed = true)
-        val cancelled = mutableListOf<String>()
-        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-            coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
-        }
-        val scheduled = mutableListOf<String>()
-        val reconciled = mutableListOf<String>()
-        useCase(
-            sdk = sdk,
-            navigationRouter = mockk(relaxed = true),
-            context = heartbeat,
-            migrationNotifier = notifier,
-            cancelRemovedWake = { cancelled += it },
-            getWorkerRunState = { MigrationWorkerRunState.SCHEDULED },
-            scheduleNow = { owner, _ -> scheduled += owner },
-            reconcileScheduledWake = { owner, _ -> reconciled += owner },
-        ).invoke()
-
-        assertEquals(listOf(ownerKey), reconciled)
-        verify(exactly = 1) { notifier.cancel(goneKey) }
-        verify(exactly = 1) { notifier.cancelStepDue(goneKey) }
-        verify(exactly = 0) { notifier.cancel(ownerKey) }
-        verify(exactly = 0) { notifier.cancelStepDue(ownerKey) }
-        assertEquals(listOf(goneKey), cancelled)
-        assertEquals(emptyList(), scheduled)
-        assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
-        assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, ownerKey))
-    }
 
     @Test
     fun aCompletedPlanCannotRearmWhileItsOlderWorkStateIsBeingRead() = runTest {
@@ -212,7 +184,16 @@ class CheckMigrationRecoveryUseCaseTest {
         CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
         MigrationAccountRetirement.begin(goneKey)
         try {
-            useCase(sdk, mockk(relaxed = true), context = heartbeat, migrationNotifier = notifier).invoke()
+            val current = mockk<Synchronizer> {
+                coEvery { getAccounts() } returns listOf(testSdkAccount)
+            }
+            useCase(
+                sdk,
+                mockk(relaxed = true),
+                context = heartbeat,
+                migrationNotifier = notifier,
+                sync = current,
+            ).invoke()
             assertEquals(setOf(goneKey), MigrationWorkerHeartbeat.accountKeyIds(heartbeat))
             verify(exactly = 0) { notifier.cancel(any()) }
             verify(exactly = 0) { notifier.cancelStepDue(any()) }
@@ -729,7 +710,7 @@ class CheckMigrationRecoveryUseCaseTest {
         }
 }
 
-private fun removalPreferences(vararg owners: String): Context {
+internal fun removalPreferences(vararg owners: String): Context {
     val values = owners.associate { "removal_pending_$it" to true }.toMutableMap()
     val editor = mockk<SharedPreferences.Editor> {
         every { remove(any()) } answers {

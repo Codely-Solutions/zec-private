@@ -82,6 +82,7 @@ class MigrationRecoveryResetFenceTest {
             context = context,
             migrationLiveDriver = mockk(),
             migrationNotifier = mockk(),
+            synchronizerProvider = mockk(),
             resetPending = reset,
         )
         mockkObject(WorkManager.Companion)
@@ -138,6 +139,7 @@ class MigrationRecoveryResetFenceTest {
             scheduleNow = { key, _ -> oldWakes += key },
             migrationLiveDriver = driver,
             migrationNotifier = mockk(),
+            synchronizerProvider = mockk(),
             resetPending = reset,
         )
         mockkObject(WorkManager.Companion)

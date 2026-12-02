@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.common.model.SynchronizerError
 import co.electriccoin.zcash.ui.common.datasource.WalletSnapshotDataSource
 import co.electriccoin.zcash.ui.common.migration.MigrationHomeMessageSource
 import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
+import co.electriccoin.zcash.ui.common.provider.recoverableReads
 import co.electriccoin.zcash.ui.common.repository.HomeMessageData
 import co.electriccoin.zcash.ui.common.repository.MigrationHomeMessage
 import co.electriccoin.zcash.ui.common.usecase.GetHomeMessageUseCase
@@ -55,6 +56,7 @@ import co.electriccoin.zcash.ui.screen.home.updating.WalletUpdatingMessageState
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenFlow
 import co.electriccoin.zcash.ui.screen.tor.optin.TorOptInArgs
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -62,6 +64,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -115,12 +118,15 @@ class HomeVM(
                 initialValue = null
             )
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private val messageState =
-        combine(
-            messageData,
-            shieldFundsInfoProvider.observe(),
-        ) { message, isShieldFundsInfoEnabled ->
-            createMessageState(message, isShieldFundsInfoEnabled)
+        messageData.flatMapLatest { message ->
+            val explainer = if (message is HomeMessageData.ShieldFunds) {
+                shieldFundsInfoProvider.observe().recoverableReads().map { it.getOrNull() ?: true }
+            } else {
+                flowOf(false)
+            }
+            explainer.map { createMessageState(message, it) }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(0, 0),

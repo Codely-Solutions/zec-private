@@ -303,13 +303,16 @@ class MigrationSendingVM(
                 }
                 val transfer = (result as? TransferAttemptOutcome.Executed)?.result
                 val confirmed = migrationDriveOnce.verifyAcknowledgedBroadcast(sdk, result, recovery)
+                val wakeRetained = scheduleNextMigrationWindow.retainWakeAfterSuccess(args.accountKeyId, transfer)
                 migrationDriveOnce.recordCrossingOutcome(
-                    args.accountKeyId, result, recovery, recoveryResolved = confirmed,
+                    args.accountKeyId, result, recovery, recoveryResolved = confirmed && wakeRetained,
                 )
                 if (transfer is TransferResult.NetworkError && transfer.isTorFailure) {
                     migrationDriveOnce.recordTorFailure(args.accountKeyId, recovery)
                 }
-                val allMined = scheduleNextMigrationWindow.afterSubmission(args.accountKeyId, sdk, transfer, confirmed)
+                val allMined = confirmed && migrationFollowUp("schedule next transfer") {
+                    scheduleNextMigrationWindow(args.accountKeyId, sdk)
+                } == true
                 Submission(result, allMined, confirmed)
             } else {
                 null
@@ -349,18 +352,12 @@ class MigrationSendingVM(
     }
 }
 
-private suspend fun ScheduleNextMigrationWindowUseCase.afterSubmission(
+private suspend fun ScheduleNextMigrationWindowUseCase.retainWakeAfterSuccess(
     accountKeyId: String,
-    sdk: OrchardMigrationSdk,
     result: TransferResult?,
-    confirmed: Boolean,
-): Boolean = migrationFollowUp("schedule next transfer") {
-    if (confirmed) {
-        invoke(accountKeyId, sdk)
-    } else {
-        if (result is TransferResult.Success) reconcileAfterSubmission(accountKeyId)
-        false
-    }
+): Boolean = result !is TransferResult.Success || migrationFollowUp("preserve a reconciliation wake") {
+    reconcileAfterSubmission(accountKeyId)
+    true
 } == true
 
 private suspend fun MigrationDriveOnce.mayBroadcastFor(args: MigrationSendingArgs, sdk: OrchardMigrationSdk): Boolean =

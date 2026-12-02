@@ -1,0 +1,192 @@
+package co.electriccoin.zcash.ui.common.usecase
+
+import android.content.Context
+import cash.z.ecc.android.sdk.MigrationState
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.android.sdk.fixture.AccountFixture
+import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
+import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
+import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import java.io.IOException
+import java.util.UUID
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class MigrationRemovalRecoveryTest {
+    private val testSdkAccount = AccountFixture.new(accountUuid = UUID(0L, 1L))
+    private val ownerKey = testSdkAccount.accountUuid.toStorageKeyId()
+    private val account: WalletAccount = mockk {
+        every { sdkAccount } returns testSdkAccount
+        every { isSpendable } returns true
+        every { isSelected } returns true
+    }
+
+    @BeforeTest
+    fun resetThrottle() {
+        CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
+    }
+
+    private fun useCase(
+        sdk: OrchardMigrationSdk,
+        context: Context,
+        pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider,
+        migrationNotifier: MigrationNotifier = mockk(relaxed = true),
+        cancelRemovedWake: (String) -> Unit = {},
+        getWorkerRunState: suspend (String) -> MigrationWorkerRunState = { MigrationWorkerRunState.RUNNING },
+        scheduleNow: suspend (String, Long) -> Unit = { _, _ -> },
+        reconcileScheduledWake: suspend (String, Long) -> Unit = { _, _ -> },
+        sync: Synchronizer = mockk { coEvery { getAccounts() } returns listOf(testSdkAccount) },
+        isCurrentSync: () -> Boolean = { true },
+        reset: MutableStateFlow<Boolean> = MutableStateFlow(false),
+    ) = CheckMigrationRecoveryUseCase(
+        getOrchardMigrationSdk = mockk { coEvery { fromHydratedAccounts(ownerKey) } returns sdk },
+        persistableWalletProvider = mockk { coEvery { getPersistableWallet() } returns mockk(relaxed = true) },
+        navigationRouter = mockk(relaxed = true),
+        pendingMigrationTorFailureStorageProvider = pendingMigrationTorFailureStorageProvider,
+        accountDataSource = mockk {
+            every { allAccounts } returns MutableStateFlow(listOf(account))
+            every { selectedAccount } returns MutableStateFlow(account)
+        },
+        context = context,
+        getWorkerRunState = getWorkerRunState,
+        scheduleNow = scheduleNow,
+        reconcileScheduledWake = reconcileScheduledWake,
+        migrationLiveDriver = mockk(relaxed = true),
+        migrationNotifier = migrationNotifier,
+        synchronizerProvider = mockk {
+            every { synchronizer } returns MutableStateFlow(sync)
+            every { isCurrentEngine(sync) } answers { isCurrentSync() }
+        },
+        resetPending = reset,
+        cancelRemovedWake = cancelRemovedWake,
+    )
+
+    @Test
+    fun foregroundRecoveryClearsGoneOwnerNoticesWithoutAWorkerAndRetainsTheSurvivingWake() = runTest {
+        val goneKey = "00000000000000000000000000000002"
+        val heartbeat = removalPreferences(ownerKey, goneKey)
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
+            coEvery { readRecovery(ownerKey) } returns null
+        }
+        val cancelled = mutableListOf<String>()
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
+        }
+        val scheduled = mutableListOf<String>()
+        val reconciled = mutableListOf<String>()
+        useCase(
+            sdk = sdk,
+            context = heartbeat,
+            migrationNotifier = notifier,
+            pendingMigrationTorFailureStorageProvider = savedRecovery,
+            cancelRemovedWake = { cancelled += it },
+            getWorkerRunState = { MigrationWorkerRunState.SCHEDULED },
+            scheduleNow = { owner, _ -> scheduled += owner },
+            reconcileScheduledWake = { owner, _ -> reconciled += owner },
+        ).invoke()
+
+        assertEquals(listOf(ownerKey), reconciled)
+        verify(exactly = 1) { notifier.cancel(goneKey) }
+        verify(exactly = 1) { notifier.cancelStepDue(goneKey) }
+        verify(exactly = 0) { notifier.cancel(ownerKey) }
+        verify(exactly = 0) { notifier.cancelStepDue(ownerKey) }
+        assertEquals(listOf(goneKey), cancelled)
+        assertEquals(emptyList(), scheduled)
+        coVerify(exactly = 1) { savedRecovery.writeRecovery(goneKey, null) }
+        coVerify(exactly = 0) { savedRecovery.writeRecovery(ownerKey, any()) }
+        assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
+        assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, ownerKey))
+    }
+
+    @Test
+    fun failedRecoveryClearKeepsTheRemovalMarkerForTheNextForegroundPass() = runTest {
+        val goneKey = "00000000000000000000000000000002"
+        val heartbeat = removalPreferences(goneKey)
+        var writable = false
+        val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
+            coEvery { readRecovery(ownerKey) } returns null
+            coEvery { writeRecovery(goneKey, null) } answers {
+                if (!writable) throw IOException("fixture commit failure")
+            }
+        }
+        val coordinator = useCase(
+            sdk = mockk(relaxed = true),
+            context = heartbeat,
+            pendingMigrationTorFailureStorageProvider = savedRecovery,
+        )
+
+        coordinator()
+        assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
+        writable = true
+        coordinator()
+        assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
+        coVerify(exactly = 2) { savedRecovery.writeRecovery(goneKey, null) }
+    }
+
+    @Test
+    fun aReplacedEngineCannotAuthorizeErasingARemovedAccountsRecovery() = runTest {
+        val goneKey = "00000000000000000000000000000002"
+        val heartbeat = removalPreferences(goneKey)
+        var current = true
+        val sync = mockk<Synchronizer> {
+            coEvery { getAccounts() } answers {
+                current = false
+                listOf(testSdkAccount)
+            }
+        }
+        val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
+            coEvery { readRecovery(ownerKey) } returns null
+        }
+
+        useCase(
+            sdk = mockk(relaxed = true),
+            context = heartbeat,
+            sync = sync,
+            isCurrentSync = { current },
+            pendingMigrationTorFailureStorageProvider = savedRecovery,
+        ).invoke()
+
+        assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
+        coVerify(exactly = 0) { savedRecovery.writeRecovery(any(), any()) }
+    }
+
+    @Test
+    fun resetStartedDuringAccountReadLeavesTheRecoveryAndMarkerIntact() = runTest {
+        val goneKey = "00000000000000000000000000000002"
+        val heartbeat = removalPreferences(goneKey)
+        val reset = MutableStateFlow(false)
+        val sync = mockk<Synchronizer> {
+            coEvery { getAccounts() } answers {
+                reset.value = true
+                listOf(testSdkAccount)
+            }
+        }
+        val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
+
+        useCase(
+            sdk = mockk(relaxed = true),
+            context = heartbeat,
+            sync = sync,
+            reset = reset,
+            pendingMigrationTorFailureStorageProvider = savedRecovery,
+        ).invoke()
+
+        assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
+        coVerify(exactly = 0) { savedRecovery.writeRecovery(any(), any()) }
+    }
+
+}

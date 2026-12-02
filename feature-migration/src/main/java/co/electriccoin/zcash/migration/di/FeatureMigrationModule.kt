@@ -152,6 +152,8 @@ val featureMigrationModule =
                 context = get(),
                 migrationLiveDriver = get(),
                 migrationNotifier = get(),
+                synchronizerProvider = get(),
+                walletTransport = get(),
                 resetPending = resetProgress.isPending,
             )
         }

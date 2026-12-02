@@ -30,14 +30,18 @@ import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
+import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.ScheduleNextMigrationWindowUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
 import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureArgs
 import co.electriccoin.zcash.work.MigrationDriveOnce
+import co.electriccoin.zcash.work.MigrationScheduler
+import co.electriccoin.zcash.work.REARM_FLOOR
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -177,15 +181,17 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
     }
 
     @Test
-    fun followUpFailuresKeepTheAcceptedTransactionAndDoNotRetrySubmission() = runTest {
+    fun anUnreadableFollowUpKeepsTheAcceptedTransactionAndAnOwnedWake() = runTest {
         val txId = TransactionId.new("accepted-transaction".toByteArray())
         val sdk = mockk<OrchardMigrationSdk> {
             coEvery { executeNextPendingTransfer(any(), any()) } returns
                 TransferAttemptOutcome.Executed(TransferResult.Success(txId))
         }
-        val schedule = mockk<ScheduleNextMigrationWindowUseCase> {
-            coEvery { this@mockk("fixture-owner", sdk) } throws IllegalStateException("synthetic scheduling failure")
+        val snapshots = mockk<GetMigrationSnapshotUseCase> {
+            coEvery { read(sdk) } throws IllegalStateException("synthetic snapshot failure")
         }
+        val scheduler = mockk<MigrationScheduler>(relaxed = true)
+        val schedule = ScheduleNextMigrationWindowUseCase(snapshots, scheduler)
         val router = FakeNavigationRouter()
         val vm = vm(
             sdk = sdk,
@@ -197,7 +203,10 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
 
         assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.replacedRoutes)
         assertEquals(null, vm.state.value.error)
-        coVerify(exactly = 1) { schedule("fixture-owner", sdk) }
+        coVerifyOrder {
+            scheduler.scheduleSuccessorAndAwait("fixture-owner", REARM_FLOOR, any(), afterManualSubmission = true)
+            snapshots.read(sdk)
+        }
         coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
         collectJob.cancel()
     }

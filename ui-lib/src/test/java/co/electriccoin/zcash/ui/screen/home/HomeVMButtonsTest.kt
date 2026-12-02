@@ -7,6 +7,7 @@ import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.CustomNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -38,6 +39,7 @@ import co.electriccoin.zcash.ui.screen.error.ErrorRoute
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.error.SyncErrorArgs
 import co.electriccoin.zcash.ui.screen.home.error.WalletErrorMessageState
+import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessageState
 import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
 import io.mockk.every
 import io.mockk.mockk
@@ -48,6 +50,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -65,6 +68,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
+import java.io.IOException
 
 /**
  * Home offers Receive, Send, Pay and Swap for an account that can spend, and only Receive and Swap
@@ -366,6 +370,37 @@ class HomeVMButtonsTest {
         }
     }
 
+    @Test
+    fun migrationHelpDoesNotReadTheUnrelatedShieldingPreference() = runTest {
+        val account = zodl()
+        val messages = MutableStateFlow<HomeMessageData?>(null)
+        var shieldReads = 0
+        val home = vm(MutableStateFlow(account), messages = messages, shieldInfo = flow {
+            shieldReads++
+            throw IOException("unreadable fixture preference")
+        })
+        try {
+            collect(home)
+            messages.value = HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
+            runCurrent()
+
+            assertIs<WalletErrorMessageState>(home.state.value?.message)
+            assertEquals(0, shieldReads)
+
+            messages.value = HomeMessageData.ShieldFunds(Zatoshi(1L), account)
+            runCurrent()
+            val shield = assertIs<ShieldFundsMessageState>(home.state.value?.message)
+            assertNotNull(shield.onClick)
+            assertEquals(1, shieldReads)
+
+            messages.value = HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
+            runCurrent()
+            assertIs<WalletErrorMessageState>(home.state.value?.message)
+        } finally {
+            home.viewModelScope.cancel()
+        }
+    }
+
     private fun HomeState.buttons(): List<BigIconButtonState> =
         listOfNotNull(firstButton, secondButton, thirdButton, fourthButton)
 
@@ -381,6 +416,7 @@ class HomeVMButtonsTest {
         restoreVisible: Flow<Boolean> = flowOf(false),
         navigateToError: NavigateToErrorUseCase = NavigateToErrorUseCase(router),
         migrationUnavailable: () -> Boolean = { false },
+        shieldInfo: Flow<Boolean> = flowOf(false),
     ) = HomeVM(
         getHomeMessage =
             mockk<GetHomeMessageUseCase> {
@@ -390,7 +426,7 @@ class HomeVMButtonsTest {
             },
         shieldFundsInfoProvider =
             mockk<ShieldFundsInfoProvider> {
-                every { observe() } returns flowOf(false)
+                every { observe() } returns shieldInfo
             },
         isRestoreSuccessDialogVisible = mockk<IsRestoreSuccessDialogVisibleUseCase> {
             every { observe() } returns restoreVisible
@@ -405,7 +441,7 @@ class HomeVMButtonsTest {
         navigateToVoting = mockk(relaxed = true),
         votingHomeHooks = mockk(relaxed = true),
         migrationHomeMessageSource = mockk(relaxed = true),
-        homeMessageMapper = mockk(relaxed = true),
+        homeMessageMapper = HomeMessageMapper(),
         walletSnapshotDataSource =
             mockk<WalletSnapshotDataSource> {
                 every { observe() } returns MutableStateFlow(null)

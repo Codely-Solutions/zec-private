@@ -103,6 +103,9 @@ class MigrationDriveOnce(
 
     internal suspend fun <T> withIdleDrive(block: suspend () -> T): T = DRIVE_LOCK.withLock { block() }
 
+    internal suspend fun forgetRetiredRecovery(accountKeyId: String) =
+        pendingMigrationTorFailureStorageProvider.writeRecovery(accountKeyId, null)
+
     internal suspend fun readBroadcastForRetry(
         accountKeyId: String,
         recovery: MigrationBroadcastRecovery,

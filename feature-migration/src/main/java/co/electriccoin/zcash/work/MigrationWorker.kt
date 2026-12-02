@@ -90,14 +90,12 @@ class MigrationWorker(
             migrationLog("Worker: account/wallet gone — cancelling the migration work chain.")
             MigrationScheduler(applicationContext).cancel(accountKeyId)
             migrationNotifier.cancel(accountKeyId)
-            MigrationWorkerHeartbeat.clearRemovalPending(applicationContext, accountKeyId)
         } ?: return retryWhileRemoving(accountKeyId)
         return Result.success()
     }
 
     private suspend fun driveMigration(sdk: OrchardMigrationSdk, accountKeyId: String, wakeVersion: Long?): Result {
         MigrationAccountRetirement.admit(accountKeyId) {
-            MigrationWorkerHeartbeat.clearRemovalPending(applicationContext, accountKeyId)
             migrationNotifier.cancelStepDue(accountKeyId)
         }
         val nextDelay = when (val result = migrationDriveOnce.run(sdk, accountKeyId)) {

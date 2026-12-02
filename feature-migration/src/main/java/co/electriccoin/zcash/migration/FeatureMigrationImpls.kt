@@ -315,7 +315,7 @@ class MigrationAppHooksImpl(
                 pendingKeystone.peek(accountKeyId)?.let { pendingKeystone.clear(accountKeyId, it) }
                 migrationNotifier.cancel(accountKeyId)
                 migrationNotifier.cancelStepDue(accountKeyId)
-                cancelRemovedAccountWork(scheduler, accountKeyId)
+                cancelRemovedAccountWork(scheduler, accountKeyId, generation)
             }
             return deleted
         } finally {
@@ -344,10 +344,20 @@ class MigrationAppHooksImpl(
     }
 
     @Suppress("TooGenericExceptionCaught") // The account is gone even if the OS rejects worker cleanup.
-    private suspend fun cancelRemovedAccountWork(scheduler: MigrationScheduler, accountKeyId: String) {
+    private suspend fun cancelRemovedAccountWork(
+        scheduler: MigrationScheduler,
+        accountKeyId: String,
+        generation: Long,
+    ) {
+        if (!walletWriteAccess.permits(generation)) return
         try {
             scheduler.cancelAndWait(accountKeyId)
-            withContext(Dispatchers.IO) { MigrationWorkerHeartbeat.clearRemovalPending(context, accountKeyId) }
+            migrationDriveOnce.withIdleDrive {
+                if (walletWriteAccess.permits(generation)) {
+                    migrationDriveOnce.forgetRetiredRecovery(accountKeyId)
+                    withContext(Dispatchers.IO) { MigrationWorkerHeartbeat.clearRemovalPending(context, accountKeyId) }
+                }
+            }
         } catch (e: Exception) {
             migrationLog("Removed account worker cleanup unavailable (${e.javaClass.simpleName}).")
         }
