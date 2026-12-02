@@ -19,9 +19,14 @@ class WalletReportAccess(
     private val navigationRouter: NavigationRouter,
 ) {
     internal fun captureWallet(): () -> Boolean {
-        val token = walletWriteAccess.token()
+        val ownsWallet = captureWalletOwner()
         val grant = appAccessSession.grant.value
-        return { appAccessSession.permits(grant) && walletWriteAccess.permits(token) }
+        return { appAccessSession.permits(grant) && ownsWallet() }
+    }
+
+    internal fun captureWalletOwner(): () -> Boolean {
+        val token = walletWriteAccess.token()
+        return { walletWriteAccess.permits(token) }
     }
 
     internal fun bindToCurrentEntry(allowed: () -> Boolean): () -> Boolean =

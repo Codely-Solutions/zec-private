@@ -3,13 +3,14 @@ package co.electriccoin.zcash.ui.screen.error
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import org.koin.core.parameter.parametersOf
 
 @Composable
-fun AndroidErrorDialog(route: ErrorDialog) {
+fun AndroidErrorDialog(route: ErrorDialog, sourceEntryId: String) {
     val useCase = koinInject<NavigateToErrorUseCase>()
     val args = useCase.argsFor(route)
     if (args == null) {
@@ -18,7 +19,9 @@ fun AndroidErrorDialog(route: ErrorDialog) {
     }
     val vm = koinViewModel<ErrorVM> { parametersOf(args, route) }
     val state by vm.state.collectAsStateWithLifecycle()
-    DialogView(state)
+    val access = koinInject<AppAccessSession>()
+    val grant by access.grant.collectAsStateWithLifecycle()
+    DialogView(vm.bindBlankSupport(state, sourceEntryId, access, grant))
 }
 
 @Serializable

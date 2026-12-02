@@ -277,7 +277,7 @@ internal suspend fun LaunchNavigationRequests.deliverOnChanges(
             walletReady,
             hasAppAccess = {
                 val current = navController.currentErrorArgs(errors)
-                hasAppAccess() && current != ErrorArgs.SeedRecoveryFailed
+                hasAppAccess() && current !is ErrorArgs.SeedRecoveryFailed
             },
             canPresentRecovery = { navController.currentBackStackEntry?.destination?.hasRoute<HomeArgs>() == true },
             navigate = navigate,

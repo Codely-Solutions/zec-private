@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneFirmwareVersion
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
@@ -25,7 +27,7 @@ import kotlinx.coroutines.launch
 
 @Suppress("TooManyFunctions")
 class ErrorVM(
-    args: ErrorArgs,
+    private val args: ErrorArgs,
     private val navigateToErrorBottom: NavigateToErrorUseCase,
     private val navigationRouter: NavigationRouter,
     private val sendEmailUseCase: SendEmailUseCase,
@@ -34,6 +36,15 @@ class ErrorVM(
     private val route: ErrorRoute? = null,
 ) : ViewModel() {
     private val reportPermission = reportAccess.bind(viewModelScope)
+    private val blankSupportOwner = when (args) {
+        is ErrorArgs.SeedRecoveryFailed -> args.ownsWallet
+        is ErrorArgs.SyncError -> if (args.synchronizerError == SynchronizerError.MigrationStateUnavailable) {
+            reportAccess.captureWalletOwner()
+        } else {
+            null
+        }
+        else -> null
+    }
     val state: StateFlow<ErrorState> = MutableStateFlow(createState(args)).asStateFlow()
 
     override fun onCleared() {
@@ -45,7 +56,7 @@ class ErrorVM(
 
     private fun createState(args: ErrorArgs): ErrorState =
         when (args) {
-            ErrorArgs.SeedRecoveryFailed -> createSeedRecoveryErrorState()
+            is ErrorArgs.SeedRecoveryFailed -> createSeedRecoveryErrorState()
             is ErrorArgs.SyncError -> createSyncErrorState(args)
             is ErrorArgs.ShieldingError -> if (args.error is SubmitResult.GrpcFailure) {
                 createShieldingPendingState(args, args.error)
@@ -67,7 +78,7 @@ class ErrorVM(
         ),
         negative = ButtonState(
             text = stringRes(R.string.support_header),
-            onClick = ::openBlankSupport,
+            onClick = {},
         ),
         onBack = ::onBack,
     )
@@ -87,7 +98,7 @@ class ErrorVM(
                     onClick = { navigationRouter.back() }
                 ),
             negative = if (migrationUnavailable) {
-                ButtonState(text = stringRes(R.string.support_header), onClick = ::openBlankSupport)
+                ButtonState(text = stringRes(R.string.support_header), onClick = {})
             } else {
                 ButtonState(
                     text = stringRes(co.electriccoin.zcash.ui.design.R.string.send_report),
@@ -98,9 +109,20 @@ class ErrorVM(
         )
     }
 
-    private fun openBlankSupport() {
-        val allowed = reportAccess.bindToCurrentEntry(reportAccess.captureWallet())
-        sendEmailUseCase.sendBlankSupport(allowed)
+    internal fun bindBlankSupport(
+        state: ErrorState,
+        entryId: String,
+        access: AppAccessSession,
+        grant: AppAccessSession.Grant?,
+    ): ErrorState {
+        val ownsWallet = blankSupportOwner ?: return state
+        val canShare = {
+            access.permits(grant) && ownsWallet() && route?.let(navigateToErrorBottom::argsFor) === args &&
+                navigationRouter.isForegroundAtEntry(entryId)
+        }
+        return state.copy(negative = state.negative?.copy(onClick = {
+            if (canShare()) sendEmailUseCase.sendBlankSupport(reportAccess.bindToCurrentEntry(canShare))
+        }))
     }
 
     private fun createKeystoneAccountUnsupportedState(args: ErrorArgs.KeystoneAccountUnsupported) =

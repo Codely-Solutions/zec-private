@@ -46,7 +46,7 @@ class ObserveSeedMismatchUseCase(
         } catch (e: Exception) {
             Twig.error { "Seed-mismatch recovery failed (${e.javaClass.simpleName})" }
             if (stillApplies()) {
-                val failure = navigateToError.stage(ErrorArgs.SeedRecoveryFailed)
+                val failure = navigateToError.stage(ErrorArgs.SeedRecoveryFailed(stillApplies))
                 launchNavigation.updateSeedRecoveryError(failure, stillApplies)
             }
             false

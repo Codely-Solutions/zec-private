@@ -709,6 +709,7 @@ class RestoredWalletRoutesLayoutTest {
         val swaps = emptySwaps()
         val keys = KeystoneProposalRepositoryImpl(accounts, mockk(), mockk(), mockk())
         val dependencies = module {
+            single { AppAccessSession().apply { unlock() } }
             single<NavigationRouter> { router }
             single { NavigateToErrorUseCase(router) }
             single { GetVKUseCase(accounts, WalletWriteAccess()) }
@@ -740,8 +741,8 @@ class RestoredWalletRoutesLayoutTest {
                         }
                         NavHost(controller, startDestination = HomeArgs) {
                             composable<HomeArgs> { Text("Wallet home") }
-                            dialogComposable<ErrorDialog> { AndroidErrorDialog(it.toRoute()) }
-                            dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it.toRoute()) }
+                            dialogComposable<ErrorDialog> { AndroidErrorDialog(it.toRoute(), it.id) }
+                            dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it.toRoute(), it.id) }
                             dialogComposable<SyncErrorArgs> { SyncErrorScreen(it.toRoute(), it.id) }
                             dialogComposable<ExportVKConfirmArgs> { ExportVKConfirmScreen(it.toRoute(), it.id) }
                             composable<ORSwapConfirmationArgs> { ORSwapConfirmationScreen(it.id) }

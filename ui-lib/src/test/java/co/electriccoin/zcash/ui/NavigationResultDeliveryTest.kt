@@ -273,7 +273,7 @@ class NavigationResultDeliveryTest {
                 val navigator = NavigatorImpl(mockk<Activity>(), controller, keyboard)
                 val requests = LaunchNavigationRequests()
                 val errors = NavigateToErrorUseCase(mockk())
-                val recovery = errors.stage(ErrorArgs.SeedRecoveryFailed) as ErrorDialog
+                val recovery = errors.stage(ErrorArgs.SeedRecoveryFailed { true }) as ErrorDialog
                 var hasAccess = false
                 val migration = requests.beginMigrationProgress("owner")
                 requests.updateSeedRecoveryError(recovery) { true }

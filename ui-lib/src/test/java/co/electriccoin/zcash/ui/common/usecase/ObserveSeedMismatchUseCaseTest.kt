@@ -105,7 +105,8 @@ class ObserveSeedMismatchUseCaseTest {
         ) { command, current ->
             assertTrue(current())
             val error = assertIs<ErrorRoute>(assertIs<NavigationCommand.Forward>(command).routes.single())
-            assertEquals(ErrorArgs.SeedRecoveryFailed, navigateToError.argsFor(error))
+            val args = assertIs<ErrorArgs.SeedRecoveryFailed>(navigateToError.argsFor(error))
+            assertTrue(args.ownsWallet())
             attempts++
             accepts
         }

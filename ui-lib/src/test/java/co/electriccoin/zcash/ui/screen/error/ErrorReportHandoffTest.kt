@@ -129,7 +129,8 @@ class ErrorReportHandoffTest {
         val states = backgroundScope.launch { vm.state.collect {} }
         try {
             runCurrent()
-            vm.state.value.tryAgain.onClick()
+            val original = vm.bindRetry(vm.state.value, session, session.grant.value).tryAgain
+            original.onClick()
             runCurrent()
             verify(exactly = 0) { provider.resetSynchronizer() }
             assertTrue(commands.isEmpty())
@@ -153,13 +154,7 @@ class ErrorReportHandoffTest {
             }
             runCurrent()
             val expected = if (change in setOf(SyncRecoveryChange.NONE, SyncRecoveryChange.REPEATED)) 1 else 0
-            if (change in setOf(SyncRecoveryChange.RESOLVED, SyncRecoveryChange.GENERIC, SyncRecoveryChange.EPISODE)) {
-                assertEquals(
-                    stringRes(co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
-                    vm.state.value.tryAgain.text,
-                )
-                assertTrue(!vm.state.value.tryAgain.isEnabled)
-            }
+            assertRetryUnavailableForChangedFailure(change, vm.state.value)
             onDrained()
             runCurrent()
             verify(exactly = expected) { provider.resetSynchronizer() }
@@ -168,9 +163,31 @@ class ErrorReportHandoffTest {
                 assertEquals(entry.id, commands.single().sourceEntryId)
                 assertTrue(access.isRetired(engine))
             }
+            if (change == SyncRecoveryChange.LOCK) {
+                session.unlock()
+                original.onClick()
+                runCurrent()
+                verify(exactly = 0) { provider.resetSynchronizer() }
+                val reopened = vm.bindRetry(vm.state.value, session, session.grant.value).tryAgain
+                assertTrue(reopened.isEnabled)
+                reopened.onClick()
+                runCurrent()
+                verify(exactly = 1) { provider.resetSynchronizer() }
+                assertEquals(entry.id, commands.single().sourceEntryId)
+            }
         } finally {
             states.cancel()
             vm.viewModelScope.cancel()
+        }
+    }
+
+    private fun assertRetryUnavailableForChangedFailure(change: SyncRecoveryChange, state: SyncErrorState) {
+        if (change in setOf(SyncRecoveryChange.RESOLVED, SyncRecoveryChange.GENERIC, SyncRecoveryChange.EPISODE)) {
+            assertEquals(
+                stringRes(co.electriccoin.zcash.ui.design.R.string.disconnectHWWallet_tryAgain),
+                state.tryAgain.text,
+            )
+            assertTrue(!state.tryAgain.isEnabled)
         }
     }
 
@@ -269,25 +286,44 @@ class ErrorReportHandoffTest {
         val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("error", null))
         val router = mockk<NavigationRouter> { every { activeEntry } returns entry }
         val accounts = mockk<AccountDataSource> { every { selectedAccount } returns MutableStateFlow(null) }
+        val writeAccess = WalletWriteAccess()
         val reportAccess = WalletReportAccess(
-            session, WalletWriteAccess(), ObserveSelectedWalletAccountUseCase(accounts), router,
+            session, writeAccess, ObserveSelectedWalletAccountUseCase(accounts), router,
         )
         val diagnostics = mockk<GetSupportUseCase>()
+        val owner = NavigateToErrorUseCase(router)
+        val args = ErrorArgs.SeedRecoveryFailed(reportAccess.captureWalletOwner())
+        val route = owner.stage(args)
         val vm = ErrorVM(
-            ErrorArgs.SeedRecoveryFailed, NavigateToErrorUseCase(router), router,
-            SendEmailUseCase(application, diagnostics, mockk()), mockk(), reportAccess,
+            args, owner, router, SendEmailUseCase(application, diagnostics, mockk()), mockk(), reportAccess, route,
         )
         try {
-            val action = requireNotNull(vm.state.value.negative)
+            fun bind() = requireNotNull(
+                vm.bindBlankSupport(vm.state.value, "error", session, session.grant.value).negative
+            )
+            val action = bind()
             entry.value = entry.value?.copy(hostResumed = false)
             action.onClick()
             assertEquals(null, shadowOf(application).nextStartedActivity)
             entry.value = entry.value?.copy(hostResumed = true)
+            session.lock()
+            session.unlock()
             action.onClick()
+            assertNull(shadowOf(application).nextStartedActivity)
+
+            val fresh = bind()
+            entry.value = ActiveNavigationEntry("other", null)
+            fresh.onClick()
+            assertNull(shadowOf(application).nextStartedActivity)
+            entry.value = ActiveNavigationEntry("error", null)
+            fresh.onClick()
             val chooser = shadowOf(application).nextStartedActivity
             assertEquals(Intent.ACTION_CHOOSER, chooser.action)
             val draft = requireNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
             assertEquals("", draft.getStringExtra(Intent.EXTRA_TEXT))
+            writeAccess.beginReset()
+            fresh.onClick()
+            assertNull(shadowOf(application).nextStartedActivity)
             coVerify(exactly = 0) { diagnostics() }
         } finally {
             vm.viewModelScope.cancel()

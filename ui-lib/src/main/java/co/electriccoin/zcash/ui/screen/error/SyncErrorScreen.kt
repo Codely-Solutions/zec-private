@@ -6,6 +6,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
@@ -22,7 +23,9 @@ internal fun SyncErrorScreen(route: SyncErrorArgs, sourceEntryId: String) {
     }
     val vm = koinViewModel<SyncErrorVM> { parametersOf(args, route, sourceEntryId) }
     val state by vm.state.collectAsStateWithLifecycle()
-    SyncErrorView(state = state)
+    val access = koinInject<AppAccessSession>()
+    val grant by access.grant.collectAsStateWithLifecycle()
+    SyncErrorView(state = vm.bindRetry(state, access, grant))
 }
 
 @Serializable

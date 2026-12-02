@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.forwardFrom
 import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.whileAtEntry
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.EngineFailure
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
@@ -51,7 +52,7 @@ class SyncErrorVM(
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val reportPermission = reportAccess.bind(viewModelScope)
-    private val recoveryPermission = reportAccess.captureWallet()
+    private val recoveryWallet = reportAccess.captureWalletOwner()
     private val recoveryEngine = route?.let { args.synchronizerError.origin?.get() }
     private val retryPending = MutableStateFlow(false)
     private val recoveryAvailable = recoveryEngine?.let { origin ->
@@ -89,14 +90,14 @@ class SyncErrorVM(
                     icon = R.drawable.ic_sync_error_try_again,
                     trailingIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_right,
                     isEnabled = canRetry && !pending,
-                    onClick = ::onTryAgainClick
+                    onClick = {}
                 ),
             switchServer =
                 ButtonState(
                     text = stringRes(R.string.sync_error_switch_server),
                     icon = R.drawable.ic_sync_error_switch_server,
                     trailingIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_right,
-                    onClick = ::onSwitchServerClick
+                    onClick = { openTrafficSettings(ChooseServerArgs) }
                 ),
             disableTor =
                 if (isTorEnabled) {
@@ -104,7 +105,7 @@ class SyncErrorVM(
                         text = stringRes(R.string.sync_error_disable_tor),
                         icon = R.drawable.ic_sync_error_disable_tor,
                         trailingIcon = co.electriccoin.zcash.ui.design.R.drawable.ic_chevron_right,
-                        onClick = ::onDisableTorClick
+                        onClick = { openTrafficSettings(TorSettingsArgs) }
                     )
                 } else {
                     null
@@ -117,11 +118,23 @@ class SyncErrorVM(
             onBack = ::onBack
         )
 
-    private fun onTryAgainClick() {
+    internal fun bindRetry(
+        state: SyncErrorState,
+        access: AppAccessSession,
+        grant: AppAccessSession.Grant?,
+    ): SyncErrorState {
+        val mayRecover = { access.permits(grant) && recoveryWallet() }
+        return state.copy(tryAgain = state.tryAgain.copy(
+            isEnabled = state.tryAgain.isEnabled && mayRecover(),
+            onClick = { onTryAgainClick(mayRecover) },
+        ))
+    }
+
+    private fun onTryAgainClick(mayRecover: () -> Boolean) {
         val engine = recoveryEngine ?: return
         val origin = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed } ?: return
         val ownsVisit = {
-            recoveryPermission() && route?.let(errorOwner::argsFor) === args &&
+            mayRecover() && route?.let(errorOwner::argsFor) === args &&
                 navigationRouter.isAtActivation(origin, continuousForeground = true)
         }
         if (ownsVisit() && matchesRecovery(engine, synchronizerProvider.currentEngineFailure) &&
@@ -171,11 +184,10 @@ class SyncErrorVM(
         failure != null && failure.engine === engine && failure.episode === args.failureEpisode &&
             errorOwner.isSyncError(failure.failure)
 
-    private fun onSwitchServerClick() = navigationRouter.forwardFrom(sourceEntryId, ::ownsEntry) { ChooseServerArgs }
-
-    private fun onDisableTorClick() = navigationRouter.forwardFrom(sourceEntryId, ::ownsEntry) { TorSettingsArgs }
-
-    private fun ownsEntry() = navigationRouter.isForegroundAtEntry(sourceEntryId)
+    private fun openTrafficSettings(destination: Any) =
+        navigationRouter.forwardFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
+            destination
+        }
 
     private fun sendReportClick() {
         if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
