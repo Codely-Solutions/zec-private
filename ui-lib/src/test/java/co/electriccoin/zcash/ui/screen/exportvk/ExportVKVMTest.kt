@@ -115,6 +115,7 @@ class ExportVKVMTest {
             advanceUntilIdle()
             requireNotNull(vm.state.value).continueButton.onClick()
 
+            advanceUntilIdle()
             assertEquals(VKDetailArgs(VKType.INCOMING, "review-id"), router.replacedRoutes.single())
             assertTrue(router.forwardedRoutes.isEmpty())
         }
@@ -129,6 +130,7 @@ class ExportVKVMTest {
             advanceUntilIdle()
             requireNotNull(vm.state.value).continueButton.onClick()
 
+            advanceUntilIdle()
             assertEquals(ExportVKConfirmArgs("review-id"), router.forwardedRoutes.single())
         }
 

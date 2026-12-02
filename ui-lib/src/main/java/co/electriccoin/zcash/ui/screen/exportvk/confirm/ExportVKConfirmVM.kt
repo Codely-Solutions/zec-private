@@ -3,9 +3,11 @@ package co.electriccoin.zcash.ui.screen.exportvk.confirm
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.common.model.VKType
 import co.electriccoin.zcash.ui.common.usecase.GetVKUseCase
@@ -21,6 +23,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 internal class ExportVKConfirmVM(
     private val args: ExportVKConfirmArgs,
@@ -79,16 +82,27 @@ internal class ExportVKConfirmVM(
     private fun onCheckboxClick(index: Int) =
         checked.update { current -> if (index in current) current - index else current + index }
 
-    private fun onExportClick() {
-        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
+    private fun onExportClick() = navigateFromConsent {
         if (checked.value.size == CONSENT_TITLES.size && getVK.approveFullKey(args.reviewId)) {
-            navigationRouter.replaceFrom(ExportVKArgs::class, VKDetailArgs(VKType.FULL, args.reviewId))
+            NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(VKDetailArgs(VKType.FULL, args.reviewId)))
+        } else {
+            null
         }
     }
 
-    private fun onBack() {
+    private fun onBack() = navigateFromConsent {
         getVK.endReview(args.reviewId)
-        navigationRouter.backFrom(sourceEntryId)
+        NavigationCommand.Back
+    }
+
+    private fun navigateFromConsent(command: () -> NavigationCommand?) {
+        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
+        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
+                navigationRouter.isAtActivation(origin, continuousForeground = true)
+            }, buildCommand = command)
+        }
     }
 }
 

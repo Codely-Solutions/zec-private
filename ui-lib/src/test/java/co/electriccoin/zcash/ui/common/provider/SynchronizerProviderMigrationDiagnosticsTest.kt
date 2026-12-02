@@ -47,6 +47,7 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         val coordinator = mockk<WalletCoordinator> {
             every { synchronizer } returns MutableStateFlow<Synchronizer?>(engine)
             every { isSeedMismatch } returns MutableStateFlow(false)
+            every { resetSynchronizer() } returns Unit
         }
         val provider = SynchronizerProviderImpl(
             coordinator, mockk(), lazyOf(mockk()), WalletMigrationSyncGate(), mockk(),
@@ -76,7 +77,12 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         runCurrent()
         assertNull(provider.error.value)
         notify(IOException("Independent failure"))
-        assertNotSame(first.episode, checkNotNull(provider.currentEngineFailure).episode)
+        val independent = checkNotNull(provider.currentEngineFailure)
+        assertNotSame(first.episode, independent.episode)
+        assertFalse(provider.resetSynchronizerForFailure(engine, first.episode))
+        assertTrue(provider.resetSynchronizerForFailure(engine, independent.episode))
+        assertNull(provider.currentEngineFailure)
+        verify(exactly = 1) { coordinator.resetSynchronizer() }
     }
 
     @Test
@@ -184,6 +190,7 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         val coordinator = mockk<WalletCoordinator> {
             every { synchronizer } returns MutableStateFlow<Synchronizer?>(engine)
             every { isSeedMismatch } returns MutableStateFlow(false)
+            every { resetSynchronizer() } returns Unit
         }
         val started = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()

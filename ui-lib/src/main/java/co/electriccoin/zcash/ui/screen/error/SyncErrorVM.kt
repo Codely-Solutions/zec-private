@@ -132,14 +132,13 @@ class SyncErrorVM(
     }
 
     private suspend fun retryOriginalEngine(engine: Synchronizer, ownsVisit: () -> Boolean): Boolean {
+        val episode = args.failureEpisode ?: return false
         var restarted = false
         navigationRouter.whileAtEntry(sourceEntryId, requireForeground = true) {
             transportAccess.switchWhenIdle {
                 currentCoroutineContext().ensureActive()
                 if (ownsVisit() && canRecover(engine) && !transportAccess.isRetired(engine)) {
-                    transportAccess.retire(engine)
-                    synchronizerProvider.resetSynchronizer()
-                    restarted = true
+                    restarted = synchronizerProvider.resetSynchronizerForFailure(engine, episode)
                 }
             }
         }
@@ -148,7 +147,8 @@ class SyncErrorVM(
 
     private fun canRecover(engine: Synchronizer): Boolean {
         val failure = synchronizerProvider.currentEngineFailure ?: return false
-        return failure.engine === engine && errorOwner.isSyncError(failure.failure)
+        return failure.engine === engine && failure.episode === args.failureEpisode &&
+            errorOwner.isSyncError(failure.failure)
     }
 
     private fun onSwitchServerClick() = navigationRouter.forwardFrom(sourceEntryId, ::ownsEntry) { ChooseServerArgs }

@@ -353,3 +353,7 @@ New plans require durable retirement of an old Tor broadcast reminder before the
 Sync Error captures the original engine when it emits the error. Retry stays available throughout repeated qualifying errors from that engine and becomes unavailable when it recovers or is replaced. The existing broadcast lease, grant and foreground visit still fence restart.
 
 Sync Retry reads the SDK callback's active failure directly while the error presentation catches up. Home waits for its foreground entry and deduplicates automatic dialogs by SDK failure episode. It rechecks callback authority at navigation delivery and defers a restore-success notice until Home returns. Tests cover callback resolution before the presentation resumes, a retained transport lease, successive Home emissions under a dialog, and reopening after resolution.
+
+Viewing-key chooser and consent actions create or approve a review at entry-scoped delivery. A covered consent screen cannot revoke the details screen's review. The tests defer a consent command across an entry change and verify review approval and cancellation stay with the owning route.
+
+Sync Retry keeps the originating failure episode through the transport drain. Another failure on the same engine needs its own review. Automatic and tapped Home sync dialogs check the callback-owned episode, and the restore cue remains current while Home is covered.

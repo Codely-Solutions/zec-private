@@ -421,14 +421,16 @@ class VKDetailVMTest {
     @Test
     fun missingKeyOffersExplicitBackWithoutAKeyState() =
         runTest(dispatcher) {
-            val router = FakeNavigationRouter()
-            val vm = startedVm(key = null, router = router)
+            val detailId = "restored-key-detail"
+            val router = FakeNavigationRouter().apply { activeEntry.value = ActiveNavigationEntry(detailId, null) }
+            val vm = startedVm(key = null, router = router, sourceEntryId = detailId)
 
             assertNull(vm.state.value)
             assertTrue(vm.isUnavailable.value)
-            assertEquals(0, router.guardedBackCount)
+            assertTrue(router.guardedBackEntries.isEmpty())
             vm.onBack()
-            assertEquals(1, router.guardedBackCount)
+            assertEquals(listOf(detailId), router.guardedBackEntries)
+            assertEquals(0, router.backCount)
         }
 
     private fun TestScope.reveal(vm: VKDetailVM) {
@@ -492,8 +494,7 @@ private class FakeNavigationRouter : NavigationRouter {
     override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
     var backCount = 0
         private set
-    var guardedBackCount = 0
-        private set
+    val guardedBackEntries = mutableListOf<String>()
     val forwardedRoutes = mutableListOf<Any>()
 
     override fun forward(vararg routes: Any) {
@@ -513,8 +514,12 @@ private class FakeNavigationRouter : NavigationRouter {
     override fun backTo(route: KClass<*>) = Unit
 
     override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
-        guardedBackCount++
-        assertNull(block(null))
+        val command = block(null) as? NavigationCommand.ForEntry ?: return
+        if (command.sourceEntryId == activeEntry.value?.id && command.isStillAllowed()) {
+            assertEquals(NavigationCommand.Back, command.buildCommand())
+            guardedBackEntries += command.sourceEntryId
+            command.acknowledge(true)
+        }
     }
 
     override fun backToRoot() = Unit

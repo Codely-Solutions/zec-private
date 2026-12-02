@@ -3,12 +3,10 @@ package co.electriccoin.zcash.ui.screen.exportvk.detail
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.toRoute
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.isForegroundAtEntry
-import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SensitiveReveal
@@ -220,13 +218,7 @@ internal class VKDetailVM(
         super.onCleared()
     }
 
-    fun onBack() = navigationRouter.custom { entry ->
-        if (entry?.destination?.hasRoute<VKDetailArgs>() == true && entry.toRoute<VKDetailArgs>() == args) {
-            NavigationCommand.Back
-        } else {
-            null
-        }
-    }
+    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
     private enum class Tab {
         QR,

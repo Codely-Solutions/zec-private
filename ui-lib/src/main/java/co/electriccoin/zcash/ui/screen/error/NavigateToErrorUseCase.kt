@@ -99,7 +99,8 @@ sealed interface ErrorArgs {
     data object SeedRecoveryFailed : ErrorArgs
 
     data class SyncError(
-        val synchronizerError: SynchronizerError
+        val synchronizerError: SynchronizerError,
+        val failureEpisode: Any? = null,
     ) : ErrorArgs
 
     data class ShieldingError(

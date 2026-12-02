@@ -37,8 +37,8 @@ internal class GetVKUseCase(
         combine(review, accounts.allAccounts, walletVersion) { _, _, _ -> isCurrent(id, type) }.distinctUntilChanged()
 
     fun approveFullKey(id: String): Boolean {
-        val pending = current(id, VKType.FULL)?.takeUnless { it.approved } ?: return false
-        return review.compareAndSet(pending, pending.approve())
+        val pending = current(id, VKType.FULL) ?: return false
+        return review.compareAndSet(pending, if (pending.approved) pending else pending.approve())
     }
 
     fun key(id: String, type: VKType): String? {

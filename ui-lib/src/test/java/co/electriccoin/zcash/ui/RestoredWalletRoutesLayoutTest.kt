@@ -665,6 +665,8 @@ class RestoredWalletRoutesLayoutTest {
 
     @Test
     fun restoredViewingKeyConsentOffersBackWithNoExportReview() {
+        val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
+        every { router.activeEntry } returns activeEntry
         install()
         every { router.custom(any()) } answers {
             val entry = controller.currentBackStackEntry
@@ -672,8 +674,12 @@ class RestoredWalletRoutesLayoutTest {
             check(command is NavigationCommand.ForEntry && command.sourceEntryId == entry?.id)
             check(command.isStillAllowed() && command.buildCommand() == NavigationCommand.Back)
             check(controller.popBackStack())
+            command.acknowledge(true)
         }
-        compose.runOnIdle { controller.navigate(ExportVKConfirmArgs("old-process-review")) }
+        compose.runOnIdle {
+            controller.navigate(ExportVKConfirmArgs("old-process-review"))
+            activeEntry.value = controller.currentBackStackEntry?.toActiveNavigationEntry()
+        }
         compose.onNodeWithText(context.getString(R.string.private_viewing_key_unavailable_message)).assertIsDisplayed()
         compose.onNodeWithText(context.getString(R.string.exportViewingKey_confirm_check_trust)).assertDoesNotExist()
         compose.onNodeWithText(context.getString(R.string.exportViewingKey_confirm_export)).assertDoesNotExist()

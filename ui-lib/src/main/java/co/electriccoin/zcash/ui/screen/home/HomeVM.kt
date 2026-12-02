@@ -131,7 +131,7 @@ class HomeVM(
             .observe()
             .stateIn(
                 scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
+                started = SharingStarted.Eagerly,
                 initialValue = null
             )
 
@@ -208,7 +208,8 @@ class HomeVM(
             val current = getHomeMessage.currentEngineFailure
                 ?.takeIf { it.episode === observed.episode && navigateToError.isSyncError(it.failure) }
                 ?: return@commitFrom null
-            NavigationCommand.Forward(listOf(navigateToError.stage(ErrorArgs.SyncError(current.failure))))
+            val route = navigateToError.stage(ErrorArgs.SyncError(current.failure, current.episode))
+            NavigationCommand.Forward(listOf(route))
         }
         if (shown) shownSyncFailureEpisode = observed.episode
     }
@@ -401,6 +402,22 @@ class HomeVM(
     private fun onWalletBackupMessageButtonClick() =
         navigationRouter.forward(WalletBackupDetail(false))
 
-    private fun onWalletErrorMessageClick(homeMessageData: HomeMessageData.Error) =
-        navigateToError(ErrorArgs.SyncError(homeMessageData.synchronizerError))
+    private fun onWalletErrorMessageClick(homeMessageData: HomeMessageData.Error) {
+        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
+        val error = homeMessageData.synchronizerError
+        val episode = getHomeMessage.currentEngineFailure?.takeIf { it.failure === error }?.episode
+        val isSyncError = navigateToError.isSyncError(error)
+        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
+        viewModelScope.launch {
+            val shown = navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
+                val stillCurrent = !isSyncError ||
+                    (episode != null && getHomeMessage.currentEngineFailure?.episode === episode)
+                stillCurrent && messageData.value === homeMessageData &&
+                    navigationRouter.isAtActivation(origin, continuousForeground = true)
+            }) {
+                NavigationCommand.Forward(listOf(navigateToError.stage(ErrorArgs.SyncError(error, episode))))
+            }
+            if (shown && isSyncError) shownSyncFailureEpisode = episode
+        }
+    }
 }

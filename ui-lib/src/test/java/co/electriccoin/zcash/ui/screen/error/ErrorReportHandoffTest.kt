@@ -102,14 +102,24 @@ class ErrorReportHandoffTest {
         }
         val engine = mockk<Synchronizer>()
         val failure = SynchronizerError.Processor(exception, WeakReference(engine))
-        val args = ErrorArgs.SyncError(failure)
+        val episode = Any()
+        val args = ErrorArgs.SyncError(failure, episode)
         val owner = NavigateToErrorUseCase(router)
         val route = owner.stage(args)
         assertTrue(route is SyncErrorArgs)
-        var observation: EngineFailure? = EngineFailure(engine, failure)
+        var observation: EngineFailure? = EngineFailure(engine, failure, episode)
         val errors = MutableStateFlow<SynchronizerError?>(failure)
         val provider = mockk<SynchronizerProvider>(relaxed = true) {
             every { currentEngineFailure } answers { observation }
+            every { resetSynchronizerForFailure(engine, episode) } answers {
+                if (observation?.episode !== episode) {
+                    false
+                } else {
+                    access.retire(engine)
+                    resetSynchronizer()
+                    true
+                }
+            }
             every { error } returns errors
         }
         val vm = SyncErrorVM(
@@ -126,6 +136,11 @@ class ErrorReportHandoffTest {
             when (change) {
                 SyncRecoveryChange.ENGINE -> observation = EngineFailure(mockk(), failure)
                 SyncRecoveryChange.REPEATED -> {
+                    val latest = SynchronizerError.Processor(exception, WeakReference(engine))
+                    observation = EngineFailure(engine, latest, episode)
+                    errors.value = latest
+                }
+                SyncRecoveryChange.EPISODE -> {
                     val latest = SynchronizerError.Processor(exception, WeakReference(engine))
                     observation = EngineFailure(engine, latest)
                     errors.value = latest
@@ -152,7 +167,7 @@ class ErrorReportHandoffTest {
         }
     }
 
-    private enum class SyncRecoveryChange { NONE, REPEATED, RESOLVED, ENGINE, ENTRY, LOCK }
+    private enum class SyncRecoveryChange { NONE, REPEATED, RESOLVED, EPISODE, ENGINE, ENTRY, LOCK }
 
     @Test
     fun uncertainShieldingOffersActivityAndNoFailureReport() {

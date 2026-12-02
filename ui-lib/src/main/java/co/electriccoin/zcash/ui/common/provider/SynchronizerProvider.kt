@@ -69,6 +69,9 @@ interface SynchronizerProvider {
     suspend fun getVotingWalletDbPath(): String
 
     fun resetSynchronizer()
+
+    /** Claims the current failure while the caller holds the exclusive transport turn. */
+    fun resetSynchronizerForFailure(engine: Synchronizer, episode: Any): Boolean = false
 }
 
 data class EngineFailure(
@@ -77,6 +80,7 @@ data class EngineFailure(
     val episode: Any = Any(),
 )
 
+@Suppress("TooManyFunctions") // Keeps SDK ownership and callback admission inside the provider.
 @OptIn(ExperimentalCoroutinesApi::class)
 class SynchronizerProviderImpl(
     private val walletCoordinator: WalletCoordinator,
@@ -248,6 +252,17 @@ class SynchronizerProviderImpl(
         rebuildingEngine = previous?.let(::WeakReference)
         previous?.let { engineError.clearFailureFrom(it) }
         walletCoordinator.resetSynchronizer()
+    }
+
+    override fun resetSynchronizerForFailure(engine: Synchronizer, episode: Any): Boolean {
+        while (true) {
+            val current = currentEngineFailure?.takeIf { it.engine === engine && it.episode === episode }
+                ?: return false
+            if (engineError.compareAndSet(current, null)) break
+        }
+        transportAccess.retire(engine)
+        resetSynchronizer()
+        return true
     }
 
     private fun initializeErrorHandling(synchronizer: Synchronizer) {

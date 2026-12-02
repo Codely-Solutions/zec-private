@@ -4,8 +4,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.isAtActivation
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.VKType
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -26,6 +30,7 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 internal class ExportVKVM(
     private val getVK: GetVKUseCase,
@@ -84,11 +89,18 @@ internal class ExportVKVM(
     private fun onOptionClick(type: VKType) = selected.update { type }
 
     private fun onContinueClick(type: VKType, account: WalletAccount, generation: Long) {
-        if (selected.value != type) return
-        val id = getVK.startReview(account, generation, type) ?: return
-        when (type) {
-            VKType.INCOMING -> navigationRouter.replace(VKDetailArgs(VKType.INCOMING, id))
-            VKType.FULL -> navigationRouter.forward(ExportVKConfirmArgs(id))
+        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
+        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
+                selected.value == type && navigationRouter.isAtActivation(origin, continuousForeground = true)
+            }) {
+                val id = getVK.startReview(account, generation, type) ?: return@commitFrom null
+                when (type) {
+                    VKType.INCOMING -> NavigationCommand.Replace(listOf(VKDetailArgs(VKType.INCOMING, id)))
+                    VKType.FULL -> NavigationCommand.Forward(listOf(ExportVKConfirmArgs(id)))
+                }
+            }
         }
     }
 

@@ -1,9 +1,12 @@
 package co.electriccoin.zcash.ui.screen.exportvk.confirm
 
 import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.BaseNavigationCommand
+import co.electriccoin.zcash.ui.CustomNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationRouterImpl
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.VKType
 import co.electriccoin.zcash.ui.common.usecase.GetVKUseCase
@@ -12,6 +15,7 @@ import co.electriccoin.zcash.ui.screen.exportvk.ExportVKArgs
 import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailArgs
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +27,7 @@ import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.reflect.KClass
@@ -31,6 +36,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -114,6 +120,7 @@ class ExportVKConfirmVMTest {
             check(vm, 2)
 
             requireNotNull(requireNotNull(vm.state.value).exportButton).onClick()
+            runCurrent()
 
             assertEquals(
                 ExportVKArgs::class to listOf<Any>(VKDetailArgs(VKType.FULL, "review-id")), router.replacedFrom.single()
@@ -130,6 +137,7 @@ class ExportVKConfirmVMTest {
 
             requireNotNull(vm.state.value).cancelButton.onClick()
             requireNotNull(vm.state.value).onBack()
+            runCurrent()
 
             assertEquals(2, router.backCount)
             assertTrue(router.replacedFrom.isEmpty())
@@ -153,6 +161,56 @@ class ExportVKConfirmVMTest {
         assertTrue(router.replacedFrom.isEmpty())
     }
 
+    @Test
+    fun approvalAndCancellationRespectTheEntryAtDelivery() = runTest(dispatcher) {
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val consent = ActiveNavigationEntry("consent", null)
+        val detail = ActiveNavigationEntry("detail", null)
+        val commands = mutableListOf<CustomNavigationCommand>()
+        backgroundScope.launch {
+            router.observePipeline().collect { commands += assertIs<CustomNavigationCommand>(it) }
+        }
+        val authorization = mockk<GetVKUseCase>(relaxed = true) {
+            every { watchReview("review-id", VKType.FULL) } returns MutableStateFlow(true)
+            every { approveFullKey("review-id") } returns true
+        }
+        observer.update(consent)
+        val vm = startedVm(router, origin = consent.id, authorization = authorization)
+        repeat(3) { check(vm, it) }
+        val previous = requireNotNull(vm.state.value)
+        val export = requireNotNull(previous.exportButton)
+
+        export.onClick()
+        runCurrent()
+        observer.update(detail)
+        val detailBackstack = mockk<NavBackStackEntry> { every { id } returns detail.id }
+        assertNull(commands.single().block(detailBackstack))
+        previous.onBack()
+        runCurrent()
+        verify(exactly = 0) { authorization.approveFullKey(any()) }
+        verify(exactly = 0) { authorization.endReview(any()) }
+        assertEquals(1, commands.size)
+
+        observer.update(consent)
+        export.onClick()
+        runCurrent()
+        val consentBackstack = mockk<NavBackStackEntry> { every { id } returns consent.id }
+        val accepted = assertIs<NavigationCommand.ForEntry>(commands.last().block(consentBackstack))
+        assertTrue(accepted.isStillAllowed())
+        assertEquals(
+            NavigationCommand.ReplaceFrom(ExportVKArgs::class, listOf(VKDetailArgs(VKType.FULL, "review-id"))),
+            accepted.buildCommand(),
+        )
+        observer.update(detail)
+        accepted.acknowledge(true)
+        previous.onBack()
+        runCurrent()
+        verify(exactly = 1) { authorization.approveFullKey("review-id") }
+        verify(exactly = 0) { authorization.endReview(any()) }
+        observer.close()
+    }
+
     private fun TestScope.check(
         vm: ExportVKConfirmVM,
         index: Int
@@ -162,16 +220,19 @@ class ExportVKConfirmVMTest {
     }
 
     private fun TestScope.startedVm(
-        router: FakeNavigationRouter = FakeNavigationRouter(),
+        router: NavigationRouter = FakeNavigationRouter(),
         ownerStillCurrent: MutableStateFlow<Boolean> = MutableStateFlow(true),
+        origin: String? = null,
+        authorization: GetVKUseCase = mockk(relaxed = true) {
+            every { watchReview("review-id", VKType.FULL) } returns ownerStillCurrent
+            every { approveFullKey("review-id") } answers { ownerStillCurrent.value }
+        },
     ): ExportVKConfirmVM {
         val vm = ExportVKConfirmVM(
             args = ExportVKConfirmArgs("review-id"),
             navigationRouter = router,
-            getVK = mockk<GetVKUseCase>(relaxed = true) {
-                every { watchReview("review-id", VKType.FULL) } returns ownerStillCurrent
-                every { approveFullKey("review-id") } answers { ownerStillCurrent.value }
-            },
+            getVK = authorization,
+            sourceEntryId = origin,
         )
         backgroundScope.launch { vm.state.collect { } }
         advanceUntilIdle()
