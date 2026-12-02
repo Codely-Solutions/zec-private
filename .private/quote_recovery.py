@@ -705,6 +705,10 @@ def direct_preparation_matches(root, producer, controller):
 
     def prepare_job(revision):
         workflow = git(root, 'show', f'{revision}:{HOSTED_CORE_WORKFLOW}')
+        # A YAML alias can import values from a sibling job. Re-prepare on a
+        # changed workflow with possible aliases instead of resolving them here.
+        if b'*' in workflow:
+            return None
         before, marker, remainder = workflow.partition(b'\njobs:\n')
         if not marker:
             return None
@@ -714,7 +718,9 @@ def direct_preparation_matches(root, producer, controller):
         entries = re.split(rb'(?m)(?=^  ' + key + rb')', jobs)
         shape = rb'''^  (?:prepare-direct|'prepare-direct'|"prepare-direct")[ \t]*:'''
         prepare = [entry for entry in entries if re.match(shape, entry)]
-        return (before, after, prepare[0]) if len(prepare) == 1 else None
+        if len(prepare) != 1 or re.search(rb'\bneeds\b', prepare[0]):
+            return None
+        return before, after, prepare[0]
 
     original, current = prepare_job(producer), prepare_job(controller)
     return original is not None and original == current

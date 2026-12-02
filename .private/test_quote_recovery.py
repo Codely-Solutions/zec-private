@@ -1935,6 +1935,21 @@ class QuoteRecoveryTests(unittest.TestCase):
         with patch('quote_recovery.git', return_value=b'.private/preserve_upgrade_fixture.py\0'):
             self.assertFalse(direct_preparation_matches(Path('.'), OLD, MAIN))
 
+    def test_direct_preparation_does_not_assume_sibling_jobs_are_independent(self):
+        head = b'name: Hosted core\njobs:\n'
+        producer = (
+            b'  baseline:\n    runs-on: ubuntu-24.04\n'
+            b'    env: &baseline_env\n      FIXTURE_MODE: stable\n'
+            b'    steps:\n      - run: test "$FIXTURE_MODE" = stable\n'
+        )
+        prepare = b'  prepare-direct:\n    runs-on: ubuntu-24.04\n'
+        for reference in (b'    env: *baseline_env\n', b'    needs: baseline\n'):
+            original = head + producer + prepare + reference + b'    steps:\n      - run: echo Preparing\n'
+            changed = original.replace(b'FIXTURE_MODE: stable', b'FIXTURE_MODE: revised')
+            with self.subTest(reference=reference), patch('quote_recovery.git', side_effect=[
+                    b'.github/workflows/hosted-core.yml\0', original, changed]):
+                self.assertFalse(direct_preparation_matches(Path('.'), OLD, MAIN))
+
     def test_signer_can_keep_replacement_upgrade_after_launcher_repair(self):
         original_jobs = dict(BUILD_JOBS, publish='skipped', **{
             WALLET: 'success', RESERVE: 'skipped', PREPARE: 'success', QUOTE: 'success',
