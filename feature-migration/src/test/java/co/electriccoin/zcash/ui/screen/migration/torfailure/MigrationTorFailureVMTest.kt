@@ -2,7 +2,6 @@ package co.electriccoin.zcash.ui.screen.migration.torfailure
 
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
 import io.mockk.every
 import io.mockk.mockk
@@ -19,6 +18,7 @@ import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationTorFailureVMTest {
@@ -32,75 +32,61 @@ class MigrationTorFailureVMTest {
         Dispatchers.resetMain()
     }
 
-    // Try again must NOT retry Tor in place (that would infinite-loop on a persistent outage) —
-    // it dismisses the sheet and sends the user to the standard overdue/missed-transfer
-    // resolution screen, without recording any decision on the in-memory retry repository.
     @Test
-    fun tryAgainNavigatesToProgressScreenWithoutRecordingADecision() =
+    fun restoredFailureRouteReturnsToTheOriginalAccountsLiveProgress() =
         runTest {
             val router = mockk<NavigationRouter>(relaxed = true)
-            val decisionRepository = mockk<PendingMigrationTorFailureDecisionRepository>(relaxed = true)
-            val vm = vm(router = router, decisionRepository = decisionRepository)
+            val vm = vm(router)
             val collectJob = launch { vm.state.collect {} }
             advanceUntilIdle()
 
-            vm.state.value
-                ?.onTryAgain
-                ?.invoke()
+            assertNotNull(vm.state.value).onReturnToProgress()
             advanceUntilIdle()
 
             verify(exactly = 1) { router.replaceAll(MigrationProgressArgs("fixture-owner")) }
-            verify(exactly = 0) { decisionRepository.set(any(), any(), any()) }
+            verify(exactly = 0) { router.back() }
             collectJob.cancel()
         }
 
     @Test
-    fun continueWithoutTorRecordsTheExactInMemoryAttempt() =
+    fun dismissingTheFailureReturnsToSendingWithoutStartingAnotherAttempt() =
         runTest {
             val router = mockk<NavigationRouter>(relaxed = true)
-            val decisionRepository = mockk<PendingMigrationTorFailureDecisionRepository>(relaxed = true)
-            val vm = vm(router = router, decisionRepository = decisionRepository)
+            val vm = vm(router)
             val collectJob = launch { vm.state.collect {} }
             advanceUntilIdle()
 
-            vm.state.value
-                ?.onContinueWithoutTor
-                ?.invoke()
+            assertNotNull(vm.state.value).onBack()
             advanceUntilIdle()
 
-            verify(exactly = 1) {
-                decisionRepository.set("fixture-owner", useTor = false, authorizationId = "current-attempt")
-            }
+            verify(exactly = 0) { router.replaceAll(any()) }
             verify(exactly = 1) { router.back() }
             collectJob.cancel()
         }
 
     @Test
-    fun aCoveredFailureSheetCannotAuthorizeDirect() = runTest {
+    fun aCoveredFailureSheetCannotReplaceTheCurrentRoute() = runTest {
         val router = mockk<NavigationRouter>(relaxed = true) {
             every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("cover", "Other"))
         }
-        val decisionRepository = mockk<PendingMigrationTorFailureDecisionRepository>(relaxed = true)
-        val vm = vm(router, decisionRepository, sourceEntryId = "failure-sheet")
+        val vm = vm(router, sourceEntryId = "failure-sheet")
         val collected = launch { vm.state.collect {} }
         advanceUntilIdle()
 
-        vm.state.value?.onContinueWithoutTor?.invoke()
+        assertNotNull(vm.state.value).onReturnToProgress()
         advanceUntilIdle()
 
-        verify(exactly = 0) { decisionRepository.set(any(), any(), any()) }
+        verify(exactly = 0) { router.replaceAll(any()) }
         verify(exactly = 0) { router.back() }
         collected.cancel()
     }
 
     private fun vm(
         router: NavigationRouter,
-        decisionRepository: PendingMigrationTorFailureDecisionRepository,
         sourceEntryId: String? = null,
     ) = MigrationTorFailureVM(
         navigationRouter = router,
         args = MigrationTorFailureArgs("fixture-owner", "current-attempt"),
-        pendingMigrationTorFailureDecisionRepository = decisionRepository,
         sourceEntryId = sourceEntryId,
     )
 }

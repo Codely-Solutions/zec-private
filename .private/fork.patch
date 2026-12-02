@@ -8068,40 +8068,44 @@ index 6c0b3c40a..eae446777 100644
 -        }
 -    }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/di/FeatureMigrationModule.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/di/FeatureMigrationModule.kt
-index a842c2763..d4e887894 100644
+index a842c2763..7d8f3c35d 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/di/FeatureMigrationModule.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/migration/di/FeatureMigrationModule.kt
 @@ -16,2 +15,0 @@ import co.electriccoin.zcash.ui.common.migration.MigrationSyncedHook
 -import co.electriccoin.zcash.ui.common.provider.HasLockedOrchardDustStorageProvider
 -import co.electriccoin.zcash.ui.common.provider.HasLockedOrchardDustStorageProviderImpl
-@@ -35,0 +34 @@ import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDeci
+@@ -35,2 +33 @@ import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleReposi
+-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
+-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepositoryImpl
 +import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
-@@ -45,0 +45,2 @@ import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+@@ -45,0 +43,2 @@ import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 +import co.electriccoin.zcash.ui.common.usecase.MigrationReplanAccess
 +import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
-@@ -72,0 +74 @@ import co.electriccoin.zcash.work.MigrationLiveDriverImpl
+@@ -72,0 +72 @@ import co.electriccoin.zcash.work.MigrationLiveDriverImpl
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
-@@ -91,0 +94 @@ val featureMigrationModule =
+@@ -91,0 +92 @@ val featureMigrationModule =
 +        singleOf(::MigrationReplanAccess)
-@@ -102,2 +104,0 @@ val featureMigrationModule =
+@@ -102,2 +102,0 @@ val featureMigrationModule =
 -        singleOf(::HasLockedOrchardDustStorageProviderImpl) bind
 -            HasLockedOrchardDustStorageProvider::class
-@@ -110,0 +112 @@ val featureMigrationModule =
+@@ -110,0 +110 @@ val featureMigrationModule =
 +            val resetProgress = get<ResetProgressStore>()
-@@ -114,0 +117 @@ val featureMigrationModule =
+@@ -114,0 +115 @@ val featureMigrationModule =
 +                resetPending = { resetProgress.isPending.value },
-@@ -122,0 +126 @@ val featureMigrationModule =
+@@ -121,2 +122 @@ val featureMigrationModule =
+-        singleOf(::PendingMigrationTorFailureDecisionRepositoryImpl) bind
+-            PendingMigrationTorFailureDecisionRepository::class
 +        singleOf(::MigrationSendAuthorization)
-@@ -128 +132,5 @@ val featureMigrationModule =
+@@ -128 +128,5 @@ val featureMigrationModule =
 -        factoryOf(::ObserveMigrationLiveReadoutUseCase)
 +        single {
 +            val resolve = get<GetOrchardMigrationSdkUseCase>()
 +            MigrationSubmissionTransport(get(), resolve::fromHydratedAccounts)
 +        }
 +        factory { ObserveMigrationLiveReadoutUseCase(get(), get()) }
-@@ -136,0 +145 @@ val featureMigrationModule =
+@@ -136,0 +141 @@ val featureMigrationModule =
 +            val resetProgress = get<ResetProgressStore>()
-@@ -144,0 +154,4 @@ val featureMigrationModule =
+@@ -144,0 +150,4 @@ val featureMigrationModule =
 +                migrationNotifier = get(),
 +                synchronizerProvider = get(),
 +                walletTransport = get(),
@@ -8262,13 +8266,19 @@ index 69b355eba..f2479c46a 100644
 +        flow { emitAll(default(accountKeyId).observe(preferenceHolder())) }
 +
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/IsMigrationTorEnabledStorageProvider.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/IsMigrationTorEnabledStorageProvider.kt
-index fc7d89b2b..0951092b3 100644
+index fc7d89b2b..defd33f69 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/IsMigrationTorEnabledStorageProvider.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/provider/IsMigrationTorEnabledStorageProvider.kt
-@@ -26,0 +27,2 @@ interface IsMigrationTorEnabledStorageProvider : BooleanStorageProvider {
+@@ -19,3 +19,2 @@ import kotlinx.coroutines.flow.flowOf
+- * not leak into the other's migration. Only ever written by the migration Tor prompt
+- * (`MigrationPrivacyVM`) or "Continue without Tor" (`MigrationTorFailureVM`); read by every
+- * migration broadcast site (`MigrationSendingVM`, `MigrationWorker`, `MigrationKeystoneScanVM`).
++ * not leak into the other's migration. Review saves the selected route for the plan.
++ * Use it for the scheduled driver and foreground broadcast, including retry after a Tor failure.
+@@ -26,0 +26,2 @@ interface IsMigrationTorEnabledStorageProvider : BooleanStorageProvider {
 +
 +    suspend fun store(accountKeyId: String, value: Boolean)
-@@ -37 +39,4 @@ class IsMigrationTorEnabledStorageProviderImpl(
+@@ -37 +38,4 @@ class IsMigrationTorEnabledStorageProviderImpl(
 -    override suspend fun store(value: Boolean) = default(currentAccountUuid()).putValue(preferenceHolder(), value)
 +    override suspend fun store(value: Boolean) = store(currentAccountUuid(), value)
 +
@@ -8821,10 +8831,16 @@ index 79a64772c..4cb7161be 100644
 -        pending.value = null
 +        pending.value = emptyMap()
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingMigrationTorFailureDecisionRepository.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingMigrationTorFailureDecisionRepository.kt
-index 237fdf105..2cdc0a5ad 100644
+deleted file mode 100644
+index 237fdf105..000000000
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingMigrationTorFailureDecisionRepository.kt
-+++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/PendingMigrationTorFailureDecisionRepository.kt
-@@ -6,22 +6,3 @@ import kotlinx.coroutines.flow.StateFlow
++++ /dev/null
+@@ -1,54 +0,0 @@
+-package co.electriccoin.zcash.ui.common.repository
+-
+-import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.StateFlow
+-
 -/**
 - * Transient, in-memory handoff of the user's choice from the "Couldn't Connect to Tor" sheet
 - * (`MigrationTorFailureScreen`) back to whichever migration send call site pushed that route —
@@ -8847,19 +8863,15 @@ index 237fdf105..2cdc0a5ad 100644
 - * Flagged as a known gap: a future refactor can add `decisionFor(accountKeyId): Flow<Boolean?>`
 - * to make the guard fully account-aware at the read side.
 - */
-+class MigrationTorFailureDecision(val accountKeyId: String, val useTor: Boolean, val authorizationId: String?)
-+
-+/** Delivers the explicit Tor choice to the migration send for the same account. */
-@@ -29 +10 @@ interface PendingMigrationTorFailureDecisionRepository {
+-interface PendingMigrationTorFailureDecisionRepository {
 -    val decision: StateFlow<Boolean?>
-+    val decision: StateFlow<MigrationTorFailureDecision?>
-@@ -31 +12 @@ interface PendingMigrationTorFailureDecisionRepository {
+-
 -    fun set(accountKeyId: String, useTor: Boolean)
-+    fun set(accountKeyId: String, useTor: Boolean, authorizationId: String? = null)
-@@ -33 +14 @@ interface PendingMigrationTorFailureDecisionRepository {
+-
 -    fun clear()
-+    fun consume(decision: MigrationTorFailureDecision): Boolean
-@@ -37,7 +18,2 @@ class PendingMigrationTorFailureDecisionRepositoryImpl : PendingMigrationTorFail
+-}
+-
+-class PendingMigrationTorFailureDecisionRepositoryImpl : PendingMigrationTorFailureDecisionRepository {
 -    // Internal pair-tagged storage — accountKeyId is preserved for future guard extensions.
 -    private val pendingPair = MutableStateFlow<Pair<String, Boolean>?>(null)
 -
@@ -8867,20 +8879,17 @@ index 237fdf105..2cdc0a5ad 100644
 -    // MigrationSendingVM's existing reactive collector, which does not carry an accountKeyId.
 -    private val _decision = MutableStateFlow<Boolean?>(null)
 -    override val decision: StateFlow<Boolean?> = _decision
-+    private val pending = MutableStateFlow<MigrationTorFailureDecision?>(null)
-+    override val decision: StateFlow<MigrationTorFailureDecision?> = pending
-@@ -45,3 +21,2 @@ class PendingMigrationTorFailureDecisionRepositoryImpl : PendingMigrationTorFail
+-
 -    override fun set(accountKeyId: String, useTor: Boolean) {
 -        pendingPair.value = accountKeyId to useTor
 -        _decision.value = useTor
-+    override fun set(accountKeyId: String, useTor: Boolean, authorizationId: String?) {
-+        pending.value = MigrationTorFailureDecision(accountKeyId, useTor, authorizationId)
-@@ -50,4 +25 @@ class PendingMigrationTorFailureDecisionRepositoryImpl : PendingMigrationTorFail
+-    }
+-
 -    override fun clear() {
 -        pendingPair.value = null
 -        _decision.value = null
 -    }
-+    override fun consume(decision: MigrationTorFailureDecision): Boolean = pending.compareAndSet(decision, null)
+-}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/RestartMigrationScheduleRepository.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/RestartMigrationScheduleRepository.kt
 index fd3ae4479..32096c85c 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/repository/RestartMigrationScheduleRepository.kt
@@ -10395,12 +10404,16 @@ index 7eed67006..8304f426b 100644
 +        }
 +        return snapshot.areAllMined
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt
-index e79659eb3..e6c1366e8 100644
+index e79659eb3..9f99a69d4 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/MigrationFlowPreviews.kt
 @@ -408 +407,0 @@ private fun previewCompleteStateWithDust() =
 -        isDustLocked = false,
-@@ -550 +549 @@ private fun previewCompleteStateDustLocked() =
+@@ -509,2 +508 @@ private fun previewTorFailureState() =
+-        onContinueWithoutTor = {},
+-        onTryAgain = {},
++        onReturnToProgress = {},
+@@ -550 +548 @@ private fun previewCompleteStateDustLocked() =
 -        isDustLocked = true,
 +        lockNotice = stringRes(co.electriccoin.zcash.ui.design.R.string.migrationComplete_lockRequestCompleted),
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/battery/MigrationBatteryArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/battery/MigrationBatteryArgs.kt
@@ -13686,56 +13699,58 @@ index 9899c12bd..fed64ad27 100644
 @@ -7,0 +8 @@ data class MigrationSendingState(
 +    val canGoBack: Boolean = false,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
-index f6acbc6ca..a8353a877 100644
+index f6acbc6ca..992d4271e 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
 +import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
-@@ -4,0 +6 @@ import androidx.lifecycle.viewModelScope
+@@ -4 +5 @@ import androidx.lifecycle.ViewModel
+-import androidx.lifecycle.viewModelScope
 +import cash.z.ecc.android.sdk.MigrationAdvanceStep
-@@ -5,0 +8 @@ import cash.z.ecc.android.sdk.NetworkPrivacyOptions
+@@ -5,0 +7 @@ import cash.z.ecc.android.sdk.NetworkPrivacyOptions
 +import cash.z.ecc.android.sdk.MigrationTransferState
-@@ -9,0 +13 @@ import co.electriccoin.zcash.migration.migrationLog
+@@ -9,0 +12 @@ import co.electriccoin.zcash.migration.migrationLog
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -10,0 +15,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -10,0 +14,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.stageResultFrom
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
-@@ -11,0 +20,2 @@ import co.electriccoin.zcash.ui.common.model.LceState
+@@ -11,0 +19,2 @@ import co.electriccoin.zcash.ui.common.model.LceState
 +import co.electriccoin.zcash.ui.common.model.guardLoading
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
-@@ -13,0 +24,2 @@ import co.electriccoin.zcash.ui.common.model.migration.migrationFailureMessage
+@@ -13,0 +23,2 @@ import co.electriccoin.zcash.ui.common.model.migration.migrationFailureMessage
 +import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 +import co.electriccoin.zcash.ui.common.model.migration.retryBroadcastRow
-@@ -19,0 +32 @@ import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDeci
+@@ -19 +30 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
+-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 +import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
-@@ -28,0 +42 @@ import co.electriccoin.zcash.work.MigrationDriveOnce
+@@ -28,0 +40 @@ import co.electriccoin.zcash.work.MigrationDriveOnce
 +import kotlinx.coroutines.CancellationException
-@@ -29,0 +44 @@ import kotlinx.coroutines.NonCancellable
+@@ -29,0 +42 @@ import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.currentCoroutineContext
-@@ -30,0 +46 @@ import kotlinx.coroutines.delay
+@@ -30,0 +44 @@ import kotlinx.coroutines.delay
 +import kotlinx.coroutines.ensureActive
-@@ -33,0 +50 @@ import kotlinx.coroutines.flow.combine
-+import kotlinx.coroutines.flow.filter
-@@ -34,0 +52 @@ import kotlinx.coroutines.flow.filterNotNull
+@@ -34,3 +48 @@ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.filterNotNull
+-import kotlinx.coroutines.flow.launchIn
+-import kotlinx.coroutines.flow.onEach
 +import kotlinx.coroutines.flow.first
-@@ -37,0 +56 @@ import kotlinx.coroutines.withContext
-+import java.util.UUID
-@@ -40,0 +60 @@ class MigrationSendingVM(
+@@ -40,0 +53 @@ class MigrationSendingVM(
 +    private val args: MigrationSendingArgs,
-@@ -42 +61,0 @@ class MigrationSendingVM(
+@@ -42 +54,0 @@ class MigrationSendingVM(
 -    private val getMigrationSnapshot: co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase,
-@@ -49,0 +69,4 @@ class MigrationSendingVM(
+@@ -47 +58,0 @@ class MigrationSendingVM(
+-    private val pendingMigrationTorFailureDecisionRepository: PendingMigrationTorFailureDecisionRepository,
+@@ -49,0 +61,4 @@ class MigrationSendingVM(
 +    private val submissionTransport: MigrationSubmissionTransport,
 +    private val sourceEntryId: String? = null,
 +    private val accounts: AccountDataSource? = null,
 +    sendAuthorization: MigrationSendAuthorization = MigrationSendAuthorization(),
-@@ -52,0 +76,20 @@ class MigrationSendingVM(
+@@ -52,0 +68,19 @@ class MigrationSendingVM(
 +    private val authorization = sourceEntryId?.let { sendAuthorization.take(args) }
 +    private val canOperate: (() -> Boolean)? =
 +        if (sourceEntryId == null) ({ true }) else authorization?.permits
-+    private var fallbackId: String? = null
 +
 +    private data class Submission(
 +        val outcome: TransferAttemptOutcome?,
@@ -13752,42 +13767,27 @@ index f6acbc6ca..a8353a877 100644
 +    }
 +
 +    private data class RetryTarget(val row: MigrationTransferState, val recovery: MigrationBroadcastRecovery)
-@@ -54,0 +98,6 @@ class MigrationSendingVM(
+@@ -54,0 +89,6 @@ class MigrationSendingVM(
 +        fun message(): StringResource =
 +            when (this) {
 +                is Engine -> migrationFailureMessage(result)
 +                NotReady -> stringRes(DesignR.string.migrationSending_notReady)
 +            }
 +
-@@ -62,6 +110,0 @@ class MigrationSendingVM(
+@@ -62,6 +101,0 @@ class MigrationSendingVM(
 -    private fun SendFailure.message(): StringResource =
 -        when (this) {
 -            is SendFailure.Engine -> migrationFailureMessage(result)
 -            SendFailure.NotReady -> stringRes(DesignR.string.migrationSending_notReady)
 -        }
 -
-@@ -71,3 +114,17 @@ class MigrationSendingVM(
+@@ -69,15 +103 @@ class MigrationSendingVM(
+-        pendingMigrationTorFailureDecisionRepository.decision
+-            .filterNotNull()
 -            .onEach { useTor ->
 -                pendingMigrationTorFailureDecisionRepository.clear()
 -                sendLce.execute { sendOnce(useTor) }
-+            .filter { decision ->
-+                fallbackId != null && decision.accountKeyId == args.accountKeyId &&
-+                    decision.authorizationId == fallbackId
-+            }
-+            .onEach { decision ->
-+                if (sourceEntryId != null) {
-+                    navigationRouter.activeEntry.first { it?.id == sourceEntryId && it.hostResumed }
-+                }
-+                if (pendingMigrationTorFailureDecisionRepository.consume(decision)) {
-+                    fallbackId = null
-+                    var hasDirectConsent = true
-+                    sendLce.execute {
-+                        val useDirect = hasDirectConsent && !decision.useTor
-+                        hasDirectConsent = false
-+                        sendOnce(useTor = !useDirect, directConsent = useDirect)
-+                    }
-+                }
-@@ -75,9 +132 @@ class MigrationSendingVM(
+-            }.launchIn(viewModelScope)
 -        // If a Tor-failure decision is already sitting here at construction time (e.g. this VM was
 -        // recreated while one was pending), the collector above fires on its very first emission
 -        // and is the more specific, more recent user decision — calling send() here too would race
@@ -13798,14 +13798,14 @@ index f6acbc6ca..a8353a877 100644
 -            send()
 -        }
 +        send()
-@@ -87 +136 @@ class MigrationSendingVM(
+@@ -87 +107 @@ class MigrationSendingVM(
 -        combine(sendLce.state, failure) { _, f ->
 +        combine(sendLce.state, failure) { send, f ->
-@@ -98,2 +147 @@ class MigrationSendingVM(
+@@ -98,2 +118 @@ class MigrationSendingVM(
 -                                failure.value = null
 -                                navigationRouter.back()
 +                                onBack()
-@@ -103,10 +151,2 @@ class MigrationSendingVM(
+@@ -103,10 +122,2 @@ class MigrationSendingVM(
 -                // The escape hatch stays disabled while a send is actively in flight (no failure
 -                // shown yet) — matches TransactionProgressVM.createSendingState()'s
 -                // onBack = { /* do nothing */ } while sending, wired to a real back action only once
@@ -13818,18 +13818,26 @@ index f6acbc6ca..a8353a877 100644
 -                    },
 +                onBack = ::onBack,
 +                canGoBack = !send.loading,
-@@ -117 +157,3 @@ class MigrationSendingVM(
+@@ -117 +128,11 @@ class MigrationSendingVM(
 -    private fun send() = sendLce.execute { sendOnce(useTor = isMigrationTorEnabledStorageProvider.get()) }
 +    private fun send() = sendLce.execute {
 +        sendOnce(useTor = isMigrationTorEnabledStorageProvider.get(args.accountKeyId))
 +    }
-@@ -119 +161,3 @@ class MigrationSendingVM(
--    fun onBack() = navigationRouter.back()
++
 +    fun onBack() = sendLce.guardLoading {
 +        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
 +    }
-@@ -121,20 +165,14 @@ class MigrationSendingVM(
--    private suspend fun sendOnce(useTor: Boolean) {
++
++    private fun openResult(route: Any) = navigationRouter.stageResultFrom(sourceEntryId) {
++        NavigationCommand.Forward(listOf(route))
++    }
+@@ -119 +140,4 @@ class MigrationSendingVM(
+-    fun onBack() = navigationRouter.back()
++    override fun onCleared() {
++        navigationRouter.discardResultFrom(sourceEntryId)
++        super.onCleared()
++    }
+@@ -122,19 +146,4 @@ class MigrationSendingVM(
 -        val sdk = getOrchardMigrationSdk()
 -        // The engine-mutating send lives entirely under DRIVE_LOCK (via withExclusiveAccess) so it
 -        // can never race MigrationWorker/MigrationLiveDriver's own executeNextPendingTransfer call
@@ -13849,35 +13857,25 @@ index f6acbc6ca..a8353a877 100644
 -                }
 -            if (result != null) outcome = result
 -            lockAttempt++
-+    private fun openResult(route: Any) = navigationRouter.stageResultFrom(sourceEntryId) {
-+        NavigationCommand.Forward(listOf(route))
-+    }
-+
-+    override fun onCleared() {
-+        navigationRouter.discardResultFrom(sourceEntryId)
-+        super.onCleared()
-+    }
-+
-+    private suspend fun sendOnce(useTor: Boolean, directConsent: Boolean = false) {
 +        val sdk = if (navigationRouter.awaitAuthorizedEntry(sourceEntryId, canOperate)) {
 +            getOrchardMigrationSdk(args.accountKeyId)
 +        } else {
 +            null
-@@ -142,5 +180 @@ class MigrationSendingVM(
+@@ -142,5 +151 @@ class MigrationSendingVM(
 -        if (!acquired) {
 -            // Never got exclusive access — a background step held the lock for the whole retry
 -            // budget. Same handling as the pre-existing "not ready yet" path below: no send was
 -            // attempted, so this can't be a Tor failure.
 -            pendingMigrationTorFailureStorageProvider.store(false)
 +        if (sdk == null) {
-@@ -150,4 +184,2 @@ class MigrationSendingVM(
+@@ -150,4 +155,2 @@ class MigrationSendingVM(
 -        // Everything below is a read, a WorkManager enqueue, or app-state/navigation — none of it
 -        // mutates the engine's send state, so it stays outside the lock (avoids needless LockBusy
 -        // churn against the worker/live-driver for callers that don't need to be excluded).
 -        when (val o = outcome) {
-+        val submission = sendWhenIdle(useTor, singleEntry = directConsent)
++        val submission = sendWhenIdle(useTor)
 +        when (val o = submission.outcome) {
-@@ -156,21 +188,2 @@ class MigrationSendingVM(
+@@ -156,21 +159,2 @@ class MigrationSendingVM(
 -                    is TransferResult.Success -> {
 -                        // The one unambiguous "problem resolved" signal — clears a pending background Tor
 -                        // failure (see PendingMigrationTorFailureStorageProvider) so app-open reconciliation
@@ -13901,50 +13899,48 @@ index f6acbc6ca..a8353a877 100644
 -                        }
 +                    is TransferResult.Success -> navigationRouter.stageResultFrom(sourceEntryId) {
 +                        submission.successCommand(args, r)
-@@ -183,2 +196,4 @@ class MigrationSendingVM(
--                        if (r.isTorFailure) {
+@@ -179,3 +163 @@ class MigrationSendingVM(
+-                    // A NetworkError whose failure is specifically Tor-attributable is routed to its own
+-                    // sheet (offering "continue without Tor") instead of the generic "Couldn't Send" one,
+-                    // since the fix (drop Tor) differs from a real network outage.
++                    // The SDK chooses its pending row at entry. Retry through the saved migration route.
+@@ -184 +166 @@ class MigrationSendingVM(
 -                            navigationRouter.forward(MigrationTorFailureArgs)
-+                        if (r.isTorFailure && !directConsent) {
-+                            val token = UUID.randomUUID().toString()
-+                            fallbackId = token
-+                            openResult(MigrationTorFailureArgs(args.accountKeyId, token))
-@@ -204 +219,3 @@ class MigrationSendingVM(
++                            openResult(MigrationTorFailureArgs(args.accountKeyId))
+@@ -204 +186,3 @@ class MigrationSendingVM(
 -                pendingMigrationTorFailureStorageProvider.store(false)
 +                if (!args.isRecoveryRetry) {
 +                    pendingMigrationTorFailureStorageProvider.store(args.accountKeyId, false)
 +                }
-@@ -209,0 +227,15 @@ class MigrationSendingVM(
-+    private suspend fun sendWhenIdle(
-+        useTor: Boolean,
-+        singleEntry: Boolean,
-+    ): Submission {
+@@ -209,0 +194,12 @@ class MigrationSendingVM(
++    private suspend fun sendWhenIdle(useTor: Boolean): Submission {
 +        repeat(SEND_MAX_ATTEMPTS) { attempt ->
 +            if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
 +            val execution = migrationDriveOnce.withExclusiveAccess(args.accountKeyId) {
 +                // The whole readiness loop holds exclusive access, including when no send is due.
-+                Result.success(sendReadinessLoop(useTor, singleEntry))
++                Result.success(sendReadinessLoop(useTor))
 +            }
 +            if (execution != null) return execution.getOrThrow()
 +        }
 +        return Submission(null, false)
 +    }
 +
-@@ -211,3 +243,2 @@ class MigrationSendingVM(
+@@ -211,3 +207,2 @@ class MigrationSendingVM(
 -     * The original readiness/retry loop, unchanged — runs entirely inside the caller's
 -     * [MigrationDriveOnce.withExclusiveAccess] block (2026-08-06 DRIVE_LOCK bypass fix), so a
 -     * background worker/live-driver step can never interleave with it.
 +     * Runs under [MigrationDriveOnce.withExclusiveAccess] so the background driver cannot
 +     * interleave with a retry or advance its proposed transfer.
-@@ -216 +246,0 @@ class MigrationSendingVM(
+@@ -215,4 +210 @@ class MigrationSendingVM(
+-    private suspend fun sendReadinessLoop(
 -        sdk: OrchardMigrationSdk,
-@@ -218 +248,2 @@ class MigrationSendingVM(
+-        useTor: Boolean,
 -    ): TransferAttemptOutcome? {
-+        singleEntry: Boolean,
-+    ): Submission {
-@@ -219,0 +251,2 @@ class MigrationSendingVM(
++    private suspend fun sendReadinessLoop(useTor: Boolean): Submission {
+@@ -219,0 +212,2 @@ class MigrationSendingVM(
 +        var allMined = false
 +        var reviewedTransferConfirmed = true
-@@ -221,7 +254,2 @@ class MigrationSendingVM(
+@@ -221,7 +215,2 @@ class MigrationSendingVM(
 -        while ((
 -                outcome == null ||
 -                    outcome is TransferAttemptOutcome.NothingDue ||
@@ -13954,7 +13950,7 @@ index f6acbc6ca..a8353a877 100644
 -        ) {
 +        var canRetry = true
 +        while (canRetry && outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS) {
-@@ -229,3 +257,20 @@ class MigrationSendingVM(
+@@ -229,3 +218,19 @@ class MigrationSendingVM(
 -            withContext(NonCancellable) {
 -                outcome = sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
 -                migrationLog("SendingVM: attempt=${attempt + 1} outcome=$outcome")
@@ -13975,10 +13971,9 @@ index f6acbc6ca..a8353a877 100644
 +                    allMined = submitted.allMined
 +                    reviewedTransferConfirmed = submitted.reviewedTransferConfirmed
 +                    outcome = result
-+                    canRetry = !singleEntry
 +                    logAttempt(attempt + 1, result)
 +                }
-@@ -235 +280,67 @@ class MigrationSendingVM(
+@@ -235 +240,67 @@ class MigrationSendingVM(
 -        return outcome
 +        return Submission(outcome, allMined, reviewedTransferConfirmed)
 +    }
@@ -14047,7 +14042,7 @@ index f6acbc6ca..a8353a877 100644
 +                (it.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight &&
 +                recovery.permitsRetry(it)
 +        }?.let { RetryTarget(it, recovery) }
-@@ -242,0 +354,38 @@ class MigrationSendingVM(
+@@ -242,0 +314,38 @@ class MigrationSendingVM(
 +
 +private suspend fun ScheduleNextMigrationWindowUseCase.retainWakeAfterSuccess(
 +    accountKeyId: String,
@@ -14246,48 +14241,121 @@ index e84eff32e..0272b078f 100644
 +
 +    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureArgs.kt
-index 3a0a54358..6f314a8c6 100644
+index 3a0a54358..61f5e63e5 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureArgs.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureArgs.kt
-@@ -42,0 +43 @@ import org.koin.androidx.compose.koinViewModel
+@@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.migration.torfailure
+-import androidx.compose.foundation.BorderStroke
+@@ -9 +7,0 @@ import androidx.compose.foundation.rememberScrollState
+-import androidx.compose.foundation.shape.RoundedCornerShape
+@@ -13 +10,0 @@ import androidx.compose.material3.SheetState
+-import androidx.compose.material3.Surface
+@@ -28 +24,0 @@ import co.electriccoin.zcash.ui.design.component.ZashiButton
+-import co.electriccoin.zcash.ui.design.component.ZashiButtonDefaults
+@@ -37 +32,0 @@ import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
+-import co.electriccoin.zcash.ui.design.theme.dimensions.ZashiDimensions
+@@ -42,0 +38 @@ import org.koin.androidx.compose.koinViewModel
 +import org.koin.core.parameter.parametersOf
-@@ -46 +47 @@ import co.electriccoin.zcash.ui.design.R as DesignR
+@@ -46 +42,2 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 -data object MigrationTorFailureArgs
++// The optional argument keeps the previous saved route addressable during navigation restore.
 +data class MigrationTorFailureArgs(val accountKeyId: String, val authorizationId: String? = null)
-@@ -50,2 +51,2 @@ data object MigrationTorFailureArgs
+@@ -50,2 +47,2 @@ data object MigrationTorFailureArgs
 -fun MigrationTorFailureScreen() {
 -    val vm = koinViewModel<MigrationTorFailureVM>()
 +fun MigrationTorFailureScreen(args: MigrationTorFailureArgs, sourceEntryId: String) {
 +    val vm = koinViewModel<MigrationTorFailureVM> { parametersOf(args, sourceEntryId) }
+@@ -89,15 +85,0 @@ fun MigrationTorFailureView(
+-                RiskCard(
+-                    title = stringRes(DesignR.string.migration_common_whatAreTheRisks).getValue(),
+-                    body = stringRes(DesignR.string.migrationTorFailure_riskBody).getValue(),
+-                )
+-                Spacer(36.dp)
+-                ZashiButton(
+-                    state =
+-                        ButtonState(
+-                            text = stringRes(DesignR.string.migration_common_continueWithoutTor),
+-                            onClick = innerState.onContinueWithoutTor
+-                        ),
+-                    modifier = Modifier.fillMaxWidth(),
+-                    defaultPrimaryColors = ZashiButtonDefaults.destructive1Colors(),
+-                )
+-                Spacer(8.dp)
+@@ -107,2 +89,2 @@ fun MigrationTorFailureView(
+-                            text = stringRes(DesignR.string.migration_common_tryAgain),
+-                            onClick = innerState.onTryAgain
++                            text = stringRes(DesignR.string.migrationTorFailure_returnToProgress),
++                            onClick = innerState.onReturnToProgress
+@@ -132,23 +113,0 @@ fun MigrationTorFailureView(
+-@Composable
+-private fun RiskCard(title: String, body: String) {
+-    Surface(
+-        border = BorderStroke(1.dp, ZashiColors.Surfaces.strokeSecondary),
+-        shape = RoundedCornerShape(ZashiDimensions.Radius.radiusXl),
+-    ) {
+-        Column(modifier = Modifier.padding(16.dp)) {
+-            Text(
+-                text = title,
+-                style = ZashiTypography.textMd,
+-                fontWeight = FontWeight.SemiBold,
+-                color = ZashiColors.Text.textPrimary,
+-            )
+-            Spacer(2.dp)
+-            Text(
+-                text = body,
+-                style = ZashiTypography.textXs,
+-                color = ZashiColors.Text.textTertiary,
+-            )
+-        }
+-    }
+-}
+-
+@@ -163,2 +122 @@ private fun Preview() =
+-                    onContinueWithoutTor = {},
+-                    onTryAgain = {},
++                    onReturnToProgress = {},
+diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureState.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureState.kt
+index 60b42d9bb..26941e664 100644
+--- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureState.kt
++++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureState.kt
+@@ -6,2 +6 @@ data class MigrationTorFailureState(
+-    val onContinueWithoutTor: () -> Unit,
+-    val onTryAgain: () -> Unit,
++    val onReturnToProgress: () -> Unit,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureVM.kt
-index 585ec61b0..480473be1 100644
+index 585ec61b0..0bb68dc7f 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureVM.kt
 @@ -5,0 +6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -7,2 +8,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,5 +8,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
 -import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 -import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
+-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
+-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+-import co.electriccoin.zcash.ui.screen.home.HomeArgs
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -10,2 +11,0 @@ import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDeci
--import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
--import co.electriccoin.zcash.ui.screen.home.HomeArgs
-@@ -18 +17,0 @@ import kotlinx.coroutines.flow.stateIn
+@@ -18 +16,0 @@ import kotlinx.coroutines.flow.stateIn
 -import kotlinx.coroutines.launch
-@@ -22 +21 @@ class MigrationTorFailureVM(
+@@ -22,3 +20,2 @@ class MigrationTorFailureVM(
 -    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
-+    private val args: MigrationTorFailureArgs,
-@@ -24 +23 @@ class MigrationTorFailureVM(
+-    private val pendingMigrationTorFailureDecisionRepository: PendingMigrationTorFailureDecisionRepository,
 -    private val isMigrationTorEnabledStorageProvider: IsMigrationTorEnabledStorageProvider,
++    private val args: MigrationTorFailureArgs,
 +    private val sourceEntryId: String? = null,
-@@ -25,0 +25,4 @@ class MigrationTorFailureVM(
+@@ -25,0 +23,4 @@ class MigrationTorFailureVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
-@@ -40,7 +43,9 @@ class MigrationTorFailureVM(
+@@ -29,2 +30 @@ class MigrationTorFailureVM(
+-                onContinueWithoutTor = ::onContinueWithoutTor,
+-                onTryAgain = ::onTryAgain,
++                onReturnToProgress = ::onReturnToProgress,
+@@ -39,8 +39,3 @@ class MigrationTorFailureVM(
+-    private fun onContinueWithoutTor() {
 -        // Persists the migration-scoped Tor setting itself (distinct from the app's global Tor
 -        // setting) so future migration broadcasts — background or foreground — also skip Tor,
 -        // not just this one retry.
@@ -14295,18 +14363,12 @@ index 585ec61b0..480473be1 100644
 -        viewModelScope.launch {
 -            val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 -            pendingMigrationTorFailureDecisionRepository.set(accountKeyId, useTor = false)
-+        val attempt = args.authorizationId ?: return
-+        val foreground = { navigationRouter.isForegroundAtEntry(sourceEntryId) }
-+        navigationRouter.stageResultFrom(sourceEntryId, foreground) {
-+            pendingMigrationTorFailureDecisionRepository.set(
-+                args.accountKeyId,
-+                useTor = false,
-+                authorizationId = attempt,
-+            )
-+            NavigationCommand.Back
-@@ -48 +52,0 @@ class MigrationTorFailureVM(
++    private fun onReturnToProgress() {
++        navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
++            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId)))
+@@ -48 +42,0 @@ class MigrationTorFailureVM(
 -        navigationRouter.back()
-@@ -51,7 +55,2 @@ class MigrationTorFailureVM(
+@@ -51,9 +45,4 @@ class MigrationTorFailureVM(
 -    // "Try again" is NOT an in-place Tor retry (that would loop forever on a persistent Tor
 -    // outage) — it just dismisses this sheet and sends the user to the standard missed/overdue
 -    // transfer resolution screen (Reschedule or Send Now), per spec §6.5.4/§9.1. No decision is
@@ -14314,20 +14376,15 @@ index 585ec61b0..480473be1 100644
 -    // MigrationProgressArgs (rather than relying on back() to reveal a live listener somewhere on
 -    // the stack) works identically regardless of whether this sheet was reached interactively or
 -    // via CheckMigrationRecoveryUseCase's background-failure routing.
-+    // Return to live progress so a new attempt requires an explicit choice on the current transfer.
-+    // Keep the saved Tor preference and leave the decision repository untouched.
-@@ -59 +58,3 @@ class MigrationTorFailureVM(
+-    private fun onTryAgain() {
 -        navigationRouter.replaceAll(HomeArgs, MigrationProgressArgs)
-+        navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
-+            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId)))
-+        }
-@@ -62 +63,5 @@ class MigrationTorFailureVM(
--    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
 +            NavigationCommand.Back
 +        }
-+    }
+@@ -61,2 +49,0 @@ class MigrationTorFailureVM(
+-
+-    private fun onBack() = navigationRouter.back()
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationAccountRetirement.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationAccountRetirement.kt
 new file mode 100644
 index 000000000..66a802200
@@ -17536,7 +17593,7 @@ index 000000000..f84799b3c
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationHandoffAccountGuardTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationHandoffAccountGuardTest.kt
-index e2be5482b..832610719 100644
+index e2be5482b..76c43df75 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationHandoffAccountGuardTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationHandoffAccountGuardTest.kt
 @@ -27 +27 @@ class MigrationHandoffAccountGuardTest {
@@ -17561,27 +17618,19 @@ index e2be5482b..832610719 100644
 +        assertSame(neighboring, repo.find("accountA", "origin2"))
 +        repo.clearOwner("accountA")
 +        assertNull(repo.find("accountA", "origin2"))
-@@ -76,2 +83,0 @@ class MigrationHandoffAccountGuardTest {
+@@ -76,12 +83,0 @@ class MigrationHandoffAccountGuardTest {
 -    // ---- TorFailure partial-guard documentation test ----
 -
-@@ -79 +85 @@ class MigrationHandoffAccountGuardTest {
+-    @Test
 -    fun torFailureDecisionIsNotAccountFilteredYet_knownPartialGuard() {
-+    fun consumingAnOldTorDecisionPreservesTheReplacement() {
-@@ -82,3 +88,3 @@ class MigrationHandoffAccountGuardTest {
+-        val repo = PendingMigrationTorFailureDecisionRepositoryImpl()
+-        repo.set("accountA", false)
 -        assertEquals(false, repo.decision.value)
 -        // Known limitation (see repo KDoc): `decision` is NOT account-filtered — a different
 -        // account's set overwrites the observable value. Documented here so the gap is tracked.
-+        val first = checkNotNull(repo.decision.value)
-+        assertEquals("accountA", first.accountKeyId)
-+        assertEquals(false, first.useTor)
-@@ -86 +92,6 @@ class MigrationHandoffAccountGuardTest {
+-        repo.set("accountB", true)
 -        assertEquals(true, repo.decision.value)
-+        val second = checkNotNull(repo.decision.value)
-+        assertEquals(false, repo.consume(first))
-+        assertEquals("accountB", second.accountKeyId)
-+        assertEquals(true, second.useTor)
-+        assertEquals(true, repo.consume(second))
-+        assertNull(repo.decision.value)
+-    }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationTransferStateRepositoryTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationTransferStateRepositoryTest.kt
 index 98d5a90e0..a592bb76c 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/repository/MigrationTransferStateRepositoryTest.kt
@@ -22673,7 +22722,7 @@ index a914d8998..87ab319bd 100644
 +        override val activeEntry: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(null),
 +    ) : NavigationRouter {
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
-index 1918e57fa..372c80640 100644
+index 1918e57fa..3bf00c7ba 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
@@ -22697,24 +22746,22 @@ index 1918e57fa..372c80640 100644
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 @@ -12,0 +27 @@ import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProv
 +import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
-@@ -13,0 +29 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
+@@ -14 +29 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
+-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 +import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
-@@ -14,0 +31 @@ import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDeci
-+import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepositoryImpl
-@@ -22,0 +40,2 @@ import co.electriccoin.zcash.work.MigrationDriveOnce
+@@ -22,0 +38,2 @@ import co.electriccoin.zcash.work.MigrationDriveOnce
 +import co.electriccoin.zcash.work.MigrationScheduler
 +import co.electriccoin.zcash.work.REARM_FLOOR
-@@ -24,0 +44 @@ import io.mockk.coVerify
+@@ -24,0 +42 @@ import io.mockk.coVerify
 +import io.mockk.coVerifyOrder
-@@ -26,0 +47 @@ import io.mockk.mockk
+@@ -26,0 +45 @@ import io.mockk.mockk
 +import kotlinx.coroutines.CompletableDeferred
-@@ -39,0 +61 @@ import kotlinx.coroutines.test.setMain
+@@ -39,0 +59 @@ import kotlinx.coroutines.test.setMain
 +import java.util.UUID
-@@ -44,0 +67,3 @@ import kotlin.test.assertEquals
+@@ -44,0 +65,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertIs
-+import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
-@@ -49,11 +74 @@ import co.electriccoin.zcash.ui.design.R as DesignR
+@@ -49,11 +71 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 -class MigrationSendingVMTest {
 -    @BeforeTest
 -    fun setUp() {
@@ -22727,13 +22774,14 @@ index 1918e57fa..372c80640 100644
 -    }
 -
 +class MigrationSendingVMTest : MigrationSendingFixture() {
-@@ -131 +146 @@ class MigrationSendingVMTest {
+@@ -131 +143 @@ class MigrationSendingVMTest {
 -    fun successExecutedRoutsToSuccessScreen() =
 +    fun successReplacesSendingWithTheResult() =
-@@ -142 +157 @@ class MigrationSendingVMTest {
+@@ -142 +154,35 @@ class MigrationSendingVMTest {
 -            assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.forwardedRoutes)
 +            assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.replacedRoutes)
-@@ -144,0 +160,75 @@ class MigrationSendingVMTest {
++        }
++
 +    @Test
 +    fun acceptedNativeSubmissionSchedulesItsOwnerAfterTheSendingScreenCloses() = runTest {
 +        val entered = CompletableDeferred<Unit>()
@@ -22766,7 +22814,7 @@ index 1918e57fa..372c80640 100644
 +        }
 +        val snapshots = mockk<GetMigrationSnapshotUseCase> {
 +            coEvery { read(sdk) } throws IllegalStateException("synthetic snapshot failure")
-+        }
+@@ -143,0 +190,54 @@ class MigrationSendingVMTest {
 +        val scheduler = mockk<MigrationScheduler>(relaxed = true)
 +        val schedule = ScheduleNextMigrationWindowUseCase(snapshots, scheduler)
 +        val router = FakeNavigationRouter()
@@ -22801,159 +22849,75 @@ index 1918e57fa..372c80640 100644
 +
 +        val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
 +        assertEquals("fixture-owner", sheet.accountKeyId)
-+        assertNotNull(sheet.authorizationId)
 +        assertTrue(vm.state.value.content?.canGoBack == true)
 +        vm.onBack()
 +        assertEquals(1, router.backCount)
-+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
++        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) }
++        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), any()) }
 +        collectJob.cancel()
 +    }
 +
-@@ -161 +251 @@ class MigrationSendingVMTest {
++    @Test
++    fun aMigrationConfiguredForTheDirectRouteKeepsItsRoute() = runTest {
++        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
++        coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
++            TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new(ByteArray(32))))
++
++        vm(sdk = sdk, router = FakeNavigationRouter(), useTor = false)
++        runCurrent()
++
++        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
++        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), any()) }
++    }
+@@ -161 +261 @@ class MigrationSendingVMTest {
 -    fun onBackNavigatesBackImmediately() =
 +    fun backNeverInterruptsAnActiveSend() =
-@@ -170 +260 @@ class MigrationSendingVMTest {
+@@ -170 +270 @@ class MigrationSendingVMTest {
 -            assertEquals(1, router.backCount)
 +            assertEquals(0, router.backCount)
-@@ -195,0 +286 @@ class MigrationSendingVMTest {
+@@ -195,0 +296 @@ class MigrationSendingVMTest {
 +            assertTrue(!content.canGoBack)
-@@ -227 +318 @@ class MigrationSendingVMTest {
+@@ -227,12 +328,4 @@ class MigrationSendingVMTest {
 -    fun pendingTorDecisionAtConstructionTimeIsUsedInsteadOfADuplicateDefaultSend() =
-+    fun aRestoredDecisionCannotOverrideTheNewSendRoute() =
-@@ -233,6 +324,2 @@ class MigrationSendingVMTest {
+-        runTest {
+-            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+-            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
+-                TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new("txid".toByteArray())))
+-            val router = FakeNavigationRouter()
 -            val decisionFlow = MutableStateFlow<Boolean?>(false)
 -            val torDecisionRepository =
 -                mockk<PendingMigrationTorFailureDecisionRepository> {
 -                    every { decision } returns decisionFlow
 -                    every { clear() } answers { decisionFlow.value = null }
 -                }
-+            val torDecisionRepository = PendingMigrationTorFailureDecisionRepositoryImpl()
-+            torDecisionRepository.set("fixture-owner", useTor = false, authorizationId = "older-attempt")
-@@ -240 +327 @@ class MigrationSendingVMTest {
--            vm(sdk = sdk, router = router, torDecisionRepository = torDecisionRepository)
-+            vm(sdk = sdk, router = router, torDecisionRepository = torDecisionRepository, useTor = true)
-@@ -244 +331 @@ class MigrationSendingVMTest {
--                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), useEstimatedTip = true)
-+                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
-@@ -245,0 +333,36 @@ class MigrationSendingVMTest {
-+            coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
-+        }
-+
-+    @Test
-+    fun theNamedFailureChoiceAppliesOnlyToItsRetainedSend() = runTest {
-+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-+            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } returns
-+                TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
-+            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) } returns
-+                TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new(ByteArray(32))))
-+        }
-+        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
-+        val router = FakeNavigationRouter()
-+        vm(sdk, router, torDecisionRepository = decisions, useTor = true)
-+        runCurrent()
-+        val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
-+        val challenge = assertNotNull(sheet.authorizationId)
-+        decisions.set("fixture-owner", useTor = false, authorizationId = "other-attempt")
-+        runCurrent()
-+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
-+
-+        decisions.set("fixture-owner", useTor = false, authorizationId = challenge)
-+        runCurrent()
-+        decisions.set("fixture-owner", useTor = false, authorizationId = challenge)
-+        runCurrent()
-+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
-+        assertIs<MigrationSuccessArgs>(router.replacedRoutes.single())
-+    }
-+
-+    @Test
-+    fun aGenericRetryAfterDirectFailureUsesTor() = runTest {
-+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-+            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } returns
-+                TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
-+            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) } throws
-+                IllegalStateException("synthetic ambiguous SDK result")
-@@ -246,0 +370,20 @@ class MigrationSendingVMTest {
-+        val genericError = io.mockk.slot<co.electriccoin.zcash.ui.common.model.LceContent.Error>()
-+        val errorMapper = mockk<ErrorMapperUseCase> {
-+            every { mapToState(capture(genericError), any(), any(), any(), any(), any(), any(), any()) } returns
-+                mockk(relaxed = true)
-+        }
-+        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
-+        val router = FakeNavigationRouter()
-+        val vm = vm(sdk, router, torDecisionRepository = decisions, useTor = true, errorStateMapper = errorMapper)
-+        backgroundScope.launch { vm.state.collect {} }
-+        runCurrent()
-+        val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
-+        decisions.set("fixture-owner", useTor = false, authorizationId = assertNotNull(sheet.authorizationId))
-+        runCurrent()
-+
-+        genericError.captured.restart()
-+        runCurrent()
-+
-+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
-+        coVerify(exactly = 2) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) }
-+    }
-@@ -249 +392,50 @@ class MigrationSendingVMTest {
--    fun successfulSendClearsPendingTorFailureFlag() =
-+    fun aDirectApprovalAdmitsAtMostOneNativeEntryWhenNothingIsDue() = runTest {
-+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-+            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } returns
-+                TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
-+            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) } returns
-+                TransferAttemptOutcome.NothingDue
-+        }
-+        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
-+        val router = FakeNavigationRouter()
-+        vm(sdk, router, torDecisionRepository = decisions, useTor = true)
-+        runCurrent()
-+        val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
-+
-+        decisions.set("fixture-owner", useTor = false, authorizationId = assertNotNull(sheet.authorizationId))
-+        advanceUntilIdle()
-+
-+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
-+    }
-+
-+    @Test
 +    fun anOldSendingRouteWithoutItsLiveGrantNeverEntersTheSdk() = runTest {
 +        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
 +        val router = FakeNavigationRouter()
 +        router.activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
-+
+@@ -240,2 +333,2 @@ class MigrationSendingVMTest {
+-            vm(sdk = sdk, router = router, torDecisionRepository = torDecisionRepository)
+-            advanceUntilIdle()
 +        vm(sdk, router, sourceEntryId = "send")
 +        runCurrent()
-+
+@@ -243,4 +336,2 @@ class MigrationSendingVMTest {
+-            coVerify(exactly = 1) {
+-                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), useEstimatedTip = true)
+-            }
+-        }
 +        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
 +    }
-+
-+    @Test
-+    fun otherAccountDecisionDoesNotOverrideTorOrConsumeTheChoice() = runTest {
-+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
-+        coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
-+            TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new("txid".toByteArray())))
-+        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
-+        decisions.set("other-owner", useTor = false)
-+
-+        vm(sdk = sdk, router = FakeNavigationRouter(), torDecisionRepository = decisions, useTor = true)
-+        advanceUntilIdle()
-+
-+        coVerify(exactly = 1) {
-+            sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
-+        }
-+        assertEquals("other-owner", decisions.decision.value?.accountKeyId)
-+    }
-+
-+    @Test
+@@ -249 +340 @@ class MigrationSendingVMTest {
+-    fun successfulSendClearsPendingTorFailureFlag() =
 +    fun acceptedSubmissionRecordsTheOwnerBeforeNavigation() =
-@@ -250,0 +443,3 @@ class MigrationSendingVMTest {
+@@ -250,0 +342,3 @@ class MigrationSendingVMTest {
 +            val result = TransferAttemptOutcome.Executed(
 +                TransferResult.Success(TransactionId.new("txid789".toByteArray()))
 +            )
-@@ -252,2 +447 @@ class MigrationSendingVMTest {
+@@ -252,2 +346 @@ class MigrationSendingVMTest {
 -            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
 -                TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new("txid789".toByteArray())))
 +            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns result
-@@ -255 +449,7 @@ class MigrationSendingVMTest {
+@@ -255 +348,7 @@ class MigrationSendingVMTest {
 -            val pendingTorFailure = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
 +            val drive = mockk<MigrationDriveOnce>(relaxed = true) {
 +                every { permitsForeground("fixture-owner") } returns true
@@ -22962,24 +22926,23 @@ index 1918e57fa..372c80640 100644
 +                    secondArg<suspend () -> Any?>().invoke()
 +                }
 +            }
-@@ -257 +457 @@ class MigrationSendingVMTest {
+@@ -257 +356 @@ class MigrationSendingVMTest {
 -            vm(sdk = sdk, router = router, pendingMigrationTorFailureStorageProvider = pendingTorFailure)
 +            vm(sdk = sdk, router = router, migrationDriveOnce = drive)
-@@ -260 +460 @@ class MigrationSendingVMTest {
+@@ -260 +359 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 1) { pendingTorFailure.store(false) }
 +            coVerify(exactly = 1) { drive.recordCrossingOutcome("fixture-owner", result, recoveryResolved = true) }
-@@ -278 +478 @@ class MigrationSendingVMTest {
+@@ -278 +377 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 1) { pendingTorFailure.store(false) }
 +            coVerify(exactly = 1) { pendingTorFailure.store("fixture-owner", false) }
-@@ -293 +493 @@ class MigrationSendingVMTest {
+@@ -293 +392 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 0) { pendingTorFailure.store(any()) }
 +            coVerify(exactly = 0) { pendingTorFailure.store(any<String>(), any()) }
-@@ -310 +510,19 @@ class MigrationSendingVMTest {
+@@ -310 +409,30 @@ class MigrationSendingVMTest {
 -            assertTrue(router.forwardedRoutes.any { it is MigrationTorFailureArgs })
 +            val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
 +            assertEquals("fixture-owner", sheet.accountKeyId)
-+            assertNotNull(sheet.authorizationId)
-+        }
++            }
 +
 +}
 +
@@ -22995,10 +22958,9 @@ index 1918e57fa..372c80640 100644
 +            coVerify(exactly = 1) {
 +                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
 +            }
-@@ -311,0 +530 @@ class MigrationSendingVMTest {
++        }
 +    }
-@@ -313 +532,293 @@ class MigrationSendingVMTest {
--    private fun vm(
++
 +    @Test
 +    fun recoveryRetryUsesTheSdkDecisionWhenTheScanTipStillWaits() = runTest {
 +        val (args, accounts) = recoveryOwner()
@@ -23008,9 +22970,10 @@ index 1918e57fa..372c80640 100644
 +
 +        coVerify(exactly = 1) {
 +            sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
-+        }
+@@ -311,0 +440 @@ class MigrationSendingVMTest {
 +    }
-+
+@@ -313 +442,250 @@ class MigrationSendingVMTest {
+-    private fun vm(
 +    @Test
 +    fun recoveryRetryWaitsWhileTheCrossingQuietWindowIsUnavailable() = runTest {
 +        val (args, accounts) = recoveryOwner()
@@ -23194,37 +23157,6 @@ index 1918e57fa..372c80640 100644
 +    }
 +
 +    @Test
-+    fun directChoiceFromBoundTorFailureCannotBroadcastTheReplacementTransfer() = runTest {
-+        val (target, accounts) = recoveryOwner()
-+        val authorization = MigrationSendAuthorization()
-+        val args = authorization.issue(target, MigrationBroadcastRecovery.legacy) { true }
-+        val entry = ActiveNavigationEntry("sending", null)
-+        val router = FakeNavigationRouter().apply { activeEntry.value = entry }
-+        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
-+        val sdk = recoverySdk(nextTransferId = 1L)
-+        coEvery { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } returns
-+            TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
-+        vm(
-+            sdk, router, torDecisionRepository = decisions, useTor = true, args = args, accounts = accounts,
-+            sourceEntryId = entry.id, sendAuthorization = authorization,
-+        )
-+        runCurrent()
-+
-+        val showSheet = assertIs<NavigationCommand.Forward>(router.stagedResults.single().buildCommand())
-+        val sheet = assertIs<MigrationTorFailureArgs>(showSheet.routes.single())
-+        router.activeEntry.value = ActiveNavigationEntry("tor-failure", null)
-+        coEvery { sdk.nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(2L), null)
-+        decisions.set(args.accountKeyId, useTor = false, authorizationId = assertNotNull(sheet.authorizationId))
-+        runCurrent()
-+        router.activeEntry.value = entry
-+        advanceUntilIdle()
-+
-+        assertNull(decisions.decision.value)
-+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
-+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
-+    }
-+
-+    @Test
 +    fun recoveryRetryDoesNotSendAfterAccountSwitch() = runTest {
 +        val (args, accounts) = recoveryOwner(selected = false)
 +        val sdk = recoverySdk(nextTransferId = 1L)
@@ -23292,17 +23224,20 @@ index 1918e57fa..372c80640 100644
 +        mockk(relaxed = true) { coEvery { readRecovery(any()) } returns MigrationBroadcastRecovery.legacy }
 +
 +    protected fun vm(
-@@ -316,4 +826,0 @@ class MigrationSendingVMTest {
+@@ -316,9 +694,3 @@ class MigrationSendingVMTest {
 -        getMigrationSnapshot: GetMigrationSnapshotUseCase =
 -            mockk {
 -                coEvery { this@mockk(null) } returns null
 -            },
-@@ -324 +831,3 @@ class MigrationSendingVMTest {
+-        torDecisionRepository: PendingMigrationTorFailureDecisionRepository =
+-            mockk {
+-                every { decision } returns MutableStateFlow(null)
+-            },
 -        pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
 +        pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider = recoveryStorage(),
 +        useTor: Boolean = false,
 +        quietWindowReady: Boolean = true,
-@@ -327,2 +836,13 @@ class MigrationSendingVMTest {
+@@ -327,2 +699,13 @@ class MigrationSendingVMTest {
 -                coEvery { withExclusiveAccess<Any?>(any()) } coAnswers {
 -                    firstArg<suspend () -> Any?>().invoke()
 +                every { permitsForeground(any()) } returns true
@@ -23318,46 +23253,48 @@ index 1918e57fa..372c80640 100644
 +                coEvery { recordTorFailure(any(), any()) } returns Unit
 +                coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
 +                    secondArg<suspend () -> Any?>().invoke()
-@@ -330,0 +851,6 @@ class MigrationSendingVMTest {
+@@ -330,0 +714,6 @@ class MigrationSendingVMTest {
 +        args: MigrationSendingArgs = MigrationSendingArgs("fixture-owner"),
 +        accounts: AccountDataSource? = null,
 +        scheduleNextMigrationWindow: ScheduleNextMigrationWindowUseCase = mockk(relaxed = true),
 +        sourceEntryId: String? = null,
 +        sendAuthorization: MigrationSendAuthorization = MigrationSendAuthorization(),
 +        errorStateMapper: ErrorMapperUseCase = mockk(relaxed = true),
-@@ -331,0 +858 @@ class MigrationSendingVMTest {
+@@ -331,0 +721 @@ class MigrationSendingVMTest {
 +        args = args,
-@@ -334 +861 @@ class MigrationSendingVMTest {
+@@ -334 +724 @@ class MigrationSendingVMTest {
 -                coEvery { this@mockk() } returns sdk
 +                coEvery { this@mockk(args.accountKeyId) } returns sdk
-@@ -336,2 +863 @@ class MigrationSendingVMTest {
+@@ -336,2 +726 @@ class MigrationSendingVMTest {
 -        getMigrationSnapshot = getMigrationSnapshot,
 -        scheduleNextMigrationWindow = mockk<ScheduleNextMigrationWindowUseCase>(relaxed = true),
 +        scheduleNextMigrationWindow = scheduleNextMigrationWindow,
-@@ -339 +865 @@ class MigrationSendingVMTest {
+@@ -339 +728 @@ class MigrationSendingVMTest {
 -        errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
 +        errorStateMapper = errorStateMapper,
-@@ -342 +868 @@ class MigrationSendingVMTest {
+@@ -342 +731 @@ class MigrationSendingVMTest {
 -                coEvery { get() } returns false
 +                coEvery { this@mockk.get(args.accountKeyId) } returns useTor
-@@ -346,0 +873,4 @@ class MigrationSendingVMTest {
+@@ -344 +732,0 @@ class MigrationSendingVMTest {
+-        pendingMigrationTorFailureDecisionRepository = torDecisionRepository,
+@@ -346,0 +735,4 @@ class MigrationSendingVMTest {
 +        submissionTransport = fixtureSubmissionTransport { sdk },
 +        sourceEntryId = sourceEntryId,
 +        accounts = accounts,
 +        sendAuthorization = sendAuthorization,
-@@ -349 +879,2 @@ class MigrationSendingVMTest {
+@@ -349 +741,2 @@ class MigrationSendingVMTest {
 -    private class FakeNavigationRouter : NavigationRouter {
 +    protected class FakeNavigationRouter : NavigationRouter {
 +        override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
-@@ -350,0 +882,2 @@ class MigrationSendingVMTest {
+@@ -350,0 +744,2 @@ class MigrationSendingVMTest {
 +        val replacedRoutes = mutableListOf<Any>()
 +        val stagedResults = mutableListOf<NavigationCommand.ForEntry>()
-@@ -357 +890,3 @@ class MigrationSendingVMTest {
+@@ -357 +752,3 @@ class MigrationSendingVMTest {
 -        override fun replace(vararg routes: Any) = Unit
 +        override fun replace(vararg routes: Any) {
 +            replacedRoutes.addAll(routes.toList())
 +        }
-@@ -369 +904,3 @@ class MigrationSendingVMTest {
+@@ -369 +766,3 @@ class MigrationSendingVMTest {
 -        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +            (block(null) as? NavigationCommand.ForEntry)?.let(stagedResults::add)
@@ -23663,63 +23600,85 @@ index 000000000..2dc1ef854
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureVMTest.kt
-index 957c26bc1..10853b88e 100644
+index 957c26bc1..b2ae5e3a2 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureVMTest.kt
 @@ -3 +3 @@ package co.electriccoin.zcash.ui.screen.migration.torfailure
 -import cash.z.ecc.android.sdk.fixture.AccountFixture
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
-@@ -5,2 +4,0 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -5,5 +4,0 @@ import co.electriccoin.zcash.ui.NavigationRouter
 -import co.electriccoin.zcash.ui.common.model.WalletAccount
 -import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
-@@ -8,2 +5,0 @@ import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDeci
+-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 -import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 -import co.electriccoin.zcash.ui.screen.home.HomeArgs
-@@ -11,2 +6,0 @@ import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
+@@ -11,2 +5,0 @@ import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
 -import io.mockk.coEvery
 -import io.mockk.coVerify
-@@ -17,0 +12 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -17,0 +11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -24 +18,0 @@ import kotlinx.coroutines.test.setMain
+@@ -24 +17,0 @@ import kotlinx.coroutines.test.setMain
 -import java.util.UUID
-@@ -58,2 +52,2 @@ class MigrationTorFailureVMTest {
+@@ -27,0 +21 @@ import kotlin.test.Test
++import kotlin.test.assertNotNull
+@@ -41,3 +34,0 @@ class MigrationTorFailureVMTest {
+-    // Try again must NOT retry Tor in place (that would infinite-loop on a persistent outage) —
+-    // it dismisses the sheet and sends the user to the standard overdue/missed-transfer
+-    // resolution screen, without recording any decision on the in-memory retry repository.
+@@ -45 +36 @@ class MigrationTorFailureVMTest {
+-    fun tryAgainNavigatesToProgressScreenWithoutRecordingADecision() =
++    fun restoredFailureRouteReturnsToTheOriginalAccountsLiveProgress() =
+@@ -48,2 +39 @@ class MigrationTorFailureVMTest {
+-            val decisionRepository = mockk<PendingMigrationTorFailureDecisionRepository>(relaxed = true)
+-            val vm = vm(router = router, decisionRepository = decisionRepository)
++            val vm = vm(router)
+@@ -53,3 +43 @@ class MigrationTorFailureVMTest {
+-            vm.state.value
+-                ?.onTryAgain
+-                ?.invoke()
++            assertNotNull(vm.state.value).onReturnToProgress()
+@@ -58,2 +46,2 @@ class MigrationTorFailureVMTest {
 -            verify(exactly = 1) { router.replaceAll(HomeArgs, MigrationProgressArgs) }
 -            verify(exactly = 0) { decisionRepository.set(any(), any()) }
 +            verify(exactly = 1) { router.replaceAll(MigrationProgressArgs("fixture-owner")) }
-+            verify(exactly = 0) { decisionRepository.set(any(), any(), any()) }
-@@ -64 +58 @@ class MigrationTorFailureVMTest {
++            verify(exactly = 0) { router.back() }
+@@ -64 +52 @@ class MigrationTorFailureVMTest {
 -    fun continueWithoutTorPersistsMigrationScopedSettingAndRecordsDecision() =
-+    fun continueWithoutTorRecordsTheExactInMemoryAttempt() =
-@@ -68,2 +62 @@ class MigrationTorFailureVMTest {
++    fun dismissingTheFailureReturnsToSendingWithoutStartingAnotherAttempt() =
+@@ -67,3 +55 @@ class MigrationTorFailureVMTest {
+-            val decisionRepository = mockk<PendingMigrationTorFailureDecisionRepository>(relaxed = true)
 -            val torProvider = mockk<IsMigrationTorEnabledStorageProvider>(relaxed = true)
 -            val vm = vm(router = router, decisionRepository = decisionRepository, torProvider = torProvider)
-+            val vm = vm(router = router, decisionRepository = decisionRepository)
-@@ -78,2 +71,3 @@ class MigrationTorFailureVMTest {
++            val vm = vm(router)
+@@ -73,3 +59 @@ class MigrationTorFailureVMTest {
+-            vm.state.value
+-                ?.onContinueWithoutTor
+-                ?.invoke()
++            assertNotNull(vm.state.value).onBack()
+@@ -78,2 +62 @@ class MigrationTorFailureVMTest {
 -            coVerify(exactly = 1) { torProvider.store(false) }
 -            verify(exactly = 1) { decisionRepository.set(any(), useTor = false) }
-+            verify(exactly = 1) {
-+                decisionRepository.set("fixture-owner", useTor = false, authorizationId = "current-attempt")
-+            }
-@@ -83,0 +78,18 @@ class MigrationTorFailureVMTest {
++            verify(exactly = 0) { router.replaceAll(any()) }
+@@ -83,0 +67,17 @@ class MigrationTorFailureVMTest {
 +    @Test
-+    fun aCoveredFailureSheetCannotAuthorizeDirect() = runTest {
++    fun aCoveredFailureSheetCannotReplaceTheCurrentRoute() = runTest {
 +        val router = mockk<NavigationRouter>(relaxed = true) {
 +            every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("cover", "Other"))
 +        }
-+        val decisionRepository = mockk<PendingMigrationTorFailureDecisionRepository>(relaxed = true)
-+        val vm = vm(router, decisionRepository, sourceEntryId = "failure-sheet")
++        val vm = vm(router, sourceEntryId = "failure-sheet")
 +        val collected = launch { vm.state.collect {} }
 +        advanceUntilIdle()
 +
-+        vm.state.value?.onContinueWithoutTor?.invoke()
++        assertNotNull(vm.state.value).onReturnToProgress()
 +        advanceUntilIdle()
 +
-+        verify(exactly = 0) { decisionRepository.set(any(), any(), any()) }
++        verify(exactly = 0) { router.replaceAll(any()) }
 +        verify(exactly = 0) { router.back() }
 +        collected.cancel()
 +    }
 +
-@@ -87,21 +99,7 @@ class MigrationTorFailureVMTest {
+@@ -86,22 +86,6 @@ class MigrationTorFailureVMTest {
+-        decisionRepository: PendingMigrationTorFailureDecisionRepository,
 -        torProvider: IsMigrationTorEnabledStorageProvider = mockk(relaxed = true),
 -    ): MigrationTorFailureVM {
 -        val fakeAccount =
@@ -23745,9 +23704,56 @@ index 957c26bc1..10853b88e 100644
 +    ) = MigrationTorFailureVM(
 +        navigationRouter = router,
 +        args = MigrationTorFailureArgs("fixture-owner", "current-attempt"),
-+        pendingMigrationTorFailureDecisionRepository = decisionRepository,
 +        sourceEntryId = sourceEntryId,
 +    )
+diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureViewTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureViewTest.kt
+new file mode 100644
+index 000000000..9b9918e19
+--- /dev/null
++++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/torfailure/MigrationTorFailureViewTest.kt
+@@ -0,0 +1,42 @@
++package co.electriccoin.zcash.ui.screen.migration.torfailure
++
++import androidx.activity.ComponentActivity
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++import co.electriccoin.zcash.ui.design.R as DesignR
++
++@OptIn(ExperimentalMaterial3Api::class)
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class MigrationTorFailureViewTest {
++    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
++
++    @Test
++    fun theFailureOffersLiveProgressWithoutADirectSendAction() {
++        var returns = 0
++        compose.setContent {
++            ZcashTheme {
++                MigrationTorFailureView(
++                    MigrationTorFailureState(onReturnToProgress = { returns++ }, onBack = {}),
++                )
++            }
++        }
++        fun text(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
++
++        text(DesignR.string.migrationTorFailure_title).assertIsDisplayed()
++        text(DesignR.string.migrationTorFailure_body).assertIsDisplayed()
++        text(DesignR.string.migration_common_continueWithoutTor).assertDoesNotExist()
++        text(DesignR.string.migrationTorFailure_returnToProgress).assertIsDisplayed().performClick()
++        compose.runOnIdle { assertEquals(1, returns) }
++    }
++}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/IsPreparationTransferTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/IsPreparationTransferTest.kt
 deleted file mode 100644
 index 637ea2df6..000000000
@@ -48118,7 +48124,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..477bfbbf6 100644
+index 7b9af8bf7..e99368b45 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -52,0 +53 @@
@@ -48536,9 +48542,11 @@ index 7b9af8bf7..477bfbbf6 100644
 @@ -1186 +1205 @@
 -    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir Zodl para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
 +    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir ZEC Private para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
-@@ -1196 +1215 @@
+@@ -1196,2 +1215,2 @@
 -    <string name="migrationTorFailure_body">No pudimos establecer una conexión Tor. Puedes continuar sin la protección de Tor, o cancelar e intentarlo de nuevo.</string>
-+    <string name="migrationTorFailure_body">No se pudo conectar a Tor. Puedes reintentar esta transferencia sin Tor.</string>
+-    <string name="migrationTorFailure_riskBody">Sin Tor, tu dirección IP queda expuesta al servidor y podría vincularse con los montos de la migración.</string>
++    <string name="migrationTorFailure_body">Vuelve a la migración para consultar el estado y reintentar cuando sea posible.</string>
++    <string name="migrationTorFailure_returnToProgress">Volver a la migración</string>
 @@ -1212 +1231 @@
 -    <string name="migrationLockExplainer_bullet1Prefix">Bloquear marca este saldo como </string>
 +    <string name="migrationLockExplainer_bullet1Prefix">Bloquear marca todos los fondos disponibles de Orchard de esta cuenta como </string>
@@ -48619,7 +48627,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..11b41632a 100644
+index f41234151..fe3d95c7c 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -49261,9 +49269,11 @@ index f41234151..11b41632a 100644
 @@ -1479 +1340 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening Zodl at every step to send each transfer.</string>
 +    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening ZEC Private at every step to send each transfer.</string>
-@@ -1489 +1350 @@ Your vote can no longer be submitted.</string>
+@@ -1489,2 +1350,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTorFailure_body">We couldn\'t establish a Tor connection. You can proceed without Tor protection, or cancel and try again.</string>
-+    <string name="migrationTorFailure_body">Tor couldn\'t connect. You can retry this transfer without Tor.</string>
+-    <string name="migrationTorFailure_riskBody">Without Tor, your IP address is exposed to the server and could be linked to the migration amounts.</string>
++    <string name="migrationTorFailure_body">Return to migration to check the current status and retry when available.</string>
++    <string name="migrationTorFailure_returnToProgress">Back to migration</string>
 @@ -1507,2 +1368,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTipUnavailable_title">Zodl is still syncing</string>
 -    <string name="migrationTipUnavailable_message">Zodl needs to finish syncing before it can plan a migration. Please try again in a moment.</string>

@@ -27,8 +27,6 @@ import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProv
 import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
@@ -65,7 +63,6 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import co.electriccoin.zcash.ui.design.R as DesignR
@@ -224,12 +221,25 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
 
         val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
         assertEquals("fixture-owner", sheet.accountKeyId)
-        assertNotNull(sheet.authorizationId)
         assertTrue(vm.state.value.content?.canGoBack == true)
         vm.onBack()
         assertEquals(1, router.backCount)
-        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) }
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), any()) }
         collectJob.cancel()
+    }
+
+    @Test
+    fun aMigrationConfiguredForTheDirectRouteKeepsItsRoute() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
+            TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new(ByteArray(32))))
+
+        vm(sdk = sdk, router = FakeNavigationRouter(), useTor = false)
+        runCurrent()
+
+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), any()) }
     }
 
     @Test
@@ -315,100 +325,6 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
         }
 
     @Test
-    fun aRestoredDecisionCannotOverrideTheNewSendRoute() =
-        runTest {
-            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
-            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
-                TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new("txid".toByteArray())))
-            val router = FakeNavigationRouter()
-            val torDecisionRepository = PendingMigrationTorFailureDecisionRepositoryImpl()
-            torDecisionRepository.set("fixture-owner", useTor = false, authorizationId = "older-attempt")
-
-            vm(sdk = sdk, router = router, torDecisionRepository = torDecisionRepository, useTor = true)
-            advanceUntilIdle()
-
-            coVerify(exactly = 1) {
-                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
-            }
-            coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
-        }
-
-    @Test
-    fun theNamedFailureChoiceAppliesOnlyToItsRetainedSend() = runTest {
-        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } returns
-                TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
-            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) } returns
-                TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new(ByteArray(32))))
-        }
-        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
-        val router = FakeNavigationRouter()
-        vm(sdk, router, torDecisionRepository = decisions, useTor = true)
-        runCurrent()
-        val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
-        val challenge = assertNotNull(sheet.authorizationId)
-        decisions.set("fixture-owner", useTor = false, authorizationId = "other-attempt")
-        runCurrent()
-        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
-
-        decisions.set("fixture-owner", useTor = false, authorizationId = challenge)
-        runCurrent()
-        decisions.set("fixture-owner", useTor = false, authorizationId = challenge)
-        runCurrent()
-        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
-        assertIs<MigrationSuccessArgs>(router.replacedRoutes.single())
-    }
-
-    @Test
-    fun aGenericRetryAfterDirectFailureUsesTor() = runTest {
-        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } returns
-                TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
-            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) } throws
-                IllegalStateException("synthetic ambiguous SDK result")
-        }
-        val genericError = io.mockk.slot<co.electriccoin.zcash.ui.common.model.LceContent.Error>()
-        val errorMapper = mockk<ErrorMapperUseCase> {
-            every { mapToState(capture(genericError), any(), any(), any(), any(), any(), any(), any()) } returns
-                mockk(relaxed = true)
-        }
-        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
-        val router = FakeNavigationRouter()
-        val vm = vm(sdk, router, torDecisionRepository = decisions, useTor = true, errorStateMapper = errorMapper)
-        backgroundScope.launch { vm.state.collect {} }
-        runCurrent()
-        val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
-        decisions.set("fixture-owner", useTor = false, authorizationId = assertNotNull(sheet.authorizationId))
-        runCurrent()
-
-        genericError.captured.restart()
-        runCurrent()
-
-        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
-        coVerify(exactly = 2) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) }
-    }
-
-    @Test
-    fun aDirectApprovalAdmitsAtMostOneNativeEntryWhenNothingIsDue() = runTest {
-        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
-            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } returns
-                TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
-            coEvery { executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) } returns
-                TransferAttemptOutcome.NothingDue
-        }
-        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
-        val router = FakeNavigationRouter()
-        vm(sdk, router, torDecisionRepository = decisions, useTor = true)
-        runCurrent()
-        val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
-
-        decisions.set("fixture-owner", useTor = false, authorizationId = assertNotNull(sheet.authorizationId))
-        advanceUntilIdle()
-
-        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
-    }
-
-    @Test
     fun anOldSendingRouteWithoutItsLiveGrantNeverEntersTheSdk() = runTest {
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
         val router = FakeNavigationRouter()
@@ -418,23 +334,6 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
         runCurrent()
 
         coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
-    }
-
-    @Test
-    fun otherAccountDecisionDoesNotOverrideTorOrConsumeTheChoice() = runTest {
-        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
-        coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
-            TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new("txid".toByteArray())))
-        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
-        decisions.set("other-owner", useTor = false)
-
-        vm(sdk = sdk, router = FakeNavigationRouter(), torDecisionRepository = decisions, useTor = true)
-        advanceUntilIdle()
-
-        coVerify(exactly = 1) {
-            sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
-        }
-        assertEquals("other-owner", decisions.decision.value?.accountKeyId)
     }
 
     @Test
@@ -509,8 +408,7 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
 
             val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
             assertEquals("fixture-owner", sheet.accountKeyId)
-            assertNotNull(sheet.authorizationId)
-        }
+            }
 
 }
 
@@ -724,37 +622,6 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
     }
 
     @Test
-    fun directChoiceFromBoundTorFailureCannotBroadcastTheReplacementTransfer() = runTest {
-        val (target, accounts) = recoveryOwner()
-        val authorization = MigrationSendAuthorization()
-        val args = authorization.issue(target, MigrationBroadcastRecovery.legacy) { true }
-        val entry = ActiveNavigationEntry("sending", null)
-        val router = FakeNavigationRouter().apply { activeEntry.value = entry }
-        val decisions = PendingMigrationTorFailureDecisionRepositoryImpl()
-        val sdk = recoverySdk(nextTransferId = 1L)
-        coEvery { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), true) } returns
-            TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = true))
-        vm(
-            sdk, router, torDecisionRepository = decisions, useTor = true, args = args, accounts = accounts,
-            sourceEntryId = entry.id, sendAuthorization = authorization,
-        )
-        runCurrent()
-
-        val showSheet = assertIs<NavigationCommand.Forward>(router.stagedResults.single().buildCommand())
-        val sheet = assertIs<MigrationTorFailureArgs>(showSheet.routes.single())
-        router.activeEntry.value = ActiveNavigationEntry("tor-failure", null)
-        coEvery { sdk.nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(2L), null)
-        decisions.set(args.accountKeyId, useTor = false, authorizationId = assertNotNull(sheet.authorizationId))
-        runCurrent()
-        router.activeEntry.value = entry
-        advanceUntilIdle()
-
-        assertNull(decisions.decision.value)
-        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
-        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
-    }
-
-    @Test
     fun recoveryRetryDoesNotSendAfterAccountSwitch() = runTest {
         val (args, accounts) = recoveryOwner(selected = false)
         val sdk = recoverySdk(nextTransferId = 1L)
@@ -824,10 +691,6 @@ abstract class MigrationSendingFixture {
     protected fun vm(
         sdk: OrchardMigrationSdk,
         router: FakeNavigationRouter,
-        torDecisionRepository: PendingMigrationTorFailureDecisionRepository =
-            mockk {
-                every { decision } returns MutableStateFlow(null)
-            },
         pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider = recoveryStorage(),
         useTor: Boolean = false,
         quietWindowReady: Boolean = true,
@@ -867,7 +730,6 @@ abstract class MigrationSendingFixture {
             mockk<IsMigrationTorEnabledStorageProvider> {
                 coEvery { this@mockk.get(args.accountKeyId) } returns useTor
             },
-        pendingMigrationTorFailureDecisionRepository = torDecisionRepository,
         pendingMigrationTorFailureStorageProvider = pendingMigrationTorFailureStorageProvider,
         migrationDriveOnce = migrationDriveOnce,
         submissionTransport = fixtureSubmissionTransport { sdk },

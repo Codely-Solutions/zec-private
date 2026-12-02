@@ -505,8 +505,7 @@ private fun previewCustomServerTorState() =
 
 private fun previewTorFailureState() =
     MigrationTorFailureState(
-        onContinueWithoutTor = {},
-        onTryAgain = {},
+        onReturnToProgress = {},
         onBack = {},
     )
 

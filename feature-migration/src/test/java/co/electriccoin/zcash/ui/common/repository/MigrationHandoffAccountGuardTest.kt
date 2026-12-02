@@ -81,19 +81,4 @@ class MigrationHandoffAccountGuardTest {
         assertSame(schedule, repo.get("accountA"))
     }
 
-    @Test
-    fun consumingAnOldTorDecisionPreservesTheReplacement() {
-        val repo = PendingMigrationTorFailureDecisionRepositoryImpl()
-        repo.set("accountA", false)
-        val first = checkNotNull(repo.decision.value)
-        assertEquals("accountA", first.accountKeyId)
-        assertEquals(false, first.useTor)
-        repo.set("accountB", true)
-        val second = checkNotNull(repo.decision.value)
-        assertEquals(false, repo.consume(first))
-        assertEquals("accountB", second.accountKeyId)
-        assertEquals(true, second.useTor)
-        assertEquals(true, repo.consume(second))
-        assertNull(repo.decision.value)
-    }
 }

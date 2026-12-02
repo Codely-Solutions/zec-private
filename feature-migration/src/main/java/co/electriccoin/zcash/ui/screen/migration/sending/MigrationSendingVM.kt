@@ -2,7 +2,6 @@ package co.electriccoin.zcash.ui.screen.migration.sending
 
 import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
 import cash.z.ecc.android.sdk.NetworkPrivacyOptions
 import cash.z.ecc.android.sdk.MigrationTransferState
@@ -28,7 +27,6 @@ import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
-import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
@@ -47,13 +45,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withContext
-import java.util.UUID
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 class MigrationSendingVM(
@@ -63,7 +56,6 @@ class MigrationSendingVM(
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
     private val isMigrationTorEnabledStorageProvider: IsMigrationTorEnabledStorageProvider,
-    private val pendingMigrationTorFailureDecisionRepository: PendingMigrationTorFailureDecisionRepository,
     private val pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider,
     private val migrationDriveOnce: MigrationDriveOnce,
     private val submissionTransport: MigrationSubmissionTransport,
@@ -76,7 +68,6 @@ class MigrationSendingVM(
     private val authorization = sourceEntryId?.let { sendAuthorization.take(args) }
     private val canOperate: (() -> Boolean)? =
         if (sourceEntryId == null) ({ true }) else authorization?.permits
-    private var fallbackId: String? = null
 
     private data class Submission(
         val outcome: TransferAttemptOutcome?,
@@ -109,26 +100,6 @@ class MigrationSendingVM(
     }
 
     init {
-        pendingMigrationTorFailureDecisionRepository.decision
-            .filterNotNull()
-            .filter { decision ->
-                fallbackId != null && decision.accountKeyId == args.accountKeyId &&
-                    decision.authorizationId == fallbackId
-            }
-            .onEach { decision ->
-                if (sourceEntryId != null) {
-                    navigationRouter.activeEntry.first { it?.id == sourceEntryId && it.hostResumed }
-                }
-                if (pendingMigrationTorFailureDecisionRepository.consume(decision)) {
-                    fallbackId = null
-                    var hasDirectConsent = true
-                    sendLce.execute {
-                        val useDirect = hasDirectConsent && !decision.useTor
-                        hasDirectConsent = false
-                        sendOnce(useTor = !useDirect, directConsent = useDirect)
-                    }
-                }
-            }.launchIn(viewModelScope)
         send()
     }
 
@@ -171,7 +142,7 @@ class MigrationSendingVM(
         super.onCleared()
     }
 
-    private suspend fun sendOnce(useTor: Boolean, directConsent: Boolean = false) {
+    private suspend fun sendOnce(useTor: Boolean) {
         val sdk = if (navigationRouter.awaitAuthorizedEntry(sourceEntryId, canOperate)) {
             getOrchardMigrationSdk(args.accountKeyId)
         } else {
@@ -181,7 +152,7 @@ class MigrationSendingVM(
             failure.value = SendFailure.NotReady
             return
         }
-        val submission = sendWhenIdle(useTor, singleEntry = directConsent)
+        val submission = sendWhenIdle(useTor)
         when (val o = submission.outcome) {
             is TransferAttemptOutcome.Executed -> {
                 when (val r = o.result) {
@@ -189,14 +160,10 @@ class MigrationSendingVM(
                         submission.successCommand(args, r)
                     }
 
-                    // A NetworkError whose failure is specifically Tor-attributable is routed to its own
-                    // sheet (offering "continue without Tor") instead of the generic "Couldn't Send" one,
-                    // since the fix (drop Tor) differs from a real network outage.
+                    // The SDK chooses its pending row at entry. Retry through the saved migration route.
                     is TransferResult.NetworkError -> {
-                        if (r.isTorFailure && !directConsent) {
-                            val token = UUID.randomUUID().toString()
-                            fallbackId = token
-                            openResult(MigrationTorFailureArgs(args.accountKeyId, token))
+                        if (r.isTorFailure) {
+                            openResult(MigrationTorFailureArgs(args.accountKeyId))
                         } else {
                             failure.value = SendFailure.Engine(r)
                         }
@@ -224,15 +191,12 @@ class MigrationSendingVM(
         }
     }
 
-    private suspend fun sendWhenIdle(
-        useTor: Boolean,
-        singleEntry: Boolean,
-    ): Submission {
+    private suspend fun sendWhenIdle(useTor: Boolean): Submission {
         repeat(SEND_MAX_ATTEMPTS) { attempt ->
             if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
             val execution = migrationDriveOnce.withExclusiveAccess(args.accountKeyId) {
                 // The whole readiness loop holds exclusive access, including when no send is due.
-                Result.success(sendReadinessLoop(useTor, singleEntry))
+                Result.success(sendReadinessLoop(useTor))
             }
             if (execution != null) return execution.getOrThrow()
         }
@@ -243,10 +207,7 @@ class MigrationSendingVM(
      * Runs under [MigrationDriveOnce.withExclusiveAccess] so the background driver cannot
      * interleave with a retry or advance its proposed transfer.
      */
-    private suspend fun sendReadinessLoop(
-        useTor: Boolean,
-        singleEntry: Boolean,
-    ): Submission {
+    private suspend fun sendReadinessLoop(useTor: Boolean): Submission {
         var outcome: TransferAttemptOutcome? = null
         var allMined = false
         var reviewedTransferConfirmed = true
@@ -271,7 +232,6 @@ class MigrationSendingVM(
                     allMined = submitted.allMined
                     reviewedTransferConfirmed = submitted.reviewedTransferConfirmed
                     outcome = result
-                    canRetry = !singleEntry
                     logAttempt(attempt + 1, result)
                 }
             }
