@@ -236,16 +236,29 @@ class MigrationNotifier(
      *
      * @param accountKeyId storage-key id ([toStorageKeyId]) of the migrating account.
      */
-    fun notifyMigrationTorFailure(accountKeyId: String) {
+    fun notifyMigrationTorFailure(accountKeyId: String) = notifyBroadcastRecovery(
+        accountKeyId,
+        R.string.migration_notification_torFailureTitle,
+        R.string.migration_notification_torFailureText,
+    )
+
+    fun notifyMigrationRecoveryRequired(accountKeyId: String) = notifyBroadcastRecovery(
+        accountKeyId,
+        R.string.migration_notification_actionRequiredTitle,
+        R.string.migration_notification_manualConfirmationGeneric,
+    )
+
+    private fun notifyBroadcastRecovery(accountKeyId: String, title: Int, text: Int) {
         val notification =
             NotificationCompat
                 .Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_alert_circle)
-                .setContentTitle(context.getString(R.string.migration_notification_torFailureTitle))
-                .setContentText(context.getString(R.string.migration_notification_torFailureText))
+                .setContentTitle(context.getString(title))
+                .setContentText(context.getString(text))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(mainActivityIntent(accountKeyId))
                 .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
                 .build()
 
         NotificationManagerCompat.from(context).notify(accountKeyId, NOTIFICATION_ID_TOR_FAILURE, notification)

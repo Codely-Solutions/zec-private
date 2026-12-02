@@ -439,6 +439,7 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
             val router = FakeNavigationRouter()
             val drive = mockk<MigrationDriveOnce>(relaxed = true) {
                 every { permitsForeground("fixture-owner") } returns true
+                coEvery { confirmsRecovery(sdk, result, null) } returns true
                 coEvery { withExclusiveAccess<Any?>("fixture-owner", any()) } coAnswers {
                     secondArg<suspend () -> Any?>().invoke()
                 }
@@ -447,7 +448,7 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
             vm(sdk = sdk, router = router, migrationDriveOnce = drive)
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { drive.recordCrossingOutcome("fixture-owner", result) }
+            coVerify(exactly = 1) { drive.recordCrossingOutcome("fixture-owner", result, recoveryResolved = true) }
         }
 
     @Test
@@ -655,7 +656,8 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
             coEvery { mayBroadcastCrossing(sdk) } returns true
             coEvery { armBroadcastRecovery(args.accountKeyId, any(), previous) } returns armed
             coEvery { restoreRecoveryIfUnsubmitted(args.accountKeyId, armed, previous) } returns Unit
-            coEvery { recordCrossingOutcome(args.accountKeyId, any(), armed) } returns Unit
+            coEvery { confirmsRecovery(sdk, TransferAttemptOutcome.NothingDue, armed) } returns false
+            coEvery { recordCrossingOutcome(args.accountKeyId, any(), armed, false) } returns Unit
         }
         coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns TransferAttemptOutcome.NothingDue
         vm(sdk, FakeNavigationRouter(), args = args, accounts = accounts, migrationDriveOnce = drive)
@@ -663,6 +665,22 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
 
         coVerify(atLeast = 1) { sdk.executeNextPendingTransfer(any(), any()) }
         coVerify(atLeast = 1) { drive.restoreRecoveryIfUnsubmitted(args.accountKeyId, armed, previous) }
+    }
+
+    @Test
+    fun aGenericSuccessReturnsToProgressWhenTheReviewedRowIsUnconfirmed() = runTest {
+        val (args, accounts) = recoveryOwner()
+        val sdk = recoverySdk(nextTransferId = 1L)
+        coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
+            TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new(ByteArray(32))))
+        val router = FakeNavigationRouter()
+        val schedule = mockk<ScheduleNextMigrationWindowUseCase>(relaxed = true)
+        vm(sdk, router, args = args, accounts = accounts, scheduleNextMigrationWindow = schedule)
+        advanceUntilIdle()
+
+        assertEquals(1, router.backCount)
+        assertTrue(router.replacedRoutes.isEmpty())
+        coVerify(exactly = 0) { schedule(any(), any()) }
     }
 
     @Test
@@ -810,7 +828,11 @@ abstract class MigrationSendingFixture {
                 coEvery { mayBroadcastCrossing(sdk) } returns quietWindowReady
                 coEvery { armBroadcastRecovery(any(), any(), any()) } returns MigrationBroadcastRecovery.legacy
                 coEvery { restoreRecoveryIfUnsubmitted(any(), any(), any()) } returns Unit
-                coEvery { recordCrossingOutcome(any(), any(), any()) } returns Unit
+                coEvery { confirmsRecovery(any(), any(), any()) } answers {
+                    val result = secondArg<TransferAttemptOutcome>() as? TransferAttemptOutcome.Executed
+                    thirdArg<MigrationBroadcastRecovery?>() == null && result?.result is TransferResult.Success
+                }
+                coEvery { recordCrossingOutcome(any(), any(), any(), any()) } returns Unit
                 coEvery { recordTorFailure(any(), any()) } returns Unit
                 coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
                     secondArg<suspend () -> Any?>().invoke()

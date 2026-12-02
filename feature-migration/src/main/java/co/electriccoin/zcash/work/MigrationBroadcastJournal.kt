@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.work
 
 import cash.z.ecc.android.sdk.MigrationTransferState
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
@@ -50,6 +51,17 @@ internal class MigrationBroadcastJournal(private val storage: PendingMigrationTo
             }
         }
     }
+
+    @Suppress("TooGenericExceptionCaught") // Evidence can be refreshed later while the held record remains intact.
+    suspend fun observesSent(sdk: OrchardMigrationSdk, recovery: MigrationBroadcastRecovery): Boolean =
+        try {
+            recovery.isResolved(sdk.getMigrationTransferStates())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            migrationLog("Could not verify the held migration transfer (" + e.javaClass.simpleName + ").")
+            false
+        }
 
     @Suppress("TooGenericExceptionCaught") // A failed update leaves the durable state authoritative.
     private suspend fun update(block: suspend () -> Unit) {

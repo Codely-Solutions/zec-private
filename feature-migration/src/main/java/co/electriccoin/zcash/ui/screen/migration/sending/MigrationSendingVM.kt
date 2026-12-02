@@ -78,7 +78,19 @@ class MigrationSendingVM(
         if (sourceEntryId == null) ({ true }) else authorization?.permits
     private var fallbackId: String? = null
 
-    private data class Submission(val outcome: TransferAttemptOutcome?, val allMined: Boolean)
+    private data class Submission(
+        val outcome: TransferAttemptOutcome?,
+        val allMined: Boolean,
+        val reviewedTransferConfirmed: Boolean = true,
+    ) {
+        fun successCommand(args: MigrationSendingArgs, result: TransferResult.Success): NavigationCommand = when {
+            !reviewedTransferConfirmed -> NavigationCommand.Back
+            allMined -> NavigationCommand.Replace(listOf(MigrationCompleteArgs(accountKeyId = args.accountKeyId)))
+            // The SDK does not bind its returned transaction ID to the reviewed transfer.
+            args.isRecoveryRetry -> NavigationCommand.Back
+            else -> NavigationCommand.Replace(listOf(MigrationSuccessArgs(result.txId.txIdString())))
+        }
+    }
 
     private data class RetryTarget(val row: MigrationTransferState, val recovery: MigrationBroadcastRecovery)
 
@@ -150,8 +162,8 @@ class MigrationSendingVM(
         navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
     }
 
-    private fun openResult(route: Any, replace: Boolean = false) = navigationRouter.stageResultFrom(sourceEntryId) {
-        if (replace) NavigationCommand.Replace(listOf(route)) else NavigationCommand.Forward(listOf(route))
+    private fun openResult(route: Any) = navigationRouter.stageResultFrom(sourceEntryId) {
+        NavigationCommand.Forward(listOf(route))
     }
 
     override fun onCleared() {
@@ -173,10 +185,8 @@ class MigrationSendingVM(
         when (val o = submission.outcome) {
             is TransferAttemptOutcome.Executed -> {
                 when (val r = o.result) {
-                    is TransferResult.Success -> {
-                        val route = if (submission.allMined) MigrationCompleteArgs(accountKeyId = args.accountKeyId)
-                        else MigrationSuccessArgs(r.txId.txIdString())
-                        openResult(route, replace = true)
+                    is TransferResult.Success -> navigationRouter.stageResultFrom(sourceEntryId) {
+                        submission.successCommand(args, r)
                     }
 
                     // A NetworkError whose failure is specifically Tor-attributable is routed to its own
@@ -239,6 +249,7 @@ class MigrationSendingVM(
     ): Submission {
         var outcome: TransferAttemptOutcome? = null
         var allMined = false
+        var reviewedTransferConfirmed = true
         var attempt = 0
         var canRetry = true
         while (canRetry && outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS) {
@@ -258,6 +269,7 @@ class MigrationSendingVM(
                 }
                 submitted?.outcome?.also { result ->
                     allMined = submitted.allMined
+                    reviewedTransferConfirmed = submitted.reviewedTransferConfirmed
                     outcome = result
                     canRetry = !singleEntry
                     logAttempt(attempt + 1, result)
@@ -265,7 +277,7 @@ class MigrationSendingVM(
             }
             attempt++
         }
-        return Submission(outcome, allMined)
+        return Submission(outcome, allMined, reviewedTransferConfirmed)
     }
 
     private suspend fun executeReviewedBroadcast(
@@ -289,15 +301,18 @@ class MigrationSendingVM(
                 if (result !is TransferAttemptOutcome.Executed && recovery != null) {
                     migrationDriveOnce.restoreRecoveryIfUnsubmitted(args.accountKeyId, recovery, previous)
                 }
-                migrationDriveOnce.recordCrossingOutcome(args.accountKeyId, result, recovery)
                 val transfer = (result as? TransferAttemptOutcome.Executed)?.result
+                val confirmed = migrationDriveOnce.confirmsRecovery(sdk, result, recovery)
+                migrationDriveOnce.recordCrossingOutcome(
+                    args.accountKeyId, result, recovery, recoveryResolved = confirmed,
+                )
                 if (transfer is TransferResult.NetworkError && transfer.isTorFailure) {
                     migrationDriveOnce.recordTorFailure(args.accountKeyId, recovery)
                 }
-                val allMined = transfer is TransferResult.Success && migrationFollowUp("schedule next transfer") {
+                val allMined = confirmed && migrationFollowUp("schedule next transfer") {
                     scheduleNextMigrationWindow(args.accountKeyId, sdk)
                 } == true
-                Submission(result, allMined)
+                Submission(result, allMined, confirmed)
             } else {
                 null
             }

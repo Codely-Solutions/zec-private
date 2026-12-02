@@ -154,7 +154,14 @@ class MigrationDecisionBoundaryTest {
         val originalRequest = MigrationDriveOnce.captureRecoveryPlan("other-owner")
         val unrelatedRequest = MigrationDriveOnce.captureRecoveryPlan(owner)
         val outcome = TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new(ByteArray(32))))
-        drive.recordCrossingOutcome("other-owner", outcome, MigrationBroadcastRecovery.legacy)
+        val held = MigrationBroadcastRecovery.begin(
+            MigrationTransferState(
+                id = 7, isTransfer = true, isSent = false, isProved = true,
+                scheduledHeight = 100, anchorBoundaryHeight = null,
+            ),
+        )
+        coEvery { pending.readRecovery("other-owner") } returns held
+        drive.recordCrossingOutcome("other-owner", outcome, held, recoveryResolved = true)
         assertFalse(originalRequest())
         assertTrue(unrelatedRequest())
         coVerify(exactly = 1) { pending.writeRecovery("other-owner", null) }
@@ -678,8 +685,12 @@ class MigrationBroadcastJournalTest {
             }
             coEvery { getMigrationTransferStates() } answers { readout }
             coEvery { privacySyncBufferDuration() } returns 15.seconds
-            coEvery { executeNextPendingTransfer(any(), true) } returns
+            coEvery { executeNextPendingTransfer(any(), true) } answers {
+                readout = MigrationTransferStates(
+                    listOf(original.copy(isSent = true), successor.copy(isSent = true)), 20L,
+                )
                 TransferAttemptOutcome.Executed(TransferResult.Success(txId))
+            }
         }
         val activity = mockk<LastNetworkActivityStorageProvider>(relaxed = true) {
             coEvery { get() } returns Instant.EPOCH
@@ -799,14 +810,51 @@ class MigrationBroadcastJournalTest {
                     result,
                 )
             }
-            val drive = torDrive(sync, sdk, pending, mockk(relaxed = true))
+            val notifier = mockk<MigrationNotifier>(relaxed = true)
+            val drive = torDrive(sync, sdk, pending, notifier)
 
             drive.run(sdk, owner)
 
             assertTrue(written?.permitsRetry(row) == true && written?.submissionUncertain == true)
             assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
+            verify(exactly = 1) { notifier.notifyMigrationRecoveryRequired(owner) }
             coVerify(exactly = 2) { sdk.executeNextPendingTransfer(any(), any()) }
         }
+    }
+
+    @Test
+    fun genericSuccessOnAnotherRowDoesNotResolveTheHeldTransfer() = runTest {
+        val owner = "unconfirmed-broadcast-owner"
+        val held = crossing(7)
+        val other = crossing(8)
+        var readout = MigrationTransferStates(listOf(held, other), 20L)
+        var recovery: MigrationBroadcastRecovery? = null
+        val pending = mockk<PendingMigrationTorFailureStorageProvider> {
+            coEvery { readRecovery(owner) } answers { recovery }
+            coEvery { writeRecovery(owner, any()) } answers { recovery = secondArg() }
+        }
+        val sync = mockk<Synchronizer> {
+            every { status } returns MutableStateFlow(Synchronizer.Status.STOPPED)
+        }
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(held.id), null)
+            coEvery { getMigrationTransferStates() } answers { readout }
+            coEvery { privacySyncBufferDuration() } returns 15.seconds
+            coEvery { executeNextPendingTransfer(any(), true) } answers {
+                readout = MigrationTransferStates(listOf(held, other.copy(isSent = true)), 20L)
+                TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new(ByteArray(32))))
+            }
+        }
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        val drive = torDrive(sync, sdk, pending, notifier)
+
+        assertIs<DriveOnceResult.NextWake>(drive.run(sdk, owner))
+        assertTrue(recovery?.permitsRetry(held) == true && recovery?.submissionUncertain == true)
+        coVerify(exactly = 0) { pending.writeRecovery(owner, null) }
+        verify(exactly = 0) { notifier.notifyMigrationComplete(owner) }
+        assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
+        verify(exactly = 1) { notifier.notifyMigrationRecoveryRequired(owner) }
+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
     }
 
     @Test

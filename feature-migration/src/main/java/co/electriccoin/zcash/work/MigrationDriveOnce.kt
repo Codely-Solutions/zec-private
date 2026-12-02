@@ -400,19 +400,27 @@ class MigrationDriveOnce(
         accountKeyId: String,
         outcome: TransferAttemptOutcome,
         recovery: MigrationBroadcastRecovery? = null,
+        recoveryResolved: Boolean = false,
     ) {
-        if (outcome is TransferAttemptOutcome.Executed) {
-            migrationTransferStateRepository.clear(accountKeyId)
-            if (outcome.result is TransferResult.Success) {
-                retireRecoveryPlan(accountKeyId)
-                if (recovery != null) {
-                    migrationNotifier.cancelTorFailure(accountKeyId)
-                    clearPendingTorFailure(accountKeyId, recovery.id)
-                }
-                recordNetworkActivity()
+        if (outcome !is TransferAttemptOutcome.Executed) return
+        migrationTransferStateRepository.clear(accountKeyId)
+        if (outcome.result !is TransferResult.Success) return
+        if (recovery == null || recoveryResolved) {
+            retireRecoveryPlan(accountKeyId)
+            if (recovery != null) {
+                migrationNotifier.cancelTorFailure(accountKeyId)
+                clearPendingTorFailure(accountKeyId, recovery.id)
             }
         }
+        recordNetworkActivity()
     }
+
+    internal suspend fun confirmsRecovery(
+        sdk: OrchardMigrationSdk,
+        outcome: TransferAttemptOutcome,
+        recovery: MigrationBroadcastRecovery?,
+    ): Boolean = (outcome as? TransferAttemptOutcome.Executed)?.result is TransferResult.Success &&
+        (recovery == null || broadcastJournal.observesSent(sdk, recovery))
 
     internal suspend fun armBroadcastRecovery(
         accountKeyId: String,
@@ -460,7 +468,13 @@ class MigrationDriveOnce(
         val states = sdk.getMigrationTransferStates()
         val recovery = pendingMigrationTorFailureStorageProvider.readRecovery(accountKeyId)
         if (recovery != null) {
-            if (!recovery.isResolved(states)) return DriveOnceResult.Terminal
+            if (!recovery.isResolved(states)) {
+                val due = states?.retryBroadcastRow(transferId)
+                if (due != null && recovery.permitsRetry(due) && permitsForeground(accountKeyId)) {
+                    migrationNotifier.notifyMigrationRecoveryRequired(accountKeyId)
+                }
+                return DriveOnceResult.Terminal
+            }
             migrationNotifier.cancelTorFailure(accountKeyId)
             clearPendingTorFailure(accountKeyId, recovery.id)
         }
@@ -520,26 +534,33 @@ class MigrationDriveOnce(
                 scheduleNextWake(sdk, accountKeyId, floor = REARM_FLOOR)
             }
 
-            is TransferAttemptOutcome.Executed -> {
-                withContext(NonCancellable) {
-                    recordCrossingOutcome(accountKeyId, outcome, recovery)
-                    val result = outcome.result
-                    when {
-                        result is TransferResult.NetworkError && result.isTorFailure ->
-                            recordTorFailure(accountKeyId, recovery)
-                        attempt.canClearAfter(result) -> recovery?.let {
-                            clearPendingTorFailure(accountKeyId, it.id)
-                        }
-                    }
-                }
-                handleExecuted(
-                    sdk,
-                    accountKeyId,
-                    outcome.result,
-                    snapshotBefore,
-                    sentWasPrep = nextCandidate?.isTransfer == false,
-                )
+            is TransferAttemptOutcome.Executed -> finishScheduledBroadcast(
+                sdk, attempt, outcome, snapshotBefore, sentWasPrep = nextCandidate?.isTransfer == false,
+            )
+        }
+    }
+
+    private suspend fun finishScheduledBroadcast(
+        sdk: OrchardMigrationSdk,
+        attempt: ScheduledBroadcast,
+        outcome: TransferAttemptOutcome.Executed,
+        snapshotBefore: LiveMigrationSnapshot?,
+        sentWasPrep: Boolean,
+    ): DriveOnceResult {
+        val owner = attempt.owner
+        val recovery = attempt.recovery
+        val result = outcome.result
+        withContext(NonCancellable) {
+            recordCrossingOutcome(owner, outcome, recovery, attempt.recoveryResolved)
+            when {
+                result is TransferResult.NetworkError && result.isTorFailure -> recordTorFailure(owner, recovery)
+                attempt.canClearAfter(result) -> recovery?.let { clearPendingTorFailure(owner, it.id) }
             }
+        }
+        return if (result is TransferResult.Success && recovery != null && !attempt.recoveryResolved) {
+            scheduleNextWake(sdk, owner, floor = REARM_FLOOR)
+        } else {
+            handleExecuted(sdk, owner, result, snapshotBefore, sentWasPrep)
         }
     }
 
@@ -552,7 +573,7 @@ class MigrationDriveOnce(
                 !permitsForeground(attempt.owner)
             ) return@submit TransferAttemptOutcome.NothingDue
             val previous = attempt.recovery
-            val row = if (attempt.useTor) attempt.findRow(sdk) else null
+            val row = attempt.findRowForTor(sdk)
             if (attempt.useTor && row == null) return@submit TransferAttemptOutcome.NothingDue
             try {
                 currentCoroutineContext().ensureActive()
@@ -568,7 +589,10 @@ class MigrationDriveOnce(
                 if (!quiet || !permitsForeground(attempt.owner)) return@submit TransferAttemptOutcome.NothingDue
                 attempt.calledNative = true
                 sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = attempt.useTor), useEstimatedTip = true)
-                    .also(attempt::observe)
+                    .also { outcome ->
+                        attempt.observe(outcome)
+                        attempt.recoveryResolved = confirmsRecovery(sdk, outcome, attempt.recovery)
+                    }
             } finally {
                 val armed = attempt.recovery
                 if (!attempt.calledNative && armed != null) {
@@ -866,6 +890,7 @@ private class ScheduledBroadcast(val owner: String, val transferId: Long, val us
     var replanned = false
     var recovery: MigrationBroadcastRecovery? = null
     var calledNative = false
+    var recoveryResolved = false
     var unresolvedSubmission = false
         private set
 
@@ -873,10 +898,12 @@ private class ScheduledBroadcast(val owner: String, val transferId: Long, val us
 
     fun canClearAfter(result: TransferResult): Boolean = result !is TransferResult.Success && !unresolvedSubmission
 
-    suspend fun findRow(sdk: OrchardMigrationSdk): MigrationTransferState? =
-        sdk.getMigrationTransferStates()
+    suspend fun findRowForTor(sdk: OrchardMigrationSdk): MigrationTransferState? {
+        if (!useTor) return null
+        return sdk.getMigrationTransferStates()
             ?.retryBroadcastRow(transferId)
             ?.takeUnless { recovery?.permitsRetry(it) == false }
+    }
 
     fun observe(outcome: TransferAttemptOutcome) {
         if (outcome is TransferAttemptOutcome.Executed && outcome.result is TransferResult.NetworkError) {
