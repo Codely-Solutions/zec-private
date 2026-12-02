@@ -71,7 +71,11 @@ interface SynchronizerProvider {
     fun resetSynchronizer()
 }
 
-data class EngineFailure(val engine: Synchronizer, val failure: SynchronizerError)
+data class EngineFailure(
+    val engine: Synchronizer,
+    val failure: SynchronizerError,
+    val episode: Any = Any(),
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SynchronizerProviderImpl(
@@ -251,7 +255,12 @@ class SynchronizerProviderImpl(
         // Update retry authority in the SDK callback. UI collection may be scheduled later.
         fun recordFailure(failure: SynchronizerError) {
             engineError.update { previous ->
-                if (isCurrentEngine(synchronizer)) EngineFailure(synchronizer, failure) else previous
+                if (isCurrentEngine(synchronizer)) {
+                    val episode = previous?.takeIf { it.engine === synchronizer }?.episode ?: Any()
+                    EngineFailure(synchronizer, failure, episode)
+                } else {
+                    previous
+                }
             }
         }
         synchronizer.onProcessorErrorHandler = { error ->

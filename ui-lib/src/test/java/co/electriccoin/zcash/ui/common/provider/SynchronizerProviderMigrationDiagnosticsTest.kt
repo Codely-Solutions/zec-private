@@ -67,6 +67,7 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         assertSame(engine, second.engine)
         assertSame(engine, second.failure.origin?.get())
         assertNotSame(first.failure, second.failure)
+        assertSame(first.episode, second.episode)
 
         assertSame(second.failure, provider.error.value)
         checkNotNull(resolved)()
@@ -74,6 +75,8 @@ class SynchronizerProviderMigrationDiagnosticsTest {
         assertSame(second.failure, provider.error.value)
         runCurrent()
         assertNull(provider.error.value)
+        notify(IOException("Independent failure"))
+        assertNotSame(first.episode, checkNotNull(provider.currentEngineFailure).episode)
     }
 
     @Test

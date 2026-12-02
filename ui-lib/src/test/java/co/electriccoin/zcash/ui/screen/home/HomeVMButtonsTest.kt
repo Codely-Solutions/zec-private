@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.home
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavBackStackEntry
 import co.electriccoin.lightwallet.client.model.ResponseException
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -20,6 +21,7 @@ import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.provider.EngineFailure
 import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
 import co.electriccoin.zcash.ui.common.usecase.GetHomeMessageUseCase
 import co.electriccoin.zcash.ui.common.usecase.IsRestoreSuccessDialogVisibleUseCase
@@ -32,6 +34,7 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.error.SyncErrorArgs
+import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -151,47 +154,93 @@ class HomeVMButtonsTest {
         val observer = router.registerEntryObserver()
         val home = ActiveNavigationEntry("home", null)
         val cover = ActiveNavigationEntry("sync-error", null)
-        val opened = mutableListOf<SyncErrorArgs>()
+        val opened = mutableListOf<Any>()
+        val restoreVisible = MutableStateFlow(false)
+        var authority: EngineFailure? = null
+        var resolveAtDelivery = false
         val homeBackstack = mockk<NavBackStackEntry> { every { id } returns home.id }
         backgroundScope.launch {
             router.observePipeline().collect { command ->
                 val current = homeBackstack.takeIf { router.activeEntry.value?.id == home.id }
                 val owned = assertIs<CustomNavigationCommand>(command).block(current) as? NavigationCommand.ForEntry
                 if (owned != null && owned.isStillAllowed()) {
-                    val forward = assertIs<NavigationCommand.Forward>(owned.buildCommand())
-                    opened += assertIs<SyncErrorArgs>(forward.routes.single())
-                    observer.update(cover)
-                    owned.acknowledge(true)
+                    if (resolveAtDelivery) authority = null
+                    val forward = owned.buildCommand() as? NavigationCommand.Forward
+                    if (forward != null) {
+                        opened += forward.routes.single()
+                        observer.update(cover)
+                    }
+                    owned.acknowledge(forward != null)
                 }
             }
         }
-        val homeVM = vm(MutableStateFlow(null), messages = messages, router = router, sourceEntryId = home.id)
+        val engine = mockk<Synchronizer>()
         val error = mockk<ResponseException> { every { code } returns 503 }
+        fun reportFailure() {
+            val failure = SynchronizerError.Processor(error)
+            authority = EngineFailure(engine, failure, authority?.episode ?: Any())
+            messages.value = HomeMessageData.Error(failure)
+        }
+        val homeVM = vm(
+            MutableStateFlow(null), messages = messages, router = router,
+            sourceEntryId = home.id, currentFailure = { authority }, restoreVisible = restoreVisible,
+        )
         try {
-            backgroundScope.launch { homeVM.uiLifecyclePipeline.collect {} }
+            val homeCollector = backgroundScope.launch { homeVM.uiLifecyclePipeline.collect {} }
             observer.update(home.copy(hostResumed = false))
-            messages.value = HomeMessageData.Error(SynchronizerError.Processor(error))
+            reportFailure()
             runCurrent()
             assertEquals(0, opened.size)
 
+            authority = null // The banner still contains the old error.
             observer.update(home)
             runCurrent()
+            assertEquals(0, opened.size)
+
+            resolveAtDelivery = true
+            reportFailure()
+            runCurrent()
+            assertEquals(0, opened.size)
+
+            resolveAtDelivery = false
+            reportFailure()
+            runCurrent()
             assertEquals(1, opened.size)
+            assertIs<SyncErrorArgs>(opened.single())
             repeat(3) {
                 advanceTimeBy(1_100)
-                messages.value = HomeMessageData.Error(SynchronizerError.Processor(error))
+                reportFailure()
                 runCurrent()
             }
             assertEquals(1, opened.size)
 
+            messages.value = HomeMessageData.Disconnected
+            runCurrent()
             observer.update(home)
+            reportFailure()
             runCurrent()
             assertEquals(1, opened.size)
+
+            homeCollector.cancel()
+            observer.update(cover)
+            advanceTimeBy(1_100)
+            authority = null
             messages.value = null
+            reportFailure()
             runCurrent()
-            messages.value = HomeMessageData.Error(SynchronizerError.Processor(error))
+            observer.update(home)
+            backgroundScope.launch { homeVM.uiLifecyclePipeline.collect {} }
             runCurrent()
             assertEquals(2, opened.size)
+            assertIs<SyncErrorArgs>(opened.last())
+
+            restoreVisible.value = true
+            runCurrent()
+            assertEquals(2, opened.size)
+            observer.update(home)
+            runCurrent()
+            assertEquals(3, opened.size)
+            assertIs<KeepOpenArgs>(opened.last())
         } finally {
             observer.close()
             homeVM.viewModelScope.cancel()
@@ -209,17 +258,20 @@ class HomeVMButtonsTest {
         messages: Flow<HomeMessageData?> = flowOf(null),
         router: NavigationRouter = mockk(relaxed = true),
         sourceEntryId: String? = null,
+        currentFailure: () -> EngineFailure? = { null },
+        restoreVisible: Flow<Boolean> = flowOf(false),
     ) = HomeVM(
         getHomeMessage =
             mockk<GetHomeMessageUseCase> {
                 every { observe() } returns messages
+                every { currentEngineFailure } answers { currentFailure() }
             },
         shieldFundsInfoProvider =
             mockk<ShieldFundsInfoProvider> {
                 every { observe() } returns flowOf(false)
             },
         isRestoreSuccessDialogVisible = mockk<IsRestoreSuccessDialogVisibleUseCase> {
-            every { observe() } returns flowOf(false)
+            every { observe() } returns restoreVisible
         },
         navigationRouter = router,
         shieldFundsFromMessage = mockk(relaxed = true),

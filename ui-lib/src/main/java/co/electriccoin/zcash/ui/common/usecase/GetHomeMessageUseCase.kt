@@ -56,6 +56,8 @@ class GetHomeMessageUseCase(
     private val votingHomeMessageSource: VotingHomeMessageSource,
     private val synchronizerProvider: SynchronizerProvider,
 ) {
+    internal val currentEngineFailure get() = synchronizerProvider.currentEngineFailure
+
     @OptIn(FlowPreview::class)
     fun observe(): Flow<HomeMessageData?> =
         combine(

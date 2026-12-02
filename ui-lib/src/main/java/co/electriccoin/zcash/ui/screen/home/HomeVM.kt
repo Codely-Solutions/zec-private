@@ -70,7 +70,7 @@ import kotlin.time.Duration.Companion.seconds
 
 @Suppress("TooManyFunctions")
 class HomeVM(
-    getHomeMessage: GetHomeMessageUseCase,
+    private val getHomeMessage: GetHomeMessageUseCase,
     shieldFundsInfoProvider: ShieldFundsInfoProvider,
     isRestoreSuccessDialogVisible: IsRestoreSuccessDialogVisibleUseCase,
     private val navigationRouter: NavigationRouter,
@@ -93,7 +93,7 @@ class HomeVM(
         super.onCleared()
     }
 
-    private var hasSyncErrorBeenShown = false
+    private var shownSyncFailureEpisode: Any? = null
     private var hasRestoreSuccessBeenShown = false
     private var hasAttemptedPendingVotingRouteRecovery = false
     private var hasRecoveredPendingVotingRoute = false
@@ -126,7 +126,7 @@ class HomeVM(
             initialValue = null
         )
 
-    private val isRestoreDialogVisible: Flow<Boolean?> =
+    private val isRestoreDialogVisible =
         isRestoreSuccessDialogVisible
             .observe()
             .stateIn(
@@ -184,10 +184,8 @@ class HomeVM(
 
             showSyncErrorOnce(message, activeEntry)
 
-            if (!hasRecoveredPendingVotingRoute && isRestoreVisible == true && !hasRestoreSuccessBeenShown) {
-                hasRestoreSuccessBeenShown = true
-                navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.RESTORE))
-            }
+            val ownsHome = sourceEntryId == null || activeEntry?.id == sourceEntryId
+            if (ownsHome && isRestoreVisible == true) showRestoreSuccess(activeEntry)
         }.map { }
             .stateIn(
                 scope = viewModelScope,
@@ -196,17 +194,33 @@ class HomeVM(
             )
 
     private suspend fun showSyncErrorOnce(message: HomeMessageData?, activeEntry: ActiveNavigationEntry?) {
-        val error = (message as? HomeMessageData.Error)?.synchronizerError?.takeIf(navigateToError::isSyncError)
-        val fromHome = sourceEntryId == null || activeEntry?.id == sourceEntryId
-        if (error == null) {
-            hasSyncErrorBeenShown = false
-        } else if (fromHome && !hasSyncErrorBeenShown && navigationRouter.isForegroundAtEntry(sourceEntryId)) {
-            hasSyncErrorBeenShown = navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
-                messageData.value === message &&
-                    navigationRouter.isAtActivation(activeEntry, continuousForeground = true)
-            }) {
-                NavigationCommand.Forward(listOf(navigateToError.stage(ErrorArgs.SyncError(error))))
-            }
+        val error = (message as? HomeMessageData.Error)?.synchronizerError
+        val observed = getHomeMessage.currentEngineFailure
+            ?.takeIf { it.failure === error && navigateToError.isSyncError(it.failure) } ?: return
+        val ownsHome = sourceEntryId == null || activeEntry?.id == sourceEntryId
+        if (!ownsHome || shownSyncFailureEpisode === observed.episode ||
+            !navigationRouter.isForegroundAtEntry(sourceEntryId)
+        ) return
+
+        val shown = navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
+            messageData.value === message && navigationRouter.isAtActivation(activeEntry, continuousForeground = true)
+        }) {
+            val current = getHomeMessage.currentEngineFailure
+                ?.takeIf { it.episode === observed.episode && navigateToError.isSyncError(it.failure) }
+                ?: return@commitFrom null
+            NavigationCommand.Forward(listOf(navigateToError.stage(ErrorArgs.SyncError(current.failure))))
+        }
+        if (shown) shownSyncFailureEpisode = observed.episode
+    }
+
+    private suspend fun showRestoreSuccess(activeEntry: ActiveNavigationEntry?) {
+        if (hasRecoveredPendingVotingRoute || hasRestoreSuccessBeenShown) return
+        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
+        hasRestoreSuccessBeenShown = navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
+            isRestoreDialogVisible.value == true &&
+                navigationRouter.isAtActivation(activeEntry, continuousForeground = true)
+        }) {
+            NavigationCommand.Forward(listOf(KeepOpenArgs(KeepOpenFlow.RESTORE)))
         }
     }
 
