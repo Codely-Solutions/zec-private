@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccountAlreadyExistsExcepti
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccountImportException
 import co.electriccoin.zcash.ui.common.model.ViewOnlyPendingImportMissingException
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.PendingViewOnlyImport
@@ -60,7 +61,8 @@ class ImportViewOnlyAccountUseCaseTest {
     private val wallet = WalletWriteAccess()
     private val sdk = mockk<Synchronizer>()
     private val activeSdk = MutableStateFlow<Synchronizer?>(sdk)
-    private val walletEnrollment = ViewOnlyAccountFixtures.enrollmentAccess(wallet, activeSdk)
+    private val transport = WalletTransportAccess()
+    private val walletEnrollment = ViewOnlyAccountFixtures.enrollmentAccess(wallet, activeSdk, transport)
 
     private val created = mockk<Account> { every { accountUuid } returns ViewOnlyAccountFixtures.viewOnlyUuid }
 
@@ -84,6 +86,37 @@ class ImportViewOnlyAccountUseCaseTest {
             metadataRepository,
             walletEnrollment,
         )
+
+    @Test
+    fun busyEndpointKeepsThePendingImportForAnExplicitRetry() = runTest {
+        val requested = pending(name = "Savings")
+        repository.set(requested)
+        val entered = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val operation = launch {
+            transport.withStableEndpoint {
+                entered.complete(Unit)
+                finish.await()
+            }
+        }
+        entered.await()
+
+        try {
+            assertFailsWith<IllegalStateException> { useCase() }
+            assertTrue(repository.get() === requested)
+            coVerify(exactly = 0) { accountDataSource.importViewOnlyAccount(any(), any(), any(), any()) }
+            verify(exactly = 0) { synchronizerProvider.resetSynchronizer() }
+            verify(exactly = 0) { navigationRouter.forward(any()) }
+        } finally {
+            finish.complete(Unit)
+            operation.join()
+        }
+
+        useCase()
+        coVerify(exactly = 1) { accountDataSource.importViewOnlyAccount(sdk, any(), "Savings", null) }
+        verify(exactly = 1) { synchronizerProvider.resetSynchronizer() }
+        verify(exactly = 1) { navigationRouter.forward(ImportedVKArgs) }
+    }
 
     @Test
     fun walletResetCanFinishWhenTheSdkIsUnavailableAndOldEnrollmentCannotUseItsReplacement() = runTest {

@@ -57,6 +57,20 @@ class WalletEnrollmentAccessTest {
     }
 
     @Test
+    fun rebuildEnrollmentDefersWhileRetainedBroadcastAllowsBindingOnlyEnrollment() = runTest {
+        val drained = transport.whileOperating { it.retainUntilDrain() }
+        try {
+            assertFailsWith<WalletEnrollmentBusyException> {
+                enrollment.completeForRebuild(owner) { fail("An active broadcast still owns the engine") }
+            }
+            assertSame(original, enrollment.complete(owner) { it })
+        } finally {
+            drained()
+        }
+        assertSame(original, enrollment.completeForRebuild(owner) { it })
+    }
+
+    @Test
     fun anEnteredEnrollmentKeepsItsEndpointUntilItFinishes() = runTest {
         val entered = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()

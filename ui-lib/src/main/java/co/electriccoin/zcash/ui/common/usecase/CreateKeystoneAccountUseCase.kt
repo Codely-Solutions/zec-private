@@ -27,8 +27,8 @@ class CreateKeystoneAccountUseCase(
         account: ZcashAccount,
         birthday: BlockHeight? = null,
         isCurrent: () -> Boolean,
-    ): KeystoneEnrollmentSession.Imported? = walletEnrollment.complete(pending.owner) { synchronizer ->
-        if (!isCurrent()) return@complete null
+    ): KeystoneEnrollmentSession.Imported? = walletEnrollment.completeForRebuild(pending.owner) { synchronizer ->
+        if (!isCurrent()) return@completeForRebuild null
         val imported = pending.imported.value ?: KeystoneEnrollmentSession.Imported(
             account = accountDataSource.importKeystoneAccount(
                 synchronizer = synchronizer,

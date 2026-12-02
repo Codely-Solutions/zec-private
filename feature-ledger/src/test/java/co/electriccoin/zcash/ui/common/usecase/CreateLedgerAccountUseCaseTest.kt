@@ -30,6 +30,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +77,41 @@ class CreateLedgerAccountUseCaseTest {
 
         assertNull(importer.committedBirthday())
         assertNull(displayed.last())
+    }
+
+    @Test
+    fun enrollmentLeavesThePairingIntactWhileAnotherOperationOwnsTheEndpoint() = runTest {
+        val accounts = accountDataSource()
+        val pairings = LedgerPairingRepositoryImpl().apply { set(mockk(), enrollment.owner) }
+        val pairing = pairings.get()
+        val synchronizer = mockk<SynchronizerProvider>(relaxed = true)
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val create = CreateLedgerAccountUseCase(accounts, pairings, synchronizer, router, enrollment.access)
+        val entered = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val operation = launch {
+            enrollment.transport.withStableEndpoint {
+                entered.complete(Unit)
+                finish.await()
+            }
+        }
+        entered.await()
+
+        try {
+            assertFailsWith<IllegalStateException> { create(birthday = null) }
+            assertSame(pairing, pairings.get())
+            coVerify(exactly = 0) { accounts.importLedgerAccount(any(), any(), any()) }
+            verify(exactly = 0) { synchronizer.resetSynchronizer() }
+            verify(exactly = 0) { router.forward(*anyVararg()) }
+        } finally {
+            finish.complete(Unit)
+            operation.join()
+        }
+
+        create(birthday = null)
+        coVerify(exactly = 1) { accounts.importLedgerAccount(any(), any(), null) }
+        verify(exactly = 1) { synchronizer.resetSynchronizer() }
+        verify(exactly = 1) { router.forward(LedgerConnectedArgs) }
     }
 
     @Test

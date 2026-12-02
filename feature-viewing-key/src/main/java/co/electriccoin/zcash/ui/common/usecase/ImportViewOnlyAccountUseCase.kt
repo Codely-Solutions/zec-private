@@ -73,7 +73,7 @@ internal class ImportViewOnlyAccountUseCase(
             pendingImportRepository.replace(pending, null)
             throw ViewOnlyPendingImportMissingException()
         }
-        val route = walletEnrollment.complete(enrollment) { synchronizer ->
+        val route = walletEnrollment.completeForRebuild(enrollment) { synchronizer ->
             if (pendingImportRepository.get() === pending) {
                 importAndSelect(pending, enrollment, synchronizer)
             } else {

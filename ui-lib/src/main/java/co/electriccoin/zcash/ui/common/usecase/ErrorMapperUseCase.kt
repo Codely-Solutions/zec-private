@@ -9,7 +9,9 @@ import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedExceptio
 import co.electriccoin.zcash.ui.common.model.LceContent
 import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.model.errorCopy
+import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentBusyException
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
+import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -59,6 +61,20 @@ class ErrorMapperUseCase(
         @DrawableRes icon: Int? = null,
         supportWithoutDiagnostics: Boolean = false,
     ): LceError.BottomSheet {
+        if (error.cause is WalletEnrollmentBusyException) {
+            return LceError.BottomSheet(
+                ZashiConfirmationState(
+                    icon = R.drawable.ic_reset_zashi_warning,
+                    title = stringRes(R.string.wallet_enrollment_busy_title),
+                    message = stringRes(R.string.server_selection_wallet_busy),
+                    primaryAction = ButtonState(
+                        text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_close),
+                        onClick = error.dismiss,
+                    ),
+                    onBack = error.dismiss,
+                )
+            )
+        }
         val unsupported = (error.cause as? AccountOperationUnsupportedException)?.kind?.errorCopy(viewOnlyContent)
         val isMigrationPaused = error.cause.isMigrationPausedUntilNetworkUpgrade()
         val isMigrationTipUnavailable = error.cause.isMigrationWalletTipUnavailable()

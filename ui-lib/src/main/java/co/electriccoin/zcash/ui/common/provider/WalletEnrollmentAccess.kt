@@ -29,22 +29,37 @@ class WalletEnrollmentAccess(
      * its receipt use the same SDK instance. Wallet reset and app endpoint changes wait for them.
      */
     suspend fun <T> complete(token: WalletEnrollmentToken, block: suspend (Synchronizer) -> T): T? {
-        if (!permits(token) || transportGate?.inputSuspended == true) return null
-        return transportAccess.whileOperating {
-            walletWriteAccess.withSdkRecovery(token.wallet) {
-                currentCoroutineContext().ensureActive()
-                withContext(NonCancellable) {
-                    val sdk = walletCoordinator.synchronizer.value?.takeIf {
-                        !transportAccess.isRetired(it) && synchronizerProvider.isCurrentEngine(it)
-                    }
-                    checkNotNull(sdk) { "The wallet is connecting. Try again when it is ready." }
-                    if (permits(token) && transportGate?.inputSuspended != true) block(sdk) else null
-                }
+        if (!canAdmit(token)) return null
+        return transportAccess.whileOperating { completeOnCurrentEngine(token, block) }
+    }
+
+    /** Imports that can rebuild the SDK need an exclusive turn before any SDK or wallet write. */
+    suspend fun <T> completeForRebuild(token: WalletEnrollmentToken, block: suspend (Synchronizer) -> T): T? {
+        if (!canAdmit(token)) return null
+        val admitted = transportAccess.ifIdleSwitch { Result.success(completeOnCurrentEngine(token, block)) }
+        if (admitted == null && canAdmit(token)) throw WalletEnrollmentBusyException()
+        return admitted?.getOrThrow()
+    }
+
+    private fun canAdmit(token: WalletEnrollmentToken) =
+        permits(token) && transportGate?.inputSuspended != true
+
+    private suspend fun <T> completeOnCurrentEngine(
+        token: WalletEnrollmentToken,
+        block: suspend (Synchronizer) -> T,
+    ): T? = walletWriteAccess.withSdkRecovery(token.wallet) {
+        currentCoroutineContext().ensureActive()
+        if (!canAdmit(token)) return@withSdkRecovery null
+        withContext(NonCancellable) {
+            val sdk = walletCoordinator.synchronizer.value?.takeIf {
+                !transportAccess.isRetired(it) && synchronizerProvider.isCurrentEngine(it)
             }
+            checkNotNull(sdk) { "The wallet is connecting. Try again when it is ready." }
+            if (canAdmit(token)) block(sdk) else null
         }
     }
 
-    /** Call during [complete] for writes that also use the general wallet write fence. */
+    /** Call during enrollment for writes that also use the general wallet write fence. */
     suspend fun <T> write(token: WalletEnrollmentToken, block: suspend () -> T): T? =
         walletWriteAccess.write(token.wallet) { if (permits(token)) block() else null }
 
@@ -52,3 +67,5 @@ class WalletEnrollmentAccess(
     suspend fun <T> stage(token: WalletEnrollmentToken, block: () -> T): T? =
         walletWriteAccess.withSdkRecovery(token.wallet) { if (permits(token)) block() else null }
 }
+
+internal class WalletEnrollmentBusyException : IllegalStateException("A wallet operation is still running")

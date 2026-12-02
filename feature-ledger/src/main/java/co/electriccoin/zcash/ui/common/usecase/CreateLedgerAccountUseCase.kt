@@ -49,7 +49,7 @@ class CreateLedgerAccountUseCase(
         mutex.withLock {
             if (ledgerPairingRepository.get() !== pairing) return
             if (ledgerPairingRepository.importedAccount(pairing)?.let { it.birthday != birthday } == true) return
-            val route = walletEnrollment.complete(owner) { sync ->
+            val route = walletEnrollment.completeForRebuild(owner) { sync ->
                 if (ledgerPairingRepository.owner(pairing) == owner) {
                     importAndSelect(sync, pairing, birthday, owner)
                 } else {

@@ -35,12 +35,15 @@ import co.electriccoin.zcash.ui.R as UiR
  * behave as in the app.
  */
 internal object EditAccountFixtures {
-    fun enrollmentAccess(wallet: WalletWriteAccess = WalletWriteAccess()): WalletEnrollmentAccess {
+    fun enrollmentAccess(
+        wallet: WalletWriteAccess = WalletWriteAccess(),
+        transport: WalletTransportAccess = WalletTransportAccess(),
+    ): WalletEnrollmentAccess {
         val sdk = MutableStateFlow<Synchronizer?>(mockk())
         return WalletEnrollmentAccess(
             wallet,
             mockk<WalletCoordinator> { every { synchronizer } returns sdk },
-            WalletTransportAccess(),
+            transport,
             mockk<SynchronizerProvider> {
                 every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === sdk.value }
             },

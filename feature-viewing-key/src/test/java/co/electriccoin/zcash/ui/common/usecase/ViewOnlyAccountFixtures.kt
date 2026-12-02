@@ -33,10 +33,11 @@ internal object ViewOnlyAccountFixtures {
     fun enrollmentAccess(
         wallet: WalletWriteAccess = WalletWriteAccess(),
         sdk: StateFlow<Synchronizer?> = MutableStateFlow(mockk<Synchronizer>()),
+        transport: WalletTransportAccess = WalletTransportAccess(),
     ) = WalletEnrollmentAccess(
         wallet,
         mockk<WalletCoordinator> { every { synchronizer } returns sdk },
-        WalletTransportAccess(),
+        transport,
         mockk<SynchronizerProvider> {
             every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === sdk.value }
         },

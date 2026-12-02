@@ -12,10 +12,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 internal class LedgerEnrollmentFixture(val sdk: Synchronizer = mockk(relaxed = true)) {
     val wallet = WalletWriteAccess()
+    val transport = WalletTransportAccess()
     val access = WalletEnrollmentAccess(
         wallet,
         mockk<WalletCoordinator> { every { synchronizer } returns MutableStateFlow<Synchronizer?>(sdk) },
-        WalletTransportAccess(),
+        transport,
         mockk<SynchronizerProvider> { every { isCurrentEngine(sdk) } returns true },
     )
     val owner = checkNotNull(access.capture())

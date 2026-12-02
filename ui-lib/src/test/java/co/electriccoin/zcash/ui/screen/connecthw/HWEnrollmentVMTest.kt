@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.CreateHWWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneAccountUseCase
@@ -453,6 +454,53 @@ class HWEnrollmentVMTest {
                 importing.complete(Unit)
             }
         }
+
+    @Test
+    fun keystoneEnrollmentShowsDismissibleBusyStateAndCanBeRetriedExplicitly() = runTest {
+        val created = mockk<Account>()
+        val accountDataSource = mockk<AccountDataSource> {
+            coEvery { importKeystoneAccount(any(), any(), any(), any(), null) } returns created
+            coEvery { selectAccount(created) } returns Unit
+        }
+        val synchronizer = mockk<SynchronizerProvider>(relaxed = true)
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val transport = WalletTransportAccess()
+        val access = EditAccountFixtures.enrollmentAccess(transport = transport)
+        val session = KeystoneEnrollmentSession(access)
+        val accounts = mockk<ZcashAccounts>(relaxed = true) {
+            every { accounts } returns listOf(mockk(relaxed = true))
+        }
+        val enrollment = HWWalletEnrollment.Keystone(EditAccountFixtures.startKeystone(session, accounts))
+        val createAccount = CreateHWWalletAccountUseCase(
+            session, CreateKeystoneAccountUseCase(accountDataSource, synchronizer, access),
+            mockk(), mockk(), router,
+        )
+        val question = newOrActiveVM(enrollment, createAccount, router)
+        collect { question.state.collect { } }
+
+        val releaseBroadcast = transport.whileOperating { it.retainUntilDrain() }
+        try {
+            assertNotNull(question.state.value.content).newDevice.onClick()
+            runCurrent()
+
+            val busy = (question.state.value.error as LceError.BottomSheet).state
+            assertEquals(stringRes(R.string.wallet_enrollment_busy_title), busy.title)
+            assertNull(busy.secondaryAction)
+            busy.primaryAction.onClick()
+            runCurrent()
+            assertNull(question.state.value.error)
+            coVerify(exactly = 0) { accountDataSource.importKeystoneAccount(any(), any(), any(), any(), any()) }
+            verify(exactly = 0) { synchronizer.resetSynchronizer() }
+        } finally {
+            releaseBroadcast()
+        }
+
+        assertNotNull(question.state.value.content).newDevice.onClick()
+        runCurrent()
+        coVerify(exactly = 1) { accountDataSource.importKeystoneAccount(any(), any(), any(), any(), null) }
+        verify(exactly = 1) { synchronizer.resetSynchronizer() }
+        verify(exactly = 1) { router.replaceFrom(ScanKeystoneSignInRequest::class, KeystoneConnectedArgs) }
+    }
 
     @Test
     fun retryingKeystoneFromTheTipKeepsTheCommittedBirthdayAcrossBackAndOlderCallbacks() =
