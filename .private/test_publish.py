@@ -1270,6 +1270,34 @@ class PublishMetadataTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Public latest release redirect differs'):
                 verify.latest(tag)
 
+    def test_rate_limited_public_discovery_retries_canonical_redirect_propagation(self):
+        import verify_public_release as verify
+
+        previous = 'v3.19.0-private.38'
+        expected = 'v3.19.0-private.39'
+        public_tag = verify.PUBLIC + '/releases/tag/'
+        record = {'tag_name': expected}
+        rate_limit = HTTPError('https://api.github.com', 429, 'rate limited', {}, None)
+        for urls, succeeds in (([previous, expected], True), ([previous] * 3, False)):
+            response = MagicMock()
+            response.__enter__.return_value.geturl.side_effect = [public_tag + tag for tag in urls]
+            with (
+                self.subTest(succeeds=succeeds),
+                patch.object(verify, 'public_read', side_effect=rate_limit),
+                patch.object(verify, 'urlopen', return_value=response),
+                patch.object(verify, 'gh', return_value=record) as metadata,
+                patch.object(verify.time, 'sleep') as sleep,
+            ):
+                if succeeds:
+                    self.assertEqual(verify.latest(expected), (record, 'public-latest-redirect-and-read-only-api'))
+                    metadata.assert_called_once_with('releases/latest')
+                    sleep.assert_called_once_with(5)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'discovery has not reached'):
+                        verify.latest(expected)
+                    metadata.assert_not_called()
+                    self.assertEqual(sleep.call_count, 2)
+
     def test_public_verifier_requires_exact_checksum_asset_bytes(self):
         import verify_public_release as verify
         from release_metadata import checksum_bytes

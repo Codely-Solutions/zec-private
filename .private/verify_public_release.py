@@ -61,8 +61,10 @@ def latest(tag):
             request = Request(f'{PUBLIC}/releases/latest', headers={'User-Agent': 'ZEC-Private-release-verifier'})
             with urlopen(request, timeout=30) as response:
                 public_url = response.geturl()
-            require(public_url == f'{PUBLIC}/releases/tag/{tag}', 'Public latest release redirect differs')
-            value = gh('releases/latest')
+            prefix = f'{PUBLIC}/releases/tag/'
+            require(re.fullmatch(re.escape(prefix) + r'v[0-9]+\.[0-9]+\.[0-9]+-private\.[1-9][0-9]*', public_url),
+                    'Public latest release redirect differs')
+            value = gh('releases/latest') if public_url == prefix + tag else {}
             route = 'public-latest-redirect-and-read-only-api'
         if value.get('tag_name') == tag:
             return value, route
