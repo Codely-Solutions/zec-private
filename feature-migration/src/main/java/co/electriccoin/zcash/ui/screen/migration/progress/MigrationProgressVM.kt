@@ -188,7 +188,9 @@ class MigrationProgressVM(
                 current != null && current.hostResumed && current.hostActivation == origin.hostActivation
             }
             navigationRouter.stageResultFrom(origin.id, canNavigate) {
-                val authorized = sendAuthorization.issue(target, recovery) { ownsHostVisit() && permits() }
+                val authorized = sendAuthorization.issue(target, recovery, walletActionAccess.changes) {
+                    ownsHostVisit() && permits()
+                }
                 NavigationCommand.Forward(listOf(authorized))
             }
         }

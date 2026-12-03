@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.migration.sending
 
 import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
 import cash.z.ecc.android.sdk.NetworkPrivacyOptions
 import cash.z.ecc.android.sdk.MigrationTransferState
@@ -43,10 +44,13 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import co.electriccoin.zcash.ui.design.R as DesignR
 
@@ -67,6 +71,8 @@ class MigrationSendingVM(
     private val sendLce = mutableLce<Unit>()
     private val failure = MutableStateFlow<SendFailure?>(null)
     private val authorization = sourceEntryId?.let { sendAuthorization.take(args) }
+    private val authorizationChanges = authorization?.changes ?: flowOf(Unit)
+    private var enteredNative = false
     private val canOperate: (() -> Boolean)? =
         if (sourceEntryId == null) ({ true }) else authorization?.permits
 
@@ -104,6 +110,16 @@ class MigrationSendingVM(
     }
 
     init {
+        viewModelScope.launch {
+            combine(authorizationChanges, navigationRouter.activeEntry, sendLce.state) { _, _, current ->
+                current.error
+            }.collect { error ->
+                if (error != null && !enteredNative && !error.isCurrent()) {
+                    failure.value = SendFailure.AuthorizationLost
+                    error.dismiss()
+                }
+            }
+        }
         send()
     }
 
@@ -132,7 +148,10 @@ class MigrationSendingVM(
         }.withLce(sendLce, errorStateMapper::mapToState)
             .stateIn(this)
 
-    private fun send() = sendLce.execute { sendOnce() }
+    private fun send() = sendLce.execute(permitsRetry = { canOperate?.invoke() == true }) {
+        enteredNative = false
+        sendOnce()
+    }
 
     fun onBack() = sendLce.guardLoading {
         if (failure.value == SendFailure.AuthorizationLost) {
@@ -144,29 +163,37 @@ class MigrationSendingVM(
         }
     }
 
-    private fun openResult(route: Any) = navigationRouter.stageResultFrom(sourceEntryId) {
-        NavigationCommand.Forward(listOf(route))
-    }
-
     override fun onCleared() {
         navigationRouter.discardResultFrom(sourceEntryId)
         super.onCleared()
     }
 
+    @Suppress("TooGenericExceptionCaught") // Only pre-entry errors from an expired review become authorization loss.
     private suspend fun sendOnce() {
-        if (!navigationRouter.awaitAuthorizedEntry(sourceEntryId, canOperate)) {
+        val permits = canOperate
+        if (permits == null || !navigationRouter.awaitAuthorizedEntry(sourceEntryId, permits, authorizationChanges)) {
             failure.value = SendFailure.AuthorizationLost
             return
         }
-        val sdk = getOrchardMigrationSdk(args.accountKeyId)
-        val allowed = canOperate?.invoke() == true
-        if (!allowed || sdk == null) {
-            failure.value = if (allowed) SendFailure.NotReady else SendFailure.AuthorizationLost
-            return
+        val submission = try {
+            val sdk = getOrchardMigrationSdk.fromHydratedAccounts(args.accountKeyId)
+            if (sdk == null || !permits()) {
+                null
+            } else {
+                val useTor = isMigrationTorEnabledStorageProvider.get(args.accountKeyId)
+                if (permits()) sendWhenIdle(useTor) else null
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (enteredNative || permits()) throw e
+            null
         }
-        val useTor = isMigrationTorEnabledStorageProvider.get(args.accountKeyId)
-        val submission = sendWhenIdle(useTor)
-        when (val o = submission.outcome) {
+        showOutcome(submission, permits)
+    }
+
+    private suspend fun showOutcome(submission: Submission?, permits: () -> Boolean) {
+        when (val o = submission?.outcome) {
             is TransferAttemptOutcome.Executed -> {
                 when (val r = o.result) {
                     is TransferResult.Success -> navigationRouter.stageResultFrom(sourceEntryId) {
@@ -176,7 +203,9 @@ class MigrationSendingVM(
                     // The SDK chooses its pending row at entry. Retry through the saved migration route.
                     is TransferResult.NetworkError -> {
                         if (r.isTorFailure) {
-                            openResult(MigrationTorFailureArgs(args.accountKeyId))
+                            navigationRouter.stageResultFrom(sourceEntryId) {
+                                NavigationCommand.Forward(listOf(MigrationTorFailureArgs(args.accountKeyId)))
+                            }
                         } else {
                             failure.value = SendFailure.Engine(r)
                         }
@@ -196,10 +225,10 @@ class MigrationSendingVM(
             // that was never going to attempt a network send in the first place.
             // The foreground sync + Lane A hook will prove it; the user can retry later.
             else -> {
-                failure.value = if (!canOperate()) {
+                failure.value = if (!permits()) {
                     SendFailure.AuthorizationLost
                 } else {
-                    if (!args.isRecoveryRetry) {
+                    if (submission != null && !args.isRecoveryRetry) {
                         pendingMigrationTorFailureStorageProvider.store(args.accountKeyId, false)
                     }
                     SendFailure.NotReady
@@ -239,10 +268,14 @@ class MigrationSendingVM(
                 if (!canRetry || !migrationDriveOnce.mayBroadcastFor(args, currentSdk)) {
                     return@submit null
                 }
-                currentCoroutineContext().ensureActive()
+                val caller = currentCoroutineContext()
+                caller.ensureActive()
                 val submitted = withContext(NonCancellable) {
                     MigrationDriveOnce.withActiveBroadcast(args.accountKeyId) {
-                        executeReviewedBroadcast(currentSdk, target, useTor)
+                        executeReviewedBroadcast(currentSdk, target, useTor) {
+                            caller.ensureActive()
+                            enteredNative = true
+                        }
                     }
                 }
                 submitted?.outcome?.also { result ->
@@ -261,6 +294,7 @@ class MigrationSendingVM(
         sdk: OrchardMigrationSdk,
         target: RetryTarget?,
         useTor: Boolean,
+        beforeNativeEntry: () -> Unit,
     ): Submission? {
         if (!canEnterSend()) return null
         val previous = target?.recovery
@@ -271,6 +305,7 @@ class MigrationSendingVM(
         return try {
             val quiet = recovery == null || migrationDriveOnce.mayBroadcastCrossing(sdk)
             if (quiet && canEnterSend()) {
+                beforeNativeEntry()
                 entered = true
                 val result = sdk.executeNextPendingTransfer(
                     NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true,
@@ -347,11 +382,13 @@ private fun logAttempt(attempt: Int, result: TransferAttemptOutcome) {
 
 private suspend fun NavigationRouter.awaitAuthorizedEntry(
     entryId: String?,
-    permits: (() -> Boolean)?,
+    permits: () -> Boolean,
+    authorizationChanges: Flow<Unit>,
 ): Boolean {
-    if (permits?.invoke() != true) return false
+    if (!permits()) return false
     if (entryId != null && !isForegroundAtEntry(entryId)) {
-        activeEntry.first { !permits() || (it?.id == entryId && it.hostResumed) }
+        combine(activeEntry, authorizationChanges) { entry, _ -> entry }
+            .first { !permits() || (it?.id == entryId && it.hostResumed) }
     }
     return permits()
 }

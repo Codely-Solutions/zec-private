@@ -229,7 +229,10 @@ class MigrationProgressVMTest {
                 resolver,
                 legacyRecovery(owner),
                 sourceEntryId = origin.id,
-                walletActionAccess = mockk { coEvery { capture(account) } returns { true } },
+                walletActionAccess = mockk {
+                    coEvery { capture(account) } returns { true }
+                    every { changes } returns flowOf(Unit)
+                },
                 sendAuthorization = authorization,
             )
             val observation = backgroundScope.launch { vm.state.collect {} }

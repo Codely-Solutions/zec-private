@@ -48,6 +48,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
@@ -57,6 +58,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import java.io.IOException
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.test.AfterTest
@@ -436,6 +438,126 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
     }
 
     @Test
+    fun providerErrorAfterRevocationReturnsToReviewWithoutOfferingRetry() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val router = FakeNavigationRouter().apply {
+            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
+        }
+        var permitted = true
+        val authorization = MigrationSendAuthorization()
+        val (args, accounts) = recoveryOwner()
+        val reviewed = authorization.issue(args, MigrationBroadcastRecovery.legacy) { permitted }
+        val pending = recoveryStorage()
+        val vm = vm(
+            sdk, router, args = reviewed, accounts = accounts, sourceEntryId = "send",
+            sendAuthorization = authorization, pendingMigrationTorFailureStorageProvider = pending,
+            readTor = {
+                permitted = false
+                throw IOException("Synthetic Tor preference read failure")
+            },
+        )
+        val collectJob = launch { vm.state.collect {} }
+        advanceUntilIdle()
+
+        val failure = assertNotNull(vm.state.value.content?.failureSheet)
+        assertNull(vm.state.value.error)
+        assertNull(failure.onRetry)
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+        coVerify(exactly = 0) { pending.writeRecovery(any(), any()) }
+
+        failure.onDismiss()
+        assertEquals(
+            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId))),
+            router.stagedResults.single().buildCommand(),
+        )
+        collectJob.cancel()
+    }
+
+    @Test
+    fun aDisplayedPreparationErrorRetiresWhenTheGrantChanges() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val router = FakeNavigationRouter().apply {
+            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
+        }
+        val changes = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
+        var permitted = true
+        val authorization = MigrationSendAuthorization()
+        val args = authorization.issue(MigrationSendingArgs("fixture-owner"), changes = changes) { permitted }
+        val vm = vm(
+            sdk, router, args = args, sourceEntryId = "send", sendAuthorization = authorization,
+            lookupSdk = { throw IOException("Synthetic SDK lookup failure") },
+        )
+        val collectJob = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.error)
+
+        permitted = false
+        changes.emit(Unit)
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.error)
+        assertNull(assertNotNull(vm.state.value.content?.failureSheet).onRetry)
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+        collectJob.cancel()
+    }
+
+    @Test
+    fun aCoveredSendingVisitStopsWaitingWhenItsGrantExpires() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val changes = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
+        var permitted = true
+        val authorization = MigrationSendAuthorization()
+        val args = authorization.issue(MigrationSendingArgs("fixture-owner"), changes = changes) { permitted }
+        val router = FakeNavigationRouter().apply {
+            activeEntry.value = ActiveNavigationEntry("cover", "AnotherRoute")
+        }
+        val vm = vm(
+            sdk, router, args = args, sourceEntryId = "send", sendAuthorization = authorization,
+            lookupSdk = { error("Covered Sending must not read the SDK") },
+        )
+        val collectJob = launch { vm.state.collect {} }
+        runCurrent()
+        assertTrue(vm.state.value.isLoading)
+
+        permitted = false
+        changes.emit(Unit)
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.error)
+        assertNull(assertNotNull(vm.state.value.content?.failureSheet).onRetry)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun anErrorFromEnteredNativeCodeIsPreservedAfterGrantExpiry() = runTest {
+        var permitted = true
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { executeNextPendingTransfer(any(), any()) } coAnswers {
+                permitted = false
+                throw IOException("Synthetic native failure after entry")
+            }
+        }
+        val router = FakeNavigationRouter().apply {
+            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
+        }
+        val authorization = MigrationSendAuthorization()
+        val args = authorization.issue(MigrationSendingArgs("fixture-owner")) { permitted }
+        val pending = recoveryStorage()
+        val vm = vm(
+            sdk, router, args = args, sourceEntryId = "send", sendAuthorization = authorization,
+            pendingMigrationTorFailureStorageProvider = pending,
+        )
+        val collectJob = launch { vm.state.collect {} }
+        advanceUntilIdle()
+
+        assertNotNull(vm.state.value.error)
+        assertNull(vm.state.value.content?.failureSheet)
+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
+        coVerify(exactly = 0) { pending.writeRecovery(any(), any()) }
+        collectJob.cancel()
+    }
+
+    @Test
     fun acceptedSubmissionRecordsTheOwnerBeforeNavigation() =
         runTest {
             val result = TransferAttemptOutcome.Executed(
@@ -648,6 +770,46 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
     }
 
     @Test
+    fun callerCancellationDuringJournalArmingRestoresTheHoldBeforeNativeEntry() = runTest {
+        val (args, accounts) = recoveryOwner()
+        val sdk = recoverySdk(nextTransferId = 1L)
+        val previous = MigrationBroadcastRecovery.legacy
+        val armed = previous.copy(submissionUncertain = true)
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val drive = mockk<MigrationDriveOnce> {
+            every { permitsForeground(any()) } returns true
+            coEvery { readMigrationDecision(sdk, args.accountKeyId, any(), any()) } coAnswers { sdk.nextStep() }
+            coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
+                secondArg<suspend () -> Any?>().invoke()
+            }
+            coEvery { mayBroadcastCrossing(sdk) } returns true
+            coEvery { armBroadcastRecovery(args.accountKeyId, any(), previous) } coAnswers {
+                started.complete(Unit)
+                finish.await()
+                armed
+            }
+            coEvery { restoreRecoveryIfUnsubmitted(args.accountKeyId, armed, previous) } returns Unit
+        }
+        val authorization = MigrationSendAuthorization()
+        val reviewed = authorization.issue(args, previous) { true }
+        val router = FakeNavigationRouter().apply {
+            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
+        }
+        val vm = vm(
+            sdk, router, args = reviewed, accounts = accounts, migrationDriveOnce = drive,
+            sourceEntryId = "send", sendAuthorization = authorization,
+        )
+        started.await()
+        vm.viewModelScope.cancel()
+        finish.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+        coVerify(exactly = 1) { drive.restoreRecoveryIfUnsubmitted(args.accountKeyId, armed, previous) }
+    }
+
+    @Test
     fun sdkNotReadyLeavesTheOriginalExplicitRecoveryRecord() = runTest {
         val (args, accounts) = recoveryOwner()
         val sdk = recoverySdk(nextTransferId = 1L)
@@ -822,7 +984,7 @@ abstract class MigrationSendingFixture {
         args = args,
         getOrchardMigrationSdk =
             mockk<GetOrchardMigrationSdkUseCase> {
-                coEvery { this@mockk(args.accountKeyId) } coAnswers { lookupSdk() }
+                coEvery { fromHydratedAccounts(args.accountKeyId) } coAnswers { lookupSdk() }
             },
         scheduleNextMigrationWindow = scheduleNextMigrationWindow,
         navigationRouter = router,
