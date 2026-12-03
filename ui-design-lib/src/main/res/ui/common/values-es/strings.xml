@@ -1242,6 +1242,8 @@
     <string name="migrationFailureMessage_invalidNote">La nota de esta transferencia ya se gastó en otro lugar. Reprográmala para planear una nueva.</string>
     <string name="migrationFailureMessage_expired">El anchor de esta transferencia caducó. Reprográmala para planear una nueva.</string>
     <string name="migrationSending_authorizationLost">Vuelve a la migración para revisar esta transferencia de nuevo.</string>
+    <string name="migrationSending_statusUnknownTitle">Estado de la transferencia desconocido</string>
+    <string name="migrationSending_statusUnknownMessage">Consulta el progreso de la migración antes de volver a intentarlo.</string>
     <string name="migrationSending_notReady">Esta transferencia todavía no está lista para enviarse. Inténtalo de nuevo en un momento.</string>
 
     <string name="migrationPreparationDetails_title">Preparar tu saldo</string>

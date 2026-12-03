@@ -25,7 +25,6 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecover
 import co.electriccoin.zcash.ui.common.model.migration.retryBroadcastRow
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
-import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
@@ -123,30 +122,47 @@ class MigrationSendingVM(
         send()
     }
 
+    private val returnToProgress = {
+        navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
+            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId)))
+        }
+    }
+
+    private val retryCurrentFailure: (SendFailure) -> Unit = { expected ->
+        if (failure.value === expected && canOperate?.invoke() == true) {
+            failure.value = null
+            send()
+        }
+    }
+
     val state: StateFlow<LceState<MigrationSendingState>> =
-        combine(sendLce.state, failure) { send, f ->
-            MigrationSendingState(
-                failureSheet =
-                    f?.let {
+        combine(sendLce.state, failure, authorizationChanges, navigationRouter.activeEntry) { send, f, _, _ ->
+            LceState(
+                content = MigrationSendingState(
+                    failureSheet = f?.let {
                         MigrationTransferFailureState(
                             message = it.message(),
-                            onRetry =
-                                if (it == SendFailure.AuthorizationLost) {
-                                    null
-                                } else {
-                                    {
-                                        failure.value = null
-                                        send()
-                                    }
-                                },
+                            onRetry = if (it != SendFailure.AuthorizationLost && canOperate?.invoke() == true) {
+                                { retryCurrentFailure(it) }
+                            } else {
+                                null
+                            },
                             onDismiss = ::onBack,
                         )
                     },
-                onBack = ::onBack,
-                canGoBack = !send.loading,
+                    onBack = ::onBack,
+                    canGoBack = !send.loading,
+                ),
+                isLoading = send.loading,
+                error = send.error?.let { error ->
+                    when {
+                        error.isCurrent() -> errorStateMapper.mapToState(error)
+                        enteredNative -> unknownSubmissionState(returnToProgress)
+                        else -> null
+                    }
+                },
             )
-        }.withLce(sendLce, errorStateMapper::mapToState)
-            .stateIn(this)
+        }.stateIn(this)
 
     private fun send() = sendLce.execute(permitsRetry = { canOperate?.invoke() == true }) {
         enteredNative = false
@@ -154,10 +170,8 @@ class MigrationSendingVM(
     }
 
     fun onBack() = sendLce.guardLoading {
-        if (failure.value == SendFailure.AuthorizationLost) {
-            navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
-                NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId)))
-            }
+        if (failure.value == SendFailure.AuthorizationLost || canOperate?.invoke() != true) {
+            returnToProgress()
         } else {
             navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
         }
@@ -279,6 +293,7 @@ class MigrationSendingVM(
                     }
                 }
                 submitted?.outcome?.also { result ->
+                    if (result !is TransferAttemptOutcome.Executed) enteredNative = false
                     allMined = submitted.allMined
                     reviewedTransferConfirmed = submitted.reviewedTransferConfirmed
                     outcome = result

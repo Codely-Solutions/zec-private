@@ -1383,6 +1383,8 @@
     <string name="migrationFailureMessage_invalidNote">This transfer\'s note was already spent elsewhere. Reschedule to plan a new one.</string>
     <string name="migrationFailureMessage_expired">This transfer\'s anchor expired. Reschedule to plan a new one.</string>
     <string name="migrationSending_authorizationLost">Return to migration to review this transfer again.</string>
+    <string name="migrationSending_statusUnknownTitle">Transfer status unknown</string>
+    <string name="migrationSending_statusUnknownMessage">Check Migration Progress before trying again.</string>
     <string name="migrationSending_notReady">This transfer isn\'t ready to send yet. Please try again in a moment.</string>
 
     <string name="migrationPreparationDetails_title">Prepare Your Balance</string>

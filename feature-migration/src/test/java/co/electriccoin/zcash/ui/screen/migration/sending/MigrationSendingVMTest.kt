@@ -21,6 +21,7 @@ import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
@@ -550,8 +551,22 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
         val collectJob = launch { vm.state.collect {} }
         advanceUntilIdle()
 
-        assertNotNull(vm.state.value.error)
+        val unknown = assertIs<LceError.BottomSheet>(vm.state.value.error).state
+        assertEquals(
+            DesignR.string.migrationSending_statusUnknownTitle,
+            assertIs<StringResource.ByResource>(unknown.title).resource,
+        )
+        assertEquals(
+            DesignR.string.migration_common_progressTitle,
+            assertIs<StringResource.ByResource>(unknown.primaryAction.text).resource,
+        )
+        assertNull(unknown.secondaryAction)
         assertNull(vm.state.value.content?.failureSheet)
+        unknown.primaryAction.onClick()
+        assertEquals(
+            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId))),
+            router.stagedResults.single().buildCommand(),
+        )
         coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
         coVerify(exactly = 0) { pending.writeRecovery(any(), any()) }
         collectJob.cancel()
@@ -635,6 +650,43 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationSendingRecoveryTest : MigrationSendingFixture() {
+    @Test
+    fun aNoSendOutcomeDoesNotMaskRevocationDuringTheNextPreparation() = runTest {
+        var permitted = true
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { executeNextPendingTransfer(any(), any()) } returns TransferAttemptOutcome.NothingDue
+        }
+        val router = FakeNavigationRouter().apply {
+            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
+        }
+        val authorization = MigrationSendAuthorization()
+        val args = authorization.issue(MigrationSendingArgs("fixture-owner")) { permitted }
+        var preparations = 0
+        val vm = vm(
+            sdk, router, args = args, sourceEntryId = "send", sendAuthorization = authorization,
+            submissionSdk = {
+                if (++preparations == 2) {
+                    permitted = false
+                    throw IOException("Synthetic failure preparing the next attempt")
+                }
+                sdk
+            },
+        )
+        val collectJob = launch { vm.state.collect {} }
+        advanceUntilIdle()
+
+        assertEquals(2, preparations)
+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
+        assertNull(vm.state.value.error)
+        val failure = assertNotNull(vm.state.value.content?.failureSheet)
+        assertNull(failure.onRetry)
+        assertEquals(
+            DesignR.string.migrationSending_authorizationLost,
+            assertIs<StringResource.ByResource>(failure.message).resource,
+        )
+        collectJob.cancel()
+    }
+
     @Test
     fun recoveryRetriesTheCurrentTransferOrPreparationUsingTor() = runTest {
         for (isTransfer in listOf(true, false)) {
@@ -980,6 +1032,7 @@ abstract class MigrationSendingFixture {
         errorStateMapper: ErrorMapperUseCase = mockk(relaxed = true),
         readTor: suspend () -> Boolean = { useTor },
         lookupSdk: suspend () -> OrchardMigrationSdk? = { sdk },
+        submissionSdk: suspend () -> OrchardMigrationSdk? = { sdk },
     ) = MigrationSendingVM(
         args = args,
         getOrchardMigrationSdk =
@@ -995,7 +1048,7 @@ abstract class MigrationSendingFixture {
             },
         pendingMigrationTorFailureStorageProvider = pendingMigrationTorFailureStorageProvider,
         migrationDriveOnce = migrationDriveOnce,
-        submissionTransport = fixtureSubmissionTransport { sdk },
+        submissionTransport = fixtureSubmissionTransport { submissionSdk() },
         sourceEntryId = sourceEntryId,
         accounts = accounts,
         sendAuthorization = sendAuthorization,
