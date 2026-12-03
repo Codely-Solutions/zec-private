@@ -101,7 +101,11 @@ class ResetZashiVM(
         checkboxState =
             CheckboxState(
                 title = stringRes(R.string.deleteWallet_metadataWarn1),
-                subtitle = stringRes(R.string.deleteWallet_metadataWarn2),
+                subtitle = if (isKeepFilesChecked) {
+                    stringRes(R.string.deleteWallet_metadataRestore)
+                } else {
+                    stringRes(R.string.deleteWallet_metadataWarn2)
+                },
                 isChecked = isKeepFilesChecked,
                 onClick = ::onCheckboxToggled
             ),

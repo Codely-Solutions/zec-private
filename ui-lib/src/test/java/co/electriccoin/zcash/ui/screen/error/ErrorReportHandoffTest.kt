@@ -33,6 +33,7 @@ import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.common.usecase.WalletReportAccess
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiArgs
 import co.electriccoin.zcash.ui.screen.support.model.SupportInfo
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressVM
@@ -40,6 +41,7 @@ import io.mockk.coVerify
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +64,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.lang.ref.WeakReference
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -279,12 +283,17 @@ class ErrorReportHandoffTest {
     }
 
     @Test
-    fun terminalSeedRecoveryOffersBlankSupportInTheForegroundWithoutAnAccount() = runTest {
+    fun terminalSeedRecoveryOffersBlankSupportAndBoundResetReviewWithoutAnAccount() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val application = RuntimeEnvironment.getApplication()
         val session = AppAccessSession().apply { unlock() }
         val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("error", null))
-        val router = mockk<NavigationRouter> { every { activeEntry } returns entry }
+        val resetNavigation = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        val router = mockk<NavigationRouter> {
+            every { activeEntry } returns entry
+            every { pendingNavigation } returns null
+            every { custom(capture(resetNavigation)) } returns Unit
+        }
         val accounts = mockk<AccountDataSource> { every { selectedAccount } returns MutableStateFlow(null) }
         val writeAccess = WalletWriteAccess()
         val reportAccess = WalletReportAccess(
@@ -301,27 +310,42 @@ class ErrorReportHandoffTest {
             fun bind() = requireNotNull(
                 vm.bindBlankSupport(vm.state.value, "error", session, session.grant.value).negative
             )
+            fun bindReset() = requireNotNull(vm.bindSeedReset("error", session, session.grant.value))
             val action = bind()
+            val staleReset = bindReset()
             entry.value = entry.value?.copy(hostResumed = false)
             action.onClick()
+            staleReset()
             assertEquals(null, shadowOf(application).nextStartedActivity)
             entry.value = entry.value?.copy(hostResumed = true)
             session.lock()
             session.unlock()
             action.onClick()
+            staleReset()
             assertNull(shadowOf(application).nextStartedActivity)
 
             val fresh = bind()
+            val freshReset = bindReset()
             entry.value = ActiveNavigationEntry("other", null)
             fresh.onClick()
+            freshReset()
+            assertFalse(resetNavigation.isCaptured)
             assertNull(shadowOf(application).nextStartedActivity)
             entry.value = ActiveNavigationEntry("error", null)
+            freshReset()
+            val resetReview = assertIs<NavigationCommand.ForEntry>(resetNavigation.captured(null))
+            assertEquals("error", resetReview.sourceEntryId)
+            assertTrue(resetReview.isStillAllowed())
+            assertEquals(NavigationCommand.Replace(listOf(ResetZashiArgs)), resetReview.buildCommand())
             fresh.onClick()
             val chooser = shadowOf(application).nextStartedActivity
             assertEquals(Intent.ACTION_CHOOSER, chooser.action)
             val draft = requireNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
             assertEquals("", draft.getStringExtra(Intent.EXTRA_TEXT))
             writeAccess.beginReset()
+            assertFalse(resetReview.isStillAllowed())
+            freshReset()
+            verify(exactly = 1) { router.custom(any()) }
             fresh.onClick()
             assertNull(shadowOf(application).nextStartedActivity)
             coVerify(exactly = 0) { diagnostics() }

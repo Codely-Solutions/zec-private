@@ -2,9 +2,11 @@ package co.electriccoin.zcash.ui.screen.error
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneFirmwareVersion
@@ -19,6 +21,7 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.asPrivacySensitive
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiArgs
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,7 +39,7 @@ class ErrorVM(
     private val route: ErrorRoute? = null,
 ) : ViewModel() {
     private val reportPermission = reportAccess.bind(viewModelScope)
-    private val blankSupportOwner = when (args) {
+    private val walletOwner = when (args) {
         is ErrorArgs.SeedRecoveryFailed -> args.ownsWallet
         is ErrorArgs.SyncError -> if (args.synchronizerError == SynchronizerError.MigrationStateUnavailable) {
             reportAccess.captureWalletOwner()
@@ -115,14 +118,37 @@ class ErrorVM(
         access: AppAccessSession,
         grant: AppAccessSession.Grant?,
     ): ErrorState {
-        val ownsWallet = blankSupportOwner ?: return state
-        val canShare = {
-            access.permits(grant) && ownsWallet() && route?.let(navigateToErrorBottom::argsFor) === args &&
-                navigationRouter.isForegroundAtEntry(entryId)
-        }
+        val canShare = boundWalletAction(entryId, access, grant) ?: return state
         return state.copy(negative = state.negative?.copy(onClick = {
             if (canShare()) sendEmailUseCase.sendBlankSupport(reportAccess.bindToCurrentEntry(canShare))
         }))
+    }
+
+    internal fun bindSeedReset(
+        entryId: String,
+        access: AppAccessSession,
+        grant: AppAccessSession.Grant?,
+    ): (() -> Unit)? {
+        if (args !is ErrorArgs.SeedRecoveryFailed) return null
+        return boundWalletAction(entryId, access, grant)?.let { canOpen ->
+            {
+                navigationRouter.stageResultFrom(entryId, isStillAllowed = canOpen) {
+                    NavigationCommand.Replace(listOf(ResetZashiArgs))
+                }
+            }
+        }
+    }
+
+    private fun boundWalletAction(
+        entryId: String,
+        access: AppAccessSession,
+        grant: AppAccessSession.Grant?,
+    ): (() -> Boolean)? {
+        val ownsWallet = walletOwner ?: return null
+        return {
+            access.permits(grant) && ownsWallet() && route?.let(navigateToErrorBottom::argsFor) === args &&
+                navigationRouter.isForegroundAtEntry(entryId)
+        }
     }
 
     private fun createKeystoneAccountUnsupportedState(args: ErrorArgs.KeystoneAccountUnsupported) =

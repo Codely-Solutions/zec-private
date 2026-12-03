@@ -21,7 +21,13 @@ fun AndroidErrorDialog(route: ErrorDialog, sourceEntryId: String) {
     val state by vm.state.collectAsStateWithLifecycle()
     val access = koinInject<AppAccessSession>()
     val grant by access.grant.collectAsStateWithLifecycle()
-    DialogView(vm.bindBlankSupport(state, sourceEntryId, access, grant))
+    val openReset = vm.bindSeedReset(sourceEntryId, access, grant)
+    DialogView(
+        state = vm.bindBlankSupport(state, sourceEntryId, access, grant),
+        bodyAction = if (openReset == null) null else {
+            { WalletResetReviewLink(openReset) }
+        },
+    )
 }
 
 @Serializable

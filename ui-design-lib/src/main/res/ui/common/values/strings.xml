@@ -308,6 +308,7 @@
     <string name="delete_wallet_text_2">Reset removes the wallet and disconnects hardware wallets. Shared exports can stay in the app’s cache until cleanup runs.</string>
     <string name="deleteWallet_message4">Restore software wallets with their recovery phrases. Reconnect hardware wallets with their devices.</string>
     <string name="deleteWallet_metadataWarn1">Keep encrypted contacts, notes, bookmarks and swap/payment details on this device.</string>
+    <string name="deleteWallet_metadataRestore">Restoring the same wallet on this device can recover the retained metadata.</string>
     <string name="deleteWallet_metadataWarn2">Turning this off removes local backups for all wallets. Copies held by Android backup services are outside this reset.</string>
     <string name="deleteWallet_sheet_msg">Resetting the app cannot be undone. Make sure you have what you need to restore your wallets.</string>
     <string name="deleteWallet_actionButtonTitle">Reset ZEC Private</string>

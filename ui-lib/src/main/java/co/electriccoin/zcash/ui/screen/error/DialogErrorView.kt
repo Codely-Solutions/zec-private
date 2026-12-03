@@ -67,9 +67,14 @@ internal fun StoredWalletUnavailableView(
             onBack = onBack,
         )
     ) {
-        TextButton(onClick = onReset, enabled = !isRetrying) {
-            Text(stringResource(R.string.deleteWallet_title))
-        }
+        WalletResetReviewLink(onReset, enabled = !isRetrying)
+    }
+}
+
+@Composable
+internal fun WalletResetReviewLink(onClick: () -> Unit, enabled: Boolean = true) {
+    TextButton(onClick = onClick, enabled = enabled) {
+        Text(stringResource(R.string.deleteWallet_title))
     }
 }
 

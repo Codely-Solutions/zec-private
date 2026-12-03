@@ -295,6 +295,7 @@
     <string name="delete_wallet_text_2">El restablecimiento elimina la billetera y desconecta las billeteras de hardware. Las exportaciones compartidas pueden permanecer en la caché hasta que se limpien.</string>
     <string name="deleteWallet_message4">Restaura las billeteras de software con sus frases de recuperación. Vuelve a conectar las billeteras de hardware con sus dispositivos.</string>
     <string name="deleteWallet_metadataWarn1">Conserva en este dispositivo los contactos, notas, marcadores y detalles de intercambios y pagos cifrados.</string>
+    <string name="deleteWallet_metadataRestore">Al restaurar la misma billetera en este dispositivo, puedes recuperar los metadatos conservados.</string>
     <string name="deleteWallet_metadataWarn2">Desactivar esta opción elimina las copias de seguridad locales de todas las billeteras. El restablecimiento no afecta las copias guardadas por Android.</string>
     <string name="deleteWallet_sheet_msg">El restablecimiento es irreversible. Asegúrate de tener lo necesario para restaurar tus billeteras.</string>
     <string name="deleteWallet_actionButtonTitle">Restablecer ZEC Private</string>

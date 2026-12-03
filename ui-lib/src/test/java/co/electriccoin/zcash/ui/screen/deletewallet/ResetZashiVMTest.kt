@@ -98,12 +98,15 @@ class ResetZashiVMTest {
     @Test
     fun spanishAndEnglishResetConsentBothNameAllWalletsAndAndroidBackups() = runBlocking {
         createViewModel()
-        val state = assertNotNull(vm.state.value.content)
+        val checked = assertNotNull(vm.state.value.content).checkboxState
+        assertTrue(checked.isChecked)
+        val retained = assertIs<StringResource.ByResource>(checked.subtitle)
+        checked.onClick()
+        val state = assertNotNull(awaitState { it.content?.checkboxState?.isChecked == false }.content)
+        val warning = assertIs<StringResource.ByResource>(state.checkboxState.subtitle)
         state.buttonState.onClick()
         val confirmedState = awaitState { it.content?.confirmationDialog != null }
         val confirmation = assertNotNull(confirmedState.content?.confirmationDialog)
-        val checkbox = state.checkboxState
-        val warning = assertIs<StringResource.ByResource>(checkbox.subtitle)
         val context = RuntimeEnvironment.getApplication()
 
         for ((language, allWallets) in listOf("en" to "all wallets", "es" to "todas las billeteras")) {
@@ -112,6 +115,9 @@ class ResetZashiVMTest {
             }
             val localized = context.createConfigurationContext(configuration)
             val text = localized.getString(warning.resource)
+            val retainedText = localized.getString(retained.resource)
+            val wallet = if (language == "en") "same wallet on this device" else "misma billetera en este dispositivo"
+            assertTrue(retainedText.contains(wallet))
             assertTrue(text.contains(allWallets) && text.contains("Android"))
             val advice = localized.getString(R.string.deleteWallet_message2)
             val restore = localized.getString(R.string.deleteWallet_message4)
