@@ -867,6 +867,54 @@ class QuoteRecoveryTests(unittest.TestCase):
                     self.assertNotIn('reuse_funded', outputs)
                 select.assert_not_called()
 
+    def test_cancelled_quote_upload_keeps_passing_wallet_and_accepts_fresh_quotes(self):
+        states = dict(BUILD_JOBS, publish='skipped',
+                      **{WALLET: 'success', RESERVE: 'success', PREPARE: 'success', QUOTE: 'cancelled'})
+        names = (*ARTIFACTS.values(), 'hosted-quote-receipt', 'core-direct-candidate')
+        fresh = self.recovery_run(
+            8, MAIN, dict(admit_hosted='success', publish='skipped', **{LINKED_QUOTE: 'success'}),
+            ('hosted-quote-receipt',),
+        )
+        for outcome in ('cancelled', 'failure'):
+            with self.subTest(outcome=outcome), patch('quote_recovery.require_dispatch'), \
+                    patch('quote_recovery.verify_delta'), patch('funded_reuse.select') as select:
+                original = self.recovery_run(7, OLD, dict(states, **{QUOTE: outcome}), names, conclusion=outcome)
+                metadata = self.recovery_metadata(original, fresh)
+                result = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+                self.assertEqual(result, dict(original_controller=OLD, production_id='71', core_id='72',
+                                              quote_id='73', core_receipt_id='74', core_controller=OLD,
+                                              core_run=7, prepared_id='76'))
+                result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, quote_run='8', signing=True)
+                self.assertEqual((result['quote_receipt_id'], result['quote_run']), ('81', 8))
+                self.assertEqual((result['core_receipt_id'], result['core_run']), ('74', 7))
+                self.assertNotIn('run_missing_core', result)
+                self.assertNotIn('/actions/artifacts/75', [call.args[0] for call in metadata.api.call_args_list])
+                self.assertFalse(any('/testnet-claims/' in call.args[0] for call in metadata.api.call_args_list))
+                select.assert_not_called()
+
+    def test_successful_quote_rerun_keeps_its_bound_receipt(self):
+        states = dict(BUILD_JOBS, publish='skipped',
+                      **{WALLET: 'success', RESERVE: 'success', PREPARE: 'success', QUOTE: 'cancelled'})
+        names = (*ARTIFACTS.values(), 'hosted-quote-receipt', 'core-direct-candidate')
+        original = self.recovery_run(7, OLD, states, names, conclusion='cancelled')
+        later = self.rerun(original, dict(admit_hosted='success', publish='skipped', **{QUOTE: 'success'}))
+        original[2][4]['created_at'] = '2026-11-22T08:10:00Z'
+        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'):
+            result = resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, later))
+        self.assertEqual((result['quote_receipt_id'], result['quote_run']), ('75', 7))
+        self.assertEqual((result['core_receipt_id'], result['core_run']), ('74', 7))
+        self.assertNotIn('run_missing_core', result)
+
+    def test_successful_original_quote_still_requires_its_exact_live_archive(self):
+        states = dict(BUILD_JOBS, publish='skipped',
+                      **{WALLET: 'success', RESERVE: 'success', PREPARE: 'success', QUOTE: 'success'})
+        names = (*ARTIFACTS.values(), 'hosted-quote-receipt', 'core-direct-candidate')
+        original = self.recovery_run(7, OLD, states, names)
+        original[2][4]['digest'] = 'missing'
+        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'):
+            with self.assertRaisesRegex(ValueError, 'exact trusted run and role'):
+                resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original))
+
     def test_linked_quote_survives_preparation_failure_and_later_wallet_signer_failure(self):
         quote_controller, wallet_controller = 'd' * 40, 'e' * 40
         reservation = 'f' * 40

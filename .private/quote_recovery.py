@@ -327,6 +327,10 @@ class UnpublishedRun:
                 'Recovery job did not reach the required boundary: build / ' + name)
         return result
 
+    def completed_success(self, name):
+        return any(job['status'] == 'completed' and job['conclusion'] == 'success'
+                   for number in self.jobs if (job := self.job(name, number)) is not None)
+
     def contains(self, *names):
         return any(row['name'] in names for row in self.artifacts)
 
@@ -510,7 +514,12 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     prepared = state('hosted_core / prepare-direct')
     publisher = state('publish')
     quote_result = state(QUOTE_JOBS[0])
-    original_quote = quote_result == 'success' or history.contains('hosted-quote-receipt')
+    # A failed upload can leave an archive behind. With an accepted wallet,
+    # run missing quotes without trusting that archive or opening funding.
+    quote_archive = history.contains('hosted-quote-receipt')
+    original_quote = quote_result == 'success' or (
+        quote_archive and (wallet != 'success' or history.completed_success(QUOTE_JOBS[0]))
+    )
     own_quote_retry = (same and not original_quote and not quote_run and quote_result == 'failure'
                        and int(os.environ.get('GITHUB_RUN_ATTEMPT', '1')) > 1)
     original_preclaim = preclaim_run == run_id
