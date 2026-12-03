@@ -28,7 +28,7 @@ class MigrationTorFailureVM(
         flowOf(
             MigrationTorFailureState(
                 onReturnToProgress = ::onReturnToProgress,
-                onBack = ::onBack,
+                onBack = ::onReturnToProgress,
             )
         ).stateIn(
             scope = viewModelScope,
@@ -39,12 +39,6 @@ class MigrationTorFailureVM(
     private fun onReturnToProgress() {
         navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
             NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId)))
-        }
-    }
-
-    private fun onBack() {
-        navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
-            NavigationCommand.Back
         }
     }
 }

@@ -49,7 +49,7 @@ class MigrationTorFailureVMTest {
         }
 
     @Test
-    fun dismissingTheFailureReturnsToSendingWithoutStartingAnotherAttempt() =
+    fun dismissingTheFailureReturnsToTheOriginalAccountsLiveProgress() =
         runTest {
             val router = mockk<NavigationRouter>(relaxed = true)
             val vm = vm(router)
@@ -59,8 +59,8 @@ class MigrationTorFailureVMTest {
             assertNotNull(vm.state.value).onBack()
             advanceUntilIdle()
 
-            verify(exactly = 0) { router.replaceAll(any()) }
-            verify(exactly = 1) { router.back() }
+            verify(exactly = 1) { router.replaceAll(MigrationProgressArgs("fixture-owner")) }
+            verify(exactly = 0) { router.back() }
             collectJob.cancel()
         }
 
@@ -73,7 +73,9 @@ class MigrationTorFailureVMTest {
         val collected = launch { vm.state.collect {} }
         advanceUntilIdle()
 
-        assertNotNull(vm.state.value).onReturnToProgress()
+        val current = assertNotNull(vm.state.value)
+        current.onReturnToProgress()
+        current.onBack()
         advanceUntilIdle()
 
         verify(exactly = 0) { router.replaceAll(any()) }
