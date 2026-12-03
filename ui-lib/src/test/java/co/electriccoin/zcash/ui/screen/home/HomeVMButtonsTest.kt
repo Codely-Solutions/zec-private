@@ -2,7 +2,9 @@ package co.electriccoin.zcash.ui.screen.home
 
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
+import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
+import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.WalletSnapshotDataSource
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
@@ -11,14 +13,21 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
+import co.electriccoin.zcash.ui.common.repository.HomeMessageData
 import co.electriccoin.zcash.ui.common.usecase.GetHomeMessageUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToNearPayUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSendUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
+import co.electriccoin.zcash.ui.common.usecase.ShieldFundsFromMessageUseCase
+import co.electriccoin.zcash.ui.common.usecase.ShieldFundsUseCase
 import co.electriccoin.zcash.ui.design.component.BigIconButtonState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
+import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessageState
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -37,6 +46,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -127,6 +137,37 @@ class HomeVMButtonsTest {
             assertEquals(4, assertNotNull(vm.state.value).buttons().size)
         }
 
+    @Test
+    fun staleShieldBannerBodyOpensHelpAndOnlyTheButtonCanShield() = runTest {
+        val navigation = mockk<NavigationRouter>(relaxed = true)
+        val shield = mockk<ShieldFundsUseCase>(relaxed = true)
+        val preferences = mockk<ShieldFundsInfoProvider> {
+            every { observe() } returns flowOf(true)
+            coEvery { get() } returns false
+        }
+        val vm = vm(
+            selectedAccount = MutableStateFlow(zodl()),
+            homeMessage = HomeMessageData.ShieldFunds(Zatoshi(20_000)),
+            shieldFundsInfo = preferences,
+            navigation = navigation,
+            shieldFundsFromMessage = ShieldFundsFromMessageUseCase(shield, navigation, preferences),
+        )
+        collect(vm)
+        runCurrent()
+
+        val banner = assertIs<ShieldFundsMessageState>(assertNotNull(vm.state.value).message)
+        assertNotNull(banner.onClick).invoke()
+        runCurrent()
+        verify(exactly = 1) { navigation.forward(ShieldFundsInfo) }
+        coVerify(exactly = 0) { preferences.get() }
+        verify(exactly = 0) { shield(any()) }
+
+        banner.onButtonClick()
+        runCurrent()
+        coVerify(exactly = 1) { preferences.get() }
+        verify(exactly = 1) { shield(closeCurrentScreen = false) }
+    }
+
     private fun HomeState.buttons(): List<BigIconButtonState> =
         listOfNotNull(firstButton, secondButton, thirdButton, fourthButton)
 
@@ -135,18 +176,19 @@ class HomeVMButtonsTest {
     private fun vm(
         selectedAccount: MutableStateFlow<WalletAccount?>,
         navigateToSwap: NavigateToSwapUseCase = mockk(relaxed = true),
+        homeMessage: HomeMessageData? = null,
+        shieldFundsInfo: ShieldFundsInfoProvider = mockk { every { observe() } returns flowOf(false) },
+        navigation: NavigationRouter = mockk(relaxed = true),
+        shieldFundsFromMessage: ShieldFundsFromMessageUseCase = mockk(relaxed = true),
     ) = HomeVM(
         getHomeMessage =
             mockk<GetHomeMessageUseCase> {
-                every { observe() } returns flowOf(null)
+                every { observe() } returns flowOf(homeMessage)
             },
-        shieldFundsInfoProvider =
-            mockk<ShieldFundsInfoProvider> {
-                every { observe() } returns flowOf(false)
-            },
+        shieldFundsInfoProvider = shieldFundsInfo,
         isRestoreSuccessDialogVisible = mockk(relaxed = true),
-        navigationRouter = mockk(relaxed = true),
-        shieldFundsFromMessage = mockk(relaxed = true),
+        navigationRouter = navigation,
+        shieldFundsFromMessage = shieldFundsFromMessage,
         navigateToError = mockk(relaxed = true),
         navigateToReceive = mockk(relaxed = true),
         navigateToSend = mockk<NavigateToSendUseCase>(relaxed = true),
@@ -155,7 +197,7 @@ class HomeVMButtonsTest {
         navigateToVoting = mockk(relaxed = true),
         votingHomeHooks = mockk(relaxed = true),
         migrationHomeMessageSource = mockk(relaxed = true),
-        homeMessageMapper = mockk(relaxed = true),
+        homeMessageMapper = HomeMessageMapper(),
         walletSnapshotDataSource =
             mockk<WalletSnapshotDataSource> {
                 every { observe() } returns MutableStateFlow(null)
