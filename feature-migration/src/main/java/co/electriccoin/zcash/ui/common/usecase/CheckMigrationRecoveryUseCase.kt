@@ -91,7 +91,7 @@ class CheckMigrationRecoveryUseCase(
         MigrationScheduler(context).scheduleIfMissing(owner, expectedVersion = version)
     },
     private val resetPending: StateFlow<Boolean> = MutableStateFlow(false),
-    private val cancelRemovedWake: (String) -> Unit = { MigrationScheduler(context).cancel(it) },
+    private val cancelRemovedWake: suspend (String) -> Unit = { MigrationScheduler(context).cancelAndWait(it) },
     private val reconcileScheduledWake: suspend (String, Long) -> Unit = { owner, version ->
         MigrationScheduler(context).reconcileScheduledWake(owner, version)
     },
@@ -185,7 +185,11 @@ class CheckMigrationRecoveryUseCase(
                 if (!survives) {
                     migrationNotifier.cancel(owner)
                     migrationNotifier.cancelStepDue(owner)
-                    cancelRemovedWake(owner)
+                    val cancelled = withTimeoutOrNull(5.seconds) {
+                        cancelRemovedWake(owner)
+                        true
+                    }
+                    if (cancelled != true) return false
                     if (ownsAccountRead()) pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
                 }
                 ownsAccountRead().also { current ->

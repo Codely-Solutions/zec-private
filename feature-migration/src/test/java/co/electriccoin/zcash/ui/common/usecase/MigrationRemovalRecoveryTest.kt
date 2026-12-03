@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Context
+import androidx.work.Operation
+import androidx.work.WorkManager
 import cash.z.ecc.android.sdk.MigrationNextAction
 import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.MigrationTransferState
@@ -15,11 +17,17 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
+import co.electriccoin.zcash.work.MigrationScheduler
+import com.google.common.util.concurrent.SettableFuture
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
@@ -49,7 +57,7 @@ class MigrationRemovalRecoveryTest {
         context: Context,
         pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider,
         migrationNotifier: MigrationNotifier = mockk(relaxed = true),
-        cancelRemovedWake: (String) -> Unit = {},
+        cancelRemovedWake: suspend (String) -> Unit = {},
         getWorkerRunState: suspend (String) -> MigrationWorkerRunState = { MigrationWorkerRunState.RUNNING },
         scheduleNow: suspend (String, Long) -> Unit = { _, _ -> },
         reconcileScheduledWake: suspend (String, Long) -> Unit = { _, _ -> },
@@ -247,6 +255,52 @@ class MigrationRemovalRecoveryTest {
         assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
         coVerify(exactly = 0) { sync.getAccounts() }
         coVerify(exactly = 0) { savedRecovery.writeRecovery(any(), any()) }
+    }
+
+    @Test
+    fun retirementKeepsTheMarkerUntilWorkManagerAcknowledgesCancellation() = runTest {
+        val goneKey = "00000000000000000000000000000002"
+        val heartbeat = removalPreferences(goneKey)
+        val requested = CompletableDeferred<Unit>()
+        val failed = SettableFuture.create<Operation.State.SUCCESS>()
+        val succeeded = SettableFuture.create<Operation.State.SUCCESS>().also { it.set(Operation.SUCCESS) }
+        val operation = mockk<Operation> { every { result } returnsMany listOf(failed, succeeded) }
+        val manager = mockk<WorkManager> {
+            every { cancelUniqueWork(MigrationScheduler.workId(goneKey)) } answers {
+                requested.complete(Unit)
+                operation
+            }
+        }
+        val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
+            coEvery { readRecovery(ownerKey) } returns null
+        }
+        val coordinator = useCase(
+            sdk = mockk(relaxed = true),
+            context = heartbeat,
+            cancelRemovedWake = MigrationScheduler(heartbeat)::cancelAndWait,
+            pendingMigrationTorFailureStorageProvider = savedRecovery,
+        )
+
+        mockkObject(WorkManager.Companion)
+        try {
+            every { WorkManager.getInstance(heartbeat) } returns manager
+            val attempt = async { coordinator() }
+            requested.await()
+            assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
+            coVerify(exactly = 0) { savedRecovery.writeRecovery(goneKey, null) }
+
+            failed.setException(IOException("fixture WorkManager cancellation failure"))
+            attempt.await()
+            assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
+            coVerify(exactly = 0) { savedRecovery.writeRecovery(goneKey, null) }
+
+            coordinator()
+            assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
+            coVerify(exactly = 1) { savedRecovery.writeRecovery(goneKey, null) }
+            verify(exactly = 2) { manager.cancelUniqueWork(MigrationScheduler.workId(goneKey)) }
+        } finally {
+            unmockkObject(WorkManager.Companion)
+        }
     }
 
 }

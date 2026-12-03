@@ -8978,7 +8978,7 @@ index fd3ae4479..32096c85c 100644
 +    override fun clearOwner(accountKeyId: String) {
 +        pending.update { entries -> entries.filterKeys { it.first != accountKeyId } }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt
-index 9451c3bae..1edb6069f 100644
+index 9451c3bae..ccd8525bb 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt
 @@ -6 +6 @@ import androidx.work.WorkManager
@@ -9041,7 +9041,7 @@ index 9451c3bae..1edb6069f 100644
 +        MigrationScheduler(context).scheduleIfMissing(owner, expectedVersion = version)
 +    },
 +    private val resetPending: StateFlow<Boolean> = MutableStateFlow(false),
-+    private val cancelRemovedWake: (String) -> Unit = { MigrationScheduler(context).cancel(it) },
++    private val cancelRemovedWake: suspend (String) -> Unit = { MigrationScheduler(context).cancelAndWait(it) },
 +    private val reconcileScheduledWake: suspend (String, Long) -> Unit = { owner, version ->
 +        MigrationScheduler(context).reconcileScheduledWake(owner, version)
 +    },
@@ -9199,9 +9199,10 @@ index 9451c3bae..1edb6069f 100644
 +                    pending.fold(true) { allReconciled, owner ->
 +                        val reconciled = attemptRemovalReconciliation {
 +                            reconcileRemoval(owner, survives = owner in accountKeys, ownsAccountRead = ownsAccountRead)
-@@ -157,0 +173 @@ class CheckMigrationRecoveryUseCase(
+@@ -157,0 +173,18 @@ class CheckMigrationRecoveryUseCase(
 +                        allReconciled && reconciled
-@@ -159,0 +176,46 @@ class CheckMigrationRecoveryUseCase(
++                    }
++                }
 +            } == true
 +        }
 +
@@ -9214,45 +9215,19 @@ index 9451c3bae..1edb6069f 100644
 +                if (!survives) {
 +                    migrationNotifier.cancel(owner)
 +                    migrationNotifier.cancelStepDue(owner)
-+                    cancelRemovedWake(owner)
++                    val cancelled = withTimeoutOrNull(5.seconds) {
++                        cancelRemovedWake(owner)
++                        true
+@@ -158,0 +192,5 @@ class CheckMigrationRecoveryUseCase(
++                    if (cancelled != true) return false
 +                    if (ownsAccountRead()) pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
 +                }
 +                ownsAccountRead().also { current ->
 +                    if (current) MigrationWorkerHeartbeat.clearRemovalPending(context, owner)
-+                }
-+            }
+@@ -160,0 +199,2 @@ class CheckMigrationRecoveryUseCase(
 +        }
 +    }
-+
-+    @Suppress("TooGenericExceptionCaught") // A transient failure stays with the owner that could not be restored.
-+    private suspend fun reviveAccountWorkers(accounts: List<WalletAccount>, generation: Long): Boolean {
-+        // The process-scoped driver accelerates committed migrations. WorkManager keeps the same work
-+        // alive after process death, reboot or an update. Recover both for every spendable account.
-+        var reconciled = true
-+        for (account in accounts.filter { it.isSpendable }) {
-+            try {
-+                val accountKey = account.sdkAccount.accountUuid.toStorageKeyId()
-+                val wakeVersion = MigrationScheduler.wakeVersion(accountKey, generation)
-+                    ?.takeUnless { resetPending.value } ?: return false
-+                val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKey)
-+                if (sdk == null) {
-+                    reconciled = false
-+                    continue
-+                }
-+                if (sdk.getMigrationStateUnreconciled() is MigrationState.InProgress && ownsRecovery(generation)) {
-+                    migrationLiveDriver.startIfNotRunning(accountKey)
-+                    reviveScheduledWorker(accountKey, wakeVersion)
-+                }
-+            } catch (e: CancellationException) {
-+                throw e
-+            } catch (e: Exception) {
-+                migrationLog("MigrationRecovery: account worker unavailable (${e.javaClass.simpleName}).")
-+                reconciled = false
-@@ -160,0 +223,3 @@ class CheckMigrationRecoveryUseCase(
-+        }
-+        return reconciled
-+    }
-@@ -162,35 +227,55 @@ class CheckMigrationRecoveryUseCase(
+@@ -162,35 +202,84 @@ class CheckMigrationRecoveryUseCase(
 -            if (pendingMigrationTorFailureStorageProvider.get()) {
 -                // The flag only records THAT a background attempt once failed on Tor, not what the
 -                // engine's next due transfer needs NOW — the plan moves on (proving, dependency
@@ -9288,6 +9263,35 @@ index 9451c3bae..1edb6069f 100644
 -                            "(next transfer action=${nextTransfer?.action}) — clearing."
 -                    )
 -                    pendingMigrationTorFailureStorageProvider.store(false)
++    @Suppress("TooGenericExceptionCaught") // A transient failure stays with the owner that could not be restored.
++    private suspend fun reviveAccountWorkers(accounts: List<WalletAccount>, generation: Long): Boolean {
++        // The process-scoped driver accelerates committed migrations. WorkManager keeps the same work
++        // alive after process death, reboot or an update. Recover both for every spendable account.
++        var reconciled = true
++        for (account in accounts.filter { it.isSpendable }) {
++            try {
++                val accountKey = account.sdkAccount.accountUuid.toStorageKeyId()
++                val wakeVersion = MigrationScheduler.wakeVersion(accountKey, generation)
++                    ?.takeUnless { resetPending.value } ?: return false
++                val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKey)
++                if (sdk == null) {
++                    reconciled = false
++                    continue
++                }
++                if (sdk.getMigrationStateUnreconciled() is MigrationState.InProgress && ownsRecovery(generation)) {
++                    migrationLiveDriver.startIfNotRunning(accountKey)
++                    reviveScheduledWorker(accountKey, wakeVersion)
++                }
++            } catch (e: CancellationException) {
++                throw e
++            } catch (e: Exception) {
++                migrationLog("MigrationRecovery: account worker unavailable (${e.javaClass.simpleName}).")
++                reconciled = false
++            }
++        }
++        return reconciled
++    }
++
 +    private suspend fun reviveScheduledWorker(accountKey: String, wakeVersion: Long) {
 +        val state = getWorkerRunState(accountKey)
 +        if (resetPending.value || MigrationScheduler.wakeVersion(accountKey) != wakeVersion) return
@@ -9343,7 +9347,7 @@ index 9451c3bae..1edb6069f 100644
 +                states.transfers.any { recovery.permitsRetry(it) && it.mayOfferBroadcastRetry(estimatedTip) } -> {
 +                    migrationLog("MigrationRecovery: a held broadcast is ready for explicit recovery.")
 +                    requestProgress(ownerKey, permits)
-@@ -199,10 +283,0 @@ class CheckMigrationRecoveryUseCase(
+@@ -199,10 +287,0 @@ class CheckMigrationRecoveryUseCase(
 -            // No stale write-ahead plan clearing anymore: nothing plan-shaped is persisted app-side —
 -            // the engine's own state is the single, authoritative record (a commit that never happened
 -            // simply leaves the engine NotStarted, and every screen renders that live).
@@ -9354,16 +9358,16 @@ index 9451c3bae..1edb6069f 100644
 -                e
 -            )
 -            throttleMutex.withLock { lastRunMark = null }
-@@ -215 +290 @@ class CheckMigrationRecoveryUseCase(
+@@ -215 +294 @@ class CheckMigrationRecoveryUseCase(
 -        private val throttleMutex = Mutex()
 +        private val recoveryMutex = Mutex()
-@@ -218 +293 @@ class CheckMigrationRecoveryUseCase(
+@@ -218 +297 @@ class CheckMigrationRecoveryUseCase(
 -        private var lastRunMark: TimeSource.Monotonic.ValueTimeMark? = null
 +        private var lastRun: Pair<Long, TimeSource.Monotonic.ValueTimeMark>? = null
-@@ -222 +297 @@ class CheckMigrationRecoveryUseCase(
+@@ -222 +301 @@ class CheckMigrationRecoveryUseCase(
 -            lastRunMark = null
 +            lastRun = null
-@@ -227,14 +302,9 @@ class CheckMigrationRecoveryUseCase(
+@@ -227,14 +306,9 @@ class CheckMigrationRecoveryUseCase(
 -/**
 - * Production implementation of the migration-worker active check — reads WorkManager unique work
 - * state (per-account unique work name). Extracted so [CheckMigrationRecoveryUseCase] tests can
@@ -9387,7 +9391,7 @@ index 9451c3bae..1edb6069f 100644
 +    migrationLog("MigrationRecovery: removed-account cleanup unavailable (${e.javaClass.simpleName}).")
 +    false
 +}
-@@ -247,3 +317 @@ internal suspend fun isMigrationWorkerActiveInWorkManager(context: Context, acco
+@@ -247,3 +321 @@ internal suspend fun isMigrationWorkerActiveInWorkManager(context: Context, acco
 - * [isMigrationWorkerActiveInWorkManager] collapses the first two together, which is all
 - * [OnMigrationSyncCompletedUseCase] needs; this finer state is what
 - * [CheckMigrationRecoveryUseCase]'s app-open trigger needs.
@@ -18883,13 +18887,15 @@ index 000000000..a1ff987d1
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationRemovalRecoveryTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationRemovalRecoveryTest.kt
 new file mode 100644
-index 000000000..b650708ee
+index 000000000..d28efd05a
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationRemovalRecoveryTest.kt
-@@ -0,0 +1,252 @@
+@@ -0,0 +1,306 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Context
++import androidx.work.Operation
++import androidx.work.WorkManager
 +import cash.z.ecc.android.sdk.MigrationNextAction
 +import cash.z.ecc.android.sdk.MigrationState
 +import cash.z.ecc.android.sdk.MigrationTransferState
@@ -18904,11 +18910,17 @@ index 000000000..b650708ee
 +import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
++import co.electriccoin.zcash.work.MigrationScheduler
++import com.google.common.util.concurrent.SettableFuture
 +import io.mockk.coEvery
 +import io.mockk.coVerify
 +import io.mockk.every
 +import io.mockk.mockk
++import io.mockk.mockkObject
++import io.mockk.unmockkObject
 +import io.mockk.verify
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.async
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.test.runTest
 +import java.io.IOException
@@ -18938,7 +18950,7 @@ index 000000000..b650708ee
 +        context: Context,
 +        pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider,
 +        migrationNotifier: MigrationNotifier = mockk(relaxed = true),
-+        cancelRemovedWake: (String) -> Unit = {},
++        cancelRemovedWake: suspend (String) -> Unit = {},
 +        getWorkerRunState: suspend (String) -> MigrationWorkerRunState = { MigrationWorkerRunState.RUNNING },
 +        scheduleNow: suspend (String, Long) -> Unit = { _, _ -> },
 +        reconcileScheduledWake: suspend (String, Long) -> Unit = { _, _ -> },
@@ -19136,6 +19148,52 @@ index 000000000..b650708ee
 +        assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
 +        coVerify(exactly = 0) { sync.getAccounts() }
 +        coVerify(exactly = 0) { savedRecovery.writeRecovery(any(), any()) }
++    }
++
++    @Test
++    fun retirementKeepsTheMarkerUntilWorkManagerAcknowledgesCancellation() = runTest {
++        val goneKey = "00000000000000000000000000000002"
++        val heartbeat = removalPreferences(goneKey)
++        val requested = CompletableDeferred<Unit>()
++        val failed = SettableFuture.create<Operation.State.SUCCESS>()
++        val succeeded = SettableFuture.create<Operation.State.SUCCESS>().also { it.set(Operation.SUCCESS) }
++        val operation = mockk<Operation> { every { result } returnsMany listOf(failed, succeeded) }
++        val manager = mockk<WorkManager> {
++            every { cancelUniqueWork(MigrationScheduler.workId(goneKey)) } answers {
++                requested.complete(Unit)
++                operation
++            }
++        }
++        val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
++            coEvery { readRecovery(ownerKey) } returns null
++        }
++        val coordinator = useCase(
++            sdk = mockk(relaxed = true),
++            context = heartbeat,
++            cancelRemovedWake = MigrationScheduler(heartbeat)::cancelAndWait,
++            pendingMigrationTorFailureStorageProvider = savedRecovery,
++        )
++
++        mockkObject(WorkManager.Companion)
++        try {
++            every { WorkManager.getInstance(heartbeat) } returns manager
++            val attempt = async { coordinator() }
++            requested.await()
++            assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
++            coVerify(exactly = 0) { savedRecovery.writeRecovery(goneKey, null) }
++
++            failed.setException(IOException("fixture WorkManager cancellation failure"))
++            attempt.await()
++            assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
++            coVerify(exactly = 0) { savedRecovery.writeRecovery(goneKey, null) }
++
++            coordinator()
++            assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
++            coVerify(exactly = 1) { savedRecovery.writeRecovery(goneKey, null) }
++            verify(exactly = 2) { manager.cancelUniqueWork(MigrationScheduler.workId(goneKey)) }
++        } finally {
++            unmockkObject(WorkManager.Companion)
++        }
 +    }
 +
 +}
