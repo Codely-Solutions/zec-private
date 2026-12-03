@@ -31,7 +31,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -107,19 +106,18 @@ class PersistableWalletProviderImpl(
 
     private val readsSuppressed = resetProgressStore?.isSdkInputSuppressed
 
-    private val readRequests = MutableStateFlow(0L)
-    override val readGeneration = readRequests.asStateFlow()
+    override val readGeneration = walletWriteAccess.walletReadGeneration
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val records = combine(readsSuppressed ?: flowOf(false), readRequests, ::Pair)
+    private val records = combine(readsSuppressed ?: flowOf(false), readGeneration, ::Pair)
         .flatMapLatest { (suppressed, generation) ->
             persistableWalletStorageProvider.observeRecords(suppressed).map { generation to it }
         }
         .buffer(0)
 
-    override val availabilityRead = combine(records, readRequests) { (generation, result), _ ->
+    override val availabilityRead = combine(records, readGeneration) { (generation, result), _ ->
         val availability = when {
-            generation != readRequests.value -> StoredWalletAvailability.CHECKING
+            generation != readGeneration.value -> StoredWalletAvailability.CHECKING
             result.isFailure -> StoredWalletAvailability.UNAVAILABLE
             result.getOrNull() != null -> StoredWalletAvailability.PRESENT
             else -> StoredWalletAvailability.ABSENT
@@ -147,9 +145,7 @@ class PersistableWalletProviderImpl(
         records.map { (_, result) -> result.getOrNull()?.serverSelection(preferenceHolder, endpoints) }
             .distinctUntilChanged()
 
-    override fun retryRead() {
-        readRequests.update { it + 1 }
-    }
+    override fun retryRead() = walletWriteAccess.requestWalletRead()
 
     override suspend fun getServerSelection() = currentRecord()?.serverSelection(preferenceHolder, endpoints)
 

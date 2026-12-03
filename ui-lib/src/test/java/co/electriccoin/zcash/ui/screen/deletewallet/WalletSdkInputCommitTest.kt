@@ -20,6 +20,7 @@ import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.common.model.OnboardingState
 import co.electriccoin.zcash.ui.common.provider.DirectorySync
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
+import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProviderImpl
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProviderImpl
 import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailability
 import co.electriccoin.zcash.ui.common.provider.StoredWalletDecodeException
@@ -36,6 +37,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -203,6 +205,54 @@ class WalletSdkInputCommitTest {
         assertNull(walletProvider.persistableWallet.first())
         assertNull(walletProvider.getPersistableWallet())
         assertEquals("{synthetic-unreadable}", storage.durable)
+    }
+
+    @Test
+    fun completedResetRereadsAFailedTorChoiceBeforeAdmittingTheReplacementWallet() = runTest {
+        val context = mockk<Context> { every { noBackupFilesDir } returns directory.root }
+        val reset = ResetProgressStore(context, DirectorySync {})
+        val access = WalletWriteAccess(reset)
+        val storage = CommitFixture().apply { failCommit = false }
+        val wallets = provider(storage, reset, access = access)
+        wallets.store(candidate)
+        val key = PreferenceKey("is_tor_Enabled")
+        var storedTor: String? = "bad mode"
+        val raw = mockk<PreferenceProvider> {
+            every { observe(key) } returns flow { emit(storedTor) }
+            coEvery { getString(key) } answers { storedTor }
+        }
+        val encrypted = mockk<EncryptedPreferenceProvider> { coEvery { invoke() } returns raw }
+        val tor = IsTorEnabledStorageProviderImpl(encrypted)
+        val transport = WalletSdkTransportGate()
+        val generation = wallets.readGeneration
+        val inputs = mutableListOf<PersistableWallet?>()
+        backgroundScope.launch { transport.transportInput(tor.observe(), generation).collect {} }
+        backgroundScope.launch {
+            val current = transport.walletDecisions(wallets.sdkWalletReads.hideResetWallet(reset), generation)
+            reset.trackWalletInput(transport.walletInput(current, generation)).collect { inputs += it }
+        }
+        runCurrent()
+        assertEquals(false, transport.readiness.value?.verified)
+        assertNull(inputs.last())
+
+        val oldGeneration = generation.value
+        reset.store(ResetStage.CLEAR_PREFERENCES)
+        access.beginReset()
+        storage.replaceFixtureBytes(null)
+        storedTor = null
+        runCurrent()
+        assertEquals(oldGeneration, generation.value)
+        assertNull(inputs.last())
+
+        reset.store(null)
+        access.finishReset()
+        val restored = candidate.copy(walletInitMode = WalletInitMode.RestoreWallet)
+        wallets.store(restored)
+        runCurrent()
+
+        assertEquals(oldGeneration + 1, generation.value)
+        assertEquals(true, transport.readiness.value?.verified)
+        assertEquals(WalletInitMode.RestoreWallet, inputs.last()?.walletInitMode)
     }
 
     @Test
@@ -485,7 +535,7 @@ class WalletSdkInputCommitTest {
         private var staged = initial
         private val listeners = mutableSetOf<SharedPreferences.OnSharedPreferenceChangeListener>()
 
-        fun replaceFixtureBytes(value: String) {
+        fun replaceFixtureBytes(value: String?) {
             cached = value
             durable = value
         }

@@ -20,10 +20,12 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
     private val generation = MutableStateFlow(0L)
     private val setupGeneration = MutableStateFlow(0L)
     private val completedResets = MutableStateFlow(0L)
+    private val walletReads = MutableStateFlow(0L)
     private val setupPublication = MutableStateFlow(false)
     val version = generation.asStateFlow()
     internal val setupVersion = setupGeneration.asStateFlow()
     internal val resetCompletions = completedResets.asStateFlow()
+    internal val walletReadGeneration = walletReads.asStateFlow()
     internal val setupPublicationPending = setupPublication.asStateFlow()
     internal val admissionChanges = combine(generation, progressStore?.isPending ?: flowOf(false)) { _, _ -> Unit }
     @Volatile private var blocked = false
@@ -34,6 +36,8 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
         get() = setupVersion.value.takeIf { isResetInactive }
 
     fun token(): Long = generation.value
+
+    internal fun requestWalletRead() = walletReads.update { it + 1 }
 
     /** Checks whether the captured wallet can still write. [write] serializes the mutation. */
     fun permits(token: Long): Boolean =
@@ -83,6 +87,7 @@ class WalletWriteAccess(private val progressStore: ResetProgressStore? = null) {
 
     suspend fun finishReset() = mutex.withLock {
         if (resetting) {
+            requestWalletRead()
             resetting = false
             completedResets.value += 1
         }
