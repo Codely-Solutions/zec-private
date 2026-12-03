@@ -187,6 +187,29 @@ class CleanupTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'different digest or size'):
             cleanup.publication_references_artifact(proof, CANDIDATE)
 
+    def test_legacy_local_approval_protects_only_its_recorded_role_and_archive(self):
+        quote = dict(CANDIDATE, name='isolated-ui-repro-apk')
+        core = dict(CANDIDATE, name='core-testnet-candidate')
+        quote_receipt = dict(artifact_id=10, workflow_run_id=20, archive_sha256='a' * 64)
+        core_receipt = dict(artifact_id=10, workflow_run_id=20)
+        self.assertTrue(cleanup.publication_references_artifact({'production_quotes': quote_receipt}, quote))
+        self.assertFalse(cleanup.publication_references_artifact({'production_quotes': quote_receipt}, core))
+        self.assertTrue(cleanup.publication_references_artifact({'core': core_receipt}, core))
+        self.assertFalse(cleanup.publication_references_artifact({'core': core_receipt}, quote))
+        with self.assertRaisesRegex(ValueError, 'different run'):
+            cleanup.publication_references_artifact({'core': core_receipt}, dict(core, run_id=21))
+        with self.assertRaisesRegex(ValueError, 'different digest'):
+            cleanup.publication_references_artifact(
+                {'production_quotes': quote_receipt}, dict(quote, digest='sha256:' + 'b' * 64))
+
+    def test_funded_reuse_protects_current_upgrade_original_core(self):
+        binding = {key: CANDIDATE[key] for key in ('id', 'digest', 'size_in_bytes')}
+        candidate = dict(CANDIDATE, name='core-testnet-candidate')
+        attestation = {'core': {'producer': dict(binding, id=99)},
+                       'installed_upgrade': {'original_core': binding}}
+        self.assertTrue(cleanup.publication_references_artifact(attestation, candidate))
+        self.assertTrue(cleanup.publication_references_artifact({'core': {'original_core': binding}}, candidate))
+
     def test_attestation_arriving_between_checks_blocks_delete(self):
         calls = []
         def api(path, method='GET'):

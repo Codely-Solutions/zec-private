@@ -162,25 +162,51 @@ def live_publication_references(api, repository):
     return references
 
 
+def exact_artifact_reference(binding, candidate):
+    if not binding or binding.get('id') != candidate['id']:
+        return False
+    require(all(binding[key] == candidate[key] for key in ('digest', 'size_in_bytes')),
+            'Publication attestation references this artifact with a different digest or size')
+    return True
+
+
+def acceptance_artifact_reference(receipt, candidate, *, include_digest):
+    if receipt.get('artifact_id') != candidate['id']:
+        return False
+    require(str(receipt['workflow_run_id']) == str(candidate['run_id']),
+            'Publication attestation references this artifact with a different run')
+    if include_digest:
+        require(candidate['digest'] == 'sha256:' + receipt['archive_sha256'],
+                'Publication attestation references this artifact with a different digest')
+    return True
+
+
 def publication_references_artifact(proof, candidate):
     name = candidate['name']
     if name == 'validated-unsigned-apk':
         binding = proof.get('production_artifact')
         if binding is None:
             return str(proof['artifact_run_id']) == str(candidate['run_id'])
-    elif name == 'isolated-ui-repro-apk':
-        binding = (proof.get('production_quotes') or {}).get('producer')
-    elif name == 'core-testnet-candidate':
-        core = proof.get('core') or {}
-        binding = (core.get('direct_preparation') or {}).get('original_core') or core.get('producer')
-    else:
-        baseline = (proof.get('core') or {}).get('hosted_fixture') or {}
-        return baseline.get('digest') == candidate['digest']
-    if not binding or binding.get('id') != candidate['id']:
-        return False
-    require(all(binding[key] == candidate[key] for key in ('digest', 'size_in_bytes')),
-            'Publication attestation references this artifact with a different digest or size')
-    return True
+        return exact_artifact_reference(binding, candidate)
+
+    if name == 'isolated-ui-repro-apk':
+        quotes = proof.get('production_quotes') or {}
+        producer = quotes.get('producer')
+        if producer:
+            return exact_artifact_reference(producer, candidate)
+        return acceptance_artifact_reference(quotes, candidate, include_digest=True)
+
+    core = proof.get('core') or {}
+    if name == 'core-testnet-candidate':
+        upgrade = proof.get('installed_upgrade') or {}
+        preparation = core.get('direct_preparation') or {}
+        originals = (upgrade.get('original_core'), core.get('original_core'), preparation.get('original_core'))
+        if any(exact_artifact_reference(binding, candidate) for binding in (*originals, core.get('producer'))):
+            return True
+        return not core.get('producer') and acceptance_artifact_reference(core, candidate, include_digest=False)
+
+    baseline = core.get('hosted_fixture') or {}
+    return baseline.get('digest') == candidate['digest']
 
 
 def referenced(value, candidate, key=''):
