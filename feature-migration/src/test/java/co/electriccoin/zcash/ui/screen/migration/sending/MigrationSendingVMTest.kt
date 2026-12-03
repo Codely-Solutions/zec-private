@@ -355,6 +355,49 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
     }
 
     @Test
+    fun revokedAuthorizationDuringTransportReadKeepsRecoveryAndReturnsToReview() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val router = FakeNavigationRouter().apply {
+            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
+        }
+        var permitted = true
+        val authorization = MigrationSendAuthorization()
+        val args = authorization.issue(MigrationSendingArgs("fixture-owner")) { permitted }
+        val routeRead = CompletableDeferred<Unit>()
+        val releaseRead = CompletableDeferred<Unit>()
+        val pending = recoveryStorage()
+        val vm = vm(
+            sdk, router, pendingMigrationTorFailureStorageProvider = pending,
+            args = args, sourceEntryId = "send", sendAuthorization = authorization,
+            readTor = {
+                routeRead.complete(Unit)
+                releaseRead.await()
+                true
+            },
+        )
+        val collectJob = launch { vm.state.collect {} }
+        routeRead.await()
+        permitted = false
+        releaseRead.complete(Unit)
+        advanceUntilIdle()
+
+        val failure = assertNotNull(vm.state.value.content?.failureSheet)
+        assertEquals(
+            DesignR.string.migrationSending_authorizationLost,
+            (failure.message as? StringResource.ByResource)?.resource,
+        )
+        assertNull(failure.onRetry)
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+        coVerify(exactly = 0) { pending.store(any<String>(), any()) }
+        failure.onDismiss()
+        assertEquals(
+            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs("fixture-owner"))),
+            router.stagedResults.single().buildCommand(),
+        )
+        collectJob.cancel()
+    }
+
+    @Test
     fun acceptedSubmissionRecordsTheOwnerBeforeNavigation() =
         runTest {
             val result = TransferAttemptOutcome.Executed(
@@ -735,6 +778,7 @@ abstract class MigrationSendingFixture {
         sourceEntryId: String? = null,
         sendAuthorization: MigrationSendAuthorization = MigrationSendAuthorization(),
         errorStateMapper: ErrorMapperUseCase = mockk(relaxed = true),
+        readTor: suspend () -> Boolean = { useTor },
     ) = MigrationSendingVM(
         args = args,
         getOrchardMigrationSdk =
@@ -746,7 +790,7 @@ abstract class MigrationSendingFixture {
         errorStateMapper = errorStateMapper,
         isMigrationTorEnabledStorageProvider =
             mockk<IsMigrationTorEnabledStorageProvider> {
-                coEvery { this@mockk.get(args.accountKeyId) } returns useTor
+                coEvery { this@mockk.get(args.accountKeyId) } coAnswers { readTor() }
             },
         pendingMigrationTorFailureStorageProvider = pendingMigrationTorFailureStorageProvider,
         migrationDriveOnce = migrationDriveOnce,

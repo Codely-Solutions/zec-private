@@ -195,10 +195,14 @@ class MigrationSendingVM(
             // that was never going to attempt a network send in the first place.
             // The foreground sync + Lane A hook will prove it; the user can retry later.
             else -> {
-                if (!args.isRecoveryRetry) {
-                    pendingMigrationTorFailureStorageProvider.store(args.accountKeyId, false)
+                failure.value = if (canOperate?.invoke() != true) {
+                    SendFailure.AuthorizationLost
+                } else {
+                    if (!args.isRecoveryRetry) {
+                        pendingMigrationTorFailureStorageProvider.store(args.accountKeyId, false)
+                    }
+                    SendFailure.NotReady
                 }
-                failure.value = SendFailure.NotReady
             }
         }
     }

@@ -13704,7 +13704,7 @@ index 9899c12bd..fed64ad27 100644
 @@ -7,0 +8 @@ data class MigrationSendingState(
 +    val canGoBack: Boolean = false,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
-index f6acbc6ca..e6cc370b2 100644
+index f6acbc6ca..b3688c0b9 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
@@ -13940,40 +13940,47 @@ index f6acbc6ca..e6cc370b2 100644
 @@ -184 +178 @@ class MigrationSendingVM(
 -                            navigationRouter.forward(MigrationTorFailureArgs)
 +                            openResult(MigrationTorFailureArgs(args.accountKeyId))
-@@ -204 +198,3 @@ class MigrationSendingVM(
+@@ -204,2 +198,18 @@ class MigrationSendingVM(
 -                pendingMigrationTorFailureStorageProvider.store(false)
-+                if (!args.isRecoveryRetry) {
-+                    pendingMigrationTorFailureStorageProvider.store(args.accountKeyId, false)
+-                failure.value = SendFailure.NotReady
++                failure.value = if (canOperate?.invoke() != true) {
++                    SendFailure.AuthorizationLost
++                } else {
++                    if (!args.isRecoveryRetry) {
++                        pendingMigrationTorFailureStorageProvider.store(args.accountKeyId, false)
++                    }
++                    SendFailure.NotReady
 +                }
-@@ -209,0 +206,12 @@ class MigrationSendingVM(
++            }
++        }
++    }
++
 +    private suspend fun sendWhenIdle(useTor: Boolean): Submission {
 +        repeat(SEND_MAX_ATTEMPTS) { attempt ->
 +            if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
 +            val execution = migrationDriveOnce.withExclusiveAccess(args.accountKeyId) {
 +                // The whole readiness loop holds exclusive access, including when no send is due.
 +                Result.success(sendReadinessLoop(useTor))
-+            }
+@@ -206,0 +217 @@ class MigrationSendingVM(
 +            if (execution != null) return execution.getOrThrow()
-+        }
+@@ -207,0 +219 @@ class MigrationSendingVM(
 +        return Submission(null, false)
-+    }
-+
-@@ -211,3 +219,2 @@ class MigrationSendingVM(
+@@ -211,3 +223,2 @@ class MigrationSendingVM(
 -     * The original readiness/retry loop, unchanged — runs entirely inside the caller's
 -     * [MigrationDriveOnce.withExclusiveAccess] block (2026-08-06 DRIVE_LOCK bypass fix), so a
 -     * background worker/live-driver step can never interleave with it.
 +     * Runs under [MigrationDriveOnce.withExclusiveAccess] so the background driver cannot
 +     * interleave with a retry or advance its proposed transfer.
-@@ -215,4 +222 @@ class MigrationSendingVM(
+@@ -215,4 +226 @@ class MigrationSendingVM(
 -    private suspend fun sendReadinessLoop(
 -        sdk: OrchardMigrationSdk,
 -        useTor: Boolean,
 -    ): TransferAttemptOutcome? {
 +    private suspend fun sendReadinessLoop(useTor: Boolean): Submission {
-@@ -219,0 +224,2 @@ class MigrationSendingVM(
+@@ -219,0 +228,2 @@ class MigrationSendingVM(
 +        var allMined = false
 +        var reviewedTransferConfirmed = true
-@@ -221,7 +227,2 @@ class MigrationSendingVM(
+@@ -221,7 +231,2 @@ class MigrationSendingVM(
 -        while ((
 -                outcome == null ||
 -                    outcome is TransferAttemptOutcome.NothingDue ||
@@ -13983,7 +13990,7 @@ index f6acbc6ca..e6cc370b2 100644
 -        ) {
 +        var canRetry = true
 +        while (canRetry && outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS) {
-@@ -229,3 +230,19 @@ class MigrationSendingVM(
+@@ -229,3 +234,19 @@ class MigrationSendingVM(
 -            withContext(NonCancellable) {
 -                outcome = sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
 -                migrationLog("SendingVM: attempt=${attempt + 1} outcome=$outcome")
@@ -14006,7 +14013,7 @@ index f6acbc6ca..e6cc370b2 100644
 +                    outcome = result
 +                    logAttempt(attempt + 1, result)
 +                }
-@@ -235 +252,67 @@ class MigrationSendingVM(
+@@ -235 +256,67 @@ class MigrationSendingVM(
 -        return outcome
 +        return Submission(outcome, allMined, reviewedTransferConfirmed)
 +    }
@@ -14075,7 +14082,7 @@ index f6acbc6ca..e6cc370b2 100644
 +                (it.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight &&
 +                recovery.permitsRetry(it)
 +        }?.let { RetryTarget(it, recovery) }
-@@ -242,0 +326,38 @@ class MigrationSendingVM(
+@@ -242,0 +330,38 @@ class MigrationSendingVM(
 +
 +private suspend fun ScheduleNextMigrationWindowUseCase.retainWakeAfterSuccess(
 +    accountKeyId: String,
@@ -22827,7 +22834,7 @@ index a914d8998..87ab319bd 100644
 +        override val activeEntry: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(null),
 +    ) : NavigationRouter {
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
-index 1918e57fa..518cdd7c6 100644
+index 1918e57fa..6eaec7117 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
@@ -22985,7 +22992,7 @@ index 1918e57fa..518cdd7c6 100644
 +            assertEquals(0, router.backCount)
 @@ -195,0 +298 @@ class MigrationSendingVMTest {
 +            assertTrue(!content.canGoBack)
-@@ -227,20 +330,26 @@ class MigrationSendingVMTest {
+@@ -227,15 +330,26 @@ class MigrationSendingVMTest {
 -    fun pendingTorDecisionAtConstructionTimeIsUsedInsteadOfADuplicateDefaultSend() =
 -        runTest {
 -            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
@@ -23001,11 +23008,6 @@ index 1918e57fa..518cdd7c6 100644
 -
 -            vm(sdk = sdk, router = router, torDecisionRepository = torDecisionRepository)
 -            advanceUntilIdle()
--
--            coVerify(exactly = 1) {
--                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), useEstimatedTip = true)
--            }
--        }
 +    fun aRestoredSendingRouteOffersLiveProgressWithoutRetryOrSdkEntry() = runTest {
 +        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
 +        val router = FakeNavigationRouter()
@@ -23032,18 +23034,64 @@ index 1918e57fa..518cdd7c6 100644
 +        )
 +        collectJob.cancel()
 +    }
-@@ -249 +358 @@ class MigrationSendingVMTest {
+@@ -243,3 +357,5 @@ class MigrationSendingVMTest {
+-            coVerify(exactly = 1) {
+-                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), useEstimatedTip = true)
+-            }
++    @Test
++    fun revokedAuthorizationDuringTransportReadKeepsRecoveryAndReturnsToReview() = runTest {
++        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
++        val router = FakeNavigationRouter().apply {
++            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
+@@ -246,0 +363,36 @@ class MigrationSendingVMTest {
++        var permitted = true
++        val authorization = MigrationSendAuthorization()
++        val args = authorization.issue(MigrationSendingArgs("fixture-owner")) { permitted }
++        val routeRead = CompletableDeferred<Unit>()
++        val releaseRead = CompletableDeferred<Unit>()
++        val pending = recoveryStorage()
++        val vm = vm(
++            sdk, router, pendingMigrationTorFailureStorageProvider = pending,
++            args = args, sourceEntryId = "send", sendAuthorization = authorization,
++            readTor = {
++                routeRead.complete(Unit)
++                releaseRead.await()
++                true
++            },
++        )
++        val collectJob = launch { vm.state.collect {} }
++        routeRead.await()
++        permitted = false
++        releaseRead.complete(Unit)
++        advanceUntilIdle()
++
++        val failure = assertNotNull(vm.state.value.content?.failureSheet)
++        assertEquals(
++            DesignR.string.migrationSending_authorizationLost,
++            (failure.message as? StringResource.ByResource)?.resource,
++        )
++        assertNull(failure.onRetry)
++        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
++        coVerify(exactly = 0) { pending.store(any<String>(), any()) }
++        failure.onDismiss()
++        assertEquals(
++            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs("fixture-owner"))),
++            router.stagedResults.single().buildCommand(),
++        )
++        collectJob.cancel()
++    }
+@@ -249 +401 @@ class MigrationSendingVMTest {
 -    fun successfulSendClearsPendingTorFailureFlag() =
 +    fun acceptedSubmissionRecordsTheOwnerBeforeNavigation() =
-@@ -250,0 +360,3 @@ class MigrationSendingVMTest {
+@@ -250,0 +403,3 @@ class MigrationSendingVMTest {
 +            val result = TransferAttemptOutcome.Executed(
 +                TransferResult.Success(TransactionId.new("txid789".toByteArray()))
 +            )
-@@ -252,2 +364 @@ class MigrationSendingVMTest {
+@@ -252,2 +407 @@ class MigrationSendingVMTest {
 -            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
 -                TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new("txid789".toByteArray())))
 +            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns result
-@@ -255 +366,7 @@ class MigrationSendingVMTest {
+@@ -255 +409,7 @@ class MigrationSendingVMTest {
 -            val pendingTorFailure = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
 +            val drive = mockk<MigrationDriveOnce>(relaxed = true) {
 +                every { permitsForeground("fixture-owner") } returns true
@@ -23052,19 +23100,19 @@ index 1918e57fa..518cdd7c6 100644
 +                    secondArg<suspend () -> Any?>().invoke()
 +                }
 +            }
-@@ -257 +374 @@ class MigrationSendingVMTest {
+@@ -257 +417 @@ class MigrationSendingVMTest {
 -            vm(sdk = sdk, router = router, pendingMigrationTorFailureStorageProvider = pendingTorFailure)
 +            vm(sdk = sdk, router = router, migrationDriveOnce = drive)
-@@ -260 +377 @@ class MigrationSendingVMTest {
+@@ -260 +420 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 1) { pendingTorFailure.store(false) }
 +            coVerify(exactly = 1) { drive.recordCrossingOutcome("fixture-owner", result, recoveryResolved = true) }
-@@ -278 +395 @@ class MigrationSendingVMTest {
+@@ -278 +438 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 1) { pendingTorFailure.store(false) }
 +            coVerify(exactly = 1) { pendingTorFailure.store("fixture-owner", false) }
-@@ -293 +410 @@ class MigrationSendingVMTest {
+@@ -293 +453 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 0) { pendingTorFailure.store(any()) }
 +            coVerify(exactly = 0) { pendingTorFailure.store(any<String>(), any()) }
-@@ -310 +427,30 @@ class MigrationSendingVMTest {
+@@ -310 +470,248 @@ class MigrationSendingVMTest {
 -            assertTrue(router.forwardedRoutes.any { it is MigrationTorFailureArgs })
 +            val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
 +            assertEquals("fixture-owner", sheet.accountKeyId)
@@ -23096,10 +23144,9 @@ index 1918e57fa..518cdd7c6 100644
 +
 +        coVerify(exactly = 1) {
 +            sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
-@@ -311,0 +458 @@ class MigrationSendingVMTest {
++        }
 +    }
-@@ -313 +460,250 @@ class MigrationSendingVMTest {
--    private fun vm(
++
 +    @Test
 +    fun recoveryRetryWaitsWhileTheCrossingQuietWindowIsUnavailable() = runTest {
 +        val (args, accounts) = recoveryOwner()
@@ -23315,7 +23362,7 @@ index 1918e57fa..518cdd7c6 100644
 +        }
 +        val accounts = mockk<AccountDataSource> {
 +            every { allAccounts } returns MutableStateFlow(listOf(owner))
-+        }
+@@ -311,0 +719,29 @@ class MigrationSendingVMTest {
 +        return MigrationSendingArgs(account.accountUuid.toStorageKeyId(), 1L, 100L) to accounts
 +    }
 +
@@ -23345,12 +23392,13 @@ index 1918e57fa..518cdd7c6 100644
 +        coEvery { executeNextPendingTransfer(any(), any()) } returns
 +            TransferAttemptOutcome.Executed(TransferResult.NetworkError(retryable = false, isTorFailure = false))
 +    }
-+
+@@ -313 +749,4 @@ class MigrationSendingVMTest {
+-    private fun vm(
 +    protected fun recoveryStorage(): PendingMigrationTorFailureStorageProvider =
 +        mockk(relaxed = true) { coEvery { readRecovery(any()) } returns MigrationBroadcastRecovery.legacy }
 +
 +    protected fun vm(
-@@ -316,9 +712,3 @@ class MigrationSendingVMTest {
+@@ -316,9 +755,3 @@ class MigrationSendingVMTest {
 -        getMigrationSnapshot: GetMigrationSnapshotUseCase =
 -            mockk {
 -                coEvery { this@mockk(null) } returns null
@@ -23363,7 +23411,7 @@ index 1918e57fa..518cdd7c6 100644
 +        pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider = recoveryStorage(),
 +        useTor: Boolean = false,
 +        quietWindowReady: Boolean = true,
-@@ -327,2 +717,13 @@ class MigrationSendingVMTest {
+@@ -327,2 +760,13 @@ class MigrationSendingVMTest {
 -                coEvery { withExclusiveAccess<Any?>(any()) } coAnswers {
 -                    firstArg<suspend () -> Any?>().invoke()
 +                every { permitsForeground(any()) } returns true
@@ -23379,48 +23427,49 @@ index 1918e57fa..518cdd7c6 100644
 +                coEvery { recordTorFailure(any(), any()) } returns Unit
 +                coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
 +                    secondArg<suspend () -> Any?>().invoke()
-@@ -330,0 +732,6 @@ class MigrationSendingVMTest {
+@@ -330,0 +775,7 @@ class MigrationSendingVMTest {
 +        args: MigrationSendingArgs = MigrationSendingArgs("fixture-owner"),
 +        accounts: AccountDataSource? = null,
 +        scheduleNextMigrationWindow: ScheduleNextMigrationWindowUseCase = mockk(relaxed = true),
 +        sourceEntryId: String? = null,
 +        sendAuthorization: MigrationSendAuthorization = MigrationSendAuthorization(),
 +        errorStateMapper: ErrorMapperUseCase = mockk(relaxed = true),
-@@ -331,0 +739 @@ class MigrationSendingVMTest {
++        readTor: suspend () -> Boolean = { useTor },
+@@ -331,0 +783 @@ class MigrationSendingVMTest {
 +        args = args,
-@@ -334 +742 @@ class MigrationSendingVMTest {
+@@ -334 +786 @@ class MigrationSendingVMTest {
 -                coEvery { this@mockk() } returns sdk
 +                coEvery { this@mockk(args.accountKeyId) } returns sdk
-@@ -336,2 +744 @@ class MigrationSendingVMTest {
+@@ -336,2 +788 @@ class MigrationSendingVMTest {
 -        getMigrationSnapshot = getMigrationSnapshot,
 -        scheduleNextMigrationWindow = mockk<ScheduleNextMigrationWindowUseCase>(relaxed = true),
 +        scheduleNextMigrationWindow = scheduleNextMigrationWindow,
-@@ -339 +746 @@ class MigrationSendingVMTest {
+@@ -339 +790 @@ class MigrationSendingVMTest {
 -        errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
 +        errorStateMapper = errorStateMapper,
-@@ -342 +749 @@ class MigrationSendingVMTest {
+@@ -342 +793 @@ class MigrationSendingVMTest {
 -                coEvery { get() } returns false
-+                coEvery { this@mockk.get(args.accountKeyId) } returns useTor
-@@ -344 +750,0 @@ class MigrationSendingVMTest {
++                coEvery { this@mockk.get(args.accountKeyId) } coAnswers { readTor() }
+@@ -344 +794,0 @@ class MigrationSendingVMTest {
 -        pendingMigrationTorFailureDecisionRepository = torDecisionRepository,
-@@ -346,0 +753,4 @@ class MigrationSendingVMTest {
+@@ -346,0 +797,4 @@ class MigrationSendingVMTest {
 +        submissionTransport = fixtureSubmissionTransport { sdk },
 +        sourceEntryId = sourceEntryId,
 +        accounts = accounts,
 +        sendAuthorization = sendAuthorization,
-@@ -349 +759,2 @@ class MigrationSendingVMTest {
+@@ -349 +803,2 @@ class MigrationSendingVMTest {
 -    private class FakeNavigationRouter : NavigationRouter {
 +    protected class FakeNavigationRouter : NavigationRouter {
 +        override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
-@@ -350,0 +762,2 @@ class MigrationSendingVMTest {
+@@ -350,0 +806,2 @@ class MigrationSendingVMTest {
 +        val replacedRoutes = mutableListOf<Any>()
 +        val stagedResults = mutableListOf<NavigationCommand.ForEntry>()
-@@ -357 +770,3 @@ class MigrationSendingVMTest {
+@@ -357 +814,3 @@ class MigrationSendingVMTest {
 -        override fun replace(vararg routes: Any) = Unit
 +        override fun replace(vararg routes: Any) {
 +            replacedRoutes.addAll(routes.toList())
 +        }
-@@ -369 +784,3 @@ class MigrationSendingVMTest {
+@@ -369 +828,3 @@ class MigrationSendingVMTest {
 -        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +            (block(null) as? NavigationCommand.ForEntry)?.let(stagedResults::add)
