@@ -221,7 +221,7 @@ class WalletSdkInputCommitTest {
             every { observe(key) } returns flow { emit(storedTor) }
             coEvery { getString(key) } answers { storedTor }
         }
-        val encrypted = mockk<EncryptedPreferenceProvider> { coEvery { invoke() } returns raw }
+        val encrypted = mockk<EncryptedPreferenceProvider> { coEvery { this@mockk.invoke() } returns raw }
         val tor = IsTorEnabledStorageProviderImpl(encrypted)
         val transport = WalletSdkTransportGate()
         val generation = wallets.readGeneration
@@ -425,14 +425,17 @@ class WalletSdkInputCommitTest {
             backgroundScope.launch { wallets.sdkWalletReads.collect { sdkWallets += it.wallet } }
             runCurrent()
             assertEquals(listOf<PersistableWallet?>(null), sdkWallets)
+            assertNull(wallets.getPersistableWallet(requireSdkAdmission = true))
             assertEquals(wallet.seedPhrase, wallets.requirePersistableWallet().seedPhrase)
 
             onboarding.value = OnboardingState.READY.toNumber().toString()
             runCurrent()
             assertEquals(mode, sdkWallets.last()?.walletInitMode)
+            assertEquals(wallet.seedPhrase, wallets.getPersistableWallet(requireSdkAdmission = true)?.seedPhrase)
             onboarding.value = "not an ordinal"
             runCurrent()
             assertNull(sdkWallets.last())
+            assertNull(wallets.getPersistableWallet(requireSdkAdmission = true))
             assertEquals(wallet.seedPhrase, wallets.requirePersistableWallet().seedPhrase)
         }
     }

@@ -507,6 +507,7 @@ class MigrationWorkerOwnershipTest {
     @Test
     fun resolverDistinguishesFailedStorageReadConfirmedAbsenceAndCancellation() = runTest {
         val wallet = mockk<PersistableWalletProvider> {
+            coEvery { getPersistableWallet(requireSdkAdmission = true) } returns null
             coEvery { getPersistableWallet() } throws IOException("Wallet store temporarily unavailable") andThen null
         }
         val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), mockk(), mockk(), mockk())
@@ -521,7 +522,7 @@ class MigrationWorkerOwnershipTest {
     @Test
     fun coldResolverReturnsNotReadyWithoutWaitingForAccountHydration() = runTest {
         val wallet = mockk<PersistableWalletProvider> {
-            coEvery { getPersistableWallet() } returns mockk()
+            coEvery { getPersistableWallet(requireSdkAdmission = true) } returns mockk()
         }
         val snapshot = MutableStateFlow<List<WalletAccount>?>(null)
         val accounts = mockk<AccountDataSource> {

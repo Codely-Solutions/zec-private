@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import android.content.Context
 import cash.z.ecc.android.sdk.InternalTestingApi
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.model.PersistableWallet
 import co.electriccoin.zcash.migration.BuildConfig
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -26,7 +27,7 @@ import kotlinx.coroutines.CancellationException
  * every migration call site injects just this instead of wiring them separately.
  *
  * The no-arg [invoke] returns non-null: it suspends until a selected account exists (see
- * [AccountDataSource.getSelectedAccount]) and throws if no wallet is persisted by then — a wallet
+ * [AccountDataSource.getSelectedAccount]) and throws if the current wallet is unavailable — a wallet
  * is a precondition for every migration flow, so callers treat absence as a programming error
  * rather than a state to branch on. Callers on general, wallet-independent code paths
  * (`CheckMigrationRecoveryUseCase` runs on every `MainActivity` launch, including a fresh install
@@ -55,7 +56,10 @@ class GetOrchardMigrationSdkUseCase(
             check(!MigrationAccountRetirement.blocks(account.sdkAccount.accountUuid.toStorageKeyId())) {
                 "The migration account has been removed"
             }
-            buildFor(account)
+            val wallet = checkNotNull(persistableWalletProvider.getPersistableWallet(requireSdkAdmission = true)) {
+                "Wallet is unavailable"
+            }
+            buildFor(account, wallet)
         }
 
     /**
@@ -67,10 +71,11 @@ class GetOrchardMigrationSdkUseCase(
     suspend fun lookup(accountKeyId: String): MigrationSdkLookup {
         if (MigrationAccountRetirement.blocks(accountKeyId)) return MigrationSdkLookup.RemovalManaged
         val result = try {
-            if (persistableWalletProvider.getPersistableWallet() == null) {
-                MigrationSdkLookup.Gone
-            } else {
-                lookupPersistedAccount(accountKeyId)
+            val wallet = persistableWalletProvider.getPersistableWallet(requireSdkAdmission = true)
+            when {
+                wallet != null -> lookupPersistedAccount(accountKeyId, wallet)
+                persistableWalletProvider.getPersistableWallet() == null -> MigrationSdkLookup.Gone
+                else -> MigrationSdkLookup.NotReady
             }
         } catch (e: CancellationException) {
             throw e
@@ -81,20 +86,20 @@ class GetOrchardMigrationSdkUseCase(
         return MigrationAccountRetirement.admit(accountKeyId) { result } ?: MigrationSdkLookup.RemovalManaged
     }
 
-    private suspend fun lookupPersistedAccount(accountKeyId: String): MigrationSdkLookup {
+    private suspend fun lookupPersistedAccount(accountKeyId: String, wallet: PersistableWallet): MigrationSdkLookup {
         val accounts = accountDataSource.allAccounts.value ?: return MigrationSdkLookup.NotReady
         val account = accounts.findByAccountKeyId(accountKeyId)
         return when {
             accounts.isEmpty() -> MigrationSdkLookup.NotReady
             account == null -> MigrationSdkLookup.Gone
-            else -> MigrationSdkLookup.Ready(buildFor(account))
+            else -> MigrationSdkLookup.Ready(buildFor(account, wallet))
         }
     }
 
     /**
      * Resolves the SDK for the account identified by [accountKeyId] (its
      * [co.electriccoin.zcash.ui.common.model.toStorageKeyId] value), or `null` if no such account
-     * exists or there is no persisted wallet. [lookup] is the boot-race-aware alternative for
+     * exists or wallet admission is closed. [lookup] is the boot-race-aware alternative for
      * self-rechaining workers; this one-shot form suits callers that already know the account
      * must exist right now and simply degrade on absence.
      */
@@ -115,14 +120,15 @@ class GetOrchardMigrationSdkUseCase(
             migrationLog("GetOrchardMigrationSdk: no account for the requested migration")
             null
         } else {
-            val sdk = buildFor(account)
-            MigrationAccountRetirement.admit(accountKeyId) { sdk }
+            persistableWalletProvider.getPersistableWallet(requireSdkAdmission = true)?.let { wallet ->
+                val sdk = buildFor(account, wallet)
+                MigrationAccountRetirement.admit(accountKeyId) { sdk }
+            }
         }
     }
 
     @OptIn(InternalTestingApi::class)
-    private suspend fun buildFor(account: WalletAccount): OrchardMigrationSdk {
-        val wallet = persistableWalletProvider.requirePersistableWallet()
+    private suspend fun buildFor(account: WalletAccount, wallet: PersistableWallet): OrchardMigrationSdk {
         return OrchardMigrationSdk
             .new(
                 appContext = context,

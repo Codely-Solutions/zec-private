@@ -1398,7 +1398,7 @@ private class FakePersistableWalletProvider(
         }
     } ?: false
 
-    override suspend fun getPersistableWallet(): PersistableWallet? = walletFlow.value
+    override suspend fun getPersistableWallet(requireSdkAdmission: Boolean): PersistableWallet? = walletFlow.value
 
     override suspend fun getSetupMode(): WalletInitMode? = setupMode
 

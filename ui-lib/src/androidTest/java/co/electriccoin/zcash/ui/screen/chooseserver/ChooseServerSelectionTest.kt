@@ -285,7 +285,7 @@ private class FakePersistableWalletProvider(
         version: Long,
     ): Boolean = error("This server selection fixture does not run seed-mismatch recovery")
 
-    override suspend fun getPersistableWallet() = mutablePersistableWallet.value
+    override suspend fun getPersistableWallet(requireSdkAdmission: Boolean) = mutablePersistableWallet.value
 
     override suspend fun requirePersistableWallet() = checkNotNull(mutablePersistableWallet.value)
 }

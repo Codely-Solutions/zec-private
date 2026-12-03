@@ -23,10 +23,11 @@ import kotlinx.coroutines.test.runTest
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class RetiredMigrationEndpointTest {
     @Test
-    fun workerUsesTheEffectiveServerAndTheRecordedAccount() = runTest {
+    fun workerAndForegroundResolverRequireCurrentWalletAdmissionBeforeOpeningTheRecordedAccount() = runTest {
         val context = mockk<Context>()
         val retired = LightWalletEndpoint("eu2.zec.stardust.rest", 443, true)
         val fallback = LightWalletEndpoint("zec.rocks", 443, true)
@@ -34,9 +35,10 @@ class RetiredMigrationEndpointTest {
             every { network } returns ZcashNetwork.Mainnet
             every { endpoint } returns retired
         }
+        var admitted = false
         val wallet = mockk<PersistableWalletProvider> {
             coEvery { getPersistableWallet() } returns candidate
-            coEvery { requirePersistableWallet() } returns candidate
+            coEvery { getPersistableWallet(requireSdkAdmission = true) } answers { candidate.takeIf { admitted } }
         }
         val id = AccountFixture.new(accountUuid = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff"))
         val selected = mockk<WalletAccount> { every { sdkAccount } returns id }
@@ -52,7 +54,13 @@ class RetiredMigrationEndpointTest {
         try {
             coEvery { OrchardMigrationSdk.new(context, ZcashNetwork.Mainnet, fallback, id.accountUuid) } returns sdk
 
-            assertEquals(MigrationSdkLookup.Ready(sdk), resolver.lookup(id.accountUuid.toStorageKeyId()))
+            val owner = id.accountUuid.toStorageKeyId()
+            assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(owner))
+            assertNull(resolver.fromHydratedAccounts(owner))
+            coVerify(exactly = 0) { OrchardMigrationSdk.new(any(), any(), any(), any()) }
+
+            admitted = true
+            assertEquals(MigrationSdkLookup.Ready(sdk), resolver.lookup(owner))
             coVerify(exactly = 1) { OrchardMigrationSdk.new(context, ZcashNetwork.Mainnet, fallback, id.accountUuid) }
         } finally {
             unmockkObject(OrchardMigrationSdk.Companion)

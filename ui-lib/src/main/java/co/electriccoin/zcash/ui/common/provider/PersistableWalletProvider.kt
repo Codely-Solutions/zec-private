@@ -11,6 +11,7 @@ import co.electriccoin.zcash.preference.model.entry.PreferenceDefault
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.common.model.OnboardingState
 import co.electriccoin.zcash.ui.preference.observeStoredOnboardingState
+import co.electriccoin.zcash.ui.preference.readStoredOnboardingState
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -57,7 +59,8 @@ interface PersistableWalletProvider {
     /** Writes only while the persisted snapshot and wallet generation match. */
     suspend fun storeIfCurrent(expected: PersistableWallet, replacement: PersistableWallet, version: Long): Boolean
 
-    suspend fun getPersistableWallet(): PersistableWallet?
+    /** Selects fresh SDK admission for native consumers that open a separate engine. */
+    suspend fun getPersistableWallet(requireSdkAdmission: Boolean = false): PersistableWallet?
 
     suspend fun requirePersistableWallet(): PersistableWallet = checkNotNull(getPersistableWallet())
 
@@ -106,7 +109,7 @@ class PersistableWalletProviderImpl(
 
     private val readsSuppressed = resetProgressStore?.isSdkInputSuppressed
 
-    override val readGeneration = walletWriteAccess.walletReadGeneration
+    override val readGeneration = walletWriteAccess.walletReadRequests.asStateFlow()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val records = combine(readsSuppressed ?: flowOf(false), readGeneration, ::Pair)
@@ -145,7 +148,7 @@ class PersistableWalletProviderImpl(
         records.map { (_, result) -> result.getOrNull()?.serverSelection(preferenceHolder, endpoints) }
             .distinctUntilChanged()
 
-    override fun retryRead() = walletWriteAccess.requestWalletRead()
+    override fun retryRead() = walletWriteAccess.walletReadRequests.update { it + 1 }
 
     override suspend fun getServerSelection() = currentRecord()?.serverSelection(preferenceHolder, endpoints)
 
@@ -254,7 +257,21 @@ class PersistableWalletProviderImpl(
         }
     }
 
-    override suspend fun getPersistableWallet() = currentRecord()?.wallet
+    override suspend fun getPersistableWallet(requireSdkAdmission: Boolean): PersistableWallet? {
+        val read = readGeneration.value
+        val owner = writeVersion
+        val record = currentRecord() ?: return null
+        return if (!requireSdkAdmission) {
+            record.wallet
+        } else {
+            val standard = standardPreferences
+            val admitted = standard == null || record.admitsSdk(standard().readStoredOnboardingState())
+            record.wallet.takeIf {
+                admitted && read == readGeneration.value && walletWriteAccess.permits(owner) &&
+                    readsSuppressed?.value != true && !walletWriteAccess.setupPublicationPending.value
+            }?.withNormalizedSeed()
+        }
+    }
 
     override suspend fun getSetupMode() = currentRecord()?.setupMode
 
@@ -278,11 +295,14 @@ private suspend fun WalletRecord.serverSelection(
 
 private fun WalletRecord.sdkAdmission(standard: StandardPreferenceProvider?): Flow<Boolean> {
     if (standard == null) return flowOf(true)
-    val hasAcceptedSetup = setupMode != null || wallet.walletInitMode != WalletInitMode.ExistingWallet
     return flow { emitAll(standard().observeStoredOnboardingState()) }
         .recoverableReads()
-        .map { read -> read.getOrNull()?.let { hasAcceptedSetup || it == OnboardingState.READY } == true }
+        .map { read -> admitsSdk(read.getOrNull()) }
 }
+
+private fun WalletRecord.admitsSdk(state: OnboardingState?): Boolean =
+    state != null && (state == OnboardingState.READY || setupMode != null ||
+        wallet.walletInitMode != WalletInitMode.ExistingWallet)
 
 private fun PersistableWallet.withNormalizedSeed(): PersistableWallet =
     copy(seedPhrase = seedPhrase.copy(split = seedPhrase.split.map { it.trim() }))

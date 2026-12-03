@@ -9638,28 +9638,36 @@ index 083dceaa4..653cd719a 100644
 +    transfers.sortedBy { it.id }.map { it.copy(ready = false, action = null, blocker = null) }
 +
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
-index 218b10420..8cee39320 100644
+index 218b10420..8fff2cbd6 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
-@@ -10,0 +11 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+@@ -5,0 +6 @@ import cash.z.ecc.android.sdk.OrchardMigrationSdk
++import cash.z.ecc.android.sdk.model.PersistableWallet
+@@ -10,0 +12 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
-@@ -12,0 +14,3 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+@@ -12,0 +15,3 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 +import co.electriccoin.zcash.ui.common.provider.effectiveEndpoint
 +import co.electriccoin.zcash.work.MigrationAccountRetirement
 +import kotlinx.coroutines.CancellationException
-@@ -45,0 +50 @@ class GetOrchardMigrationSdkUseCase(
+@@ -25 +30 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+- * [AccountDataSource.getSelectedAccount]) and throws if no wallet is persisted by then — a wallet
++ * [AccountDataSource.getSelectedAccount]) and throws if the current wallet is unavailable — a wallet
+@@ -45,0 +51 @@ class GetOrchardMigrationSdkUseCase(
 +    private val endpoints: LightWalletEndpointProvider,
-@@ -49 +54,6 @@ class GetOrchardMigrationSdkUseCase(
+@@ -49 +55,9 @@ class GetOrchardMigrationSdkUseCase(
 -        buildFor(getSelectedWalletAccount())
 +        getSelectedWalletAccount().let { account ->
 +            check(!MigrationAccountRetirement.blocks(account.sdkAccount.accountUuid.toStorageKeyId())) {
 +                "The migration account has been removed"
 +            }
-+            buildFor(account)
++            val wallet = checkNotNull(persistableWalletProvider.getPersistableWallet(requireSdkAdmission = true)) {
++                "Wallet is unavailable"
++            }
++            buildFor(account, wallet)
 +        }
-@@ -55,0 +66 @@ class GetOrchardMigrationSdkUseCase(
+@@ -55,0 +70 @@ class GetOrchardMigrationSdkUseCase(
 +    @Suppress("TooGenericExceptionCaught") // Workers retry temporary storage and native SDK acquisition errors.
-@@ -57,7 +68,24 @@ class GetOrchardMigrationSdkUseCase(
+@@ -57,7 +72,25 @@ class GetOrchardMigrationSdkUseCase(
 -        persistableWalletProvider.getPersistableWallet()
 -            ?: return MigrationSdkLookup.Gone // the wallet itself was deleted
 -        val accounts = runCatching { accountDataSource.getAllAccounts() }.getOrNull()
@@ -9669,10 +9677,11 @@ index 218b10420..8cee39320 100644
 -        return MigrationSdkLookup.Ready(sdk)
 +        if (MigrationAccountRetirement.blocks(accountKeyId)) return MigrationSdkLookup.RemovalManaged
 +        val result = try {
-+            if (persistableWalletProvider.getPersistableWallet() == null) {
-+                MigrationSdkLookup.Gone
-+            } else {
-+                lookupPersistedAccount(accountKeyId)
++            val wallet = persistableWalletProvider.getPersistableWallet(requireSdkAdmission = true)
++            when {
++                wallet != null -> lookupPersistedAccount(accountKeyId, wallet)
++                persistableWalletProvider.getPersistableWallet() == null -> MigrationSdkLookup.Gone
++                else -> MigrationSdkLookup.NotReady
 +            }
 +        } catch (e: CancellationException) {
 +            throw e
@@ -9683,22 +9692,23 @@ index 218b10420..8cee39320 100644
 +        return MigrationAccountRetirement.admit(accountKeyId) { result } ?: MigrationSdkLookup.RemovalManaged
 +    }
 +
-+    private suspend fun lookupPersistedAccount(accountKeyId: String): MigrationSdkLookup {
++    private suspend fun lookupPersistedAccount(accountKeyId: String, wallet: PersistableWallet): MigrationSdkLookup {
 +        val accounts = accountDataSource.allAccounts.value ?: return MigrationSdkLookup.NotReady
 +        val account = accounts.findByAccountKeyId(accountKeyId)
 +        return when {
 +            accounts.isEmpty() -> MigrationSdkLookup.NotReady
 +            account == null -> MigrationSdkLookup.Gone
-+            else -> MigrationSdkLookup.Ready(buildFor(account))
++            else -> MigrationSdkLookup.Ready(buildFor(account, wallet))
 +        }
-@@ -73,7 +101,20 @@ class GetOrchardMigrationSdkUseCase(
+@@ -69 +102 @@ class GetOrchardMigrationSdkUseCase(
+-     * exists or there is no persisted wallet. [lookup] is the boot-race-aware alternative for
++     * exists or wallet admission is closed. [lookup] is the boot-race-aware alternative for
+@@ -73,5 +106,20 @@ class GetOrchardMigrationSdkUseCase(
 -    suspend operator fun invoke(accountKeyId: String): OrchardMigrationSdk? {
 -        val account =
 -            accountDataSource.getAllAccounts().findByAccountKeyId(accountKeyId) ?: run {
 -                migrationLog("GetOrchardMigrationSdk: no account for keyId=$accountKeyId")
 -                return null
--            }
--        return buildFor(account)
 +    suspend operator fun invoke(accountKeyId: String): OrchardMigrationSdk? =
 +        resolveAccount(accountKeyId) { accountDataSource.getAllAccounts() }
 +
@@ -9716,13 +9726,20 @@ index 218b10420..8cee39320 100644
 +            migrationLog("GetOrchardMigrationSdk: no account for the requested migration")
 +            null
 +        } else {
-+            val sdk = buildFor(account)
-+            MigrationAccountRetirement.admit(accountKeyId) { sdk }
++            persistableWalletProvider.getPersistableWallet(requireSdkAdmission = true)?.let { wallet ->
++                val sdk = buildFor(account, wallet)
++                MigrationAccountRetirement.admit(accountKeyId) { sdk }
+@@ -79 +127 @@ class GetOrchardMigrationSdkUseCase(
+-        return buildFor(account)
 +        }
-@@ -89 +130 @@ class GetOrchardMigrationSdkUseCase(
+@@ -83,2 +131 @@ class GetOrchardMigrationSdkUseCase(
+-    private suspend fun buildFor(account: WalletAccount): OrchardMigrationSdk {
+-        val wallet = persistableWalletProvider.requirePersistableWallet()
++    private suspend fun buildFor(account: WalletAccount, wallet: PersistableWallet): OrchardMigrationSdk {
+@@ -89 +136 @@ class GetOrchardMigrationSdkUseCase(
 -                lightWalletEndpoint = wallet.endpoint,
 +                lightWalletEndpoint = endpoints.effectiveEndpoint(wallet.endpoint),
-@@ -112,0 +154,3 @@ sealed interface MigrationSdkLookup {
+@@ -112,0 +160,3 @@ sealed interface MigrationSdkLookup {
 +    /** Account removal owns stop and rollback; the worker must leave its wake record intact. */
 +    data object RemovalManaged : MigrationSdkLookup
 +
@@ -19884,10 +19901,10 @@ index f030dbba0..95fe82aa8 100644
 +            restarting.join()
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RetiredMigrationEndpointTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RetiredMigrationEndpointTest.kt
 new file mode 100644
-index 000000000..7b9d71825
+index 000000000..bf9f388f3
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RetiredMigrationEndpointTest.kt
-@@ -0,0 +1,61 @@
+@@ -0,0 +1,69 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Context
@@ -19913,10 +19930,11 @@ index 000000000..7b9d71825
 +import java.util.UUID
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
++import kotlin.test.assertNull
 +
 +class RetiredMigrationEndpointTest {
 +    @Test
-+    fun workerUsesTheEffectiveServerAndTheRecordedAccount() = runTest {
++    fun workerAndForegroundResolverRequireCurrentWalletAdmissionBeforeOpeningTheRecordedAccount() = runTest {
 +        val context = mockk<Context>()
 +        val retired = LightWalletEndpoint("eu2.zec.stardust.rest", 443, true)
 +        val fallback = LightWalletEndpoint("zec.rocks", 443, true)
@@ -19924,9 +19942,10 @@ index 000000000..7b9d71825
 +            every { network } returns ZcashNetwork.Mainnet
 +            every { endpoint } returns retired
 +        }
++        var admitted = false
 +        val wallet = mockk<PersistableWalletProvider> {
 +            coEvery { getPersistableWallet() } returns candidate
-+            coEvery { requirePersistableWallet() } returns candidate
++            coEvery { getPersistableWallet(requireSdkAdmission = true) } answers { candidate.takeIf { admitted } }
 +        }
 +        val id = AccountFixture.new(accountUuid = UUID.fromString("00112233-4455-6677-8899-aabbccddeeff"))
 +        val selected = mockk<WalletAccount> { every { sdkAccount } returns id }
@@ -19942,7 +19961,13 @@ index 000000000..7b9d71825
 +        try {
 +            coEvery { OrchardMigrationSdk.new(context, ZcashNetwork.Mainnet, fallback, id.accountUuid) } returns sdk
 +
-+            assertEquals(MigrationSdkLookup.Ready(sdk), resolver.lookup(id.accountUuid.toStorageKeyId()))
++            val owner = id.accountUuid.toStorageKeyId()
++            assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(owner))
++            assertNull(resolver.fromHydratedAccounts(owner))
++            coVerify(exactly = 0) { OrchardMigrationSdk.new(any(), any(), any(), any()) }
++
++            admitted = true
++            assertEquals(MigrationSdkLookup.Ready(sdk), resolver.lookup(owner))
 +            coVerify(exactly = 1) { OrchardMigrationSdk.new(context, ZcashNetwork.Mainnet, fallback, id.accountUuid) }
 +        } finally {
 +            unmockkObject(OrchardMigrationSdk.Companion)
@@ -26072,10 +26097,10 @@ index 3058ae187..a2f0537b2 100644
 +            // MigrationWorker.doWork() acknowledges NextWake before returning success. SUCCESS
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerOwnershipTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerOwnershipTest.kt
 new file mode 100644
-index 000000000..765f2263b
+index 000000000..684607f3b
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerOwnershipTest.kt
-@@ -0,0 +1,578 @@
+@@ -0,0 +1,579 @@
 +package co.electriccoin.zcash.work
 +
 +import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
@@ -26585,6 +26610,7 @@ index 000000000..765f2263b
 +    @Test
 +    fun resolverDistinguishesFailedStorageReadConfirmedAbsenceAndCancellation() = runTest {
 +        val wallet = mockk<PersistableWalletProvider> {
++            coEvery { getPersistableWallet(requireSdkAdmission = true) } returns null
 +            coEvery { getPersistableWallet() } throws IOException("Wallet store temporarily unavailable") andThen null
 +        }
 +        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), mockk(), mockk(), mockk())
@@ -26599,7 +26625,7 @@ index 000000000..765f2263b
 +    @Test
 +    fun coldResolverReturnsNotReadyWithoutWaitingForAccountHydration() = runTest {
 +        val wallet = mockk<PersistableWalletProvider> {
-+            coEvery { getPersistableWallet() } returns mockk()
++            coEvery { getPersistableWallet(requireSdkAdmission = true) } returns mockk()
 +        }
 +        val snapshot = MutableStateFlow<List<WalletAccount>?>(null)
 +        val accounts = mockk<AccountDataSource> {
@@ -50643,7 +50669,7 @@ index 1d0d5d9fc..10ba80306 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerSelectionTest.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerSelectionTest.kt
-index d6a43b29c..1179ad05e 100644
+index d6a43b29c..5a559ff60 100644
 --- a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerSelectionTest.kt
 +++ b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerSelectionTest.kt
 @@ -23,2 +22,0 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
@@ -50734,21 +50760,25 @@ index d6a43b29c..1179ad05e 100644
 +        return true
 +    }
 +
-@@ -274,0 +282,6 @@ private class FakePersistableWalletProvider(
+@@ -275,9 +282,5 @@ private class FakePersistableWalletProvider(
+-    override suspend fun getPersistableWallet() = mutablePersistableWallet.value
+-
+-    override suspend fun requirePersistableWallet() = checkNotNull(mutablePersistableWallet.value)
+-}
+-
+-private class FakeIsServerSelectionAutomaticProvider(
+-    initial: Boolean?
+-) : IsServerSelectionAutomaticProvider {
+-    private val state = MutableStateFlow(initial)
 +    override suspend fun storeIfCurrent(
 +        expected: PersistableWallet,
 +        replacement: PersistableWallet,
 +        version: Long,
 +    ): Boolean = error("This server selection fixture does not run seed-mismatch recovery")
-+
-@@ -280,18 +292,0 @@ private class FakePersistableWalletProvider(
--private class FakeIsServerSelectionAutomaticProvider(
--    initial: Boolean?
--) : IsServerSelectionAutomaticProvider {
--    private val state = MutableStateFlow(initial)
--
+@@ -285 +288 @@ private class FakeIsServerSelectionAutomaticProvider(
 -    override suspend fun get(): Boolean? = state.value
--
++    override suspend fun getPersistableWallet(requireSdkAdmission: Boolean) = mutablePersistableWallet.value
+@@ -287,9 +290 @@ private class FakeIsServerSelectionAutomaticProvider(
 -    override suspend fun store(amount: Boolean) {
 -        state.value = amount
 -    }
@@ -50758,8 +50788,7 @@ index d6a43b29c..1179ad05e 100644
 -    override suspend fun clear() {
 -        state.value = null
 -    }
--}
--
++    override suspend fun requirePersistableWallet() = checkNotNull(mutablePersistableWallet.value)
 @@ -300 +294,0 @@ private class FakeWalletRepository(
 -    private val continueEndpointUpdate: CompletableDeferred<Unit>? = null,
 @@ -301,0 +296,2 @@ private class FakeWalletRepository(
@@ -60089,7 +60118,7 @@ index 000000000..85f546267
 +        BigInteger(1, bytes.copyOfRange(start, end).reversedArray())
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
-index c85256529..7fca486a6 100644
+index c85256529..eafe961bf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PersistableWalletProvider.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.provider
@@ -60100,16 +60129,17 @@ index c85256529..7fca486a6 100644
 +import co.electriccoin.zcash.preference.StandardPreferenceProvider
 @@ -5,0 +9 @@ import co.electriccoin.zcash.preference.api.PreferenceProvider
 +import co.electriccoin.zcash.preference.model.entry.NullableBooleanPreferenceDefault
-@@ -7,0 +12,8 @@ import co.electriccoin.zcash.preference.model.entry.PreferenceKey
+@@ -7,0 +12,9 @@ import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 +import co.electriccoin.zcash.ui.common.model.OnboardingState
 +import co.electriccoin.zcash.ui.preference.observeStoredOnboardingState
++import co.electriccoin.zcash.ui.preference.readStoredOnboardingState
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -8,0 +21,12 @@ import kotlinx.coroutines.flow.Flow
+@@ -8,0 +22,12 @@ import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.flow.asStateFlow
@@ -60122,9 +60152,10 @@ index c85256529..7fca486a6 100644
 +import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
-@@ -9,0 +34 @@ import kotlinx.coroutines.flow.map
+@@ -9,0 +35,2 @@ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.withContext
-@@ -13,0 +39,12 @@ interface PersistableWalletProvider {
+@@ -13,0 +41,12 @@ interface PersistableWalletProvider {
 +    val availability: Flow<StoredWalletAvailability>
 +        get() = persistableWallet.map { wallet ->
 +            if (wallet == null) StoredWalletAvailability.ABSENT else StoredWalletAvailability.PRESENT
@@ -60137,15 +60168,17 @@ index c85256529..7fca486a6 100644
 +        get() = persistableWallet.map { WalletSdkRead(readGeneration.value, it) }
 +
 +    fun retryRead() = Unit
-@@ -16,0 +54,6 @@ interface PersistableWalletProvider {
+@@ -17 +56,17 @@ interface PersistableWalletProvider {
+-    suspend fun getPersistableWallet(): PersistableWallet?
 +    /** Retries an unacknowledged setup write without replacing existing record metadata. */
 +    suspend fun recommitSetup(expected: PersistableWallet) = store(expected)
 +
 +    /** Writes only while the persisted snapshot and wallet generation match. */
 +    suspend fun storeIfCurrent(expected: PersistableWallet, replacement: PersistableWallet, version: Long): Boolean
 +
-@@ -19 +62,33 @@ interface PersistableWalletProvider {
--    suspend fun requirePersistableWallet(): PersistableWallet
++    /** Selects fresh SDK admission for native consumers that open a separate engine. */
++    suspend fun getPersistableWallet(requireSdkAdmission: Boolean = false): PersistableWallet?
++
 +    suspend fun requirePersistableWallet(): PersistableWallet = checkNotNull(getPersistableWallet())
 +
 +    suspend fun getSetupMode(): WalletInitMode? = null
@@ -60154,7 +60187,8 @@ index c85256529..7fca486a6 100644
 +private val initialWalletReadGeneration = MutableStateFlow(0L).asStateFlow()
 +
 +data class WalletSdkRead(val generation: Long, val wallet: PersistableWallet?)
-+
+@@ -19 +74,24 @@ interface PersistableWalletProvider {
+-    suspend fun requirePersistableWallet(): PersistableWallet
 +data class StoredWalletAvailabilityRead(val generation: Long?, val availability: StoredWalletAvailability)
 +
 +enum class StoredWalletAvailability {
@@ -60179,7 +60213,7 @@ index c85256529..7fca486a6 100644
 +        isStillAllowed: () -> Boolean = { true },
 +        onCommitted: () -> Unit = {},
 +    ): Boolean
-@@ -23,2 +98,6 @@ class PersistableWalletProviderImpl(
+@@ -23,2 +101,6 @@ class PersistableWalletProviderImpl(
 -    preferenceHolder: EncryptedPreferenceProvider
 -) : PersistableWalletProvider {
 +    private val preferenceHolder: EncryptedPreferenceProvider,
@@ -60188,9 +60222,9 @@ index c85256529..7fca486a6 100644
 +    resetProgressStore: ResetProgressStore? = null,
 +    private val standardPreferences: StandardPreferenceProvider? = null,
 +) : PersistableWalletProvider, WalletServerSelectionProvider {
-@@ -25,0 +105 @@ class PersistableWalletProviderImpl(
+@@ -25,0 +108 @@ class PersistableWalletProviderImpl(
 +    override val writeVersion get() = walletWriteAccess.token()
-@@ -27,8 +107,44 @@ class PersistableWalletProviderImpl(
+@@ -27,8 +110,44 @@ class PersistableWalletProviderImpl(
 -    override val persistableWallet: Flow<PersistableWallet?> =
 -        persistableWalletStorageProvider
 -            .observe()
@@ -60201,7 +60235,7 @@ index c85256529..7fca486a6 100644
 -            }
 +    private val readsSuppressed = resetProgressStore?.isSdkInputSuppressed
 +
-+    override val readGeneration = walletWriteAccess.walletReadGeneration
++    override val readGeneration = walletWriteAccess.walletReadRequests.asStateFlow()
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    private val records = combine(readsSuppressed ?: flowOf(false), readGeneration, ::Pair)
@@ -60240,18 +60274,18 @@ index c85256529..7fca486a6 100644
 +        records.map { (_, result) -> result.getOrNull()?.serverSelection(preferenceHolder, endpoints) }
 +            .distinctUntilChanged()
 +
-+    override fun retryRead() = walletWriteAccess.requestWalletRead()
++    override fun retryRead() = walletWriteAccess.walletReadRequests.update { it + 1 }
 +
 +    override suspend fun getServerSelection() = currentRecord()?.serverSelection(preferenceHolder, endpoints)
-@@ -37 +153,44 @@ class PersistableWalletProviderImpl(
+@@ -37 +156,5 @@ class PersistableWalletProviderImpl(
 -        persistableWalletStorageProvider.store(persistableWallet)
 +        walletWriteAccess.replaceWallet {
 +            persistableWalletStorageProvider.store(
 +                WalletRecord(persistableWallet, setupMode = persistableWallet.walletInitMode.pendingMode())
 +            )
 +        }
-+    }
-+
+@@ -40 +163,8 @@ class PersistableWalletProviderImpl(
+-    override suspend fun getPersistableWallet() = persistableWalletStorageProvider.get()
 +    override suspend fun recommitSetup(expected: PersistableWallet) {
 +        walletWriteAccess.replaceWallet(advanceGeneration = false) {
 +            val current = persistableWalletStorageProvider.get()
@@ -60260,7 +60294,8 @@ index c85256529..7fca486a6 100644
 +            persistableWalletStorageProvider.store(current)
 +        }
 +    }
-+
+@@ -42 +172,122 @@ class PersistableWalletProviderImpl(
+-    override suspend fun requirePersistableWallet() = checkNotNull(persistableWalletStorageProvider.get())
 +    override suspend fun storeIfCurrent(
 +        expected: PersistableWallet,
 +        replacement: PersistableWallet,
@@ -60289,8 +60324,8 @@ index c85256529..7fca486a6 100644
 +                }
 +            }
 +        } ?: false
-@@ -40 +199,30 @@ class PersistableWalletProviderImpl(
--    override suspend fun getPersistableWallet() = persistableWalletStorageProvider.get()
++    }
++
 +    override suspend fun storeServerSelection(
 +        selection: WalletServerSelection,
 +        version: Long,
@@ -60321,8 +60356,7 @@ index c85256529..7fca486a6 100644
 +                }
 +            } ?: false
 +        } ?: false
-@@ -42 +230,47 @@ class PersistableWalletProviderImpl(
--    override suspend fun requirePersistableWallet() = checkNotNull(persistableWalletStorageProvider.get())
++
 +    internal suspend fun markProvisioned(
 +        expected: PersistableWallet,
 +        version: Long,
@@ -60350,7 +60384,21 @@ index c85256529..7fca486a6 100644
 +        }
 +    }
 +
-+    override suspend fun getPersistableWallet() = currentRecord()?.wallet
++    override suspend fun getPersistableWallet(requireSdkAdmission: Boolean): PersistableWallet? {
++        val read = readGeneration.value
++        val owner = writeVersion
++        val record = currentRecord() ?: return null
++        return if (!requireSdkAdmission) {
++            record.wallet
++        } else {
++            val standard = standardPreferences
++            val admitted = standard == null || record.admitsSdk(standard().readStoredOnboardingState())
++            record.wallet.takeIf {
++                admitted && read == readGeneration.value && walletWriteAccess.permits(owner) &&
++                    readsSuppressed?.value != true && !walletWriteAccess.setupPublicationPending.value
++            }?.withNormalizedSeed()
++        }
++    }
 +
 +    override suspend fun getSetupMode() = currentRecord()?.setupMode
 +
@@ -60370,15 +60418,18 @@ index c85256529..7fca486a6 100644
 +    } else {
 +        WalletServerSelection(replacement, mode ?: false)
 +    }
-@@ -45 +279,58 @@ class PersistableWalletProviderImpl(
+@@ -45 +296,61 @@ class PersistableWalletProviderImpl(
 -private interface PersistableWalletStorageProvider : NullableStorageProvider<PersistableWallet>
 +private fun WalletRecord.sdkAdmission(standard: StandardPreferenceProvider?): Flow<Boolean> {
 +    if (standard == null) return flowOf(true)
-+    val hasAcceptedSetup = setupMode != null || wallet.walletInitMode != WalletInitMode.ExistingWallet
 +    return flow { emitAll(standard().observeStoredOnboardingState()) }
 +        .recoverableReads()
-+        .map { read -> read.getOrNull()?.let { hasAcceptedSetup || it == OnboardingState.READY } == true }
++        .map { read -> admitsSdk(read.getOrNull()) }
 +}
++
++private fun WalletRecord.admitsSdk(state: OnboardingState?): Boolean =
++    state != null && (state == OnboardingState.READY || setupMode != null ||
++        wallet.walletInitMode != WalletInitMode.ExistingWallet)
 +
 +private fun PersistableWallet.withNormalizedSeed(): PersistableWallet =
 +    copy(seedPhrase = seedPhrase.copy(split = seedPhrase.split.map { it.trim() }))
@@ -60430,18 +60481,18 @@ index c85256529..7fca486a6 100644
 +        WalletInitMode.RestoreWallet -> "restore"
 +        WalletInitMode.ExistingWallet, null -> null
 +    }
-@@ -49,2 +340 @@ private class PersistableWalletStorageProviderImpl(
+@@ -49,2 +360 @@ private class PersistableWalletStorageProviderImpl(
 -) : BaseNullableStorageProvider<PersistableWallet>(),
 -    PersistableWalletStorageProvider {
 +) : BaseNullableStorageProvider<WalletRecord>() {
-@@ -51,0 +342,3 @@ private class PersistableWalletStorageProviderImpl(
+@@ -51,0 +362,3 @@ private class PersistableWalletStorageProviderImpl(
 +
 +    suspend fun storeIfAllowed(record: WalletRecord, canCommit: () -> Boolean) =
 +        default.putValueIfAllowed(preferenceHolder(), record, canCommit)
-@@ -56 +349 @@ private class PersistableWalletPreferenceDefault(
+@@ -56 +369 @@ private class PersistableWalletPreferenceDefault(
 -) : PreferenceDefault<PersistableWallet?> {
 +) : PreferenceDefault<WalletRecord?> {
-@@ -58 +351,14 @@ private class PersistableWalletPreferenceDefault(
+@@ -58 +371,14 @@ private class PersistableWalletPreferenceDefault(
 -        preferenceProvider.getString(key)?.let { PersistableWallet.from(JSONObject(it)) }
 +        preferenceProvider.getString(key)?.let { serialized ->
 +            runCatchingRecoverable {
@@ -60457,7 +60508,7 @@ index c85256529..7fca486a6 100644
 +                throw StoredWalletDecodeException()
 +            }
 +        }
-@@ -62,2 +368,19 @@ private class PersistableWalletPreferenceDefault(
+@@ -62,2 +388,19 @@ private class PersistableWalletPreferenceDefault(
 -        newValue: PersistableWallet?
 -    ) = preferenceProvider.putString(key, newValue?.toJson()?.toString())
 +        newValue: WalletRecord?
@@ -60479,7 +60530,7 @@ index c85256529..7fca486a6 100644
 +                put(APP_WALLET_SETUP, record.setupMode.provisioningValue())
 +            }.toString()
 +        }
-@@ -64,0 +388,2 @@ private class PersistableWalletPreferenceDefault(
+@@ -64,0 +408,2 @@ private class PersistableWalletPreferenceDefault(
 +
 +internal class StoredWalletDecodeException : IllegalStateException("Could not read the stored wallet record")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PreferredFiatProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/PreferredFiatProvider.kt
@@ -61428,10 +61479,10 @@ index 000000000..6e07a4e86
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt
 new file mode 100644
-index 000000000..f40e06863
+index 000000000..94f67e8ab
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletWriteAccess.kt
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,110 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
@@ -61454,12 +61505,11 @@ index 000000000..f40e06863
 +    private val generation = MutableStateFlow(0L)
 +    private val setupGeneration = MutableStateFlow(0L)
 +    private val completedResets = MutableStateFlow(0L)
-+    private val walletReads = MutableStateFlow(0L)
 +    private val setupPublication = MutableStateFlow(false)
 +    val version = generation.asStateFlow()
 +    internal val setupVersion = setupGeneration.asStateFlow()
 +    internal val resetCompletions = completedResets.asStateFlow()
-+    internal val walletReadGeneration = walletReads.asStateFlow()
++    internal val walletReadRequests = MutableStateFlow(0L)
 +    internal val setupPublicationPending = setupPublication.asStateFlow()
 +    internal val admissionChanges = combine(generation, progressStore?.isPending ?: flowOf(false)) { _, _ -> Unit }
 +    @Volatile private var blocked = false
@@ -61470,8 +61520,6 @@ index 000000000..f40e06863
 +        get() = setupVersion.value.takeIf { isResetInactive }
 +
 +    fun token(): Long = generation.value
-+
-+    internal fun requestWalletRead() = walletReads.update { it + 1 }
 +
 +    /** Checks whether the captured wallet can still write. [write] serializes the mutation. */
 +    fun permits(token: Long): Boolean =
@@ -61521,7 +61569,7 @@ index 000000000..f40e06863
 +
 +    suspend fun finishReset() = mutex.withLock {
 +        if (resetting) {
-+            requestWalletRead()
++            walletReadRequests.update { it + 1 }
 +            resetting = false
 +            completedResets.value += 1
 +        }
@@ -112990,7 +113038,7 @@ index 70f0929ad..1cc4daef3 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
-index 0bc7a1124..5b92c1240 100644
+index 0bc7a1124..ad4853c6c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/WalletRepositoryImplTest.kt
 @@ -3,0 +4,3 @@ import android.app.Application
@@ -113149,7 +113197,7 @@ index 0bc7a1124..5b92c1240 100644
 +                WalletInitializationState.INCOMPLETE,
 +                viewModel.walletInitialization.first { it != WalletInitializationState.CHECKING }
 +            )
-@@ -151 +226,72 @@ class WalletRepositoryImplTest {
+@@ -151 +226,102 @@ class WalletRepositoryImplTest {
 -            repository.init()
 +            viewModel.createNewWallet()
 +            advanceUntilIdle()
@@ -113223,9 +113271,9 @@ index 0bc7a1124..5b92c1240 100644
 +            repository.useTestScope(testScheduler)
 +            coEvery { harness.restoringProvider.store(any()) } throws IllegalStateException("test failure")
 +            repository.continueWalletSetup()
-@@ -152,0 +299 @@ class WalletRepositoryImplTest {
++            advanceUntilIdle()
 +            repository.walletInitialization.first { it == WalletInitializationState.FAILED }
-@@ -153,0 +301,75 @@ class WalletRepositoryImplTest {
++
 +            coEvery { harness.restoringProvider.store(any()) } returns Unit
 +            repository.retryWalletInitialization()
 +            advanceUntilIdle()
@@ -113253,8 +113301,7 @@ index 0bc7a1124..5b92c1240 100644
 +            repository.restoreFixture()
 +            advanceUntilIdle()
 +            repository.restoreFixture()
-+            advanceUntilIdle()
-+
+@@ -153,0 +330,46 @@ class WalletRepositoryImplTest {
 +            assertEquals(listOf("wallet", "restoring=INITIATING", "onboarding=3"), harness.events)
 +            coVerify(exactly = 1) { PersistableWallet.new(any(), any(), any(), any()) }
 +        }
@@ -113308,13 +113355,13 @@ index 0bc7a1124..5b92c1240 100644
 @@ -159 +382 @@ class WalletRepositoryImplTest {
 -    fun initSkipsRepairAndEraseWhenFlagIsNotReady() =
 +    fun failedRestoreSeedWritePreservesTheAcceptedRestoreForRetry() =
-@@ -161 +384 @@ class WalletRepositoryImplTest {
+@@ -161 +384,27 @@ class WalletRepositoryImplTest {
 -            val (repository, harness) = newRepository(onboardingState = OnboardingState.NONE, initialWallet = null)
 +            val (repository, harness) = newRepository(OnboardingState.NONE, null)
-@@ -162,0 +386,2 @@ class WalletRepositoryImplTest {
++            repository.useTestScope(testScheduler)
 +            val walletProvider = harness.walletProvider as FakePersistableWalletProvider
 +            walletProvider.failWrites = true
-@@ -163,0 +389,191 @@ class WalletRepositoryImplTest {
++
 +            repository.restoreFixture()
 +            advanceUntilIdle()
 +            val accepted = walletProvider.requirePersistableWallet()
@@ -113337,7 +113384,7 @@ index 0bc7a1124..5b92c1240 100644
 +    fun failedMetadataWriteRetriesTheAcceptedWallet() =
 +        runTest {
 +            val (repository, harness) = newRepository(OnboardingState.NONE, null)
-+            repository.useTestScope(testScheduler)
+@@ -162,0 +412,161 @@ class WalletRepositoryImplTest {
 +            coEvery { harness.restoringProvider.store(any()) } throws IllegalStateException("test failure")
 +
 +            repository.createNewWallet()
@@ -113499,21 +113546,21 @@ index 0bc7a1124..5b92c1240 100644
 +        wallet.secretState.first { it == SecretState.READY }
 +        assertTrue(access.permits(onboardingGrant))
 +    }
-+
+@@ -163,0 +574,6 @@ class WalletRepositoryImplTest {
 +    @Test
 +    fun missingInstalledWalletStaysInRecoveryAfterRetryAndReopen() = runTest {
 +        val key = StandardPreferenceKeys.ONBOARDING_STATE.key
 +        for (priorState in listOf(OnboardingState.READY, OnboardingState.CLEARING_STALE_DATA)) {
 +            val (repository, harness) = newRepository(priorState, null)
 +            repository.useTestScope(testScheduler)
-@@ -164,0 +581,4 @@ class WalletRepositoryImplTest {
+@@ -164,0 +581,2 @@ class WalletRepositoryImplTest {
 +            repository.retryWalletRead()
 +            repository.createNewWallet()
-+            advanceUntilIdle()
+@@ -165,0 +584,3 @@ class WalletRepositoryImplTest {
 +            repository.continueWalletSetup()
-@@ -165,0 +586 @@ class WalletRepositoryImplTest {
++            advanceUntilIdle()
 +            assertFailsWith<WalletInitializationConflictException> { repository.restoreFixture().await() }
-@@ -167,2 +588,31 @@ class WalletRepositoryImplTest {
+@@ -167,2 +588,11 @@ class WalletRepositoryImplTest {
 -            assertEquals(emptyList<String>(), harness.events)
 -            coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
 +            assertEquals(SecretState.UNAVAILABLE, repository.secretState.first { it != SecretState.LOADING })
@@ -113527,7 +113574,7 @@ index 0bc7a1124..5b92c1240 100644
 +            assertEquals(SecretState.UNAVAILABLE, reopened.secretState.first { it != SecretState.LOADING })
 +            assertEquals(priorState.toNumber().toString(), reopenedHarness.fakePrefs.committedString(key))
 +            assertTrue(reopenedHarness.events.isEmpty())
-+        }
+@@ -169,0 +600,164 @@ class WalletRepositoryImplTest {
 +        coVerify(exactly = 0) { PersistableWallet.new(any(), any(), any(), any()) }
 +        coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
 +        coVerify(exactly = 0) { SlipstreamSynchronizer.erase(any(), any(), any()) }
@@ -113547,7 +113594,7 @@ index 0bc7a1124..5b92c1240 100644
 +                reads.value = StoredWalletAvailabilityRead(generation.value, StoredWalletAvailability.PRESENT)
 +            }
 +            coEvery { getPersistableWallet() } returns wallet
-@@ -169,0 +620,19 @@ class WalletRepositoryImplTest {
++        }
 +        val (repository, harness) = newRepository(OnboardingState.READY, wallet, provider, storedOnboarding = "99")
 +        repository.useTestScope(testScheduler)
 +        val key = StandardPreferenceKeys.ONBOARDING_STATE.key
@@ -113567,8 +113614,8 @@ index 0bc7a1124..5b92c1240 100644
 +        coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
 +        coVerify(exactly = 0) { SlipstreamSynchronizer.erase(any(), any(), any()) }
 +    }
-@@ -172 +641,277 @@ class WalletRepositoryImplTest {
--    fun initSkipsEraseWhenAWalletIsStoredWhileSelfHealing() =
++
++    @Test
 +    fun successfulResetReopensOnboardingAfterAThrownPreferenceRead() = runTest {
 +        val writes = WalletWriteAccess()
 +        val (repository, harness) = newRepository(
@@ -113692,8 +113739,8 @@ index 0bc7a1124..5b92c1240 100644
 +        scopes += auth.viewModelScope
 +        return Triple(wallet, auth, access)
 +    }
-+
-+    @Test
+@@ -172 +766,152 @@ class WalletRepositoryImplTest {
+-    fun initSkipsEraseWhenAWalletIsStoredWhileSelfHealing() =
 +    fun cancellationAfterReadyPublicationKeepsOnboardingPendingUntilRetry() =
 +        runTest {
 +            val (repository, harness) = newRepository(OnboardingState.NONE, null)
@@ -114292,7 +114339,7 @@ index 0bc7a1124..5b92c1240 100644
 -    override suspend fun store(persistableWallet: PersistableWallet) {
 -        walletFlow.value = persistableWallet
 -    }
-+    override suspend fun getPersistableWallet(): PersistableWallet? = walletFlow.value
++    override suspend fun getPersistableWallet(requireSdkAdmission: Boolean): PersistableWallet? = walletFlow.value
 @@ -386,2 +1403 @@ private class WalletStoredAfterFirstReadProvider(
 -    override suspend fun getPersistableWallet(): PersistableWallet? =
 -        walletFlow.value.also { walletFlow.value = storedLater }
@@ -127668,10 +127715,10 @@ index 000000000..e00d0f4a5
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/WalletSdkInputCommitTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/WalletSdkInputCommitTest.kt
 new file mode 100644
-index 000000000..2a70714d0
+index 000000000..af900c50a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/WalletSdkInputCommitTest.kt
-@@ -0,0 +1,568 @@
+@@ -0,0 +1,571 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.content.Context
@@ -127895,7 +127942,7 @@ index 000000000..2a70714d0
 +            every { observe(key) } returns flow { emit(storedTor) }
 +            coEvery { getString(key) } answers { storedTor }
 +        }
-+        val encrypted = mockk<EncryptedPreferenceProvider> { coEvery { invoke() } returns raw }
++        val encrypted = mockk<EncryptedPreferenceProvider> { coEvery { this@mockk.invoke() } returns raw }
 +        val tor = IsTorEnabledStorageProviderImpl(encrypted)
 +        val transport = WalletSdkTransportGate()
 +        val generation = wallets.readGeneration
@@ -128099,14 +128146,17 @@ index 000000000..2a70714d0
 +            backgroundScope.launch { wallets.sdkWalletReads.collect { sdkWallets += it.wallet } }
 +            runCurrent()
 +            assertEquals(listOf<PersistableWallet?>(null), sdkWallets)
++            assertNull(wallets.getPersistableWallet(requireSdkAdmission = true))
 +            assertEquals(wallet.seedPhrase, wallets.requirePersistableWallet().seedPhrase)
 +
 +            onboarding.value = OnboardingState.READY.toNumber().toString()
 +            runCurrent()
 +            assertEquals(mode, sdkWallets.last()?.walletInitMode)
++            assertEquals(wallet.seedPhrase, wallets.getPersistableWallet(requireSdkAdmission = true)?.seedPhrase)
 +            onboarding.value = "not an ordinal"
 +            runCurrent()
 +            assertNull(sdkWallets.last())
++            assertNull(wallets.getPersistableWallet(requireSdkAdmission = true))
 +            assertEquals(wallet.seedPhrase, wallets.requirePersistableWallet().seedPhrase)
 +        }
 +    }
