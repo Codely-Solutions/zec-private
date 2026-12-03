@@ -1,5 +1,6 @@
 """Recover one known checksum-pinned Kotlin configuration failure in the same job."""
 import hashlib
+import os
 from http.client import HTTPException
 from pathlib import Path
 import re
@@ -178,6 +179,20 @@ def run_with_recovery(command, *, metadata=ROOT / 'gradle/verification-metadata.
     return runner([command[0], '--refresh-dependencies', *command[1:]])[0]
 
 
+def run_command(command, *, rate_limit_only, attempts_file):
+    attempts = 0
+
+    def counted_runner(arguments):
+        nonlocal attempts
+        attempts += 1
+        return run_logged(arguments)
+
+    code = run_with_recovery(command, rate_limit_only=rate_limit_only, runner=counted_runner)
+    if attempts_file:
+        Path(attempts_file).write_text(str(attempts) + '\n', encoding='utf-8')
+    return code
+
+
 if __name__ == '__main__':
     command = sys.argv[1:]
     rate_limit_only = command[:1] == ['--rate-limit-only']
@@ -187,4 +202,6 @@ if __name__ == '__main__':
         command = command[1:]
     if not command or Path(command[0]).name not in {'gradlew', 'gradlew.bat', 'gradle', 'gradle.bat'}:
         raise SystemExit('Pass the existing Gradle command after --')
-    raise SystemExit(run_with_recovery(command, rate_limit_only=rate_limit_only))
+    raise SystemExit(run_command(
+        command, rate_limit_only=rate_limit_only, attempts_file=os.environ.get('ZEC_GRADLE_ATTEMPTS_FILE'),
+    ))

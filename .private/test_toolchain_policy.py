@@ -155,6 +155,19 @@ class GradleResolutionTests(unittest.TestCase):
         sleep.assert_called_once_with(resolution.RATE_LIMIT_BACKOFF_SECONDS)
         probe.assert_not_called()
 
+    def test_production_timing_counts_the_actual_gradle_commands(self):
+        receipt = Path(self.temp.name) / 'attempts.txt'
+        for results in ([(0, '')], [(7, self.rate_limit()), (0, '')]):
+            with self.subTest(attempts=len(results)), \
+                    patch.object(resolution, 'run_logged', side_effect=results) as gradle, \
+                    patch.object(resolution, 'RATE_LIMIT_BACKOFF_SECONDS', 0):
+                status = resolution.run_command(
+                    self.command, rate_limit_only=True, attempts_file=receipt,
+                )
+                self.assertEqual(status, 0)
+                self.assertEqual(gradle.call_args_list, [call(self.command)] * len(results))
+                self.assertEqual(int(receipt.read_text(encoding='utf-8')), len(results))
+
     def test_rate_limit_rejects_other_hosts_missing_pins_mixed_failures_and_started_tasks(self):
         exact = self.rate_limit()
         variants = (
