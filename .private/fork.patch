@@ -8978,7 +8978,7 @@ index fd3ae4479..32096c85c 100644
 +    override fun clearOwner(accountKeyId: String) {
 +        pending.update { entries -> entries.filterKeys { it.first != accountKeyId } }
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt
-index 9451c3bae..ccd8525bb 100644
+index 9451c3bae..b1b5b229e 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/CheckMigrationRecoveryUseCase.kt
 @@ -6 +6 @@ import androidx.work.WorkManager
@@ -9199,7 +9199,7 @@ index 9451c3bae..ccd8525bb 100644
 +                    pending.fold(true) { allReconciled, owner ->
 +                        val reconciled = attemptRemovalReconciliation {
 +                            reconcileRemoval(owner, survives = owner in accountKeys, ownsAccountRead = ownsAccountRead)
-@@ -157,0 +173,18 @@ class CheckMigrationRecoveryUseCase(
+@@ -157,0 +173,17 @@ class CheckMigrationRecoveryUseCase(
 +                        allReconciled && reconciled
 +                    }
 +                }
@@ -9214,20 +9214,21 @@ index 9451c3bae..ccd8525bb 100644
 +            else -> {
 +                if (!survives) {
 +                    migrationNotifier.cancel(owner)
-+                    migrationNotifier.cancelStepDue(owner)
 +                    val cancelled = withTimeoutOrNull(5.seconds) {
 +                        cancelRemovedWake(owner)
 +                        true
-@@ -158,0 +192,5 @@ class CheckMigrationRecoveryUseCase(
-+                    if (cancelled != true) return false
+@@ -158,0 +191,7 @@ class CheckMigrationRecoveryUseCase(
++                    if (cancelled != true || !ownsAccountRead()) return false
++                    // A receiver that already read the wake finishes posting before this dismissal.
++                    synchronized(MigrationAccountRetirement) { migrationNotifier.cancelStepDue(owner) }
 +                    if (ownsAccountRead()) pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
 +                }
 +                ownsAccountRead().also { current ->
 +                    if (current) MigrationWorkerHeartbeat.clearRemovalPending(context, owner)
-@@ -160,0 +199,2 @@ class CheckMigrationRecoveryUseCase(
+@@ -160,0 +200,2 @@ class CheckMigrationRecoveryUseCase(
 +        }
 +    }
-@@ -162,35 +202,84 @@ class CheckMigrationRecoveryUseCase(
+@@ -162,35 +203,84 @@ class CheckMigrationRecoveryUseCase(
 -            if (pendingMigrationTorFailureStorageProvider.get()) {
 -                // The flag only records THAT a background attempt once failed on Tor, not what the
 -                // engine's next due transfer needs NOW — the plan moves on (proving, dependency
@@ -9347,7 +9348,7 @@ index 9451c3bae..ccd8525bb 100644
 +                states.transfers.any { recovery.permitsRetry(it) && it.mayOfferBroadcastRetry(estimatedTip) } -> {
 +                    migrationLog("MigrationRecovery: a held broadcast is ready for explicit recovery.")
 +                    requestProgress(ownerKey, permits)
-@@ -199,10 +287,0 @@ class CheckMigrationRecoveryUseCase(
+@@ -199,10 +288,0 @@ class CheckMigrationRecoveryUseCase(
 -            // No stale write-ahead plan clearing anymore: nothing plan-shaped is persisted app-side —
 -            // the engine's own state is the single, authoritative record (a commit that never happened
 -            // simply leaves the engine NotStarted, and every screen renders that live).
@@ -9358,16 +9359,16 @@ index 9451c3bae..ccd8525bb 100644
 -                e
 -            )
 -            throttleMutex.withLock { lastRunMark = null }
-@@ -215 +294 @@ class CheckMigrationRecoveryUseCase(
+@@ -215 +295 @@ class CheckMigrationRecoveryUseCase(
 -        private val throttleMutex = Mutex()
 +        private val recoveryMutex = Mutex()
-@@ -218 +297 @@ class CheckMigrationRecoveryUseCase(
+@@ -218 +298 @@ class CheckMigrationRecoveryUseCase(
 -        private var lastRunMark: TimeSource.Monotonic.ValueTimeMark? = null
 +        private var lastRun: Pair<Long, TimeSource.Monotonic.ValueTimeMark>? = null
-@@ -222 +301 @@ class CheckMigrationRecoveryUseCase(
+@@ -222 +302 @@ class CheckMigrationRecoveryUseCase(
 -            lastRunMark = null
 +            lastRun = null
-@@ -227,14 +306,9 @@ class CheckMigrationRecoveryUseCase(
+@@ -227,14 +307,9 @@ class CheckMigrationRecoveryUseCase(
 -/**
 - * Production implementation of the migration-worker active check — reads WorkManager unique work
 - * state (per-account unique work name). Extracted so [CheckMigrationRecoveryUseCase] tests can
@@ -9391,7 +9392,7 @@ index 9451c3bae..ccd8525bb 100644
 +    migrationLog("MigrationRecovery: removed-account cleanup unavailable (${e.javaClass.simpleName}).")
 +    false
 +}
-@@ -247,3 +321 @@ internal suspend fun isMigrationWorkerActiveInWorkManager(context: Context, acco
+@@ -247,3 +322 @@ internal suspend fun isMigrationWorkerActiveInWorkManager(context: Context, acco
 - * [isMigrationWorkerActiveInWorkManager] collapses the first two together, which is all
 - * [OnMigrationSyncCompletedUseCase] needs; this finer state is what
 - * [CheckMigrationRecoveryUseCase]'s app-open trigger needs.
@@ -18886,10 +18887,10 @@ index 000000000..a1ff987d1
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationRemovalRecoveryTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationRemovalRecoveryTest.kt
 new file mode 100644
-index 000000000..d28efd05a
+index 000000000..f11ca7073
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/MigrationRemovalRecoveryTest.kt
-@@ -0,0 +1,306 @@
+@@ -0,0 +1,325 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Context
@@ -18908,8 +18909,9 @@ index 000000000..d28efd05a
 +import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 +import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
-+import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
++import co.electriccoin.zcash.work.MigrationAccountRetirement
 +import co.electriccoin.zcash.work.MigrationScheduler
++import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
 +import com.google.common.util.concurrent.SettableFuture
 +import io.mockk.coEvery
 +import io.mockk.coVerify
@@ -18918,6 +18920,7 @@ index 000000000..d28efd05a
 +import io.mockk.mockkObject
 +import io.mockk.unmockkObject
 +import io.mockk.verify
++import io.mockk.verifyOrder
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.async
 +import kotlinx.coroutines.flow.MutableStateFlow
@@ -19166,9 +19169,15 @@ index 000000000..d28efd05a
 +        val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
 +            coEvery { readRecovery(ownerKey) } returns null
 +        }
++        val notifier = mockk<MigrationNotifier>(relaxed = true) {
++            every { cancelStepDue(goneKey) } answers {
++                assertTrue(Thread.holdsLock(MigrationAccountRetirement))
++            }
++        }
 +        val coordinator = useCase(
 +            sdk = mockk(relaxed = true),
 +            context = heartbeat,
++            migrationNotifier = notifier,
 +            cancelRemovedWake = MigrationScheduler(heartbeat)::cancelAndWait,
 +            pendingMigrationTorFailureStorageProvider = savedRecovery,
 +        )
@@ -19178,11 +19187,17 @@ index 000000000..d28efd05a
 +            every { WorkManager.getInstance(heartbeat) } returns manager
 +            val attempt = async { coordinator() }
 +            requested.await()
++            MigrationAccountRetirement.keepWake(goneKey) {
++                notifier.notifyMigrationFallback(goneKey, removalUnresolved = true)
++            }
++            verify(exactly = 0) { notifier.cancelStepDue(goneKey) }
++
 +            assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
 +            coVerify(exactly = 0) { savedRecovery.writeRecovery(goneKey, null) }
 +
 +            failed.setException(IOException("fixture WorkManager cancellation failure"))
 +            attempt.await()
++            verify(exactly = 0) { notifier.cancelStepDue(goneKey) }
 +            assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
 +            coVerify(exactly = 0) { savedRecovery.writeRecovery(goneKey, null) }
 +
@@ -19190,6 +19205,11 @@ index 000000000..d28efd05a
 +            assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
 +            coVerify(exactly = 1) { savedRecovery.writeRecovery(goneKey, null) }
 +            verify(exactly = 2) { manager.cancelUniqueWork(MigrationScheduler.workId(goneKey)) }
++            verify(exactly = 1) { notifier.cancelStepDue(goneKey) }
++            verifyOrder {
++                notifier.notifyMigrationFallback(goneKey, removalUnresolved = true)
++                notifier.cancelStepDue(goneKey)
++            }
 +        } finally {
 +            unmockkObject(WorkManager.Companion)
 +        }

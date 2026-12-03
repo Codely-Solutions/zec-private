@@ -16,8 +16,9 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
-import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
+import co.electriccoin.zcash.work.MigrationAccountRetirement
 import co.electriccoin.zcash.work.MigrationScheduler
+import co.electriccoin.zcash.work.MigrationWorkerHeartbeat
 import com.google.common.util.concurrent.SettableFuture
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -26,6 +27,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -274,9 +276,15 @@ class MigrationRemovalRecoveryTest {
         val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
             coEvery { readRecovery(ownerKey) } returns null
         }
+        val notifier = mockk<MigrationNotifier>(relaxed = true) {
+            every { cancelStepDue(goneKey) } answers {
+                assertTrue(Thread.holdsLock(MigrationAccountRetirement))
+            }
+        }
         val coordinator = useCase(
             sdk = mockk(relaxed = true),
             context = heartbeat,
+            migrationNotifier = notifier,
             cancelRemovedWake = MigrationScheduler(heartbeat)::cancelAndWait,
             pendingMigrationTorFailureStorageProvider = savedRecovery,
         )
@@ -286,11 +294,17 @@ class MigrationRemovalRecoveryTest {
             every { WorkManager.getInstance(heartbeat) } returns manager
             val attempt = async { coordinator() }
             requested.await()
+            MigrationAccountRetirement.keepWake(goneKey) {
+                notifier.notifyMigrationFallback(goneKey, removalUnresolved = true)
+            }
+            verify(exactly = 0) { notifier.cancelStepDue(goneKey) }
+
             assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
             coVerify(exactly = 0) { savedRecovery.writeRecovery(goneKey, null) }
 
             failed.setException(IOException("fixture WorkManager cancellation failure"))
             attempt.await()
+            verify(exactly = 0) { notifier.cancelStepDue(goneKey) }
             assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
             coVerify(exactly = 0) { savedRecovery.writeRecovery(goneKey, null) }
 
@@ -298,6 +312,11 @@ class MigrationRemovalRecoveryTest {
             assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
             coVerify(exactly = 1) { savedRecovery.writeRecovery(goneKey, null) }
             verify(exactly = 2) { manager.cancelUniqueWork(MigrationScheduler.workId(goneKey)) }
+            verify(exactly = 1) { notifier.cancelStepDue(goneKey) }
+            verifyOrder {
+                notifier.notifyMigrationFallback(goneKey, removalUnresolved = true)
+                notifier.cancelStepDue(goneKey)
+            }
         } finally {
             unmockkObject(WorkManager.Companion)
         }

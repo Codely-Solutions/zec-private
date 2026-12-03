@@ -184,12 +184,13 @@ class CheckMigrationRecoveryUseCase(
             else -> {
                 if (!survives) {
                     migrationNotifier.cancel(owner)
-                    migrationNotifier.cancelStepDue(owner)
                     val cancelled = withTimeoutOrNull(5.seconds) {
                         cancelRemovedWake(owner)
                         true
                     }
-                    if (cancelled != true) return false
+                    if (cancelled != true || !ownsAccountRead()) return false
+                    // A receiver that already read the wake finishes posting before this dismissal.
+                    synchronized(MigrationAccountRetirement) { migrationNotifier.cancelStepDue(owner) }
                     if (ownsAccountRead()) pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
                 }
                 ownsAccountRead().also { current ->
