@@ -20,7 +20,11 @@ If preparation or recovery changes the SHA, compare the replacement with the app
 
 Identify the last verified stage and keep the original run, candidate SHA and artifact IDs. Use the original artifacts while their digests and provenance still match.
 
-Use the [Kotlin resolution procedure](DEVELOPMENT.md#kotlin-plugin-resolution) for missing build-plugin metadata. The emulator and bridge can recover a verified miss within their existing job. If it stops before tasks, distinguish a missing pin from a repository rate limit or a cached miss. Confirm the exact pinned metadata is served and let in-flight sibling producers finish. Then rerun only the failed producers and their dependents on the original run so successful APKs and receipts keep their provenance. Retire only proven stale cache entries when necessary.
+Use the [Kotlin resolution procedure](DEVELOPMENT.md#kotlin-plugin-resolution) for missing build-plugin metadata. The emulator and bridge can recover a verified metadata miss within their existing job. When Gradle stops before its tasks, identify the failing repository and exact coordinate. Distinguish HTTP 429 from an unavailable pin or cached miss, and confirm the pinned metadata is served before retrying. Retire only proven stale cache entries when necessary.
+
+If shared preflight failed before any APK producer started, verify that wallet and reservation work did not run and that the version has no protected reservation. A new publish dispatch can then use the same reviewed candidate on the unchanged controller. Keep the original run and any completed bridge in the incident record. The recovery path needs the original APK producers and cannot adopt a standalone bridge.
+
+If an APK producer failed after shared preflight passed, let the sibling producers finish. Rerun only failed jobs and their dependents on the original run to keep successful APKs, the bridge and any receipts bound to their original uploads. Use the descendant-controller recovery below when the rerun supplies the last APK.
 
 | Last verified stage | Next action and required evidence |
 | --- | --- |
