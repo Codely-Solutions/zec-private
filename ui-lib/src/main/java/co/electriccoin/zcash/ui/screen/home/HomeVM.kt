@@ -348,12 +348,12 @@ class HomeVM(
 
             is HomeMessageData.ShieldFunds -> {
                 val shield = shieldFundsFromMessage.action(data.account, sourceEntryId)
-                val onShield: () -> Unit = { viewModelScope.launch { shield() } }
+                val explainShielding = shieldFundsFromMessage.action(data.account, sourceEntryId, explainerOnly = true)
                 homeMessageMapper.createState(
                     data = data,
                     isShieldFundsInfoEnabled = isShieldFundsInfoEnabled,
-                    onClick = onShield,
-                    onButtonClick = onShield,
+                    onClick = { viewModelScope.launch { explainShielding() } },
+                    onButtonClick = { viewModelScope.launch { shield() } },
                 )
             }
 

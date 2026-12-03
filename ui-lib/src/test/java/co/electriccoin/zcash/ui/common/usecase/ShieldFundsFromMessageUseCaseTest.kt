@@ -72,6 +72,29 @@ class ShieldFundsFromMessageUseCaseTest {
     }
 
     @Test
+    fun bannerBodyOffersOnlyTheExplainerWhileOptOutMayStillBeLoading() = runTest {
+        val account = EditAccountFixtures.zodl()
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val home = ActiveNavigationEntry("home", null)
+        observer.update(home)
+        val preference = mockk<ShieldFundsInfoProvider> { coEvery { get() } returns false }
+        val access = mockk<WalletActionAccess> { coEvery { capture(account) } returns { true } }
+        val shield = mockk<ShieldFundsUseCase>()
+        try {
+            val useCase = ShieldFundsFromMessageUseCase(shield, router, preference, access)
+            useCase.action(account, home.id, explainerOnly = true).invoke()
+
+            val offered = assertNotNull(router.pendingNavigation.commands.value[home.id])
+            assertEquals(NavigationCommand.Forward(listOf(ShieldFundsInfo)), offered.buildCommand())
+            coVerify(exactly = 0) { preference.get() }
+            coVerify(exactly = 0) { shield.confirm(any(), any(), any(), any(), any(), any()) }
+        } finally {
+            observer.close()
+        }
+    }
+
+    @Test
     fun shieldExplainerCannotFollowAReplacedHomeVisitOrWalletGrant() = runTest {
         val account = EditAccountFixtures.zodl()
         val router = NavigationRouterImpl()

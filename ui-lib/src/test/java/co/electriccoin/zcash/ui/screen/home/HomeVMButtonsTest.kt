@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToNearPayUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSendUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
+import co.electriccoin.zcash.ui.common.usecase.ShieldFundsFromMessageUseCase
 import co.electriccoin.zcash.ui.design.component.BigIconButtonState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -378,10 +379,20 @@ class HomeVMButtonsTest {
         val account = zodl()
         val messages = MutableStateFlow<HomeMessageData?>(null)
         var shieldReads = 0
-        val home = vm(MutableStateFlow(account), messages = messages, shieldInfo = flow {
-            shieldReads++
-            throw IOException("unreadable fixture preference")
-        })
+        val taps = mutableListOf<String>()
+        val shielding = mockk<ShieldFundsFromMessageUseCase> {
+            every { action(account, null, explainerOnly = true) } returns { taps += "explain" }
+            every { action(account, null, explainerOnly = false) } returns { taps += "shield" }
+        }
+        val home = vm(
+            MutableStateFlow(account),
+            messages = messages,
+            shieldInfo = flow {
+                shieldReads++
+                throw IOException("unreadable fixture preference")
+            },
+            shielding = shielding,
+        )
         try {
             collect(home)
             messages.value = HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
@@ -393,7 +404,10 @@ class HomeVMButtonsTest {
             messages.value = HomeMessageData.ShieldFunds(Zatoshi(1L), account)
             runCurrent()
             val shield = assertIs<ShieldFundsMessageState>(home.state.value?.message)
-            assertNotNull(shield.onClick)
+            assertNotNull(shield.onClick).invoke()
+            shield.onButtonClick()
+            runCurrent()
+            assertEquals(listOf("explain", "shield"), taps)
             assertEquals(1, shieldReads)
 
             messages.value = HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
@@ -448,6 +462,7 @@ class HomeVMButtonsTest {
         navigateToError: NavigateToErrorUseCase = NavigateToErrorUseCase(router),
         migrationUnavailable: () -> Boolean = { false },
         shieldInfo: Flow<Boolean> = flowOf(false),
+        shielding: ShieldFundsFromMessageUseCase = mockk(relaxed = true),
     ) = HomeVM(
         getHomeMessage =
             mockk<GetHomeMessageUseCase> {
@@ -463,7 +478,7 @@ class HomeVMButtonsTest {
             every { observe() } returns restoreVisible
         },
         navigationRouter = router,
-        shieldFundsFromMessage = mockk(relaxed = true),
+        shieldFundsFromMessage = shielding,
         navigateToError = navigateToError,
         navigateToReceive = mockk(relaxed = true),
         navigateToSend = mockk<NavigateToSendUseCase>(relaxed = true),

@@ -18,7 +18,7 @@ class ShieldFundsFromMessageUseCase(
     private val shieldFundsInfoProvider: ShieldFundsInfoProvider,
     private val walletActionAccess: WalletActionAccess,
 ) {
-    fun action(account: WalletAccount, sourceEntryId: String?): suspend () -> Unit {
+    fun action(account: WalletAccount, sourceEntryId: String?, explainerOnly: Boolean = false): suspend () -> Unit {
         return shield@{
             val original = sourceEntryId?.let { source ->
                 navigationRouter.activeEntry.value?.takeIf { it.id == source && it.hostResumed } ?: return@shield
@@ -31,7 +31,7 @@ class ShieldFundsFromMessageUseCase(
             }
             val stillCurrent = { access() && stillOnVisit() }
             if (!stillCurrent()) return@shield
-            val showExplainer = shouldShowExplainer()
+            val showExplainer = explainerOnly || shouldShowExplainer()
             if (!stillCurrent()) return@shield
             if (showExplainer) {
                 navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = stillCurrent) {

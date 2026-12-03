@@ -70864,7 +70864,7 @@ index a893e714e..7c28a8ef9 100644
 @@ -66,0 +68 @@ class ShareQRUseCase(
 +            isAllowed = isAllowed,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
-index 73da2bea1..34382356a 100644
+index 73da2bea1..ee49d46ba 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCase.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -70887,7 +70887,7 @@ index 73da2bea1..34382356a 100644
 -            navigationRouter.forward(ShieldFundsInfo)
 -        } else {
 -            shieldFunds(closeCurrentScreen = false)
-+    fun action(account: WalletAccount, sourceEntryId: String?): suspend () -> Unit {
++    fun action(account: WalletAccount, sourceEntryId: String?, explainerOnly: Boolean = false): suspend () -> Unit {
 +        return shield@{
 +            val original = sourceEntryId?.let { source ->
 +                navigationRouter.activeEntry.value?.takeIf { it.id == source && it.hostResumed } ?: return@shield
@@ -70900,7 +70900,7 @@ index 73da2bea1..34382356a 100644
 +            }
 +            val stillCurrent = { access() && stillOnVisit() }
 +            if (!stillCurrent()) return@shield
-+            val showExplainer = shouldShowExplainer()
++            val showExplainer = explainerOnly || shouldShowExplainer()
 +            if (!stillCurrent()) return@shield
 +            if (showExplainer) {
 +                navigationRouter.stageResultFrom(sourceEntryId, isStillAllowed = stillCurrent) {
@@ -78758,7 +78758,7 @@ index 965e55926..61e4d1950 100644
 +                        containerColor = MaterialTheme.colorScheme.tertiary,
 +                        contentColor = MaterialTheme.colorScheme.onTertiary
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
-index ad829ccb0..7ef54eed7 100644
+index ad829ccb0..d9b916378 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 @@ -6,0 +7,2 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -78876,12 +78876,12 @@ index ad829ccb0..7ef54eed7 100644
 +
 @@ -295,0 +350,2 @@ class HomeVM(
 +                val shield = shieldFundsFromMessage.action(data.account, sourceEntryId)
-+                val onShield: () -> Unit = { viewModelScope.launch { shield() } }
++                val explainShielding = shieldFundsFromMessage.action(data.account, sourceEntryId, explainerOnly = true)
 @@ -299,2 +355,2 @@ class HomeVM(
 -                    onClick = ::onShieldFundsMessageClick,
 -                    onButtonClick = ::onShieldFundsMessageButtonClick,
-+                    onClick = onShield,
-+                    onButtonClick = onShield,
++                    onClick = { viewModelScope.launch { explainShielding() } },
++                    onButtonClick = { viewModelScope.launch { shield() } },
 @@ -364,4 +420,25 @@ class HomeVM(
 -    private fun onShieldFundsMessageClick() = viewModelScope.launch { shieldFundsFromMessage() }
 -
@@ -119288,10 +119288,10 @@ index 000000000..b8c618ed9
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt
 new file mode 100644
-index 000000000..24e2f4d7b
+index 000000000..1a6978d11
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ShieldFundsFromMessageUseCaseTest.kt
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,223 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -119359,6 +119359,29 @@ index 000000000..24e2f4d7b
 +
 +            val offered = assertNotNull(router.pendingNavigation.commands.value[home.id])
 +            assertEquals(NavigationCommand.Forward(listOf(ShieldFundsInfo)), offered.buildCommand())
++            coVerify(exactly = 0) { shield.confirm(any(), any(), any(), any(), any(), any()) }
++        } finally {
++            observer.close()
++        }
++    }
++
++    @Test
++    fun bannerBodyOffersOnlyTheExplainerWhileOptOutMayStillBeLoading() = runTest {
++        val account = EditAccountFixtures.zodl()
++        val router = NavigationRouterImpl()
++        val observer = router.registerEntryObserver()
++        val home = ActiveNavigationEntry("home", null)
++        observer.update(home)
++        val preference = mockk<ShieldFundsInfoProvider> { coEvery { get() } returns false }
++        val access = mockk<WalletActionAccess> { coEvery { capture(account) } returns { true } }
++        val shield = mockk<ShieldFundsUseCase>()
++        try {
++            val useCase = ShieldFundsFromMessageUseCase(shield, router, preference, access)
++            useCase.action(account, home.id, explainerOnly = true).invoke()
++
++            val offered = assertNotNull(router.pendingNavigation.commands.value[home.id])
++            assertEquals(NavigationCommand.Forward(listOf(ShieldFundsInfo)), offered.buildCommand())
++            coVerify(exactly = 0) { preference.get() }
 +            coVerify(exactly = 0) { shield.confirm(any(), any(), any(), any(), any(), any()) }
 +        } finally {
 +            observer.close()
@@ -128934,7 +128957,7 @@ index 32b7d3625..f1e3c48d9 100644
 +        }
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
-index 60fb65a67..094b4f2a0 100644
+index 60fb65a67..217bc9454 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.home
@@ -128956,7 +128979,9 @@ index 60fb65a67..094b4f2a0 100644
 +import co.electriccoin.zcash.ui.common.provider.EngineFailure
 @@ -14,0 +28 @@ import co.electriccoin.zcash.ui.common.usecase.GetHomeMessageUseCase
 +import co.electriccoin.zcash.ui.common.usecase.IsRestoreSuccessDialogVisibleUseCase
-@@ -21,0 +36,8 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -18,0 +33 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
++import co.electriccoin.zcash.ui.common.usecase.ShieldFundsFromMessageUseCase
+@@ -21,0 +37,8 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 +import co.electriccoin.zcash.ui.screen.error.ErrorBottomSheet
 +import co.electriccoin.zcash.ui.screen.error.ErrorRoute
@@ -128965,25 +128990,25 @@ index 60fb65a67..094b4f2a0 100644
 +import co.electriccoin.zcash.ui.screen.home.error.WalletErrorMessageState
 +import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessageState
 +import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
-@@ -23,0 +46 @@ import io.mockk.mockk
+@@ -23,0 +47 @@ import io.mockk.mockk
 +import kotlinx.coroutines.CompletableDeferred
-@@ -25,0 +49,3 @@ import kotlinx.coroutines.Dispatchers
+@@ -25,0 +50,3 @@ import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.cancel
 +import kotlinx.coroutines.flow.Flow
-@@ -27,0 +54 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -27,0 +55 @@ import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.flow
-@@ -29,0 +57 @@ import kotlinx.coroutines.launch
+@@ -29,0 +58 @@ import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withContext
-@@ -32,0 +61 @@ import kotlinx.coroutines.test.resetMain
+@@ -32,0 +62 @@ import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.advanceTimeBy
-@@ -39,0 +69,2 @@ import kotlin.test.assertEquals
+@@ -39,0 +70,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertIs
-@@ -41,0 +73,2 @@ import kotlin.test.assertNull
+@@ -41,0 +74,2 @@ import kotlin.test.assertNull
 +import kotlin.test.assertSame
 +import java.io.IOException
-@@ -129,0 +163,272 @@ class HomeVMButtonsTest {
+@@ -129,0 +164,285 @@ class HomeVMButtonsTest {
 +    @Test
 +    fun persistentSyncErrorOpensOnlyOnceAndOnlyFromForegroundHome() = runTest {
 +        val messages = MutableStateFlow<HomeMessageData?>(null)
@@ -129202,10 +129227,20 @@ index 60fb65a67..094b4f2a0 100644
 +        val account = zodl()
 +        val messages = MutableStateFlow<HomeMessageData?>(null)
 +        var shieldReads = 0
-+        val home = vm(MutableStateFlow(account), messages = messages, shieldInfo = flow {
-+            shieldReads++
-+            throw IOException("unreadable fixture preference")
-+        })
++        val taps = mutableListOf<String>()
++        val shielding = mockk<ShieldFundsFromMessageUseCase> {
++            every { action(account, null, explainerOnly = true) } returns { taps += "explain" }
++            every { action(account, null, explainerOnly = false) } returns { taps += "shield" }
++        }
++        val home = vm(
++            MutableStateFlow(account),
++            messages = messages,
++            shieldInfo = flow {
++                shieldReads++
++                throw IOException("unreadable fixture preference")
++            },
++            shielding = shielding,
++        )
 +        try {
 +            collect(home)
 +            messages.value = HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
@@ -129217,7 +129252,10 @@ index 60fb65a67..094b4f2a0 100644
 +            messages.value = HomeMessageData.ShieldFunds(Zatoshi(1L), account)
 +            runCurrent()
 +            val shield = assertIs<ShieldFundsMessageState>(home.state.value?.message)
-+            assertNotNull(shield.onClick)
++            assertNotNull(shield.onClick).invoke()
++            shield.onButtonClick()
++            runCurrent()
++            assertEquals(listOf("explain", "shield"), taps)
 +            assertEquals(1, shieldReads)
 +
 +            messages.value = HomeMessageData.Error(SynchronizerError.MigrationStateUnavailable)
@@ -129256,7 +129294,7 @@ index 60fb65a67..094b4f2a0 100644
 +        }
 +    }
 +
-@@ -137,0 +443,8 @@ class HomeVMButtonsTest {
+@@ -137,0 +457,9 @@ class HomeVMButtonsTest {
 +        messages: Flow<HomeMessageData?> = flowOf(null),
 +        router: NavigationRouter = mockk(relaxed = true),
 +        sourceEntryId: String? = null,
@@ -129265,28 +129303,30 @@ index 60fb65a67..094b4f2a0 100644
 +        navigateToError: NavigateToErrorUseCase = NavigateToErrorUseCase(router),
 +        migrationUnavailable: () -> Boolean = { false },
 +        shieldInfo: Flow<Boolean> = flowOf(false),
-@@ -141 +454,3 @@ class HomeVMButtonsTest {
++        shielding: ShieldFundsFromMessageUseCase = mockk(relaxed = true),
+@@ -141 +469,3 @@ class HomeVMButtonsTest {
 -                every { observe() } returns flowOf(null)
 +                every { observe() } returns messages
 +                every { currentEngineFailure } answers { currentFailure() }
 +                every { migrationStateUnavailable } answers { migrationUnavailable() }
-@@ -145 +460 @@ class HomeVMButtonsTest {
+@@ -145 +475 @@ class HomeVMButtonsTest {
 -                every { observe() } returns flowOf(false)
 +                every { observe() } returns shieldInfo
-@@ -147,2 +462,4 @@ class HomeVMButtonsTest {
+@@ -147,4 +477,6 @@ class HomeVMButtonsTest {
 -        isRestoreSuccessDialogVisible = mockk(relaxed = true),
 -        navigationRouter = mockk(relaxed = true),
+-        shieldFundsFromMessage = mockk(relaxed = true),
+-        navigateToError = mockk(relaxed = true),
 +        isRestoreSuccessDialogVisible = mockk<IsRestoreSuccessDialogVisibleUseCase> {
 +            every { observe() } returns restoreVisible
 +        },
 +        navigationRouter = router,
-@@ -150 +467 @@ class HomeVMButtonsTest {
--        navigateToError = mockk(relaxed = true),
++        shieldFundsFromMessage = shielding,
 +        navigateToError = navigateToError,
-@@ -158 +475 @@ class HomeVMButtonsTest {
+@@ -158 +490 @@ class HomeVMButtonsTest {
 -        homeMessageMapper = mockk(relaxed = true),
 +        homeMessageMapper = HomeMessageMapper(),
-@@ -166,0 +484 @@ class HomeVMButtonsTest {
+@@ -166,0 +499 @@ class HomeVMButtonsTest {
 +        sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVMTest.kt
 new file mode 100644
