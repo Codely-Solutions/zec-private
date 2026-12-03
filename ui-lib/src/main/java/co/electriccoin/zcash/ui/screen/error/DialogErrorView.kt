@@ -5,6 +5,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.stringResource
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.DialogState
@@ -32,15 +33,16 @@ fun DialogView(state: ErrorState?, bodyAction: @Composable (() -> Unit)? = null)
 }
 
 @Composable
-internal fun UnavailableErrorView() {
+internal fun UnavailableErrorView(sourceEntryId: String?) {
     val router = koinInject<NavigationRouter>()
+    val close = { router.backFrom(sourceEntryId) }
     DialogView(
         ErrorState(
             title = stringRes(R.string.private_error_unavailable_title),
             message = stringRes(R.string.private_error_unavailable_message),
-            positive = ButtonState(text = stringRes(R.string.general_close), onClick = router::back),
+            positive = ButtonState(text = stringRes(R.string.general_close), onClick = close),
             negative = null,
-            onBack = router::back,
+            onBack = close,
         )
     )
 }

@@ -30,7 +30,7 @@ import org.koin.androidx.compose.koinViewModel
 internal fun ResetZashiScreen(sourceEntryId: String? = null, seedReset: SeedRecoveryResetArgs? = null) {
     val errors = if (seedReset != null) koinInject<NavigateToErrorUseCase>() else null
     if (seedReset != null && errors?.seedResetOwner(seedReset) == null) {
-        UnavailableErrorView()
+        UnavailableErrorView(sourceEntryId)
         return
     }
     val vm = koinViewModel<ResetZashiVM>()

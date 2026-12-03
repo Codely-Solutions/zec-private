@@ -16,7 +16,7 @@ fun AndroidErrorBottomSheet(route: ErrorBottomSheet, sourceEntryId: String) {
     val useCase = koinInject<NavigateToErrorUseCase>()
     val args = useCase.argsFor(route)
     if (args == null) {
-        UnavailableErrorView()
+        UnavailableErrorView(sourceEntryId)
         return
     }
     val vm = koinViewModel<ErrorVM> { parametersOf(args, route) }

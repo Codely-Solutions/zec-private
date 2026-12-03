@@ -13737,7 +13737,7 @@ index 9899c12bd..1a365aeb8 100644
 +        onBack = onOpenProgress,
 +    ),
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
-index f6acbc6ca..b9e11dce6 100644
+index f6acbc6ca..4a1cc282c 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
@@ -13889,7 +13889,7 @@ index f6acbc6ca..b9e11dce6 100644
 +                                null
 @@ -100,0 +150 @@ class MigrationSendingVM(
 +                            onDismiss = ::onBack,
-@@ -103,10 +153,11 @@ class MigrationSendingVM(
+@@ -103,10 +153,13 @@ class MigrationSendingVM(
 -                // The escape hatch stays disabled while a send is actively in flight (no failure
 -                // shown yet) — matches TransactionProgressVM.createSendingState()'s
 -                // onBack = { /* do nothing */ } while sending, wired to a real back action only once
@@ -13906,12 +13906,14 @@ index f6acbc6ca..b9e11dce6 100644
 +                isLoading = send.loading,
 +                error = send.error?.let { error ->
 +                    when {
-+                        error.isCurrent() -> errorStateMapper.mapToState(error)
++                        error.isCurrent() -> errorStateMapper.mapToState(
++                            error.copy(dismiss = { if (error.isCurrent()) error.dismiss() })
++                        )
 +                        enteredNative -> unknownSubmissionState(returnToProgress)
 +                        else -> null
 +                    }
 +                },
-@@ -114,27 +165,12 @@ class MigrationSendingVM(
+@@ -114,27 +167,12 @@ class MigrationSendingVM(
 -        }.withLce(sendLce, errorStateMapper::mapToState)
 -            .stateIn(this)
 -
@@ -13951,7 +13953,7 @@ index f6acbc6ca..b9e11dce6 100644
 +            returnToProgress()
 +        } else {
 +            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
-@@ -142,6 +178,12 @@ class MigrationSendingVM(
+@@ -142,6 +180,12 @@ class MigrationSendingVM(
 -        if (!acquired) {
 -            // Never got exclusive access — a background step held the lock for the whole retry
 -            // budget. Same handling as the pre-existing "not ready yet" path below: no send was
@@ -13970,7 +13972,7 @@ index f6acbc6ca..b9e11dce6 100644
 +        val permits = canOperate
 +        if (permits == null || !navigationRouter.awaitAuthorizedEntry(sourceEntryId, permits, authorizationChanges)) {
 +            failure.value = SendFailure.AuthorizationLost
-@@ -150,4 +192,19 @@ class MigrationSendingVM(
+@@ -150,4 +194,19 @@ class MigrationSendingVM(
 -        // Everything below is a read, a WorkManager enqueue, or app-state/navigation — none of it
 -        // mutates the engine's send state, so it stays outside the lock (avoids needless LockBusy
 -        // churn against the worker/live-driver for callers that don't need to be excluded).
@@ -13994,7 +13996,7 @@ index f6acbc6ca..b9e11dce6 100644
 +
 +    private suspend fun showOutcome(submission: Submission?, permits: () -> Boolean) {
 +        when (val o = submission?.outcome) {
-@@ -156,21 +213,2 @@ class MigrationSendingVM(
+@@ -156,21 +215,2 @@ class MigrationSendingVM(
 -                    is TransferResult.Success -> {
 -                        // The one unambiguous "problem resolved" signal — clears a pending background Tor
 -                        // failure (see PendingMigrationTorFailureStorageProvider) so app-open reconciliation
@@ -14018,17 +14020,17 @@ index f6acbc6ca..b9e11dce6 100644
 -                        }
 +                    is TransferResult.Success -> navigationRouter.stageResultFrom(sourceEntryId) {
 +                        submission.successCommand(args, r)
-@@ -179,3 +217 @@ class MigrationSendingVM(
+@@ -179,3 +219 @@ class MigrationSendingVM(
 -                    // A NetworkError whose failure is specifically Tor-attributable is routed to its own
 -                    // sheet (offering "continue without Tor") instead of the generic "Couldn't Send" one,
 -                    // since the fix (drop Tor) differs from a real network outage.
 +                    // The SDK chooses its pending row at entry. Retry through the saved migration route.
-@@ -184 +220,3 @@ class MigrationSendingVM(
+@@ -184 +222,3 @@ class MigrationSendingVM(
 -                            navigationRouter.forward(MigrationTorFailureArgs)
 +                            navigationRouter.stageResultFrom(sourceEntryId) {
 +                                NavigationCommand.Forward(listOf(MigrationTorFailureArgs(args.accountKeyId)))
 +                            }
-@@ -204,2 +242,8 @@ class MigrationSendingVM(
+@@ -204,2 +244,8 @@ class MigrationSendingVM(
 -                pendingMigrationTorFailureStorageProvider.store(false)
 -                failure.value = SendFailure.NotReady
 +                failure.value = if (!permits()) {
@@ -14039,7 +14041,7 @@ index f6acbc6ca..b9e11dce6 100644
 +                    }
 +                    SendFailure.NotReady
 +                }
-@@ -209,0 +254,12 @@ class MigrationSendingVM(
+@@ -209,0 +256,12 @@ class MigrationSendingVM(
 +    private suspend fun sendWhenIdle(useTor: Boolean): Submission {
 +        repeat(SEND_MAX_ATTEMPTS) { attempt ->
 +            if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
@@ -14052,22 +14054,22 @@ index f6acbc6ca..b9e11dce6 100644
 +        return Submission(null, false)
 +    }
 +
-@@ -211,3 +267,2 @@ class MigrationSendingVM(
+@@ -211,3 +269,2 @@ class MigrationSendingVM(
 -     * The original readiness/retry loop, unchanged — runs entirely inside the caller's
 -     * [MigrationDriveOnce.withExclusiveAccess] block (2026-08-06 DRIVE_LOCK bypass fix), so a
 -     * background worker/live-driver step can never interleave with it.
 +     * Runs under [MigrationDriveOnce.withExclusiveAccess] so the background driver cannot
 +     * interleave with a retry or advance its proposed transfer.
-@@ -215,4 +270 @@ class MigrationSendingVM(
+@@ -215,4 +272 @@ class MigrationSendingVM(
 -    private suspend fun sendReadinessLoop(
 -        sdk: OrchardMigrationSdk,
 -        useTor: Boolean,
 -    ): TransferAttemptOutcome? {
 +    private suspend fun sendReadinessLoop(useTor: Boolean): Submission {
-@@ -219,0 +272,2 @@ class MigrationSendingVM(
+@@ -219,0 +274,2 @@ class MigrationSendingVM(
 +        var allMined = false
 +        var reviewedTransferConfirmed = true
-@@ -221,7 +275,2 @@ class MigrationSendingVM(
+@@ -221,7 +277,2 @@ class MigrationSendingVM(
 -        while ((
 -                outcome == null ||
 -                    outcome is TransferAttemptOutcome.NothingDue ||
@@ -14077,7 +14079,7 @@ index f6acbc6ca..b9e11dce6 100644
 -        ) {
 +        var canRetry = true
 +        while (canRetry && outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS) {
-@@ -229,3 +278,24 @@ class MigrationSendingVM(
+@@ -229,3 +280,24 @@ class MigrationSendingVM(
 -            withContext(NonCancellable) {
 -                outcome = sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
 -                migrationLog("SendingVM: attempt=${attempt + 1} outcome=$outcome")
@@ -14105,7 +14107,7 @@ index f6acbc6ca..b9e11dce6 100644
 +                    outcome = result
 +                    logAttempt(attempt + 1, result)
 +                }
-@@ -235 +305,69 @@ class MigrationSendingVM(
+@@ -235 +307,69 @@ class MigrationSendingVM(
 -        return outcome
 +        return Submission(outcome, allMined, reviewedTransferConfirmed)
 +    }
@@ -14176,7 +14178,7 @@ index f6acbc6ca..b9e11dce6 100644
 +                (it.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight &&
 +                recovery.permitsRetry(it)
 +        }?.let { RetryTarget(it, recovery) }
-@@ -242,0 +381,40 @@ class MigrationSendingVM(
+@@ -242,0 +383,40 @@ class MigrationSendingVM(
 +
 +private suspend fun ScheduleNextMigrationWindowUseCase.retainWakeAfterSuccess(
 +    accountKeyId: String,
@@ -22933,7 +22935,7 @@ index a914d8998..87ab319bd 100644
 +        override val activeEntry: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(null),
 +    ) : NavigationRouter {
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
-index 1918e57fa..3d2f022fd 100644
+index 1918e57fa..11022f478 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
@@ -23384,7 +23386,7 @@ index 1918e57fa..3d2f022fd 100644
 @@ -293 +628 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 0) { pendingTorFailure.store(any()) }
 +            coVerify(exactly = 0) { pendingTorFailure.store(any<String>(), any()) }
-@@ -310 +645,325 @@ class MigrationSendingVMTest {
+@@ -310 +645,14 @@ class MigrationSendingVMTest {
 -            assertTrue(router.forwardedRoutes.any { it is MigrationTorFailureArgs })
 +            val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
 +            assertEquals("fixture-owner", sheet.accountKeyId)
@@ -23394,6 +23396,44 @@ index 1918e57fa..3d2f022fd 100644
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class MigrationSendingRecoveryTest : MigrationSendingFixture() {
++    @Test
++    fun aStaleDismissalDoesNotHideAnEnteredSubmissionOutcomeAfterRelock() = runTest {
++        val changes = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
++        var permitted = true
++        val sdk = mockk<OrchardMigrationSdk> {
++            coEvery { executeNextPendingTransfer(any(), any()) } throws IOException("Synthetic native failure")
+@@ -311,0 +660,29 @@ class MigrationSendingVMTest {
++        val router = FakeNavigationRouter().apply {
++            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
++        }
++        val authorization = MigrationSendAuthorization()
++        val args = authorization.issue(MigrationSendingArgs("fixture-owner"), changes = changes) { permitted }
++        val vm = vm(
++            sdk, router, args = args, sourceEntryId = "send", sendAuthorization = authorization,
++            errorStateMapper = ErrorMapperUseCase(mockk(), mockk(), mockk(relaxed = true)),
++        )
++        val collectJob = launch { vm.state.collect {} }
++        advanceUntilIdle()
++        val original = assertIs<LceError.BottomSheet>(vm.state.value.error).state
++        assertNotNull(original.secondaryAction)
++
++        permitted = false
++        original.onBack()
++        changes.emit(Unit)
++        advanceUntilIdle()
++
++        val retained = assertIs<LceError.BottomSheet>(vm.state.value.error).state
++        assertNull(retained.secondaryAction)
++        retained.primaryAction.onClick()
++        assertEquals(
++            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId))),
++            router.stagedResults.single().buildCommand(),
++        )
++        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
++        collectJob.cancel()
++    }
+@@ -313 +690,352 @@ class MigrationSendingVMTest {
+-    private fun vm(
 +    @Test
 +    fun aNoSendOutcomeDoesNotMaskRevocationDuringTheNextPreparation() = runTest {
 +        var permitted = true
@@ -23711,7 +23751,7 @@ index 1918e57fa..3d2f022fd 100644
 +        }
 +        val accounts = mockk<AccountDataSource> {
 +            every { allAccounts } returns MutableStateFlow(listOf(owner))
-@@ -311,0 +971,32 @@ class MigrationSendingVMTest {
++        }
 +        return MigrationSendingArgs(account.accountUuid.toStorageKeyId(), 1L, 100L) to accounts
 +    }
 +
@@ -23744,10 +23784,9 @@ index 1918e57fa..3d2f022fd 100644
 +
 +    protected fun recoveryStorage(): PendingMigrationTorFailureStorageProvider =
 +        mockk(relaxed = true) { coEvery { readRecovery(any()) } returns MigrationBroadcastRecovery.legacy }
-@@ -313 +1004 @@ class MigrationSendingVMTest {
--    private fun vm(
++
 +    protected fun vm(
-@@ -316,9 +1007,3 @@ class MigrationSendingVMTest {
+@@ -316,9 +1044,3 @@ class MigrationSendingVMTest {
 -        getMigrationSnapshot: GetMigrationSnapshotUseCase =
 -            mockk {
 -                coEvery { this@mockk(null) } returns null
@@ -23760,7 +23799,7 @@ index 1918e57fa..3d2f022fd 100644
 +        pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider = recoveryStorage(),
 +        useTor: Boolean = false,
 +        quietWindowReady: Boolean = true,
-@@ -327,2 +1012,13 @@ class MigrationSendingVMTest {
+@@ -327,2 +1049,13 @@ class MigrationSendingVMTest {
 -                coEvery { withExclusiveAccess<Any?>(any()) } coAnswers {
 -                    firstArg<suspend () -> Any?>().invoke()
 +                every { permitsForeground(any()) } returns true
@@ -23776,7 +23815,7 @@ index 1918e57fa..3d2f022fd 100644
 +                coEvery { recordTorFailure(any(), any()) } returns Unit
 +                coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
 +                    secondArg<suspend () -> Any?>().invoke()
-@@ -330,0 +1027,9 @@ class MigrationSendingVMTest {
+@@ -330,0 +1064,9 @@ class MigrationSendingVMTest {
 +        args: MigrationSendingArgs = MigrationSendingArgs("fixture-owner"),
 +        accounts: AccountDataSource? = null,
 +        scheduleNextMigrationWindow: ScheduleNextMigrationWindowUseCase = mockk(relaxed = true),
@@ -23786,41 +23825,41 @@ index 1918e57fa..3d2f022fd 100644
 +        readTor: suspend () -> Boolean = { useTor },
 +        lookupSdk: suspend () -> OrchardMigrationSdk? = { sdk },
 +        submissionSdk: suspend () -> OrchardMigrationSdk? = { sdk },
-@@ -331,0 +1037 @@ class MigrationSendingVMTest {
+@@ -331,0 +1074 @@ class MigrationSendingVMTest {
 +        args = args,
-@@ -334 +1040 @@ class MigrationSendingVMTest {
+@@ -334 +1077 @@ class MigrationSendingVMTest {
 -                coEvery { this@mockk() } returns sdk
 +                coEvery { fromHydratedAccounts(args.accountKeyId) } coAnswers { lookupSdk() }
-@@ -336,2 +1042 @@ class MigrationSendingVMTest {
+@@ -336,2 +1079 @@ class MigrationSendingVMTest {
 -        getMigrationSnapshot = getMigrationSnapshot,
 -        scheduleNextMigrationWindow = mockk<ScheduleNextMigrationWindowUseCase>(relaxed = true),
 +        scheduleNextMigrationWindow = scheduleNextMigrationWindow,
-@@ -339 +1044 @@ class MigrationSendingVMTest {
+@@ -339 +1081 @@ class MigrationSendingVMTest {
 -        errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
 +        errorStateMapper = errorStateMapper,
-@@ -342 +1047 @@ class MigrationSendingVMTest {
+@@ -342 +1084 @@ class MigrationSendingVMTest {
 -                coEvery { get() } returns false
 +                coEvery { this@mockk.get(args.accountKeyId) } coAnswers { readTor() }
-@@ -344 +1048,0 @@ class MigrationSendingVMTest {
+@@ -344 +1085,0 @@ class MigrationSendingVMTest {
 -        pendingMigrationTorFailureDecisionRepository = torDecisionRepository,
-@@ -346,0 +1051,4 @@ class MigrationSendingVMTest {
+@@ -346,0 +1088,4 @@ class MigrationSendingVMTest {
 +        submissionTransport = fixtureSubmissionTransport { submissionSdk() },
 +        sourceEntryId = sourceEntryId,
 +        accounts = accounts,
 +        sendAuthorization = sendAuthorization,
-@@ -349 +1057,2 @@ class MigrationSendingVMTest {
+@@ -349 +1094,2 @@ class MigrationSendingVMTest {
 -    private class FakeNavigationRouter : NavigationRouter {
 +    protected class FakeNavigationRouter : NavigationRouter {
 +        override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
-@@ -350,0 +1060,2 @@ class MigrationSendingVMTest {
+@@ -350,0 +1097,2 @@ class MigrationSendingVMTest {
 +        val replacedRoutes = mutableListOf<Any>()
 +        val stagedResults = mutableListOf<NavigationCommand.ForEntry>()
-@@ -357 +1068,3 @@ class MigrationSendingVMTest {
+@@ -357 +1105,3 @@ class MigrationSendingVMTest {
 -        override fun replace(vararg routes: Any) = Unit
 +        override fun replace(vararg routes: Any) {
 +            replacedRoutes.addAll(routes.toList())
 +        }
-@@ -369 +1082,3 @@ class MigrationSendingVMTest {
+@@ -369 +1119,3 @@ class MigrationSendingVMTest {
 -        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +            (block(null) as? NavigationCommand.ForEntry)?.let(stagedResults::add)
@@ -52870,7 +52909,7 @@ index 36840dcc5..d2a15c31a 100644
 +    if (!popBackStack(RestoreSeedArgs, inclusive = false)) {
 +        navigate(RestoreSeedArgs) { popUpTo<Onboarding>() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
-index a93926c57..58717e310 100644
+index a93926c57..b4341525b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 @@ -4,0 +5 @@ import androidx.compose.runtime.Composable
@@ -53061,12 +53100,15 @@ index a93926c57..58717e310 100644
 +        if (!currentAccess.value()) return@LaunchedEffect
 +        val resetRedirect = secretState == SecretState.NONE && walletViewModel.navigateAfterReset(completedResets) {
 +            navController.navigate(OnboardingGraph) { popUpTo(navController.graph.id) }
-@@ -132,0 +188,27 @@ fun RootNavGraph(
+@@ -132,0 +188,3 @@ fun RootNavGraph(
 +        if (resetRedirect) return@LaunchedEffect
 +        navController.showWalletRoot(secretState) { keyboardManager.close() }
 +        if (secretState == SecretState.READY) migrationAppHooks.checkRecovery()
-+    }
-+
+@@ -135,4 +193,72 @@ fun RootNavGraph(
+-    LaunchedEffect(secretState, navController) {
+-        if (secretState != SecretState.READY) return@LaunchedEffect
+-        navController.currentBackStackEntryFlow.first {
+-            it.destination.parent?.route == MainAppGraph::class.qualifiedName
 +    CollectLaunchRequests(secretState, navController, launchNavigation, navigator, currentAccess.value)
 +}
 +
@@ -53089,7 +53131,7 @@ index a93926c57..58717e310 100644
 +    }
 +    val canAct = {
 +        permits() && appForeground && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-@@ -133,0 +216,19 @@ fun RootNavGraph(
++    }
 +    val canReset = { canAct() && walletViewModel.canResetUnavailableWallet() }
 +    if (reviewingReset) {
 +        ResetFromWalletRecovery(
@@ -53109,11 +53151,7 @@ index a93926c57..58717e310 100644
 +        )
 +    }
 +}
-@@ -135,4 +236,29 @@ fun RootNavGraph(
--    LaunchedEffect(secretState, navController) {
--        if (secretState != SecretState.READY) return@LaunchedEffect
--        navController.currentBackStackEntryFlow.first {
--            it.destination.parent?.route == MainAppGraph::class.qualifiedName
++
 +@Composable
 +private fun CollectLaunchRequests(
 +    secretState: SecretState,
@@ -53143,7 +53181,7 @@ index a93926c57..58717e310 100644
 +                navigate = navigator::executeLaunchCommand,
 +                errors = errors,
 +            )
-@@ -140,2 +266,39 @@ fun RootNavGraph(
+@@ -140,2 +266,37 @@ fun RootNavGraph(
 -        giftCardLinkStore.isInAppScanRequested.filter { it }.collect {
 -            navigateToRedeemGiftCard.openRequestedInAppScan()
 +    }
@@ -53160,8 +53198,7 @@ index a93926c57..58717e310 100644
 +        deliver(
 +            walletReady,
 +            hasAppAccess = {
-+                val current = navController.currentErrorArgs(errors)
-+                hasAppAccess() && current !is ErrorArgs.SeedRecoveryFailed
++                hasAppAccess() && !navController.hasSeedRecoveryDestination(errors)
 +            },
 +            canPresentRecovery = { navController.currentBackStackEntry?.destination?.hasRoute<HomeArgs>() == true },
 +            navigate = navigate,
@@ -53169,13 +53206,12 @@ index a93926c57..58717e310 100644
 +    }
 +}
 +
-+private fun NavController.currentErrorArgs(errors: NavigateToErrorUseCase): ErrorArgs? {
-+    val entry = currentBackStackEntry ?: return null
-+    return when {
-+        entry.destination.hasRoute<ErrorDialog>() -> errors.argsFor(entry.toRoute<ErrorDialog>())
-+        entry.destination.hasRoute<SeedRecoveryResetArgs>() -> errors.seedResetOwner(entry.toRoute())
-+        else -> null
-+    }
++private fun NavController.hasSeedRecoveryDestination(errors: NavigateToErrorUseCase): Boolean {
++    val entry = currentBackStackEntry ?: return false
++    val error = entry.takeIf { it.destination.hasRoute<ErrorDialog>() }
++        ?.toRoute<ErrorDialog>()
++        ?.let(errors::argsFor)
++    return entry.destination.hasRoute<SeedRecoveryResetArgs>() || error is ErrorArgs.SeedRecoveryFailed
 +}
 +
 +@Composable
@@ -53185,9 +53221,9 @@ index a93926c57..58717e310 100644
 +    DisposableEffect(navController, navigationRouter, lifecycle, activity) {
 +        val stopTracking = navController.trackActiveEntry(navigationRouter, lifecycle) {
 +            activity.isChangingConfigurations
-@@ -142,0 +306 @@ fun RootNavGraph(
+@@ -142,0 +304 @@ fun RootNavGraph(
 +        onDispose(stopTracking)
-@@ -145,0 +310,39 @@ fun RootNavGraph(
+@@ -145,0 +308,39 @@ fun RootNavGraph(
 +internal fun NavController.trackActiveEntry(
 +    navigationRouter: NavigationRouter,
 +    lifecycle: Lifecycle? = null,
@@ -75686,7 +75722,7 @@ index 000000000..872817693
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiScreen.kt
-index 390d2e950..f9d55fc18 100644
+index 390d2e950..c757b7cd6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiScreen.kt
 @@ -4,0 +5 @@ import androidx.compose.runtime.Composable
@@ -75717,7 +75753,7 @@ index 390d2e950..f9d55fc18 100644
 +internal fun ResetZashiScreen(sourceEntryId: String? = null, seedReset: SeedRecoveryResetArgs? = null) {
 +    val errors = if (seedReset != null) koinInject<NavigateToErrorUseCase>() else null
 +    if (seedReset != null && errors?.seedResetOwner(seedReset) == null) {
-+        UnavailableErrorView()
++        UnavailableErrorView(sourceEntryId)
 +        return
 +    }
 @@ -16,2 +39,53 @@ internal fun ResetZashiScreen() {
@@ -77210,7 +77246,7 @@ index c930d5920..ea3a0f090 100644
 +            }
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorBottomSheet.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorBottomSheet.kt
-index 7eedf8ff8..53e08dd4c 100644
+index 7eedf8ff8..cda84c2e2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorBottomSheet.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorBottomSheet.kt
 @@ -6,0 +7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77222,7 +77258,7 @@ index 7eedf8ff8..53e08dd4c 100644
 -    val vm = koinViewModel<ErrorVM> { parametersOf(useCase.requireCurrentArgs()) }
 +    val args = useCase.argsFor(route)
 +    if (args == null) {
-+        UnavailableErrorView()
++        UnavailableErrorView(sourceEntryId)
 +        return
 +    }
 +    val vm = koinViewModel<ErrorVM> { parametersOf(args, route) }
@@ -77235,7 +77271,7 @@ index 7eedf8ff8..53e08dd4c 100644
 -data object ErrorBottomSheet
 +data class ErrorBottomSheet(val id: String) : ErrorRoute
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorDialog.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorDialog.kt
-index 9ef5eaea1..590588ce6 100644
+index 9ef5eaea1..9f1eb61c9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorDialog.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/AndroidErrorDialog.kt
 @@ -5,0 +6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77247,7 +77283,7 @@ index 9ef5eaea1..590588ce6 100644
 -    val vm = koinViewModel<ErrorVM> { parametersOf(useCase.requireCurrentArgs()) }
 +    val args = useCase.argsFor(route)
 +    if (args == null) {
-+        UnavailableErrorView()
++        UnavailableErrorView(sourceEntryId)
 +        return
 +    }
 +    val vm = koinViewModel<ErrorVM> { parametersOf(args, route) }
@@ -77285,33 +77321,35 @@ index eea8fe17e..c993fbcd3 100644
 +            Spacer(8.dp)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/DialogErrorView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/DialogErrorView.kt
-index cf8fe1104..81923c427 100644
+index cf8fe1104..d7cb332a1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/DialogErrorView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/DialogErrorView.kt
-@@ -3,0 +4,5 @@ import androidx.compose.runtime.Composable
+@@ -3,0 +4,6 @@ import androidx.compose.runtime.Composable
 +import androidx.compose.material3.Text
 +import androidx.compose.material3.TextButton
 +import androidx.compose.ui.res.stringResource
 +import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
 +import co.electriccoin.zcash.ui.R
-@@ -9,0 +15 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -9,0 +16 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import org.koin.compose.koinInject
-@@ -12 +18 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -12 +19 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 -fun DialogView(state: ErrorState?) {
 +fun DialogView(state: ErrorState?, bodyAction: @Composable (() -> Unit)? = null) {
-@@ -23,0 +30 @@ fun DialogView(state: ErrorState?) {
+@@ -23,0 +31 @@ fun DialogView(state: ErrorState?) {
 +        bodyAction = bodyAction,
-@@ -26,0 +34,47 @@ fun DialogView(state: ErrorState?) {
+@@ -26,0 +35,48 @@ fun DialogView(state: ErrorState?) {
 +@Composable
-+internal fun UnavailableErrorView() {
++internal fun UnavailableErrorView(sourceEntryId: String?) {
 +    val router = koinInject<NavigationRouter>()
++    val close = { router.backFrom(sourceEntryId) }
 +    DialogView(
 +        ErrorState(
 +            title = stringRes(R.string.private_error_unavailable_title),
 +            message = stringRes(R.string.private_error_unavailable_message),
-+            positive = ButtonState(text = stringRes(R.string.general_close), onClick = router::back),
++            positive = ButtonState(text = stringRes(R.string.general_close), onClick = close),
 +            negative = null,
-+            onBack = router::back,
++            onBack = close,
 +        )
 +    )
 +}
@@ -77740,7 +77778,7 @@ index 45fe4b8f4..069fc863c 100644
 +        val synchronizerError: SynchronizerError,
 +        val failureEpisode: Any? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorScreen.kt
-index 59f9821db..fe2a9f302 100644
+index 59f9821db..92fe88cb1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/error/SyncErrorScreen.kt
 @@ -8,0 +9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77756,7 +77794,7 @@ index 59f9821db..fe2a9f302 100644
 +    val useCase = koinInject<NavigateToErrorUseCase>()
 +    val args = useCase.argsFor(route) as? ErrorArgs.SyncError
 +    if (args == null) {
-+        UnavailableErrorView()
++        UnavailableErrorView(sourceEntryId)
 +        return
 +    }
 +    val vm = koinViewModel<SyncErrorVM> { parametersOf(args, route, sourceEntryId) }
@@ -96975,10 +97013,10 @@ index 000000000..4d3555af0
 +private data class Version15SwapSupport(val depositAddress: String)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationResultDeliveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationResultDeliveryTest.kt
 new file mode 100644
-index 000000000..5b3f6cd13
+index 000000000..ab4a47991
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationResultDeliveryTest.kt
-@@ -0,0 +1,624 @@
+@@ -0,0 +1,633 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
@@ -97293,6 +97331,15 @@ index 000000000..5b3f6cd13
 +                assertEquals(ScanGiftCardArgs(true), controller.currentBackStackEntry?.toRoute<ScanGiftCardArgs>())
 +                assertTrue(controller.popBackStack())
 +                assertEquals(progress, controller.currentBackStackEntry?.toRoute<DeliveryMigrationArgs>())
++
++                val restoredReview = SeedRecoveryResetArgs("owner-absent-after-restore")
++                controller.navigate(restoredReview)
++                requests.requestGiftScan()
++                runCurrent()
++                assertEquals(restoredReview, controller.currentBackStackEntry?.toRoute<SeedRecoveryResetArgs>())
++                assertTrue(controller.popBackStack())
++                runCurrent()
++                assertEquals(ScanGiftCardArgs(true), controller.currentBackStackEntry?.toRoute<ScanGiftCardArgs>())
 +            }
 +        }
 +    }
@@ -129063,10 +129110,10 @@ index 000000000..2663cf4aa
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/SeedRecoveryDialogLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/SeedRecoveryDialogLayoutTest.kt
 new file mode 100644
-index 000000000..8cfb8b737
+index 000000000..d4ba9731c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/error/SeedRecoveryDialogLayoutTest.kt
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,134 @@
 +package co.electriccoin.zcash.ui.screen.error
 +
 +import androidx.compose.runtime.CompositionLocalProvider
@@ -129087,6 +129134,7 @@ index 000000000..8cfb8b737
 +import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 +import co.electriccoin.zcash.ui.common.usecase.WalletReportAccess
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiScreen
 +import io.mockk.every
 +import io.mockk.mockk
 +import io.mockk.slot
@@ -129121,6 +129169,37 @@ index 000000000..8cfb8b737
 +
 +    @get:Rule(order = 1)
 +    val compose = createComposeRule()
++
++    @Test
++    fun anOrphanedResetClosesOnlyItsOriginalEntry() {
++        val context = RuntimeEnvironment.getApplication()
++        val navigation = slot<(NavBackStackEntry?) -> NavigationCommand?>()
++        val router = mockk<NavigationRouter> {
++            every { custom(capture(navigation)) } returns Unit
++        }
++        val fixture = koinApplication {
++            modules(module {
++                single { router }
++                single { NavigateToErrorUseCase(router) }
++            })
++        }.also { application = it }
++        compose.setContent {
++            KoinIsolatedContext(context = fixture) {
++                ZcashTheme {
++                    ResetZashiScreen("restored-reset", SeedRecoveryResetArgs("lost-owner"))
++                }
++            }
++        }
++
++        compose.onNodeWithText(context.getString(R.string.private_error_unavailable_title)).assertIsDisplayed()
++        compose.onNodeWithText(context.getString(R.string.general_close), ignoreCase = true)
++            .assertIsDisplayed().performClick()
++        compose.runOnIdle {
++            val command = assertIs<NavigationCommand.ForEntry>(navigation.captured(null))
++            assertEquals("restored-reset", command.sourceEntryId)
++            assertEquals(NavigationCommand.Back, command.buildCommand())
++        }
++    }
 +
 +    @Test
 +    fun resetReviewIsReachableAtLargeText() {

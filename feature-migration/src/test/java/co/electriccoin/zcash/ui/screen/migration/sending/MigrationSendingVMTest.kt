@@ -651,6 +651,43 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationSendingRecoveryTest : MigrationSendingFixture() {
     @Test
+    fun aStaleDismissalDoesNotHideAnEnteredSubmissionOutcomeAfterRelock() = runTest {
+        val changes = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
+        var permitted = true
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { executeNextPendingTransfer(any(), any()) } throws IOException("Synthetic native failure")
+        }
+        val router = FakeNavigationRouter().apply {
+            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
+        }
+        val authorization = MigrationSendAuthorization()
+        val args = authorization.issue(MigrationSendingArgs("fixture-owner"), changes = changes) { permitted }
+        val vm = vm(
+            sdk, router, args = args, sourceEntryId = "send", sendAuthorization = authorization,
+            errorStateMapper = ErrorMapperUseCase(mockk(), mockk(), mockk(relaxed = true)),
+        )
+        val collectJob = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        val original = assertIs<LceError.BottomSheet>(vm.state.value.error).state
+        assertNotNull(original.secondaryAction)
+
+        permitted = false
+        original.onBack()
+        changes.emit(Unit)
+        advanceUntilIdle()
+
+        val retained = assertIs<LceError.BottomSheet>(vm.state.value.error).state
+        assertNull(retained.secondaryAction)
+        retained.primaryAction.onClick()
+        assertEquals(
+            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId))),
+            router.stagedResults.single().buildCommand(),
+        )
+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
+        collectJob.cancel()
+    }
+
+    @Test
     fun aNoSendOutcomeDoesNotMaskRevocationDuringTheNextPreparation() = runTest {
         var permitted = true
         val sdk = mockk<OrchardMigrationSdk> {

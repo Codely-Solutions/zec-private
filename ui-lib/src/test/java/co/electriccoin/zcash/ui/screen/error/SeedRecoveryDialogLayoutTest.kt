@@ -18,6 +18,7 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.WalletReportAccess
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiScreen
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -52,6 +53,37 @@ class SeedRecoveryDialogLayoutTest {
 
     @get:Rule(order = 1)
     val compose = createComposeRule()
+
+    @Test
+    fun anOrphanedResetClosesOnlyItsOriginalEntry() {
+        val context = RuntimeEnvironment.getApplication()
+        val navigation = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        val router = mockk<NavigationRouter> {
+            every { custom(capture(navigation)) } returns Unit
+        }
+        val fixture = koinApplication {
+            modules(module {
+                single { router }
+                single { NavigateToErrorUseCase(router) }
+            })
+        }.also { application = it }
+        compose.setContent {
+            KoinIsolatedContext(context = fixture) {
+                ZcashTheme {
+                    ResetZashiScreen("restored-reset", SeedRecoveryResetArgs("lost-owner"))
+                }
+            }
+        }
+
+        compose.onNodeWithText(context.getString(R.string.private_error_unavailable_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.general_close), ignoreCase = true)
+            .assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            val command = assertIs<NavigationCommand.ForEntry>(navigation.captured(null))
+            assertEquals("restored-reset", command.sourceEntryId)
+            assertEquals(NavigationCommand.Back, command.buildCommand())
+        }
+    }
 
     @Test
     fun resetReviewIsReachableAtLargeText() {

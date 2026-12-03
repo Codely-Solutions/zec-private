@@ -312,6 +312,15 @@ class NavigationResultDeliveryTest {
                 assertEquals(ScanGiftCardArgs(true), controller.currentBackStackEntry?.toRoute<ScanGiftCardArgs>())
                 assertTrue(controller.popBackStack())
                 assertEquals(progress, controller.currentBackStackEntry?.toRoute<DeliveryMigrationArgs>())
+
+                val restoredReview = SeedRecoveryResetArgs("owner-absent-after-restore")
+                controller.navigate(restoredReview)
+                requests.requestGiftScan()
+                runCurrent()
+                assertEquals(restoredReview, controller.currentBackStackEntry?.toRoute<SeedRecoveryResetArgs>())
+                assertTrue(controller.popBackStack())
+                runCurrent()
+                assertEquals(ScanGiftCardArgs(true), controller.currentBackStackEntry?.toRoute<ScanGiftCardArgs>())
             }
         }
     }

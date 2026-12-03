@@ -18,7 +18,7 @@ internal fun SyncErrorScreen(route: SyncErrorArgs, sourceEntryId: String) {
     val useCase = koinInject<NavigateToErrorUseCase>()
     val args = useCase.argsFor(route) as? ErrorArgs.SyncError
     if (args == null) {
-        UnavailableErrorView()
+        UnavailableErrorView(sourceEntryId)
         return
     }
     val vm = koinViewModel<SyncErrorVM> { parametersOf(args, route, sourceEntryId) }

@@ -277,8 +277,7 @@ internal suspend fun LaunchNavigationRequests.deliverOnChanges(
         deliver(
             walletReady,
             hasAppAccess = {
-                val current = navController.currentErrorArgs(errors)
-                hasAppAccess() && current !is ErrorArgs.SeedRecoveryFailed
+                hasAppAccess() && !navController.hasSeedRecoveryDestination(errors)
             },
             canPresentRecovery = { navController.currentBackStackEntry?.destination?.hasRoute<HomeArgs>() == true },
             navigate = navigate,
@@ -286,13 +285,12 @@ internal suspend fun LaunchNavigationRequests.deliverOnChanges(
     }
 }
 
-private fun NavController.currentErrorArgs(errors: NavigateToErrorUseCase): ErrorArgs? {
-    val entry = currentBackStackEntry ?: return null
-    return when {
-        entry.destination.hasRoute<ErrorDialog>() -> errors.argsFor(entry.toRoute<ErrorDialog>())
-        entry.destination.hasRoute<SeedRecoveryResetArgs>() -> errors.seedResetOwner(entry.toRoute())
-        else -> null
-    }
+private fun NavController.hasSeedRecoveryDestination(errors: NavigateToErrorUseCase): Boolean {
+    val entry = currentBackStackEntry ?: return false
+    val error = entry.takeIf { it.destination.hasRoute<ErrorDialog>() }
+        ?.toRoute<ErrorDialog>()
+        ?.let(errors::argsFor)
+    return entry.destination.hasRoute<SeedRecoveryResetArgs>() || error is ErrorArgs.SeedRecoveryFailed
 }
 
 @Composable

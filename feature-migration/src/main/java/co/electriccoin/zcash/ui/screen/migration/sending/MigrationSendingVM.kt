@@ -156,7 +156,9 @@ class MigrationSendingVM(
                 isLoading = send.loading,
                 error = send.error?.let { error ->
                     when {
-                        error.isCurrent() -> errorStateMapper.mapToState(error)
+                        error.isCurrent() -> errorStateMapper.mapToState(
+                            error.copy(dismiss = { if (error.isCurrent()) error.dismiss() })
+                        )
                         enteredNative -> unknownSubmissionState(returnToProgress)
                         else -> null
                     }
