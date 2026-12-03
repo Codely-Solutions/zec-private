@@ -59,17 +59,15 @@ class HttpClientProviderImpl(
         val torOnly = context[TorOnlyRequest.Key]
         return synchronizerProvider.getSynchronizer().getTorHttpClient {
             configureHttpClient(installTimeouts = false)
-            if (admission != null || torOnly != null) {
-                followRedirects = false
-                install(createClientPlugin("WalletTorRequestAdmission") {
-                    on(SendingRequest) { _, _ ->
-                        transportGate?.checkTransportAvailable()
-                        if (admission?.permits() == false || torOnly?.canRequest?.invoke() == false) {
-                            throw IOException("Swap request is no longer active")
-                        }
+            if (admission != null || torOnly != null) followRedirects = false
+            install(createClientPlugin("WalletTorRequestAdmission") {
+                on(SendingRequest) { _, _ ->
+                    transportGate?.checkTransportAvailable()
+                    if (admission?.permits() == false || torOnly?.canRequest?.invoke() == false) {
+                        throw IOException("Swap request is no longer active")
                     }
-                })
-            }
+                }
+            })
         }
     }
 

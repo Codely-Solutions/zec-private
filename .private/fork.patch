@@ -58142,7 +58142,7 @@ index e5b3ebffe..357acab18 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt
-index b2c6505ad..30fb39cea 100644
+index b2c6505ad..d56935e12 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.model.near
@@ -58247,7 +58247,7 @@ index b2c6505ad..30fb39cea 100644
 +    override val amountInFormatted: BigDecimal = executedAmountIn ?: quotedAmountIn
 +
 +    override val amountInUsd: BigDecimal? =
-+        if (executedAmountIn != null) response.swapDetails?.amountInUsd
++        if (executedAmountIn != null) response.swapDetails?.amountInUsd?.takeIf { it.signum() >= 0 }
 +        else quote.amountInUsd.takeIf { it.signum() > 0 }
 +
 +    override val originTransactionIds: List<String> =
@@ -58263,7 +58263,7 @@ index b2c6505ad..30fb39cea 100644
 @@ -114 +153,3 @@ data class NearSwapQuoteStatus(
 -    override val amountOutUsd: BigDecimal = response.swapDetails?.amountOutUsd ?: quote.amountOutUsd
 +    override val amountOutUsd: BigDecimal? =
-+        if (executedAmountOut != null) response.swapDetails?.amountOutUsd
++        if (executedAmountOut != null) response.swapDetails?.amountOutUsd?.takeIf { it.signum() >= 0 }
 +        else quote.amountOutUsd.takeIf { it.signum() > 0 }
 @@ -116,0 +158 @@ data class NearSwapQuoteStatus(
 +        ?: response.swapDetails?.depositedAmount?.movePointLeft(origin.decimals)
@@ -59058,7 +59058,7 @@ index 000000000..186f84a66
 +    ).longValueExact()
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/HttpClientProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/HttpClientProvider.kt
-index feef536f5..c3fcb124a 100644
+index feef536f5..3537bd4ba 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/HttpClientProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/HttpClientProvider.kt
 @@ -4 +4,2 @@ import android.util.Log
@@ -59092,15 +59092,18 @@ index feef536f5..c3fcb124a 100644
 @@ -37 +50 @@ class HttpClientProviderImpl(
 -    override suspend fun supportsKtorTimeouts(): Boolean = isTorEnabledStorageProvider.get() != true
 +    override suspend fun supportsKtorTimeouts(): Boolean = !requiresTor()
-@@ -39,5 +52,20 @@ class HttpClientProviderImpl(
+@@ -39,6 +52,2 @@ class HttpClientProviderImpl(
 -    override suspend fun createTor() =
 -        synchronizerProvider
 -            .getSynchronizer()
 -            .getTorHttpClient {
 -                configureHttpClient(installTimeouts = false)
+-            }
 +    private suspend fun requiresTor() =
 +        currentCoroutineContext()[TorOnlyRequest.Key] != null || isTorEnabledStorageProvider.get() == true
-+
+@@ -46,2 +55,20 @@ class HttpClientProviderImpl(
+-    @Suppress("MagicNumber")
+-    private fun createDirect() =
 +    override suspend fun createTor(): HttpClient {
 +        transportGate?.checkTransportAvailable()
 +        val context = currentCoroutineContext()
@@ -59108,26 +59111,22 @@ index feef536f5..c3fcb124a 100644
 +        val torOnly = context[TorOnlyRequest.Key]
 +        return synchronizerProvider.getSynchronizer().getTorHttpClient {
 +            configureHttpClient(installTimeouts = false)
-+            if (admission != null || torOnly != null) {
-+                followRedirects = false
-+                install(createClientPlugin("WalletTorRequestAdmission") {
-+                    on(SendingRequest) { _, _ ->
-+                        transportGate?.checkTransportAvailable()
-+                        if (admission?.permits() == false || torOnly?.canRequest?.invoke() == false) {
-+                            throw IOException("Swap request is no longer active")
-+                        }
++            if (admission != null || torOnly != null) followRedirects = false
++            install(createClientPlugin("WalletTorRequestAdmission") {
++                on(SendingRequest) { _, _ ->
++                    transportGate?.checkTransportAvailable()
++                    if (admission?.permits() == false || torOnly?.canRequest?.invoke() == false) {
++                        throw IOException("Swap request is no longer active")
 +                    }
-+                })
-@@ -44,0 +73,2 @@ class HttpClientProviderImpl(
++                }
++            })
 +        }
 +    }
-@@ -46,2 +76 @@ class HttpClientProviderImpl(
--    @Suppress("MagicNumber")
--    private fun createDirect() =
++
 +    private fun createDirect(admission: SwapRequestAdmission?) =
-@@ -49,0 +79 @@ class HttpClientProviderImpl(
+@@ -49,0 +77 @@ class HttpClientProviderImpl(
 +            if (admission != null) followRedirects = false
-@@ -50,0 +81,14 @@ class HttpClientProviderImpl(
+@@ -50,0 +79,14 @@ class HttpClientProviderImpl(
 +                if (admission != null) {
 +                    config {
 +                        retryOnConnectionFailure(false)
@@ -59142,12 +59141,12 @@ index feef536f5..c3fcb124a 100644
 +                        chain.proceed(chain.request())
 +                    }
 +                }
-@@ -56,0 +101,4 @@ class HttpClientProviderImpl(
+@@ -56,0 +99,4 @@ class HttpClientProviderImpl(
 +                    if (admission?.permits() == false) {
 +                        throw IOException("Swap request is no longer active")
 +                    }
 +                    transportGate?.requireDirectHttpAllowed()
-@@ -67,12 +115,16 @@ class HttpClientProviderImpl(
+@@ -67,12 +113,16 @@ class HttpClientProviderImpl(
 -            install(HttpRequestRetry) {
 -                maxRetries = MAX_RETRIES
 -                retryIf { request, response ->
@@ -59176,11 +59175,11 @@ index feef536f5..c3fcb124a 100644
 +            retryOnExceptionIf { request, failure ->
 +                canRetry() && failure !is DirectHttpTransportUnavailable &&
 +                    !request.url.toString().isVotingHelperPath() && !request.url.host.isExchangeRateHost()
-@@ -79,0 +132 @@ class HttpClientProviderImpl(
+@@ -79,0 +130 @@ class HttpClientProviderImpl(
 +            exponentialDelay()
-@@ -80,0 +134 @@ class HttpClientProviderImpl(
+@@ -80,0 +132 @@ class HttpClientProviderImpl(
 +    }
-@@ -95,3 +149,3 @@ class HttpClientProviderImpl(
+@@ -95,3 +147,3 @@ class HttpClientProviderImpl(
 -            // MOB-1346: full request/response bodies (swap recipient + refund addresses + amounts,
 -            // voting payloads) must not reach logcat/bugreports in release. Bodies only in debug.
 -            level = if (BuildConfig.DEBUG) LogLevel.ALL else LogLevel.NONE
@@ -106747,7 +106746,7 @@ index 000000000..c376ed493
 +    }
 +""".trimIndent()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
-index 1f1b3f2c9..75d7a54f4 100644
+index 1f1b3f2c9..438eedc3d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.model.near
@@ -106809,7 +106808,7 @@ index 1f1b3f2c9..75d7a54f4 100644
 @@ -58,2 +80,0 @@ class NearSwapQuoteStatusTest {
 -        // Synthesis only kicks in for PENDING_DEPOSIT — a server-reported SUCCESS passes through
 -        // unchanged regardless of the deadline.
-@@ -87,0 +109,223 @@ class NearSwapQuoteStatusTest {
+@@ -87,0 +109,253 @@ class NearSwapQuoteStatusTest {
 +    @Test
 +    fun executedOutputUsesRawBaseUnitsWhenFormattedFieldIsMissing() {
 +        val original = nearSwapQuoteStatus(SwapStatus.SUCCESS, Clock.System.now() + 1.hours)
@@ -106868,6 +106867,36 @@ index 1f1b3f2c9..75d7a54f4 100644
 +                assertEquals(stringResByNumber(BigDecimal(amount)), output.amount, details)
 +                assertEquals(status.destinationAsset.chainName + stringRes(" · ") + stringRes(label), output.chain)
 +                assertEquals(fiat ?: stringRes(""), output.fiatAmount, details)
++            }
++        } finally {
++            unmockkObject(FiatCurrency.USD)
++        }
++    }
++
++    @Test
++    fun detailSuppressesNegativeExecutedFiatOnBothSidesAndKeepsTheTokenAmounts() {
++        mockkObject(FiatCurrency.USD)
++        every { FiatCurrency.USD.symbol } returns "$"
++        try {
++            val original = nearSwapQuoteStatus(SwapStatus.SUCCESS, Clock.System.now() + 1.hours)
++            val mapper = CommonTransactionDetailMapper()
++            val values = listOf("-1" to null, "0" to "0", "12.34" to "12.34", null to null)
++            for ((observed, expected) in values) {
++                val fiatFields = observed?.let { ""","amountInUsd":"$it","amountOutUsd":"$it"""" }.orEmpty()
++                val status = original.withDecodedDetails(
++                    """{"amountInFormatted":"0.8","amountOutFormatted":"2.300001"$fiatFields}"""
++                )
++                val header = mapper.createTransactionDetailQuoteHeaderState(
++                    status, status.originAsset, status.destinationAsset,
++                )
++                val input = assertNotNull(header.from)
++                val output = assertNotNull(header.to)
++                val display = expected?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), "$") } ?: stringRes("")
++                assertEquals(stringResByNumber(BigDecimal("0.8")), input.amount)
++                assertEquals(stringResByNumber(BigDecimal("2.300001")), output.amount)
++                assertEquals(display, input.fiatAmount, "input fiat $observed")
++                assertEquals(display, output.fiatAmount, "output fiat $observed")
++                assertEquals(ModelSwapStatus.SUCCESS, status.status)
 +            }
 +        } finally {
 +            unmockkObject(FiatCurrency.USD)
@@ -107852,10 +107881,10 @@ index 000000000..5558e4710
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/HttpClientProviderTorFailureTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/HttpClientProviderTorFailureTest.kt
 new file mode 100644
-index 000000000..07fdff0ad
+index 000000000..13bd46b58
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/HttpClientProviderTorFailureTest.kt
-@@ -0,0 +1,331 @@
+@@ -0,0 +1,361 @@
 +package co.electriccoin.zcash.ui.common.provider
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -107868,6 +107897,7 @@ index 000000000..07fdff0ad
 +import io.ktor.client.HttpClient
 +import io.ktor.client.HttpClientConfig
 +import io.ktor.client.engine.mock.MockEngine
++import io.ktor.client.engine.mock.respondOk
 +import io.ktor.client.engine.okhttp.OkHttp
 +import io.ktor.client.plugins.ServerResponseException
 +import io.ktor.client.request.get
@@ -108010,6 +108040,35 @@ index 000000000..07fdff0ad
 +            coEvery { synchronizer.getTorHttpClient(any()) } throws failure
 +            assertTorFailure(synchronizerProvider, failure)
 +        }
++
++    @Test
++    fun genericTorClientChecksTransportAgainBeforeEachSend() = runTest {
++        val transport = WalletSdkTransportGate()
++        val requests = AtomicInteger()
++        val synchronizer = mockk<Synchronizer> {
++            coEvery { getTorHttpClient(any()) } coAnswers {
++                val configure = firstArg<HttpClientConfig<*>.() -> Unit>()
++                HttpClient(MockEngine {
++                    requests.incrementAndGet()
++                    respondOk("{}")
++                }, configure)
++            }
++        }
++        val provider = mockk<SynchronizerProvider> { coEvery { getSynchronizer() } returns synchronizer }
++        val preference = mockk<IsTorEnabledStorageProvider> { coEvery { get() } returns true }
++        HttpClientProviderImpl(provider, preference, transport).create().use { client ->
++            assertEquals(200, client.get("https://market.fixture.invalid/public/first").status.value)
++            transport.whileSavingChoice {
++                assertFailsWith<IllegalStateException> { client.get("https://market.fixture.invalid/public/second") }
++            }
++            transport.whileRecoveringSeed {
++                assertFailsWith<IllegalStateException> { client.get("https://market.fixture.invalid/public/second") }
++            }
++            assertEquals(1, requests.get())
++            assertEquals(200, client.get("https://market.fixture.invalid/public/second").status.value)
++            assertEquals(2, requests.get())
++        }
++    }
 +
 +    @Test
 +    fun unavailableSynchronizerStopsSwapApiWithoutDirectFallback() =

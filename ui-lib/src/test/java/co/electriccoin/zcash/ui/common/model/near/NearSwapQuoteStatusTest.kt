@@ -171,6 +171,36 @@ class NearSwapQuoteStatusTest {
     }
 
     @Test
+    fun detailSuppressesNegativeExecutedFiatOnBothSidesAndKeepsTheTokenAmounts() {
+        mockkObject(FiatCurrency.USD)
+        every { FiatCurrency.USD.symbol } returns "$"
+        try {
+            val original = nearSwapQuoteStatus(SwapStatus.SUCCESS, Clock.System.now() + 1.hours)
+            val mapper = CommonTransactionDetailMapper()
+            val values = listOf("-1" to null, "0" to "0", "12.34" to "12.34", null to null)
+            for ((observed, expected) in values) {
+                val fiatFields = observed?.let { ""","amountInUsd":"$it","amountOutUsd":"$it"""" }.orEmpty()
+                val status = original.withDecodedDetails(
+                    """{"amountInFormatted":"0.8","amountOutFormatted":"2.300001"$fiatFields}"""
+                )
+                val header = mapper.createTransactionDetailQuoteHeaderState(
+                    status, status.originAsset, status.destinationAsset,
+                )
+                val input = assertNotNull(header.from)
+                val output = assertNotNull(header.to)
+                val display = expected?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), "$") } ?: stringRes("")
+                assertEquals(stringResByNumber(BigDecimal("0.8")), input.amount)
+                assertEquals(stringResByNumber(BigDecimal("2.300001")), output.amount)
+                assertEquals(display, input.fiatAmount, "input fiat $observed")
+                assertEquals(display, output.fiatAmount, "output fiat $observed")
+                assertEquals(ModelSwapStatus.SUCCESS, status.status)
+            }
+        } finally {
+            unmockkObject(FiatCurrency.USD)
+        }
+    }
+
+    @Test
     fun settlementDecoderRejectsFractionalBaseUnitsAndKeepsSparseWholeValues() {
         val original = nearSwapQuoteStatus(SwapStatus.SUCCESS, Clock.System.now() + 1.hours)
         val quote = Json.encodeToString(QuoteResponseDto.serializer(), original.response.quoteResponse)

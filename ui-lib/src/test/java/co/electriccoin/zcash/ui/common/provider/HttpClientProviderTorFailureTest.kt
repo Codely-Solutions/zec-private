@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.common.usecase.IsTorEnabledUseCase
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respondOk
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.ServerResponseException
 import io.ktor.client.request.get
@@ -152,6 +153,35 @@ class HttpClientProviderTorFailureTest {
             coEvery { synchronizer.getTorHttpClient(any()) } throws failure
             assertTorFailure(synchronizerProvider, failure)
         }
+
+    @Test
+    fun genericTorClientChecksTransportAgainBeforeEachSend() = runTest {
+        val transport = WalletSdkTransportGate()
+        val requests = AtomicInteger()
+        val synchronizer = mockk<Synchronizer> {
+            coEvery { getTorHttpClient(any()) } coAnswers {
+                val configure = firstArg<HttpClientConfig<*>.() -> Unit>()
+                HttpClient(MockEngine {
+                    requests.incrementAndGet()
+                    respondOk("{}")
+                }, configure)
+            }
+        }
+        val provider = mockk<SynchronizerProvider> { coEvery { getSynchronizer() } returns synchronizer }
+        val preference = mockk<IsTorEnabledStorageProvider> { coEvery { get() } returns true }
+        HttpClientProviderImpl(provider, preference, transport).create().use { client ->
+            assertEquals(200, client.get("https://market.fixture.invalid/public/first").status.value)
+            transport.whileSavingChoice {
+                assertFailsWith<IllegalStateException> { client.get("https://market.fixture.invalid/public/second") }
+            }
+            transport.whileRecoveringSeed {
+                assertFailsWith<IllegalStateException> { client.get("https://market.fixture.invalid/public/second") }
+            }
+            assertEquals(1, requests.get())
+            assertEquals(200, client.get("https://market.fixture.invalid/public/second").status.value)
+            assertEquals(2, requests.get())
+        }
+    }
 
     @Test
     fun unavailableSynchronizerStopsSwapApiWithoutDirectFallback() =

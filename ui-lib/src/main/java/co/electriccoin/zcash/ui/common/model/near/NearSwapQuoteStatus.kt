@@ -139,7 +139,7 @@ data class NearSwapQuoteStatus(
     override val amountInFormatted: BigDecimal = executedAmountIn ?: quotedAmountIn
 
     override val amountInUsd: BigDecimal? =
-        if (executedAmountIn != null) response.swapDetails?.amountInUsd
+        if (executedAmountIn != null) response.swapDetails?.amountInUsd?.takeIf { it.signum() >= 0 }
         else quote.amountInUsd.takeIf { it.signum() > 0 }
 
     override val originTransactionIds: List<String> =
@@ -151,7 +151,7 @@ data class NearSwapQuoteStatus(
     override val amountOutFormatted: BigDecimal = executedAmountOut ?: quotedAmountOut
 
     override val amountOutUsd: BigDecimal? =
-        if (executedAmountOut != null) response.swapDetails?.amountOutUsd
+        if (executedAmountOut != null) response.swapDetails?.amountOutUsd?.takeIf { it.signum() >= 0 }
         else quote.amountOutUsd.takeIf { it.signum() > 0 }
 
     override val depositedAmountFormatted: BigDecimal? = response.swapDetails?.depositedAmountFormatted
