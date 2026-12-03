@@ -4,7 +4,8 @@ Manifest schema: {"repository":"owner/repo", "references":[".private/core-accept
 "candidates":[{"id":1,"name":"validated-unsigned-apk","size_in_bytes":1,
 "digest":"sha256:...","run_id":2,"head_sha":"...","reason":"replacement accepted"}]}.
 Reference paths are tracked repository files. Direct .private JSON files and the
-release-evidence tree are inventoried in both the checkout and deployed source.
+release-evidence tree are inventoried in the checkout and deployed source. Live
+publication attestations protect the original release artifacts during recovery.
 Run with a trusted checkout and a token restricted to this repository.
 """
 import argparse
@@ -15,6 +16,10 @@ import re
 import subprocess
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote
+from zipfile import BadZipFile
+
+from publication_attestation import ATTESTATION_ARTIFACT, PUBLISHERS, decode_attestation
+from release_metadata import ARCHIVE_LIMITS, require
 
 NAMES = {'validated-unsigned-apk', 'isolated-ui-repro-apk', 'core-testnet-candidate', 'core-testnet-baseline', 'dependency-metadata-proposal'}
 
@@ -94,6 +99,62 @@ def require_idle(api, repository):
     raise ValueError('Run inventory exceeded bounded page limit; preserve artifacts')
 
 
+def gh_archive(path):
+    return subprocess.check_output(['gh', 'api', path], timeout=30)
+
+
+def live_publication_references(api, repository):
+    prefix = f'repos/{repository}/actions'
+    inventory = {}
+    total = None
+    for page in range(1, 101):
+        listing = api(f'{prefix}/artifacts?per_page=100&page={page}')
+        rows = listing['artifacts']
+        if total is None:
+            total = listing['total_count']
+        require(type(total) is int and total == listing['total_count'], 'Publication artifact inventory changed')
+        for row in rows:
+            artifact_id = row['id']
+            require(type(artifact_id) is int and artifact_id > 0 and artifact_id not in inventory,
+                    'Ambiguous publication artifact inventory')
+            inventory[artifact_id] = row
+        if len(inventory) == total:
+            break
+        require(len(rows) == 100 and len(inventory) < total, 'Incomplete publication artifact inventory')
+    else:
+        raise ValueError('Publication artifact inventory exceeded bounded page limit')
+
+    references = {}
+    publisher_runs = {}
+    maximum_bytes, _ = ARCHIVE_LIMITS['release-attestation']
+    for artifact_id, row in inventory.items():
+        indexed = ATTESTATION_ARTIFACT.fullmatch(row['name'])
+        if indexed is None or row['expired'] is True:
+            continue
+        require(row['expired'] is False, 'Publication attestation lacks a verified retention status')
+        producer = row['workflow_run']
+        run_id = producer['id']
+        require(type(run_id) is int and run_id > 0, 'Publication attestation has an invalid run')
+        if run_id not in publisher_runs:
+            publisher_runs[run_id] = api(f'{prefix}/runs/{run_id}')
+        run = publisher_runs[run_id]
+        if (run['event'] not in PUBLISHERS.get(run['path'], set()) or run['head_branch'] != 'main'
+                or run['head_repository']['full_name'] != repository):
+            continue
+        require(run['id'] == run_id and run['head_sha'] == producer['head_sha']
+                and run['status'] == 'completed' and 0 < row['size_in_bytes'] <= maximum_bytes,
+                'Publication attestation producer or size changed')
+        raw = gh_archive(f'{prefix}/artifacts/{artifact_id}/zip')
+        require(len(raw) == row['size_in_bytes'] and 'sha256:' + hashlib.sha256(raw).hexdigest() == row['digest'],
+                'Publication attestation digest or size changed')
+        _, proof = decode_attestation(raw)
+        require('publisher' not in proof or proof['publisher'] == {'run': str(run_id), 'attempt': indexed[1]},
+                'Publication attestation belongs to a different publisher run or attempt')
+        require(proof['controller_sha'] == run['head_sha'], 'Publication attestation controller changed')
+        references[artifact_id] = (row['digest'], proof)
+    return references
+
+
 def referenced(value, candidate, key=''):
     if isinstance(value, dict):
         return any(referenced(v, candidate, k) for k, v in value.items())
@@ -153,6 +214,10 @@ def cleanup(manifest, root, execute=False, api=gh):
             if any(referenced(value, candidate) for value in remote_refs[1].values()):
                 raise ValueError('Artifact is referenced by current default-branch manifests')
             require_idle(api, repository)
+            attestations = (live_publication_references(api, repository)
+                            if candidate['name'] != 'dependency-metadata-proposal' else None)
+            if attestations is not None and any(referenced(proof, candidate) for _, proof in attestations.values()):
+                raise ValueError('Artifact is referenced by a live publication attestation')
             if execute:
                 # Repeat live identity/state checks immediately before the exact DELETE.
                 validate_candidate(candidate, api(path), api(run_path))
@@ -160,13 +225,15 @@ def cleanup(manifest, root, execute=False, api=gh):
                     raise ValueError('Current references changed before deletion')
                 if live_references(api, repository, current) != remote_refs:
                     raise ValueError('Live current references changed before deletion')
+                if attestations is not None and live_publication_references(api, repository) != attestations:
+                    raise ValueError('Live publication attestations changed before deletion')
                 require_idle(api, repository)
                 api(path, 'DELETE')
                 item['result'] = 'deleted'
                 receipt['deleted_bytes'] += candidate['size_in_bytes']
             else:
                 item['result'] = 'would-delete'
-        except (ValueError, KeyError, subprocess.SubprocessError) as error:
+        except (ValueError, KeyError, TypeError, OSError, BadZipFile, subprocess.SubprocessError) as error:
             item['reason'] = str(error)
     return receipt
 

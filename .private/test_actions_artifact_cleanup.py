@@ -1,8 +1,11 @@
 """Identity, reference, run-state and dry-run cleanup safeguards."""
 import base64
+import hashlib
+import io
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 import actions_artifact_cleanup as cleanup
@@ -78,7 +81,8 @@ class CleanupTests(unittest.TestCase):
         with patch.object(cleanup.subprocess, 'check_output', return_value='https://github.com/owner/repo.git'), \
              patch.object(cleanup, 'reference_snapshot', return_value={'current': ('hash', {})}), \
              patch.object(cleanup, 'live_references', return_value=('head', {'current': {}})), \
-             patch.object(cleanup, 'require_idle'):
+             patch.object(cleanup, 'require_idle'), \
+             patch.object(cleanup, 'live_publication_references', return_value={}):
             receipt = cleanup.cleanup(manifest, Path('.'), api=api)
         self.assertEqual(receipt['items'][0]['result'], 'would-delete')
         self.assertEqual(receipt['deleted_bytes'], 0)
@@ -97,10 +101,78 @@ class CleanupTests(unittest.TestCase):
         with patch.object(cleanup.subprocess, 'check_output', return_value='https://github.com/owner/repo.git'), \
              patch.object(cleanup, 'reference_snapshot', return_value={'current': ('hash', {})}), \
              patch.object(cleanup, 'live_references', side_effect=[('old', {}), ('new', {})]), \
-             patch.object(cleanup, 'require_idle'):
+             patch.object(cleanup, 'require_idle'), \
+             patch.object(cleanup, 'live_publication_references', return_value={}):
             receipt = cleanup.cleanup(manifest, Path('.'), execute=True, api=api)
         self.assertEqual(receipt['items'][0]['result'], 'preserved')
         self.assertIn('changed', receipt['items'][0]['reason'])
+        self.assertNotIn('DELETE', calls)
+
+    def test_live_publisher_proof_preserves_an_original_from_a_different_run(self):
+        content = io.BytesIO()
+        with zipfile.ZipFile(content, 'w') as archive:
+            archive.writestr(
+                'release-attestation.json',
+                '{"production_artifact":{"id":10},"publisher":{"run":"30","attempt":"1"},'
+                '"controller_sha":"' + 'c' * 40 + '"}',
+            )
+        raw = content.getvalue()
+        prefix = 'repos/owner/repo'
+        publisher = dict(id=30, head_sha='c' * 40, head_branch='main', status='completed',
+                         head_repository={'full_name': 'owner/repo'}, event='workflow_dispatch',
+                         path='.github/workflows/build-release.yml')
+        proof = dict(id=31, name='release-attestation-1', size_in_bytes=len(raw), expired=False,
+                     digest='sha256:' + hashlib.sha256(raw).hexdigest(),
+                     workflow_run=dict(id=30, head_sha=publisher['head_sha']))
+        manifest = dict(repository='owner/repo', references=['.private/current.json'], candidates=[CANDIDATE])
+        endpoints = {
+            f'{prefix}/actions/artifacts/10': self.live,
+            f'{prefix}/actions/runs/20': self.run,
+            f'{prefix}/actions/runs/30': publisher,
+            f'{prefix}/actions/artifacts?per_page=100&page=1': {'artifacts': [proof], 'total_count': 1},
+        }
+        writes = []
+        def api(path, method='GET'):
+            if method == 'DELETE':
+                writes.append(path)
+                return None
+            return endpoints[path]
+
+        with (
+            patch.object(cleanup.subprocess, 'check_output', return_value='https://github.com/owner/repo.git'),
+            patch.object(cleanup, 'reference_snapshot', return_value={'current': ('hash', {})}),
+            patch.object(cleanup, 'live_references', return_value=('head', {})),
+            patch.object(cleanup, 'require_idle'),
+            patch.object(cleanup, 'gh_archive', return_value=raw),
+        ):
+            planned = cleanup.cleanup(manifest, Path('.'), execute=True, api=api)
+            self.assertEqual(planned['items'][0]['result'], 'preserved')
+            self.assertIn('publication attestation', planned['items'][0]['reason'])
+            self.assertEqual(writes, [])
+
+            proof['digest'] = 'sha256:' + 'c' * 64
+            unreadable = cleanup.cleanup(manifest, Path('.'), execute=True, api=api)
+            self.assertEqual(unreadable['items'][0]['result'], 'preserved')
+            self.assertIn('digest', unreadable['items'][0]['reason'])
+            self.assertEqual(writes, [])
+
+    def test_attestation_arriving_between_checks_blocks_delete(self):
+        calls = []
+        def api(path, method='GET'):
+            calls.append(method)
+            return self.live if '/artifacts/' in path else self.run
+        manifest = dict(repository='owner/repo', references=['.private/current.json'], candidates=[CANDIDATE])
+        new_attestation = {31: ('digest', {'production_artifact': {'id': 10}})}
+        with (
+            patch.object(cleanup.subprocess, 'check_output', return_value='https://github.com/owner/repo.git'),
+            patch.object(cleanup, 'reference_snapshot', return_value={'current': ('hash', {})}),
+            patch.object(cleanup, 'live_references', return_value=('head', {})),
+            patch.object(cleanup, 'require_idle'),
+            patch.object(cleanup, 'live_publication_references', side_effect=[{}, new_attestation]),
+        ):
+            receipt = cleanup.cleanup(manifest, Path('.'), execute=True, api=api)
+        self.assertEqual(receipt['items'][0]['result'], 'preserved')
+        self.assertIn('attestations changed', receipt['items'][0]['reason'])
         self.assertNotIn('DELETE', calls)
 
     def test_exact_delete_receipt_records_only_confirmed_size(self):
@@ -112,7 +184,8 @@ class CleanupTests(unittest.TestCase):
         with patch.object(cleanup.subprocess, 'check_output', return_value='https://github.com/owner/repo.git'), \
              patch.object(cleanup, 'reference_snapshot', return_value={'current': ('hash', {})}), \
              patch.object(cleanup, 'live_references', return_value=('head', {})), \
-             patch.object(cleanup, 'require_idle'):
+             patch.object(cleanup, 'require_idle'), \
+             patch.object(cleanup, 'live_publication_references', return_value={}):
             receipt = cleanup.cleanup(manifest, Path('.'), execute=True, api=api)
         self.assertEqual(receipt['deleted_bytes'], 123)
         self.assertEqual([path for path, method in calls if method == 'DELETE'],

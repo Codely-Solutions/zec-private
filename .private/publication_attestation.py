@@ -1,12 +1,35 @@
 """Recognize attestation artifact names and match their lifetime to the unsigned archive."""
 from datetime import datetime, timedelta, timezone
+import io
+import json
 import re
+import zipfile
 
-from release_metadata import require
+from custom_release import WORKFLOW as CUSTOM_WORKFLOW
+from release_metadata import ARCHIVE_LIMITS, UPSTREAM_DISCOVERY_WORKFLOW, require
 
 
 ATTESTATION_ARTIFACT = re.compile(
     r'release-attestation-([1-9][0-9]*)(?:-([1-9][0-9]*)-(v[0-9]+\.[0-9]+\.[0-9]+-private\.[1-9][0-9]*))?')
+
+
+PUBLISHERS = {
+    '.github/workflows/build-release.yml': {'workflow_dispatch'},
+    UPSTREAM_DISCOVERY_WORKFLOW: {'workflow_dispatch', 'schedule', 'push'},
+    CUSTOM_WORKFLOW: {'workflow_dispatch'},
+}
+
+
+def decode_attestation(raw):
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        entries = archive.infolist()
+        require(len(entries) == 1 and entries[0].filename == 'release-attestation.json'
+                and entries[0].file_size <= ARCHIVE_LIMITS['release-attestation'][1],
+                'Unexpected publication attestation contents')
+        data = archive.read(entries[0])
+    proof = json.loads(data)
+    require(isinstance(proof, dict), 'Publication attestation must contain a JSON object')
+    return data, proof
 
 
 def archive_expiry(archive):

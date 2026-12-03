@@ -9,17 +9,12 @@ import tempfile
 from custom_release import OPERATOR_ID, REPOSITORY, WORKFLOW as CUSTOM_WORKFLOW
 from publish import (APK, NOTES, exact_assets, expose_release, release_for_tag, release_title,
                      require_original_through_attestation, verify_attestation_publisher, verify_tag)
-from publication_attestation import ATTESTATION_ARTIFACT
-from release_metadata import (ARCHIVE_LIMITS, Metadata, UPSTREAM_DISCOVERY_WORKFLOW, artifact_producer_job,
+from publication_attestation import ATTESTATION_ARTIFACT, PUBLISHERS, decode_attestation
+from release_metadata import (ARCHIVE_LIMITS, Metadata, artifact_producer_job,
                               hosted_release_job_names, job_timestamp)
-from verify_public_release import API, bounded_zip, digest, gh, require, unsigned_proof
+from verify_public_release import API, digest, gh, require, unsigned_proof
 
 
-PUBLISHERS = {
-    '.github/workflows/build-release.yml': {'workflow_dispatch'},
-    UPSTREAM_DISCOVERY_WORKFLOW: {'workflow_dispatch', 'schedule', 'push'},
-    CUSTOM_WORKFLOW: {'workflow_dispatch'},
-}
 PUBLISHER_CONCLUSIONS = ('success', 'failure', 'cancelled')
 
 
@@ -128,10 +123,7 @@ def read_publisher_attestation(run_id, artifact, artifacts):
                                      role='attestation', conclusions=PUBLISHER_CONCLUSIONS)
     verify_attestation_upload(producer, artifact)
     raw = archive_bytes(artifact, run, 'release-attestation')
-    with bounded_zip(raw, ARCHIVE_LIMITS['release-attestation'][1]) as archive:
-        require(archive.namelist() == ['release-attestation.json'], 'Unexpected publisher archive entries')
-        data = archive.read('release-attestation.json')
-    attestation = json.loads(data)
+    data, attestation = decode_attestation(raw)
     verify_attestation_publisher(attestation, run_id, attempt)
     if run['path'] == CUSTOM_WORKFLOW:
         maintenance = attestation.get('maintenance', {}).get('kind')
