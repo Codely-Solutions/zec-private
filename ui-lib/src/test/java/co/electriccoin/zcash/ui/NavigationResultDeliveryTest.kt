@@ -29,6 +29,7 @@ import co.electriccoin.zcash.ui.screen.ExternalUrl
 import co.electriccoin.zcash.ui.screen.colorpicker.ColorPickerArgs
 import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.ErrorDialog
+import co.electriccoin.zcash.ui.screen.error.SeedRecoveryResetArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
@@ -273,7 +274,8 @@ class NavigationResultDeliveryTest {
                 val navigator = NavigatorImpl(mockk<Activity>(), controller, keyboard)
                 val requests = LaunchNavigationRequests()
                 val errors = NavigateToErrorUseCase(mockk())
-                val recovery = errors.stage(ErrorArgs.SeedRecoveryFailed { true }) as ErrorDialog
+                val mismatch = ErrorArgs.SeedRecoveryFailed { true }
+                val recovery = errors.stage(mismatch) as ErrorDialog
                 var hasAccess = false
                 val migration = requests.beginMigrationProgress("owner")
                 requests.updateSeedRecoveryError(recovery) { true }
@@ -294,6 +296,17 @@ class NavigationResultDeliveryTest {
                 runCurrent()
                 assertEquals(recovery, controller.currentBackStackEntry?.toRoute<ErrorDialog>())
 
+                val review = errors.stageSeedReset(mismatch)
+                assertTrue(navigator.executeLaunchCommand(NavigationCommand.Replace(listOf(review))) { true })
+                errors.clear(recovery)
+                runCurrent()
+                assertEquals(review, controller.currentBackStackEntry?.toRoute<SeedRecoveryResetArgs>())
+
+                assertTrue(navigator.executeLaunchCommand(errors.leaveSeedReset(review)) { true })
+                runCurrent()
+                val returned = checkNotNull(controller.currentBackStackEntry?.toRoute<ErrorDialog>())
+                assertEquals(mismatch, errors.argsFor(returned))
+                assertEquals(null, errors.seedResetOwner(review))
                 assertTrue(controller.popBackStack())
                 runCurrent()
                 assertEquals(ScanGiftCardArgs(true), controller.currentBackStackEntry?.toRoute<ScanGiftCardArgs>())
@@ -567,6 +580,7 @@ class NavigationResultDeliveryTest {
             controller = rememberNavController()
             NavHost(controller, startDestination = HomeArgs) {
                 composable<HomeArgs> { Text("Wallet home") }
+                composable<SeedRecoveryResetArgs> { Text("Wallet reset review") }
                 composable<DeliveryMigrationArgs> { Text("Migration progress") }
                 composable<DeliveryOrigin> { Text("Signing") }
                 dialog<DeliverySigningSheet> { Text("Hardware signing") }

@@ -21,7 +21,6 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.asPrivacySensitive
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiArgs
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -133,7 +132,7 @@ class ErrorVM(
         return boundWalletAction(entryId, access, grant)?.let { canOpen ->
             {
                 navigationRouter.stageResultFrom(entryId, isStillAllowed = canOpen) {
-                    NavigationCommand.Replace(listOf(ResetZashiArgs))
+                    NavigationCommand.Replace(listOf(navigateToErrorBottom.stageSeedReset(args)))
                 }
             }
         }

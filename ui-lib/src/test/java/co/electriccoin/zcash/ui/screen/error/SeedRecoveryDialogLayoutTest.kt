@@ -18,7 +18,6 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.WalletReportAccess
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
-import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiArgs
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -95,7 +94,9 @@ class SeedRecoveryDialogLayoutTest {
             val command = assertIs<NavigationCommand.ForEntry>(navigation.captured(null))
             assertEquals("seed-error", command.sourceEntryId)
             assertTrue(command.isStillAllowed())
-            assertEquals(NavigationCommand.Replace(listOf(ResetZashiArgs)), command.buildCommand())
+            val replacement = assertIs<NavigationCommand.Replace>(command.buildCommand())
+            val destination = assertIs<SeedRecoveryResetArgs>(replacement.routes.single())
+            assertEquals(errors.argsFor(route), errors.seedResetOwner(destination))
         }
     }
 }

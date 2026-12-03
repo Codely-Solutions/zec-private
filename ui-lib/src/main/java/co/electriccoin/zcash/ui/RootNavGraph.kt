@@ -40,6 +40,7 @@ import co.electriccoin.zcash.ui.design.theme.LocalOledEnabled
 import co.electriccoin.zcash.ui.design.util.LocalNavController
 import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiScreen
+import co.electriccoin.zcash.ui.screen.error.SeedRecoveryResetArgs
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetFromWalletRecovery
 import co.electriccoin.zcash.ui.screen.deletewallet.awaitWalletRecoveryHost
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
@@ -285,11 +286,14 @@ internal suspend fun LaunchNavigationRequests.deliverOnChanges(
     }
 }
 
-private fun NavController.currentErrorArgs(errors: NavigateToErrorUseCase): ErrorArgs? =
-    currentBackStackEntry
-        ?.takeIf { it.destination.hasRoute<ErrorDialog>() }
-        ?.toRoute<ErrorDialog>()
-        ?.let(errors::argsFor)
+private fun NavController.currentErrorArgs(errors: NavigateToErrorUseCase): ErrorArgs? {
+    val entry = currentBackStackEntry ?: return null
+    return when {
+        entry.destination.hasRoute<ErrorDialog>() -> errors.argsFor(entry.toRoute<ErrorDialog>())
+        entry.destination.hasRoute<SeedRecoveryResetArgs>() -> errors.seedResetOwner(entry.toRoute())
+        else -> null
+    }
+}
 
 @Composable
 private fun TrackActiveNavigationEntry(navController: NavController, navigationRouter: NavigationRouter) {

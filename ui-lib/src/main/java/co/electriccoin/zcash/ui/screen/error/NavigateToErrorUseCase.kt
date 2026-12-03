@@ -7,6 +7,7 @@ import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
 import co.electriccoin.zcash.ui.common.repository.KeystoneFirmwareBelowMinimumException
 import co.electriccoin.zcash.ui.common.model.isRetryableSyncFailure
+import kotlinx.serialization.Serializable
 import java.util.UUID
 
 class NavigateToErrorUseCase(
@@ -28,13 +29,32 @@ class NavigateToErrorUseCase(
             }
             is ErrorArgs.KeystoneFirmwareUpdateRequired, is ErrorArgs.KeystoneAccountUnsupported -> ErrorBottomSheet(id)
         }
+        return rememberRoute(route, args)
+    }
+
+    internal fun stageSeedReset(args: ErrorArgs.SeedRecoveryFailed): SeedRecoveryResetArgs =
+        rememberRoute(SeedRecoveryResetArgs(UUID.randomUUID().toString()), args)
+
+    internal fun seedResetOwner(route: SeedRecoveryResetArgs): ErrorArgs.SeedRecoveryFailed? =
+        argsFor(route) as? ErrorArgs.SeedRecoveryFailed
+
+    internal fun leaveSeedReset(route: SeedRecoveryResetArgs): NavigationCommand {
+        val args = seedResetOwner(route)
+        clear(route)
+        return if (args?.ownsWallet?.invoke() == true) {
+            NavigationCommand.Replace(listOf(stage(args)))
+        } else {
+            NavigationCommand.Back
+        }
+    }
+
+    private fun <R : ErrorRoute> rememberRoute(route: R, args: ErrorArgs): R {
         synchronized(pending) {
             if (pending.size >= MAX_PENDING_ERRORS) pending.remove(pending.keys.first())
             pending[route] = args
         }
         return route
     }
-
 
     internal fun isSyncError(synchronizerError: SynchronizerError): Boolean =
         synchronizerError.isRetryableSyncFailure()
@@ -69,6 +89,9 @@ fun NavigateToErrorUseCase.showFrom(
 }
 
 sealed interface ErrorRoute
+
+@Serializable
+internal data class SeedRecoveryResetArgs(val id: String) : ErrorRoute
 
 sealed interface ErrorArgs {
     class SeedRecoveryFailed(internal val ownsWallet: () -> Boolean) : ErrorArgs

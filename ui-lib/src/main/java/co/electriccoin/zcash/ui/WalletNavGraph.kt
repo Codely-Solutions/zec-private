@@ -58,6 +58,7 @@ import co.electriccoin.zcash.ui.screen.contact.UpdateGenericABContactArgs
 import co.electriccoin.zcash.ui.screen.contact.UpdateGenericABContactScreen
 import co.electriccoin.zcash.ui.screen.crashreporting.AndroidCrashReportingOptIn
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiArgs
+import co.electriccoin.zcash.ui.screen.error.SeedRecoveryResetArgs
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiScreen
 import co.electriccoin.zcash.ui.screen.disconnect.DisconnectArgs
 import co.electriccoin.zcash.ui.screen.disconnect.DisconnectScreen
@@ -252,6 +253,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ChooseServerArgs> { ChooseServerScreen() }
         composable<WalletBackup> { AndroidWalletBackup(it.toRoute(), it.id) }
         composable<ResetZashiArgs> { ResetZashiScreen(it.id) }
+        composable<SeedRecoveryResetArgs> { ResetZashiScreen(it.id, it.toRoute()) }
         composable<AboutArgs> { AboutScreen() }
         composable<co.electriccoin.zcash.ui.screen.donation.DonationArgs> {
             co.electriccoin.zcash.ui.screen.donation.DonationScreen(it.toRoute(), it.id)

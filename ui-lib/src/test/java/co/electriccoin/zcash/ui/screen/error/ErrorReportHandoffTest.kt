@@ -33,7 +33,6 @@ import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.common.usecase.WalletReportAccess
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiArgs
 import co.electriccoin.zcash.ui.screen.support.model.SupportInfo
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressVM
@@ -336,7 +335,9 @@ class ErrorReportHandoffTest {
             val resetReview = assertIs<NavigationCommand.ForEntry>(resetNavigation.captured(null))
             assertEquals("error", resetReview.sourceEntryId)
             assertTrue(resetReview.isStillAllowed())
-            assertEquals(NavigationCommand.Replace(listOf(ResetZashiArgs)), resetReview.buildCommand())
+            val replacement = assertIs<NavigationCommand.Replace>(resetReview.buildCommand())
+            val resetRoute = assertIs<SeedRecoveryResetArgs>(replacement.routes.single())
+            assertEquals(args, owner.seedResetOwner(resetRoute))
             fresh.onClick()
             val chooser = shadowOf(application).nextStartedActivity
             assertEquals(Intent.ACTION_CHOOSER, chooser.action)
