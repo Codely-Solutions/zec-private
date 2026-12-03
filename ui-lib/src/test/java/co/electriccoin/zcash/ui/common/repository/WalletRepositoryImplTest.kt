@@ -160,6 +160,7 @@ class WalletRepositoryImplTest {
             val loaded = CompletableDeferred<PersistableWallet?>()
             val neverEmittingWalletProvider =
                 mockk<PersistableWalletProvider> {
+                    every { readGeneration } returns MutableStateFlow(0L)
                     every { availabilityRead } returns flow {
                         loaded.await()
                         emit(StoredWalletAvailabilityRead(null, StoredWalletAvailability.PRESENT))
@@ -244,6 +245,7 @@ class WalletRepositoryImplTest {
         runTest {
             val walletLoaded = CompletableDeferred<PersistableWallet?>()
             val provider = mockk<PersistableWalletProvider> {
+                every { readGeneration } returns MutableStateFlow(0L)
                 every { availabilityRead } returns flow {
                     walletLoaded.await()
                     emit(StoredWalletAvailabilityRead(null, StoredWalletAvailability.PRESENT))
@@ -601,6 +603,41 @@ class WalletRepositoryImplTest {
     }
 
     @Test
+    fun invalidOnboardingMetadataPreservesTheWalletAndRetryReadsTheCorrectedValue() = runTest {
+        val wallet = fixtureWallet()
+        val generation = MutableStateFlow(0L)
+        val reads = MutableStateFlow(StoredWalletAvailabilityRead(0L, StoredWalletAvailability.PRESENT))
+        val provider = mockk<PersistableWalletProvider> {
+            every { readGeneration } returns generation
+            every { availabilityRead } returns reads
+            every { writeVersion } returns 0L
+            every { retryRead() } answers {
+                generation.value++
+                reads.value = StoredWalletAvailabilityRead(generation.value, StoredWalletAvailability.PRESENT)
+            }
+            coEvery { getPersistableWallet() } returns wallet
+        }
+        val (repository, harness) = newRepository(OnboardingState.READY, wallet, provider, storedOnboarding = "99")
+        repository.useTestScope(testScheduler)
+        val key = StandardPreferenceKeys.ONBOARDING_STATE.key
+
+        assertEquals(SecretState.UNAVAILABLE, repository.secretState.first { it != SecretState.LOADING })
+        assertTrue(repository.canResetUnavailableWallet())
+        assertFailsWith<WalletInitializationConflictException> { repository.restoreFixture().await() }
+        assertTrue(harness.events.isEmpty())
+        assertEquals("99", harness.fakePrefs.committedString(key))
+
+        harness.fakePrefs.seed(key, OnboardingState.READY.toNumber().toString())
+        assertEquals(SecretState.UNAVAILABLE, repository.secretState.value)
+        repository.retryWalletRead()
+        assertEquals(SecretState.READY, repository.secretState.first { it == SecretState.READY })
+        assertFalse(repository.canResetUnavailableWallet())
+        assertEquals(wallet, provider.getPersistableWallet())
+        coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
+        coVerify(exactly = 0) { SlipstreamSynchronizer.erase(any(), any(), any()) }
+    }
+
+    @Test
     fun walletlessLegacyInstallRetainsNativeSidecar() = verifyWalletlessRemnant(
         "co.electricoin.zcash", "zcash_sdk_testnet_data.sqlite3-wal"
     )
@@ -890,6 +927,7 @@ class WalletRepositoryImplTest {
         runTest {
             val failingWalletProvider =
                 mockk<PersistableWalletProvider> {
+                    every { readGeneration } returns MutableStateFlow(0L)
                     every { availabilityRead } returns
                         flowOf(StoredWalletAvailabilityRead(null, StoredWalletAvailability.UNAVAILABLE))
                     every { writeVersion } returns 0L
@@ -990,6 +1028,7 @@ class WalletRepositoryImplTest {
     fun retryFromUnreadableToAnEmptyReplacementPreservesTheInstalledWallet() = runTest {
         val walletAvailability = MutableStateFlow(StoredWalletAvailability.UNAVAILABLE)
         val walletProvider = mockk<PersistableWalletProvider> {
+            every { readGeneration } returns MutableStateFlow(0L)
             every { availabilityRead } returns walletAvailability.map {
                 StoredWalletAvailabilityRead(null, it)
             }
@@ -1046,6 +1085,7 @@ class WalletRepositoryImplTest {
         val access = WalletWriteAccess()
         val availability = MutableStateFlow(StoredWalletAvailability.UNAVAILABLE)
         val provider = mockk<PersistableWalletProvider> {
+            every { readGeneration } returns MutableStateFlow(0L)
             every { availabilityRead } returns availability.map { StoredWalletAvailabilityRead(null, it) }
             every { writeVersion } answers { access.token() }
             every { retryRead() } answers { availability.value = StoredWalletAvailability.ABSENT }
@@ -1196,6 +1236,7 @@ class WalletRepositoryImplTest {
         walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
         walletTransport: WalletTransportAccess = WalletTransportAccess(),
         synchronizerOverride: SynchronizerProvider? = null,
+        storedOnboarding: String? = onboardingState.toNumber().toString(),
     ): Pair<WalletRepositoryImpl, TestHarness> {
         val events = mutableListOf<String>()
 
@@ -1237,7 +1278,7 @@ class WalletRepositoryImplTest {
             }
 
         val fakePrefs = RecordingPreferenceProvider(events)
-        fakePrefs.seed(StandardPreferenceKeys.ONBOARDING_STATE.key, onboardingState.toNumber().toString())
+        fakePrefs.seed(StandardPreferenceKeys.ONBOARDING_STATE.key, storedOnboarding)
         val standardPreferenceProvider = mockk<StandardPreferenceProvider>()
         coEvery { standardPreferenceProvider() } returns fakePrefs
 

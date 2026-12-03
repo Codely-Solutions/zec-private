@@ -34,10 +34,13 @@ import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.hasInactiveSdkWalletData
+import co.electriccoin.zcash.ui.common.provider.recoverableReads
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import co.electriccoin.zcash.ui.common.viewmodel.SecretState
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
+import co.electriccoin.zcash.ui.preference.observeStoredOnboardingState
+import co.electriccoin.zcash.ui.preference.readStoredOnboardingState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -170,17 +173,16 @@ class WalletRepositoryImpl(
         }
     }
 
-    private val onboardingState =
-        flow {
-            emitAll(
-                StandardPreferenceKeys.ONBOARDING_STATE.observe(standardPreferenceProvider()).map { persistedNumber ->
-                    OnboardingState.fromNumber(persistedNumber)
-                }
-            )
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val onboardingState = persistableWalletProvider.readGeneration
+        .flatMapLatest { generation ->
+            flow { emitAll(standardPreferenceProvider().observeStoredOnboardingState()) }
+                .recoverableReads().map { generation to it.getOrNull() }
+        }.combine(
+            combine(onboardingStateBeforeCommit, walletWriteAccess.setupVersion, ::Pair)
+        ) { (generation, state), _ ->
+            generation to (uncommittedOnboardingState() ?: state)
         }
-            .combine(combine(onboardingStateBeforeCommit, walletWriteAccess.setupVersion, ::Pair)) { state, _ ->
-                uncommittedOnboardingState() ?: state
-            }
 
     private val transportChanges = transportGate?.readiness ?: flowOf(null)
 
@@ -194,14 +196,17 @@ class WalletRepositoryImpl(
             transportChanges,
             accountAvailability,
             walletWriteAccess.resetCompletions,
-        ) { state, wallet, transport, account, _ ->
+        ) { (onboardingGeneration, state), wallet, transport, account, _ ->
             val generation = if (wallet.generation != null || account.generation != null || transportGate != null) {
                 persistableWalletProvider.readGeneration.value
             } else {
                 null
             }
             val walletAvailability = when {
+                onboardingGeneration != persistableWalletProvider.readGeneration.value ->
+                    StoredWalletAvailability.CHECKING
                 wallet.generation != null && wallet.generation != generation -> StoredWalletAvailability.CHECKING
+                state == null -> StoredWalletAvailability.UNAVAILABLE
                 wallet.availability == StoredWalletAvailability.ABSENT && hasWalletWithoutRecord(state) ->
                     StoredWalletAvailability.UNAVAILABLE
                 wallet.availability != StoredWalletAvailability.PRESENT -> wallet.availability
@@ -476,9 +481,9 @@ class WalletRepositoryImpl(
     }
 
     private suspend fun readOnboardingState(): OnboardingState =
-        uncommittedOnboardingState() ?: OnboardingState.fromNumber(
-            StandardPreferenceKeys.ONBOARDING_STATE.getValue(standardPreferenceProvider())
-        )
+        uncommittedOnboardingState()
+            ?: standardPreferenceProvider().readStoredOnboardingState()
+            ?: throw WalletInitializationConflictException()
 
     private fun uncommittedOnboardingState(): OnboardingState? =
         onboardingStateBeforeCommit.value?.takeIf { it.first == walletWriteAccess.setupVersion.value }?.second
@@ -725,11 +730,12 @@ enum class WalletInitializationState {
  */
 internal fun resolveSecretState(
     isConfigurationLoaded: Boolean,
-    onboardingState: OnboardingState,
+    onboardingState: OnboardingState?,
     hasWallet: Boolean,
     storedByCurrentSetup: Boolean = false,
 ): SecretState =
     when {
+        onboardingState == null -> SecretState.UNAVAILABLE
         !isConfigurationLoaded -> SecretState.LOADING
         onboardingState == OnboardingState.READY && hasWallet -> SecretState.READY
         onboardingState != OnboardingState.NONE && !hasWallet -> SecretState.UNAVAILABLE

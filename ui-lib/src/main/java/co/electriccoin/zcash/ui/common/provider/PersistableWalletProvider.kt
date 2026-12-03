@@ -10,7 +10,7 @@ import co.electriccoin.zcash.preference.model.entry.NullableBooleanPreferenceDef
 import co.electriccoin.zcash.preference.model.entry.PreferenceDefault
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.common.model.OnboardingState
-import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
+import co.electriccoin.zcash.ui.preference.observeStoredOnboardingState
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -281,14 +281,11 @@ private suspend fun WalletRecord.serverSelection(
 }
 
 private fun WalletRecord.sdkAdmission(standard: StandardPreferenceProvider?): Flow<Boolean> {
+    if (standard == null) return flowOf(true)
     val hasAcceptedSetup = setupMode != null || wallet.walletInitMode != WalletInitMode.ExistingWallet
-    return if (hasAcceptedSetup || standard == null) {
-        flowOf(true)
-    } else {
-        flow { emitAll(StandardPreferenceKeys.ONBOARDING_STATE.observe(standard())) }
-            .recoverableReads()
-            .map { it.getOrNull()?.let(OnboardingState::fromNumber) == OnboardingState.READY }
-    }
+    return flow { emitAll(standard().observeStoredOnboardingState()) }
+        .recoverableReads()
+        .map { read -> read.getOrNull()?.let { hasAcceptedSetup || it == OnboardingState.READY } == true }
 }
 
 private fun PersistableWallet.withNormalizedSeed(): PersistableWallet =

@@ -358,6 +358,36 @@ class WalletSdkInputCommitTest {
     }
 
     @Test
+    fun invalidOnboardingMetadataClosesNativeAdmissionForLegacyAndCurrentWallets() = runTest {
+        for (mode in listOf(WalletInitMode.ExistingWallet, WalletInitMode.NewWallet)) {
+            val wallet = candidate.copy(walletInitMode = mode)
+            val legacyRecord = wallet.takeIf { mode == WalletInitMode.ExistingWallet }?.toJson()?.toString()
+            val storage = CommitFixture(legacyRecord).apply { failCommit = false }
+            val onboarding = MutableStateFlow("99")
+            val raw = mockk<PreferenceProvider> {
+                every { observe(StandardPreferenceKeys.ONBOARDING_STATE.key) } returns onboarding
+                coEvery { getString(StandardPreferenceKeys.ONBOARDING_STATE.key) } answers { onboarding.value }
+            }
+            val prefs = mockk<StandardPreferenceProvider> { coEvery { this@mockk.invoke() } returns raw }
+            val wallets = provider(storage, standardPreferences = prefs)
+            if (legacyRecord == null) wallets.store(wallet)
+            val sdkWallets = mutableListOf<PersistableWallet?>()
+            backgroundScope.launch { wallets.sdkWalletReads.collect { sdkWallets += it.wallet } }
+            runCurrent()
+            assertEquals(listOf<PersistableWallet?>(null), sdkWallets)
+            assertEquals(wallet.seedPhrase, wallets.requirePersistableWallet().seedPhrase)
+
+            onboarding.value = OnboardingState.READY.toNumber().toString()
+            runCurrent()
+            assertEquals(mode, sdkWallets.last()?.walletInitMode)
+            onboarding.value = "not an ordinal"
+            runCurrent()
+            assertNull(sdkWallets.last())
+            assertEquals(wallet.seedPhrase, wallets.requirePersistableWallet().seedPhrase)
+        }
+    }
+
+    @Test
     fun retiredEndpointNormalizationKeepsManualRoutingAndCompletesTheSameProvisioning() = runTest {
         val retired = candidate.copy(endpoint = LightWalletEndpoint("eu2.zec.stardust.rest", 443, true))
         val storage = CommitFixture().apply { failCommit = false }
