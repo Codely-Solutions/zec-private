@@ -6,7 +6,7 @@ tasks=(:wallet-foundation-lib:test :ui-design-lib:testReleaseUnitTest :preferenc
 init=(-I .private/runtime-inventory.gradle -I .private/robolectric-ci.gradle -I .private/task-timing.gradle)
 start=$(date +%s)
 mkdir -p artifact
-./gradlew "${init[@]}" --profile --warning-mode all --no-daemon --no-watch-fs --max-workers=2 -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=1g' -Pkotlin.compiler.execution.strategy=in-process "${tasks[@]}"
+python3 -B .private/gradle_resolution.py --rate-limit-only -- ./gradlew "${init[@]}" --dependency-verification strict --profile --warning-mode all --no-daemon --no-watch-fs --max-workers=2 -Dorg.gradle.jvmargs='-Xmx3g -XX:MaxMetaspaceSize=1g' -Pkotlin.compiler.execution.strategy=in-process "${tasks[@]}"
 python3 .private/check_exclusions.py artifact/runtime.json
 python3 - "$start" <<'PY'
 import json,sys,time

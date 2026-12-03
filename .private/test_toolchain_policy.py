@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 import hashlib
 import tempfile
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import gradle_resolution as resolution
 from build_ui_bridge import stage_metadata
@@ -21,6 +21,20 @@ class ToolchainPolicyTests(unittest.TestCase):
         self.assertLess(settings.index('Files.mismatch'), settings.index('plugins {'))
         self.assertIn('DependencyVerificationMode.STRICT', settings)
         self.assertIn('writeDependencyVerifications.isEmpty()', settings)
+
+    def test_hosted_release_producers_retry_only_the_strict_gradle_configuration_rate_limit(self):
+        wrappers = (
+            '.github/workflows/build-release.yml', '.private/release_checks.sh', '.private/build_core_pair.sh',
+        )
+        for path in wrappers:
+            with self.subTest(path=path):
+                content = (ROOT / path).read_text()
+                retry_commands = content.replace('\\\n', ' ').splitlines()
+                commands = [line for line in retry_commands
+                            if 'python3 -B .private/gradle_resolution.py --rate-limit-only -- ' in line]
+                self.assertEqual(len(commands), 1)
+                self.assertIn('./gradlew', commands[0])
+                self.assertIn('--dependency-verification strict', commands[0])
 
     def test_bridge_staging_replaces_stale_copies_with_the_canonical_bytes(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -120,6 +134,89 @@ class GradleResolutionTests(unittest.TestCase):
         self.assertEqual(resolution.run_with_recovery(self.command, runner=runner, verify=probe), 0)
         self.assertEqual(runner.call_count, 1)
         probe.assert_not_called()
+
+    def rate_limit(self, url=None, status=429):
+        url = url or resolution.CENTRAL + 'org/jetbrains/kotlin/kotlin-stdlib/2.4.21/kotlin-stdlib-2.4.21.pom'
+        return ("* What went wrong:\n"
+                "A problem occurred configuring project ':build-conventions-secant'.\n"
+                "> Could not resolve all artifacts for configuration 'classpath'.\n"
+                f"   > Could not GET '{url}'.\n"
+                f"      > Received status code {status} from server: Synthetic HTTP error\n"
+                "\n* Try:\n")
+
+    def test_rate_limit_retries_the_same_strict_command_only_once(self):
+        log = self.rate_limit()
+        runner = Mock(side_effect=[(7, log), (19, log)])
+        sleep, probe = Mock(), Mock()
+        code = resolution.run_with_recovery(self.command, metadata=self.metadata, runner=runner,
+                                            verify=probe, sleep=sleep)
+        self.assertEqual(code, 19)
+        self.assertEqual(runner.call_args_list, [call(self.command), call(self.command)])
+        sleep.assert_called_once_with(resolution.RATE_LIMIT_BACKOFF_SECONDS)
+        probe.assert_not_called()
+
+    def test_rate_limit_rejects_other_hosts_missing_pins_mixed_failures_and_started_tasks(self):
+        exact = self.rate_limit()
+        variants = (
+            self.rate_limit(status=503),
+            exact.replace('repo.maven.apache.org', 'example.invalid'),
+            exact.replace('2.4.21', '2.4.22'),
+            exact + self.failure(),
+            exact + self.rate_limit(status=403),
+            exact.replace('\n* Try:', "\nA problem occurred configuring project ':unrelated'.\n* Try:"),
+            exact + '\n> Task :app:compileKotlin\n',
+            exact + '\nDependency verification failed',
+            exact.replace('\n* Try:', '\n   > No matching variant of com.example:other:1.0 was found.\n* Try:'),
+            exact + "\nCould not HEAD 'https://example.invalid/pom'.",
+        )
+        for log in variants:
+            with self.subTest(log=log):
+                self.assertFalse(resolution.rate_limited_before_tasks(log, self.metadata))
+
+    def test_rate_limit_only_never_probes_missing_metadata_or_changes_the_command(self):
+        runner, probe, sleep = Mock(return_value=(7, self.failure())), Mock(), Mock()
+        self.assertEqual(resolution.run_with_recovery(
+            self.command, metadata=self.metadata, runner=runner, verify=probe, sleep=sleep, rate_limit_only=True,
+        ), 7)
+        runner.assert_called_once_with(self.command)
+        probe.assert_not_called()
+        sleep.assert_not_called()
+
+    def test_retained_rate_limit_structure_and_independent_failure(self):
+        url = resolution.CENTRAL + (
+            'org/jetbrains/kotlin/kotlin-sam-with-receiver/2.4.21/kotlin-sam-with-receiver-2.4.21.pom'
+        )
+        log = self.rate_limit(url).replace(
+            '   > Could not GET',
+            "   > Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.21.\n"
+            "     Required by:\n"
+            "         buildscript of project ':build-conventions-secant'\n"
+            "      > Repository MavenRepo is disabled due to earlier error below:\n"
+            "         > Could not resolve org.jetbrains.kotlin:kotlin-sam-with-receiver:2.4.21.\n"
+            f"            > Could not get resource '{url}'.\n"
+            '   > Could not GET',
+        ).replace('\n* Try:', '\n> There are 5 more failures with identical causes.\n* Try:')
+        pins = ROOT / 'gradle/verification-metadata.xml'
+        self.assertTrue(resolution.rate_limited_before_tasks(log, pins))
+        mixed = log.replace('\n* Try:', '\n   > No matching variant of example:other:1.0 was found.\n* Try:')
+        self.assertFalse(resolution.rate_limited_before_tasks(mixed, pins))
+
+    def test_release_incident_coordinates_are_pinned(self):
+        for artifact in ('kotlin-assignment', 'kotlin-sam-with-receiver'):
+            url = resolution.CENTRAL + f'org/jetbrains/kotlin/{artifact}/2.4.21/{artifact}-2.4.21.pom'
+            self.assertTrue(resolution.rate_limited_before_tasks(
+                self.rate_limit(url), ROOT/'gradle/verification-metadata.xml'))
+
+    def test_repeated_metadata_errors_must_refer_to_the_same_pinned_coordinate(self):
+        failure = self.rate_limit()
+        request = failure.split('   > Could not GET', 1)[1].split('\n\n* Try:', 1)[0]
+        second_request = '   > Could not GET' + request
+        same = failure.replace('\n* Try:', '\n' + second_request.replace('.pom', '.module') + '\n\n* Try:')
+        other = failure.replace(
+            '\n* Try:', '\n' + second_request.replace('kotlin-stdlib', 'kotlin-gradle-plugin-api') + '\n\n* Try:',
+        )
+        self.assertTrue(resolution.rate_limited_before_tasks(same, self.metadata))
+        self.assertFalse(resolution.rate_limited_before_tasks(other, self.metadata))
 
     def test_real_configuration_names_and_ansi_are_accepted(self):
         for log in (self.failure(), self.failure().replace("'classpath'", "':classpath'"),
