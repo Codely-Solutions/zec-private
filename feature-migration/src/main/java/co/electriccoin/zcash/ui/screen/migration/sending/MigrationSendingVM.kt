@@ -35,6 +35,7 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.migration.complete.MigrationCompleteArgs
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
+import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
 import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureArgs
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import kotlinx.coroutines.CancellationException
@@ -90,6 +91,7 @@ class MigrationSendingVM(
             when (this) {
                 is Engine -> migrationFailureMessage(result)
                 NotReady -> stringRes(DesignR.string.migrationSending_notReady)
+                AuthorizationLost -> stringRes(DesignR.string.migrationSending_authorizationLost)
             }
 
         data class Engine(
@@ -97,6 +99,8 @@ class MigrationSendingVM(
         ) : SendFailure
 
         data object NotReady : SendFailure
+
+        data object AuthorizationLost : SendFailure
     }
 
     init {
@@ -110,13 +114,16 @@ class MigrationSendingVM(
                     f?.let {
                         MigrationTransferFailureState(
                             message = it.message(),
-                            onRetry = {
-                                failure.value = null
-                                send()
-                            },
-                            onDismiss = {
-                                onBack()
-                            },
+                            onRetry =
+                                if (it == SendFailure.AuthorizationLost) {
+                                    null
+                                } else {
+                                    {
+                                        failure.value = null
+                                        send()
+                                    }
+                                },
+                            onDismiss = ::onBack,
                         )
                     },
                 onBack = ::onBack,
@@ -125,12 +132,16 @@ class MigrationSendingVM(
         }.withLce(sendLce, errorStateMapper::mapToState)
             .stateIn(this)
 
-    private fun send() = sendLce.execute {
-        sendOnce(useTor = isMigrationTorEnabledStorageProvider.get(args.accountKeyId))
-    }
+    private fun send() = sendLce.execute { sendOnce() }
 
     fun onBack() = sendLce.guardLoading {
-        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
+        if (failure.value == SendFailure.AuthorizationLost) {
+            navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
+                NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId)))
+            }
+        } else {
+            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
+        }
     }
 
     private fun openResult(route: Any) = navigationRouter.stageResultFrom(sourceEntryId) {
@@ -142,16 +153,17 @@ class MigrationSendingVM(
         super.onCleared()
     }
 
-    private suspend fun sendOnce(useTor: Boolean) {
-        val sdk = if (navigationRouter.awaitAuthorizedEntry(sourceEntryId, canOperate)) {
-            getOrchardMigrationSdk(args.accountKeyId)
-        } else {
-            null
+    private suspend fun sendOnce() {
+        if (!navigationRouter.awaitAuthorizedEntry(sourceEntryId, canOperate)) {
+            failure.value = SendFailure.AuthorizationLost
+            return
         }
+        val sdk = getOrchardMigrationSdk(args.accountKeyId)
         if (sdk == null) {
             failure.value = SendFailure.NotReady
             return
         }
+        val useTor = isMigrationTorEnabledStorageProvider.get(args.accountKeyId)
         val submission = sendWhenIdle(useTor)
         when (val o = submission.outcome) {
             is TransferAttemptOutcome.Executed -> {

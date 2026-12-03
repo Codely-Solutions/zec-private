@@ -32,6 +32,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.ScheduleNextMigrationWindowUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
+import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
 import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureArgs
 import co.electriccoin.zcash.work.MigrationDriveOnce
@@ -63,6 +64,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import co.electriccoin.zcash.ui.design.R as DesignR
@@ -325,15 +327,31 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
         }
 
     @Test
-    fun anOldSendingRouteWithoutItsLiveGrantNeverEntersTheSdk() = runTest {
+    fun aRestoredSendingRouteOffersLiveProgressWithoutRetryOrSdkEntry() = runTest {
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
         val router = FakeNavigationRouter()
         router.activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
+        val vm = vm(sdk, router, sourceEntryId = "send")
+        val collectJob = launch { vm.state.collect {} }
+        advanceUntilIdle()
 
-        vm(sdk, router, sourceEntryId = "send")
-        runCurrent()
-
+        val failure = assertNotNull(vm.state.value.content?.failureSheet)
+        assertEquals(
+            DesignR.string.migrationSending_authorizationLost,
+            (failure.message as? StringResource.ByResource)?.resource,
+        )
+        assertNull(failure.onRetry)
+        coVerify(exactly = 0) { sdk.nextStep() }
         coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+
+        failure.onDismiss()
+        val result = router.stagedResults.single()
+        assertEquals("send", result.sourceEntryId)
+        assertEquals(
+            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs("fixture-owner"))),
+            result.buildCommand(),
+        )
+        collectJob.cancel()
     }
 
     @Test

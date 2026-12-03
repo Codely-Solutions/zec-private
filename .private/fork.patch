@@ -13704,7 +13704,7 @@ index 9899c12bd..fed64ad27 100644
 @@ -7,0 +8 @@ data class MigrationSendingState(
 +    val canGoBack: Boolean = false,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
-index f6acbc6ca..992d4271e 100644
+index f6acbc6ca..e6cc370b2 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
@@ -13730,29 +13730,31 @@ index f6acbc6ca..992d4271e 100644
 @@ -19 +30 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
 -import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 +import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
-@@ -28,0 +40 @@ import co.electriccoin.zcash.work.MigrationDriveOnce
+@@ -26,0 +38 @@ import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
++import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
+@@ -28,0 +41 @@ import co.electriccoin.zcash.work.MigrationDriveOnce
 +import kotlinx.coroutines.CancellationException
-@@ -29,0 +42 @@ import kotlinx.coroutines.NonCancellable
+@@ -29,0 +43 @@ import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.currentCoroutineContext
-@@ -30,0 +44 @@ import kotlinx.coroutines.delay
+@@ -30,0 +45 @@ import kotlinx.coroutines.delay
 +import kotlinx.coroutines.ensureActive
-@@ -34,3 +48 @@ import kotlinx.coroutines.flow.combine
+@@ -34,3 +49 @@ import kotlinx.coroutines.flow.combine
 -import kotlinx.coroutines.flow.filterNotNull
 -import kotlinx.coroutines.flow.launchIn
 -import kotlinx.coroutines.flow.onEach
 +import kotlinx.coroutines.flow.first
-@@ -40,0 +53 @@ class MigrationSendingVM(
+@@ -40,0 +54 @@ class MigrationSendingVM(
 +    private val args: MigrationSendingArgs,
-@@ -42 +54,0 @@ class MigrationSendingVM(
+@@ -42 +55,0 @@ class MigrationSendingVM(
 -    private val getMigrationSnapshot: co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase,
-@@ -47 +58,0 @@ class MigrationSendingVM(
+@@ -47 +59,0 @@ class MigrationSendingVM(
 -    private val pendingMigrationTorFailureDecisionRepository: PendingMigrationTorFailureDecisionRepository,
-@@ -49,0 +61,4 @@ class MigrationSendingVM(
+@@ -49,0 +62,4 @@ class MigrationSendingVM(
 +    private val submissionTransport: MigrationSubmissionTransport,
 +    private val sourceEntryId: String? = null,
 +    private val accounts: AccountDataSource? = null,
 +    sendAuthorization: MigrationSendAuthorization = MigrationSendAuthorization(),
-@@ -52,0 +68,19 @@ class MigrationSendingVM(
+@@ -52,0 +69,19 @@ class MigrationSendingVM(
 +    private val authorization = sourceEntryId?.let { sendAuthorization.take(args) }
 +    private val canOperate: (() -> Boolean)? =
 +        if (sourceEntryId == null) ({ true }) else authorization?.permits
@@ -13772,21 +13774,25 @@ index f6acbc6ca..992d4271e 100644
 +    }
 +
 +    private data class RetryTarget(val row: MigrationTransferState, val recovery: MigrationBroadcastRecovery)
-@@ -54,0 +89,6 @@ class MigrationSendingVM(
+@@ -54,0 +90,7 @@ class MigrationSendingVM(
 +        fun message(): StringResource =
 +            when (this) {
 +                is Engine -> migrationFailureMessage(result)
 +                NotReady -> stringRes(DesignR.string.migrationSending_notReady)
++                AuthorizationLost -> stringRes(DesignR.string.migrationSending_authorizationLost)
 +            }
 +
-@@ -62,6 +101,0 @@ class MigrationSendingVM(
+@@ -60 +101,0 @@ class MigrationSendingVM(
+-    }
+@@ -62,5 +103,2 @@ class MigrationSendingVM(
 -    private fun SendFailure.message(): StringResource =
 -        when (this) {
 -            is SendFailure.Engine -> migrationFailureMessage(result)
 -            SendFailure.NotReady -> stringRes(DesignR.string.migrationSending_notReady)
 -        }
--
-@@ -69,15 +103 @@ class MigrationSendingVM(
++        data object AuthorizationLost : SendFailure
++    }
+@@ -69,15 +107 @@ class MigrationSendingVM(
 -        pendingMigrationTorFailureDecisionRepository.decision
 -            .filterNotNull()
 -            .onEach { useTor ->
@@ -13803,14 +13809,29 @@ index f6acbc6ca..992d4271e 100644
 -            send()
 -        }
 +        send()
-@@ -87 +107 @@ class MigrationSendingVM(
+@@ -87 +111 @@ class MigrationSendingVM(
 -        combine(sendLce.state, failure) { _, f ->
 +        combine(sendLce.state, failure) { send, f ->
-@@ -98,2 +118 @@ class MigrationSendingVM(
+@@ -93,8 +117,10 @@ class MigrationSendingVM(
+-                            onRetry = {
+-                                failure.value = null
+-                                send()
+-                            },
+-                            onDismiss = {
 -                                failure.value = null
 -                                navigationRouter.back()
-+                                onBack()
-@@ -103,10 +122,2 @@ class MigrationSendingVM(
+-                            },
++                            onRetry =
++                                if (it == SendFailure.AuthorizationLost) {
++                                    null
++                                } else {
++                                    {
++                                        failure.value = null
++                                        send()
++                                    }
++                                },
++                            onDismiss = ::onBack,
+@@ -103,10 +129,2 @@ class MigrationSendingVM(
 -                // The escape hatch stays disabled while a send is actively in flight (no failure
 -                // shown yet) — matches TransactionProgressVM.createSendingState()'s
 -                // onBack = { /* do nothing */ } while sending, wired to a real back action only once
@@ -13823,26 +13844,22 @@ index f6acbc6ca..992d4271e 100644
 -                    },
 +                onBack = ::onBack,
 +                canGoBack = !send.loading,
-@@ -117 +128,11 @@ class MigrationSendingVM(
+@@ -117 +135 @@ class MigrationSendingVM(
 -    private fun send() = sendLce.execute { sendOnce(useTor = isMigrationTorEnabledStorageProvider.get()) }
-+    private fun send() = sendLce.execute {
-+        sendOnce(useTor = isMigrationTorEnabledStorageProvider.get(args.accountKeyId))
-+    }
-+
-+    fun onBack() = sendLce.guardLoading {
-+        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
-+    }
-+
-+    private fun openResult(route: Any) = navigationRouter.stageResultFrom(sourceEntryId) {
-+        NavigationCommand.Forward(listOf(route))
-+    }
-@@ -119 +140,4 @@ class MigrationSendingVM(
++    private fun send() = sendLce.execute { sendOnce() }
+@@ -119 +137,9 @@ class MigrationSendingVM(
 -    fun onBack() = navigationRouter.back()
-+    override fun onCleared() {
-+        navigationRouter.discardResultFrom(sourceEntryId)
-+        super.onCleared()
++    fun onBack() = sendLce.guardLoading {
++        if (failure.value == SendFailure.AuthorizationLost) {
++            navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
++                NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId)))
++            }
++        } else {
++            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
++        }
 +    }
-@@ -122,19 +146,4 @@ class MigrationSendingVM(
+@@ -121,20 +147,13 @@ class MigrationSendingVM(
+-    private suspend fun sendOnce(useTor: Boolean) {
 -        val sdk = getOrchardMigrationSdk()
 -        // The engine-mutating send lives entirely under DRIVE_LOCK (via withExclusiveAccess) so it
 -        // can never race MigrationWorker/MigrationLiveDriver's own executeNextPendingTransfer call
@@ -13862,25 +13879,36 @@ index f6acbc6ca..992d4271e 100644
 -                }
 -            if (result != null) outcome = result
 -            lockAttempt++
-+        val sdk = if (navigationRouter.awaitAuthorizedEntry(sourceEntryId, canOperate)) {
-+            getOrchardMigrationSdk(args.accountKeyId)
-+        } else {
-+            null
-@@ -142,5 +151 @@ class MigrationSendingVM(
++    private fun openResult(route: Any) = navigationRouter.stageResultFrom(sourceEntryId) {
++        NavigationCommand.Forward(listOf(route))
++    }
++
++    override fun onCleared() {
++        navigationRouter.discardResultFrom(sourceEntryId)
++        super.onCleared()
++    }
++
++    private suspend fun sendOnce() {
++        if (!navigationRouter.awaitAuthorizedEntry(sourceEntryId, canOperate)) {
++            failure.value = SendFailure.AuthorizationLost
++            return
+@@ -142,5 +161,2 @@ class MigrationSendingVM(
 -        if (!acquired) {
 -            // Never got exclusive access — a background step held the lock for the whole retry
 -            // budget. Same handling as the pre-existing "not ready yet" path below: no send was
 -            // attempted, so this can't be a Tor failure.
 -            pendingMigrationTorFailureStorageProvider.store(false)
++        val sdk = getOrchardMigrationSdk(args.accountKeyId)
 +        if (sdk == null) {
-@@ -150,4 +155,2 @@ class MigrationSendingVM(
+@@ -150,4 +166,3 @@ class MigrationSendingVM(
 -        // Everything below is a read, a WorkManager enqueue, or app-state/navigation — none of it
 -        // mutates the engine's send state, so it stays outside the lock (avoids needless LockBusy
 -        // churn against the worker/live-driver for callers that don't need to be excluded).
 -        when (val o = outcome) {
++        val useTor = isMigrationTorEnabledStorageProvider.get(args.accountKeyId)
 +        val submission = sendWhenIdle(useTor)
 +        when (val o = submission.outcome) {
-@@ -156,21 +159,2 @@ class MigrationSendingVM(
+@@ -156,21 +171,2 @@ class MigrationSendingVM(
 -                    is TransferResult.Success -> {
 -                        // The one unambiguous "problem resolved" signal — clears a pending background Tor
 -                        // failure (see PendingMigrationTorFailureStorageProvider) so app-open reconciliation
@@ -13904,20 +13932,20 @@ index f6acbc6ca..992d4271e 100644
 -                        }
 +                    is TransferResult.Success -> navigationRouter.stageResultFrom(sourceEntryId) {
 +                        submission.successCommand(args, r)
-@@ -179,3 +163 @@ class MigrationSendingVM(
+@@ -179,3 +175 @@ class MigrationSendingVM(
 -                    // A NetworkError whose failure is specifically Tor-attributable is routed to its own
 -                    // sheet (offering "continue without Tor") instead of the generic "Couldn't Send" one,
 -                    // since the fix (drop Tor) differs from a real network outage.
 +                    // The SDK chooses its pending row at entry. Retry through the saved migration route.
-@@ -184 +166 @@ class MigrationSendingVM(
+@@ -184 +178 @@ class MigrationSendingVM(
 -                            navigationRouter.forward(MigrationTorFailureArgs)
 +                            openResult(MigrationTorFailureArgs(args.accountKeyId))
-@@ -204 +186,3 @@ class MigrationSendingVM(
+@@ -204 +198,3 @@ class MigrationSendingVM(
 -                pendingMigrationTorFailureStorageProvider.store(false)
 +                if (!args.isRecoveryRetry) {
 +                    pendingMigrationTorFailureStorageProvider.store(args.accountKeyId, false)
 +                }
-@@ -209,0 +194,12 @@ class MigrationSendingVM(
+@@ -209,0 +206,12 @@ class MigrationSendingVM(
 +    private suspend fun sendWhenIdle(useTor: Boolean): Submission {
 +        repeat(SEND_MAX_ATTEMPTS) { attempt ->
 +            if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
@@ -13930,22 +13958,22 @@ index f6acbc6ca..992d4271e 100644
 +        return Submission(null, false)
 +    }
 +
-@@ -211,3 +207,2 @@ class MigrationSendingVM(
+@@ -211,3 +219,2 @@ class MigrationSendingVM(
 -     * The original readiness/retry loop, unchanged — runs entirely inside the caller's
 -     * [MigrationDriveOnce.withExclusiveAccess] block (2026-08-06 DRIVE_LOCK bypass fix), so a
 -     * background worker/live-driver step can never interleave with it.
 +     * Runs under [MigrationDriveOnce.withExclusiveAccess] so the background driver cannot
 +     * interleave with a retry or advance its proposed transfer.
-@@ -215,4 +210 @@ class MigrationSendingVM(
+@@ -215,4 +222 @@ class MigrationSendingVM(
 -    private suspend fun sendReadinessLoop(
 -        sdk: OrchardMigrationSdk,
 -        useTor: Boolean,
 -    ): TransferAttemptOutcome? {
 +    private suspend fun sendReadinessLoop(useTor: Boolean): Submission {
-@@ -219,0 +212,2 @@ class MigrationSendingVM(
+@@ -219,0 +224,2 @@ class MigrationSendingVM(
 +        var allMined = false
 +        var reviewedTransferConfirmed = true
-@@ -221,7 +215,2 @@ class MigrationSendingVM(
+@@ -221,7 +227,2 @@ class MigrationSendingVM(
 -        while ((
 -                outcome == null ||
 -                    outcome is TransferAttemptOutcome.NothingDue ||
@@ -13955,7 +13983,7 @@ index f6acbc6ca..992d4271e 100644
 -        ) {
 +        var canRetry = true
 +        while (canRetry && outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS) {
-@@ -229,3 +218,19 @@ class MigrationSendingVM(
+@@ -229,3 +230,19 @@ class MigrationSendingVM(
 -            withContext(NonCancellable) {
 -                outcome = sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
 -                migrationLog("SendingVM: attempt=${attempt + 1} outcome=$outcome")
@@ -13978,7 +14006,7 @@ index f6acbc6ca..992d4271e 100644
 +                    outcome = result
 +                    logAttempt(attempt + 1, result)
 +                }
-@@ -235 +240,67 @@ class MigrationSendingVM(
+@@ -235 +252,67 @@ class MigrationSendingVM(
 -        return outcome
 +        return Submission(outcome, allMined, reviewedTransferConfirmed)
 +    }
@@ -14047,7 +14075,7 @@ index f6acbc6ca..992d4271e 100644
 +                (it.anchorBoundaryHeight ?: MigrationSendingArgs.UNSET) == args.retryAnchorBoundaryHeight &&
 +                recovery.permitsRetry(it)
 +        }?.let { RetryTarget(it, recovery) }
-@@ -242,0 +314,38 @@ class MigrationSendingVM(
+@@ -242,0 +326,38 @@ class MigrationSendingVM(
 +
 +private suspend fun ScheduleNextMigrationWindowUseCase.retainWakeAfterSuccess(
 +    accountKeyId: String,
@@ -22799,7 +22827,7 @@ index a914d8998..87ab319bd 100644
 +        override val activeEntry: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(null),
 +    ) : NavigationRouter {
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
-index 1918e57fa..3bf00c7ba 100644
+index 1918e57fa..518cdd7c6 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
@@ -22826,19 +22854,22 @@ index 1918e57fa..3bf00c7ba 100644
 @@ -14 +29 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
 -import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 +import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
-@@ -22,0 +38,2 @@ import co.electriccoin.zcash.work.MigrationDriveOnce
+@@ -19,0 +35 @@ import co.electriccoin.zcash.ui.design.util.StringResource
++import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
+@@ -22,0 +39,2 @@ import co.electriccoin.zcash.work.MigrationDriveOnce
 +import co.electriccoin.zcash.work.MigrationScheduler
 +import co.electriccoin.zcash.work.REARM_FLOOR
-@@ -24,0 +42 @@ import io.mockk.coVerify
+@@ -24,0 +43 @@ import io.mockk.coVerify
 +import io.mockk.coVerifyOrder
-@@ -26,0 +45 @@ import io.mockk.mockk
+@@ -26,0 +46 @@ import io.mockk.mockk
 +import kotlinx.coroutines.CompletableDeferred
-@@ -39,0 +59 @@ import kotlinx.coroutines.test.setMain
+@@ -39,0 +60 @@ import kotlinx.coroutines.test.setMain
 +import java.util.UUID
-@@ -44,0 +65,2 @@ import kotlin.test.assertEquals
+@@ -44,0 +66,3 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertIs
++import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
-@@ -49,11 +71 @@ import co.electriccoin.zcash.ui.design.R as DesignR
+@@ -49,11 +73 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 -class MigrationSendingVMTest {
 -    @BeforeTest
 -    fun setUp() {
@@ -22851,10 +22882,10 @@ index 1918e57fa..3bf00c7ba 100644
 -    }
 -
 +class MigrationSendingVMTest : MigrationSendingFixture() {
-@@ -131 +143 @@ class MigrationSendingVMTest {
+@@ -131 +145 @@ class MigrationSendingVMTest {
 -    fun successExecutedRoutsToSuccessScreen() =
 +    fun successReplacesSendingWithTheResult() =
-@@ -142 +154,35 @@ class MigrationSendingVMTest {
+@@ -142 +156,35 @@ class MigrationSendingVMTest {
 -            assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.forwardedRoutes)
 +            assertEquals<List<Any>>(listOf(MigrationSuccessArgs(txId.txIdString())), router.replacedRoutes)
 +        }
@@ -22891,7 +22922,7 @@ index 1918e57fa..3bf00c7ba 100644
 +        }
 +        val snapshots = mockk<GetMigrationSnapshotUseCase> {
 +            coEvery { read(sdk) } throws IllegalStateException("synthetic snapshot failure")
-@@ -143,0 +190,54 @@ class MigrationSendingVMTest {
+@@ -143,0 +192,54 @@ class MigrationSendingVMTest {
 +        val scheduler = mockk<MigrationScheduler>(relaxed = true)
 +        val schedule = ScheduleNextMigrationWindowUseCase(snapshots, scheduler)
 +        val router = FakeNavigationRouter()
@@ -22946,15 +22977,15 @@ index 1918e57fa..3bf00c7ba 100644
 +        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), true) }
 +        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), any()) }
 +    }
-@@ -161 +261 @@ class MigrationSendingVMTest {
+@@ -161 +263 @@ class MigrationSendingVMTest {
 -    fun onBackNavigatesBackImmediately() =
 +    fun backNeverInterruptsAnActiveSend() =
-@@ -170 +270 @@ class MigrationSendingVMTest {
+@@ -170 +272 @@ class MigrationSendingVMTest {
 -            assertEquals(1, router.backCount)
 +            assertEquals(0, router.backCount)
-@@ -195,0 +296 @@ class MigrationSendingVMTest {
+@@ -195,0 +298 @@ class MigrationSendingVMTest {
 +            assertTrue(!content.canGoBack)
-@@ -227,12 +328,4 @@ class MigrationSendingVMTest {
+@@ -227,20 +330,26 @@ class MigrationSendingVMTest {
 -    fun pendingTorDecisionAtConstructionTimeIsUsedInsteadOfADuplicateDefaultSend() =
 -        runTest {
 -            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
@@ -22967,34 +22998,52 @@ index 1918e57fa..3bf00c7ba 100644
 -                    every { decision } returns decisionFlow
 -                    every { clear() } answers { decisionFlow.value = null }
 -                }
-+    fun anOldSendingRouteWithoutItsLiveGrantNeverEntersTheSdk() = runTest {
-+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
-+        val router = FakeNavigationRouter()
-+        router.activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
-@@ -240,2 +333,2 @@ class MigrationSendingVMTest {
+-
 -            vm(sdk = sdk, router = router, torDecisionRepository = torDecisionRepository)
 -            advanceUntilIdle()
-+        vm(sdk, router, sourceEntryId = "send")
-+        runCurrent()
-@@ -243,4 +336,2 @@ class MigrationSendingVMTest {
+-
 -            coVerify(exactly = 1) {
 -                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = false), useEstimatedTip = true)
 -            }
 -        }
++    fun aRestoredSendingRouteOffersLiveProgressWithoutRetryOrSdkEntry() = runTest {
++        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
++        val router = FakeNavigationRouter()
++        router.activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
++        val vm = vm(sdk, router, sourceEntryId = "send")
++        val collectJob = launch { vm.state.collect {} }
++        advanceUntilIdle()
++
++        val failure = assertNotNull(vm.state.value.content?.failureSheet)
++        assertEquals(
++            DesignR.string.migrationSending_authorizationLost,
++            (failure.message as? StringResource.ByResource)?.resource,
++        )
++        assertNull(failure.onRetry)
++        coVerify(exactly = 0) { sdk.nextStep() }
 +        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
++
++        failure.onDismiss()
++        val result = router.stagedResults.single()
++        assertEquals("send", result.sourceEntryId)
++        assertEquals(
++            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs("fixture-owner"))),
++            result.buildCommand(),
++        )
++        collectJob.cancel()
 +    }
-@@ -249 +340 @@ class MigrationSendingVMTest {
+@@ -249 +358 @@ class MigrationSendingVMTest {
 -    fun successfulSendClearsPendingTorFailureFlag() =
 +    fun acceptedSubmissionRecordsTheOwnerBeforeNavigation() =
-@@ -250,0 +342,3 @@ class MigrationSendingVMTest {
+@@ -250,0 +360,3 @@ class MigrationSendingVMTest {
 +            val result = TransferAttemptOutcome.Executed(
 +                TransferResult.Success(TransactionId.new("txid789".toByteArray()))
 +            )
-@@ -252,2 +346 @@ class MigrationSendingVMTest {
+@@ -252,2 +364 @@ class MigrationSendingVMTest {
 -            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns
 -                TransferAttemptOutcome.Executed(TransferResult.Success(TransactionId.new("txid789".toByteArray())))
 +            coEvery { sdk.executeNextPendingTransfer(any(), any()) } returns result
-@@ -255 +348,7 @@ class MigrationSendingVMTest {
+@@ -255 +366,7 @@ class MigrationSendingVMTest {
 -            val pendingTorFailure = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
 +            val drive = mockk<MigrationDriveOnce>(relaxed = true) {
 +                every { permitsForeground("fixture-owner") } returns true
@@ -23003,19 +23052,19 @@ index 1918e57fa..3bf00c7ba 100644
 +                    secondArg<suspend () -> Any?>().invoke()
 +                }
 +            }
-@@ -257 +356 @@ class MigrationSendingVMTest {
+@@ -257 +374 @@ class MigrationSendingVMTest {
 -            vm(sdk = sdk, router = router, pendingMigrationTorFailureStorageProvider = pendingTorFailure)
 +            vm(sdk = sdk, router = router, migrationDriveOnce = drive)
-@@ -260 +359 @@ class MigrationSendingVMTest {
+@@ -260 +377 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 1) { pendingTorFailure.store(false) }
 +            coVerify(exactly = 1) { drive.recordCrossingOutcome("fixture-owner", result, recoveryResolved = true) }
-@@ -278 +377 @@ class MigrationSendingVMTest {
+@@ -278 +395 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 1) { pendingTorFailure.store(false) }
 +            coVerify(exactly = 1) { pendingTorFailure.store("fixture-owner", false) }
-@@ -293 +392 @@ class MigrationSendingVMTest {
+@@ -293 +410 @@ class MigrationSendingVMTest {
 -            coVerify(exactly = 0) { pendingTorFailure.store(any()) }
 +            coVerify(exactly = 0) { pendingTorFailure.store(any<String>(), any()) }
-@@ -310 +409,30 @@ class MigrationSendingVMTest {
+@@ -310 +427,30 @@ class MigrationSendingVMTest {
 -            assertTrue(router.forwardedRoutes.any { it is MigrationTorFailureArgs })
 +            val sheet = assertIs<MigrationTorFailureArgs>(router.forwardedRoutes.single())
 +            assertEquals("fixture-owner", sheet.accountKeyId)
@@ -23047,9 +23096,9 @@ index 1918e57fa..3bf00c7ba 100644
 +
 +        coVerify(exactly = 1) {
 +            sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = true), useEstimatedTip = true)
-@@ -311,0 +440 @@ class MigrationSendingVMTest {
+@@ -311,0 +458 @@ class MigrationSendingVMTest {
 +    }
-@@ -313 +442,250 @@ class MigrationSendingVMTest {
+@@ -313 +460,250 @@ class MigrationSendingVMTest {
 -    private fun vm(
 +    @Test
 +    fun recoveryRetryWaitsWhileTheCrossingQuietWindowIsUnavailable() = runTest {
@@ -23301,7 +23350,7 @@ index 1918e57fa..3bf00c7ba 100644
 +        mockk(relaxed = true) { coEvery { readRecovery(any()) } returns MigrationBroadcastRecovery.legacy }
 +
 +    protected fun vm(
-@@ -316,9 +694,3 @@ class MigrationSendingVMTest {
+@@ -316,9 +712,3 @@ class MigrationSendingVMTest {
 -        getMigrationSnapshot: GetMigrationSnapshotUseCase =
 -            mockk {
 -                coEvery { this@mockk(null) } returns null
@@ -23314,7 +23363,7 @@ index 1918e57fa..3bf00c7ba 100644
 +        pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider = recoveryStorage(),
 +        useTor: Boolean = false,
 +        quietWindowReady: Boolean = true,
-@@ -327,2 +699,13 @@ class MigrationSendingVMTest {
+@@ -327,2 +717,13 @@ class MigrationSendingVMTest {
 -                coEvery { withExclusiveAccess<Any?>(any()) } coAnswers {
 -                    firstArg<suspend () -> Any?>().invoke()
 +                every { permitsForeground(any()) } returns true
@@ -23330,52 +23379,104 @@ index 1918e57fa..3bf00c7ba 100644
 +                coEvery { recordTorFailure(any(), any()) } returns Unit
 +                coEvery { withExclusiveAccess<Any?>(any(), any()) } coAnswers {
 +                    secondArg<suspend () -> Any?>().invoke()
-@@ -330,0 +714,6 @@ class MigrationSendingVMTest {
+@@ -330,0 +732,6 @@ class MigrationSendingVMTest {
 +        args: MigrationSendingArgs = MigrationSendingArgs("fixture-owner"),
 +        accounts: AccountDataSource? = null,
 +        scheduleNextMigrationWindow: ScheduleNextMigrationWindowUseCase = mockk(relaxed = true),
 +        sourceEntryId: String? = null,
 +        sendAuthorization: MigrationSendAuthorization = MigrationSendAuthorization(),
 +        errorStateMapper: ErrorMapperUseCase = mockk(relaxed = true),
-@@ -331,0 +721 @@ class MigrationSendingVMTest {
+@@ -331,0 +739 @@ class MigrationSendingVMTest {
 +        args = args,
-@@ -334 +724 @@ class MigrationSendingVMTest {
+@@ -334 +742 @@ class MigrationSendingVMTest {
 -                coEvery { this@mockk() } returns sdk
 +                coEvery { this@mockk(args.accountKeyId) } returns sdk
-@@ -336,2 +726 @@ class MigrationSendingVMTest {
+@@ -336,2 +744 @@ class MigrationSendingVMTest {
 -        getMigrationSnapshot = getMigrationSnapshot,
 -        scheduleNextMigrationWindow = mockk<ScheduleNextMigrationWindowUseCase>(relaxed = true),
 +        scheduleNextMigrationWindow = scheduleNextMigrationWindow,
-@@ -339 +728 @@ class MigrationSendingVMTest {
+@@ -339 +746 @@ class MigrationSendingVMTest {
 -        errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
 +        errorStateMapper = errorStateMapper,
-@@ -342 +731 @@ class MigrationSendingVMTest {
+@@ -342 +749 @@ class MigrationSendingVMTest {
 -                coEvery { get() } returns false
 +                coEvery { this@mockk.get(args.accountKeyId) } returns useTor
-@@ -344 +732,0 @@ class MigrationSendingVMTest {
+@@ -344 +750,0 @@ class MigrationSendingVMTest {
 -        pendingMigrationTorFailureDecisionRepository = torDecisionRepository,
-@@ -346,0 +735,4 @@ class MigrationSendingVMTest {
+@@ -346,0 +753,4 @@ class MigrationSendingVMTest {
 +        submissionTransport = fixtureSubmissionTransport { sdk },
 +        sourceEntryId = sourceEntryId,
 +        accounts = accounts,
 +        sendAuthorization = sendAuthorization,
-@@ -349 +741,2 @@ class MigrationSendingVMTest {
+@@ -349 +759,2 @@ class MigrationSendingVMTest {
 -    private class FakeNavigationRouter : NavigationRouter {
 +    protected class FakeNavigationRouter : NavigationRouter {
 +        override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
-@@ -350,0 +744,2 @@ class MigrationSendingVMTest {
+@@ -350,0 +762,2 @@ class MigrationSendingVMTest {
 +        val replacedRoutes = mutableListOf<Any>()
 +        val stagedResults = mutableListOf<NavigationCommand.ForEntry>()
-@@ -357 +752,3 @@ class MigrationSendingVMTest {
+@@ -357 +770,3 @@ class MigrationSendingVMTest {
 -        override fun replace(vararg routes: Any) = Unit
 +        override fun replace(vararg routes: Any) {
 +            replacedRoutes.addAll(routes.toList())
 +        }
-@@ -369 +766,3 @@ class MigrationSendingVMTest {
+@@ -369 +784,3 @@ class MigrationSendingVMTest {
 -        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +            (block(null) as? NavigationCommand.ForEntry)?.let(stagedResults::add)
 +        }
+diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingViewTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingViewTest.kt
+new file mode 100644
+index 000000000..176481d6e
+--- /dev/null
++++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingViewTest.kt
+@@ -0,0 +1,46 @@
++package co.electriccoin.zcash.ui.screen.migration.sending
++
++import androidx.activity.ComponentActivity
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.migration.component.MigrationFailureBottomSheet
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++import co.electriccoin.zcash.ui.design.R as DesignR
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class MigrationSendingViewTest {
++    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
++
++    @Test
++    fun aTransferThatNeedsReviewOffersDismissWithoutRetry() {
++        var dismissals = 0
++        compose.setContent {
++            ZcashTheme {
++                MigrationFailureBottomSheet(
++                    MigrationTransferFailureState(
++                        message = stringRes(DesignR.string.migrationSending_authorizationLost),
++                        onRetry = null,
++                        onDismiss = { dismissals++ },
++                    ),
++                )
++            }
++        }
++        fun text(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
++
++        text(DesignR.string.migrationSending_authorizationLost).assertIsDisplayed()
++        text(DesignR.string.migration_common_retry).assertDoesNotExist()
++        text(DesignR.string.migration_common_dismiss).assertIsDisplayed().performClick()
++        compose.runOnIdle { assertEquals(1, dismissals) }
++    }
++}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVMGateTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVMGateTest.kt
 index 2d92f403b..d4d88e86d 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/setup/MigrationSetupVMGateTest.kt
@@ -48205,7 +48306,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..e99368b45 100644
+index 7b9af8bf7..0957a37d7 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -52,0 +53 @@
@@ -48634,39 +48735,41 @@ index 7b9af8bf7..e99368b45 100644
 @@ -1215 +1234 @@
 -    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de Zodl/Keystone.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de ZEC Private/Keystone.</string>
-@@ -1248 +1267 @@
+@@ -1223,0 +1243 @@
++    <string name="migrationSending_authorizationLost">Vuelve a la migración para revisar esta transferencia de nuevo.</string>
+@@ -1248 +1268 @@
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
 +    <string name="migrationHowItWorks_approveOnceDescription">ZEC Private se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
-@@ -1256 +1275 @@
+@@ -1256 +1276 @@
 -    <string name="migrationReview_immediateBody">Todo tu saldo de Orchard se transferirá a Ironwood en una sola transferencia en cadena. Una vez confirmada, esta transferencia no se puede cancelar.</string>
 +    <string name="migrationReview_immediateBody">La transferencia mueve los fondos elegibles de Orchard a Ironwood. Una vez confirmada, esta transferencia no se puede cancelar.</string>
-@@ -1257,0 +1277 @@
+@@ -1257,0 +1278 @@
 +    <string name="migrationReview_eligibleOrchardFunds">Fondos elegibles de Orchard</string>
-@@ -1262 +1282 @@
+@@ -1262 +1283 @@
 -    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, Zodl te avisará la próxima vez que abras la app.</string>
 +    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, ZEC Private te avisará la próxima vez que abras la app.</string>
-@@ -1277 +1297 @@
+@@ -1277 +1298 @@
 -    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, Zodl necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para Zodl en la configuración de tu dispositivo.</string>
 +    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, ZEC Private necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para ZEC Private en la configuración de tu dispositivo.</string>
-@@ -1279 +1299 @@
+@@ -1279 +1300 @@
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
-@@ -1283,2 +1303,2 @@
+@@ -1283,2 +1304,2 @@
 -    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir Zodl manualmente en cada horario programado para enviar.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir ZEC Private manualmente en cada horario programado para enviar.</string>
-@@ -1294,0 +1315,2 @@
+@@ -1294,0 +1316,2 @@
 +    <string name="migrationHome_finishScheduling">Termina de programar la migración</string>
 +    <string name="migrationScheduled_signatureRequired">Vuelve a Inicio para terminar de firmar con Keystone.</string>
-@@ -1306 +1327,0 @@
+@@ -1306 +1328,0 @@
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluido de esta votación</string>
-@@ -1312,2 +1333,2 @@
+@@ -1312,2 +1334,2 @@
 -    <string name="migrationTipUnavailable_title">Zodl sigue sincronizando</string>
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
-@@ -1337,0 +1359 @@
+@@ -1337,0 +1360 @@
 +    <string name="currencyConversion_preferenceUnavailable">La configuración de conversión de divisas no está disponible.</string>
 diff --git a/ui-design-lib/src/main/res/ui/common/values/font_certs.xml b/ui-design-lib/src/main/res/ui/common/values/font_certs.xml
 deleted file mode 100644
@@ -48708,7 +48811,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..fe3d95c7c 100644
+index f41234151..3da3dda23 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -49366,32 +49469,34 @@ index f41234151..fe3d95c7c 100644
 @@ -1514 +1375 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this Zodl/Keystone instance only.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this ZEC Private/Keystone instance only.</string>
-@@ -1547 +1408 @@ Your vote can no longer be submitted.</string>
+@@ -1522,0 +1384 @@ Your vote can no longer be submitted.</string>
++    <string name="migrationSending_authorizationLost">Return to migration to review this transfer again.</string>
+@@ -1547 +1409 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
 +    <string name="migrationHowItWorks_approveOnceDescription">ZEC Private handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
-@@ -1555 +1416 @@ Your vote can no longer be submitted.</string>
+@@ -1555 +1417 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_immediateBody">Your full Orchard balance will be transferred to Ironwood in a single on-chain transfer. Once confirmed, this transfer cannot be cancelled.</string>
 +    <string name="migrationReview_immediateBody">The transfer moves eligible Orchard funds to Ironwood. Once confirmed, this transfer cannot be cancelled.</string>
-@@ -1556,0 +1418 @@ Your vote can no longer be submitted.</string>
+@@ -1556,0 +1419 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationReview_eligibleOrchardFunds">Eligible Orchard funds</string>
-@@ -1561 +1423 @@ Your vote can no longer be submitted.</string>
+@@ -1561 +1424 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, Zodl will prompt you on next open.</string>
 +    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, ZEC Private will prompt you on next open.</string>
-@@ -1576 +1438 @@ Your vote can no longer be submitted.</string>
+@@ -1576 +1439 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_body">To send migration transfers at their scheduled times, Zodl needs to keep running in the background. Allow background activity for Zodl in your device settings.</string>
 +    <string name="migrationBattery_body">To send migration transfers at their scheduled times, ZEC Private needs to keep running in the background. Allow background activity for ZEC Private in your device settings.</string>
-@@ -1578 +1440 @@ Your vote can no longer be submitted.</string>
+@@ -1578 +1441 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl wakes up and sends each transfer at its scheduled time — no action needed.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private wakes up and sends each transfer at its scheduled time — no action needed.</string>
-@@ -1582,2 +1444,2 @@ Your vote can no longer be submitted.</string>
+@@ -1582,2 +1445,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open Zodl manually at each scheduled time to send.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open ZEC Private manually at each scheduled time to send.</string>
-@@ -1593,0 +1456,2 @@ Your vote can no longer be submitted.</string>
+@@ -1593,0 +1457,2 @@ Your vote can no longer be submitted.</string>
 +    <string name="migrationHome_finishScheduling">Finish scheduling migration</string>
 +    <string name="migrationScheduled_signatureRequired">Return to Home to finish signing with Keystone.</string>
-@@ -1629,0 +1494,9 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1495,9 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_swap_saved_status">Saved status</string>
 +    <string name="private_swap_funding_status">Funding status</string>
 +    <string name="private_swap_status_unavailable">Unavailable</string>
