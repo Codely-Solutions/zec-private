@@ -905,6 +905,36 @@ class QuoteRecoveryTests(unittest.TestCase):
         self.assertEqual((result['core_receipt_id'], result['core_run']), ('74', 7))
         self.assertNotIn('run_missing_core', result)
 
+    def test_failed_quote_archive_cannot_block_a_proven_prewallet_recovery(self):
+        fresh = self.recovery_run(
+            8, MAIN, dict(admit_hosted='success', publish='skipped', **{LINKED_QUOTE: 'success'}),
+            ('hosted-quote-receipt',),
+        )
+        claim = dict(ref='refs/heads/testnet-claims/release-42')
+        tor = 'hosted_core / provision-tor'
+        cases = ((PREPARE, 'failure'), (tor, 'cancelled'))
+        for stage, conclusion in cases:
+            states = dict(BUILD_JOBS, publish='skipped', **{
+                PREPARE: 'skipped', tor: 'skipped', RESERVE: 'skipped', WALLET: 'skipped', QUOTE: conclusion,
+            })
+            states[stage] = conclusion
+            original = self.recovery_run(
+                7, OLD, states, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'), conclusion=conclusion,
+            )
+            with self.subTest(stage=stage), patch('quote_recovery.require_dispatch'), \
+                    patch('quote_recovery.verify_delta'), patch('funded_reuse.select', return_value=None), \
+                    patch('release_inputs.version_code', return_value=42):
+                metadata = self.recovery_metadata(original, fresh, refs=[])
+                result = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+                self.assertEqual(result, dict(original_controller=OLD, production_id='71', core_id='72',
+                                              quote_id='73', run_missing_core='true'))
+                result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, quote_run='8')
+                self.assertEqual((result['quote_receipt_id'], result['quote_run']), ('81', 8))
+                self.assertEqual(result['run_missing_core'], 'true')
+                self.assertNotIn('/actions/artifacts/74', [call.args[0] for call in metadata.api.call_args_list])
+                with self.assertRaisesRegex(ValueError, 'protected funding reservation'):
+                    resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, refs=[claim]))
+
     def test_successful_original_quote_still_requires_its_exact_live_archive(self):
         states = dict(BUILD_JOBS, publish='skipped',
                       **{WALLET: 'success', RESERVE: 'success', PREPARE: 'success', QUOTE: 'success'})

@@ -514,11 +514,12 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     prepared = state('hosted_core / prepare-direct')
     publisher = state('publish')
     quote_result = state(QUOTE_JOBS[0])
-    # A failed upload can leave an archive behind. With an accepted wallet,
-    # run missing quotes without trusting that archive or opening funding.
+    before_wallet = wallet == 'skipped' and stopped_before_wallet(history)
+    # Failed quote uploads can leave archives behind. With proven pre-wallet interruption
+    # or accepted wallet evidence, missing quotes can run without reading these archives.
     quote_archive = history.contains('hosted-quote-receipt')
     original_quote = quote_result == 'success' or (
-        quote_archive and (wallet != 'success' or history.completed_success(QUOTE_JOBS[0]))
+        quote_archive and (history.completed_success(QUOTE_JOBS[0]) or (wallet != 'success' and not before_wallet))
     )
     own_quote_retry = (same and not original_quote and not quote_run and quote_result == 'failure'
                        and int(os.environ.get('GITHUB_RUN_ATTEMPT', '1')) > 1)
@@ -579,7 +580,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         funded = True
     elif (not after_build_rerun and not same and not preclaim_run and wallet != 'success'
             and (initial['conclusion'] == 'cancelled' or (initial['conclusion'] == 'failure'
-                 and (wallet == 'failure' or stopped_before_wallet(history))))):
+                 and (wallet == 'failure' or before_wallet)))):
         from funded_reuse import select
 
         funded = select(source, controller, metadata, root=root) is not None
@@ -608,7 +609,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         require(not preclaim_run, 'Passing wallet cannot start a linked claim')
     elif not core_run:
         missing_core = state('hosted_core') == 'skipped'
-        require(not same and (missing_core or original_preclaim or stopped_before_wallet(history)),
+        require(not same and (missing_core or original_preclaim or before_wallet),
                 'Original job did not reach the required boundary: wallet or qualified funded reuse')
         require(publisher == 'skipped' and not history.contains(*WALLET_RECEIPTS),
                 'Wallet recovery requires a stopped publisher and no previous wallet receipt')
