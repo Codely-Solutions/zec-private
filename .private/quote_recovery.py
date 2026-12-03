@@ -334,6 +334,10 @@ class UnpublishedRun:
     def contains(self, *names):
         return any(row['name'] in names for row in self.artifacts)
 
+    def archive_available(self, name):
+        # Missing/expired evidence can be repeated. Present metadata still needs strict validation.
+        return any(row['name'] == name and row.get('expired') is not True for row in self.artifacts)
+
     def retained(self, name, *roles, first_attempt=False, publication_delay_minutes=None):
         from hosted_release import artifact_record
 
@@ -485,6 +489,23 @@ def stopped_before_wallet(history):
                ('hosted_core / prepare-direct', 'hosted_core / provision-tor'))
 
 
+def interrupted_unfunded_upload(history):
+    wallet, reserve = 'hosted_core / wallet', 'hosted_core / reserve'
+    return (history.contains('hosted-upgrade-receipt') and not history.contains('hosted-core-receipt')
+            and history.state(wallet) in ('failure', 'cancelled') and not history.completed_success(wallet)
+            and history.state(reserve) == 'skipped'
+            and all(history.state(reserve, attempt=attempt) in (None, 'skipped') for attempt in history.jobs))
+
+
+def require_original_unfunded_inputs(root, source, original, controller, metadata):
+    from funded_reuse import select
+
+    original_selection = select(source, original, metadata, root=root)
+    require(original_selection is not None and original_selection == select(source, controller, metadata, root=root),
+            'Fresh installed upgrade must retain the original funded evidence and upgrade fixture')
+    require_no_reservation(root, source, metadata)
+
+
 def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing=False, preclaim_run='', core_run=''):
     from hosted_release import require_current_hosted_upgrade, verify_recovered_receipts
 
@@ -517,12 +538,12 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     before_wallet = wallet == 'skipped' and stopped_before_wallet(history)
     # A failed upload can leave an archive behind. Quote reuse requires a completed producer
     # regardless of where the wallet stopped. Retained artifacts still need exact verification.
-    original_quote = quote_result == 'success' or (
-        history.contains('hosted-quote-receipt') and history.completed_success(QUOTE_JOBS[0])
-    )
-    own_quote_retry = (same and not original_quote and not quote_run and quote_result == 'failure'
+    quote_succeeded = history.completed_success(QUOTE_JOBS[0])
+    original_quote = quote_succeeded and history.archive_available('hosted-quote-receipt')
+    own_quote_retry = (same and not quote_succeeded and not quote_run and quote_result == 'failure'
                        and int(os.environ.get('GITHUB_RUN_ATTEMPT', '1')) > 1)
     original_preclaim = preclaim_run == run_id
+    orphaned_upgrade = interrupted_unfunded_upload(history)
     approved_upgrade = wallet == 'success' and reserve == 'skipped' and history.contains('hosted-upgrade-receipt')
     builds = {
         key: history.retained(name, publication_delay_minutes=0 if key == 'production_id' and not signing else None)
@@ -568,10 +589,12 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         funded = True
     elif core_run:
         require(core_run != run_id and
-                (refresh_upgrade or (wallet != 'success' and not history.contains(*WALLET_RECEIPTS))),
+                (refresh_upgrade or orphaned_upgrade or (wallet != 'success' and not history.contains(*WALLET_RECEIPTS))),
                 'The original run already has wallet acceptance evidence')
+        if orphaned_upgrade:
+            require_original_unfunded_inputs(root, source, original, controller, metadata)
         outputs.update(resolve_core(root, source, controller, original, core_run, metadata,
-                                    original_history=history, require_unfunded=refresh_upgrade))
+                                    original_history=history, require_unfunded=refresh_upgrade or orphaned_upgrade))
         funded = outputs.get('reuse_funded') == 'true'
     elif approved_upgrade:
         require(not preclaim_run, 'Passing installed upgrade cannot start a linked claim')
@@ -587,22 +610,22 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         verify_delta(root, source, original, controller, funded=funded,
                      preclaim_stage=outputs.get('preclaim_diagnostic'))
     if refresh_upgrade:
-        from funded_reuse import select
-
         require(core_run or signing or os.environ.get('GITHUB_RUN_ATTEMPT') == '1',
                 'Wallet recovery requires a fresh dispatch')
-        prior = select(source, original, metadata, root=root)
-        require(prior is not None and prior == select(source, controller, metadata, root=root),
-                'Fresh installed upgrade must retain the original funded evidence and upgrade fixture')
         for number in history.jobs:
             history.state('hosted_core / reserve', (None, 'skipped'), attempt=number)
-        require_no_reservation(root, source, metadata)
+        require_original_unfunded_inputs(root, source, original, controller, metadata)
         if not core_run:
             outputs.update(retained_direct_preparation(root, history, prepared, controller))
     if approved_upgrade or funded_build_rerun:
         outputs['reuse_funded'] = 'true'
     elif funded and not core_run:
-        outputs.update(funded_recovery_artifacts(root, source, controller, history, metadata))
+        if orphaned_upgrade:
+            require(signing or os.environ.get('GITHUB_RUN_ATTEMPT', '1') == '1',
+                    'An interrupted installed upgrade requires a fresh dispatch')
+            require_original_unfunded_inputs(root, source, original, controller, metadata)
+        outputs.update(funded_recovery_artifacts(root, source, controller, history, metadata,
+                                                orphaned_upgrade=orphaned_upgrade))
         outputs['reuse_funded'] = 'true'
     elif wallet == 'success':
         require(not preclaim_run, 'Passing wallet cannot start a linked claim')
@@ -639,11 +662,11 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
             require(not any(row['ref'] in forbidden for row in reservations),
                     'This release already has a protected funding reservation')
         outputs['run_missing_core'] = 'true'
-    if same and not original_quote and quote_result == 'failure':
+    if same and not quote_succeeded and quote_result == 'failure':
         if not quote_run and not own_quote_retry:
             outputs['same_controller_retry'] = 'true'
     elif same:
-        require(original_quote, 'Same-controller quote retry requires the original transient quote failure')
+        require(original_quote, 'Same-controller quote retry requires a live receipt or the original transient failure')
     if original_quote and quote_inputs_match(root, original, controller):
         require(not quote_run, 'The original run already has a passing quote receipt')
         quote_record = history.retained('hosted-quote-receipt', QUOTE_JOBS[0])
@@ -654,13 +677,13 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         require('quote_receipt_id' in outputs, 'Build rerun requires the original passing quote receipt')
     if quote_run:
         outputs.update(resolve_quotes(root, source, controller, original, quote_run, metadata, original_run=run_id,
-                                      retry_allowed=quote_result == 'failure', funded=funded,
+                                      retry_allowed=quote_result == 'failure' and not quote_succeeded, funded=funded,
                                       preclaim=bool(preclaim_run),
                                       preclaim_stage=outputs.get('preclaim_diagnostic')))
     if own_quote_retry:
         outputs.update(resolve_quotes(root, source, controller, original, os.environ['GITHUB_RUN_ID'], metadata,
                                       original_run=run_id, retry_allowed=True, historical=True))
-    if quote_result == 'failure' and not original_quote and (outputs.get('same_controller_retry')
+    if quote_result == 'failure' and not quote_succeeded and (outputs.get('same_controller_retry')
                                                              or outputs.get('quote_controller') == original):
         require_transient_quote_failure(metadata, history.job(QUOTE_JOBS[0], 1))
     if signing and outputs.get('same_controller_retry'):
@@ -670,7 +693,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     return outputs
 
 
-def funded_recovery_artifacts(root, source, controller, history, metadata):
+def funded_recovery_artifacts(root, source, controller, history, metadata, *, orphaned_upgrade=False):
     from hosted_claim import binding, ref_for, verify
     from release_inputs import version_code
 
@@ -682,7 +705,7 @@ def funded_recovery_artifacts(root, source, controller, history, metadata):
     reserve = state('hosted_core / reserve', ('success', 'skipped', *interrupted))
     state('publish', ('skipped', *interrupted))
     prepared = state('hosted_core / prepare-direct', ('success', 'failure', 'cancelled', 'skipped', None))
-    require(not history.contains(*WALLET_RECEIPTS),
+    require(orphaned_upgrade or not history.contains(*WALLET_RECEIPTS),
             'Funded recovery requires no previous wallet receipt')
     require(cancelled or wallet != 'skipped' or stopped_before_wallet(history),
             'Skipped wallet requires a verified preparation failure')

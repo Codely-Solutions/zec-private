@@ -682,6 +682,57 @@ class QuoteRecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'qualified funded reuse'):
                 run_case(idle, names, [], conclusion='cancelled')
 
+    def test_interrupted_unfunded_upload_keeps_exact_builds_and_accepts_a_replacement(self):
+        original_jobs = dict(BUILD_JOBS, publish='skipped', **{
+            WALLET: 'failure', RESERVE: 'skipped', PREPARE: 'success', QUOTE: 'success',
+        })
+        original = self.recovery_run(7, OLD, original_jobs, (
+            *BUILD_ARTIFACTS, 'hosted-quote-receipt', 'core-direct-candidate', 'hosted-upgrade-receipt',
+        ))
+        replacement_jobs = dict(admit_hosted='success', publish='failure', **{
+            WALLET: 'success', RESERVE: 'skipped', PREPARE: 'success',
+        })
+        replacement = self.recovery_run(8, MAIN, replacement_jobs, (
+            'hosted-upgrade-receipt', 'core-direct-candidate',
+        ))
+        with (
+            patch('quote_recovery.require_dispatch'),
+            patch('quote_recovery.verify_delta', return_value=None),
+            patch('quote_recovery.verify_receipt_delta'),
+            patch('release_inputs.version_code', return_value=42),
+            patch('funded_reuse.select', return_value={'core': {}, 'origin': {}, 'fixture': {}}) as select,
+        ):
+            metadata = self.recovery_metadata(original, replacement, refs=[])
+            pending = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+            self.assertEqual(pending, dict(original_controller=OLD, production_id='71', core_id='72', quote_id='73',
+                                           quote_receipt_id='74', quote_run=7, quote_controller=OLD,
+                                           prepared_id='75', reuse_funded='true'))
+            result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, core_run='8', signing=True)
+            self.assertEqual(result, dict(pending, core_receipt_id='81', core_run=8, core_controller=MAIN,
+                                          prepared_id='82', prepared_run=8, prepared_controller=MAIN))
+            self.assertNotIn('/actions/artifacts/76', [call.args[0] for call in metadata.api.call_args_list])
+
+            for ending in ('', '-preclaim-recovery'):
+                reservation = {'ref': 'refs/heads/testnet-claims/release-42' + ending}
+                blocked = self.recovery_metadata(original, replacement, refs=[reservation])
+                for core_run in ('', '8'):
+                    with (
+                        self.subTest(ending=ending, core_run=core_run),
+                        self.assertRaisesRegex(ValueError, 'protected funding reservation'),
+                    ):
+                        resolve(Path('.'), SOURCE, MAIN, '7', blocked, core_run=core_run)
+
+            select.side_effect = lambda _source, controller, *_args, **_kwargs: {'fixture': controller}
+            with self.assertRaisesRegex(ValueError, 'original funded evidence and upgrade fixture'):
+                resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+            select.side_effect = None
+
+            wrong = self.recovery_run(8, MAIN, dict(replacement_jobs, **{RESERVE: 'success'}), (
+                'hosted-core-receipt', 'core-direct-candidate',
+            ))
+            with self.assertRaisesRegex(ValueError, 'zero-claim wallet run'):
+                resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, wrong, refs=[]), core_run='8')
+
     def test_funded_launcher_change_requires_fresh_stage_evidence(self):
         delta = b'.private/hosted_emulator_smoke.sh\0'
         with patch('quote_recovery.verify_build_candidate'), \
@@ -852,7 +903,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             (dict(states, publish=None), names, 'build / publish'),
             (dict(states, **{QUOTE: 'cancelled'}), (*names[:4], names[-1]), None),
             ({key: value for key, value in states.items() if key != QUOTE}, (*names[:4], names[-1]), None),
-            (states, (*names[:4], names[-1]), 'live artifact for recovery: hosted-quote-receipt'),
+            (states, (*names[:4], names[-1]), None),
             (states, (*names, 'release-attestation-1'), 'retained publication attestation'),
         ):
             original = self.recovery_run(7, OLD, outcome, artifact_names, conclusion='cancelled')
@@ -865,7 +916,8 @@ class QuoteRecoveryTests(unittest.TestCase):
                 else:
                     outputs = resolve(Path('.'), SOURCE, MAIN, '7', meta)
                     self.assertEqual(outputs['core_receipt_id'], '74')
-                    self.assertEqual(outputs.get('quote_receipt_id'), '75' if outcome.get(QUOTE) == 'success' else None)
+                    expected_quote = outcome.get(QUOTE) == 'success' and 'hosted-quote-receipt' in artifact_names
+                    self.assertEqual(outputs.get('quote_receipt_id'), '75' if expected_quote else None)
                     self.assertNotIn('run_missing_core', outputs)
                     self.assertNotIn('reuse_funded', outputs)
                 select.assert_not_called()
@@ -939,6 +991,32 @@ class QuoteRecoveryTests(unittest.TestCase):
                 self.assertNotIn('/actions/artifacts/74', [call.args[0] for call in metadata.api.call_args_list])
                 with self.assertRaisesRegex(ValueError, 'protected funding reservation'):
                     resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, refs=[claim]))
+
+    def test_unavailable_original_quotes_keep_wallet_and_allow_fresh_receipt(self):
+        states = dict(BUILD_JOBS, publish='skipped',
+                      **{WALLET: 'success', RESERVE: 'success', PREPARE: 'success', QUOTE: 'success'})
+        fresh = self.recovery_run(
+            8, MAIN, dict(admit_hosted='success', publish='skipped', **{LINKED_QUOTE: 'success'}),
+            ('hosted-quote-receipt',),
+        )
+        expected = dict(original_controller=OLD, production_id='71', core_id='72', quote_id='73',
+                        core_receipt_id='74', core_controller=OLD, core_run=7, prepared_id='75')
+        for expired in (False, True):
+            original = self.recovery_run(7, OLD, states, (*ARTIFACTS.values(), 'core-direct-candidate'))
+            if expired:
+                original[2].append(dict(fresh[2][0], id=76, expired=True,
+                                        workflow_run=dict(id=7, head_sha=OLD)))
+            with (
+                self.subTest(expired=expired),
+                patch('quote_recovery.require_dispatch'),
+                patch('quote_recovery.verify_delta'),
+            ):
+                metadata = self.recovery_metadata(original, fresh)
+                self.assertEqual(resolve(Path('.'), SOURCE, MAIN, '7', metadata), expected)
+                retained = resolve(Path('.'), SOURCE, MAIN, '7', metadata, quote_run='8', signing=True)
+                self.assertEqual(retained, dict(expected, quote_receipt_id='81', quote_run=8, quote_controller=MAIN))
+                self.assertNotIn('/actions/artifacts/76', [call.args[0] for call in metadata.api.call_args_list])
+                self.assertFalse(any('/testnet-claims/' in call.args[0] for call in metadata.api.call_args_list))
 
     def test_successful_original_quote_still_requires_its_exact_live_archive(self):
         states = dict(BUILD_JOBS, publish='skipped',
