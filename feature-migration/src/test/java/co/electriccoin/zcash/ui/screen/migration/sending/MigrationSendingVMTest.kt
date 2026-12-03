@@ -398,6 +398,44 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
     }
 
     @Test
+    fun revokedAuthorizationDuringSdkLookupTakesPrecedenceOverMissingSdk() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val router = FakeNavigationRouter().apply {
+            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
+        }
+        var permitted = true
+        val authorization = MigrationSendAuthorization()
+        val (args, accounts) = recoveryOwner()
+        val reviewed = authorization.issue(args, MigrationBroadcastRecovery.legacy) { permitted }
+        val lookup = CompletableDeferred<Unit>()
+        val releaseLookup = CompletableDeferred<Unit>()
+        val vm = vm(
+            sdk, router, args = reviewed, accounts = accounts,
+            sourceEntryId = "send", sendAuthorization = authorization,
+            lookupSdk = {
+                lookup.complete(Unit)
+                releaseLookup.await()
+                null
+            },
+            readTor = { error("Revoked review must stop before reading transport") },
+        )
+        val collectJob = launch { vm.state.collect {} }
+        lookup.await()
+        permitted = false
+        releaseLookup.complete(Unit)
+        advanceUntilIdle()
+
+        val failure = assertNotNull(vm.state.value.content?.failureSheet)
+        assertEquals(
+            DesignR.string.migrationSending_authorizationLost,
+            (failure.message as? StringResource.ByResource)?.resource,
+        )
+        assertNull(failure.onRetry)
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+        collectJob.cancel()
+    }
+
+    @Test
     fun acceptedSubmissionRecordsTheOwnerBeforeNavigation() =
         runTest {
             val result = TransferAttemptOutcome.Executed(
@@ -779,11 +817,12 @@ abstract class MigrationSendingFixture {
         sendAuthorization: MigrationSendAuthorization = MigrationSendAuthorization(),
         errorStateMapper: ErrorMapperUseCase = mockk(relaxed = true),
         readTor: suspend () -> Boolean = { useTor },
+        lookupSdk: suspend () -> OrchardMigrationSdk? = { sdk },
     ) = MigrationSendingVM(
         args = args,
         getOrchardMigrationSdk =
             mockk<GetOrchardMigrationSdkUseCase> {
-                coEvery { this@mockk(args.accountKeyId) } returns sdk
+                coEvery { this@mockk(args.accountKeyId) } coAnswers { lookupSdk() }
             },
         scheduleNextMigrationWindow = scheduleNextMigrationWindow,
         navigationRouter = router,

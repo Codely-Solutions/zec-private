@@ -159,8 +159,9 @@ class MigrationSendingVM(
             return
         }
         val sdk = getOrchardMigrationSdk(args.accountKeyId)
-        if (sdk == null) {
-            failure.value = SendFailure.NotReady
+        val allowed = canOperate?.invoke() == true
+        if (!allowed || sdk == null) {
+            failure.value = if (allowed) SendFailure.NotReady else SendFailure.AuthorizationLost
             return
         }
         val useTor = isMigrationTorEnabledStorageProvider.get(args.accountKeyId)
@@ -195,7 +196,7 @@ class MigrationSendingVM(
             // that was never going to attempt a network send in the first place.
             // The foreground sync + Lane A hook will prove it; the user can retry later.
             else -> {
-                failure.value = if (canOperate?.invoke() != true) {
+                failure.value = if (!canOperate()) {
                     SendFailure.AuthorizationLost
                 } else {
                     if (!args.isRecoveryRetry) {
