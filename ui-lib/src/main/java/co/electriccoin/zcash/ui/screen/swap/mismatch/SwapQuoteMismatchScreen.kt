@@ -16,8 +16,8 @@ import org.koin.core.parameter.parametersOf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SwapQuoteMismatchScreen(args: SwapQuoteMismatchArgs) {
-    val vm = koinViewModel<SwapQuoteMismatchVM> { parametersOf(args) }
+fun SwapQuoteMismatchScreen(args: SwapQuoteMismatchArgs, entryId: String) {
+    val vm = koinViewModel<SwapQuoteMismatchVM> { parametersOf(args, entryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     SwapQuoteMismatchView(state)
 }

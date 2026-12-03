@@ -8,8 +8,8 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-fun SwapSupportScreen(args: SwapSupportArgs) {
-    val vm = koinViewModel<SwapSupportVM> { parametersOf(args) }
+fun SwapSupportScreen(args: SwapSupportArgs, entryId: String) {
+    val vm = koinViewModel<SwapSupportVM> { parametersOf(args, entryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     SwapSupportView(state)
 }

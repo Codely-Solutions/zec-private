@@ -4,12 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.bindReportHandoff
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.swap.SwapReportHandoff
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -18,11 +18,14 @@ import kotlinx.coroutines.launch
 
 class SwapQuoteMismatchVM(
     private val args: SwapQuoteMismatchArgs,
-    private val navigationRouter: NavigationRouter,
+    sourceEntryId: String,
+    navigationRouter: NavigationRouter,
     private val sendEmailUseCase: SendEmailUseCase,
     private val appAccessSession: AppAccessSession,
     private val walletWriteAccess: WalletWriteAccess,
 ) : ViewModel() {
+    private val reportHandoff = SwapReportHandoff(navigationRouter, sourceEntryId)
+
     val state: StateFlow<SwapQuoteMismatchState?> =
         combine(appAccessSession.grant, walletWriteAccess.version) { grant, token ->
             val isAllowed = { appAccessSession.permits(grant) && walletWriteAccess.permits(token) }
@@ -49,10 +52,10 @@ class SwapQuoteMismatchVM(
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = reportHandoff.dismiss()
 
     private fun onReport(isAllowed: () -> Boolean) {
-        val canShare = navigationRouter.bindReportHandoff(isAllowed)
+        val canShare = reportHandoff.capture(isAllowed)
         viewModelScope.launch {
             if (canShare() && sendEmailUseCase(args, canShare) && canShare()) onBack()
         }

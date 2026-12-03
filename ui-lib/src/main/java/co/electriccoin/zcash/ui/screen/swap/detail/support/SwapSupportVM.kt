@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.bindReportHandoff
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
@@ -22,6 +21,7 @@ import co.electriccoin.zcash.ui.common.usecase.UnavailableReload
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.swap.SwapReportHandoff
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
@@ -34,14 +34,17 @@ import kotlinx.coroutines.launch
 
 class SwapSupportVM(
     args: SwapSupportArgs,
+    sourceEntryId: String,
     getReloadableSwapQuote: GetReloadableSwapQuoteUseCase,
-    private val navigationRouter: NavigationRouter,
+    navigationRouter: NavigationRouter,
     private val sendEmailUseCase: SendEmailUseCase,
     private val metadataRepository: MetadataRepository,
     private val appAccessSession: AppAccessSession,
     accountDataSource: AccountDataSource,
     private val walletWriteAccess: WalletWriteAccess,
 ) : ViewModel() {
+    private val reportHandoff = SwapReportHandoff(navigationRouter, sourceEntryId)
+
     private class Selection(val account: AccountUuid?)
 
     private val selectedAccount = accountDataSource.selectedAccount
@@ -91,10 +94,10 @@ class SwapSupportVM(
                 initialValue = null
             )
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = reportHandoff.dismiss()
 
     private fun onReportIssue(swapData: SwapData, isAllowed: () -> Boolean) {
-        val canShare = navigationRouter.bindReportHandoff(isAllowed)
+        val canShare = reportHandoff.capture(isAllowed)
         viewModelScope.launch {
             if (canShare() && sendEmailUseCase(swapData, canShare) && canShare()) onBack()
         }
@@ -102,7 +105,7 @@ class SwapSupportVM(
 
     private fun onShareOriginalQuote(expected: TransactionSwapMetadata, isAllowed: () -> Boolean) {
         val owner = expected.ownerAccount?.sdkAccount?.accountUuid ?: return
-        val canShare = navigationRouter.bindReportHandoff(isAllowed)
+        val canShare = reportHandoff.capture(isAllowed)
         viewModelScope.launch {
             if (!canShare()) return@launch
             val evidence = runCatchingRecoverable {

@@ -124,6 +124,7 @@ class SwapSupportVMTest {
         val share = mockk<SendEmailUseCase>()
         val vm = SwapSupportVM(
             SwapSupportArgs(saved.depositAddress, ownerKey),
+            "support",
             GetReloadableSwapQuoteUseCase(getStatus, accountDataSource = accounts),
             navigation,
             share,
@@ -139,7 +140,7 @@ class SwapSupportVMTest {
             assertFalse(report.isEnabled)
             report.onClick()
             runCurrent()
-            verify(exactly = 0) { navigation.back() }
+            verify(exactly = 0) { navigation.custom(any()) }
             verify { share wasNot Called }
         } finally {
             subscription.cancel()
@@ -228,7 +229,9 @@ class SwapSupportVMTest {
 
     @Test
     fun pendingGenericReportRequiresTheOriginalGrantAccountAndWallet() = runTest {
-        for (revoke in listOf("relock", "account", "wallet", "entry", "background")) assertRevokedReport(revoke)
+        for (revoke in listOf("relock", "account", "wallet", "entry", "background", "dismiss")) {
+            assertRevokedReport(revoke)
+        }
     }
 
     private suspend fun TestScope.assertRevokedReport(revoke: String) {
@@ -259,6 +262,7 @@ class SwapSupportVMTest {
         val session = AppAccessSession().apply { unlock() }
         val vm = SwapSupportVM(
             SwapSupportArgs(saved.depositAddress, ownerKey),
+            "support",
             GetReloadableSwapQuoteUseCase(getStatus, accountDataSource = accounts),
             navigation,
             SendEmailUseCase(application, getSupport, BlockchainProviderImpl(application)),
@@ -282,13 +286,15 @@ class SwapSupportVMTest {
                 "wallet" -> writeAccess.beginReset()
                 "entry" -> entry.value = ActiveNavigationEntry("another-screen", null)
                 "background" -> entry.value = entry.value?.copy(hostResumed = false)
+                "dismiss" -> assertNotNull(vm.state.value).onBack()
             }
             runCurrent()
             releaseDiagnostics.complete(Unit)
             runCurrent()
 
             assertNull(shadowOf(application).nextStartedActivity)
-            verify(exactly = 0) { navigation.back() }
+            assertEquals(revoke != "entry", entry.value?.id == "support")
+            verify(exactly = if (revoke == "dismiss") 1 else 0) { navigation.custom(any()) }
         } finally {
             subscription.cancel()
             vm.viewModelScope.cancel()
@@ -314,6 +320,7 @@ class SwapSupportVMTest {
                 destinationTokenTicker = "zec", destinationChainTicker = "zec",
                 mismatchType = SwapQuoteMismatchType.OUTPUT_AMOUNT, depositAddress = saved.depositAddress,
             ),
+            "support",
             navigation,
             SendEmailUseCase(application, diagnostics, BlockchainProviderImpl(application)),
             session,
@@ -328,19 +335,23 @@ class SwapSupportVMTest {
             resume.complete(Unit)
             runCurrent()
             assertNull(shadowOf(application).nextStartedActivity)
-            verify(exactly = 0) { navigation.back() }
+            verify(exactly = 0) { navigation.custom(any()) }
 
             requireNotNull(vm.state.value).reportButton.onClick()
             runCurrent()
             assertEquals(Intent.ACTION_CHOOSER, shadowOf(application).nextStartedActivity?.action)
-            verify(exactly = 1) { navigation.back() }
+            verify(exactly = 1) { navigation.custom(any()) }
         } finally {
             vm.viewModelScope.cancel()
         }
     }
 
     @Test
-    fun pendingResetRevokesOriginalQuoteShareWhileTheFinalReadIsSuspended() = runTest {
+    fun resetOrBackRevokesOriginalQuoteWhileTheFinalReadIsSuspended() = runTest {
+        for (dismiss in listOf(false, true)) assertOriginalQuoteShareRevoked(dismiss)
+    }
+
+    private fun TestScope.assertOriginalQuoteShareRevoked(dismiss: Boolean) {
         withQuoteSupport {
             val entered = CompletableDeferred<Unit>()
             val release = CompletableDeferred<Unit>()
@@ -354,7 +365,7 @@ class SwapSupportVMTest {
             shareQuote.onClick()
             runCurrent()
             assertTrue(entered.isCompleted)
-            pendingReset.value = true
+            if (dismiss) assertNotNull(vm.state.value).onBack() else pendingReset.value = true
             release.complete(Unit)
             runCurrent()
             assertNull(nextChooser())
@@ -388,6 +399,7 @@ class SwapSupportVMTest {
         }
         val vm = SwapSupportVM(
             SwapSupportArgs(saved.depositAddress, ownerKey),
+            "support",
             GetReloadableSwapQuoteUseCase(getStatus, accountDataSource = accounts),
             reportNavigation(),
             share,
@@ -451,11 +463,12 @@ class SwapSupportVMTest {
         }
         val navigation = reportNavigation()
         var launchedOnBack: Intent? = null
-        every { navigation.back() } answers {
+        every { navigation.custom(any()) } answers {
             launchedOnBack = shadowOf(application).nextStartedActivity
         }
         val vm = SwapSupportVM(
             SwapSupportArgs(saved.depositAddress, ownerKey),
+            "support",
             GetReloadableSwapQuoteUseCase(getStatus, accountDataSource = accounts),
             navigation,
             share,
@@ -509,7 +522,7 @@ class SwapSupportVMTest {
             assertContains(body, "Synthetic device diagnostics")
             assertFalse(body.contains("synthetic-recipient"))
             verify(exactly = 1) { getStatus.observeForAccount(saved.depositAddress, owner) }
-            verify(exactly = 1) { navigation.back() }
+            verify(exactly = 1) { navigation.custom(any()) }
         } finally {
             subscription.cancel()
             vm.viewModelScope.cancel()

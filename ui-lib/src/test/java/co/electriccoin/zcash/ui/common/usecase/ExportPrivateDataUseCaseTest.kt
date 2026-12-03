@@ -17,15 +17,19 @@ import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
+import co.electriccoin.zcash.ui.screen.exportdata.dismissPrivateDataExport
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -174,6 +178,48 @@ class ExportPrivateDataUseCaseTest {
             observer.close()
             unmockkStatic(FileProvider::class)
             Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun queuedBackCancelsTheStagedExportBeforeTheChooser() = runTest {
+        val application = RuntimeEnvironment.getApplication()
+        val accounts = accountSource(MutableStateFlow(listOf(account(1))))
+        val access = AppAccessSession().apply { unlock() }
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val entry = ActiveNavigationEntry("export", null)
+        observer.update(entry)
+        val biometrics = mockk<BiometricRepository> { coEvery { requestBiometrics(any()) } returns Unit }
+        val export = ExportPrivateDataUseCase(
+            application, biometrics, WalletActionAccess(access, WalletWriteAccess(), accounts),
+            accounts, router, foregroundProvider(),
+        )
+        val source = File(application.cacheDir, "synthetic-dismissal.db").apply { writeText("synthetic diagnostics") }
+        var staged: File? = null
+        export.scheduleCleanup = { staged = it }
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val scope = CoroutineScope(dispatcher + SupervisorJob())
+        mockkStatic(FileProvider::class)
+        Dispatchers.setMain(dispatcher)
+        try {
+            every { FileProvider.getUriForFile(application, any(), any()) } answers {
+                assertTrue(checkNotNull(staged).exists())
+                dismissPrivateDataExport(scope, router, entry.id)
+                Uri.parse("content://synthetic/export")
+            }
+            val pending = scope.async { export(entry.id) { source } }
+            pending.join()
+
+            assertTrue(pending.isCancelled)
+            assertEquals(entry.id, router.activeEntry.value?.id)
+            assertFalse(checkNotNull(staged).exists())
+            assertNull(shadowOf(application).nextStartedActivity)
+        } finally {
+            scope.cancel()
+            observer.close()
+            Dispatchers.resetMain()
+            unmockkStatic(FileProvider::class)
         }
     }
 

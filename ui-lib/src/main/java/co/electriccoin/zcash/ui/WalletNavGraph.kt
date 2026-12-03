@@ -355,8 +355,8 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ORSwapConfirmationArgs> { ORSwapConfirmationScreen(it.id) }
         composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute(), it.id) }
         dialogComposable<SwapRefundAddressInfoArgs> { SwapRefundAddressInfoScreen(it.toRoute()) }
-        dialogComposable<SwapSupportArgs> { SwapSupportScreen(it.toRoute()) }
-        dialogComposable<SwapQuoteMismatchArgs> { SwapQuoteMismatchScreen(it.toRoute()) }
+        dialogComposable<SwapSupportArgs> { SwapSupportScreen(it.toRoute(), it.id) }
+        dialogComposable<SwapQuoteMismatchArgs> { SwapQuoteMismatchScreen(it.toRoute(), it.id) }
         dialogComposable<EphemeralHotfixArgs> { EphemeralHotfixScreen(it.toRoute(), it.id) }
         dialogComposable<EnhancementHotfixArgs> { EnhancementHotfixScreen() }
         dialogComposable<EphemeralLockArgs> { EphemeralLockScreen() }

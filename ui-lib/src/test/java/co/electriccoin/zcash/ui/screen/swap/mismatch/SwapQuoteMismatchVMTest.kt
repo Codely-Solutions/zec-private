@@ -33,8 +33,9 @@ import kotlin.test.assertNotNull
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class SwapQuoteMismatchVMTest {
+    private val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("mismatch", null))
     private val navigationRouter = mockk<NavigationRouter>(relaxed = true) {
-        every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("mismatch", null))
+        every { activeEntry } returns entry
     }
     private val sendEmailUseCase = mockk<SendEmailUseCase>(relaxed = true)
 
@@ -85,7 +86,7 @@ class SwapQuoteMismatchVMTest {
             .goBackButton
             .onClick()
 
-        verify(exactly = 1) { navigationRouter.back() }
+        verify(exactly = 1) { navigationRouter.custom(any()) }
         coVerify(exactly = 0) { sendEmailUseCase(ofType<SwapQuoteMismatchArgs>(), any()) }
     }
 
@@ -93,7 +94,7 @@ class SwapQuoteMismatchVMTest {
     fun onBackDismissesTheSheet() {
         vm().state.value!!.onBack()
 
-        verify(exactly = 1) { navigationRouter.back() }
+        verify(exactly = 1) { navigationRouter.custom(any()) }
     }
 
     @Test
@@ -106,12 +107,26 @@ class SwapQuoteMismatchVMTest {
                 .onClick()
 
             coVerify(exactly = 1) { sendEmailUseCase(args, any()) }
-            verify(exactly = 1) { navigationRouter.back() }
+            verify(exactly = 1) { navigationRouter.custom(any()) }
         }
+
+    @Test
+    fun oldCallbackCannotBorrowAnotherEntryOrShareAfterBack() {
+        val state = assertNotNull(vm().state.value)
+        entry.value = ActiveNavigationEntry("different-dialog", null)
+        state.reportButton.onClick()
+        entry.value = ActiveNavigationEntry("mismatch", null)
+        state.onBack()
+        state.reportButton.onClick()
+
+        verify(exactly = 1) { navigationRouter.custom(any()) }
+        coVerify(exactly = 0) { sendEmailUseCase(args, any()) }
+    }
 
     private fun vm() =
         SwapQuoteMismatchVM(
             args = args,
+            sourceEntryId = "mismatch",
             navigationRouter = navigationRouter,
             sendEmailUseCase = sendEmailUseCase,
             appAccessSession = AppAccessSession().apply { unlock() },

@@ -19,10 +19,12 @@ import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetVKUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
+import io.mockk.Deregisterable
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.registerInstanceFactory
 import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
@@ -59,9 +61,12 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class VKDetailVMTest {
     private lateinit var dispatcher: TestDispatcher
+    private lateinit var permissionFactory: Deregisterable
 
     @BeforeTest
     fun setUp() {
+        // Supply a real callback for MockK's permission matcher on JDKs that cannot instantiate Function0.
+        permissionFactory = registerInstanceFactory<() -> Boolean> { { false } }
         dispatcher = StandardTestDispatcher()
         Dispatchers.setMain(dispatcher)
     }
@@ -69,6 +74,7 @@ class VKDetailVMTest {
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
+        permissionFactory.deregister()
     }
 
     @Test
@@ -395,6 +401,31 @@ class VKDetailVMTest {
     }
 
     @Test
+    fun queuedBackRevokesTheViewingKeyShareBeforeTheEntryIsPopped() = runTest(dispatcher) {
+        val handoff = slot<() -> Boolean>()
+        val share = mockk<ShareQRUseCase> {
+            coEvery { this@mockk.invoke(any(), any(), any(), any(), any(), capture(handoff)) } returns true
+        }
+        val router = FakeNavigationRouter().apply { activeEntry.value = ActiveNavigationEntry("key", null) }
+        val vm = startedVm(shareQR = share, router = router, sourceEntryId = "key")
+        reveal(vm)
+        val displayed = requireNotNull(vm.state.value)
+        displayed.secondaryButton.onClick()
+        runCurrent()
+        assertTrue(handoff.captured())
+
+        displayed.onBack()
+        assertEquals("key", router.activeEntry.value?.id)
+        assertEquals(listOf("key"), router.guardedBackEntries)
+        assertFalse(handoff.captured())
+        displayed.secondaryButton.onClick()
+        displayed.primaryButton.onClick()
+        runCurrent()
+        assertFalse(vm.isRevealed)
+        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
     fun hidingAndRevealingAgainCannotReviveAKeyShareTap() = runTest(dispatcher) {
         val handoff = slot<() -> Boolean>()
         val share = mockk<ShareQRUseCase> {
@@ -504,6 +535,7 @@ class VKDetailVMTest {
             mockk<GetVKUseCase>(relaxed = true) {
                 every { watchReview("review-id", type) } returns ownerStillCurrent
                 every { isCurrent("review-id", type) } answers { ownerStillCurrent.value }
+                every { endReview("review-id") } answers { ownerStillCurrent.value = false }
                 every { this@mockk.key("review-id", type) } returns key
             }
         val vm =

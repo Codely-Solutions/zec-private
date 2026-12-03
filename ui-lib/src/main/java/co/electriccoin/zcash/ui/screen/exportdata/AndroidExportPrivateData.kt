@@ -21,9 +21,20 @@ import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 import co.electriccoin.zcash.ui.screen.exportdata.view.ExportPrivateData
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 import java.io.File
+
+internal fun dismissPrivateDataExport(
+    scope: CoroutineScope,
+    navigationRouter: NavigationRouter,
+    entryId: String,
+) {
+    scope.cancel()
+    navigationRouter.stageResultFrom(entryId) { NavigationCommand.Back }
+}
 
 @Composable
 internal fun WrapExportPrivateData(entryId: String) {
@@ -34,18 +45,18 @@ internal fun WrapExportPrivateData(entryId: String) {
     val accounts = koinInject<GetWalletAccountsUseCase>().observe().collectAsStateWithLifecycle().value
     val context = LocalActivity.current.applicationContext
 
-    val close = { navigationRouter.stageResultFrom(entryId) { NavigationCommand.Back } }
-    BackHandler(onBack = close)
+    val scope = rememberCoroutineScope()
+    val dismiss = { dismissPrivateDataExport(scope, navigationRouter, entryId) }
+    BackHandler(onBack = dismiss)
     if (synchronizer == null || accounts == null) {
         CircularScreenProgressIndicator()
     } else if (accounts.firstOrNull { it.isSelected }?.isSpendable != true) {
-        LaunchedEffect(entryId) { close() }
+        LaunchedEffect(entryId) { dismiss() }
     } else {
         val snackbar = remember { SnackbarHostState() }
-        val scope = rememberCoroutineScope()
         ExportPrivateData(
             snackbarHostState = snackbar,
-            onBack = close,
+            onBack = dismiss,
             onAgree = {},
             onConfirm = {
                 scope.launch {
@@ -53,7 +64,7 @@ internal fun WrapExportPrivateData(entryId: String) {
                         val shared = export(entryId) {
                             File(synchronizer.getExistingDataDbFilePath(context, ZcashNetwork.fromResources(context)))
                         }
-                        if (shared) close()
+                        if (shared) navigationRouter.stageResultFrom(entryId) { NavigationCommand.Back }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

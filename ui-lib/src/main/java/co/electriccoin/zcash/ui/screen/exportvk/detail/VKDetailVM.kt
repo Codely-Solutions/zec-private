@@ -222,7 +222,11 @@ internal class VKDetailVM(
         super.onCleared()
     }
 
-    fun onBack() = navigationRouter.backFrom(sourceEntryId)
+    fun onBack() {
+        reveal.hide()
+        getVK.endReview(args.reviewId)
+        navigationRouter.backFrom(sourceEntryId)
+    }
 
     private enum class Tab {
         QR,
