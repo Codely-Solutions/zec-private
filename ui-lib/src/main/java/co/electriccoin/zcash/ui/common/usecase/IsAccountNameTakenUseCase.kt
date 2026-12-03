@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import android.content.Context
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AccountNameLimit
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.design.util.getString
 import kotlinx.coroutines.flow.Flow
@@ -33,23 +34,34 @@ class IsAccountNameTakenUseCase(
         name: Flow<String>,
         excludingAccountKeyId: String? = null
     ): Flow<NameCheck> =
-        combine(name, observeNames()) { name, names ->
+        combine(name, observeNames().filterNotNull()) { name, names ->
             NameCheck(name = name, isTaken = isTaken(name, names, excludingAccountKeyId))
         }.distinctUntilChanged()
+
+    /** Keeps typed input visible while account names are loading. */
+    fun observeWithReadiness(name: Flow<String>): Flow<NameCheck> =
+        combine(name, observeNames(), ::check).distinctUntilChanged()
+
+    fun checkCurrent(name: String): NameCheck =
+        check(name, accountDataSource.allAccounts.value?.let(::namesByAccount))
 
     /** Whether [name] is taken right now, once the accounts have loaded. */
     suspend operator fun invoke(
         name: String,
         excludingAccountKeyId: String? = null
-    ): Boolean = isTaken(name, observeNames().first(), excludingAccountKeyId)
+    ): Boolean = isTaken(name, observeNames().filterNotNull().first(), excludingAccountKeyId)
 
     /** The name every account shows, keyed by its storage key id, emitted again only when one changes. */
-    private fun observeNames(): Flow<Map<String, String>> =
+    private fun observeNames(): Flow<Map<String, String>?> =
         accountDataSource.allAccounts
-            .filterNotNull()
-            .map { accounts ->
-                accounts.associate { it.sdkAccount.accountUuid.toStorageKeyId() to it.name.getString(context) }
-            }.distinctUntilChanged()
+            .map { accounts -> accounts?.let(::namesByAccount) }
+            .distinctUntilChanged()
+
+    private fun namesByAccount(accounts: List<WalletAccount>): Map<String, String> =
+        accounts.associate { it.sdkAccount.accountUuid.toStorageKeyId() to it.name.getString(context) }
+
+    private fun check(name: String, names: Map<String, String>?): NameCheck =
+        NameCheck(name, isTaken = names != null && isTaken(name, names, null), isReady = names != null)
 
     private fun isTaken(
         name: String,
@@ -66,8 +78,9 @@ class IsAccountNameTakenUseCase(
     private fun comparable(name: String) = AccountNameLimit.normalize(name).lowercase(Locale.ROOT)
 }
 
-/** A typed [name] and whether another account already shows it. */
+/** A typed [name] and whether another account already shows it once [isReady]. */
 data class NameCheck(
     val name: String,
     val isTaken: Boolean,
+    val isReady: Boolean = true,
 )

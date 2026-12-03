@@ -203,6 +203,7 @@ class RestoreHeightBoundaryReviewTest {
         val createAccount = mockk<CreateHWWalletAccountUseCase> {
             every { isReady(any()) } returns true
             every { committedBirthday(any()) } returns null
+            every { actionChanges(any()) } returns flowOf(Unit)
             every { observeCommittedBirthday(any()) } returns flowOf(null)
         }
         val enrollment = HWWalletEnrollment.Ledger
@@ -302,6 +303,7 @@ class RestoreHeightBoundaryReviewTest {
         val createAccount = mockk<CreateHWWalletAccountUseCase> {
             every { isReady(any()) } returns true
             every { committedBirthday(any()) } returns null
+            every { actionChanges(any()) } returns flowOf(Unit)
             every { observeCommittedBirthday(any()) } returns flowOf(null)
         }
         val enrollment = HWWalletEnrollment.Ledger

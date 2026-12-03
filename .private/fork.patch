@@ -27334,22 +27334,30 @@ index 3eb1912fd..abce7250e 100644
 +internal fun NameVKScreen(sourceEntryId: String) {
 +    val vm = koinViewModel<NameVKVM> { parametersOf(sourceEntryId) }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKState.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKState.kt
-index 81241a8a6..06602bf47 100644
+index 81241a8a6..cec2b286d 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKState.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKState.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.connecthw.CommittedEnrollmentBirthday
-@@ -53,0 +55 @@ internal data class NameVKState(
+@@ -46 +47,2 @@ internal data class NameVKState(
+-         * account, which the field also says under it. While [isImporting], Continue shows its
++         * account, which the field also says under it. [canValidateName] requires loaded account names.
++         * While [isImporting], Continue shows its
+@@ -53,0 +56,2 @@ internal data class NameVKState(
++            canValidateName: Boolean = true,
 +            committedBirthday: CommittedEnrollmentBirthday? = null,
-@@ -58,0 +61 @@ internal data class NameVKState(
+@@ -58,0 +63 @@ internal data class NameVKState(
 +            val isFinalizing = committedBirthday != null
-@@ -61 +64,4 @@ internal data class NameVKState(
+@@ -61 +66,4 @@ internal data class NameVKState(
 -                    text = stringRes(R.string.view_only_continue),
 +                    text = stringRes(
 +                        if (isFinalizing) co.electriccoin.zcash.ui.R.string.enrollment_finish_setup
 +                        else R.string.view_only_continue
 +                    ),
-@@ -74,2 +80,8 @@ internal data class NameVKState(
+@@ -63 +71 @@ internal data class NameVKState(
+-                    isEnabled = name.isNotBlank() && !isDuplicate && !isImporting,
++                    isEnabled = name.isNotBlank() && canValidateName && !isDuplicate && !isImporting,
+@@ -74,2 +82,8 @@ internal data class NameVKState(
 -                                avatar = vkAvatar(color = color, onEditClick = onAvatarEditClick)
 -                            ),
 +                                avatar = vkAvatar(
@@ -27360,83 +27368,100 @@ index 81241a8a6..06602bf47 100644
 +                                if (committedBirthday == null) header else
 +                                    header.copy(message = committedBirthday.message())
 +                            },
-@@ -84 +96 @@ internal data class NameVKState(
+@@ -84 +98 @@ internal data class NameVKState(
 -                        isEnabled = !isImporting,
 +                        isEnabled = !isImporting && !isFinalizing,
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKVM.kt
-index a958b4ec7..61c2244d8 100644
+index a958b4ec7..f743f6244 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKVM.kt
 @@ -5,0 +6 @@ import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -6,0 +8,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -6,0 +8,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.captureEnrollmentAction
 +import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
++import co.electriccoin.zcash.ui.enrollmentActionChanges
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -7,0 +13 @@ import co.electriccoin.zcash.ui.common.model.AccountNameLimit
+@@ -7,0 +14 @@ import co.electriccoin.zcash.ui.common.model.AccountNameLimit
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -14,0 +21 @@ import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositor
+@@ -14,0 +22 @@ import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositor
 +import co.electriccoin.zcash.ui.common.repository.PendingViewOnlyImport
-@@ -18,0 +26,2 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToColorPickerUseCase
+@@ -18,0 +27,2 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToColorPickerUseCase
 +import co.electriccoin.zcash.ui.screen.connecthw.CommittedEnrollmentBirthday
 +import kotlinx.coroutines.CoroutineStart
-@@ -44,0 +54,2 @@ internal class NameVKVM(
+@@ -44,0 +55,2 @@ internal class NameVKVM(
 +    private val appAccess: AppAccessSession,
 +    private val sourceEntryId: String? = null,
-@@ -45,0 +57,4 @@ internal class NameVKVM(
+@@ -45,0 +58,4 @@ internal class NameVKVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
-@@ -55,0 +71,2 @@ internal class NameVKVM(
+@@ -50 +66,3 @@ internal class NameVKVM(
+-    private val importLce = mutableLce<Unit>()
++    private val importLce = mutableLce<Unit>().also {
++        it.retireErrorsWhen(navigationRouter.enrollmentActionChanges(sourceEntryId, appAccess))
++    }
+@@ -55,0 +74,2 @@ internal class NameVKVM(
 +    private var leaving = false
 +
-@@ -61,2 +78,11 @@ internal class NameVKVM(
+@@ -61,2 +81,12 @@ internal class NameVKVM(
 -        combine(isAccountNameTaken.observe(name), color, importLce.state) { check, color, lce ->
 -            createState(check.name, color, isDuplicate = check.isTaken, isImporting = lce.loading)
 +        combine(
-+            isAccountNameTaken.observe(name), color, importLce.state, pendingImportRepository.pendingImport
++            isAccountNameTaken.observeWithReadiness(name), color, importLce.state, pendingImportRepository.pendingImport
 +        ) { check, color, lce, pending ->
 +            val approved = pending?.takeIf { it.importedAccount != null }
 +            createState(
 +                approved?.name ?: check.name,
 +                if (approved != null) approved.color else color,
 +                isDuplicate = approved == null && check.isTaken,
++                canValidateName = approved != null || check.isReady,
 +                isImporting = lce.loading,
 +                committedBirthday = approved?.committedBirthday,
 +            )
-@@ -68 +94,4 @@ internal class NameVKVM(
+@@ -68 +98,5 @@ internal class NameVKVM(
 -                        content = createState(name.value, color.value, isDuplicate = false, isImporting = false)
 +                        content = createState(
 +                            name.value, color.value, isDuplicate = false, isImporting = false,
++                            canValidateName = false,
 +                            committedBirthday = pendingImportRepository.get()?.committedBirthday,
 +                        )
-@@ -74 +103 @@ internal class NameVKVM(
+@@ -74 +108 @@ internal class NameVKVM(
 -            navigationRouter.backToRoot()
 +            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -82,0 +112 @@ internal class NameVKVM(
+@@ -81,0 +116 @@ internal class NameVKVM(
++        canValidateName: Boolean,
+@@ -82,0 +118 @@ internal class NameVKVM(
 +        committedBirthday: CommittedEnrollmentBirthday?,
-@@ -87,0 +118 @@ internal class NameVKVM(
+@@ -86,0 +123 @@ internal class NameVKVM(
++        canValidateName = canValidateName,
+@@ -87,0 +125 @@ internal class NameVKVM(
 +        committedBirthday = committedBirthday,
-@@ -90 +121 @@ internal class NameVKVM(
+@@ -90 +128 @@ internal class NameVKVM(
 -        onContinueClick = ::onContinueClick,
-+        onContinueClick = { onContinueClick(committedBirthday) },
-@@ -95,0 +127 @@ internal class NameVKVM(
++        onContinueClick = { onContinueClick(name, color, committedBirthday) },
+@@ -95,0 +134 @@ internal class NameVKVM(
 +            if (leaving || pendingImportRepository.get()?.importedAccount != null) return@guardLoading
-@@ -99 +131 @@ internal class NameVKVM(
+@@ -99 +138 @@ internal class NameVKVM(
 -                    navigateToColorPicker(color.value).collect { picked -> color.update { picked } }
 +                    navigateToColorPicker(color.value, sourceEntryId).collect { picked -> color.update { picked } }
-@@ -105 +137,3 @@ internal class NameVKVM(
+@@ -105 +144,3 @@ internal class NameVKVM(
 -            name.update { AccountNameLimit.cap(value) }
 +            if (!leaving && pendingImportRepository.get()?.importedAccount == null) {
 +                name.update { AccountNameLimit.cap(value) }
 +            }
-@@ -112 +146 @@ internal class NameVKVM(
+@@ -112 +153,5 @@ internal class NameVKVM(
 -    private fun onContinueClick() =
-+    private fun onContinueClick(committedBirthday: CommittedEnrollmentBirthday?) =
-@@ -114 +148,9 @@ internal class NameVKVM(
++    private fun onContinueClick(
++        displayedName: String,
++        displayedColor: Color?,
++        committedBirthday: CommittedEnrollmentBirthday?,
++    ) =
+@@ -114,2 +159,10 @@ internal class NameVKVM(
 -            if (continueJob?.isActive == true) return@guardLoading
+-            val normalized = AccountNameLimit.normalize(name.value)
 +            if (leaving || continueJob?.isActive == true) return@guardLoading
 +            val pending = pendingImportRepository.get()
 +            if (pending == null) {
@@ -27446,9 +27471,10 @@ index a958b4ec7..61c2244d8 100644
 +                return@guardLoading
 +            }
 +            if (pending.committedBirthday != committedBirthday) return@guardLoading
-@@ -116,0 +159 @@ internal class NameVKVM(
++            val normalized = AccountNameLimit.normalize(displayedName)
+@@ -116,0 +170 @@ internal class NameVKVM(
 +            val permitsEntry = navigationRouter.captureEnrollmentAction(sourceEntryId, appAccess) ?: return@guardLoading
-@@ -119,4 +162,3 @@ internal class NameVKVM(
+@@ -119,4 +173,3 @@ internal class NameVKVM(
 -                    if (isAccountNameTaken(normalized)) return@launch
 -                    val pending = pendingImportRepository.get()
 -                    if (pending?.birthday == null) {
@@ -27456,39 +27482,44 @@ index a958b4ec7..61c2244d8 100644
 +                    if (!permitsEntry() || pendingImportRepository.get() !== pending) return@launch
 +                    if (pending.birthday == null) {
 +                        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -125,2 +167,2 @@ internal class NameVKVM(
+@@ -125,2 +178,2 @@ internal class NameVKVM(
 -                    pendingImportRepository.set(pending.copy(name = normalized, color = color.value))
 -                    importLce.execute {
-+                    if (!approveImportName(pending, normalized, permitsEntry)) return@launch
++                    if (!approveImportName(pending, normalized, displayedColor, permitsEntry)) return@launch
 +                    importLce.execute(permitsRetry = permitsEntry) {
-@@ -128 +170 @@ internal class NameVKVM(
+@@ -128 +181 @@ internal class NameVKVM(
 -                            importViewOnlyAccount()
 +                            importViewOnlyAccount(sourceEntryId, permitsEntry)
-@@ -130 +172 @@ internal class NameVKVM(
+@@ -130 +183 @@ internal class NameVKVM(
 -                            navigationRouter.backToRoot()
 +                            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -136,5 +178,11 @@ internal class NameVKVM(
+@@ -136,5 +189,16 @@ internal class NameVKVM(
 -    /**
 -     * Returns to the birthday screen underneath, which still needs the pending key and birthday, so
 -     * both are kept; the name and the colour are dropped, since they are only stored on Continue.
 -     * Ignored while the import runs.
 -     */
-+    private suspend fun approveImportName(
++    private fun approveImportName(
 +        pending: PendingViewOnlyImport,
 +        normalized: String,
++        displayedColor: Color?,
 +        permitsEntry: () -> Boolean,
-+    ): Boolean {
-+        if (pending.importedAccount != null) return permitsEntry()
-+        val approved = pending.copy(name = normalized, color = color.value)
-+        return !isAccountNameTaken(normalized) && permitsEntry() && pendingImportRepository.replace(pending, approved)
++    ): Boolean = when {
++        pending.importedAccount != null -> permitsEntry()
++        normalized != AccountNameLimit.normalize(name.value) || displayedColor != color.value -> false
++        else -> {
++            val check = isAccountNameTaken.checkCurrent(normalized)
++            check.isReady && !check.isTaken && permitsEntry() &&
++                pendingImportRepository.replace(pending, pending.copy(name = normalized, color = displayedColor))
++        }
 +    }
 +
 +    /** Returns to the birthday screen, retaining any import the SDK has already completed. */
-@@ -143 +191,2 @@ internal class NameVKVM(
+@@ -143 +207,2 @@ internal class NameVKVM(
 -            colorPickerJob?.cancel()
 +            if (leaving) return@guardLoading
 +            leaving = true
-@@ -145 +194,6 @@ internal class NameVKVM(
+@@ -145 +210,6 @@ internal class NameVKVM(
 -            navigationRouter.back()
 +            viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
 +                leaving = navigationRouter.commitFrom(sourceEntryId) {
@@ -28855,10 +28886,10 @@ index 3b9ca0b94..668e2d83e 100644
 +                        onPasteClick = { text = KEY },
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/NameVKFinalizationCaptureTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/NameVKFinalizationCaptureTest.kt
 new file mode 100644
-index 000000000..99de90350
+index 000000000..3f88281e5
 --- /dev/null
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/NameVKFinalizationCaptureTest.kt
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,203 @@
 +package co.electriccoin.zcash.ui.screen.viewingkey
 +
 +import android.graphics.Bitmap
@@ -28911,6 +28942,34 @@ index 000000000..99de90350
 +class NameVKFinalizationCaptureTest {
 +    @get:Rule
 +    val compose = createAndroidComposeRule<ComponentActivity>()
++
++    @Test
++    fun nameIsEditableWhileContinueWaitsForAccountNames() {
++        val ready = mutableStateOf(false)
++        compose.setContent {
++            ZcashTheme {
++                NameVKView(
++                    NameVKState.create(
++                        name = "Vault",
++                        color = null,
++                        isDuplicate = false,
++                        isImporting = false,
++                        canValidateName = ready.value,
++                        onAvatarEditClick = {},
++                        onValueChange = {},
++                        onContinueClick = {},
++                        onBack = {},
++                    )
++                )
++            }
++        }
++        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
++            .assertIsDisplayed().assertIsEnabled()
++        val proceed = compose.onNodeWithTag(NameVKTag.CONTINUE_BUTTON).performScrollTo()
++        proceed.assertIsDisplayed().assertIsNotEnabled()
++        compose.runOnIdle { ready.value = true }
++        proceed.assertIsEnabled()
++    }
 +
 +    // Keep the existing JUnit case identity for the regular theme rerun.
 +    @Test
@@ -29035,7 +29094,7 @@ index 000000000..99de90350
 +    }
 +}
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/NameVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/NameVKVMTest.kt
-index 5faf35c95..7621284c8 100644
+index 5faf35c95..9f7976292 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/NameVKVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/NameVKVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.viewingkey
@@ -29064,9 +29123,11 @@ index 5faf35c95..7621284c8 100644
 +import co.electriccoin.zcash.viewingkey.ViewOnlyAccountImporterImpl
 @@ -25,0 +42 @@ import io.mockk.coVerify
 +import io.mockk.coVerifyOrder
-@@ -40,0 +58 @@ import kotlinx.coroutines.test.setMain
+@@ -32,0 +50 @@ import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.map
+@@ -40,0 +59 @@ import kotlinx.coroutines.test.setMain
 +import java.util.Base64
-@@ -51,13 +68,0 @@ import kotlin.test.assertTrue
+@@ -51,13 +69,0 @@ import kotlin.test.assertTrue
 -/**
 - * The name is capped at twelve characters as it is typed, the counter follows it, and Continue needs
 - * a name that is not blank. Naming is the last step: Continue stores the trimmed name and the picked
@@ -29080,7 +29141,7 @@ index 5faf35c95..7621284c8 100644
 - * so under the field, never next to another name, and Continue checks the name again when tapped.
 - * The keyboard's Done key continues only while Continue is enabled.
 - */
-@@ -65,46 +70 @@ import kotlin.test.assertTrue
+@@ -65,46 +71 @@ import kotlin.test.assertTrue
 -class NameVKVMTest {
 -    private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
 -
@@ -29128,19 +29189,44 @@ index 5faf35c95..7621284c8 100644
 -    }
 -
 +internal class NameVKVMTest : NameVKVMFixture() {
-@@ -197 +157 @@ class NameVKVMTest {
+@@ -197 +158 @@ class NameVKVMTest {
 -            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
 +            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
-@@ -225 +185 @@ class NameVKVMTest {
+@@ -225 +186 @@ class NameVKVMTest {
 -            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
 +            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
-@@ -282 +242 @@ class NameVKVMTest {
+@@ -247,0 +209,24 @@ class NameVKVMTest {
++    @Test
++    fun typedNameStaysVisibleWhileAccountsLoadAndOnlyUniqueNamesCanContinue() = runTest {
++        accounts.value = null
++        val vm = vm()
++        collect(vm)
++        type(vm, "Vault")
++
++        assertEquals("Vault", vm.content().nameField.field.value.text())
++        assertTrue(vm.content().nameField.field.isEnabled)
++        assertFalse(vm.content().continueButton.isEnabled)
++        vm.content().continueButton.onClick()
++        runCurrent()
++        assertEquals(pending(), repository.get())
++
++        accounts.value = listOf(ViewOnlyAccountFixtures.viewOnly(customName = "Vault"))
++        runCurrent()
++        assertEquals("Vault", vm.content().nameField.field.value.text())
++        assertNotNull(vm.content().nameField.field.error)
++        assertFalse(vm.content().continueButton.isEnabled)
++        type(vm, "New Vault")
++        assertNull(vm.content().nameField.field.error)
++        assertTrue(vm.content().continueButton.isEnabled)
++    }
++
+@@ -282 +267 @@ class NameVKVMTest {
 -            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
 +            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
-@@ -305 +265 @@ class NameVKVMTest {
+@@ -305 +290 @@ class NameVKVMTest {
 -            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
 +            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
-@@ -323 +283,112 @@ class NameVKVMTest {
+@@ -323 +308,67 @@ class NameVKVMTest {
 -            coVerify(exactly = 1) { importViewOnlyAccount.invoke() }
 +            coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
 +        }
@@ -29209,8 +29295,7 @@ index 5faf35c95..7621284c8 100644
 +            runCurrent()
 +
 +            assertEquals(Color(PICKED), vm.content().avatarColor())
-+        }
-+
+@@ -325,0 +377,126 @@ class NameVKVMTest {
 +    @Test
 +    fun theAvatarFollowsLivePicksAndKeepsTheLastOneWhenThePickerCloses() =
 +        runTest {
@@ -29248,24 +29333,47 @@ index 5faf35c95..7621284c8 100644
 +@OptIn(ExperimentalCoroutinesApi::class)
 +internal class NameVKImportVMTest : NameVKVMFixture() {
 +    @Test
-+    fun relockWhileAccountNamesRefreshRequiresAFreshContinueTap() = runTest {
++    fun relockRetiresAnOldImportErrorAndKeepsThePendingKey() = runTest {
++        var failures = 1
++        importAnswer = { if (failures-- > 0) throw ViewOnlyAccountImportException() }
++        every { appAccess.captureCurrentGrant() } answers {
++            val original = grants.value
++            val permits = { original == grants.value }
++            permits
++        }
++        val vm = vm()
++        collect(vm)
++        type(vm, "Vault")
++        vm.content().continueButton.onClick()
++        runCurrent()
++        val stale = assertIs<LceError.BottomSheet>(vm.state.value.error)
++
++        grants.value++
++        runCurrent()
++        assertNull(vm.state.value.error)
++        stale.state.primaryAction.onClick()
++        runCurrent()
++        coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
++        assertEquals(pending(name = "Vault"), repository.get())
++
++        vm.content().continueButton.onClick()
++        runCurrent()
++        coVerify(exactly = 2) { importViewOnlyAccount.invoke(any(), any()) }
++    }
++
++    @Test
++    fun relockAfterContinueAndBeforeImportRequiresAFreshTap() = runTest {
 +        var grant = 1
 +        every { appAccess.captureCurrentGrant() } answers {
 +            val original = grant
 +            val permits = { original == grant }
 +            permits
-@@ -324,0 +396,20 @@ class NameVKVMTest {
++        }
 +        val vm = vm()
 +        collect(vm)
 +        type(vm, "Vault")
-+        val previousAccounts = accounts.value
-+        accounts.value = null
-+        runCurrent()
-+
 +        vm.content().continueButton.onClick()
-+        runCurrent()
 +        grant++
-+        accounts.value = previousAccounts
 +        runCurrent()
 +
 +        assertEquals(pending(), repository.get())
@@ -29275,22 +29383,61 @@ index 5faf35c95..7621284c8 100644
 +        assertEquals(pending(name = "Vault"), repository.get())
 +        coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
 +    }
-@@ -347 +438 @@ class NameVKVMTest {
++
++    @Test
++    fun aTapFromBeforeAccountsReloadDoesNotStartAnImportWhenTheyReturn() = runTest {
++        val vm = vm()
++        collect(vm)
++        type(vm, "Vault")
++        val previousContinue = vm.content().continueButton
++        val previousAccounts = accounts.value
++        accounts.value = null
++        runCurrent()
++        previousContinue.onClick()
++        runCurrent()
++
++        accounts.value = previousAccounts
++        runCurrent()
++        assertEquals(pending(), repository.get())
++        coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
++        assertTrue(vm.content().continueButton.isEnabled)
++        vm.content().continueButton.onClick()
++        runCurrent()
++        coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
++    }
++
++    @Test
++    fun continueFromAnEarlierNameCannotSubmitTheEditedName() = runTest {
++        val vm = vm()
++        collect(vm)
++        type(vm, "Vault")
++        val previousContinue = vm.content().continueButton
++        type(vm, "New Vault")
++        previousContinue.onClick()
++        runCurrent()
++        assertEquals(pending(), repository.get())
++        coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
++        vm.content().continueButton.onClick()
++        runCurrent()
++        assertEquals(pending(name = "New Vault"), repository.get())
++    }
++
+@@ -347 +524 @@ class NameVKVMTest {
 -            coVerify(exactly = 1) { importViewOnlyAccount.invoke() }
 +            coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
-@@ -378 +469 @@ class NameVKVMTest {
+@@ -378 +555 @@ class NameVKVMTest {
 -            coVerify(exactly = 1) { importViewOnlyAccount.invoke() }
 +            coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
-@@ -397 +488 @@ class NameVKVMTest {
+@@ -397 +574 @@ class NameVKVMTest {
 -            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
 +            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
-@@ -415 +506 @@ class NameVKVMTest {
+@@ -415 +592 @@ class NameVKVMTest {
 -            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
 +            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
-@@ -463 +554 @@ class NameVKVMTest {
+@@ -463 +640 @@ class NameVKVMTest {
 -            coVerify(exactly = 2) { importViewOnlyAccount.invoke() }
 +            coVerify(exactly = 2) { importViewOnlyAccount.invoke(any(), any()) }
-@@ -467,0 +559,74 @@ class NameVKVMTest {
+@@ -467,0 +645,74 @@ class NameVKVMTest {
 +    @Test
 +    fun backFromNameCanFinishTheCommittedImportAfterSelectionCommitFailed() = runTest {
 +        val previous = ViewOnlyAccountFixtures.zodlUuid
@@ -29365,7 +29512,7 @@ index 5faf35c95..7621284c8 100644
 +        }
 +    }
 +
-@@ -544,12 +709,11 @@ class NameVKVMTest {
+@@ -544,12 +795,11 @@ class NameVKVMTest {
 -    fun backReturnsToTheBirthdayAndKeepsThePendingKeyAndBirthday() =
 -        runTest {
 -            val vm = vm()
@@ -29389,7 +29536,7 @@ index 5faf35c95..7621284c8 100644
 +            val forward = assertIs<NavigationCommand.Forward>(owned.buildCommand())
 +            pickerRequests.addAll(forward.routes.filterIsInstance<ColorPickerArgs>())
 +            owned.acknowledge(true)
-@@ -556,0 +721,14 @@ class NameVKVMTest {
+@@ -556,0 +807,14 @@ class NameVKVMTest {
 +        every { navigationRouter.custom(any()) } answers {
 +            val command = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(top)
 +            if (command != null) {
@@ -29404,7 +29551,7 @@ index 5faf35c95..7621284c8 100644
 +        collect(vm)
 +        openPicker(vm)
 +        val picker = pickerRequests.single()
-@@ -558,4 +736,9 @@ class NameVKVMTest {
+@@ -558,4 +822,9 @@ class NameVKVMTest {
 -    @Test
 -    fun withoutAPendingKeyTheFlowReturnsToTheRoot() =
 -        runTest {
@@ -29418,11 +29565,11 @@ index 5faf35c95..7621284c8 100644
 +        navigateToColorPicker.onClosed(picker)
 +        runCurrent()
 +        assertEquals(picked, vm.content().avatarColor())
-@@ -563 +746,2 @@ class NameVKVMTest {
+@@ -563 +832,2 @@ class NameVKVMTest {
 -            vm()
 +        type(vm, "Vault")
 +        assertEquals("Vault", vm.content().nameField.field.value.text())
-@@ -565,2 +749,8 @@ class NameVKVMTest {
+@@ -565,2 +835,8 @@ class NameVKVMTest {
 -            verify(exactly = 1) { navigationRouter.backToRoot() }
 -        }
 +        top = nameEntry
@@ -29433,13 +29580,13 @@ index 5faf35c95..7621284c8 100644
 +        assertEquals("Vault", vm.content().nameField.field.value.text())
 +        verify(exactly = 0) { navigationRouter.back() }
 +    }
-@@ -569 +759 @@ class NameVKVMTest {
+@@ -569 +845 @@ class NameVKVMTest {
 -    fun aPickedColorShowsOnTheAvatarAndContinueKeepsItWithThePendingImport() =
 +    fun backReturnsToTheBirthdayAndKeepsThePendingKeyAndBirthday() =
-@@ -573 +763 @@ class NameVKVMTest {
+@@ -573 +849 @@ class NameVKVMTest {
 -            assertNull(vm.content().avatarColor())
 +            type(vm, "Vault")
-@@ -575,6 +765 @@ class NameVKVMTest {
+@@ -575,6 +851 @@ class NameVKVMTest {
 -            openPicker(vm)
 -            val request = pickerRequests.single()
 -            assertNull(request.initialArgb)
@@ -29447,9 +29594,9 @@ index 5faf35c95..7621284c8 100644
 -            navigateToColorPicker.onClosed(request)
 -            runCurrent()
 +            vm.content().onBack()
-@@ -582 +766,0 @@ class NameVKVMTest {
+@@ -582 +852,0 @@ class NameVKVMTest {
 -            assertEquals(Color(PICKED), vm.content().avatarColor())
-@@ -584,9 +768,3 @@ class NameVKVMTest {
+@@ -584,9 +854,3 @@ class NameVKVMTest {
 -
 -            type(vm, "Savings")
 -            vm
@@ -29462,9 +29609,9 @@ index 5faf35c95..7621284c8 100644
 +            verify(exactly = 1) { navigationRouter.back() }
 +            verify(exactly = 0) { navigationRouter.backToRoot() }
 +            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
-@@ -593,0 +772 @@ class NameVKVMTest {
+@@ -593,0 +858 @@ class NameVKVMTest {
 +}
-@@ -595,6 +774,4 @@ class NameVKVMTest {
+@@ -595,6 +860,8 @@ class NameVKVMTest {
 -    @Test
 -    fun theColorOfThePendingImportShowsWhenTheScreenOpensAgain() =
 -        runTest {
@@ -29473,18 +29620,22 @@ index 5faf35c95..7621284c8 100644
 -            collect(vm)
 +@OptIn(ExperimentalCoroutinesApi::class)
 +internal abstract class NameVKVMFixture {
-+    protected val appAccess = mockk<AppAccessSession> { every { captureCurrentGrant() } returns { true } }
++    protected val grants = MutableStateFlow(0)
++    protected val appAccess = mockk<AppAccessSession> {
++        every { captureCurrentGrant() } returns { true }
++        every { grantChanges() } returns grants.map { }
++    }
 +    protected val navigationRouter = mockk<NavigationRouter>(relaxed = true)
-@@ -602 +779,5 @@ class NameVKVMTest {
+@@ -602 +869,5 @@ class NameVKVMTest {
 -            assertEquals(Color(PICKED), vm.content().avatarColor())
 +    protected val pickerRequests = mutableListOf<ColorPickerArgs>()
 +
 +    protected val pickerRouter = mockk<NavigationRouter>(relaxed = true) {
 +        every { forward(*anyVararg()) } answers {
 +            (args[0] as Array<*>).filterIsInstance<ColorPickerArgs>().forEach { pickerRequests.add(it) }
-@@ -603,0 +785 @@ class NameVKVMTest {
+@@ -603,0 +875 @@ class NameVKVMTest {
 +    }
-@@ -605,9 +787 @@ class NameVKVMTest {
+@@ -605,9 +877 @@ class NameVKVMTest {
 -    @Test
 -    fun aPickerClosedWithoutAPickKeepsTheColorAndReopensWithIt() =
 -        runTest {
@@ -29495,7 +29646,7 @@ index 5faf35c95..7621284c8 100644
 -            navigateToColorPicker.onClosed(pickerRequests.last())
 -            runCurrent()
 +    protected val navigateToColorPicker = NavigateToColorPickerUseCase(pickerRouter)
-@@ -615,5 +789,4 @@ class NameVKVMTest {
+@@ -615,5 +879,4 @@ class NameVKVMTest {
 -            openPicker(vm)
 -            val second = pickerRequests.last()
 -            assertEquals(Color(PICKED), Color(assertNotNull(second.initialArgb)))
@@ -29505,11 +29656,11 @@ index 5faf35c95..7621284c8 100644
 +        MutableStateFlow<List<WalletAccount>?>(
 +            listOf(ViewOnlyAccountFixtures.zodl(), ViewOnlyAccountFixtures.viewOnly(customName = "Keystone"))
 +        )
-@@ -621,2 +794 @@ class NameVKVMTest {
+@@ -621,2 +884 @@ class NameVKVMTest {
 -            assertEquals(Color(PICKED), vm.content().avatarColor())
 -        }
 +    private val isAccountNameTaken = ViewOnlyAccountFixtures.isAccountNameTaken(accounts)
-@@ -624,7 +796 @@ class NameVKVMTest {
+@@ -624,7 +886 @@ class NameVKVMTest {
 -    @Test
 -    fun theAvatarFollowsLivePicksAndKeepsTheLastOneWhenThePickerCloses() =
 -        runTest {
@@ -29518,24 +29669,24 @@ index 5faf35c95..7621284c8 100644
 -            openPicker(vm)
 -            val request = pickerRequests.single()
 +    protected val walletEnrollment = ViewOnlyAccountFixtures.enrollmentAccess()
-@@ -632,3 +798 @@ class NameVKVMTest {
+@@ -632,3 +888 @@ class NameVKVMTest {
 -            navigateToColorPicker.onPicked(Color(OTHER), request)
 -            runCurrent()
 -            assertEquals(Color(OTHER), vm.content().avatarColor())
 +    protected val repository = ViewOnlyPendingImportRepositoryImpl().apply { set(pending()) }
-@@ -636,4 +800 @@ class NameVKVMTest {
+@@ -636,4 +890 @@ class NameVKVMTest {
 -            navigateToColorPicker.onPicked(Color(PICKED), request)
 -            navigateToColorPicker.onClosed(request)
 -            runCurrent()
 -            assertEquals(Color(PICKED), vm.content().avatarColor())
 +    protected var importAnswer: suspend () -> Unit = {}
-@@ -641,2 +802,3 @@ class NameVKVMTest {
+@@ -641,2 +892,3 @@ class NameVKVMTest {
 -            openPicker(vm)
 -            assertEquals(2, pickerRequests.size)
 +    protected val importViewOnlyAccount =
 +        mockk<ImportViewOnlyAccountUseCase> {
 +            coEvery { this@mockk.invoke(any(), any()) } coAnswers { importAnswer() }
-@@ -645,5 +807,6 @@ class NameVKVMTest {
+@@ -645,5 +897,6 @@ class NameVKVMTest {
 -    @Test
 -    fun aSecondTapWhileThePickerIsOpenOpensNothing() =
 -        runTest {
@@ -29547,36 +29698,36 @@ index 5faf35c95..7621284c8 100644
 +            sendEmail = mockk(relaxed = true),
 +            viewOnlyContent = mockk(relaxed = true),
 +        )
-@@ -651,2 +814,4 @@ class NameVKVMTest {
+@@ -651,2 +904,4 @@ class NameVKVMTest {
 -            openPicker(vm)
 -            openPicker(vm)
 +    @BeforeTest
 +    fun setUp() {
 +        Dispatchers.setMain(StandardTestDispatcher())
 +    }
-@@ -654,2 +819,4 @@ class NameVKVMTest {
+@@ -654,2 +909,4 @@ class NameVKVMTest {
 -            assertEquals(1, pickerRequests.size)
 -        }
 +    @AfterTest
 +    fun tearDown() {
 +        Dispatchers.resetMain()
 +    }
-@@ -657 +824 @@ class NameVKVMTest {
+@@ -657 +914 @@ class NameVKVMTest {
 -    private fun NameVKState.avatarColor() =
 +    protected fun NameVKState.avatarColor() =
-@@ -660 +827 @@ class NameVKVMTest {
+@@ -660 +917 @@ class NameVKVMTest {
 -    private fun TestScope.openPicker(vm: NameVKVM) {
 +    protected fun TestScope.openPicker(vm: NameVKVM) {
-@@ -669 +836 @@ class NameVKVMTest {
+@@ -669 +926 @@ class NameVKVMTest {
 -    private fun TestScope.pickColor(
 +    protected fun TestScope.pickColor(
-@@ -680 +847 @@ class NameVKVMTest {
+@@ -680 +937 @@ class NameVKVMTest {
 -    private fun NameVKVM.content() = assertNotNull(state.value.content)
 +    protected fun NameVKVM.content() = assertNotNull(state.value.content)
-@@ -682 +849 @@ class NameVKVMTest {
+@@ -682 +939 @@ class NameVKVMTest {
 -    private fun pending(
 +    protected fun pending(
-@@ -685,3 +852,9 @@ class NameVKVMTest {
+@@ -685,3 +942,9 @@ class NameVKVMTest {
 -    ) = PendingViewOnlyImport(ufvk = UFVK, name = name, color = color, birthday = BIRTHDAY)
 -
 -    private fun TestScope.type(
@@ -29589,25 +29740,25 @@ index 5faf35c95..7621284c8 100644
 +    )
 +
 +    protected fun TestScope.type(
-@@ -698 +871,4 @@ class NameVKVMTest {
+@@ -698 +961,4 @@ class NameVKVMTest {
 -    private fun vm() =
 +    protected fun vm(
 +        importer: ImportViewOnlyAccountUseCase = importViewOnlyAccount,
 +        sourceEntryId: String? = null,
 +    ) =
-@@ -704 +880 @@ class NameVKVMTest {
+@@ -704 +970 @@ class NameVKVMTest {
 -            importViewOnlyAccount = importViewOnlyAccount,
 +            importViewOnlyAccount = importer,
-@@ -705,0 +882,2 @@ class NameVKVMTest {
+@@ -705,0 +972,2 @@ class NameVKVMTest {
 +            appAccess = appAccess,
 +            sourceEntryId = sourceEntryId,
-@@ -708 +886 @@ class NameVKVMTest {
+@@ -708 +976 @@ class NameVKVMTest {
 -    private fun TestScope.collect(vm: NameVKVM) {
 +    protected fun TestScope.collect(vm: NameVKVM) {
-@@ -713 +891 @@ class NameVKVMTest {
+@@ -713 +981 @@ class NameVKVMTest {
 -    private fun StringResource.text() = (this as StringResource.ByString).value
 +    protected fun StringResource.text() = (this as StringResource.ByString).value
-@@ -715 +893,18 @@ class NameVKVMTest {
+@@ -715 +983,18 @@ class NameVKVMTest {
 -    private fun StringResource.args() = (this as StringResource.ByResource).args.toList()
 +    protected fun StringResource.args() = (this as StringResource.ByResource).args.toList()
 +}
@@ -29627,7 +29778,7 @@ index 5faf35c95..7621284c8 100644
 +    val preferences = mockk<SharedPreferences> {
 +        every { getString("selected_account_uuid", null) } answers { cached }
 +    }
-@@ -717,5 +912,18 @@ class NameVKVMTest {
+@@ -717,5 +1002,18 @@ class NameVKVMTest {
 -    private companion object {
 -        const val UFVK = "uview1namefixture"
 -        const val PICKED = 0x80BE38F3
@@ -52204,10 +52355,10 @@ index d3bb1ef01..7441e84b5 100644
 -    const val WHATS_NEW = "whats_new"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt
 new file mode 100644
-index 000000000..8fb806bf1
+index 000000000..19277103f
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,53 @@
 +package co.electriccoin.zcash.ui
 +
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -52215,6 +52366,8 @@ index 000000000..8fb806bf1
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.merge
 +
 +fun NavigationRouter.isForegroundAtEntry(sourceEntryId: String?): Boolean =
 +    sourceEntryId == null || activeEntry.value?.let { it.id == sourceEntryId && it.hostResumed } == true
@@ -52236,6 +52389,9 @@ index 000000000..8fb806bf1
 +    if (!permits() || !ownsSource) return null
 +    return { permits() && isAtActivation(entry, continuousForeground = true) }
 +}
++
++fun NavigationRouter.enrollmentActionChanges(sourceEntryId: String?, access: AppAccessSession): Flow<Unit> =
++    if (sourceEntryId == null) access.grantChanges() else merge(access.grantChanges(), activeEntry.map { })
 +
 +/** Waits for the owning entry after a system activity returns, or stops when that entry is replaced. */
 +suspend fun NavigationRouter.awaitForegroundAtEntry(sourceEntryId: String?): Boolean =
@@ -65890,21 +66046,22 @@ index 572bbb6b4..000000000
 -        is SubmitResult.Error -> null
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
-index a2a749ea9..7deb6062a 100644
+index a2a749ea9..3256403c6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
 -import cash.z.ecc.android.sdk.exception.InitializeException
 @@ -4,0 +4 @@ import cash.z.ecc.android.sdk.model.BlockHeight
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -5,0 +6,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -5,0 +6,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.captureEnrollmentAction
++import co.electriccoin.zcash.ui.enrollmentActionChanges
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -6,0 +9 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
+@@ -6,0 +10 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -9,0 +13 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyAccountImporter
+@@ -9,0 +14 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyAccountImporter
 +import co.electriccoin.zcash.ui.screen.connecthw.CommittedEnrollmentBirthday
-@@ -10,0 +15,10 @@ import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
+@@ -10,0 +16,10 @@ import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
 +import co.electriccoin.zcash.ui.screen.connecthw.KeystoneEnrollmentSession
 +import co.electriccoin.zcash.ui.screen.connectkeystone.connected.KeystoneConnectedArgs
 +import co.electriccoin.zcash.ui.screen.keepopen.KeepOpenArgs
@@ -65915,29 +66072,32 @@ index a2a749ea9..7deb6062a 100644
 +import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.sync.withLock
-@@ -17 +31 @@ class CreateHWWalletAccountUseCase(
+@@ -17 +32 @@ class CreateHWWalletAccountUseCase(
 -    private val parseKeystoneUrToZashiAccounts: ParseKeystoneUrToZashiAccountsUseCase,
 +    private val keystoneSession: KeystoneEnrollmentSession,
-@@ -21,0 +36 @@ class CreateHWWalletAccountUseCase(
+@@ -21,0 +37 @@ class CreateHWWalletAccountUseCase(
 +    private val appAccess: AppAccessSession,
-@@ -22,0 +38,3 @@ class CreateHWWalletAccountUseCase(
+@@ -22,0 +39,6 @@ class CreateHWWalletAccountUseCase(
 +    internal fun captureAction(sourceEntryId: String?) =
 +        navigationRouter.captureEnrollmentAction(sourceEntryId, appAccess)
 +
-@@ -24,4 +42 @@ class CreateHWWalletAccountUseCase(
++    internal fun actionChanges(sourceEntryId: String?) =
++        navigationRouter.enrollmentActionChanges(sourceEntryId, appAccess)
++
+@@ -24,4 +46 @@ class CreateHWWalletAccountUseCase(
 -     * Whether [enrollment] still carries what the import needs. A Ledger pairing and a pending
 -     * view-only key live in memory only and are gone after process death; a Keystone UR travels in
 -     * the route but can be unusable. Either way the screens have nothing to offer, and send the user back to the root
 -     * instead of a form that cannot be submitted.
 +     * Pending account data is held in memory and expires when the process ends.
-@@ -32,5 +47 @@ class CreateHWWalletAccountUseCase(
+@@ -32,5 +51 @@ class CreateHWWalletAccountUseCase(
 -                try {
 -                    parseKeystoneUrToZashiAccounts(enrollment.ur).accounts.isNotEmpty()
 -                } catch (_: InvalidKeystoneSignInQRException) {
 -                    false
 -                }
 +                keystoneSession.resolve(enrollment.sessionId)?.accounts?.isNotEmpty() == true
-@@ -47,0 +59,41 @@ class CreateHWWalletAccountUseCase(
+@@ -47,0 +63,41 @@ class CreateHWWalletAccountUseCase(
 +    fun committedBirthday(enrollment: HWWalletEnrollment): CommittedEnrollmentBirthday? =
 +        when (enrollment) {
 +            is HWWalletEnrollment.Keystone ->
@@ -65979,28 +66139,28 @@ index a2a749ea9..7deb6062a 100644
 +        }
 +    }
 +
-@@ -57 +109,3 @@ class CreateHWWalletAccountUseCase(
+@@ -57 +113,3 @@ class CreateHWWalletAccountUseCase(
 -        birthday: BlockHeight?
 +        birthday: BlockHeight?,
 +        sourceEntryId: String? = null,
 +        permitsEntry: () -> Boolean = { true },
-@@ -58,0 +113 @@ class CreateHWWalletAccountUseCase(
+@@ -58,0 +117 @@ class CreateHWWalletAccountUseCase(
 +        if (!permitsEntry() || committedBirthday(enrollment)?.let { it.height != birthday } == true) return
-@@ -61,3 +116 @@ class CreateHWWalletAccountUseCase(
+@@ -61,3 +120 @@ class CreateHWWalletAccountUseCase(
 -                val accounts = parseKeystoneUrToZashiAccounts(enrollment.ur)
 -                val account = accounts.accounts.firstOrNull() ?: throw InitializeException.NoAccountLoaded
 -                createKeystoneAccount(accounts, account, birthday)
 +                importKeystone(enrollment.sessionId, birthday, sourceEntryId, permitsEntry)
-@@ -68 +121 @@ class CreateHWWalletAccountUseCase(
+@@ -68 +125 @@ class CreateHWWalletAccountUseCase(
 -                    ledgerAccountImporter.importAccount(birthday)
 +                    ledgerAccountImporter.importAccount(birthday, sourceEntryId, permitsEntry)
-@@ -70 +123 @@ class CreateHWWalletAccountUseCase(
+@@ -70 +127 @@ class CreateHWWalletAccountUseCase(
 -                    navigationRouter.backToRoot()
 +                    navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -76 +129 @@ class CreateHWWalletAccountUseCase(
+@@ -76 +133 @@ class CreateHWWalletAccountUseCase(
 -                    viewOnlyAccountImporter.continueWithBirthday(birthday)
 +                    viewOnlyAccountImporter.continueWithBirthday(birthday, sourceEntryId)
-@@ -78 +131,31 @@ class CreateHWWalletAccountUseCase(
+@@ -78 +135,31 @@ class CreateHWWalletAccountUseCase(
 -                    navigationRouter.backToRoot()
 +                    navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
 +                }
@@ -66033,7 +66193,7 @@ index a2a749ea9..7deb6062a 100644
 +                navigationRouter.stageResultFrom(sourceEntryId, { keystoneSession.enrollment(sessionId) === pending }) {
 +                    keystoneSession.clear(sessionId)
 +                    NavigationCommand.ReplaceFrom(ScanKeystoneSignInRequest::class, listOf(next))
-@@ -82,0 +166,10 @@ class CreateHWWalletAccountUseCase(
+@@ -82,0 +170,10 @@ class CreateHWWalletAccountUseCase(
 +
 +    private fun recoverUnavailableEnrollment(enrollment: HWWalletEnrollment, sourceEntryId: String?) {
 +        navigationRouter.stageResultFrom(sourceEntryId, { !isReady(enrollment) }) {
@@ -68325,6 +68485,47 @@ index d668814fa..25c62c11c 100644
 @@ -35,0 +35,2 @@ class HandleExternalLinkUseCase(
 +        return gift || payment
 +    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsAccountNameTakenUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsAccountNameTakenUseCase.kt
+index 9afa68aff..a1cd1f854 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsAccountNameTakenUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsAccountNameTakenUseCase.kt
+@@ -5,0 +6 @@ import co.electriccoin.zcash.ui.common.model.AccountNameLimit
++import co.electriccoin.zcash.ui.common.model.WalletAccount
+@@ -36 +37 @@ class IsAccountNameTakenUseCase(
+-        combine(name, observeNames()) { name, names ->
++        combine(name, observeNames().filterNotNull()) { name, names ->
+@@ -39,0 +41,7 @@ class IsAccountNameTakenUseCase(
++    /** Keeps typed input visible while account names are loading. */
++    fun observeWithReadiness(name: Flow<String>): Flow<NameCheck> =
++        combine(name, observeNames(), ::check).distinctUntilChanged()
++
++    fun checkCurrent(name: String): NameCheck =
++        check(name, accountDataSource.allAccounts.value?.let(::namesByAccount))
++
+@@ -44 +52 @@ class IsAccountNameTakenUseCase(
+-    ): Boolean = isTaken(name, observeNames().first(), excludingAccountKeyId)
++    ): Boolean = isTaken(name, observeNames().filterNotNull().first(), excludingAccountKeyId)
+@@ -47 +55 @@ class IsAccountNameTakenUseCase(
+-    private fun observeNames(): Flow<Map<String, String>> =
++    private fun observeNames(): Flow<Map<String, String>?> =
+@@ -49,4 +57,8 @@ class IsAccountNameTakenUseCase(
+-            .filterNotNull()
+-            .map { accounts ->
+-                accounts.associate { it.sdkAccount.accountUuid.toStorageKeyId() to it.name.getString(context) }
+-            }.distinctUntilChanged()
++            .map { accounts -> accounts?.let(::namesByAccount) }
++            .distinctUntilChanged()
++
++    private fun namesByAccount(accounts: List<WalletAccount>): Map<String, String> =
++        accounts.associate { it.sdkAccount.accountUuid.toStorageKeyId() to it.name.getString(context) }
++
++    private fun check(name: String, names: Map<String, String>?): NameCheck =
++        NameCheck(name, isTaken = names != null && isTaken(name, names, null), isReady = names != null)
+@@ -69 +81 @@ class IsAccountNameTakenUseCase(
+-/** A typed [name] and whether another account already shows it. */
++/** A typed [name] and whether another account already shows it once [isReady]. */
+@@ -72,0 +85 @@ data class NameCheck(
++    val isReady: Boolean = true,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsServerAutomaticUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/IsServerAutomaticUseCase.kt
 deleted file mode 100644
 index ff481ba3f..000000000
@@ -74833,10 +75034,10 @@ index 000000000..22983379d
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/EnrollmentFinalization.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/EnrollmentFinalization.kt
 new file mode 100644
-index 000000000..b702333ea
+index 000000000..6a5194a8b
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/EnrollmentFinalization.kt
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,95 @@
 +package co.electriccoin.zcash.ui.screen.connecthw
 +
 +import androidx.compose.foundation.layout.Column
@@ -74894,7 +75095,8 @@ index 000000000..b702333ea
 +            ),
 +        )
 +    }
-+}.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), null)
++}.also { lce.retireErrorsWhen(createAccount.actionChanges(sourceEntryId)) }
++    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), null)
 +
 +internal fun MutableLce<Unit>.executeEnrollment(
 +    createAccount: CreateHWWalletAccountUseCase,
@@ -124662,10 +124864,10 @@ index 000000000..5e7424826
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentGrantTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentGrantTest.kt
 new file mode 100644
-index 000000000..38ab133c2
+index 000000000..77d27c116
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentGrantTest.kt
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,158 @@
 +package co.electriccoin.zcash.ui.screen.connecthw
 +
 +import androidx.lifecycle.viewModelScope
@@ -124673,12 +124875,15 @@ index 000000000..38ab133c2
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.model.LceError
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.usecase.CreateHWWalletAccountUseCase
 +import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneAccountUseCase
 +import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
++import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 +import co.electriccoin.zcash.ui.screen.connecthw.neworactive.HWNewOrActiveArgs
 +import co.electriccoin.zcash.ui.screen.connecthw.neworactive.HWNewOrActiveVM
 +import com.keystone.module.ZcashAccounts
@@ -124692,14 +124897,17 @@ index 000000000..38ab133c2
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.cancel
 +import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
++import java.io.IOException
 +import kotlin.test.AfterTest
 +import kotlin.test.Test
++import kotlin.test.assertIs
 +import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
 +import kotlin.test.assertTrue
@@ -124708,6 +124916,52 @@ index 000000000..38ab133c2
 +class HWEnrollmentGrantTest {
 +    @AfterTest
 +    fun resetDispatcher() = Dispatchers.resetMain()
++
++    @Test
++    fun aNewForegroundVisitRetiresTheOldEnrollmentError() = runTest {
++        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++        val appAccess = AppAccessSession().apply { unlock() }
++        val active = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("enroll", null))
++        val router = mockk<NavigationRouter>(relaxed = true) {
++            every { activeEntry } returns active
++        }
++        var attempts = 0
++        val ledger = mockk<LedgerAccountImporter> {
++            every { committedBirthdays } returns flowOf(null)
++            every { committedBirthday() } returns null
++            every { hasPendingPairing() } returns true
++            coEvery { importAccount(null, "enroll", any()) } coAnswers {
++                if (attempts++ == 0) throw IOException("Fixture failure")
++            }
++        }
++        val enrollment = HWWalletEnrollment.Ledger
++        val createAccount = CreateHWWalletAccountUseCase(mockk(), mockk(), ledger, mockk(), router, appAccess)
++        val errors = ErrorMapperUseCase(mockk(), mockk(), mockk(relaxed = true))
++        val vm = HWNewOrActiveVM(HWNewOrActiveArgs(enrollment), createAccount, router, errors, mockk(), "enroll")
++        try {
++            backgroundScope.launch { vm.state.collect {} }
++            runCurrent()
++            assertNotNull(vm.state.value.content).newDevice.onClick()
++            runCurrent()
++            val stale = assertIs<LceError.BottomSheet>(vm.state.value.error)
++
++            active.value = active.value?.copy(hostResumed = false, foregroundActivation = 1)
++            runCurrent()
++            active.value = active.value?.copy(hostResumed = true, foregroundActivation = 2)
++            runCurrent()
++            assertNull(vm.state.value.error)
++            stale.state.primaryAction.onClick()
++            runCurrent()
++            coVerify(exactly = 1) { ledger.importAccount(null, "enroll", any()) }
++
++            assertNotNull(vm.state.value.content).newDevice.onClick()
++            runCurrent()
++            coVerify(exactly = 2) { ledger.importAccount(null, "enroll", any()) }
++        } finally {
++            vm.viewModelScope.cancel()
++            runCurrent()
++        }
++    }
 +
 +    @Test
 +    fun relockDuringPreparationRefusesTheOldImportAndKeepsThePairingForANewTap() = runTest {
@@ -124773,7 +125027,7 @@ index 000000000..38ab133c2
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
-index 34f86a64f..9a1292a11 100644
+index 34f86a64f..f6bcbba8c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.connecthw
@@ -124809,7 +125063,7 @@ index 34f86a64f..9a1292a11 100644
 @@ -67 +85 @@ class HWEnrollmentVMTest {
 -            HWWalletEnrollment.Keystone(ur = "ur:zcash-accounts/fixture"),
 +            HWWalletEnrollment.Keystone(sessionId = "fixture-session"),
-@@ -91,0 +110,32 @@ class HWEnrollmentVMTest {
+@@ -91,0 +110,33 @@ class HWEnrollmentVMTest {
 +    @Test
 +    fun backCancelsTheBirthdayEstimateWithoutNavigatingToItsResult() = runTest {
 +        val router = mockk<NavigationRouter>(relaxed = true)
@@ -124817,6 +125071,7 @@ index 34f86a64f..9a1292a11 100644
 +            every { captureAction(any()) } returns { true }
 +            every { isReady(any()) } returns true
 +            every { committedBirthday(any()) } returns null
++            every { actionChanges(any()) } returns flowOf(Unit)
 +            every { observeCommittedBirthday(any()) } returns flowOf(null)
 +        }
 +        val estimate = CompletableDeferred<BlockHeight>()
@@ -124842,48 +125097,50 @@ index 34f86a64f..9a1292a11 100644
 +        }
 +    }
 +
-@@ -99 +149 @@ class HWEnrollmentVMTest {
+@@ -99 +150 @@ class HWEnrollmentVMTest {
 -        val keystone = brandingOf(HWWalletEnrollment.Keystone(ur = "ur"), viewOnlyContent)
 +        val keystone = brandingOf(HWWalletEnrollment.Keystone(sessionId = "fixture-session"), viewOnlyContent)
-@@ -124 +174 @@ class HWEnrollmentVMTest {
+@@ -124 +175 @@ class HWEnrollmentVMTest {
 -        val keystone = brandingOf(HWWalletEnrollment.Keystone(ur = "ur"), viewOnlyContent)
 +        val keystone = brandingOf(HWWalletEnrollment.Keystone(sessionId = "fixture-session"), viewOnlyContent)
-@@ -160 +210 @@ class HWEnrollmentVMTest {
+@@ -160 +211 @@ class HWEnrollmentVMTest {
 -            coVerify(exactly = 0) { createAccount.invoke(any(), any()) }
 +            coVerify(exactly = 0) { createAccount.invoke(any(), any(), any(), any()) }
-@@ -176 +226 @@ class HWEnrollmentVMTest {
+@@ -176 +227 @@ class HWEnrollmentVMTest {
 -                coVerify(exactly = 1) { createAccount.invoke(enrollment, null) }
 +                coVerify(exactly = 1) { createAccount.invoke(enrollment, null, any(), any()) }
-@@ -199,0 +250 @@ class HWEnrollmentVMTest {
+@@ -199,0 +251 @@ class HWEnrollmentVMTest {
 +                        every { captureAction(any()) } returns { true }
-@@ -200,0 +252 @@ class HWEnrollmentVMTest {
+@@ -200,0 +253,2 @@ class HWEnrollmentVMTest {
++                        every { actionChanges(any()) } returns flowOf(Unit)
 +                        every { observeCommittedBirthday(any()) } returns flowOf(null)
-@@ -210,0 +263 @@ class HWEnrollmentVMTest {
+@@ -210,0 +265 @@ class HWEnrollmentVMTest {
 +                        every { captureAction(any()) } returns { true }
-@@ -211,0 +265 @@ class HWEnrollmentVMTest {
+@@ -211,0 +267,2 @@ class HWEnrollmentVMTest {
++                        every { actionChanges(any()) } returns flowOf(Unit)
 +                        every { observeCommittedBirthday(any()) } returns flowOf(null)
-@@ -304 +358,3 @@ class HWEnrollmentVMTest {
+@@ -304 +361,3 @@ class HWEnrollmentVMTest {
 -                coVerify(exactly = 1) { createAccount.invoke(enrollment, BlockHeight.new(ESTIMATED_HEIGHT)) }
 +                coVerify(exactly = 1) {
 +                    createAccount.invoke(enrollment, BlockHeight.new(ESTIMATED_HEIGHT), any(), any())
 +                }
-@@ -334 +390 @@ class HWEnrollmentVMTest {
+@@ -334 +393 @@ class HWEnrollmentVMTest {
 -                    createAccount.invoke(enrollment, BlockHeight.new(VALID_HEIGHT.toLong()))
 +                    createAccount.invoke(enrollment, BlockHeight.new(VALID_HEIGHT.toLong()), any(), any())
-@@ -355 +411 @@ class HWEnrollmentVMTest {
+@@ -355 +414 @@ class HWEnrollmentVMTest {
 -                coVerify(exactly = 1) { createAccount.invoke(enrollment, null) }
 +                coVerify(exactly = 1) { createAccount.invoke(enrollment, null, any(), any()) }
-@@ -376 +432,3 @@ class HWEnrollmentVMTest {
+@@ -376 +435,3 @@ class HWEnrollmentVMTest {
 -                coVerify(exactly = 1) { createAccount.invoke(enrollment, BlockHeight.new(ESTIMATED_HEIGHT)) }
 +                coVerify(exactly = 1) {
 +                    createAccount.invoke(enrollment, BlockHeight.new(ESTIMATED_HEIGHT), any(), any())
 +                }
-@@ -402 +460,3 @@ class HWEnrollmentVMTest {
+@@ -402 +463,3 @@ class HWEnrollmentVMTest {
 -                coVerify(exactly = 1) { createAccount.invoke(enrollment, BlockHeight.new(VALID_HEIGHT.toLong())) }
 +                coVerify(exactly = 1) {
 +                    createAccount.invoke(enrollment, BlockHeight.new(VALID_HEIGHT.toLong()), any(), any())
 +                }
-@@ -407,0 +468,156 @@ class HWEnrollmentVMTest {
+@@ -407,0 +471,156 @@ class HWEnrollmentVMTest {
 +    @Test
 +    fun keystoneEnrollmentShowsDismissibleBusyStateAndCanBeRetriedExplicitly() = runTest {
 +        val created = mockk<Account>()
@@ -125040,21 +125297,23 @@ index 34f86a64f..9a1292a11 100644
 +        coVerify(exactly = 1) { accountDataSource.selectAccount(created) }
 +    }
 +
-@@ -409,0 +626 @@ class HWEnrollmentVMTest {
+@@ -409,0 +629 @@ class HWEnrollmentVMTest {
 +            every { captureAction(any()) } returns { true }
-@@ -411 +628,3 @@ class HWEnrollmentVMTest {
+@@ -411 +631,4 @@ class HWEnrollmentVMTest {
 -            coEvery { this@mockk.invoke(any(), any()) } coAnswers { importing.await() }
 +            every { committedBirthday(any()) } returns null
++            every { actionChanges(any()) } returns flowOf(Unit)
 +            every { observeCommittedBirthday(any()) } returns flowOf(null)
 +            coEvery { this@mockk.invoke(any(), any(), any(), any()) } coAnswers { importing.await() }
-@@ -418,0 +638 @@ class HWEnrollmentVMTest {
+@@ -418,0 +642 @@ class HWEnrollmentVMTest {
 +            every { captureAction(any()) } returns { true }
-@@ -420 +640,3 @@ class HWEnrollmentVMTest {
+@@ -420 +644,4 @@ class HWEnrollmentVMTest {
 -            coEvery { this@mockk.invoke(any(), any()) } returns Unit
 +            every { committedBirthday(any()) } returns null
++            every { actionChanges(any()) } returns flowOf(Unit)
 +            every { observeCommittedBirthday(any()) } returns flowOf(null)
 +            coEvery { this@mockk.invoke(any(), any(), any(), any()) } returns Unit
-@@ -473,0 +696 @@ class HWEnrollmentVMTest {
+@@ -473,0 +701 @@ class HWEnrollmentVMTest {
 +            reportAccess = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 index 514e2b2bc..23da3fe6b 100644
@@ -134096,10 +134355,10 @@ index 8a8f44aa3..a9696976f 100644
 +        return vm
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
 new file mode 100644
-index 000000000..5eee1607c
+index 000000000..2b22f5d7e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
-@@ -0,0 +1,547 @@
+@@ -0,0 +1,549 @@
 +package co.electriccoin.zcash.ui.screen.restore.height
 +
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -134305,6 +134564,7 @@ index 000000000..5eee1607c
 +        val createAccount = mockk<CreateHWWalletAccountUseCase> {
 +            every { isReady(any()) } returns true
 +            every { committedBirthday(any()) } returns null
++            every { actionChanges(any()) } returns flowOf(Unit)
 +            every { observeCommittedBirthday(any()) } returns flowOf(null)
 +        }
 +        val enrollment = HWWalletEnrollment.Ledger
@@ -134404,6 +134664,7 @@ index 000000000..5eee1607c
 +        val createAccount = mockk<CreateHWWalletAccountUseCase> {
 +            every { isReady(any()) } returns true
 +            every { committedBirthday(any()) } returns null
++            every { actionChanges(any()) } returns flowOf(Unit)
 +            every { observeCommittedBirthday(any()) } returns flowOf(null)
 +        }
 +        val enrollment = HWWalletEnrollment.Ledger

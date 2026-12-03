@@ -51,6 +51,34 @@ class NameVKFinalizationCaptureTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
+    @Test
+    fun nameIsEditableWhileContinueWaitsForAccountNames() {
+        val ready = mutableStateOf(false)
+        compose.setContent {
+            ZcashTheme {
+                NameVKView(
+                    NameVKState.create(
+                        name = "Vault",
+                        color = null,
+                        isDuplicate = false,
+                        isImporting = false,
+                        canValidateName = ready.value,
+                        onAvatarEditClick = {},
+                        onValueChange = {},
+                        onContinueClick = {},
+                        onBack = {},
+                    )
+                )
+            }
+        }
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
+            .assertIsDisplayed().assertIsEnabled()
+        val proceed = compose.onNodeWithTag(NameVKTag.CONTINUE_BUTTON).performScrollTo()
+        proceed.assertIsDisplayed().assertIsNotEnabled()
+        compose.runOnIdle { ready.value = true }
+        proceed.assertIsEnabled()
+    }
+
     // Keep the existing JUnit case identity for the regular theme rerun.
     @Test
     fun captureCommittedNameInAllThemesAndAtLargeFontScale() =

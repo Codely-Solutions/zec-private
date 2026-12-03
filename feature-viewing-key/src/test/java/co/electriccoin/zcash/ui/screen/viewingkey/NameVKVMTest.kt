@@ -47,6 +47,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -204,6 +205,30 @@ internal class NameVKVMTest : NameVKVMFixture() {
                     .nameField.field.error
             )
         }
+
+    @Test
+    fun typedNameStaysVisibleWhileAccountsLoadAndOnlyUniqueNamesCanContinue() = runTest {
+        accounts.value = null
+        val vm = vm()
+        collect(vm)
+        type(vm, "Vault")
+
+        assertEquals("Vault", vm.content().nameField.field.value.text())
+        assertTrue(vm.content().nameField.field.isEnabled)
+        assertFalse(vm.content().continueButton.isEnabled)
+        vm.content().continueButton.onClick()
+        runCurrent()
+        assertEquals(pending(), repository.get())
+
+        accounts.value = listOf(ViewOnlyAccountFixtures.viewOnly(customName = "Vault"))
+        runCurrent()
+        assertEquals("Vault", vm.content().nameField.field.value.text())
+        assertNotNull(vm.content().nameField.field.error)
+        assertFalse(vm.content().continueButton.isEnabled)
+        type(vm, "New Vault")
+        assertNull(vm.content().nameField.field.error)
+        assertTrue(vm.content().continueButton.isEnabled)
+    }
 
     @Test
     fun theDuplicateErrorAlwaysBelongsToTheNameShown() =
@@ -386,7 +411,36 @@ internal class NameVKVMTest : NameVKVMFixture() {
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class NameVKImportVMTest : NameVKVMFixture() {
     @Test
-    fun relockWhileAccountNamesRefreshRequiresAFreshContinueTap() = runTest {
+    fun relockRetiresAnOldImportErrorAndKeepsThePendingKey() = runTest {
+        var failures = 1
+        importAnswer = { if (failures-- > 0) throw ViewOnlyAccountImportException() }
+        every { appAccess.captureCurrentGrant() } answers {
+            val original = grants.value
+            val permits = { original == grants.value }
+            permits
+        }
+        val vm = vm()
+        collect(vm)
+        type(vm, "Vault")
+        vm.content().continueButton.onClick()
+        runCurrent()
+        val stale = assertIs<LceError.BottomSheet>(vm.state.value.error)
+
+        grants.value++
+        runCurrent()
+        assertNull(vm.state.value.error)
+        stale.state.primaryAction.onClick()
+        runCurrent()
+        coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
+        assertEquals(pending(name = "Vault"), repository.get())
+
+        vm.content().continueButton.onClick()
+        runCurrent()
+        coVerify(exactly = 2) { importViewOnlyAccount.invoke(any(), any()) }
+    }
+
+    @Test
+    fun relockAfterContinueAndBeforeImportRequiresAFreshTap() = runTest {
         var grant = 1
         every { appAccess.captureCurrentGrant() } answers {
             val original = grant
@@ -396,14 +450,8 @@ internal class NameVKImportVMTest : NameVKVMFixture() {
         val vm = vm()
         collect(vm)
         type(vm, "Vault")
-        val previousAccounts = accounts.value
-        accounts.value = null
-        runCurrent()
-
         vm.content().continueButton.onClick()
-        runCurrent()
         grant++
-        accounts.value = previousAccounts
         runCurrent()
 
         assertEquals(pending(), repository.get())
@@ -412,6 +460,44 @@ internal class NameVKImportVMTest : NameVKVMFixture() {
         runCurrent()
         assertEquals(pending(name = "Vault"), repository.get())
         coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
+    }
+
+    @Test
+    fun aTapFromBeforeAccountsReloadDoesNotStartAnImportWhenTheyReturn() = runTest {
+        val vm = vm()
+        collect(vm)
+        type(vm, "Vault")
+        val previousContinue = vm.content().continueButton
+        val previousAccounts = accounts.value
+        accounts.value = null
+        runCurrent()
+        previousContinue.onClick()
+        runCurrent()
+
+        accounts.value = previousAccounts
+        runCurrent()
+        assertEquals(pending(), repository.get())
+        coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
+        assertTrue(vm.content().continueButton.isEnabled)
+        vm.content().continueButton.onClick()
+        runCurrent()
+        coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
+    }
+
+    @Test
+    fun continueFromAnEarlierNameCannotSubmitTheEditedName() = runTest {
+        val vm = vm()
+        collect(vm)
+        type(vm, "Vault")
+        val previousContinue = vm.content().continueButton
+        type(vm, "New Vault")
+        previousContinue.onClick()
+        runCurrent()
+        assertEquals(pending(), repository.get())
+        coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
+        vm.content().continueButton.onClick()
+        runCurrent()
+        assertEquals(pending(name = "New Vault"), repository.get())
     }
 
     @Test
@@ -773,7 +859,11 @@ internal class NameVKImportVMTest : NameVKVMFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class NameVKVMFixture {
-    protected val appAccess = mockk<AppAccessSession> { every { captureCurrentGrant() } returns { true } }
+    protected val grants = MutableStateFlow(0)
+    protected val appAccess = mockk<AppAccessSession> {
+        every { captureCurrentGrant() } returns { true }
+        every { grantChanges() } returns grants.map { }
+    }
     protected val navigationRouter = mockk<NavigationRouter>(relaxed = true)
 
     protected val pickerRequests = mutableListOf<ColorPickerArgs>()

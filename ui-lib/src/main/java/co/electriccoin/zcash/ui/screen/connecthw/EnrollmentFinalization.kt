@@ -55,7 +55,8 @@ internal fun ViewModel.observeEnrollmentFinalization(
             ),
         )
     }
-}.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), null)
+}.also { lce.retireErrorsWhen(createAccount.actionChanges(sourceEntryId)) }
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), null)
 
 internal fun MutableLce<Unit>.executeEnrollment(
     createAccount: CreateHWWalletAccountUseCase,

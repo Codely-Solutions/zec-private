@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.captureEnrollmentAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.enrollmentActionChanges
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.AccountNameLimit
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -62,7 +63,9 @@ internal class NameVKVM(
 
     private val color = MutableStateFlow(pendingImportRepository.get()?.color)
 
-    private val importLce = mutableLce<Unit>()
+    private val importLce = mutableLce<Unit>().also {
+        it.retireErrorsWhen(navigationRouter.enrollmentActionChanges(sourceEntryId, appAccess))
+    }
 
     private var colorPickerJob: Job? = null
 
@@ -76,13 +79,14 @@ internal class NameVKVM(
      */
     val state: StateFlow<LceState<NameVKState>> =
         combine(
-            isAccountNameTaken.observe(name), color, importLce.state, pendingImportRepository.pendingImport
+            isAccountNameTaken.observeWithReadiness(name), color, importLce.state, pendingImportRepository.pendingImport
         ) { check, color, lce, pending ->
             val approved = pending?.takeIf { it.importedAccount != null }
             createState(
                 approved?.name ?: check.name,
                 if (approved != null) approved.color else color,
                 isDuplicate = approved == null && check.isTaken,
+                canValidateName = approved != null || check.isReady,
                 isImporting = lce.loading,
                 committedBirthday = approved?.committedBirthday,
             )
@@ -93,6 +97,7 @@ internal class NameVKVM(
                     LceState(
                         content = createState(
                             name.value, color.value, isDuplicate = false, isImporting = false,
+                            canValidateName = false,
                             committedBirthday = pendingImportRepository.get()?.committedBirthday,
                         )
                     )
@@ -108,17 +113,19 @@ internal class NameVKVM(
         name: String,
         color: Color?,
         isDuplicate: Boolean,
+        canValidateName: Boolean,
         isImporting: Boolean,
         committedBirthday: CommittedEnrollmentBirthday?,
     ) = NameVKState.create(
         name = name,
         color = color,
         isDuplicate = isDuplicate,
+        canValidateName = canValidateName,
         isImporting = isImporting,
         committedBirthday = committedBirthday,
         onAvatarEditClick = ::onAvatarEditClick,
         onValueChange = ::onValueChange,
-        onContinueClick = { onContinueClick(committedBirthday) },
+        onContinueClick = { onContinueClick(name, color, committedBirthday) },
         onBack = ::onBack,
     )
 
@@ -143,7 +150,11 @@ internal class NameVKVM(
      * A second tap while the import runs is ignored: restarting would cancel the running import
      * inside the SDK call, after the account exists but before it is selected.
      */
-    private fun onContinueClick(committedBirthday: CommittedEnrollmentBirthday?) =
+    private fun onContinueClick(
+        displayedName: String,
+        displayedColor: Color?,
+        committedBirthday: CommittedEnrollmentBirthday?,
+    ) =
         importLce.guardLoading {
             if (leaving || continueJob?.isActive == true) return@guardLoading
             val pending = pendingImportRepository.get()
@@ -154,7 +165,7 @@ internal class NameVKVM(
                 return@guardLoading
             }
             if (pending.committedBirthday != committedBirthday) return@guardLoading
-            val normalized = AccountNameLimit.normalize(name.value)
+            val normalized = AccountNameLimit.normalize(displayedName)
             if (normalized.isEmpty()) return@guardLoading
             val permitsEntry = navigationRouter.captureEnrollmentAction(sourceEntryId, appAccess) ?: return@guardLoading
             continueJob =
@@ -164,7 +175,7 @@ internal class NameVKVM(
                         navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
                         return@launch
                     }
-                    if (!approveImportName(pending, normalized, permitsEntry)) return@launch
+                    if (!approveImportName(pending, normalized, displayedColor, permitsEntry)) return@launch
                     importLce.execute(permitsRetry = permitsEntry) {
                         try {
                             importViewOnlyAccount(sourceEntryId, permitsEntry)
@@ -175,14 +186,19 @@ internal class NameVKVM(
                 }
         }
 
-    private suspend fun approveImportName(
+    private fun approveImportName(
         pending: PendingViewOnlyImport,
         normalized: String,
+        displayedColor: Color?,
         permitsEntry: () -> Boolean,
-    ): Boolean {
-        if (pending.importedAccount != null) return permitsEntry()
-        val approved = pending.copy(name = normalized, color = color.value)
-        return !isAccountNameTaken(normalized) && permitsEntry() && pendingImportRepository.replace(pending, approved)
+    ): Boolean = when {
+        pending.importedAccount != null -> permitsEntry()
+        normalized != AccountNameLimit.normalize(name.value) || displayedColor != color.value -> false
+        else -> {
+            val check = isAccountNameTaken.checkCurrent(normalized)
+            check.isReady && !check.isTaken && permitsEntry() &&
+                pendingImportRepository.replace(pending, pending.copy(name = normalized, color = displayedColor))
+        }
     }
 
     /** Returns to the birthday screen, retaining any import the SDK has already completed. */

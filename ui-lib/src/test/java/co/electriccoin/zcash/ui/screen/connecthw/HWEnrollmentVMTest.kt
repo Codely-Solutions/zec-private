@@ -114,6 +114,7 @@ class HWEnrollmentVMTest {
             every { captureAction(any()) } returns { true }
             every { isReady(any()) } returns true
             every { committedBirthday(any()) } returns null
+            every { actionChanges(any()) } returns flowOf(Unit)
             every { observeCommittedBirthday(any()) } returns flowOf(null)
         }
         val estimate = CompletableDeferred<BlockHeight>()
@@ -249,6 +250,7 @@ class HWEnrollmentVMTest {
                     mockk<CreateHWWalletAccountUseCase>(relaxed = true) {
                         every { captureAction(any()) } returns { true }
                         every { isReady(any()) } returns false
+                        every { actionChanges(any()) } returns flowOf(Unit)
                         every { observeCommittedBirthday(any()) } returns flowOf(null)
                     }
                 val navigationRouter = mockk<NavigationRouter>(relaxed = true)
@@ -262,6 +264,7 @@ class HWEnrollmentVMTest {
                     mockk<CreateHWWalletAccountUseCase>(relaxed = true) {
                         every { captureAction(any()) } returns { true }
                         every { isReady(any()) } returns false
+                        every { actionChanges(any()) } returns flowOf(Unit)
                         every { observeCommittedBirthday(any()) } returns flowOf(null)
                     }
                 val routers = List(3) { mockk<NavigationRouter>(relaxed = true) }
@@ -626,6 +629,7 @@ class HWEnrollmentVMTest {
             every { captureAction(any()) } returns { true }
             every { isReady(any()) } returns true
             every { committedBirthday(any()) } returns null
+            every { actionChanges(any()) } returns flowOf(Unit)
             every { observeCommittedBirthday(any()) } returns flowOf(null)
             coEvery { this@mockk.invoke(any(), any(), any(), any()) } coAnswers { importing.await() }
         }
@@ -638,6 +642,7 @@ class HWEnrollmentVMTest {
             every { captureAction(any()) } returns { true }
             every { isReady(any()) } returns true
             every { committedBirthday(any()) } returns null
+            every { actionChanges(any()) } returns flowOf(Unit)
             every { observeCommittedBirthday(any()) } returns flowOf(null)
             coEvery { this@mockk.invoke(any(), any(), any(), any()) } returns Unit
         }

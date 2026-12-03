@@ -5,12 +5,15 @@ import cash.z.ecc.android.sdk.model.Account
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.CreateHWWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
+import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.screen.connecthw.neworactive.HWNewOrActiveArgs
 import co.electriccoin.zcash.ui.screen.connecthw.neworactive.HWNewOrActiveVM
 import com.keystone.module.ZcashAccounts
@@ -24,14 +27,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import java.io.IOException
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -40,6 +46,52 @@ import kotlin.test.assertTrue
 class HWEnrollmentGrantTest {
     @AfterTest
     fun resetDispatcher() = Dispatchers.resetMain()
+
+    @Test
+    fun aNewForegroundVisitRetiresTheOldEnrollmentError() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val appAccess = AppAccessSession().apply { unlock() }
+        val active = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("enroll", null))
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns active
+        }
+        var attempts = 0
+        val ledger = mockk<LedgerAccountImporter> {
+            every { committedBirthdays } returns flowOf(null)
+            every { committedBirthday() } returns null
+            every { hasPendingPairing() } returns true
+            coEvery { importAccount(null, "enroll", any()) } coAnswers {
+                if (attempts++ == 0) throw IOException("Fixture failure")
+            }
+        }
+        val enrollment = HWWalletEnrollment.Ledger
+        val createAccount = CreateHWWalletAccountUseCase(mockk(), mockk(), ledger, mockk(), router, appAccess)
+        val errors = ErrorMapperUseCase(mockk(), mockk(), mockk(relaxed = true))
+        val vm = HWNewOrActiveVM(HWNewOrActiveArgs(enrollment), createAccount, router, errors, mockk(), "enroll")
+        try {
+            backgroundScope.launch { vm.state.collect {} }
+            runCurrent()
+            assertNotNull(vm.state.value.content).newDevice.onClick()
+            runCurrent()
+            val stale = assertIs<LceError.BottomSheet>(vm.state.value.error)
+
+            active.value = active.value?.copy(hostResumed = false, foregroundActivation = 1)
+            runCurrent()
+            active.value = active.value?.copy(hostResumed = true, foregroundActivation = 2)
+            runCurrent()
+            assertNull(vm.state.value.error)
+            stale.state.primaryAction.onClick()
+            runCurrent()
+            coVerify(exactly = 1) { ledger.importAccount(null, "enroll", any()) }
+
+            assertNotNull(vm.state.value.content).newDevice.onClick()
+            runCurrent()
+            coVerify(exactly = 2) { ledger.importAccount(null, "enroll", any()) }
+        } finally {
+            vm.viewModelScope.cancel()
+            runCurrent()
+        }
+    }
 
     @Test
     fun relockDuringPreparationRefusesTheOldImportAndKeepsThePairingForANewTap() = runTest {

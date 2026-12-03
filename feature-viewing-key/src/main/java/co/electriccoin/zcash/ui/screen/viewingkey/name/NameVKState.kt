@@ -44,7 +44,8 @@ internal data class NameVKState(
         /**
          * The screen for [name] with the avatar in [color], or the default avatar without one.
          * Continue is enabled while the name is not blank and not [isDuplicate], the name of another
-         * account, which the field also says under it. While [isImporting], Continue shows its
+         * account, which the field also says under it. [canValidateName] requires loaded account names.
+         * While [isImporting], Continue shows its
          * progress and is disabled, and so is the name field.
          */
         fun create(
@@ -52,6 +53,7 @@ internal data class NameVKState(
             color: Color?,
             isDuplicate: Boolean,
             isImporting: Boolean,
+            canValidateName: Boolean = true,
             committedBirthday: CommittedEnrollmentBirthday? = null,
             onAvatarEditClick: () -> Unit,
             onValueChange: (String) -> Unit,
@@ -66,7 +68,7 @@ internal data class NameVKState(
                         else R.string.view_only_continue
                     ),
                     style = ButtonStyle.PRIMARY,
-                    isEnabled = name.isNotBlank() && !isDuplicate && !isImporting,
+                    isEnabled = name.isNotBlank() && canValidateName && !isDuplicate && !isImporting,
                     isLoading = isImporting,
                     onClick = onContinueClick,
                 )
