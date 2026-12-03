@@ -494,7 +494,8 @@ class MaintenanceWatchTest(unittest.TestCase):
         self.assertFalse(job_activates(signing, dict(reconcile_input='success', draft_readiness='failure'), **values))
         self.assertTrue(job_activates(failed, dict(reconcile_input='success', draft_readiness='failure'), **values))
         self.assertTrue(job_activates(signing, dict(reconcile_input='success', draft_readiness='success'), **values))
-        self.assertIn('Verify production signing is enabled', failed['block'])
+        self.assertIn('Open the readiness job to check signing availability', failed['block'])
+        self.assertIn("the original publisher's evidence", failed['block'])
 
     def test_explicit_publication_admits_to_credential_free_readiness_before_preflight(self):
         workflow = 'build-release.yml'

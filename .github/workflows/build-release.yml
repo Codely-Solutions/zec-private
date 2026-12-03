@@ -931,7 +931,7 @@ jobs:
           elif [[ "$RECONCILIATION_ADMISSION" == failure || "$RECONCILIATION_ADMISSION" == cancelled ]]; then
             python3 .private/notify.py "ZEC Private reconciliation admission result is $RECONCILIATION_ADMISSION. Check the workflow and retry the dispatch."
           elif [[ "$DRAFT_READINESS" == failure || "$DRAFT_READINESS" == cancelled ]]; then
-            python3 .private/notify.py "ZEC Private draft recovery stopped at the readiness check. Verify production signing is enabled before retrying the same exact publisher."
+            python3 .private/notify.py "ZEC Private draft recovery stopped before signing. Open the readiness job to check signing availability and the original publisher's evidence."
           elif [[ "$PUBLIC_VERIFICATION" == failure || "$PUBLIC_VERIFICATION" == cancelled ]]; then
             python3 .private/notify.py "ZEC Private publication needs reconciliation. Independent public verification result is $PUBLIC_VERIFICATION."
           elif [[ "$INTEGRATION" == failure || "$INTEGRATION" == cancelled ]]; then
