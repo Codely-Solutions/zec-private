@@ -29,7 +29,9 @@ class TorSettingsVM(
     private val errorMapper: ErrorMapperUseCase,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
-    private val save = mutableLce<Unit>()
+    private val save = mutableLce<Unit>().also {
+        it.retireErrorsWhen(optInExchangeRateAndTor.actionChanges(sourceEntryId))
+    }
     private val readAttempts = MutableStateFlow(0)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -69,7 +71,8 @@ class TorSettingsVM(
 
     private fun onOptInClick(displayed: TorPreferenceRead.Available, optIn: Boolean) = save.guardLoading {
         if (preference.value === displayed && displayed.enabled != optIn) {
-            save.execute { optInExchangeRateAndTor(optIn, sourceEntryId = sourceEntryId) }
+            val canSave = optInExchangeRateAndTor.captureSave(sourceEntryId) ?: return@guardLoading
+            save.execute(permitsRetry = canSave) { optInExchangeRateAndTor(optIn, sourceEntryId, canSave) }
         }
     }
 }

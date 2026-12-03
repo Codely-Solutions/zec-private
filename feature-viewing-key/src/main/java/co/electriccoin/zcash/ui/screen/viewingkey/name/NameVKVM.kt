@@ -5,10 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.captureEnrollmentAction
+import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
-import co.electriccoin.zcash.ui.enrollmentActionChanges
+import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.AccountNameLimit
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -64,7 +64,7 @@ internal class NameVKVM(
     private val color = MutableStateFlow(pendingImportRepository.get()?.color)
 
     private val importLce = mutableLce<Unit>().also {
-        it.retireErrorsWhen(navigationRouter.enrollmentActionChanges(sourceEntryId, appAccess))
+        it.retireErrorsWhen(navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess))
     }
 
     private var colorPickerJob: Job? = null
@@ -167,7 +167,8 @@ internal class NameVKVM(
             if (pending.committedBirthday != committedBirthday) return@guardLoading
             val normalized = AccountNameLimit.normalize(displayedName)
             if (normalized.isEmpty()) return@guardLoading
-            val permitsEntry = navigationRouter.captureEnrollmentAction(sourceEntryId, appAccess) ?: return@guardLoading
+            val permitsEntry = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess)
+                ?: return@guardLoading
             continueJob =
                 viewModelScope.launch {
                     if (!permitsEntry() || pendingImportRepository.get() !== pending) return@launch

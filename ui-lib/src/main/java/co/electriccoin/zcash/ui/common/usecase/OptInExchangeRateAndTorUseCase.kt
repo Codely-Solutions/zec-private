@@ -3,8 +3,9 @@ package co.electriccoin.zcash.ui.common.usecase
 import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.stageResultFrom
+import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
@@ -12,6 +13,9 @@ import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 class OptInExchangeRateAndTorUseCase(
@@ -23,30 +27,46 @@ class OptInExchangeRateAndTorUseCase(
     private val walletTransport: WalletTransportAccess = WalletTransportAccess(),
     private val giftCards: GiftCardDataSource? = null,
 ) {
-    suspend operator fun invoke(optIn: Boolean, sourceEntryId: String? = null) {
-        val grant = appAccessSession.grant.value
+    internal fun captureSave(sourceEntryId: String?): (() -> Boolean)? {
+        val access = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return null
         val generation = walletWriteAccess.token()
-        val canSave = { appAccessSession.permits(grant) && walletWriteAccess.permits(generation) }
+        val permits = { access() && walletWriteAccess.permits(generation) }
+        return permits.takeIf { it() }
+    }
+
+    internal fun actionChanges(sourceEntryId: String?) = merge(
+        navigationRouter.walletScreenActionChanges(sourceEntryId, appAccessSession),
+        walletWriteAccess.admissionChanges,
+    )
+
+    suspend operator fun invoke(optIn: Boolean, sourceEntryId: String? = null, originalSave: (() -> Boolean)? = null) {
+        val canSave = originalSave ?: captureSave(sourceEntryId) ?: return
+        if (!canSave()) return
+        val generation = walletWriteAccess.token()
         val saved = walletTransport.ifIdleSwitch {
             if (giftCards?.canChangeTorMode() == false) throw TorChangeWalletBusyException()
             walletWriteAccess.withSdkRecovery(generation) {
                 walletWriteAccess.write(generation) {
-                    if (!canSave() || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return@write false
-                    withContext(NonCancellable) {
-                        transportGate.whileSavingChoice {
-                            runCatchingRecoverable { isTorEnabledStorageProvider.store(optIn) }.getOrElse {
-                                error("Could not save the Tor protection setting")
-                            }
-                            transportGate.recordCommittedMode(optIn)
-                            !transportGate.restartRequired.value
-                        }
-                    }
+                    canSave() && commitChoice(optIn, canSave)
                 }
             } == true
         } ?: throw TorChangeWalletBusyException()
         if (saved) {
             navigationRouter.stageResultFrom(sourceEntryId, canSave) {
                 NavigationCommand.Back
+            }
+        }
+    }
+
+    private suspend fun commitChoice(optIn: Boolean, canSave: () -> Boolean): Boolean {
+        val caller = currentCoroutineContext()
+        return withContext(NonCancellable) {
+            transportGate.whileSavingChoice {
+                val committed = runCatchingRecoverable {
+                    isTorEnabledStorageProvider.storeIfAllowed(optIn) { caller.isActive && canSave() }
+                }.getOrElse { error("Could not save the Tor protection setting") }
+                if (committed) transportGate.recordCommittedMode(optIn)
+                committed && !transportGate.restartRequired.value
             }
         }
     }

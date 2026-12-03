@@ -1,11 +1,14 @@
 package co.electriccoin.zcash.ui.screen.tor
 
+import android.content.SharedPreferences
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.PersistableWallet
 import co.electriccoin.zcash.global.WalletSdkTransportGate
+import co.electriccoin.zcash.preference.AndroidPreferenceProvider
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
@@ -32,7 +35,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -70,7 +75,9 @@ class TorProtectionSaveTest {
                         }
                     }
                 }
-                val save = mockk<OptInExchangeRateAndTorUseCase>(relaxed = true)
+                val save = mockk<OptInExchangeRateAndTorUseCase>(relaxed = true) {
+                    every { actionChanges(any()) } returns flowOf(Unit)
+                }
                 val settings = TorSettingsVM(
                     IsTorEnabledUseCase(provider), mockk(relaxed = true), save, mockk(relaxed = true),
                 )
@@ -84,7 +91,7 @@ class TorProtectionSaveTest {
                 readFailsLater.complete(Unit)
                 assertEquals(TorPreferenceRead.Unavailable, settings.preference.value)
                 prior.onSaveClick(false)
-                coVerify(exactly = 0) { save(any(), any()) }
+                coVerify(exactly = 0) { save(any(), any(), any()) }
 
                 settings.retryRead()
                 assertFalse(assertNotNull(settings.state.value.content).isOptedIn)
@@ -103,7 +110,11 @@ class TorProtectionSaveTest {
         val encrypted = mockk<PreferenceProvider> {
             every { observe(key) } returns stored
             coEvery { getString(key) } coAnswers { stored.value }
-            coEvery { putStringWithRollback(key, "false") } coAnswers { stored.value = "false" }
+            coEvery { putStringWithRollbackIfAllowed(key, "false", any()) } coAnswers {
+                val permitted = thirdArg<() -> Boolean>()()
+                if (permitted) stored.value = "false"
+                permitted
+            }
         }
         val gate = WalletSdkTransportGate()
         val transport = WalletTransportAccess(gate)
@@ -138,14 +149,14 @@ class TorProtectionSaveTest {
         assertFailsWith<TorChangeWalletBusyException> { save(false) }
         assertEquals(true, preference.get())
         assertFalse(gate.restartRequired.value)
-        coVerify(exactly = 0) { encrypted.putStringWithRollback(key, any()) }
+        coVerify(exactly = 0) { encrypted.putStringWithRollbackIfAllowed(key, any(), any()) }
 
         nativeWorkEnded.complete(Unit)
         spend.join()
         save(false)
         runCurrent()
 
-        coVerify(exactly = 1) { encrypted.putStringWithRollback(key, "false") }
+        coVerify(exactly = 1) { encrypted.putStringWithRollbackIfAllowed(key, "false", any()) }
         assertEquals("false", stored.value)
         assertTrue(gate.restartRequired.value)
         assertEquals(null to true, admitted.last())
@@ -154,6 +165,59 @@ class TorProtectionSaveTest {
             transport.whileOperating { error("A retired engine cannot start a new spend") }
         }
         verify(exactly = 0) { navigation.back() }
+    }
+
+    @Test
+    fun torPreferenceCommitRechecksTheOriginalGrantAndForegroundVisit() = runTest {
+        for (relocks in listOf(false, true)) {
+            val entry = ActiveNavigationEntry("tor", null, foregroundActivation = 1)
+            val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+            val session = AppAccessSession().apply { unlock() }
+            val navigation = mockk<NavigationRouter>(relaxed = true) {
+                every { activeEntry } returns active
+                every { pendingNavigation } returns null
+            }
+            var stored = "true"
+            var retireBeforeCommit = true
+            val editor = mockk<SharedPreferences.Editor>()
+            val backing = mockk<SharedPreferences> {
+                every { getString("is_tor_Enabled", null) } answers { stored }
+                every { edit() } returns editor
+            }
+            every { editor.putString("is_tor_Enabled", "false") } answers {
+                if (retireBeforeCommit) {
+                    if (relocks) {
+                        session.lock()
+                        session.unlock()
+                    } else {
+                        active.value = entry.copy(foregroundActivation = 3)
+                    }
+                }
+                editor
+            }
+            every { editor.commit() } answers {
+                stored = "false"
+                true
+            }
+            val encrypted = AndroidPreferenceProvider(backing, StandardTestDispatcher(testScheduler))
+            val gate = WalletSdkTransportGate()
+            val provider = IsTorEnabledStorageProviderImpl(mockk<EncryptedPreferenceProvider> {
+                coEvery { this@mockk() } returns encrypted
+            }, gate)
+            val save = OptInExchangeRateAndTorUseCase(navigation, provider, session, WalletWriteAccess(), gate)
+
+            save(false, "tor")
+            assertEquals("true", stored)
+            assertFalse(gate.restartRequired.value)
+            verify(exactly = 0) { editor.commit() }
+            verify(exactly = 0) { navigation.custom(any()) }
+
+            retireBeforeCommit = false
+            save(false, "tor")
+            assertEquals("false", stored)
+            verify(exactly = 1) { editor.commit() }
+            verify(exactly = 1) { navigation.custom(any()) }
+        }
     }
 
     @Test
@@ -168,9 +232,11 @@ class TorProtectionSaveTest {
                 val encrypted = mockk<PreferenceProvider> {
                     every { observe(key) } returns stored
                     coEvery { getString(key) } coAnswers { stored.value }
-                    coEvery { putStringWithRollback(key, any()) } coAnswers {
+                    coEvery { putStringWithRollbackIfAllowed(key, any(), any()) } coAnswers {
                         if (failWrite) throw IOException("Synthetic unacknowledged preference")
-                        stored.value = secondArg()
+                        val permitted = thirdArg<() -> Boolean>()()
+                        if (permitted) stored.value = secondArg()
+                        permitted
                     }
                 }
                 val preference = IsTorEnabledStorageProviderImpl(mockk<EncryptedPreferenceProvider> {
@@ -203,8 +269,8 @@ class TorProtectionSaveTest {
                 assertNull(optIn.state.value.error)
                 assertEquals(true, preference.get())
                 verify(exactly = 2) { navigation.back() }
-                coVerify(exactly = 3) { encrypted.putStringWithRollback(key, "false") }
-                coVerify(exactly = 1) { encrypted.putStringWithRollback(key, "true") }
+                coVerify(exactly = 3) { encrypted.putStringWithRollbackIfAllowed(key, "false", any()) }
+                coVerify(exactly = 1) { encrypted.putStringWithRollbackIfAllowed(key, "true", any()) }
                 settings.viewModelScope.cancel()
                 optIn.viewModelScope.cancel()
             }

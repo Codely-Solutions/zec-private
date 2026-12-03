@@ -27436,16 +27436,16 @@ index 81241a8a6..cec2b286d 100644
 -                        isEnabled = !isImporting,
 +                        isEnabled = !isImporting && !isFinalizing,
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKVM.kt
-index a958b4ec7..f743f6244 100644
+index a958b4ec7..c41e313ad 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/name/NameVKVM.kt
 @@ -5,0 +6 @@ import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -6,0 +8,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.captureEnrollmentAction
++import co.electriccoin.zcash.ui.captureWalletScreenAction
 +import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-+import co.electriccoin.zcash.ui.enrollmentActionChanges
++import co.electriccoin.zcash.ui.walletScreenActionChanges
 +import co.electriccoin.zcash.ui.stageResultFrom
 @@ -7,0 +14 @@ import co.electriccoin.zcash.ui.common.model.AccountNameLimit
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -27465,7 +27465,7 @@ index a958b4ec7..f743f6244 100644
 @@ -50 +66,3 @@ internal class NameVKVM(
 -    private val importLce = mutableLce<Unit>()
 +    private val importLce = mutableLce<Unit>().also {
-+        it.retireErrorsWhen(navigationRouter.enrollmentActionChanges(sourceEntryId, appAccess))
++        it.retireErrorsWhen(navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess))
 +    }
 @@ -55,0 +74,2 @@ internal class NameVKVM(
 +    private var leaving = false
@@ -27536,9 +27536,10 @@ index a958b4ec7..f743f6244 100644
 +            }
 +            if (pending.committedBirthday != committedBirthday) return@guardLoading
 +            val normalized = AccountNameLimit.normalize(displayedName)
-@@ -116,0 +170 @@ internal class NameVKVM(
-+            val permitsEntry = navigationRouter.captureEnrollmentAction(sourceEntryId, appAccess) ?: return@guardLoading
-@@ -119,4 +173,3 @@ internal class NameVKVM(
+@@ -116,0 +170,2 @@ internal class NameVKVM(
++            val permitsEntry = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess)
++                ?: return@guardLoading
+@@ -119,4 +174,3 @@ internal class NameVKVM(
 -                    if (isAccountNameTaken(normalized)) return@launch
 -                    val pending = pendingImportRepository.get()
 -                    if (pending?.birthday == null) {
@@ -27546,18 +27547,18 @@ index a958b4ec7..f743f6244 100644
 +                    if (!permitsEntry() || pendingImportRepository.get() !== pending) return@launch
 +                    if (pending.birthday == null) {
 +                        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -125,2 +178,2 @@ internal class NameVKVM(
+@@ -125,2 +179,2 @@ internal class NameVKVM(
 -                    pendingImportRepository.set(pending.copy(name = normalized, color = color.value))
 -                    importLce.execute {
 +                    if (!approveImportName(pending, normalized, displayedColor, permitsEntry)) return@launch
 +                    importLce.execute(permitsRetry = permitsEntry) {
-@@ -128 +181 @@ internal class NameVKVM(
+@@ -128 +182 @@ internal class NameVKVM(
 -                            importViewOnlyAccount()
 +                            importViewOnlyAccount(sourceEntryId, permitsEntry)
-@@ -130 +183 @@ internal class NameVKVM(
+@@ -130 +184 @@ internal class NameVKVM(
 -                            navigationRouter.backToRoot()
 +                            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -136,5 +189,16 @@ internal class NameVKVM(
+@@ -136,5 +190,16 @@ internal class NameVKVM(
 -    /**
 -     * Returns to the birthday screen underneath, which still needs the pending key and birthday, so
 -     * both are kept; the name and the colour are dropped, since they are only stored on Continue.
@@ -27579,11 +27580,11 @@ index a958b4ec7..f743f6244 100644
 +    }
 +
 +    /** Returns to the birthday screen, retaining any import the SDK has already completed. */
-@@ -143 +207,2 @@ internal class NameVKVM(
+@@ -143 +208,2 @@ internal class NameVKVM(
 -            colorPickerJob?.cancel()
 +            if (leaving) return@guardLoading
 +            leaving = true
-@@ -145 +210,6 @@ internal class NameVKVM(
+@@ -145 +211,6 @@ internal class NameVKVM(
 -            navigationRouter.back()
 +            viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
 +                leaving = navigationRouter.commitFrom(sourceEntryId) {
@@ -52419,7 +52420,7 @@ index d3bb1ef01..7441e84b5 100644
 -    const val WHATS_NEW = "whats_new"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt
 new file mode 100644
-index 000000000..19277103f
+index 000000000..ff9494a23
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt
 @@ -0,0 +1,53 @@
@@ -52442,8 +52443,8 @@ index 000000000..19277103f
 +        else it.routeActivation == origin.routeActivation
 +    } == true
 +
-+/** Keeps an enrollment tap with its original unlocked foreground visit. */
-+fun NavigationRouter.captureEnrollmentAction(
++/** Keeps a wallet action with its original unlocked foreground visit. */
++fun NavigationRouter.captureWalletScreenAction(
 +    sourceEntryId: String?,
 +    access: AppAccessSession,
 +): (() -> Boolean)? {
@@ -52454,7 +52455,7 @@ index 000000000..19277103f
 +    return { permits() && isAtActivation(entry, continuousForeground = true) }
 +}
 +
-+fun NavigationRouter.enrollmentActionChanges(sourceEntryId: String?, access: AppAccessSession): Flow<Unit> =
++fun NavigationRouter.walletScreenActionChanges(sourceEntryId: String?, access: AppAccessSession): Flow<Unit> =
 +    if (sourceEntryId == null) access.grantChanges() else merge(access.grantChanges(), activeEntry.map { })
 +
 +/** Waits for the owning entry after a system activity returns, or stops when that entry is replaced. */
@@ -59339,7 +59340,7 @@ index 562fe3342..b4535b97e 100644
 -        defaults.getValue(mode).putValue(preferenceHolder(), value)
 +        preferenceHolder().putStringWithRollback(defaults.getValue(mode).key, value.toString())
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/IsTorEnabledStorageProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/IsTorEnabledStorageProvider.kt
-index 58b1c5574..91972ccec 100644
+index 58b1c5574..9a784a3e2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/IsTorEnabledStorageProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/IsTorEnabledStorageProvider.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.provider
@@ -59347,19 +59348,21 @@ index 58b1c5574..91972ccec 100644
 @@ -3,0 +5,2 @@ import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 +import co.electriccoin.zcash.preference.api.PreferenceProvider
 +import co.electriccoin.zcash.preference.model.entry.PreferenceDefault
-@@ -6 +9,4 @@ import co.electriccoin.zcash.preference.model.entry.PreferenceKey
+@@ -6 +9,3 @@ import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 -interface IsTorEnabledStorageProvider : NullableBooleanStorageProvider
 +interface IsTorEnabledStorageProvider : NullableBooleanStorageProvider {
 +    /** Read the persisted choice for wallet setup, before it is validated for active route use. */
 +    suspend fun getStoredMode(): Boolean? = get()
-+}
-@@ -8,6 +14,35 @@ interface IsTorEnabledStorageProvider : NullableBooleanStorageProvider
+@@ -8,6 +13,41 @@ interface IsTorEnabledStorageProvider : NullableBooleanStorageProvider
 -class IsTorEnabledStorageProviderImpl(
 -    override val preferenceHolder: EncryptedPreferenceProvider,
 -) : BaseNullableBooleanStorageProvider(
 -        key = PreferenceKey("is_tor_Enabled"),
 -    ),
 -    IsTorEnabledStorageProvider
++    suspend fun storeIfAllowed(enabled: Boolean, canCommit: () -> Boolean): Boolean
++}
++
 +class IsTorEnabledStorageProviderImpl private constructor(
 +    private val settings: StoredTorPreference,
 +    private val transportGate: WalletSdkTransportGate?,
@@ -59378,6 +59381,9 @@ index 58b1c5574..91972ccec 100644
 +    override val preferenceHolder: EncryptedPreferenceProvider
 +) : BaseNullableStorageProvider<Boolean>(), IsTorEnabledStorageProvider {
 +    override val default: PreferenceDefault<Boolean?> = TorPreference
++
++    override suspend fun storeIfAllowed(enabled: Boolean, canCommit: () -> Boolean): Boolean =
++        preferenceHolder().putStringWithRollbackIfAllowed(TorPreference.key, enabled.toString(), canCommit)
 +}
 +
 +private object TorPreference : PreferenceDefault<Boolean?> {
@@ -66129,7 +66135,7 @@ index 572bbb6b4..000000000
 -        is SubmitResult.Error -> null
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
-index a2a749ea9..3256403c6 100644
+index a2a749ea9..7d45f0ea9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CreateHWWalletAccountUseCase.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -66137,8 +66143,8 @@ index a2a749ea9..3256403c6 100644
 @@ -4,0 +4 @@ import cash.z.ecc.android.sdk.model.BlockHeight
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -5,0 +6,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.captureEnrollmentAction
-+import co.electriccoin.zcash.ui.enrollmentActionChanges
++import co.electriccoin.zcash.ui.captureWalletScreenAction
++import co.electriccoin.zcash.ui.walletScreenActionChanges
 +import co.electriccoin.zcash.ui.stageResultFrom
 @@ -6,0 +10 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -66162,10 +66168,10 @@ index a2a749ea9..3256403c6 100644
 +    private val appAccess: AppAccessSession,
 @@ -22,0 +39,6 @@ class CreateHWWalletAccountUseCase(
 +    internal fun captureAction(sourceEntryId: String?) =
-+        navigationRouter.captureEnrollmentAction(sourceEntryId, appAccess)
++        navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess)
 +
 +    internal fun actionChanges(sourceEntryId: String?) =
-+        navigationRouter.enrollmentActionChanges(sourceEntryId, appAccess)
++        navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess)
 +
 @@ -24,4 +46 @@ class CreateHWWalletAccountUseCase(
 -     * Whether [enrollment] still carries what the import needs. A Ledger pairing and a pending
@@ -69764,24 +69770,28 @@ index eab9cf9da..fb6ee4a2f 100644
 +        val routes = listOf(navigateToErrorUseCase.stage(args))
 +        if (replaceScanner) NavigationCommand.Replace(routes) else NavigationCommand.Forward(routes)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateAndTorUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateAndTorUseCase.kt
-index 35702138a..cdf3fa480 100644
+index 35702138a..a70f05871 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateAndTorUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateAndTorUseCase.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.usecase
 +import co.electriccoin.zcash.global.WalletSdkTransportGate
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -3,0 +6,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.isForegroundAtEntry
+@@ -3,0 +6,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureWalletScreenAction
 +import co.electriccoin.zcash.ui.stageResultFrom
++import co.electriccoin.zcash.ui.walletScreenActionChanges
 +import co.electriccoin.zcash.ui.common.datasource.GiftCardDataSource
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -4,0 +11,5 @@ import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
+@@ -4,0 +12,8 @@ import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 +import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.flow.merge
++import kotlinx.coroutines.isActive
 +import kotlinx.coroutines.withContext
-@@ -8 +19,6 @@ class OptInExchangeRateAndTorUseCase(
+@@ -8 +23,6 @@ class OptInExchangeRateAndTorUseCase(
 -    private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider
 +    private val isTorEnabledStorageProvider: IsTorEnabledStorageProvider,
 +    private val appAccessSession: AppAccessSession,
@@ -69789,28 +69799,31 @@ index 35702138a..cdf3fa480 100644
 +    private val transportGate: WalletSdkTransportGate = WalletSdkTransportGate(),
 +    private val walletTransport: WalletTransportAccess = WalletTransportAccess(),
 +    private val giftCards: GiftCardDataSource? = null,
-@@ -10,3 +26,26 @@ class OptInExchangeRateAndTorUseCase(
+@@ -10,3 +30,42 @@ class OptInExchangeRateAndTorUseCase(
 -    suspend operator fun invoke(optIn: Boolean) {
 -        isTorEnabledStorageProvider.store(optIn)
 -        navigationRouter.back()
-+    suspend operator fun invoke(optIn: Boolean, sourceEntryId: String? = null) {
-+        val grant = appAccessSession.grant.value
++    internal fun captureSave(sourceEntryId: String?): (() -> Boolean)? {
++        val access = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return null
 +        val generation = walletWriteAccess.token()
-+        val canSave = { appAccessSession.permits(grant) && walletWriteAccess.permits(generation) }
++        val permits = { access() && walletWriteAccess.permits(generation) }
++        return permits.takeIf { it() }
++    }
++
++    internal fun actionChanges(sourceEntryId: String?) = merge(
++        navigationRouter.walletScreenActionChanges(sourceEntryId, appAccessSession),
++        walletWriteAccess.admissionChanges,
++    )
++
++    suspend operator fun invoke(optIn: Boolean, sourceEntryId: String? = null, originalSave: (() -> Boolean)? = null) {
++        val canSave = originalSave ?: captureSave(sourceEntryId) ?: return
++        if (!canSave()) return
++        val generation = walletWriteAccess.token()
 +        val saved = walletTransport.ifIdleSwitch {
 +            if (giftCards?.canChangeTorMode() == false) throw TorChangeWalletBusyException()
 +            walletWriteAccess.withSdkRecovery(generation) {
 +                walletWriteAccess.write(generation) {
-+                    if (!canSave() || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return@write false
-+                    withContext(NonCancellable) {
-+                        transportGate.whileSavingChoice {
-+                            runCatchingRecoverable { isTorEnabledStorageProvider.store(optIn) }.getOrElse {
-+                                error("Could not save the Tor protection setting")
-+                            }
-+                            transportGate.recordCommittedMode(optIn)
-+                            !transportGate.restartRequired.value
-+                        }
-+                    }
++                    canSave() && commitChoice(optIn, canSave)
 +                }
 +            } == true
 +        } ?: throw TorChangeWalletBusyException()
@@ -69819,7 +69832,20 @@ index 35702138a..cdf3fa480 100644
 +                NavigationCommand.Back
 +            }
 +        }
-@@ -14,0 +54,2 @@ class OptInExchangeRateAndTorUseCase(
++    }
++
++    private suspend fun commitChoice(optIn: Boolean, canSave: () -> Boolean): Boolean {
++        val caller = currentCoroutineContext()
++        return withContext(NonCancellable) {
++            transportGate.whileSavingChoice {
++                val committed = runCatchingRecoverable {
++                    isTorEnabledStorageProvider.storeIfAllowed(optIn) { caller.isActive && canSave() }
++                }.getOrElse { error("Could not save the Tor protection setting") }
++                if (committed) transportGate.recordCommittedMode(optIn)
++                committed && !transportGate.restartRequired.value
++            }
++        }
+@@ -14,0 +74,2 @@ class OptInExchangeRateAndTorUseCase(
 +
 +internal class TorChangeWalletBusyException : IllegalStateException("A wallet operation is still running")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OptInExchangeRateUseCase.kt
@@ -88769,7 +88795,7 @@ index 52db4a67f..3caca171a 100644
 +        TorOptInView(state = content)
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInVM.kt
-index 0eeed8fb2..9fc82bfa7 100644
+index 0eeed8fb2..a9efc1cd6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/optin/TorOptInVM.kt
 @@ -4 +3,0 @@ import androidx.lifecycle.ViewModel
@@ -88793,10 +88819,12 @@ index 0eeed8fb2..9fc82bfa7 100644
 +    private val navigationRouter: NavigationRouter,
 +    private val errorMapper: ErrorMapperUseCase,
 +    private val sourceEntryId: String? = null,
-@@ -15,2 +22,8 @@ class TorOptInVM(
+@@ -15,2 +22,10 @@ class TorOptInVM(
 -    val state: StateFlow<TorOptInState> =
 -        MutableStateFlow(
-+    private val save = mutableLce<Unit>()
++    private val save = mutableLce<Unit>().also {
++        it.retireErrorsWhen(optInExchangeRateAndTor.actionChanges(sourceEntryId))
++    }
 +
 +    init {
 +        addCloseable(AutoCloseable { navigationRouter.discardResultFrom(sourceEntryId) })
@@ -88804,7 +88832,7 @@ index 0eeed8fb2..9fc82bfa7 100644
 +
 +    val state =
 +        flowOf(
-@@ -22 +35,9 @@ class TorOptInVM(
+@@ -22 +37,9 @@ class TorOptInVM(
 -        )
 +        ).withLce(save) { error ->
 +            errorMapper.mapToState(
@@ -88815,15 +88843,16 @@ index 0eeed8fb2..9fc82bfa7 100644
 +        }.stateIn(this)
 +
 +    private fun onSkipClick() = saveChoice(false)
-@@ -24 +45 @@ class TorOptInVM(
+@@ -24 +47 @@ class TorOptInVM(
 -    private fun onSkipClick() = viewModelScope.launch { optInExchangeRateAndTor(false) }
 +    private fun onOptInClick() = saveChoice(true)
-@@ -26 +47,3 @@ class TorOptInVM(
+@@ -26 +49,4 @@ class TorOptInVM(
 -    private fun onOptInClick() = viewModelScope.launch { optInExchangeRateAndTor(true) }
 +    private fun saveChoice(optIn: Boolean) = save.guardLoading {
-+        save.execute { optInExchangeRateAndTor(optIn, sourceEntryId = sourceEntryId) }
++        val canSave = optInExchangeRateAndTor.captureSave(sourceEntryId) ?: return@guardLoading
++        save.execute(permitsRetry = canSave) { optInExchangeRateAndTor(optIn, sourceEntryId, canSave) }
 +    }
-@@ -28 +51 @@ class TorOptInVM(
+@@ -28 +54 @@ class TorOptInVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsScreen.kt
@@ -88850,7 +88879,7 @@ index ddc29787b..14eec7a4d 100644
 +        TorSettingsLoadView(preference != TorPreferenceRead.Unavailable, vm::onBack, vm::retryRead)
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsVM.kt
-index 52b18ce92..9a940781d 100644
+index 52b18ce92..f936f1008 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/tor/settings/TorSettingsVM.kt
 @@ -4,2 +3,0 @@ import androidx.lifecycle.ViewModel
@@ -88884,8 +88913,10 @@ index 52b18ce92..9a940781d 100644
 +    private val optInExchangeRateAndTor: OptInExchangeRateAndTorUseCase,
 +    private val errorMapper: ErrorMapperUseCase,
 +    private val sourceEntryId: String? = null,
-@@ -19,0 +32,14 @@ class TorSettingsVM(
-+    private val save = mutableLce<Unit>()
+@@ -19,0 +32,16 @@ class TorSettingsVM(
++    private val save = mutableLce<Unit>().also {
++        it.retireErrorsWhen(optInExchangeRateAndTor.actionChanges(sourceEntryId))
++    }
 +    private val readAttempts = MutableStateFlow(0)
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
@@ -88899,7 +88930,7 @@ index 52b18ce92..9a940781d 100644
 +        addCloseable(AutoCloseable { navigationRouter.discardResultFrom(sourceEntryId) })
 +    }
 +
-@@ -21,7 +47,14 @@ class TorSettingsVM(
+@@ -21,7 +49,14 @@ class TorSettingsVM(
 -        isTorEnabledUseCase
 -            .observe()
 -            .map { isEnabled ->
@@ -88921,7 +88952,7 @@ index 52b18ce92..9a940781d 100644
 +                    error,
 +                    message = torSaveErrorMessage(error.cause),
 +                    supportWithoutDiagnostics = true,
-@@ -29,5 +62,3 @@ class TorSettingsVM(
+@@ -29,5 +64,3 @@ class TorSettingsVM(
 -            }.stateIn(
 -                scope = viewModelScope,
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -88930,19 +88961,20 @@ index 52b18ce92..9a940781d 100644
 +            }.stateIn(this)
 +
 +    fun onBack() = navigationRouter.backFrom(sourceEntryId)
-@@ -35 +66,3 @@ class TorSettingsVM(
+@@ -35 +68,3 @@ class TorSettingsVM(
 -    private fun onBack() = navigationRouter.back()
 +    fun retryRead() {
 +        if (preference.value == TorPreferenceRead.Unavailable) readAttempts.update { it + 1 }
 +    }
-@@ -37 +70,5 @@ class TorSettingsVM(
+@@ -37 +72,6 @@ class TorSettingsVM(
 -    private fun onOptInClick(optInt: Boolean) = viewModelScope.launch { optInExchangeRateAndTor(optInt) }
 +    private fun onOptInClick(displayed: TorPreferenceRead.Available, optIn: Boolean) = save.guardLoading {
 +        if (preference.value === displayed && displayed.enabled != optIn) {
-+            save.execute { optInExchangeRateAndTor(optIn, sourceEntryId = sourceEntryId) }
++            val canSave = optInExchangeRateAndTor.captureSave(sourceEntryId) ?: return@guardLoading
++            save.execute(permitsRetry = canSave) { optInExchangeRateAndTor(optIn, sourceEntryId, canSave) }
 +        }
 +    }
-@@ -38,0 +76,14 @@ class TorSettingsVM(
+@@ -38,0 +79,14 @@ class TorSettingsVM(
 +
 +internal sealed interface TorPreferenceRead {
 +    data object Loading : TorPreferenceRead
@@ -142570,18 +142602,21 @@ index abf7abb01..942dddc8d 100644
 +        beforeStore()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/TorProtectionSaveTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/TorProtectionSaveTest.kt
 new file mode 100644
-index 000000000..d674f6555
+index 000000000..edbbc2a42
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/TorProtectionSaveTest.kt
-@@ -0,0 +1,215 @@
+@@ -0,0 +1,281 @@
 +package co.electriccoin.zcash.ui.screen.tor
 +
++import android.content.SharedPreferences
 +import androidx.lifecycle.viewModelScope
 +import cash.z.ecc.android.sdk.model.PersistableWallet
 +import co.electriccoin.zcash.global.WalletSdkTransportGate
++import co.electriccoin.zcash.preference.AndroidPreferenceProvider
 +import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 +import co.electriccoin.zcash.preference.api.PreferenceProvider
 +import co.electriccoin.zcash.preference.model.entry.PreferenceKey
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
@@ -142608,7 +142643,9 @@ index 000000000..d674f6555
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.flow
++import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.UnconfinedTestDispatcher
 +import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runCurrent
@@ -142646,7 +142683,9 @@ index 000000000..d674f6555
 +                        }
 +                    }
 +                }
-+                val save = mockk<OptInExchangeRateAndTorUseCase>(relaxed = true)
++                val save = mockk<OptInExchangeRateAndTorUseCase>(relaxed = true) {
++                    every { actionChanges(any()) } returns flowOf(Unit)
++                }
 +                val settings = TorSettingsVM(
 +                    IsTorEnabledUseCase(provider), mockk(relaxed = true), save, mockk(relaxed = true),
 +                )
@@ -142660,7 +142699,7 @@ index 000000000..d674f6555
 +                readFailsLater.complete(Unit)
 +                assertEquals(TorPreferenceRead.Unavailable, settings.preference.value)
 +                prior.onSaveClick(false)
-+                coVerify(exactly = 0) { save(any(), any()) }
++                coVerify(exactly = 0) { save(any(), any(), any()) }
 +
 +                settings.retryRead()
 +                assertFalse(assertNotNull(settings.state.value.content).isOptedIn)
@@ -142679,7 +142718,11 @@ index 000000000..d674f6555
 +        val encrypted = mockk<PreferenceProvider> {
 +            every { observe(key) } returns stored
 +            coEvery { getString(key) } coAnswers { stored.value }
-+            coEvery { putStringWithRollback(key, "false") } coAnswers { stored.value = "false" }
++            coEvery { putStringWithRollbackIfAllowed(key, "false", any()) } coAnswers {
++                val permitted = thirdArg<() -> Boolean>()()
++                if (permitted) stored.value = "false"
++                permitted
++            }
 +        }
 +        val gate = WalletSdkTransportGate()
 +        val transport = WalletTransportAccess(gate)
@@ -142714,14 +142757,14 @@ index 000000000..d674f6555
 +        assertFailsWith<TorChangeWalletBusyException> { save(false) }
 +        assertEquals(true, preference.get())
 +        assertFalse(gate.restartRequired.value)
-+        coVerify(exactly = 0) { encrypted.putStringWithRollback(key, any()) }
++        coVerify(exactly = 0) { encrypted.putStringWithRollbackIfAllowed(key, any(), any()) }
 +
 +        nativeWorkEnded.complete(Unit)
 +        spend.join()
 +        save(false)
 +        runCurrent()
 +
-+        coVerify(exactly = 1) { encrypted.putStringWithRollback(key, "false") }
++        coVerify(exactly = 1) { encrypted.putStringWithRollbackIfAllowed(key, "false", any()) }
 +        assertEquals("false", stored.value)
 +        assertTrue(gate.restartRequired.value)
 +        assertEquals(null to true, admitted.last())
@@ -142730,6 +142773,59 @@ index 000000000..d674f6555
 +            transport.whileOperating { error("A retired engine cannot start a new spend") }
 +        }
 +        verify(exactly = 0) { navigation.back() }
++    }
++
++    @Test
++    fun torPreferenceCommitRechecksTheOriginalGrantAndForegroundVisit() = runTest {
++        for (relocks in listOf(false, true)) {
++            val entry = ActiveNavigationEntry("tor", null, foregroundActivation = 1)
++            val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
++            val session = AppAccessSession().apply { unlock() }
++            val navigation = mockk<NavigationRouter>(relaxed = true) {
++                every { activeEntry } returns active
++                every { pendingNavigation } returns null
++            }
++            var stored = "true"
++            var retireBeforeCommit = true
++            val editor = mockk<SharedPreferences.Editor>()
++            val backing = mockk<SharedPreferences> {
++                every { getString("is_tor_Enabled", null) } answers { stored }
++                every { edit() } returns editor
++            }
++            every { editor.putString("is_tor_Enabled", "false") } answers {
++                if (retireBeforeCommit) {
++                    if (relocks) {
++                        session.lock()
++                        session.unlock()
++                    } else {
++                        active.value = entry.copy(foregroundActivation = 3)
++                    }
++                }
++                editor
++            }
++            every { editor.commit() } answers {
++                stored = "false"
++                true
++            }
++            val encrypted = AndroidPreferenceProvider(backing, StandardTestDispatcher(testScheduler))
++            val gate = WalletSdkTransportGate()
++            val provider = IsTorEnabledStorageProviderImpl(mockk<EncryptedPreferenceProvider> {
++                coEvery { this@mockk() } returns encrypted
++            }, gate)
++            val save = OptInExchangeRateAndTorUseCase(navigation, provider, session, WalletWriteAccess(), gate)
++
++            save(false, "tor")
++            assertEquals("true", stored)
++            assertFalse(gate.restartRequired.value)
++            verify(exactly = 0) { editor.commit() }
++            verify(exactly = 0) { navigation.custom(any()) }
++
++            retireBeforeCommit = false
++            save(false, "tor")
++            assertEquals("false", stored)
++            verify(exactly = 1) { editor.commit() }
++            verify(exactly = 1) { navigation.custom(any()) }
++        }
 +    }
 +
 +    @Test
@@ -142744,9 +142840,11 @@ index 000000000..d674f6555
 +                val encrypted = mockk<PreferenceProvider> {
 +                    every { observe(key) } returns stored
 +                    coEvery { getString(key) } coAnswers { stored.value }
-+                    coEvery { putStringWithRollback(key, any()) } coAnswers {
++                    coEvery { putStringWithRollbackIfAllowed(key, any(), any()) } coAnswers {
 +                        if (failWrite) throw IOException("Synthetic unacknowledged preference")
-+                        stored.value = secondArg()
++                        val permitted = thirdArg<() -> Boolean>()()
++                        if (permitted) stored.value = secondArg()
++                        permitted
 +                    }
 +                }
 +                val preference = IsTorEnabledStorageProviderImpl(mockk<EncryptedPreferenceProvider> {
@@ -142779,8 +142877,8 @@ index 000000000..d674f6555
 +                assertNull(optIn.state.value.error)
 +                assertEquals(true, preference.get())
 +                verify(exactly = 2) { navigation.back() }
-+                coVerify(exactly = 3) { encrypted.putStringWithRollback(key, "false") }
-+                coVerify(exactly = 1) { encrypted.putStringWithRollback(key, "true") }
++                coVerify(exactly = 3) { encrypted.putStringWithRollbackIfAllowed(key, "false", any()) }
++                coVerify(exactly = 1) { encrypted.putStringWithRollbackIfAllowed(key, "true", any()) }
 +                settings.viewModelScope.cancel()
 +                optIn.viewModelScope.cancel()
 +            }

@@ -9,6 +9,8 @@ import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 interface IsTorEnabledStorageProvider : NullableBooleanStorageProvider {
     /** Read the persisted choice for wallet setup, before it is validated for active route use. */
     suspend fun getStoredMode(): Boolean? = get()
+
+    suspend fun storeIfAllowed(enabled: Boolean, canCommit: () -> Boolean): Boolean
 }
 
 class IsTorEnabledStorageProviderImpl private constructor(
@@ -29,6 +31,9 @@ private class StoredTorPreference(
     override val preferenceHolder: EncryptedPreferenceProvider
 ) : BaseNullableStorageProvider<Boolean>(), IsTorEnabledStorageProvider {
     override val default: PreferenceDefault<Boolean?> = TorPreference
+
+    override suspend fun storeIfAllowed(enabled: Boolean, canCommit: () -> Boolean): Boolean =
+        preferenceHolder().putStringWithRollbackIfAllowed(TorPreference.key, enabled.toString(), canCommit)
 }
 
 private object TorPreference : PreferenceDefault<Boolean?> {

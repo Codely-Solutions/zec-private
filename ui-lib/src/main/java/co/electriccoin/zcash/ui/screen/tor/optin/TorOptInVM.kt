@@ -19,7 +19,9 @@ class TorOptInVM(
     private val errorMapper: ErrorMapperUseCase,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
-    private val save = mutableLce<Unit>()
+    private val save = mutableLce<Unit>().also {
+        it.retireErrorsWhen(optInExchangeRateAndTor.actionChanges(sourceEntryId))
+    }
 
     init {
         addCloseable(AutoCloseable { navigationRouter.discardResultFrom(sourceEntryId) })
@@ -45,7 +47,8 @@ class TorOptInVM(
     private fun onOptInClick() = saveChoice(true)
 
     private fun saveChoice(optIn: Boolean) = save.guardLoading {
-        save.execute { optInExchangeRateAndTor(optIn, sourceEntryId = sourceEntryId) }
+        val canSave = optInExchangeRateAndTor.captureSave(sourceEntryId) ?: return@guardLoading
+        save.execute(permitsRetry = canSave) { optInExchangeRateAndTor(optIn, sourceEntryId, canSave) }
     }
 
     private fun onBack() = navigationRouter.backFrom(sourceEntryId)

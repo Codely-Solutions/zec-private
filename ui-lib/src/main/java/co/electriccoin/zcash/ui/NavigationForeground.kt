@@ -17,8 +17,8 @@ fun NavigationRouter.isAtActivation(origin: ActiveNavigationEntry?, continuousFo
         else it.routeActivation == origin.routeActivation
     } == true
 
-/** Keeps an enrollment tap with its original unlocked foreground visit. */
-fun NavigationRouter.captureEnrollmentAction(
+/** Keeps a wallet action with its original unlocked foreground visit. */
+fun NavigationRouter.captureWalletScreenAction(
     sourceEntryId: String?,
     access: AppAccessSession,
 ): (() -> Boolean)? {
@@ -29,7 +29,7 @@ fun NavigationRouter.captureEnrollmentAction(
     return { permits() && isAtActivation(entry, continuousForeground = true) }
 }
 
-fun NavigationRouter.enrollmentActionChanges(sourceEntryId: String?, access: AppAccessSession): Flow<Unit> =
+fun NavigationRouter.walletScreenActionChanges(sourceEntryId: String?, access: AppAccessSession): Flow<Unit> =
     if (sourceEntryId == null) access.grantChanges() else merge(access.grantChanges(), activeEntry.map { })
 
 /** Waits for the owning entry after a system activity returns, or stops when that entry is replaced. */

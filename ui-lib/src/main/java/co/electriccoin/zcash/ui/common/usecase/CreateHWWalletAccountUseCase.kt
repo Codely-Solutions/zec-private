@@ -3,8 +3,8 @@ package co.electriccoin.zcash.ui.common.usecase
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.captureEnrollmentAction
-import co.electriccoin.zcash.ui.enrollmentActionChanges
+import co.electriccoin.zcash.ui.captureWalletScreenAction
+import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -37,10 +37,10 @@ class CreateHWWalletAccountUseCase(
     private val appAccess: AppAccessSession,
 ) {
     internal fun captureAction(sourceEntryId: String?) =
-        navigationRouter.captureEnrollmentAction(sourceEntryId, appAccess)
+        navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess)
 
     internal fun actionChanges(sourceEntryId: String?) =
-        navigationRouter.enrollmentActionChanges(sourceEntryId, appAccess)
+        navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess)
 
     /**
      * Pending account data is held in memory and expires when the process ends.
