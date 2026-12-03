@@ -2376,7 +2376,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..63c488518 100644
+index ec56161b5..354977caf 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -15525,7 +15525,7 @@ index 000000000..44a181099
 +    }
 +}
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSwapQuoteAmount.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSwapQuoteAmount.kt
-index 4662be224..a8fc59145 100644
+index 4662be224..2b220bfc2 100644
 --- a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSwapQuoteAmount.kt
 +++ b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSwapQuoteAmount.kt
 @@ -8,0 +9,2 @@ import androidx.compose.foundation.layout.Column
@@ -15533,7 +15533,7 @@ index 4662be224..a8fc59145 100644
 +import androidx.compose.foundation.layout.Arrangement
 @@ -31,0 +34 @@ import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 +import co.electriccoin.zcash.ui.design.theme.balances.LocalBalancesAvailable
-@@ -106,7 +109,16 @@ private fun Layout(
+@@ -106,7 +109,20 @@ private fun Layout(
 -            ShimmerableText(
 -                text = state?.let { it.fiatAmount orHiddenString stringRes(R.string.general_hideBalancesMost) },
 -                shimmerText = stringResByNumber(BigDecimal(".123")).getValue(),
@@ -15544,20 +15544,27 @@ index 4662be224..a8fc59145 100644
 +            FlowRow(
 +                horizontalArrangement = Arrangement.spacedBy(4.dp, if (isMirrored) Alignment.End else Alignment.Start),
 +            ) {
-+                ShimmerableText(
-+                    text = state?.let { it.fiatAmount orHiddenString stringRes(R.string.general_hideBalancesMost) },
-+                    shimmerText = stringResByNumber(BigDecimal(".123")).getValue(),
-+                    style = ZashiTypography.textXxs,
-+                    fontWeight = FontWeight.Medium,
-+                    color = ZashiColors.Text.textTertiary,
-+                    maxLines = 2,
-+                    textAlign = if (isMirrored) TextAlign.End else TextAlign.Start,
-+                )
++                if (state == null || state.fiatAmount != null) {
++                    ShimmerableText(
++                        text = state?.fiatAmount?.let {
++                            it orHiddenString stringRes(R.string.general_hideBalancesMost)
++                        },
++                        shimmerText = stringResByNumber(BigDecimal(".123")).getValue(),
++                        style = ZashiTypography.textXxs,
++                        fontWeight = FontWeight.Medium,
++                        color = ZashiColors.Text.textTertiary,
++                        maxLines = 2,
++                        textAlign = if (isMirrored) TextAlign.End else TextAlign.Start,
++                    )
++                }
 +                if (LocalBalancesAvailable.current) {
 +                    state?.valueDifference?.let { QuoteValueDifference(it) }
 +                }
 +            }
-@@ -216,0 +229 @@ data class SwapTokenAmountState(
+@@ -212 +228 @@ data class SwapTokenAmountState(
+-    val fiatAmount: StringResource,
++    val fiatAmount: StringResource?,
+@@ -216,0 +233 @@ data class SwapTokenAmountState(
 +    val valueDifference: QuoteValueDifferenceState? = null,
 diff --git a/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSwapQuoteHeader.kt b/ui-design-lib/src/main/java/co/electriccoin/zcash/ui/design/component/ZashiSwapQuoteHeader.kt
 index 65d07deda..aa80314a8 100644
@@ -22191,13 +22198,16 @@ index b7227e48f..c2609f939 100644
 -                            when (data.metadata.swapMetadata.status) {
 +                            when (data.metadata.swapMetadata.outgoingStatus(data.transaction)) {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
-index befe3b652..3c6b6ef3a 100644
+index befe3b652..e1cc5c266 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapper.kt
 @@ -12,0 +13 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.design.util.stringResByCurrencyNumber
 @@ -14 +14,0 @@ import co.electriccoin.zcash.ui.design.util.stringResByDateTime
 -import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
+@@ -102 +102 @@ class SwapSupportMapper {
+-            (quoteStatus.amountInFormatted - (quoteStatus.depositedAmountFormatted ?: BigDecimal.ZERO))
++            (quoteStatus.quotedAmountIn - (quoteStatus.depositedAmountFormatted ?: BigDecimal.ZERO))
 @@ -119 +119 @@ class SwapSupportMapper {
 -                stringResByDynamicCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker)
 +                stringResByCurrencyNumber(missingAmount, quoteStatus.originAsset.tokenTicker, minDecimals = 0)
@@ -22845,12 +22855,18 @@ index ab4d7ab5b..4d29e754b 100644
 -
 -    fun getTotalFeesZatoshi(proposal: Proposal?): Zatoshi
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapQuoteStatus.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapQuoteStatus.kt
-index b7f89d023..38be49b5a 100644
+index b7f89d023..e65ee8ce2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapQuoteStatus.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SwapQuoteStatus.kt
 @@ -21 +20,0 @@ interface SwapQuoteStatus {
 -    val amountInFee: BigDecimal
-@@ -25,0 +25,5 @@ interface SwapQuoteStatus {
+@@ -23 +22 @@ interface SwapQuoteStatus {
+-    val amountInUsd: BigDecimal
++    val amountInUsd: BigDecimal?
+@@ -25 +24,7 @@ interface SwapQuoteStatus {
+-    val amountOutUsd: BigDecimal
++    val amountOutUsd: BigDecimal?
++    val quotedAmountIn: BigDecimal get() = amountInFormatted
 +    val quotedAmountOut: BigDecimal get() = amountOutFormatted
 +    val executedAmountIn: BigDecimal? get() = null
 +    val executedAmountOut: BigDecimal? get() = null
@@ -23242,23 +23258,31 @@ index e5b3ebffe..a150fc3e6 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt
-index b2c6505ad..e2450f77a 100644
+index b2c6505ad..f47b512a3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.model.near
 -import co.electriccoin.zcash.ui.common.datasource.AFFILIATE_FEE_BPS
 @@ -13 +11,0 @@ import java.time.Instant
 -import kotlin.time.Duration.Companion.minutes
-@@ -28 +26,7 @@ data class NearSwapQuoteStatus(
+@@ -28,5 +26,2 @@ data class NearSwapQuoteStatus(
 -            // zecExchangeRate divides by the effective amountInFormatted (swapDetails value when present),
+-            // so reject a non-positive server-supplied value to avoid a divide-by-zero. A null value is
+-            // fine: it falls back to the quote's amountInFormatted, which is already guarded.
+-            require(details.amountInFormatted == null || details.amountInFormatted.signum() > 0) {
+-                "Swap status has non-positive amountInFormatted=${details.amountInFormatted}"
 +            require(details.amountOut == null || details.amountOut.signum() >= 0) {
 +                "Swap status has negative output"
-+            }
+@@ -33,0 +29,35 @@ data class NearSwapQuoteStatus(
 +            require(details.amountOutFormatted == null || details.amountOutFormatted.signum() >= 0) {
 +                "Swap status has negative formatted output"
 +            }
-+            // Input USD unit pricing divides by the effective amountInFormatted (swapDetails value when present),
-@@ -33,0 +38,26 @@ data class NearSwapQuoteStatus(
++            require(details.amountIn == null || details.amountIn.signum() >= 0) {
++                "Swap status has negative input"
++            }
++            require(details.amountInFormatted == null || details.amountInFormatted.signum() >= 0) {
++                "Swap status has negative formatted input"
++            }
 +            require(details.refundedAmount == null || details.refundedAmount.signum() >= 0) {
 +                "Swap status has negative refund"
 +            }
@@ -23312,36 +23336,51 @@ index b2c6505ad..e2450f77a 100644
 +                SwapStatus.FAILED -> ModelSwapStatus.FAILED
 +                SwapStatus.EXPIRED -> ModelSwapStatus.EXPIRED
 +                null -> ModelSwapStatus.PENDING
-@@ -102,7 +125,0 @@ data class NearSwapQuoteStatus(
+@@ -100 +124,2 @@ data class NearSwapQuoteStatus(
+-    override val amountInFormatted: BigDecimal = response.swapDetails?.amountInFormatted ?: quote.amountInFormatted
++    override val quotedAmountIn: BigDecimal = quote.amountInFormatted
++    override val quotedAmountOut: BigDecimal = quote.amountOutFormatted
+@@ -102,6 +127,2 @@ data class NearSwapQuoteStatus(
 -    override val amountInFee: BigDecimal =
 -        amountInFormatted
 -            .multiply(
 -                BigDecimal(AFFILIATE_FEE_BPS).divide(BigDecimal("10000"), MathContext.DECIMAL128),
 -                MathContext.DECIMAL128
 -            )
--
-@@ -111,2 +128,16 @@ data class NearSwapQuoteStatus(
--    override val amountOutFormatted: BigDecimal =
--        response.swapDetails?.amountOutFormatted ?: quote.amountOutFormatted
-+    override val quotedAmountOut: BigDecimal = quote.amountOutFormatted
-+
 +    override val executedAmountIn: BigDecimal? =
 +        response.swapDetails?.amountInFormatted ?: response.swapDetails?.amountIn?.movePointLeft(origin.decimals)
-+
+@@ -109 +130,3 @@ data class NearSwapQuoteStatus(
+-    override val amountInUsd: BigDecimal = response.swapDetails?.amountInUsd ?: quote.amountInUsd
 +    override val executedAmountOut: BigDecimal? =
 +        response.swapDetails?.amountOutFormatted
 +            ?: response.swapDetails?.amountOut?.movePointLeft(destination.decimals)
-+
+@@ -111,2 +134,2 @@ data class NearSwapQuoteStatus(
+-    override val amountOutFormatted: BigDecimal =
+-        response.swapDetails?.amountOutFormatted ?: quote.amountOutFormatted
 +    override val originTransactionIds: List<String> =
 +        response.swapDetails?.originChainTxHashes?.map { it.hash }.orEmpty()
-+
+@@ -114 +137,17 @@ data class NearSwapQuoteStatus(
+-    override val amountOutUsd: BigDecimal = response.swapDetails?.amountOutUsd ?: quote.amountOutUsd
 +    override val destinationTransactionIds: List<String> =
 +        response.swapDetails?.destinationChainTxHashes?.map { it.hash }.orEmpty()
 +
++    override val amountInFormatted: BigDecimal = executedAmountIn ?: quotedAmountIn
 +    override val amountOutFormatted: BigDecimal = executedAmountOut ?: quotedAmountOut
-@@ -116,0 +148 @@ data class NearSwapQuoteStatus(
++
++    override val amountInUsd: BigDecimal? = when (executedAmountIn?.signum()) {
++        null -> quote.amountInUsd
++        0 -> BigDecimal.ZERO
++        else -> response.swapDetails?.amountInUsd
++    }
++
++    override val amountOutUsd: BigDecimal? = when (executedAmountOut?.signum()) {
++        null -> quote.amountOutUsd
++        0 -> BigDecimal.ZERO
++        else -> response.swapDetails?.amountOutUsd
++    }
+@@ -116,0 +156 @@ data class NearSwapQuoteStatus(
 +        ?: response.swapDetails?.depositedAmount?.movePointLeft(origin.decimals)
-@@ -118,0 +151 @@ data class NearSwapQuoteStatus(
+@@ -118,0 +159 @@ data class NearSwapQuoteStatus(
 +        ?: response.swapDetails?.refundedAmount?.movePointLeft(origin.decimals)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearTokenDto.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearTokenDto.kt
 index 620de4db6..0952b5ca9 100644
@@ -30754,10 +30793,22 @@ index 378d19dd4..2bb6022de 100644
 @@ -127,0 +131 @@ internal val THEME_READ_TIMEOUT = 2.seconds
 +internal val THEME_RECONNECT_INTERVAL = 30.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
-index c9e6612fa..63eee36c5 100644
+index c9e6612fa..e03d48f5f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
-@@ -99 +99,9 @@ class CommonTransactionDetailMapper {
+@@ -78,0 +79 @@ class CommonTransactionDetailMapper {
++
+@@ -85 +86,3 @@ class CommonTransactionDetailMapper {
+-                    fiatAmount = stringResByDynamicCurrencyNumber(swap.amountInUsd, FiatCurrency.USD.symbol),
++                    fiatAmount = swap.amountInUsd?.let {
++                        stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
++                    },
+@@ -97 +100,3 @@ class CommonTransactionDetailMapper {
+-                    fiatAmount = stringResByDynamicCurrencyNumber(swap.amountOutUsd, FiatCurrency.USD.symbol),
++                    fiatAmount = swap.amountOutUsd?.let {
++                        stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
++                    },
+@@ -99 +104,9 @@ class CommonTransactionDetailMapper {
 -                    chain = destinationAsset.chainName
 +                    chain =
 +                        destinationAsset.chainName + stringRes(" · ") +
@@ -37256,10 +37307,10 @@ index 4c13e2085..1a88b2241 100644
 +        const val ZIP321_RECIPIENT = "t1Rv4exT7bqhZqi2j7xz8bUHDMxwosrjADU"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt
 new file mode 100644
-index 000000000..508f860ac
+index 000000000..a7c66fe2e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/mapper/SwapSupportMapperTest.kt
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,40 @@
 +package co.electriccoin.zcash.ui.common.mapper
 +
 +import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -37285,7 +37336,8 @@ index 000000000..508f860ac
 +    fun incompleteDepositKeepsExactRequiredTokenAmount() {
 +        val quoteStatus = mockk<SwapQuoteStatus> {
 +            every { status } returns SwapStatus.INCOMPLETE_DEPOSIT
-+            every { amountInFormatted } returns BigDecimal("0.22283949")
++            every { amountInFormatted } returns BigDecimal.ZERO
++            every { quotedAmountIn } returns BigDecimal("0.22283949")
 +            every { depositedAmountFormatted } returns BigDecimal("0.1")
 +            every { originAsset } returns SwapAssetTestFixture.zecAsset()
 +            every { deadline } returns Instant.fromEpochSeconds(0)
@@ -38364,12 +38416,24 @@ index 000000000..badfb64ef
 +    private fun asset(id: String): SwapAsset = mockk { every { assetId } returns id }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
-index 1f1b3f2c9..6cc16b01b 100644
+index 1f1b3f2c9..70f06f69f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.model.near
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.model.near
++import cash.z.ecc.android.sdk.model.FiatCurrency
 +import co.electriccoin.zcash.ui.common.model.positiveRefund
-@@ -17,6 +18 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus as ModelSwapStatus
+@@ -7,0 +10,6 @@ import co.electriccoin.zcash.ui.design.util.imageRes
++import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
++import co.electriccoin.zcash.ui.design.util.stringResByNumber
++import co.electriccoin.zcash.ui.screen.transactiondetail.CommonTransactionDetailMapper
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
+@@ -10,0 +19,3 @@ import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertNotNull
++import kotlin.test.assertNull
+@@ -17,6 +28,3 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus as ModelSwapStatus
 -/**
 - * Covers the client-side EXPIRED synthesis in [NearSwapQuoteStatus.status]. The condition is: if the
 - * server still reports PENDING_DEPOSIT but we are within 5 minutes of the quote's deadline, the client
@@ -38377,7 +38441,9 @@ index 1f1b3f2c9..6cc16b01b 100644
 - * expiry. Other server statuses pass through untouched regardless of the deadline.
 - */
 +/** Provider settlement state remains authoritative after the funding cutoff. */
-@@ -25 +21,6 @@ class NearSwapQuoteStatusTest {
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
+@@ -25 +33,6 @@ class NearSwapQuoteStatusTest {
 -    fun statusIsExpiredWhenPendingDepositAndDeadlinePassed() {
 +    fun providerExpiryRemainsTerminal() {
 +        val swap = nearSwapQuoteStatus(SwapStatus.EXPIRED, Clock.System.now() - 1.hours)
@@ -38385,21 +38451,21 @@ index 1f1b3f2c9..6cc16b01b 100644
 +    }
 +    @Test
 +    fun statusStaysPendingAfterDepositDeadline() {
-@@ -31 +32 @@ class NearSwapQuoteStatusTest {
+@@ -31 +44 @@ class NearSwapQuoteStatusTest {
 -        assertEquals(ModelSwapStatus.EXPIRED, swap.status)
 +        assertEquals(ModelSwapStatus.PENDING, swap.status)
-@@ -35,3 +36 @@ class NearSwapQuoteStatusTest {
+@@ -35,3 +48 @@ class NearSwapQuoteStatusTest {
 -    fun statusIsExpiredWhenPendingDepositAndWithinFiveMinuteGuard() {
 -        // Deadline is still in the future but within the 5-minute look-ahead window — the client
 -        // pre-emptively returns EXPIRED rather than wait for the server to catch up.
 +    fun statusStaysPendingNearDepositDeadline() {
-@@ -43 +42 @@ class NearSwapQuoteStatusTest {
+@@ -43 +54 @@ class NearSwapQuoteStatusTest {
 -        assertEquals(ModelSwapStatus.EXPIRED, swap.status)
 +        assertEquals(ModelSwapStatus.PENDING, swap.status)
-@@ -58,2 +56,0 @@ class NearSwapQuoteStatusTest {
+@@ -58,2 +68,0 @@ class NearSwapQuoteStatusTest {
 -        // Synthesis only kicks in for PENDING_DEPOSIT — a server-reported SUCCESS passes through
 -        // unchanged regardless of the deadline.
-@@ -87,0 +85,57 @@ class NearSwapQuoteStatusTest {
+@@ -87,0 +97,120 @@ class NearSwapQuoteStatusTest {
 +    @Test
 +    fun executedOutputUsesRawBaseUnitsWhenFormattedFieldIsMissing() {
 +        val original = nearSwapQuoteStatus(SwapStatus.SUCCESS, Clock.System.now() + 1.hours)
@@ -38455,6 +38521,69 @@ index 1f1b3f2c9..6cc16b01b 100644
 +        )))
 +        assertEquals(listOf("deposit-a", "deposit-b"), swap.originTransactionIds)
 +        assertEquals(listOf("payment-a"), swap.destinationTransactionIds)
++    }
++
++    @Test
++    fun zeroSettlementKeptSeparateFromTheQuoteAndPositiveRefund() {
++        val zero = BigDecimal.ZERO
++        val reportedZeros = listOf(
++            SwapDetails(amountIn = zero, amountOut = zero),
++            SwapDetails(amountInFormatted = zero, amountOutFormatted = zero),
++            SwapDetails(amountIn = zero, amountInFormatted = zero, amountOut = zero, amountOutFormatted = zero),
++        )
++        for (details in reportedZeros) {
++            val original = nearSwapQuoteStatus(SwapStatus.REFUNDED, EPOCH + 1.hours)
++            val swap = original.copy(response = original.response.copy(
++                swapDetails = details.copy(
++                    depositedAmount = BigDecimal("100000000"),
++                    refundedAmount = BigDecimal("123456"),
++                )
++            ))
++            assertEquals(ModelSwapStatus.REFUNDED, swap.status)
++            assertEquals(0, swap.executedAmountIn?.signum())
++            assertEquals(0, swap.executedAmountOut?.signum())
++            assertEquals(BigDecimal("1"), swap.quotedAmountIn)
++            assertEquals(BigDecimal("0.00123456"), swap.positiveRefund)
++            val header = CommonTransactionDetailMapper().createTransactionDetailQuoteHeaderState(
++                swap, swap.originAsset, swap.destinationAsset,
++            )
++            val from = assertNotNull(header.from)
++            val to = assertNotNull(header.to)
++            assertEquals(stringResByNumber(assertNotNull(swap.executedAmountIn)), from.amount)
++            assertEquals(stringResByNumber(assertNotNull(swap.executedAmountOut)), to.amount)
++            val zeroUsd = stringResByDynamicCurrencyNumber(zero, FiatCurrency.USD.symbol)
++            assertEquals(zeroUsd, from.fiatAmount)
++            assertEquals(zeroUsd, to.fiatAmount)
++        }
++    }
++
++    @Test
++    fun observedInputAndOutputRequireTheirOwnFiatValues() {
++        val original = nearSwapQuoteStatus(SwapStatus.SUCCESS, EPOCH + 1.hours)
++        val observed = original.copy(response = original.response.copy(
++            swapDetails = SwapDetails(amountIn = BigDecimal("50000000"), amountOut = BigDecimal("1500000"))
++        ))
++        val mapper = CommonTransactionDetailMapper()
++        val header = mapper.createTransactionDetailQuoteHeaderState(
++            observed, observed.originAsset, observed.destinationAsset,
++        )
++        assertEquals(BigDecimal("0.50000000"), observed.amountInFormatted)
++        assertEquals(BigDecimal("1.500000"), observed.amountOutFormatted)
++        assertNull(assertNotNull(header.from).fiatAmount)
++        assertNull(assertNotNull(header.to).fiatAmount)
++        assertEquals(BigDecimal("10"), original.amountInUsd)
++        assertEquals(BigDecimal("10"), original.amountOutUsd)
++    }
++
++    @Test
++    fun negativeObservedInputStillFailsValidation() {
++        val original = nearSwapQuoteStatus(SwapStatus.PROCESSING, EPOCH + 1.hours)
++        val negative = BigDecimal("-1")
++        listOf(SwapDetails(amountIn = negative), SwapDetails(amountInFormatted = negative)).forEach { details ->
++            assertFailsWith<IllegalArgumentException> {
++                original.copy(response = original.response.copy(swapDetails = details))
++            }
++        }
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteTest.kt
@@ -45943,6 +46072,61 @@ index e415d74b4..3d5f71cd5 100644
 +                observationFailures--
 +                error("Preference temporarily unavailable")
 +            }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt
+new file mode 100644
+index 000000000..c5916aa3d
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt
+@@ -0,0 +1,49 @@
++package co.electriccoin.zcash.ui.screen.transactiondetail
++
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import co.electriccoin.zcash.ui.design.R
++import co.electriccoin.zcash.ui.design.component.SwapQuoteHeaderState
++import co.electriccoin.zcash.ui.design.component.SwapTokenAmountState
++import co.electriccoin.zcash.ui.design.component.ZashiSwapQuoteHeader
++import co.electriccoin.zcash.ui.design.theme.AppearanceMode
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.imageRes
++import co.electriccoin.zcash.ui.design.util.stringRes
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "en-rUS-w360dp-h640dp-port-xxhdpi")
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class SwapDetailAmountRenderTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun missingFiatKeepsTheTokenAmountAndKnownZeroFiatVisible() {
++        val tokenIcon = imageRes(R.drawable.ic_chain_placeholder)
++        val observed = SwapTokenAmountState(
++            amount = stringRes("0.5"),
++            fiatAmount = null,
++            token = stringRes("ZEC"),
++            chain = stringRes("Zcash"),
++            bigIcon = tokenIcon,
++            smallIcon = tokenIcon,
++        )
++        val zero = observed.copy(amount = stringRes("0"), fiatAmount = stringRes("$0.00"), token = stringRes("USDC"))
++        compose.setContent {
++            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
++                ZashiSwapQuoteHeader(state = SwapQuoteHeaderState(from = observed, to = zero))
++            }
++        }
++
++        compose.onNodeWithText("0.5").assertIsDisplayed()
++        compose.onNodeWithText("$0.00").assertIsDisplayed()
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt
 new file mode 100644
 index 000000000..4cafec370

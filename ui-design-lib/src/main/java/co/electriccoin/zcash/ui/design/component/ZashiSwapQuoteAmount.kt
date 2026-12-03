@@ -109,15 +109,19 @@ private fun Layout(
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp, if (isMirrored) Alignment.End else Alignment.Start),
             ) {
-                ShimmerableText(
-                    text = state?.let { it.fiatAmount orHiddenString stringRes(R.string.general_hideBalancesMost) },
-                    shimmerText = stringResByNumber(BigDecimal(".123")).getValue(),
-                    style = ZashiTypography.textXxs,
-                    fontWeight = FontWeight.Medium,
-                    color = ZashiColors.Text.textTertiary,
-                    maxLines = 2,
-                    textAlign = if (isMirrored) TextAlign.End else TextAlign.Start,
-                )
+                if (state == null || state.fiatAmount != null) {
+                    ShimmerableText(
+                        text = state?.fiatAmount?.let {
+                            it orHiddenString stringRes(R.string.general_hideBalancesMost)
+                        },
+                        shimmerText = stringResByNumber(BigDecimal(".123")).getValue(),
+                        style = ZashiTypography.textXxs,
+                        fontWeight = FontWeight.Medium,
+                        color = ZashiColors.Text.textTertiary,
+                        maxLines = 2,
+                        textAlign = if (isMirrored) TextAlign.End else TextAlign.Start,
+                    )
+                }
                 if (LocalBalancesAvailable.current) {
                     state?.valueDifference?.let { QuoteValueDifference(it) }
                 }
@@ -221,7 +225,7 @@ private fun Icon(state: SwapTokenAmountState) {
 
 data class SwapTokenAmountState(
     val amount: StringResource,
-    val fiatAmount: StringResource,
+    val fiatAmount: StringResource?,
     val token: StringResource,
     val chain: StringResource,
     val bigIcon: ImageResource,

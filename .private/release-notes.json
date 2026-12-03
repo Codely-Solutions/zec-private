@@ -112,5 +112,10 @@
   ],
   "v3.19.0-private.37": [
     "Keep Retry and Close tied to the error shown, so an older action cannot interrupt or dismiss a newer wallet operation."
+  ],
+  "v3.19.0-private.38": [
+    "Keep swap details and reported refunds current when the provider reports a zero settlement.",
+    "Calculate the remaining deposit from the quote and the amount received.",
+    "Show fiat values for settled amounts when the provider supplies them."
   ]
 }

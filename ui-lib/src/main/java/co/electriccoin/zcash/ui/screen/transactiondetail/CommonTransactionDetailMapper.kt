@@ -76,13 +76,16 @@ class CommonTransactionDetailMapper {
         if (swap == null || originAsset == null || destinationAsset == null) {
             return SwapQuoteHeaderState(null, null)
         }
+
         return SwapQuoteHeaderState(
             from =
                 SwapTokenAmountState(
                     bigIcon = originAsset.swapQuoteTokenIcon(),
                     smallIcon = originAsset.swapQuoteChainIcon(isShielded = true),
                     amount = stringResByNumber(swap.amountInFormatted),
-                    fiatAmount = stringResByDynamicCurrencyNumber(swap.amountInUsd, FiatCurrency.USD.symbol),
+                    fiatAmount = swap.amountInUsd?.let {
+                        stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
+                    },
                     token = stringRes(originAsset.tokenTicker),
                     chain = originAsset.chainName
                 ),
@@ -94,7 +97,9 @@ class CommonTransactionDetailMapper {
                             isShielded = swap.destinationAddress is ZcashShieldedSwapAddress
                         ),
                     amount = stringResByNumber(swap.amountOutFormatted),
-                    fiatAmount = stringResByDynamicCurrencyNumber(swap.amountOutUsd, FiatCurrency.USD.symbol),
+                    fiatAmount = swap.amountOutUsd?.let {
+                        stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
+                    },
                     token = stringRes(destinationAsset.tokenTicker),
                     chain =
                         destinationAsset.chainName + stringRes(" · ") +
