@@ -174,15 +174,18 @@ class WalletRepositoryImpl(
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val onboardingState = persistableWalletProvider.readGeneration
-        .flatMapLatest { generation ->
-            flow { emitAll(standardPreferenceProvider().observeStoredOnboardingState()) }
-                .recoverableReads().map { generation to it.getOrNull() }
-        }.combine(
-            combine(onboardingStateBeforeCommit, walletWriteAccess.setupVersion, ::Pair)
-        ) { (generation, state), _ ->
-            generation to (uncommittedOnboardingState() ?: state)
-        }
+    private val onboardingState = combine(
+        persistableWalletProvider.readGeneration,
+        walletWriteAccess.resetCompletions,
+        ::Pair,
+    ).flatMapLatest { (generation, completedReset) ->
+        flow { emitAll(standardPreferenceProvider().observeStoredOnboardingState()) }
+            .recoverableReads().map { Triple(generation, completedReset, it.getOrNull()) }
+    }.combine(
+        combine(onboardingStateBeforeCommit, walletWriteAccess.setupVersion, ::Pair)
+    ) { (generation, completedReset, state), _ ->
+        Triple(generation, completedReset, uncommittedOnboardingState() ?: state)
+    }
 
     private val transportChanges = transportGate?.readiness ?: flowOf(null)
 
@@ -196,14 +199,15 @@ class WalletRepositoryImpl(
             transportChanges,
             accountAvailability,
             walletWriteAccess.resetCompletions,
-        ) { (onboardingGeneration, state), wallet, transport, account, _ ->
+        ) { (onboardingGeneration, observedReset, state), wallet, transport, account, completedReset ->
             val generation = if (wallet.generation != null || account.generation != null || transportGate != null) {
                 persistableWalletProvider.readGeneration.value
             } else {
                 null
             }
             val walletAvailability = when {
-                onboardingGeneration != persistableWalletProvider.readGeneration.value ->
+                observedReset != completedReset ||
+                    onboardingGeneration != persistableWalletProvider.readGeneration.value ->
                     StoredWalletAvailability.CHECKING
                 wallet.generation != null && wallet.generation != generation -> StoredWalletAvailability.CHECKING
                 state == null -> StoredWalletAvailability.UNAVAILABLE
@@ -218,11 +222,11 @@ class WalletRepositoryImpl(
                 account.state == AccountSelectionReadState.CHECKING -> StoredWalletAvailability.CHECKING
                 else -> StoredWalletAvailability.PRESENT
             }
-            state to StoredWalletAvailabilityRead(generation, walletAvailability)
+            Triple(state, StoredWalletAvailabilityRead(generation, walletAvailability), observedReset)
         }.stateIn(
             sharingScope,
             SharingStarted.Eagerly,
-            OnboardingState.NONE to StoredWalletAvailabilityRead(null, StoredWalletAvailability.CHECKING)
+            Triple(OnboardingState.NONE, StoredWalletAvailabilityRead(null, StoredWalletAvailability.CHECKING), 0L)
         )
 
     override val walletInitialization =
@@ -357,9 +361,10 @@ class WalletRepositoryImpl(
     }
 
     override fun canResetUnavailableWallet(): Boolean {
-        val (_, read) = onboardingWithWallet.value
+        val (_, read, observedReset) = onboardingWithWallet.value
         return read.availability == StoredWalletAvailability.UNAVAILABLE &&
-            read.generation == persistableWalletProvider.readGeneration.value && !resetProgressStore.isPending.value
+            read.generation == persistableWalletProvider.readGeneration.value &&
+            observedReset == walletWriteAccess.resetCompletions.value && !resetProgressStore.isPending.value
     }
 
     @Suppress("TooGenericExceptionCaught")

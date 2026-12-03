@@ -638,6 +638,24 @@ class WalletRepositoryImplTest {
     }
 
     @Test
+    fun successfulResetReopensOnboardingAfterAThrownPreferenceRead() = runTest {
+        val writes = WalletWriteAccess()
+        val (repository, harness) = newRepository(
+            OnboardingState.NONE,
+            null,
+            walletWriteAccess = writes,
+            onboardingReadFails = true,
+        )
+        assertEquals(SecretState.UNAVAILABLE, repository.secretState.first { it != SecretState.LOADING })
+
+        writes.beginReset()
+        assertTrue(harness.fakePrefs.clearPreferences())
+        writes.finishReset()
+
+        assertEquals(SecretState.NONE, repository.secretState.first { it == SecretState.NONE })
+    }
+
+    @Test
     fun walletlessLegacyInstallRetainsNativeSidecar() = verifyWalletlessRemnant(
         "co.electricoin.zcash", "zcash_sdk_testnet_data.sqlite3-wal"
     )
@@ -1237,6 +1255,7 @@ class WalletRepositoryImplTest {
         walletTransport: WalletTransportAccess = WalletTransportAccess(),
         synchronizerOverride: SynchronizerProvider? = null,
         storedOnboarding: String? = onboardingState.toNumber().toString(),
+        onboardingReadFails: Boolean = false,
     ): Pair<WalletRepositoryImpl, TestHarness> {
         val events = mutableListOf<String>()
 
@@ -1277,7 +1296,7 @@ class WalletRepositoryImplTest {
                 every { coordinatorEngine } returns null
             }
 
-        val fakePrefs = RecordingPreferenceProvider(events)
+        val fakePrefs = RecordingPreferenceProvider(events, onboardingReadFails)
         fakePrefs.seed(StandardPreferenceKeys.ONBOARDING_STATE.key, storedOnboarding)
         val standardPreferenceProvider = mockk<StandardPreferenceProvider>()
         coEvery { standardPreferenceProvider() } returns fakePrefs
@@ -1402,7 +1421,8 @@ private class FakePersistableWalletProvider(
  * `StandardPreferenceKeys.ONBOARDING_STATE.observe(...)` reacts to writes made through this fake.
  */
 private class RecordingPreferenceProvider(
-    private val events: MutableList<String>
+    private val events: MutableList<String>,
+    private var onboardingReadFails: Boolean = false,
 ) : PreferenceProvider {
     private val values = mutableMapOf<String, String?>()
     private val committedValues = mutableMapOf<String, String?>()
@@ -1458,7 +1478,12 @@ private class RecordingPreferenceProvider(
 
     override suspend fun getLong(key: PreferenceKey): Long? = null
 
-    override suspend fun getString(key: PreferenceKey): String? = values[key.key]
+    override suspend fun getString(key: PreferenceKey): String? {
+        if (onboardingReadFails && key == StandardPreferenceKeys.ONBOARDING_STATE.key) {
+            throw ClassCastException("Unexpected preference value type")
+        }
+        return values[key.key]
+    }
 
     override suspend fun getStringSet(key: PreferenceKey): Set<String>? = null
 
@@ -1472,6 +1497,7 @@ private class RecordingPreferenceProvider(
     override suspend fun clearPreferences(): Boolean {
         values.clear()
         committedValues.clear()
+        onboardingReadFails = false
         return true
     }
 }
