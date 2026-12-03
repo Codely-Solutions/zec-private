@@ -63,7 +63,11 @@ class TorSettingsVM(
                 )
             }.stateIn(this)
 
-    fun onBack() = navigationRouter.backFrom(sourceEntryId)
+    fun onBack() {
+        save.cancel()
+        navigationRouter.discardResultFrom(sourceEntryId)
+        navigationRouter.backFrom(sourceEntryId)
+    }
 
     fun retryRead() {
         if (preference.value == TorPreferenceRead.Unavailable) readAttempts.update { it + 1 }

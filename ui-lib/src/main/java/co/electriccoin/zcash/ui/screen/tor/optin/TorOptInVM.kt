@@ -51,5 +51,9 @@ class TorOptInVM(
         save.execute(permitsRetry = canSave) { optInExchangeRateAndTor(optIn, sourceEntryId, canSave) }
     }
 
-    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
+    private fun onBack() {
+        save.cancel()
+        navigationRouter.discardResultFrom(sourceEntryId)
+        navigationRouter.backFrom(sourceEntryId)
+    }
 }

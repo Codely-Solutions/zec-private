@@ -221,6 +221,65 @@ class TorProtectionSaveTest {
     }
 
     @Test
+    fun dismissCancelsBothTorFormsBeforeAQueuedBackRemovesTheEntry() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        try {
+            for (optInScreen in listOf(false, true)) {
+                val active = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("tor", null))
+                val navigation = mockk<NavigationRouter>(relaxed = true) {
+                    every { activeEntry } returns active
+                    every { pendingNavigation } returns null
+                }
+                lateinit var dismiss: () -> Unit
+                val editor = mockk<SharedPreferences.Editor> {
+                    every { putString("is_tor_Enabled", "false") } answers {
+                        dismiss()
+                        this@mockk
+                    }
+                    every { commit() } returns true
+                }
+                val backing = mockk<SharedPreferences>(relaxed = true) {
+                    every { getString("is_tor_Enabled", null) } returns "true"
+                    every { edit() } returns editor
+                }
+                val encrypted = AndroidPreferenceProvider(backing, StandardTestDispatcher(testScheduler))
+                val provider = IsTorEnabledStorageProviderImpl(mockk<EncryptedPreferenceProvider> {
+                    coEvery { this@mockk() } returns encrypted
+                })
+                val save = OptInExchangeRateAndTorUseCase(
+                    navigation, provider, AppAccessSession().apply { unlock() }, WalletWriteAccess(),
+                )
+                val errors = mockk<ErrorMapperUseCase>(relaxed = true)
+                val vm = if (optInScreen) {
+                    val optIn = TorOptInVM(save, navigation, errors, "tor")
+                    backgroundScope.launch { optIn.state.collect { } }
+                    runCurrent()
+                    val state = assertNotNull(optIn.state.value.content)
+                    dismiss = state.onBack
+                    state.onSkipClick()
+                    optIn
+                } else {
+                    val settings = TorSettingsVM(IsTorEnabledUseCase(provider), navigation, save, errors, "tor")
+                    backgroundScope.launch { settings.state.collect { } }
+                    runCurrent()
+                    val state = assertNotNull(settings.state.value.content)
+                    dismiss = state.onDismiss
+                    state.onSaveClick(false)
+                    settings
+                }
+                runCurrent()
+                assertEquals("tor", active.value?.id)
+                verify(exactly = 1) { editor.putString("is_tor_Enabled", "false") }
+                verify(exactly = 0) { editor.commit() }
+                verify(exactly = 1) { navigation.custom(any()) }
+                vm.viewModelScope.cancel()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun failedStorageKeepsBothTorScreensOpenAndRetryUsesTheAcknowledgedChoice() {
         val dispatcher = UnconfinedTestDispatcher()
         Dispatchers.setMain(dispatcher)

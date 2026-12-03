@@ -16,6 +16,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 
 class OptInExchangeRateAndTorUseCase(
@@ -42,6 +43,7 @@ class OptInExchangeRateAndTorUseCase(
     suspend operator fun invoke(optIn: Boolean, sourceEntryId: String? = null, originalSave: (() -> Boolean)? = null) {
         val canSave = originalSave ?: captureSave(sourceEntryId) ?: return
         if (!canSave()) return
+        val caller = currentCoroutineContext().job
         val generation = walletWriteAccess.token()
         val saved = walletTransport.ifIdleSwitch {
             if (giftCards?.canChangeTorMode() == false) throw TorChangeWalletBusyException()
@@ -52,7 +54,7 @@ class OptInExchangeRateAndTorUseCase(
             } == true
         } ?: throw TorChangeWalletBusyException()
         if (saved) {
-            navigationRouter.stageResultFrom(sourceEntryId, canSave) {
+            navigationRouter.stageResultFrom(sourceEntryId, { !caller.isCancelled && canSave() }) {
                 NavigationCommand.Back
             }
         }
