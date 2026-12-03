@@ -30,14 +30,20 @@ class WalletEnrollmentAccess(
      */
     suspend fun <T> complete(token: WalletEnrollmentToken, block: suspend (Synchronizer) -> T): T? {
         if (!canAdmit(token)) return null
-        return transportAccess.whileOperating { completeOnCurrentEngine(token, block) }
+        return transportAccess.whileOperating { completeOnCurrentEngine(token, { true }, block) }
     }
 
     /** Imports that can rebuild the SDK need an exclusive turn before any SDK or wallet write. */
-    suspend fun <T> completeForRebuild(token: WalletEnrollmentToken, block: suspend (Synchronizer) -> T): T? {
-        if (!canAdmit(token)) return null
-        val admitted = transportAccess.ifIdleSwitch { Result.success(completeOnCurrentEngine(token, block)) }
-        if (admitted == null && canAdmit(token)) throw WalletEnrollmentBusyException()
+    suspend fun <T> completeForRebuild(
+        token: WalletEnrollmentToken,
+        permitsEntry: () -> Boolean = { true },
+        block: suspend (Synchronizer) -> T,
+    ): T? {
+        if (!canAdmit(token) || !permitsEntry()) return null
+        val admitted = transportAccess.ifIdleSwitch {
+            Result.success(completeOnCurrentEngine(token, permitsEntry, block))
+        }
+        if (admitted == null && canAdmit(token) && permitsEntry()) throw WalletEnrollmentBusyException()
         return admitted?.getOrThrow()
     }
 
@@ -46,16 +52,19 @@ class WalletEnrollmentAccess(
 
     private suspend fun <T> completeOnCurrentEngine(
         token: WalletEnrollmentToken,
+        permitsEntry: () -> Boolean,
         block: suspend (Synchronizer) -> T,
     ): T? = walletWriteAccess.withSdkRecovery(token.wallet) {
-        currentCoroutineContext().ensureActive()
-        if (!canAdmit(token)) return@withSdkRecovery null
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
+        if (!canAdmit(token) || !permitsEntry()) return@withSdkRecovery null
         withContext(NonCancellable) {
             val sdk = walletCoordinator.synchronizer.value?.takeIf {
                 !transportAccess.isRetired(it) && synchronizerProvider.isCurrentEngine(it)
             }
             checkNotNull(sdk) { "The wallet is connecting. Try again when it is ready." }
-            if (canAdmit(token)) block(sdk) else null
+            caller.ensureActive()
+            if (canAdmit(token) && permitsEntry()) block(sdk) else null
         }
     }
 

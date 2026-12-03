@@ -118,7 +118,11 @@ interface LedgerAccountImporter {
         InitializeException.ImportAccountException::class,
         InitializeException.ImportAccountCollisionException::class,
     )
-    suspend fun importAccount(birthday: BlockHeight?, sourceEntryId: String? = null)
+    suspend fun importAccount(
+        birthday: BlockHeight?,
+        sourceEntryId: String? = null,
+        permitsEntry: () -> Boolean = { true },
+    )
 }
 
 /** Routes from the shared flows into the Ledger screens. */

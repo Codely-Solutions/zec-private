@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui
 
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
@@ -13,6 +14,18 @@ fun NavigationRouter.isAtActivation(origin: ActiveNavigationEntry?, continuousFo
         if (continuousForeground) it.hostResumed && it.foregroundActivation == origin.foregroundActivation
         else it.routeActivation == origin.routeActivation
     } == true
+
+/** Keeps an enrollment tap with its original unlocked foreground visit. */
+fun NavigationRouter.captureEnrollmentAction(
+    sourceEntryId: String?,
+    access: AppAccessSession,
+): (() -> Boolean)? {
+    val permits = access.captureCurrentGrant()
+    val entry = sourceEntryId?.let { activeEntry.value }
+    val ownsSource = sourceEntryId == null || entry?.let { it.id == sourceEntryId && it.hostResumed } == true
+    if (!permits() || !ownsSource) return null
+    return { permits() && isAtActivation(entry, continuousForeground = true) }
+}
 
 /** Waits for the owning entry after a system activity returns, or stops when that entry is replaced. */
 suspend fun NavigationRouter.awaitForegroundAtEntry(sourceEntryId: String?): Boolean =

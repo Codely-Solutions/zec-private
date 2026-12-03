@@ -62,7 +62,7 @@ interface ViewOnlyAccountImporter {
      */
     fun continueWithBirthday(birthday: BlockHeight?, sourceEntryId: String? = null)
 
-    suspend fun finishImport(sourceEntryId: String? = null)
+    suspend fun finishImport(sourceEntryId: String? = null, permitsEntry: () -> Boolean = { true })
 }
 
 /**

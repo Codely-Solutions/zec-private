@@ -20,6 +20,7 @@ import co.electriccoin.zcash.ui.design.component.NumberTextFieldState
 import co.electriccoin.zcash.ui.screen.common.BlockHeightState
 import co.electriccoin.zcash.ui.screen.common.birthdayHeightOrNull
 import co.electriccoin.zcash.ui.screen.connecthw.brandingOf
+import co.electriccoin.zcash.ui.screen.connecthw.executeEnrollment
 import co.electriccoin.zcash.ui.screen.connecthw.observeEnrollmentFinalization
 import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -94,8 +95,8 @@ class HWHeightVM(
         createAccountLce.guardLoading {
             if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return@guardLoading
             val height = blockHeightText.value.birthdayHeightOrNull() ?: return@guardLoading
-            createAccountLce.execute {
-                createHWWalletAccount(args.enrollment, height, sourceEntryId)
+            createAccountLce.executeEnrollment(createHWWalletAccount, sourceEntryId) { permitsEntry ->
+                createHWWalletAccount(args.enrollment, height, sourceEntryId, permitsEntry = permitsEntry)
             }
         }
 

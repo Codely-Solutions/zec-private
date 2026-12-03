@@ -47,13 +47,24 @@ internal fun ViewModel.observeEnrollmentFinalization(
                 isLoading = operation.loading,
                 onClick = {
                     lce.guardLoading {
-                        lce.execute { createAccount.finish(enrollment, committed, sourceEntryId) }
+                        lce.executeEnrollment(createAccount, sourceEntryId) { permitsEntry ->
+                            createAccount.finish(enrollment, committed, sourceEntryId, permitsEntry)
+                        }
                     }
                 },
             ),
         )
     }
 }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), null)
+
+internal fun MutableLce<Unit>.executeEnrollment(
+    createAccount: CreateHWWalletAccountUseCase,
+    sourceEntryId: String?,
+    block: suspend (() -> Boolean) -> Unit,
+) {
+    val permitsEntry = createAccount.captureAction(sourceEntryId) ?: return
+    execute(permitsRetry = permitsEntry) { block(permitsEntry) }
+}
 
 @Composable
 internal fun EnrollmentFinalizationView(state: EnrollmentFinalizationState, onBack: () -> Unit) {

@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.connecthw
 
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.BlockHeight
@@ -110,6 +111,7 @@ class HWEnrollmentVMTest {
     fun backCancelsTheBirthdayEstimateWithoutNavigatingToItsResult() = runTest {
         val router = mockk<NavigationRouter>(relaxed = true)
         val createAccount = mockk<CreateHWWalletAccountUseCase> {
+            every { captureAction(any()) } returns { true }
             every { isReady(any()) } returns true
             every { committedBirthday(any()) } returns null
             every { observeCommittedBirthday(any()) } returns flowOf(null)
@@ -205,7 +207,7 @@ class HWEnrollmentVMTest {
 
             assertNull(vm.state.value.content)
             verify(exactly = 1) { navigationRouter.backToRoot() }
-            coVerify(exactly = 0) { createAccount.invoke(any(), any()) }
+            coVerify(exactly = 0) { createAccount.invoke(any(), any(), any(), any()) }
         }
 
     @Test
@@ -221,7 +223,7 @@ class HWEnrollmentVMTest {
                 state.newDevice.onClick()
                 runCurrent()
 
-                coVerify(exactly = 1) { createAccount.invoke(enrollment, null) }
+                coVerify(exactly = 1) { createAccount.invoke(enrollment, null, any(), any()) }
             }
         }
 
@@ -245,6 +247,7 @@ class HWEnrollmentVMTest {
             hardwareEnrollments.forEach { enrollment ->
                 val createAccount =
                     mockk<CreateHWWalletAccountUseCase>(relaxed = true) {
+                        every { captureAction(any()) } returns { true }
                         every { isReady(any()) } returns false
                         every { observeCommittedBirthday(any()) } returns flowOf(null)
                     }
@@ -257,6 +260,7 @@ class HWEnrollmentVMTest {
             enrollments.forEach { enrollment ->
                 val createAccount =
                     mockk<CreateHWWalletAccountUseCase>(relaxed = true) {
+                        every { captureAction(any()) } returns { true }
                         every { isReady(any()) } returns false
                         every { observeCommittedBirthday(any()) } returns flowOf(null)
                     }
@@ -351,7 +355,9 @@ class HWEnrollmentVMTest {
                 state.primaryButton.onClick()
                 runCurrent()
 
-                coVerify(exactly = 1) { createAccount.invoke(enrollment, BlockHeight.new(ESTIMATED_HEIGHT)) }
+                coVerify(exactly = 1) {
+                    createAccount.invoke(enrollment, BlockHeight.new(ESTIMATED_HEIGHT), any(), any())
+                }
             }
         }
 
@@ -381,7 +387,7 @@ class HWEnrollmentVMTest {
                 runCurrent()
 
                 coVerify(exactly = 1) {
-                    createAccount.invoke(enrollment, BlockHeight.new(VALID_HEIGHT.toLong()))
+                    createAccount.invoke(enrollment, BlockHeight.new(VALID_HEIGHT.toLong()), any(), any())
                 }
             }
         }
@@ -402,7 +408,7 @@ class HWEnrollmentVMTest {
                 loading.newDevice.onClick()
                 runCurrent()
 
-                coVerify(exactly = 1) { createAccount.invoke(enrollment, null) }
+                coVerify(exactly = 1) { createAccount.invoke(enrollment, null, any(), any()) }
                 importing.complete(Unit)
             }
         }
@@ -423,7 +429,9 @@ class HWEnrollmentVMTest {
                 loading.primaryButton.onClick()
                 runCurrent()
 
-                coVerify(exactly = 1) { createAccount.invoke(enrollment, BlockHeight.new(ESTIMATED_HEIGHT)) }
+                coVerify(exactly = 1) {
+                    createAccount.invoke(enrollment, BlockHeight.new(ESTIMATED_HEIGHT), any(), any())
+                }
                 importing.complete(Unit)
             }
         }
@@ -449,7 +457,9 @@ class HWEnrollmentVMTest {
                 ready.primaryButton.onClick()
                 runCurrent()
 
-                coVerify(exactly = 1) { createAccount.invoke(enrollment, BlockHeight.new(VALID_HEIGHT.toLong())) }
+                coVerify(exactly = 1) {
+                    createAccount.invoke(enrollment, BlockHeight.new(VALID_HEIGHT.toLong()), any(), any())
+                }
                 assertTrue(assertNotNull(vm.state.value.content).primaryButton.isLoading)
                 importing.complete(Unit)
             }
@@ -474,6 +484,7 @@ class HWEnrollmentVMTest {
         val createAccount = CreateHWWalletAccountUseCase(
             session, CreateKeystoneAccountUseCase(accountDataSource, synchronizer, access),
             mockk(), mockk(), router,
+            AppAccessSession().apply { unlock() },
         )
         val question = newOrActiveVM(enrollment, createAccount, router)
         collect { question.state.collect { } }
@@ -528,6 +539,7 @@ class HWEnrollmentVMTest {
                 ledgerAccountImporter = mockk(relaxed = true),
                 viewOnlyAccountImporter = mockk(relaxed = true),
                 navigationRouter = router,
+                appAccess = AppAccessSession().apply { unlock() },
             )
             val question = newOrActiveVM(enrollment, createAccount, router)
             val height = heightVM(enrollment, createAccount, router)
@@ -589,6 +601,7 @@ class HWEnrollmentVMTest {
             mockk(),
             mockk(),
             router,
+            AppAccessSession().apply { unlock() },
         )
         val state = newOrActiveVM(enrollment, createAccount, router)
         collect { state.state.collect { } }
@@ -610,10 +623,11 @@ class HWEnrollmentVMTest {
 
     private fun suspendedUseCase(importing: CompletableDeferred<Unit>) =
         mockk<CreateHWWalletAccountUseCase>(relaxed = true) {
+            every { captureAction(any()) } returns { true }
             every { isReady(any()) } returns true
             every { committedBirthday(any()) } returns null
             every { observeCommittedBirthday(any()) } returns flowOf(null)
-            coEvery { this@mockk.invoke(any(), any()) } coAnswers { importing.await() }
+            coEvery { this@mockk.invoke(any(), any(), any(), any()) } coAnswers { importing.await() }
         }
 
     private fun heightText(amount: String) =
@@ -621,10 +635,11 @@ class HWEnrollmentVMTest {
 
     private fun readyUseCase() =
         mockk<CreateHWWalletAccountUseCase>(relaxed = true) {
+            every { captureAction(any()) } returns { true }
             every { isReady(any()) } returns true
             every { committedBirthday(any()) } returns null
             every { observeCommittedBirthday(any()) } returns flowOf(null)
-            coEvery { this@mockk.invoke(any(), any()) } returns Unit
+            coEvery { this@mockk.invoke(any(), any(), any(), any()) } returns Unit
         }
 
     private fun newOrActiveVM(

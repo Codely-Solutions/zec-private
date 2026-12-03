@@ -7,6 +7,7 @@ import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.preference.AndroidPreferenceProvider
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -153,7 +154,7 @@ internal class NameVKVMTest : NameVKVMFixture() {
                 .continueButton
                 .onClick()
             runCurrent()
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
 
             type(vm, "Vault")
             assertTrue(vm.content().continueButton.isEnabled)
@@ -181,7 +182,7 @@ internal class NameVKVMTest : NameVKVMFixture() {
                 .continueButton
                 .onClick()
             runCurrent()
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
             assertEquals(pending(), repository.get())
         }
 
@@ -238,7 +239,7 @@ internal class NameVKVMTest : NameVKVMFixture() {
             continueButton.onClick()
             runCurrent()
 
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
             assertEquals(pending(), repository.get())
         }
 
@@ -261,7 +262,7 @@ internal class NameVKVMTest : NameVKVMFixture() {
                 .onDone()
             runCurrent()
 
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
             assertEquals(pending(), repository.get())
         }
 
@@ -279,7 +280,7 @@ internal class NameVKVMTest : NameVKVMFixture() {
             runCurrent()
 
             assertEquals(pending(name = "Vault"), repository.get())
-            coVerify(exactly = 1) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
         }
 
     @Test
@@ -385,6 +386,35 @@ internal class NameVKVMTest : NameVKVMFixture() {
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class NameVKImportVMTest : NameVKVMFixture() {
     @Test
+    fun relockWhileAccountNamesRefreshRequiresAFreshContinueTap() = runTest {
+        var grant = 1
+        every { appAccess.captureCurrentGrant() } answers {
+            val original = grant
+            val permits = { original == grant }
+            permits
+        }
+        val vm = vm()
+        collect(vm)
+        type(vm, "Vault")
+        val previousAccounts = accounts.value
+        accounts.value = null
+        runCurrent()
+
+        vm.content().continueButton.onClick()
+        runCurrent()
+        grant++
+        accounts.value = previousAccounts
+        runCurrent()
+
+        assertEquals(pending(), repository.get())
+        coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
+        vm.content().continueButton.onClick()
+        runCurrent()
+        assertEquals(pending(name = "Vault"), repository.get())
+        coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
+    }
+
+    @Test
     fun continueImportsWithTheTrimmedNameTheColorAndTheBirthdayAndShowsItsProgress() =
         runTest {
             val importing = CompletableDeferred<Unit>()
@@ -405,7 +435,7 @@ internal class NameVKImportVMTest : NameVKVMFixture() {
             runCurrent()
 
             assertEquals(pending(name = "Vault", color = Color(PICKED)), imported)
-            coVerify(exactly = 1) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
             assertTrue(vm.content().continueButton.isLoading)
             assertFalse(vm.content().continueButton.isEnabled)
 
@@ -436,7 +466,7 @@ internal class NameVKImportVMTest : NameVKVMFixture() {
                 .onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 1) { importViewOnlyAccount.invoke(any(), any()) }
             importing.complete(Unit)
         }
 
@@ -455,7 +485,7 @@ internal class NameVKImportVMTest : NameVKVMFixture() {
             runCurrent()
 
             verify(exactly = 1) { navigationRouter.backToRoot() }
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
         }
 
     @Test
@@ -473,7 +503,7 @@ internal class NameVKImportVMTest : NameVKVMFixture() {
             runCurrent()
 
             verify(exactly = 1) { navigationRouter.backToRoot() }
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
             assertEquals(PendingViewOnlyImport(ufvk = UFVK, name = ""), repository.get())
         }
 
@@ -521,7 +551,7 @@ internal class NameVKImportVMTest : NameVKVMFixture() {
                 .onClick()
             runCurrent()
 
-            coVerify(exactly = 2) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 2) { importViewOnlyAccount.invoke(any(), any()) }
             assertNull(vm.state.value.error)
             assertEquals(pending(name = "Vault"), repository.get())
         }
@@ -580,6 +610,7 @@ internal class NameVKImportVMTest : NameVKVMFixture() {
             ledgerAccountImporter = mockk(),
             viewOnlyAccountImporter = ViewOnlyAccountImporterImpl(repository, navigationRouter, importer),
             navigationRouter = navigationRouter,
+            appAccess = mockk<AppAccessSession> { every { captureCurrentGrant() } returns { true } },
         )
         assertEquals(committed, shared.committedBirthday(HWWalletEnrollment.ViewOnly))
         shared.finish(HWWalletEnrollment.ViewOnly, committed)
@@ -736,12 +767,13 @@ internal class NameVKImportVMTest : NameVKVMFixture() {
             assertEquals(pending(), repository.get())
             verify(exactly = 1) { navigationRouter.back() }
             verify(exactly = 0) { navigationRouter.backToRoot() }
-            coVerify(exactly = 0) { importViewOnlyAccount.invoke() }
+            coVerify(exactly = 0) { importViewOnlyAccount.invoke(any(), any()) }
         }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal abstract class NameVKVMFixture {
+    protected val appAccess = mockk<AppAccessSession> { every { captureCurrentGrant() } returns { true } }
     protected val navigationRouter = mockk<NavigationRouter>(relaxed = true)
 
     protected val pickerRequests = mutableListOf<ColorPickerArgs>()
@@ -769,7 +801,7 @@ internal abstract class NameVKVMFixture {
 
     protected val importViewOnlyAccount =
         mockk<ImportViewOnlyAccountUseCase> {
-            coEvery { this@mockk.invoke() } coAnswers { importAnswer() }
+            coEvery { this@mockk.invoke(any(), any()) } coAnswers { importAnswer() }
         }
 
     private val errorStateMapper =
@@ -847,6 +879,7 @@ internal abstract class NameVKVMFixture {
             isAccountNameTaken = isAccountNameTaken,
             importViewOnlyAccount = importer,
             errorStateMapper = errorStateMapper,
+            appAccess = appAccess,
             sourceEntryId = sourceEntryId,
         )
 

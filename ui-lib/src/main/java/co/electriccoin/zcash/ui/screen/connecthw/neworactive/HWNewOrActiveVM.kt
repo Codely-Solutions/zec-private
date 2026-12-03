@@ -14,6 +14,7 @@ import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.screen.connecthw.brandingOf
+import co.electriccoin.zcash.ui.screen.connecthw.executeEnrollment
 import co.electriccoin.zcash.ui.screen.connecthw.observeEnrollmentFinalization
 import co.electriccoin.zcash.ui.screen.connecthw.date.HWDateArgs
 import kotlinx.coroutines.flow.StateFlow
@@ -87,8 +88,8 @@ class HWNewOrActiveVM(
     private fun onNewDeviceClick() =
         createAccountLce.guardLoading {
             if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return@guardLoading
-            createAccountLce.execute {
-                createHWWalletAccount(args.enrollment, birthday = null, sourceEntryId)
+            createAccountLce.executeEnrollment(createHWWalletAccount, sourceEntryId) { permitsEntry ->
+                createHWWalletAccount(args.enrollment, birthday = null, sourceEntryId, permitsEntry = permitsEntry)
             }
         }
 

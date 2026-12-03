@@ -20,6 +20,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.screen.common.EstimatedBlockHeightState
 import co.electriccoin.zcash.ui.screen.connecthw.brandingOf
+import co.electriccoin.zcash.ui.screen.connecthw.executeEnrollment
 import co.electriccoin.zcash.ui.screen.connecthw.observeEnrollmentFinalization
 import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoArgs
 import kotlinx.coroutines.flow.StateFlow
@@ -96,8 +97,10 @@ class HWEstimationVM(
     private fun onConfirmClick() =
         createAccountLce.guardLoading {
             if (createHWWalletAccount.committedBirthday(args.enrollment) != null) return@guardLoading
-            createAccountLce.execute {
-                createHWWalletAccount(args.enrollment, BlockHeight.new(args.blockHeight), sourceEntryId)
+            createAccountLce.executeEnrollment(createHWWalletAccount, sourceEntryId) { permitsEntry ->
+                createHWWalletAccount(
+                    args.enrollment, BlockHeight.new(args.blockHeight), sourceEntryId, permitsEntry,
+                )
             }
         }
 

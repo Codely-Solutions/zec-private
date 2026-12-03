@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.restore.height
 
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import android.app.Application
 import androidx.lifecycle.ViewModel
@@ -523,6 +524,7 @@ class RestoreHeightBoundaryReviewTest {
             ledgerAccountImporter = ledger,
             viewOnlyAccountImporter = viewOnly,
             navigationRouter = router,
+            appAccess = AppAccessSession().apply { unlock() },
         )
 
         fun verifyCalls(enrollment: HWWalletEnrollment, height: BlockHeight, count: Int) {
@@ -532,8 +534,8 @@ class RestoreHeightBoundaryReviewTest {
                     coVerify(exactly = count) { accounts.importKeystoneAccount(any(), any(), any(), any(), height) }
                 }
                 HWWalletEnrollment.Ledger -> {
-                    coVerify(exactly = count) { ledger.importAccount(any()) }
-                    coVerify(exactly = count) { ledger.importAccount(height) }
+                    coVerify(exactly = count) { ledger.importAccount(any(), any(), any()) }
+                    coVerify(exactly = count) { ledger.importAccount(height, any(), any()) }
                 }
                 HWWalletEnrollment.ViewOnly -> {
                     verify(exactly = count) { viewOnly.continueWithBirthday(any()) }

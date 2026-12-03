@@ -5,10 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureEnrollmentAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.AccountNameLimit
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.ViewOnlyPendingImportMissingException
 import co.electriccoin.zcash.ui.common.model.guardLoading
@@ -16,6 +18,7 @@ import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepository
+import co.electriccoin.zcash.ui.common.repository.PendingViewOnlyImport
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.ImportViewOnlyAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.IsAccountNameTakenUseCase
@@ -48,6 +51,7 @@ internal class NameVKVM(
     private val isAccountNameTaken: IsAccountNameTakenUseCase,
     private val importViewOnlyAccount: ImportViewOnlyAccountUseCase,
     private val errorStateMapper: ErrorMapperUseCase,
+    private val appAccess: AppAccessSession,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     override fun onCleared() {
@@ -152,27 +156,34 @@ internal class NameVKVM(
             if (pending.committedBirthday != committedBirthday) return@guardLoading
             val normalized = AccountNameLimit.normalize(name.value)
             if (normalized.isEmpty()) return@guardLoading
+            val permitsEntry = navigationRouter.captureEnrollmentAction(sourceEntryId, appAccess) ?: return@guardLoading
             continueJob =
                 viewModelScope.launch {
-                    if (pendingImportRepository.get() !== pending) return@launch
+                    if (!permitsEntry() || pendingImportRepository.get() !== pending) return@launch
                     if (pending.birthday == null) {
                         navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
                         return@launch
                     }
-                    if (pending.importedAccount == null) {
-                        if (isAccountNameTaken(normalized)) return@launch
-                        val approved = pending.copy(name = normalized, color = color.value)
-                        if (!pendingImportRepository.replace(pending, approved)) return@launch
-                    }
-                    importLce.execute {
+                    if (!approveImportName(pending, normalized, permitsEntry)) return@launch
+                    importLce.execute(permitsRetry = permitsEntry) {
                         try {
-                            importViewOnlyAccount(sourceEntryId)
+                            importViewOnlyAccount(sourceEntryId, permitsEntry)
                         } catch (_: ViewOnlyPendingImportMissingException) {
                             navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
                         }
                     }
                 }
         }
+
+    private suspend fun approveImportName(
+        pending: PendingViewOnlyImport,
+        normalized: String,
+        permitsEntry: () -> Boolean,
+    ): Boolean {
+        if (pending.importedAccount != null) return permitsEntry()
+        val approved = pending.copy(name = normalized, color = color.value)
+        return !isAccountNameTaken(normalized) && permitsEntry() && pendingImportRepository.replace(pending, approved)
+    }
 
     /** Returns to the birthday screen, retaining any import the SDK has already completed. */
     private fun onBack() =

@@ -3,8 +3,10 @@ package co.electriccoin.zcash.ui.common.usecase
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureEnrollmentAction
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LedgerPairingMissingException
 import co.electriccoin.zcash.ui.common.model.ViewOnlyPendingImportMissingException
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyAccountImporter
@@ -31,7 +33,11 @@ class CreateHWWalletAccountUseCase(
     private val ledgerAccountImporter: LedgerAccountImporter,
     private val viewOnlyAccountImporter: ViewOnlyAccountImporter,
     private val navigationRouter: NavigationRouter,
+    private val appAccess: AppAccessSession,
 ) {
+    internal fun captureAction(sourceEntryId: String?) =
+        navigationRouter.captureEnrollmentAction(sourceEntryId, appAccess)
+
     /**
      * Pending account data is held in memory and expires when the process ends.
      */
@@ -73,19 +79,21 @@ class CreateHWWalletAccountUseCase(
         enrollment: HWWalletEnrollment,
         birthday: CommittedEnrollmentBirthday,
         sourceEntryId: String? = null,
+        permitsEntry: () -> Boolean = { true },
     ) {
+        if (!permitsEntry()) return
         if (committedBirthday(enrollment) != birthday) {
             if (!isReady(enrollment)) recoverUnavailableEnrollment(enrollment, sourceEntryId)
             return
         }
         if (enrollment == HWWalletEnrollment.ViewOnly) {
             try {
-                viewOnlyAccountImporter.finishImport(sourceEntryId)
+                viewOnlyAccountImporter.finishImport(sourceEntryId, permitsEntry)
             } catch (_: ViewOnlyPendingImportMissingException) {
                 recoverUnavailableEnrollment(enrollment, sourceEntryId)
             }
         } else {
-            invoke(enrollment, birthday.height, sourceEntryId)
+            invoke(enrollment, birthday.height, sourceEntryId, permitsEntry)
         }
     }
 
@@ -100,16 +108,17 @@ class CreateHWWalletAccountUseCase(
         enrollment: HWWalletEnrollment,
         birthday: BlockHeight?,
         sourceEntryId: String? = null,
+        permitsEntry: () -> Boolean = { true },
     ) {
-        if (committedBirthday(enrollment)?.let { it.height != birthday } == true) return
+        if (!permitsEntry() || committedBirthday(enrollment)?.let { it.height != birthday } == true) return
         when (enrollment) {
             is HWWalletEnrollment.Keystone -> {
-                importKeystone(enrollment.sessionId, birthday, sourceEntryId)
+                importKeystone(enrollment.sessionId, birthday, sourceEntryId, permitsEntry)
             }
 
             is HWWalletEnrollment.Ledger -> {
                 try {
-                    ledgerAccountImporter.importAccount(birthday, sourceEntryId)
+                    ledgerAccountImporter.importAccount(birthday, sourceEntryId, permitsEntry)
                 } catch (_: LedgerPairingMissingException) {
                     navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
                 }
@@ -125,7 +134,12 @@ class CreateHWWalletAccountUseCase(
         }
     }
 
-    private suspend fun importKeystone(sessionId: String, birthday: BlockHeight?, sourceEntryId: String?) {
+    private suspend fun importKeystone(
+        sessionId: String,
+        birthday: BlockHeight?,
+        sourceEntryId: String?,
+        permitsEntry: () -> Boolean,
+    ) {
         val pending = keystoneSession.enrollment(sessionId)
         val account = pending?.accounts?.accounts?.firstOrNull()
         if (pending == null || account == null) {
@@ -136,7 +150,7 @@ class CreateHWWalletAccountUseCase(
             val imported = pending.imported.value
             val birthdayChanged = imported != null && imported.birthday != birthday
             if (birthdayChanged || keystoneSession.enrollment(sessionId) !== pending) return@withLock
-            val finished = createKeystoneAccount(pending, account, birthday) {
+            val finished = createKeystoneAccount(pending, account, birthday, permitsEntry) {
                 keystoneSession.enrollment(sessionId) === pending
             } ?: return@withLock
             if (keystoneSession.enrollment(sessionId) === pending) {

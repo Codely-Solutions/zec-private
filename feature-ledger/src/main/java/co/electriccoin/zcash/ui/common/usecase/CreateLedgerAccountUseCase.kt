@@ -42,14 +42,20 @@ class CreateLedgerAccountUseCase(
         InitializeException.ImportAccountException::class,
         InitializeException.ImportAccountCollisionException::class,
     )
-    suspend operator fun invoke(birthday: BlockHeight? = null, sourceEntryId: String? = null) {
+    suspend operator fun invoke(
+        birthday: BlockHeight? = null,
+        sourceEntryId: String? = null,
+        permitsEntry: () -> Boolean = { true },
+    ) {
+        if (!permitsEntry()) return
         val pairing = ledgerPairingRepository.get() ?: throw LedgerPairingMissingException()
         val owner = ledgerPairingRepository.owner(pairing)?.takeIf(walletEnrollment::permits)
             ?: throw LedgerPairingMissingException()
         mutex.withLock {
-            if (ledgerPairingRepository.get() !== pairing) return
-            if (ledgerPairingRepository.importedAccount(pairing)?.let { it.birthday != birthday } == true) return
-            val route = walletEnrollment.completeForRebuild(owner) { sync ->
+            if (ledgerPairingRepository.get() !== pairing ||
+                ledgerPairingRepository.importedAccount(pairing)?.let { it.birthday != birthday } == true
+            ) return@withLock
+            val route = walletEnrollment.completeForRebuild(owner, permitsEntry) { sync ->
                 if (ledgerPairingRepository.owner(pairing) == owner) {
                     importAndSelect(sync, pairing, birthday, owner)
                 } else {

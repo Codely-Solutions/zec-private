@@ -60,20 +60,27 @@ internal class ImportViewOnlyAccountUseCase(
      *         process death.
      * @throws ViewOnlyAccountImportException if the SDK rejected the key.
      */
-    suspend operator fun invoke(sourceEntryId: String? = null) {
+    suspend operator fun invoke(sourceEntryId: String? = null, permitsEntry: () -> Boolean = { true }) {
+        if (!permitsEntry()) return
         val requested = pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException()
         mutex.withLock {
-            if (pendingImportRepository.get() === requested) import(requested, sourceEntryId)
+            if (permitsEntry() && pendingImportRepository.get() === requested) {
+                import(requested, sourceEntryId, permitsEntry)
+            }
         }
     }
 
-    private suspend fun import(pending: PendingViewOnlyImport, sourceEntryId: String?) {
+    private suspend fun import(
+        pending: PendingViewOnlyImport,
+        sourceEntryId: String?,
+        permitsEntry: () -> Boolean,
+    ) {
         val enrollment = pending.enrollment
         if (enrollment == null || !walletEnrollment.permits(enrollment)) {
             pendingImportRepository.replace(pending, null)
             throw ViewOnlyPendingImportMissingException()
         }
-        val route = walletEnrollment.completeForRebuild(enrollment) { synchronizer ->
+        val route = walletEnrollment.completeForRebuild(enrollment, permitsEntry) { synchronizer ->
             if (pendingImportRepository.get() === pending) {
                 importAndSelect(pending, enrollment, synchronizer)
             } else {

@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import cash.z.ecc.android.sdk.exception.InitializeException
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.BlockHeight
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.ledger.LedgerAccountImporter
@@ -60,12 +61,12 @@ class CreateHWWalletAccountUseCaseTest {
                 )
 
             val pending = checkNotNull(session.enrollment(enrollment.sessionId))
-            coEvery { createKeystoneAccount(pending, account, birthday, any()) } returns
+            coEvery { createKeystoneAccount(pending, account, birthday, any(), any()) } returns
                 KeystoneEnrollmentSession.Imported(mockk(), birthday)
             useCase(enrollment, birthday)
 
-            coVerify(exactly = 1) { createKeystoneAccount.invoke(pending, account, birthday, any()) }
-            coVerify(exactly = 0) { ledgerAccountImporter.importAccount(any()) }
+            coVerify(exactly = 1) { createKeystoneAccount.invoke(pending, account, birthday, any(), any()) }
+            coVerify(exactly = 0) { ledgerAccountImporter.importAccount(any(), any(), any()) }
             assertFalse(useCase.isReady(enrollment))
             verify(exactly = 1) {
                 navigationRouter.replaceFrom(ScanKeystoneSignInRequest::class, KeepOpenArgs(KeepOpenFlow.KEYSTONE))
@@ -145,8 +146,8 @@ class CreateHWWalletAccountUseCaseTest {
 
             useCase(HWWalletEnrollment.Ledger, birthday)
 
-            coVerify(exactly = 1) { ledgerAccountImporter.importAccount(birthday) }
-            coVerify(exactly = 0) { createKeystoneAccount.invoke(any(), any(), any(), any()) }
+            coVerify(exactly = 1) { ledgerAccountImporter.importAccount(birthday, any(), any()) }
+            coVerify(exactly = 0) { createKeystoneAccount.invoke(any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -154,7 +155,7 @@ class CreateHWWalletAccountUseCaseTest {
         runTest {
             val ledgerAccountImporter =
                 mockk<LedgerAccountImporter>(relaxed = true) {
-                    coEvery { importAccount(any()) } throws LedgerPairingMissingException()
+                    coEvery { importAccount(any(), any(), any()) } throws LedgerPairingMissingException()
                 }
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
             val useCase = useCase(ledgerAccountImporter = ledgerAccountImporter, navigationRouter = navigationRouter)
@@ -192,8 +193,8 @@ class CreateHWWalletAccountUseCaseTest {
             useCase(HWWalletEnrollment.ViewOnly, birthday)
 
             verify(exactly = 1) { viewOnlyAccountImporter.continueWithBirthday(birthday) }
-            coVerify(exactly = 0) { ledgerAccountImporter.importAccount(any()) }
-            coVerify(exactly = 0) { createKeystoneAccount.invoke(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { ledgerAccountImporter.importAccount(any(), any(), any()) }
+            coVerify(exactly = 0) { createKeystoneAccount.invoke(any(), any(), any(), any(), any()) }
             verify(exactly = 0) { navigationRouter.backToRoot() }
         }
 
@@ -223,7 +224,7 @@ class CreateHWWalletAccountUseCaseTest {
 
             useCase(HWWalletEnrollment.Keystone("expired"), birthday = null)
 
-            coVerify(exactly = 0) { createKeystoneAccount.invoke(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { createKeystoneAccount.invoke(any(), any(), any(), any(), any()) }
             verify(exactly = 1) {
                 navigationRouter.replaceFrom(ScanKeystoneSignInRequest::class, ScanKeystoneSignInRequest)
             }
@@ -271,6 +272,7 @@ class CreateHWWalletAccountUseCaseTest {
                 every { it.committedBirthday() } returns null
             },
         navigationRouter = navigationRouter,
+        appAccess = AppAccessSession().apply { unlock() },
     )
 
     private inner class KeystoneFixture {

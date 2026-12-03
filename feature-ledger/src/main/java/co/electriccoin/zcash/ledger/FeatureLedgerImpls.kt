@@ -53,8 +53,8 @@ class LedgerAccountImporterImpl(
         ledgerPairingRepository.owner(pairing)?.let(walletEnrollment::permits) == true
     }
 
-    override suspend fun importAccount(birthday: BlockHeight?, sourceEntryId: String?) =
-        createLedgerAccount(birthday, sourceEntryId)
+    override suspend fun importAccount(birthday: BlockHeight?, sourceEntryId: String?, permitsEntry: () -> Boolean) =
+        createLedgerAccount(birthday, sourceEntryId, permitsEntry)
 }
 
 class LedgerNavigatorImpl(

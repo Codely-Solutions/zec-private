@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.model.Account
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.PendingViewOnlyImport
@@ -10,6 +11,7 @@ import co.electriccoin.zcash.ui.screen.connecthw.HWWalletEnrollment
 import co.electriccoin.zcash.ui.screen.connecthw.KeystoneEnrollmentSession
 import co.electriccoin.zcash.viewingkey.ViewOnlyAccountImporterImpl
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,6 +47,7 @@ class ViewOnlyEnrollmentOwnershipTest {
             mockk(),
             ViewOnlyAccountImporterImpl(repository, navigationRouter, importer),
             navigationRouter,
+            mockk<AppAccessSession> { every { captureCurrentGrant() } returns { true } },
         )
         val flow = HWWalletEnrollment.ViewOnly
         val shown = mutableListOf<CommittedEnrollmentBirthday?>()
@@ -64,6 +67,6 @@ class ViewOnlyEnrollmentOwnershipTest {
         assertNull(shown.last())
         shared.finish(flow, original)
         verify(exactly = 1) { navigationRouter.backToRoot() }
-        coVerify(exactly = 0) { importer.invoke(any()) }
+        coVerify(exactly = 0) { importer.invoke(any(), any()) }
     }
 }

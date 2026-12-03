@@ -124,9 +124,9 @@ internal class ViewOnlyAccountImporterImpl(
         }
     }
 
-    override suspend fun finishImport(sourceEntryId: String?) {
+    override suspend fun finishImport(sourceEntryId: String?, permitsEntry: () -> Boolean) {
         val pending = pendingImportRepository.get() ?: throw ViewOnlyPendingImportMissingException()
-        if (pending.importedAccount != null) importViewOnlyAccount(sourceEntryId)
+        if (pending.importedAccount != null) importViewOnlyAccount(sourceEntryId, permitsEntry)
     }
 }
 
