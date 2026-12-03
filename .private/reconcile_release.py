@@ -7,15 +7,11 @@ import subprocess
 import tempfile
 
 from custom_release import OPERATOR_ID, REPOSITORY, WORKFLOW as CUSTOM_WORKFLOW
-from publish import (APK, NOTES, exact_assets, expose_release, release_for_tag, release_title,
-                     require_original_through_attestation, verify_attestation_publisher, verify_tag)
-from publication_attestation import ATTESTATION_ARTIFACT, PUBLISHERS, decode_attestation
-from release_metadata import (ARCHIVE_LIMITS, Metadata, artifact_producer_job,
-                              hosted_release_job_names, job_timestamp)
+from publish import APK, NOTES, exact_assets, expose_release, release_for_tag, require_original_through_attestation, verify_tag
+from publication_attestation import (ATTESTATION_ARTIFACT, PUBLISHERS, decode_attestation, publisher_attempt,
+                                     publisher_job, validate_attestation_identity)
+from release_metadata import ARCHIVE_LIMITS, Metadata
 from verify_public_release import API, digest, gh, require, unsigned_proof
-
-
-PUBLISHER_CONCLUSIONS = ('success', 'failure', 'cancelled')
 
 
 class IncompleteProofSearch(RuntimeError):
@@ -27,43 +23,6 @@ def proof_api(path, *options):
         return gh(path, *options)
     except (ValueError, OSError, subprocess.SubprocessError) as error:
         raise IncompleteProofSearch('Could not read GitHub proof data; retry or use the exact publisher selector') from error
-
-
-def publisher_job(run, jobs, run_id, repository, *, attempt=None):
-    definition = PUBLISHERS.get(run.get('path'))
-    require(definition is not None and run['id'] == run_id
-            and run['event'] in definition and run['head_branch'] == 'main'
-            and run['head_repository']['full_name'] == repository
-            and run['status'] == 'completed'
-            and (attempt is None or run['run_attempt'] == attempt)
-            and re.fullmatch(r'[0-9a-f]{40}', run['head_sha']),
-            'Expected a completed trusted main publication')
-    names = ({'publish'} if run['path'] == '.github/workflows/build-release.yml'
-             else hosted_release_job_names(run['path'], 'publish'))
-    publishers = [job for job in jobs if job['name'] in names]
-    require(len(publishers) == 1 and publishers[0]['status'] == 'completed'
-            and publishers[0]['run_id'] == run_id and publishers[0]['head_sha'] == run['head_sha']
-            and (attempt is None or publishers[0].get('run_attempt') == attempt)
-            and publishers[0]['conclusion'] in PUBLISHER_CONCLUSIONS,
-            'Expected the exact original publisher job')
-    return publishers[0]
-
-
-def verify_attestation_upload(job, artifact):
-    def recorded_step(pattern, conclusions):
-        matches = [step for step in job.get('steps', []) if re.fullmatch(pattern, step['name'])]
-        require(len(matches) == 1 and matches[0]['status'] == 'completed'
-                and matches[0]['conclusion'] in conclusions, 'Expected successful publisher signing and attestation upload')
-        return matches[0]
-
-    signing = recorded_step('Sign and verify the validated APK', ('success',))
-    # GitHub can persist the archive before the upload action receives its acknowledgment.
-    upload = recorded_step(r'Run actions/upload-artifact@\S+', PUBLISHER_CONCLUSIONS)
-    require(job_timestamp(job['started_at']) <= job_timestamp(signing.get('started_at'))
-            <= job_timestamp(signing.get('completed_at')) <= job_timestamp(upload.get('started_at'))
-            <= job_timestamp(artifact.get('created_at')) <= job_timestamp(upload.get('completed_at'))
-            <= job_timestamp(job['completed_at']) and signing['number'] < upload['number'],
-            'Attestation was not created during the original publisher upload step')
 
 
 def archive_bytes(artifact, run, role):
@@ -109,38 +68,19 @@ def lookup(run_id, attempt, artifact_id, *, allow_draft=False, target=None):
 
 
 def read_publisher_attestation(run_id, artifact, artifacts):
-    name = ATTESTATION_ARTIFACT.fullmatch(artifact['name'])
-    require(name is not None, 'Invalid publisher attestation name')
-    attempt = int(name[1])
-    require(sum(row['name'] == artifact['name'] and row['expired'] is False for row in artifacts) == 1,
-            'Ambiguous attestation for the original publisher attempt')
-    run = proof_api(f'actions/runs/{run_id}/attempts/{attempt}')
-    pages = proof_api(f'actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100', '--paginate', '--slurp')
-    job = publisher_job(run, [job for page in pages for job in page['jobs']], int(run_id),
-                        os.environ['GITHUB_REPOSITORY'], attempt=attempt)
-    producer = artifact_producer_job(run, [job], artifact,
-                                     lambda number: proof_api(f'actions/runs/{run_id}/attempts/{number}'),
-                                     role='attestation', conclusions=PUBLISHER_CONCLUSIONS)
-    verify_attestation_upload(producer, artifact)
-    raw = archive_bytes(artifact, run, 'release-attestation')
-    data, attestation = decode_attestation(raw)
-    verify_attestation_publisher(attestation, run_id, attempt)
-    if run['path'] == CUSTOM_WORKFLOW:
-        maintenance = attestation.get('maintenance', {}).get('kind')
-        require(maintenance == 'custom' or
-                (maintenance in ('routine', 'security') and attestation.get('quote_recovery')),
-                'Expected a custom release or an authorized maintenance recovery attestation')
-    require(attestation['controller_sha'] == run['head_sha'], 'Attestation controller differs from the signing run')
-    if run['event'] == 'push':
-        require(attestation.get('maintenance', {}).get('kind') == 'security',
-                'Security review push can only attest a security release')
-    require(re.fullmatch(r'[a-f0-9]{40}', attestation['source_sha']), 'Attestation requires an exact source SHA')
-    tag = attestation['release_tag']
-    release_title(tag)
-    version = attestation.get('versionCode')
-    require(type(version) is int and 0 < version <= 2_100_000_000, 'Invalid attested Android version code')
-    require(name[2] is None or (int(name[2]) == version and name[3] == tag),
-            'Attestation content differs from its indexed release identity')
+    path = f'actions/runs/{run_id}/attempts'
+
+    def attempt_data(number):
+        return proof_api(f'{path}/{number}')
+
+    def attempt_jobs(number):
+        pages = proof_api(f'{path}/{number}/jobs?per_page=100', '--paginate', '--slurp')
+        return [job for page in pages for job in page['jobs']]
+
+    attempt, run = publisher_attempt(run_id, artifact, artifacts, os.environ['GITHUB_REPOSITORY'],
+                                     attempt_data, attempt_jobs)
+    data, attestation = decode_attestation(archive_bytes(artifact, run, 'release-attestation'))
+    validate_attestation_identity(attestation, run, attempt, artifact['name'])
     return attempt, data, attestation
 
 

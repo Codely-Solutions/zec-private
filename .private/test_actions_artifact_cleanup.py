@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import io
+import json
 import subprocess
 import tempfile
 import unittest
@@ -111,24 +112,37 @@ class CleanupTests(unittest.TestCase):
     def test_live_publisher_proof_preserves_an_original_from_a_different_run(self):
         content = io.BytesIO()
         with zipfile.ZipFile(content, 'w') as archive:
-            archive.writestr(
-                'release-attestation.json',
-                '{"production_artifact":{"id":10},"publisher":{"run":"30","attempt":"1"},'
-                '"controller_sha":"' + 'c' * 40 + '"}',
-            )
+            archive.writestr('release-attestation.json', json.dumps({
+                'production_artifact': {key: CANDIDATE[key] for key in ('id', 'digest', 'size_in_bytes')},
+                'publisher': {'run': '30', 'attempt': '1'}, 'controller_sha': 'c' * 40,
+                'source_sha': 'd' * 40, 'release_tag': 'v3.19.0-private.39', 'versionCode': 3234042,
+            }))
         raw = content.getvalue()
         prefix = 'repos/owner/repo'
+        def at(minute):
+            return f'2026-12-03T10:{minute:02}:00Z'
+
         publisher = dict(id=30, head_sha='c' * 40, head_branch='main', status='completed',
                          head_repository={'full_name': 'owner/repo'}, event='workflow_dispatch',
-                         path='.github/workflows/build-release.yml')
-        proof = dict(id=31, name='release-attestation-1', size_in_bytes=len(raw), expired=False,
+                         path='.github/workflows/build-release.yml', run_attempt=1, run_started_at=at(0))
+        proof = dict(id=31, name='release-attestation-1-3234042-v3.19.0-private.39',
+                     size_in_bytes=len(raw), expired=False, created_at=at(5),
                      digest='sha256:' + hashlib.sha256(raw).hexdigest(),
                      workflow_run=dict(id=30, head_sha=publisher['head_sha']))
+        job = dict(id=32, name='publish', run_id=30, head_sha=publisher['head_sha'], run_attempt=1,
+                   status='completed', conclusion='cancelled', started_at=at(1), completed_at=at(7), steps=[
+                       dict(name='Sign and verify the validated APK', number=1, status='completed',
+                            conclusion='success', started_at=at(2), completed_at=at(3)),
+                       dict(name='Run actions/upload-artifact@fixture', number=2, status='completed',
+                            conclusion='cancelled', started_at=at(4), completed_at=at(6)),
+                   ])
         manifest = dict(repository='owner/repo', references=['.private/current.json'], candidates=[CANDIDATE])
         endpoints = {
             f'{prefix}/actions/artifacts/10': self.live,
             f'{prefix}/actions/runs/20': self.run,
             f'{prefix}/actions/runs/30': publisher,
+            f'{prefix}/actions/runs/30/attempts/1': publisher,
+            f'{prefix}/actions/runs/30/attempts/1/jobs?per_page=100&page=1': {'jobs': [job], 'total_count': 1},
             f'{prefix}/actions/artifacts?per_page=100&page=1': {'artifacts': [proof], 'total_count': 1},
         }
         writes = []
@@ -150,11 +164,28 @@ class CleanupTests(unittest.TestCase):
             self.assertIn('publication attestation', planned['items'][0]['reason'])
             self.assertEqual(writes, [])
 
+            job['steps'][1]['completed_at'] = at(4)
+            unproven = cleanup.cleanup(manifest, Path('.'), execute=True, api=api)
+            self.assertEqual(unproven['items'][0]['result'], 'preserved')
+            self.assertIn('upload step', unproven['items'][0]['reason'])
+            job['steps'][1]['completed_at'] = at(6)
+
             proof['digest'] = 'sha256:' + 'c' * 64
             unreadable = cleanup.cleanup(manifest, Path('.'), execute=True, api=api)
             self.assertEqual(unreadable['items'][0]['result'], 'preserved')
             self.assertIn('digest', unreadable['items'][0]['reason'])
             self.assertEqual(writes, [])
+
+    def test_attestation_match_uses_the_exact_artifact_role(self):
+        binding = {key: CANDIDATE[key] for key in ('id', 'digest', 'size_in_bytes')}
+        proof = {'production_artifact': dict(binding, id=99), 'production_quotes': {'producer': binding},
+                 'notes': CANDIDATE['id']}
+        self.assertFalse(cleanup.publication_references_artifact(proof, CANDIDATE))
+        self.assertTrue(cleanup.publication_references_artifact(
+            proof, dict(CANDIDATE, name='isolated-ui-repro-apk')))
+        proof['production_artifact'] = dict(binding, digest='different')
+        with self.assertRaisesRegex(ValueError, 'different digest or size'):
+            cleanup.publication_references_artifact(proof, CANDIDATE)
 
     def test_attestation_arriving_between_checks_blocks_delete(self):
         calls = []

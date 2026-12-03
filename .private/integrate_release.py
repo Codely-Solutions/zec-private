@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 from acceptance_policy import verify_promotion_revision
+from publication_attestation import ARTIFACT_CLEANUP_PATHS
 from publish import (current_main, read_attestation, release_title, require_current_controller,
                      verify_attestation_publisher, verify_release_identity)
 
@@ -22,7 +23,7 @@ RECOVERY_CONTROLS = {
     '.private/verify_public_release.py', '.private/test_publish.py', '.private/MAINTENANCE.md',
     '.private/RELEASE-WORKFLOW.md', '.private/notify.py', '.private/test_notify.py',
     '.private/quote_recovery.py', '.private/test_quote_recovery.py', '.private/test_maintenance_cadence.py',
-}
+} | ARTIFACT_CLEANUP_PATHS
 
 
 def integration_base(candidate, controller, original, root, *, recovery=None, funded=False):

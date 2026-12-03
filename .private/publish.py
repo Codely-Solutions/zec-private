@@ -9,7 +9,8 @@ from acceptance_policy import (
     validate_direct_core_candidate, validate_direct_quotes, verify_promotion_revision,
 )
 from foundation_architecture import validate_graph_binding
-from publication_attestation import ATTESTATION_ARTIFACT, archive_expiry, attestation_retention_days
+from publication_attestation import (ATTESTATION_ARTIFACT, archive_expiry, attestation_retention_days,
+                                     verify_attestation_publisher)
 from release_changelog import changes_for, hosted_changes
 from release_metadata import (
     ARCHIVE_LIMITS, Metadata, PUBLIC_APK_LIMIT, WALLET_APK, checksum_bytes, find_release_tag, require,
@@ -70,12 +71,6 @@ def read_attestation(path, expected_digest):
     if len(data) > ARCHIVE_LIMITS['release-attestation'][1] or hashlib.sha256(data).hexdigest() != expected_digest:
         raise RuntimeError('Publication attestation digest or size mismatch')
     return json.loads(data)
-
-
-def verify_attestation_publisher(proof, run, attempt):
-    if 'publisher' in proof:
-        require(proof['publisher'] == {'run': str(run), 'attempt': str(attempt)},
-                'Publication attestation belongs to a different publisher run or attempt')
 
 
 def require_unattested_retry(metadata, run, attempt):

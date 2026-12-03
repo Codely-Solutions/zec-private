@@ -10,6 +10,7 @@ from typing import NamedTuple
 
 from custom_release import OPERATOR_ID, REPOSITORY, WORKFLOW, require_dispatch, verify_custom_child
 from maintenance_cadence import MARKER as MAINTENANCE_MARKER, changed_marker, git
+from publication_attestation import ARTIFACT_CLEANUP_PATHS
 from release_metadata import (UPSTREAM_DISCOVERY_WORKFLOW, artifact_producer_job, copied_job_matches,
                               hosted_release_job_names, job_timestamp, require)
 
@@ -76,7 +77,7 @@ PUBLICATION_PATHS = {
     '.private/test_publish.py', '.private/test_packaging.py', '.private/test_quote_recovery.py',
     '.private/test_custom_release.py', '.private/test_hosted_release.py', '.private/test_maintenance_cadence.py',
     '.private/RELEASE-WORKFLOW.md', '.private/MAINTENANCE.md', '.private/notify.py', '.private/test_notify.py',
-}
+} | ARTIFACT_CLEANUP_PATHS
 SHARED_ACCEPTANCE_PATHS = {'.private/hosted_release.py', '.private/release_metadata.py'}
 CLAIM_SCRIPT = '.private/hosted_claim.py'
 HOSTED_CORE_WORKFLOW = '.github/workflows/hosted-core.yml'

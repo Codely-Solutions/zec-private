@@ -18,7 +18,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 from zipfile import BadZipFile
 
-from publication_attestation import ATTESTATION_ARTIFACT, PUBLISHERS, decode_attestation
+from publication_attestation import (ATTESTATION_ARTIFACT, PUBLISHERS, decode_attestation, publisher_attempt,
+                                     validate_attestation_identity)
 from release_metadata import ARCHIVE_LIMITS, require
 
 NAMES = {'validated-unsigned-apk', 'isolated-ui-repro-apk', 'core-testnet-candidate', 'core-testnet-baseline', 'dependency-metadata-proposal'}
@@ -103,27 +104,29 @@ def gh_archive(path):
     return subprocess.check_output(['gh', 'api', path], timeout=30)
 
 
-def live_publication_references(api, repository):
-    prefix = f'repos/{repository}/actions'
+def complete_inventory(api, path, key):
     inventory = {}
     total = None
     for page in range(1, 101):
-        listing = api(f'{prefix}/artifacts?per_page=100&page={page}')
-        rows = listing['artifacts']
+        listing = api(f'{path}?per_page=100&page={page}')
+        rows = listing[key]
         if total is None:
             total = listing['total_count']
-        require(type(total) is int and total == listing['total_count'], 'Publication artifact inventory changed')
+        require(type(total) is int and total == listing['total_count'], 'Publication evidence inventory changed')
         for row in rows:
-            artifact_id = row['id']
-            require(type(artifact_id) is int and artifact_id > 0 and artifact_id not in inventory,
-                    'Ambiguous publication artifact inventory')
-            inventory[artifact_id] = row
+            row_id = row['id']
+            require(type(row_id) is int and row_id > 0 and row_id not in inventory,
+                    'Ambiguous publication evidence inventory')
+            inventory[row_id] = row
         if len(inventory) == total:
-            break
-        require(len(rows) == 100 and len(inventory) < total, 'Incomplete publication artifact inventory')
-    else:
-        raise ValueError('Publication artifact inventory exceeded bounded page limit')
+            return inventory
+        require(len(rows) == 100 and len(inventory) < total, 'Incomplete publication evidence inventory')
+    raise ValueError('Publication evidence inventory exceeded bounded page limit')
 
+
+def live_publication_references(api, repository):
+    prefix = f'repos/{repository}/actions'
+    inventory = complete_inventory(api, f'{prefix}/artifacts', 'artifacts')
     references = {}
     publisher_runs = {}
     maximum_bytes, _ = ARCHIVE_LIMITS['release-attestation']
@@ -141,18 +144,43 @@ def live_publication_references(api, repository):
         if (run['event'] not in PUBLISHERS.get(run['path'], set()) or run['head_branch'] != 'main'
                 or run['head_repository']['full_name'] != repository):
             continue
-        require(run['id'] == run_id and run['head_sha'] == producer['head_sha']
-                and run['status'] == 'completed' and 0 < row['size_in_bytes'] <= maximum_bytes,
+        attempt_path = f'{prefix}/runs/{run_id}/attempts'
+        siblings = [item for item in inventory.values() if (item.get('workflow_run') or {}).get('id') == run_id]
+        attempt, original = publisher_attempt(
+            run_id, row, siblings, repository,
+            lambda number: api(f'{attempt_path}/{number}'),
+            lambda number: list(complete_inventory(api, f'{attempt_path}/{number}/jobs', 'jobs').values()),
+        )
+        require(original['head_sha'] == producer['head_sha'] and 0 < row['size_in_bytes'] <= maximum_bytes,
                 'Publication attestation producer or size changed')
         raw = gh_archive(f'{prefix}/artifacts/{artifact_id}/zip')
         require(len(raw) == row['size_in_bytes'] and 'sha256:' + hashlib.sha256(raw).hexdigest() == row['digest'],
                 'Publication attestation digest or size changed')
         _, proof = decode_attestation(raw)
-        require('publisher' not in proof or proof['publisher'] == {'run': str(run_id), 'attempt': indexed[1]},
-                'Publication attestation belongs to a different publisher run or attempt')
-        require(proof['controller_sha'] == run['head_sha'], 'Publication attestation controller changed')
+        validate_attestation_identity(proof, original, attempt, row['name'])
         references[artifact_id] = (row['digest'], proof)
     return references
+
+
+def publication_references_artifact(proof, candidate):
+    name = candidate['name']
+    if name == 'validated-unsigned-apk':
+        binding = proof.get('production_artifact')
+        if binding is None:
+            return str(proof['artifact_run_id']) == str(candidate['run_id'])
+    elif name == 'isolated-ui-repro-apk':
+        binding = (proof.get('production_quotes') or {}).get('producer')
+    elif name == 'core-testnet-candidate':
+        core = proof.get('core') or {}
+        binding = (core.get('direct_preparation') or {}).get('original_core') or core.get('producer')
+    else:
+        baseline = (proof.get('core') or {}).get('hosted_fixture') or {}
+        return baseline.get('digest') == candidate['digest']
+    if not binding or binding.get('id') != candidate['id']:
+        return False
+    require(all(binding[key] == candidate[key] for key in ('digest', 'size_in_bytes')),
+            'Publication attestation references this artifact with a different digest or size')
+    return True
 
 
 def referenced(value, candidate, key=''):
@@ -216,7 +244,8 @@ def cleanup(manifest, root, execute=False, api=gh):
             require_idle(api, repository)
             attestations = (live_publication_references(api, repository)
                             if candidate['name'] != 'dependency-metadata-proposal' else None)
-            if attestations is not None and any(referenced(proof, candidate) for _, proof in attestations.values()):
+            if attestations is not None and any(publication_references_artifact(proof, candidate)
+                                                for _, proof in attestations.values()):
                 raise ValueError('Artifact is referenced by a live publication attestation')
             if execute:
                 # Repeat live identity/state checks immediately before the exact DELETE.

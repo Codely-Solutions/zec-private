@@ -243,6 +243,8 @@ class PublishMetadataTest(unittest.TestCase):
             git('checkout', '-q', '--detach', original)
             (private / 'verify_public_release.py').write_text('# verifier repair')
             (private / 'quote_recovery.py').write_text('# exact recovery binding')
+            (private / 'actions_artifact_cleanup.py').write_text('# preserve attested APKs')
+            (private / 'test_actions_artifact_cleanup.py').write_text('# cleanup test coverage')
             cadence.write_text(old_admission.replace('preflight_only=False', 'preflight_only=False, reuse_admission=False')
                                .replace('    return cutoff\n',
                                         "    if not reuse_admission:\n"
@@ -251,6 +253,12 @@ class PublishMetadataTest(unittest.TestCase):
                                         "Use fresh discovery for the current window.')\n"
                                         '    return cutoff\n'))
             controller = commit('recovery-only controller repair')
+            from quote_recovery import verify_delta, verify_receipt_delta
+
+            self.assertIsNone(verify_delta(root, candidate, original, controller))
+            self.assertIsNone(verify_delta(root, candidate, original, controller, funded=True))
+            for stage in ('Quote', 'Wallet'):
+                verify_receipt_delta(root, original, controller, stage)
             result = integrate_release.integration_base(candidate, controller, original, root)
             self.assertEqual(git('rev-list', '--parents', '-n', '1', result).split(), [result, controller, candidate])
             self.assertEqual(git('show', f'{result}:.private/verify_public_release.py'), '# verifier repair')
