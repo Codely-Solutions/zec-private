@@ -142652,10 +142652,10 @@ index abf7abb01..942dddc8d 100644
 +        beforeStore()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/TorProtectionSaveTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/TorProtectionSaveTest.kt
 new file mode 100644
-index 000000000..02306d496
+index 000000000..5e1617224
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/TorProtectionSaveTest.kt
-@@ -0,0 +1,340 @@
+@@ -0,0 +1,344 @@
 +package co.electriccoin.zcash.ui.screen.tor
 +
 +import android.content.SharedPreferences
@@ -142879,58 +142879,62 @@ index 000000000..02306d496
 +    }
 +
 +    @Test
-+    fun dismissCancelsBothTorFormsBeforeAQueuedBackRemovesTheEntry() = runTest {
-+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
++    fun dismissCancelsBothTorFormsBeforeAQueuedBackRemovesTheEntry() {
++        val dispatcher = UnconfinedTestDispatcher()
++        Dispatchers.setMain(dispatcher)
 +        try {
-+            for (optInScreen in listOf(false, true)) {
-+                val active = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("tor", null))
-+                val navigation = mockk<NavigationRouter>(relaxed = true) {
-+                    every { activeEntry } returns active
-+                    every { pendingNavigation } returns null
-+                }
-+                lateinit var dismiss: () -> Unit
-+                val editor = mockk<SharedPreferences.Editor> {
-+                    every { putString("is_tor_Enabled", "false") } answers {
-+                        dismiss()
-+                        this@mockk
++            runTest(dispatcher) {
++                for (optInScreen in listOf(false, true)) {
++                    val active = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("tor", null))
++                    val navigation = mockk<NavigationRouter>(relaxed = true) {
++                        every { activeEntry } returns active
++                        every { pendingNavigation } returns null
 +                    }
-+                    every { commit() } returns true
-+                }
-+                val backing = mockk<SharedPreferences>(relaxed = true) {
-+                    every { getString("is_tor_Enabled", null) } returns "true"
-+                    every { edit() } returns editor
-+                }
-+                val encrypted = AndroidPreferenceProvider(backing, StandardTestDispatcher(testScheduler))
-+                val provider = IsTorEnabledStorageProviderImpl(mockk<EncryptedPreferenceProvider> {
-+                    coEvery { this@mockk() } returns encrypted
-+                })
-+                val save = OptInExchangeRateAndTorUseCase(
-+                    navigation, provider, AppAccessSession().apply { unlock() }, WalletWriteAccess(),
-+                )
-+                val errors = mockk<ErrorMapperUseCase>(relaxed = true)
-+                val vm = if (optInScreen) {
-+                    val optIn = TorOptInVM(save, navigation, errors, "tor")
-+                    backgroundScope.launch { optIn.state.collect { } }
++                    lateinit var dismiss: () -> Unit
++                    val editor = mockk<SharedPreferences.Editor> {
++                        every { putString("is_tor_Enabled", "false") } answers {
++                            dismiss()
++                            this@mockk
++                        }
++                        every { commit() } returns true
++                    }
++                    val backing = mockk<SharedPreferences>(relaxed = true) {
++                        every { getString("is_tor_Enabled", null) } returns "true"
++                        every { edit() } returns editor
++                    }
++                    val encrypted = AndroidPreferenceProvider(backing, StandardTestDispatcher(testScheduler))
++                    val provider = IsTorEnabledStorageProviderImpl(mockk<EncryptedPreferenceProvider> {
++                        coEvery { this@mockk() } returns encrypted
++                    })
++                    val save = OptInExchangeRateAndTorUseCase(
++                        navigation, provider, AppAccessSession().apply { unlock() }, WalletWriteAccess(),
++                    )
++                    val errors = mockk<ErrorMapperUseCase>(relaxed = true)
++                    val vm = if (optInScreen) {
++                        val optIn = TorOptInVM(save, navigation, errors, "tor")
++                        backgroundScope.launch { optIn.state.collect { } }
++                        runCurrent()
++                        val state = assertNotNull(optIn.state.value.content)
++                        dismiss = state.onBack
++                        state.onSkipClick()
++                        optIn
++                    } else {
++                        val settings = TorSettingsVM(IsTorEnabledUseCase(provider), navigation, save, errors, "tor")
++                        backgroundScope.launch { settings.state.collect { } }
++                        runCurrent()
++                        val state = assertNotNull(settings.state.value.content)
++                        dismiss = state.onDismiss
++                        state.onSaveClick(false)
++                        settings
++                    }
 +                    runCurrent()
-+                    val state = assertNotNull(optIn.state.value.content)
-+                    dismiss = state.onBack
-+                    state.onSkipClick()
-+                    optIn
-+                } else {
-+                    val settings = TorSettingsVM(IsTorEnabledUseCase(provider), navigation, save, errors, "tor")
-+                    backgroundScope.launch { settings.state.collect { } }
++                    assertEquals("tor", active.value?.id)
++                    verify(exactly = 1) { editor.putString("is_tor_Enabled", "false") }
++                    verify(exactly = 0) { editor.commit() }
++                    verify(exactly = 1) { navigation.custom(any()) }
++                    vm.viewModelScope.cancel()
 +                    runCurrent()
-+                    val state = assertNotNull(settings.state.value.content)
-+                    dismiss = state.onDismiss
-+                    state.onSaveClick(false)
-+                    settings
 +                }
-+                runCurrent()
-+                assertEquals("tor", active.value?.id)
-+                verify(exactly = 1) { editor.putString("is_tor_Enabled", "false") }
-+                verify(exactly = 0) { editor.commit() }
-+                verify(exactly = 1) { navigation.custom(any()) }
-+                vm.viewModelScope.cancel()
 +            }
 +        } finally {
 +            Dispatchers.resetMain()

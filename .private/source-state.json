@@ -3150,7 +3150,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/ThemeVMTest.kt": "dc0b546d2f3ce0ebab2f2b298b55e34efff82229f0d217feb702ca0388a28fa5",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/darklook/ThemeDarkLookVMTest.kt": "3ae5866ef7d01faa1ef6542ec8b01592385a6f592b7d8453b0d8e54d41ed3564",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/settings/ThemeSettingsVMTest.kt": "0de4f9140509a26d4aaf24cc84ad8a088ab2e267a144e93bf61ff3a0e3ece63f",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/TorProtectionSaveTest.kt": "bc11e3d12a407d10243de8f8cf4c16d59b5afc5755fd4b28a69783967d74e96d",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/tor/TorProtectionSaveTest.kt": "7e827b3f32e94eb467bacbff732dd3cea049bbf3a7842e536df5f0bca9a3df0c",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapAssetIconTest.kt": "3e142f45aa1587a2b35792ab1494aead31a41a8018eb49e475a6ad59cdd8413a",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt": "1e0b2c369397759ef027f7ef66e996b2c7b165e22dff3ee3cc6b7811bcefc576",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt": "b73a1082927ada36094799543417bddbcee217a78cbb4ff64c14aa544257d06f",
