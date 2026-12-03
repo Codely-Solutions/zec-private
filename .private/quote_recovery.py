@@ -515,11 +515,10 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     publisher = state('publish')
     quote_result = state(QUOTE_JOBS[0])
     before_wallet = wallet == 'skipped' and stopped_before_wallet(history)
-    # Failed quote uploads can leave archives behind. With proven pre-wallet interruption
-    # or accepted wallet evidence, missing quotes can run without reading these archives.
-    quote_archive = history.contains('hosted-quote-receipt')
+    # A failed upload can leave an archive behind. Quote reuse requires a completed producer
+    # regardless of where the wallet stopped. Retained artifacts still need exact verification.
     original_quote = quote_result == 'success' or (
-        quote_archive and (history.completed_success(QUOTE_JOBS[0]) or (wallet != 'success' and not before_wallet))
+        history.contains('hosted-quote-receipt') and history.completed_success(QUOTE_JOBS[0])
     )
     own_quote_retry = (same and not original_quote and not quote_run and quote_result == 'failure'
                        and int(os.environ.get('GITHUB_RUN_ATTEMPT', '1')) > 1)

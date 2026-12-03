@@ -646,6 +646,11 @@ class QuoteRecoveryTests(unittest.TestCase):
             idle = dict(BUILD_JOBS, **{QUOTE: 'success'})
             recovered = run_case(idle, names[:-1], [], conclusion='cancelled')
             self.assertEqual(recovered, {key: value for key, value in expected.items() if key != 'prepared_id'})
+            orphaned_quote = run_case(dict(idle, **{QUOTE: 'failure'}), names, [], conclusion='cancelled')
+            self.assertEqual(orphaned_quote, {
+                key: recovered[key] for key in ('original_controller', 'reuse_funded',
+                                                'production_id', 'core_id', 'quote_id')
+            })
             failed_quote = dict(states, **{QUOTE: 'failure'})
             without_quote = (*BUILD_ARTIFACTS, 'core-direct-candidate')
             recovered = run_case(failed_quote, without_quote, [claim])
@@ -665,8 +670,6 @@ class QuoteRecoveryTests(unittest.TestCase):
                 (states, names, [claim], {'status': 'in_progress'}, 'trusted custom run'),
                 (dict(idle, **{WALLET: None}), names, [], {'conclusion': 'cancelled'}, 'wallet'),
                 (dict(idle, publish='success'), names, [], {'conclusion': 'cancelled'}, 'publish'),
-                (dict(idle, **{QUOTE: 'failure'}), names, [], {'conclusion': 'cancelled'},
-                 'successful hosted-quote-receipt'),
                 (states, names, [], {}, 'original protected funding reservation'),
                 (states, names, [claim, dict(claim, ref=claim['ref'] + '-preclaim-recovery')], {},
                  'linked funding reservation'),
@@ -898,8 +901,10 @@ class QuoteRecoveryTests(unittest.TestCase):
         names = (*ARTIFACTS.values(), 'hosted-quote-receipt', 'core-direct-candidate')
         original = self.recovery_run(7, OLD, states, names, conclusion='cancelled')
         later = self.rerun(original, dict(admit_hosted='success', publish='skipped', **{QUOTE: 'success'}))
-        original[2][4]['created_at'] = '2026-11-22T08:10:00Z'
         with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'):
+            with self.assertRaisesRegex(ValueError, 'successful hosted-quote-receipt'):
+                resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, later))
+            original[2][4]['created_at'] = '2026-11-22T08:10:00Z'
             result = resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, later))
         self.assertEqual((result['quote_receipt_id'], result['quote_run']), ('75', 7))
         self.assertEqual((result['core_receipt_id'], result['core_run']), ('74', 7))
@@ -945,12 +950,29 @@ class QuoteRecoveryTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'exact trusted run and role'):
                 resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original))
 
+    def test_verified_no_post_recovery_ignores_a_failed_quote_archive(self):
+        original = self.recovery_run(7, OLD, dict(BUILD_JOBS, publish='skipped', **{
+            QUOTE: 'failure', WALLET: 'failure', PREPARE: 'success', RESERVE: 'success',
+        }), (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
+        reservation = 'f' * 40
+        metadata = self.recovery_metadata(original, reservation=reservation, refs=[])
+        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+                patch('release_inputs.version_code', return_value=42), patch('hosted_claim.verify'), \
+                patch('quote_recovery.git', return_value=OLD.encode()), \
+                patch('quote_recovery.subprocess.check_output',
+                      return_value=b'Hosted lifecycle failed at networkTargets, claim state no-POST'):
+            result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run='7')
+        self.assertEqual(result['previous_reservation'], reservation)
+        self.assertEqual(result['run_missing_core'], 'true')
+        self.assertNotIn('quote_receipt_id', result)
+        self.assertNotIn('/actions/artifacts/74', [call.args[0] for call in metadata.api.call_args_list])
+
     def test_linked_quote_survives_preparation_failure_and_later_wallet_signer_failure(self):
         quote_controller, wallet_controller = 'd' * 40, 'e' * 40
         reservation = 'f' * 40
         original = self.recovery_run(7, OLD, dict(BUILD_JOBS, publish='skipped', **{
             QUOTE: 'failure', WALLET: 'failure', PREPARE: 'success', RESERVE: 'success',
-        }), BUILD_ARTIFACTS)
+        }), (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
         failed_rerun = self.rerun(original, dict(unsigned='failure', publish='skipped', **{WALLET: 'skipped'}))
         reserve = next(job for job in original[1] if job['name'] == 'build / ' + RESERVE)
         failed_rerun[1].append(dict(reserve, id=reserve['id'] + 40, run_attempt=2))
