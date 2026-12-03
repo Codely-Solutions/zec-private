@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
@@ -36,6 +37,7 @@ class ErrorVM(
     private val viewOnlyContent: ViewOnlyContent,
     private val reportAccess: WalletReportAccess,
     private val route: ErrorRoute? = null,
+    private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val reportPermission = reportAccess.bind(viewModelScope)
     private val walletOwner = when (args) {
@@ -54,7 +56,7 @@ class ErrorVM(
         super.onCleared()
     }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
     private fun createState(args: ErrorArgs): ErrorState =
         when (args) {
@@ -97,7 +99,7 @@ class ErrorVM(
             positive =
                 ButtonState(
                     text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-                    onClick = { navigationRouter.back() }
+                    onClick = ::onBack
                 ),
             negative = if (migrationUnavailable) {
                 ButtonState(text = stringRes(R.string.support_header), onClick = {})
@@ -157,7 +159,7 @@ class ErrorVM(
             positive =
                 ButtonState(
                     text = stringRes(R.string.error_keystone_firmware_close),
-                    onClick = { navigationRouter.back() }
+                    onClick = ::onBack
                 ),
             negative =
                 ButtonState(
@@ -184,7 +186,7 @@ class ErrorVM(
             positive =
                 ButtonState(
                     text = stringRes(R.string.error_keystone_firmware_close),
-                    onClick = { navigationRouter.back() }
+                    onClick = ::onBack
                 ),
             negative =
                 ButtonState(
@@ -230,7 +232,7 @@ class ErrorVM(
             positive =
                 ButtonState(
                     text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-                    onClick = { navigationRouter.back() }
+                    onClick = ::onBack
                 ),
             negative =
                 ButtonState(
@@ -261,7 +263,7 @@ class ErrorVM(
             ),
             positive = ButtonState(
                 text = stringRes(R.string.private_recovery_open_activity),
-                onClick = { navigationRouter.replaceAll(ActivityHistoryArgs) },
+                onClick = ::openActivity,
             ),
             negative = if (result.reason == SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN) null else ButtonState(
                 text = stringRes(R.string.send_report),
@@ -290,7 +292,7 @@ class ErrorVM(
             positive =
                 ButtonState(
                     text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-                    onClick = { navigationRouter.back() }
+                    onClick = ::onBack
                 ),
             negative =
                 ButtonState(
@@ -324,7 +326,7 @@ class ErrorVM(
             positive =
                 ButtonState(
                     text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_ok),
-                    onClick = { navigationRouter.back() }
+                    onClick = ::onBack
                 ),
             negative =
                 ButtonState(
@@ -350,11 +352,18 @@ class ErrorVM(
 
     private fun sendReportClick(exception: Exception) = shareReport { sendEmailUseCase(exception, it) }
 
+    private fun openActivity() {
+        navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
+            NavigationCommand.ReplaceAll(listOf(ActivityHistoryArgs))
+        }
+    }
+
     private fun shareReport(send: suspend (() -> Boolean) -> Boolean) {
+        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
         val allowed = reportPermission()
         if (!allowed()) return
         viewModelScope.launch {
-            if (send(allowed) && allowed()) navigationRouter.back()
+            if (send(allowed) && allowed()) onBack()
         }
     }
 }

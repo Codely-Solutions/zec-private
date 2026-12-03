@@ -29,6 +29,7 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecover
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
+import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.ScheduleNextMigrationWindowUseCase
@@ -39,11 +40,13 @@ import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureA
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationScheduler
 import co.electriccoin.zcash.work.REARM_FLOOR
+import io.mockk.Called
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -650,6 +653,45 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationSendingRecoveryTest : MigrationSendingFixture() {
+    @Test
+    fun coveringSendingRetiresOldRetryDismissalAndSupportWithoutDiscardingTheError() = runTest {
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { executeNextPendingTransfer(any(), any()) } throws IOException("Fixture native failure")
+        }
+        val router = FakeNavigationRouter().apply {
+            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending", foregroundActivation = 1)
+        }
+        val sendEmail = mockk<SendEmailUseCase>(relaxed = true)
+        val authorization = MigrationSendAuthorization()
+        val args = authorization.issue(MigrationSendingArgs("fixture-owner")) { true }
+        val vm = vm(
+            sdk, router, args = args, sourceEntryId = "send", sendAuthorization = authorization,
+            errorStateMapper = ErrorMapperUseCase(sendEmail, mockk(), mockk(relaxed = true)),
+        )
+        val collectJob = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        val old = assertIs<LceError.BottomSheet>(vm.state.value.error).state
+
+        router.activeEntry.value = ActiveNavigationEntry("scanner", null, foregroundActivation = 2)
+        assertNotNull(old.secondaryAction).onClick()
+        old.onBack()
+        old.primaryAction.onClick()
+        advanceUntilIdle()
+        router.activeEntry.value = ActiveNavigationEntry("send", "MigrationSending", foregroundActivation = 3)
+        advanceUntilIdle()
+        old.primaryAction.onClick()
+        old.onBack()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
+        verify { sendEmail wasNot Called }
+        val reopened = assertIs<LceError.BottomSheet>(vm.state.value.error).state
+        reopened.onBack()
+        advanceUntilIdle()
+        assertNull(vm.state.value.error)
+        collectJob.cancel()
+    }
+
     @Test
     fun aStaleDismissalDoesNotHideAnEnteredSubmissionOutcomeAfterRelock() = runTest {
         val changes = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }

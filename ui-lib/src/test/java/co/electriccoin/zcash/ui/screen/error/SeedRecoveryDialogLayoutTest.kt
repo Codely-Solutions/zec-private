@@ -22,6 +22,7 @@ import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiScreen
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Rule
 import org.junit.Test
@@ -106,7 +107,7 @@ class SeedRecoveryDialogLayoutTest {
             single { access }
             single { errors }
             viewModel { parameters ->
-                ErrorVM(parameters.get(), errors, router, mockk(), mockk(), reports, parameters.get())
+                ErrorVM(parameters.get(), errors, router, mockk(), mockk(), reports, parameters.get(), parameters.get())
             }
         }
         val fixture = koinApplication { modules(dependencies) }.also { application = it }
@@ -121,6 +122,17 @@ class SeedRecoveryDialogLayoutTest {
         }
 
         compose.onNodeWithText(context.getString(R.string.wallet_seed_recovery_failed_title)).assertIsDisplayed()
+        active.value = ActiveNavigationEntry("scan-cover", null)
+        val okay = context.getString(co.electriccoin.zcash.ui.design.R.string.general_ok)
+        compose.onNodeWithText(okay, ignoreCase = true)
+            .assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            val close = assertIs<NavigationCommand.ForEntry>(navigation.captured(null))
+            assertEquals("seed-error", close.sourceEntryId)
+            assertEquals(NavigationCommand.Back, close.buildCommand())
+            verify(exactly = 0) { router.back() }
+            active.value = ActiveNavigationEntry("seed-error", null)
+        }
         compose.onNodeWithText(context.getString(R.string.deleteWallet_title)).assertIsDisplayed().performClick()
         compose.runOnIdle {
             val command = assertIs<NavigationCommand.ForEntry>(navigation.captured(null))

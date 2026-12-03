@@ -17,7 +17,7 @@ fun AndroidErrorDialog(route: ErrorDialog, sourceEntryId: String) {
         UnavailableErrorView(sourceEntryId)
         return
     }
-    val vm = koinViewModel<ErrorVM> { parametersOf(args, route) }
+    val vm = koinViewModel<ErrorVM> { parametersOf(args, route, sourceEntryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     val access = koinInject<AppAccessSession>()
     val grant by access.grant.collectAsStateWithLifecycle()

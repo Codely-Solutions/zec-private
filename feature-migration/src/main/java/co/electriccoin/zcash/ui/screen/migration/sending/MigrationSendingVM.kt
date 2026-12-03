@@ -10,12 +10,15 @@ import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferAttemptOutcome
 import cash.z.ecc.android.sdk.TransferResult
 import co.electriccoin.zcash.migration.migrationLog
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.LceContent
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.guardLoading
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
@@ -122,44 +125,52 @@ class MigrationSendingVM(
         send()
     }
 
-    private val returnToProgress = {
-        navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
-            NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId)))
+    private val ownsAction: (ActiveNavigationEntry?) -> Boolean = { entry ->
+        sourceEntryId == null || entry?.let {
+            it.id == sourceEntryId && it.hostResumed && navigationRouter.isAtActivation(it, continuousForeground = true)
+        } == true
+    }
+
+    private val returnToProgress: (ActiveNavigationEntry?) -> Unit = { entry ->
+        if (ownsAction(entry)) {
+            navigationRouter.stageResultFrom(sourceEntryId, { ownsAction(entry) }) {
+                NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId)))
+            }
         }
     }
 
-    private val retryCurrentFailure: (SendFailure) -> Unit = { expected ->
-        if (failure.value === expected && canOperate?.invoke() == true) {
+    private val retryCurrentFailure: (SendFailure, ActiveNavigationEntry?) -> Unit = { expected, entry ->
+        if (ownsAction(entry) && failure.value === expected && canOperate?.invoke() == true) {
             failure.value = null
             send()
         }
     }
 
     val state: StateFlow<LceState<MigrationSendingState>> =
-        combine(sendLce.state, failure, authorizationChanges, navigationRouter.activeEntry) { send, f, _, _ ->
+        combine(sendLce.state, failure, authorizationChanges, navigationRouter.activeEntry) { send, f, _, entry ->
             LceState(
                 content = MigrationSendingState(
                     failureSheet = f?.let {
                         MigrationTransferFailureState(
                             message = it.message(),
                             onRetry = if (it != SendFailure.AuthorizationLost && canOperate?.invoke() == true) {
-                                { retryCurrentFailure(it) }
+                                { retryCurrentFailure(it, entry) }
                             } else {
                                 null
                             },
-                            onDismiss = ::onBack,
+                            onDismiss = { onBack(entry) },
                         )
                     },
-                    onBack = ::onBack,
+                    onBack = { onBack(entry) },
                     canGoBack = !send.loading,
                 ),
                 isLoading = send.loading,
                 error = send.error?.let { error ->
                     when {
                         error.isCurrent() -> errorStateMapper.mapToState(
-                            error.copy(dismiss = { if (error.isCurrent()) error.dismiss() })
+                            error.withPresentationOwner { ownsAction(entry) }
                         )
-                        enteredNative -> unknownSubmissionState(returnToProgress)
+                        enteredNative -> unknownSubmissionState { returnToProgress(entry) }
                         else -> null
                     }
                 },
@@ -171,11 +182,12 @@ class MigrationSendingVM(
         sendOnce()
     }
 
-    fun onBack() = sendLce.guardLoading {
+    fun onBack(entry: ActiveNavigationEntry? = navigationRouter.activeEntry.value) = sendLce.guardLoading {
+        if (!ownsAction(entry)) return@guardLoading
         if (failure.value == SendFailure.AuthorizationLost || canOperate?.invoke() != true) {
-            returnToProgress()
+            returnToProgress(entry)
         } else {
-            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
+            navigationRouter.stageResultFrom(sourceEntryId, { ownsAction(entry) }) { NavigationCommand.Back }
         }
     }
 
@@ -395,6 +407,15 @@ private suspend fun MigrationDriveOnce.mayBroadcastFor(args: MigrationSendingArg
 private fun logAttempt(attempt: Int, result: TransferAttemptOutcome) {
     val outcomeType = (result as? TransferAttemptOutcome.Executed)?.result ?: result
     migrationLog("SendingVM: attempt=$attempt outcome=${outcomeType.javaClass.simpleName}")
+}
+
+private fun LceContent.Error.withPresentationOwner(ownsAction: () -> Boolean): LceContent.Error {
+    val isCurrentAction = { ownsAction() && isCurrent() }
+    return copy(
+        restart = { if (isCurrentAction()) restart() },
+        dismiss = { if (isCurrentAction()) dismiss() },
+        isCurrent = isCurrentAction,
+    )
 }
 
 private suspend fun NavigationRouter.awaitAuthorizedEntry(
