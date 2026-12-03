@@ -2,6 +2,7 @@ package co.electriccoin.zcash.work
 
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
+import co.electriccoin.zcash.ui.common.usecase.MigrationSdkLookup
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -33,9 +34,9 @@ class MigrationLiveDriverTest {
         var opens = 0
         val driver = MigrationLiveDriverImpl(
             migrationDriveOnce = driveOnce,
-            getOrchardMigrationSdk = {
+            lookupSdk = {
                 if (++opens == 1) error("SDK temporarily unavailable")
-                sdk
+                MigrationSdkLookup.Ready(sdk)
             },
             migrationTransferStateRepository = mockk(relaxed = true),
             scope = this,
@@ -46,6 +47,47 @@ class MigrationLiveDriverTest {
 
         assertEquals(2, opens)
         io.mockk.coVerify(exactly = 1) { driveOnce.run(sdk, "priming-owner") }
+    }
+
+    @Test
+    fun temporarilyWithheldSdkRearmsWithoutAnotherStart() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val driveOnce = mockk<MigrationDriveOnce> {
+            coEvery { run(sdk, "owner") } returns DriveOnceResult.Terminal
+        }
+        var acquire: MigrationSdkLookup = MigrationSdkLookup.NotReady
+        val driver = MigrationLiveDriverImpl(driveOnce, { acquire }, mockk(relaxed = true), this)
+
+        driver.startIfNotRunning("owner")
+        runCurrent()
+        acquire = MigrationSdkLookup.Ready(sdk)
+        advanceTimeBy(MIN_REARM_SECONDS.seconds.inWholeMilliseconds - 1)
+        coVerify(exactly = 0) { driveOnce.run(any(), any()) }
+
+        advanceUntilIdle()
+        coVerify(exactly = 1) { driveOnce.run(sdk, "owner") }
+    }
+
+    @Test
+    fun scheduledRefreshSkipsTheSdkWhenAdmissionIsWithdrawn() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val repository = mockk<MigrationTransferStateRepository>(relaxed = true)
+        val driveOnce = mockk<MigrationDriveOnce> {
+            coEvery { run(sdk, "owner") } returns DriveOnceResult.NextWake(90.seconds)
+        }
+        var acquire: MigrationSdkLookup = MigrationSdkLookup.Ready(sdk)
+        val driver = MigrationLiveDriverImpl(driveOnce, { acquire }, repository, this)
+
+        driver.startIfNotRunning("owner")
+        runCurrent()
+        verify(exactly = 2) { repository.beginRefresh("owner") }
+        acquire = MigrationSdkLookup.NotReady
+        advanceTimeBy(61.seconds)
+        verify(exactly = 2) { repository.beginRefresh("owner") }
+
+        acquire = MigrationSdkLookup.Gone
+        advanceUntilIdle()
+        coVerify(exactly = 1) { driveOnce.run(sdk, "owner") }
     }
 
     @Test
@@ -61,7 +103,13 @@ class MigrationLiveDriverTest {
             }
         }
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
-        val driver = MigrationLiveDriverImpl(driveOnce, { sdk }, mockk(relaxed = true), this) { pendingReset }
+        val driver = MigrationLiveDriverImpl(
+            migrationDriveOnce = driveOnce,
+            lookupSdk = { MigrationSdkLookup.Ready(sdk) },
+            migrationTransferStateRepository = mockk(relaxed = true),
+            scope = this,
+            resetPending = { pendingReset },
+        )
 
         driver.startIfNotRunning("account-1")
         runCurrent()
@@ -95,7 +143,7 @@ class MigrationLiveDriverTest {
             val driver =
                 MigrationLiveDriverImpl(
                     migrationDriveOnce = driveOnce,
-                    getOrchardMigrationSdk = { sdk },
+                    lookupSdk = { MigrationSdkLookup.Ready(sdk) },
                     migrationTransferStateRepository = mockk(relaxed = true),
                     scope = this,
                 )
@@ -126,7 +174,7 @@ class MigrationLiveDriverTest {
             val driver =
                 MigrationLiveDriverImpl(
                     migrationDriveOnce = driveOnce,
-                    getOrchardMigrationSdk = { sdk },
+                    lookupSdk = { MigrationSdkLookup.Ready(sdk) },
                     migrationTransferStateRepository = mockk(relaxed = true),
                     scope = this,
                 )
@@ -162,7 +210,7 @@ class MigrationLiveDriverTest {
             val driver =
                 MigrationLiveDriverImpl(
                     migrationDriveOnce = driveOnce,
-                    getOrchardMigrationSdk = { sdk },
+                    lookupSdk = { MigrationSdkLookup.Ready(sdk) },
                     migrationTransferStateRepository = mockk(relaxed = true),
                     scope = this,
                 )
@@ -198,7 +246,7 @@ class MigrationLiveDriverTest {
             val driver =
                 MigrationLiveDriverImpl(
                     migrationDriveOnce = driveOnce,
-                    getOrchardMigrationSdk = { sdk },
+                    lookupSdk = { MigrationSdkLookup.Ready(sdk) },
                     migrationTransferStateRepository = mockk(relaxed = true),
                     scope = this,
                 )
@@ -231,7 +279,7 @@ class MigrationLiveDriverTest {
             val driver =
                 MigrationLiveDriverImpl(
                     migrationDriveOnce = driveOnce,
-                    getOrchardMigrationSdk = { sdk },
+                    lookupSdk = { MigrationSdkLookup.Ready(sdk) },
                     migrationTransferStateRepository = mockk(relaxed = true),
                     scope = this,
                 )
@@ -266,7 +314,7 @@ class MigrationLiveDriverTest {
             val driver =
                 MigrationLiveDriverImpl(
                     migrationDriveOnce = driveOnce,
-                    getOrchardMigrationSdk = { sdk },
+                    lookupSdk = { MigrationSdkLookup.Ready(sdk) },
                     migrationTransferStateRepository = repository,
                     scope = this,
                 )
@@ -303,7 +351,7 @@ class MigrationLiveDriverTest {
             val driver =
                 MigrationLiveDriverImpl(
                     migrationDriveOnce = driveOnce,
-                    getOrchardMigrationSdk = { sdk },
+                    lookupSdk = { MigrationSdkLookup.Ready(sdk) },
                     migrationTransferStateRepository = repository,
                     scope = this,
                 )
@@ -340,7 +388,7 @@ class MigrationLiveDriverTest {
             val driver =
                 MigrationLiveDriverImpl(
                     migrationDriveOnce = driveOnce,
-                    getOrchardMigrationSdk = { sdk },
+                    lookupSdk = { MigrationSdkLookup.Ready(sdk) },
                     migrationTransferStateRepository = mockk(relaxed = true),
                     scope = this,
                 )
@@ -374,7 +422,7 @@ class MigrationLiveDriverTest {
             val driver =
                 MigrationLiveDriverImpl(
                     migrationDriveOnce = driveOnce,
-                    getOrchardMigrationSdk = { sdk },
+                    lookupSdk = { MigrationSdkLookup.Ready(sdk) },
                     migrationTransferStateRepository = repository,
                     scope = this,
                 )

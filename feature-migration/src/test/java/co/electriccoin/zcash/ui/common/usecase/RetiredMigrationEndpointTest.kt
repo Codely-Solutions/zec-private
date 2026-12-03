@@ -9,6 +9,7 @@ import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.MigrationGateBypassStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
@@ -23,11 +24,12 @@ import kotlinx.coroutines.test.runTest
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class RetiredMigrationEndpointTest {
     @Test
-    fun workerAndForegroundResolverRequireCurrentWalletAdmissionBeforeOpeningTheRecordedAccount() = runTest {
+    fun workerAndForegroundRequireWalletAndTransportAdmissionBeforeOpeningTheRecordedAccount() = runTest {
         val context = mockk<Context>()
         val retired = LightWalletEndpoint("eu2.zec.stardust.rest", 443, true)
         val fallback = LightWalletEndpoint("zec.rocks", 443, true)
@@ -48,7 +50,10 @@ class RetiredMigrationEndpointTest {
             every { getDecommissionedHosts() } returns setOf(retired.host)
             every { getDefaultEndpoint() } returns fallback
         }
-        val resolver = GetOrchardMigrationSdkUseCase(context, wallet, mockk(), accounts, gate, endpoints)
+        val tor = mockk<IsTorEnabledStorageProvider> {
+            coEvery { get() } throws IllegalStateException("Wallet transport is temporarily unavailable")
+        }
+        val resolver = GetOrchardMigrationSdkUseCase(context, wallet, mockk(), accounts, gate, endpoints, tor)
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
         mockkObject(OrchardMigrationSdk.Companion)
         try {
@@ -60,6 +65,11 @@ class RetiredMigrationEndpointTest {
             coVerify(exactly = 0) { OrchardMigrationSdk.new(any(), any(), any(), any()) }
 
             admitted = true
+            assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(owner))
+            assertFailsWith<IllegalStateException> { resolver.fromHydratedAccounts(owner) }
+            coVerify(exactly = 0) { OrchardMigrationSdk.new(any(), any(), any(), any()) }
+
+            coEvery { tor.get() } returns true
             assertEquals(MigrationSdkLookup.Ready(sdk), resolver.lookup(owner))
             coVerify(exactly = 1) { OrchardMigrationSdk.new(context, ZcashNetwork.Mainnet, fallback, id.accountUuid) }
         } finally {

@@ -156,7 +156,7 @@ class MigrationAppHooksResetTest {
         )
         mockkConstructor(MigrationScheduler::class)
         try {
-            val sdk = GetOrchardMigrationSdkUseCase(mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
+            val sdk = GetOrchardMigrationSdkUseCase(mockk(), mockk(), mockk(), mockk(), mockk(), mockk(), mockk())
             var queuedWake: String? = "existing wake"
 
             assertFailsWith<IllegalStateException> {

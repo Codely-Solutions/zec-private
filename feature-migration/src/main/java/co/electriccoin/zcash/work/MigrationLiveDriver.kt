@@ -4,6 +4,8 @@ import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import co.electriccoin.zcash.ui.common.repository.readUnreconciledLiveReadout
+import co.electriccoin.zcash.ui.common.usecase.MigrationSdkLookup
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +39,7 @@ interface MigrationLiveDriver {
 
 class MigrationLiveDriverImpl(
     private val migrationDriveOnce: MigrationDriveOnce,
-    private val getOrchardMigrationSdk: suspend (String) -> OrchardMigrationSdk?,
+    private val lookupSdk: suspend (String) -> MigrationSdkLookup,
     private val migrationTransferStateRepository: MigrationTransferStateRepository,
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.Default + SupervisorJob()),
     private val resetPending: () -> Boolean = { false },
@@ -70,92 +72,62 @@ class MigrationLiveDriverImpl(
 
     private suspend fun loop(accountKeyId: String) {
         migrationLog("MigrationLiveDriver: starting a migration loop.")
-        // Priming publish (2026-08-0X): populate the cache near-instantly, before the first
-        // driveOnce.run() call below — which can itself take many seconds (confirmed live: up
-        // to ~13s for a real broadcast) and previously left the repository empty/stale for that
-        // whole window. Uses the SDK's mutex-free loggedRead lane (readUnreconciledLiveReadout,
-        // shared with the Home/Progress cold-start fallbacks) specifically so this never queues
-        // behind MIGRATION_DB_ACCESS_MUTEX itself — the entire point of priming is to be fast
-        // precisely when a real step might be holding that mutex (2026-08-07 read/write-
-        // separation design; Fable review caught an earlier draft that reused the *reconciled*
-        // publishFreshReadout() here, which would have taken the mutex and defeated this).
-        // Best-effort and non-fatal: if the SDK can't be resolved yet, this priming step is
-        // silently skipped and the loop below's own first-iteration resolution decides the
-        // loop's fate the same way it always has — this line must never itself decide that.
-        runCatching {
-            val generation = migrationTransferStateRepository.beginRefresh(accountKeyId)
-            getOrchardMigrationSdk(accountKeyId)?.let { sdk ->
-                migrationTransferStateRepository.publish(accountKeyId, generation, sdk.readUnreconciledLiveReadout())
-            }
-        }.onFailure {
-            if (it is kotlinx.coroutines.CancellationException) throw it
-        }
+        refreshIfReady(accountKeyId)
 
         while (true) {
             try {
-                val sdk =
-                    getOrchardMigrationSdk(accountKeyId) ?: run {
-                        migrationLog("MigrationLiveDriver: SDK unavailable. Stopping the loop.")
-                        return
+                val continueDriving = when (val lookup = lookupSdk(accountKeyId)) {
+                    is MigrationSdkLookup.Ready -> advance(lookup.sdk, accountKeyId)
+                    MigrationSdkLookup.NotReady -> {
+                        delay(MIN_REARM_SECONDS.seconds)
+                        true
                     }
-                val result = migrationDriveOnce.run(sdk, accountKeyId)
-                if (result !is DriveOnceResult.LockBusy && result != DriveOnceResult.RemovalManaged) {
-                    // A step actually ran (NextWake) or the migration reached a terminal state —
-                    // either way, publish one fresh read for every screen/use-case that used to
-                    // poll OrchardMigrationSdk.getMigrationTransferStates()/estimatedChainTip()/
-                    // estimatedSecondsPerBlock() on its own: these are reads the driver's loop was
-                    // already going to serialize through its own coroutine, not a second concurrent
-                    // caller competing for the SDK's single-threaded DB I/O executor the way an
-                    // independent screen poll did. Skipped on LockBusy — another caller is mid-step,
-                    // nothing changed from THIS call's perspective, and the winning caller publishes
-                    // when it finishes.
-                    publishFreshReadout(sdk, accountKeyId)
+                    MigrationSdkLookup.Gone, MigrationSdkLookup.RemovalManaged -> false
                 }
-                when (result) {
-                    is DriveOnceResult.NextWake -> {
-                        // Floor a floorless re-arm value (nextWake's privacy-gap term can be
-                        // exactly zero) so this in-process loop never spins tightly — WorkManager
-                        // dispatch latency is the accidental brake for the worker path; this loop
-                        // has no equivalent brake unless we supply one. EXCEPT already-deliberate
-                        // short constants (result.respectAntiSpinFloor == false, e.g.
-                        // PREP_FAST_TRACK_REARM) — flooring those defeats their whole purpose
-                        // (chaining ready prep-batch broadcasts back-to-back within one tree).
-                        val effectiveDelay =
-                            if (result.respectAntiSpinFloor) {
-                                maxOf(result.delay, MIN_REARM_SECONDS.seconds)
-                            } else {
-                                result.delay
-                            }
-                        delayWithPeriodicRefresh(effectiveDelay, sdk, accountKeyId)
-                    }
-
-                    is DriveOnceResult.LockBusy -> {
-                        delay(result.retryDelay)
-                    }
-
-                    DriveOnceResult.RemovalManaged, DriveOnceResult.Terminal -> {
-                        migrationLog("MigrationLiveDriver: no admitted work. Stopping the loop.")
-                        return
-                    }
+                if (!continueDriving) {
+                    migrationLog("MigrationLiveDriver: no admitted work. Stopping the loop.")
+                    return
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                // MOB-1664 (self-heal, mirrors CheckMigrationRecoveryUseCase's 2026-08-07
-                // hardening for the same underlying risk — a "database is locked" throw past the
-                // Rust layer's 15s busy_timeout, or any other transient failure mid-step). This
-                // used to be one try/catch around the WHOLE while(true) loop, so any failure fell
-                // through and ended the loop's coroutine permanently: nothing on the Progress
-                // screen restarts it (it only observes, never drives), so a foreground user
-                // watching a stuck "Ready now" transfer had no way back in short of backgrounding
-                // and re-foregrounding the app (the only triggers that call startIfNotRunning
-                // again). Catching per-iteration instead means the loop survives: log, back off,
-                // and let the next iteration retry with a fresh SDK/DB read.
-                migrationLog(
-                    "MigrationLiveDriver: step failed (${e.javaClass.simpleName}). Retrying."
-                )
+                // A failed step or SDK read leaves the durable work intact for the next iteration.
+                migrationLog("MigrationLiveDriver: step failed (${e.javaClass.simpleName}). Retrying.")
                 delay(MIN_REARM_SECONDS.seconds)
             }
+        }
+    }
+
+    private suspend fun advance(sdk: OrchardMigrationSdk, accountKeyId: String): Boolean {
+        val result = migrationDriveOnce.run(sdk, accountKeyId)
+        if (result !is DriveOnceResult.LockBusy && result != DriveOnceResult.RemovalManaged) {
+            publishFreshReadout(sdk, accountKeyId)
+        }
+        return when (result) {
+            is DriveOnceResult.NextWake -> {
+                val effectiveDelay = if (result.respectAntiSpinFloor) {
+                    maxOf(result.delay, MIN_REARM_SECONDS.seconds)
+                } else {
+                    result.delay
+                }
+                delayWithPeriodicRefresh(effectiveDelay, accountKeyId)
+                true
+            }
+            is DriveOnceResult.LockBusy -> {
+                delay(result.retryDelay)
+                true
+            }
+            DriveOnceResult.RemovalManaged, DriveOnceResult.Terminal -> false
+        }
+    }
+
+    /** Reacquire the admitted SDK before reading, including during a long scheduled wait. */
+    private suspend fun refreshIfReady(accountKeyId: String) {
+        runCatching {
+            val lookup = lookupSdk(accountKeyId)
+            if (lookup is MigrationSdkLookup.Ready) publishFreshReadout(lookup.sdk, accountKeyId)
+        }.onFailure {
+            if (it is CancellationException) throw it
         }
     }
 
@@ -170,12 +142,12 @@ class MigrationLiveDriverImpl(
      * actual step" (2026-08-06 Fable review: previously unbounded, and re-opening the screen didn't
      * help once the repository held a non-null value).
      */
-    private suspend fun delayWithPeriodicRefresh(total: Duration, sdk: OrchardMigrationSdk, accountKeyId: String) {
+    private suspend fun delayWithPeriodicRefresh(total: Duration, accountKeyId: String) {
         var remaining = total
         while (remaining > STALENESS_REFRESH_INTERVAL) {
             delay(STALENESS_REFRESH_INTERVAL)
             remaining -= STALENESS_REFRESH_INTERVAL
-            publishFreshReadout(sdk, accountKeyId)
+            refreshIfReady(accountKeyId)
         }
         delay(remaining)
     }
@@ -185,7 +157,7 @@ class MigrationLiveDriverImpl(
         val generation = migrationTransferStateRepository.beginRefresh(accountKeyId)
         runCatching { sdk.readUnreconciledLiveReadout() }
             .onSuccess { migrationTransferStateRepository.publish(accountKeyId, generation, it) }
-            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            .onFailure { if (it is CancellationException) throw it }
     }
 }
 

@@ -110,7 +110,7 @@ val featureMigrationModule =
             val resetProgress = get<ResetProgressStore>()
             MigrationLiveDriverImpl(
                 migrationDriveOnce = get(),
-                getOrchardMigrationSdk = { accountKeyId -> get<GetOrchardMigrationSdkUseCase>().invoke(accountKeyId) },
+                lookupSdk = { accountKeyId -> get<GetOrchardMigrationSdkUseCase>().lookup(accountKeyId) },
                 migrationTransferStateRepository = get(),
                 resetPending = { resetProgress.isPending.value },
             )
