@@ -54,12 +54,12 @@ class ContactCompletionLayoutTest {
         )
         compose.setContent { ZcashTheme(appearanceMode = AppearanceMode.DARK) { ABContactView(state) } }
 
-        compose.onNodeWithText("Contact saved").assertIsDisplayed()
+        capture()
+        compose.onNodeWithText("Contact saved", ignoreCase = true).assertIsDisplayed()
         compose.onNodeWithTag(ABContactTag.CONTACT_NAME_FIELD).assertIsNotEnabled()
         compose.onNodeWithTag(ABContactTag.DELETE_BUTTON).assertDoesNotExist()
-        compose.onNodeWithText("Back").assertIsDisplayed()
-        capture()
-        compose.onNodeWithText("Back").performClick()
+        compose.onNodeWithText("Back", ignoreCase = true).assertIsDisplayed()
+        compose.onNodeWithTag(ABContactTag.SAVE_BUTTON).performClick()
         compose.runOnIdle { assertEquals(1, exits) }
     }
 

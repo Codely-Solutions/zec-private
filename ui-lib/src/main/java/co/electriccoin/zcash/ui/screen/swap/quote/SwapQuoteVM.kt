@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -98,9 +99,16 @@ internal class SwapQuoteVM(
                 null -> unavailableState()
                 SwapQuoteData.Loading -> null
                 is SwapQuoteData.Error -> createErrorState(quote)
-                is SwapQuoteData.Success -> if (account == null || quote.quote.requiresLocalProposal &&
-                    !proposal.matchesFunding(quote.quote, account)) unavailableState()
-                else createState(proposal, quote, account, check, now)
+                is SwapQuoteData.Success -> {
+                    val prepared = proposal.forLocalFunding(quote.quote)
+                    if (account == null ||
+                        quote.quote.requiresLocalProposal && !prepared.matchesFundingAccount(account)
+                    ) {
+                        unavailableState()
+                    } else {
+                        createState(prepared, quote, account, check, now)
+                    }
+                }
             }
         }.stateIn(
             scope = viewModelScope,
@@ -112,14 +120,15 @@ internal class SwapQuoteVM(
 
     init {
         viewModelScope.launch {
-            combine(swapRepository.quote, proposals) { quote, proposal -> quote to proposal }
-                .collectLatest { (result, proposal) ->
-                    val quote = (result as? SwapQuoteData.Success)?.quote
-                    if (quote == null || quote.requiresLocalProposal &&
-                        (proposal as? SwapTransactionProposal)?.quote !== quote) {
+            combine(swapRepository.quote, proposals) { result, proposal ->
+                val quote = (result as? SwapQuoteData.Success)?.quote
+                quote to proposal.forLocalFunding(quote)
+            }.distinctUntilChanged { old, new -> old.first === new.first && old.second === new.second }
+                .collectLatest { (quote, proposal) ->
+                    if (quote == null || quote.requiresLocalProposal && proposal == null) {
                         priceCheck.value = null
                     } else {
-                        val fee = quote.getTotalFeesZatoshi((proposal as? SwapTransactionProposal)?.proposal)
+                        val fee = quote.getTotalFeesZatoshi(proposal?.proposal)
                             .convertZatoshiToZec()
                         priceCheck.value = BoundPriceCheck(quote, fee, IndependentPriceCheck.Checking)
                         // The transport can finish cancellation after the review deadline.
@@ -138,13 +147,13 @@ internal class SwapQuoteVM(
     }
 
     private fun createState(
-        proposal: TransactionProposal?,
+        proposal: SwapTransactionProposal?,
         quote: SwapQuoteData.Success,
         account: WalletAccount,
         check: BoundPriceCheck?,
         nowMillis: Long,
     ): SwapQuoteState.Success {
-        val fee = quote.quote.getTotalFeesZatoshi((proposal as? SwapTransactionProposal)?.proposal)
+        val fee = quote.quote.getTotalFeesZatoshi(proposal?.proposal)
             .convertZatoshiToZec()
         val assessment = check.current(quote.quote, fee, nowMillis)
         fun reviewedAction(action: () -> Unit) {
@@ -158,7 +167,7 @@ internal class SwapQuoteVM(
             action()
         }
         return swapQuoteSuccessMapper.createState(
-            state = SwapQuoteInternalState(proposal as? SwapTransactionProposal, quote.quote, account),
+            state = SwapQuoteInternalState(proposal, quote.quote, account),
             onBack = { if (swapRepository.quote.value === quote) onBack() },
             onSubmitQuoteClick = { reviewedAction { onSubmitQuoteClick(proposal, quote) } },
             onNavigateToOnRampSwap = { reviewedAction { onNavigateToOnRampSwap(quote) } },
@@ -291,9 +300,11 @@ internal class SwapQuoteVM(
     }
 }
 
-private fun TransactionProposal?.matchesFunding(quote: SwapQuote, account: WalletAccount): Boolean =
-    this is SwapTransactionProposal && this.quote === quote &&
-        fundingAccount.sdkAccount.accountUuid == account.sdkAccount.accountUuid
+private fun TransactionProposal?.forLocalFunding(quote: SwapQuote?): SwapTransactionProposal? =
+    (this as? SwapTransactionProposal)?.takeIf { quote?.requiresLocalProposal == true && it.quote === quote }
+
+private fun SwapTransactionProposal?.matchesFundingAccount(account: WalletAccount): Boolean =
+    this?.fundingAccount?.sdkAccount?.accountUuid == account.sdkAccount.accountUuid
 
 private val SwapQuote.requiresLocalProposal: Boolean
     get() = co.electriccoin.zcash.ui.common.model.ZecSwapComposition.funding(mode) ==

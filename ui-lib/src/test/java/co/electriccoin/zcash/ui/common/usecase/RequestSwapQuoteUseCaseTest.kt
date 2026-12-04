@@ -18,10 +18,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
 import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 import co.electriccoin.zcash.ui.common.datasource.SwapDataSource
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
+import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.FakeSwapQuote
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -61,6 +63,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -399,6 +403,30 @@ class RequestSwapQuoteUseCaseTest {
             coVerify { keystoneProposalRepository.createPCZTFromProposal(any()) }
             assertForwardedToQuote()
         }
+
+    @Test
+    fun cancellingDuringKeystonePcztPreparationClearsTheExactPreparedQuote() = runTest {
+        val quote = swapQuote(originAsset = zec, destinationAsset = btc)
+        val request = useCase(quote, keystone())
+        val prepared = mockk<ExactInputSwapTransactionProposal> { every { this@mockk.quote } returns quote }
+        val proposals = MutableStateFlow<TransactionProposal?>(null)
+        every { keystoneProposalRepository.transactionProposal } returns proposals
+        coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), refEq(quote), any()) } coAnswers {
+            proposals.value = prepared
+            prepared
+        }
+        val pcztStarted = CompletableDeferred<Unit>()
+        coEvery { keystoneProposalRepository.createPCZTFromProposal(any()) } coAnswers {
+            pcztStarted.complete(Unit)
+            awaitCancellation()
+        }
+        val job = launch { request.exactInput() }
+        pcztStarted.await()
+        job.cancelAndJoin()
+
+        verify(exactly = 1) { keystoneProposalRepository.clear(prepared) }
+        verify(exactly = 0) { navigationRouter.forward(SwapQuoteArgs) }
+    }
 
     @Test
     fun exactInputLedgerCreatesProposalAndPcztAndForwards() =

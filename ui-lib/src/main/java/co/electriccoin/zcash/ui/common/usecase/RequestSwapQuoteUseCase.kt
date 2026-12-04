@@ -379,6 +379,7 @@ class RequestSwapQuoteUseCase(
             owner.requireCurrent()
             true
         } catch (e: CancellationException) {
+            discardPreparedSwap(result, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline)
             throw e
         } catch (_: TexUnsupportedOnKSException) {
             val isLedger = owner.account is LedgerAccount

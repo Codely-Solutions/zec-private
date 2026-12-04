@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.model.SwapCatalogTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
@@ -236,6 +237,33 @@ class SwapQuoteVMTest {
         proposals.value = prepared
         (vm.state.value as SwapQuoteState.Success).primaryButton.onClick()
         coVerify(exactly = 1) { submit(prepared, refEq(publication)) }
+    }
+
+    @Test
+    fun anIncomingQuoteIgnoresAnEarlierHardwareFeeInItsTotalAndMarketCheck() = runTest {
+        val account = keystone()
+        val incoming = FakeSwapQuote(destinationAsset = SwapCatalogTestFixture.nativeZec, mode = SwapMode.FLEX_INPUT)
+        val outgoing = FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
+        val sdkProposal = mockk<Proposal> { every { totalFeeRequired() } returns Zatoshi(25_000) }
+        val stale = mockk<SwapTransactionProposal> {
+            every { quote } returns outgoing
+            every { fundingAccount } returns account
+            every { proposal } returns sdkProposal
+        }
+        val proposals = MutableStateFlow<TransactionProposal?>(stale)
+        val prices = mockk<IndependentPriceProvider> {
+            coEvery { check(any(), any()) } returns IndependentPriceCheck.Unavailable
+        }
+        val vm = vm(account, proposals = proposals, quoteData = SwapQuoteData.Success(incoming), prices = prices)
+        collect(vm)
+
+        val withOldProposal = (vm.state.value as SwapQuoteState.Success).amount
+        proposals.value = null
+
+        assertEquals(withOldProposal, (vm.state.value as SwapQuoteState.Success).amount)
+        coVerify(exactly = 1) { prices.check(refEq(incoming), match { it.signum() == 0 }) }
+        coVerify(exactly = 1) { prices.check(any(), any()) }
+        verify(exactly = 0) { sdkProposal.totalFeeRequired() }
     }
 
     @Test
