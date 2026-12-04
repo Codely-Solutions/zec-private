@@ -290,11 +290,11 @@ class MigrationSendingVM(
         while (canRetry && outcome !is TransferAttemptOutcome.Executed && attempt < SEND_MAX_ATTEMPTS) {
             if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
             if (!canEnterSend()) break
-            submissionTransport.submit(args.accountKeyId) { currentSdk ->
+            submissionTransport.withCurrentSdk(args.accountKeyId) { currentSdk ->
                 val target = if (args.isRecoveryRetry) readRetryTarget(currentSdk) else null
                 canRetry = !args.isRecoveryRetry || target != null
                 if (!canRetry || !migrationDriveOnce.mayBroadcastFor(args, currentSdk)) {
-                    return@submit null
+                    return@withCurrentSdk null
                 }
                 val caller = currentCoroutineContext()
                 caller.ensureActive()

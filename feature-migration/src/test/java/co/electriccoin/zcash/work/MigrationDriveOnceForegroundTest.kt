@@ -17,7 +17,9 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecover
 import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
+import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -120,7 +122,7 @@ class MigrationDecisionBoundaryTest {
                 coEvery { isSyncBlocked() } returns flowOf(false)
             }
             val activity = mockk<LastNetworkActivityStorageProvider>()
-            val drive = drive(sync, mockk(), mockk(), activity)
+            val drive = drive(sync, mockk(), mockk(), activity, submissionSdk = sdk)
 
             assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "rejected-sync"))
             coVerify(exactly = 1) { sync.syncToTip(any()) }
@@ -129,6 +131,44 @@ class MigrationDecisionBoundaryTest {
             coVerify(exactly = 0) { sdk.reconcileInvalidations() }
             coVerify(exactly = 1) { sdk.nextStep() }
         }
+    }
+
+    @Test
+    fun migrationSyncWaitsForTransportAndUsesTheSdkResolvedInsideTheLease() = runTest {
+        val currentEngine = mockk<Synchronizer> {
+            coEvery { syncToTip(any()) } returns Synchronizer.SyncBurstResult.UNAVAILABLE
+        }
+        val priorSdk = mockk<OrchardMigrationSdk> {
+            coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Reevaluate, null)
+        }
+        val currentSdk = mockk<OrchardMigrationSdk> {
+            coEvery { isSyncBlocked() } returns flowOf(false)
+        }
+        var leaseAvailable = false
+        var engineRetired = false
+        val transport = mockk<WalletTransportAccess> {
+            coEvery { withStableEndpoint<DriveOnceResult?>(any()) } coAnswers {
+                if (leaseAvailable) firstArg<suspend () -> DriveOnceResult?>()() else null
+            }
+            every { isRetired(currentEngine) } answers { engineRetired }
+        }
+        val activity = mockk<LastNetworkActivityStorageProvider>()
+        val drive = drive(currentEngine, mockk(), mockk(), activity,
+            transport = MigrationSubmissionTransport(transport) { currentSdk })
+
+        assertIs<DriveOnceResult.NextWake>(drive.run(priorSdk, "transport-sync"))
+        coVerify(exactly = 0) { currentSdk.isSyncBlocked() }
+        leaseAvailable = true
+        engineRetired = true
+        assertIs<DriveOnceResult.NextWake>(drive.run(priorSdk, "transport-sync"))
+        coVerify(exactly = 0) { currentEngine.syncToTip(any()) }
+        engineRetired = false
+        assertIs<DriveOnceResult.NextWake>(drive.run(priorSdk, "transport-sync"))
+        coVerify(exactly = 1) { currentEngine.syncToTip(any()) }
+        coVerify(exactly = 0) { priorSdk.isSyncBlocked() }
+        coVerify(exactly = 1) { currentSdk.isSyncBlocked() }
+        coVerify(exactly = 0) { activity.stampNow() }
+        coVerify(exactly = 0) { currentSdk.finalizeReadyTransfers() }
     }
 
     @Test
@@ -219,6 +259,7 @@ class MigrationDecisionBoundaryTest {
         },
         submissionSdk: OrchardMigrationSdk? = null,
         pendingTorFailure: PendingMigrationTorFailureStorageProvider = noSavedRecovery(),
+        transport: MigrationSubmissionTransport = fixtureSubmissionTransport { submissionSdk },
     ) = MigrationDriveOnce(
         applicationContext = mockk(relaxed = true),
         migrationNotifier = notifier,
@@ -233,7 +274,7 @@ class MigrationDecisionBoundaryTest {
         migrationUpgradeNotice = mockk(relaxed = true),
         resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
         migrationTransferStateRepository = readouts,
-        submissionTransport = fixtureSubmissionTransport { submissionSdk },
+        submissionTransport = transport,
     )
 }
 

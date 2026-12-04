@@ -88,7 +88,7 @@ class DebugStartMigrationE2EUseCase(
                 val proposal = sdk.prepareNoteSplit()
                 val scheduleFromSplit = sdk.proposeMigrationTransfersFromSplit(proposal)
                 val spendingKey = zashiSpendingKeyDataSource.getZashiSpendingKey()
-                val splitResult = submissionTransport.submit(accountKeyId) { currentSdk ->
+                val splitResult = submissionTransport.withCurrentSdk(accountKeyId) { currentSdk ->
                     currentSdk.submitNoteSplit(proposal, spendingKey)
                 }
                 if (splitResult !is TransferResult.Success) {

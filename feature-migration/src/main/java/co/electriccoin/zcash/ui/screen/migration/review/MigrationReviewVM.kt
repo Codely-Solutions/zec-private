@@ -543,8 +543,8 @@ class MigrationReviewVM(
         authority: ConfirmationAuthority,
     ) {
         val splitResult = reviewed.noteSplit?.let { split ->
-            val result = submissionTransport.submit(accountKeyId) { currentSdk ->
-                if (!authority.canConfirm()) return@submit null
+            val result = submissionTransport.withCurrentSdk(accountKeyId) { currentSdk ->
+                if (!authority.canConfirm()) return@withCurrentSdk null
                 currentSdk.submitNoteSplit(split, spendingKey)
             }
             if (result == null && !authority.canConfirm()) return

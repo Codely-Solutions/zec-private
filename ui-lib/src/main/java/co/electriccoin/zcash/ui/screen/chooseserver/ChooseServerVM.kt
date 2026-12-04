@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.captureWalletScreenAction
+import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.common.component.EndpointTextFieldInnerState
 import co.electriccoin.zcash.ui.common.component.EndpointTextFieldState
 import co.electriccoin.zcash.ui.common.datasource.resolveIsEndpointCustom
@@ -29,12 +30,16 @@ import co.electriccoin.zcash.ui.design.component.AlertDialogState
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.RadioButtonState
 import co.electriccoin.zcash.ui.design.util.stringRes
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
@@ -59,6 +64,7 @@ class ChooseServerVM(
         MutableStateFlow(InnerState(availableServers = lightWalletEndpointProvider.getEndpoints()))
 
     private val innerStateSafe = innerState.filter { it.local != null && it.persisted != null }
+    private var saveJob: Job? = null
 
     val state =
         combine(observeFastestServers(), innerStateSafe) { fastestServers, inner ->
@@ -255,9 +261,8 @@ class ChooseServerVM(
         }
 
     private fun onBack() {
-        if (canUpdateSelection()) {
-            navigationRouter.backFrom(sourceEntryId)
-        }
+        saveJob?.cancel()
+        navigationRouter.backFrom(sourceEntryId)
     }
 
     private fun createCustomServerState(local: InnerState.Local, persisted: InnerState.Persisted): ServerState.Custom {
@@ -404,10 +409,10 @@ class ChooseServerVM(
         if (!ready || current.local != local || current.persisted != persisted) return
         val canSave = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return
         innerState.update { it.copy(local = local.copy(isSaveInProgress = true)) }
-        viewModelScope.launch {
+        saveJob = viewModelScope.launch {
             var isSaveRetryPending = local.isSaveRetryPending
             try {
-                if (canSave() && persist(local, canSave)) isSaveRetryPending = false
+                if (canSave() && persistWhileOwned(local, canSave)) isSaveRetryPending = false
             } catch (e: PersistEndpointException) {
                 if (canSave()) showValidationErrorDialog(e.message)
             } catch (_: ServerSelectionWalletBusyException) {
@@ -430,6 +435,19 @@ class ChooseServerVM(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun persistWhileOwned(local: InnerState.Local, canSave: () -> Boolean): Boolean = coroutineScope {
+        val save = async { persist(local, canSave) }
+        val revoke = launch {
+            navigationRouter.walletScreenActionChanges(sourceEntryId, appAccessSession).first { !canSave() }
+            save.cancel()
+        }
+        try {
+            save.await()
+        } finally {
+            revoke.cancel()
         }
     }
 

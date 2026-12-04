@@ -15,7 +15,7 @@ fun SelectSwapABRecipientScreen(args: SelectABSwapRecipientArgs, sourceEntryId: 
     val viewModel = koinViewModel<SelectSwapABRecipientVM> { parametersOf(args, sourceEntryId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler { state.onBack() }
-    AddressBookView(state = state)
+    AddressBookView(state = state, showRecipientEntryWhileLoading = true)
 }
 
 @Serializable

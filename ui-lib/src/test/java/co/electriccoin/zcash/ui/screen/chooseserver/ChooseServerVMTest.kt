@@ -95,6 +95,9 @@ class ChooseServerVMTest {
 
             screen.access.lock()
             screen.access.unlock()
+            runCurrent()
+            assertFalse(screen.state.saveButton.isLoading)
+            assertEquals(true, screen.transport.ifIdleSwitch { true })
             result.complete(ServerValidation.Valid)
             runCurrent()
 
@@ -105,6 +108,30 @@ class ChooseServerVMTest {
             screen.state.saveButton.onClick()
             runCurrent()
             screen.assertSelected(WalletServerSelection(corrected, false))
+        }
+    }
+
+    @Test
+    fun backCancelsValidationAndReleasesItsTransportLease() = runTest {
+        withScreen(PreferenceDisk(bundled, true)) { screen ->
+            val result = CompletableDeferred<ServerValidation>()
+            coEvery { screen.synchronizer.validateServerEndpoint(any(), corrected) } coAnswers { result.await() }
+            screen.enter(corrected)
+            runCurrent()
+            screen.state.saveButton.onClick()
+            runCurrent()
+            assertTrue(screen.state.saveButton.isLoading)
+            assertNull(screen.transport.ifIdleSwitch { true })
+
+            screen.state.onBack()
+            runCurrent()
+
+            verify(exactly = 1) { screen.navigation.back() }
+            assertFalse(screen.state.saveButton.isLoading)
+            assertEquals(true, screen.transport.ifIdleSwitch { true })
+            result.complete(ServerValidation.Valid)
+            runCurrent()
+            assertEquals(0, screen.disk.attempts)
         }
     }
 
@@ -452,6 +479,7 @@ class ChooseServerVMTest {
                 coEvery { getSynchronizer() } returns this@Screen.synchronizer
                 every { synchronizer } returns MutableStateFlow(this@Screen.synchronizer)
                 every { coordinatorEngine } returns this@Screen.synchronizer
+                every { isCurrentEngine(this@Screen.synchronizer) } returns true
             },
             automaticEndpoint,
             transport,

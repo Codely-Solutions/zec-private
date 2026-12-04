@@ -202,7 +202,7 @@ class MigrationScheduledVM(
         return if (split.needsSignature()) {
             val useTor = isMigrationTorEnabledStorageProvider.get(accountKeyId)
             requireCurrent()
-            checkNotNull(submissionTransport.submit(accountKeyId) { currentSdk ->
+            checkNotNull(submissionTransport.withCurrentSdk(accountKeyId) { currentSdk ->
                 requireCurrent()
                 currentSdk.storeSignedNoteSplitPczt(Pczt(signedSplit), NetworkPrivacyOptions(useTor = useTor))
             }) { "Migration transport is unavailable" }

@@ -75,6 +75,15 @@ class PersistServerSelectionUseCaseTest {
         coEvery { synchronizerProvider.getSynchronizer() } returns synchronizer
         every { synchronizerProvider.synchronizer } returns MutableStateFlow(synchronizer)
         every { synchronizerProvider.coordinatorEngine } answers { coordinatorEngine.value }
+        every { synchronizerProvider.isCurrentEngine(synchronizer) } returns true
+    }
+
+    @Test
+    fun manualValidationReturnsBusyWithNoCurrentEngine() = runTest {
+        every { synchronizerProvider.synchronizer } returns MutableStateFlow(null)
+        assertFailsWith<ServerSelectionWalletBusyException> { useCase.persistManual(endpoint) }
+        coVerify(exactly = 0) { synchronizerProvider.getSynchronizer() }
+        coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any(), any()) }
     }
 
     @Test

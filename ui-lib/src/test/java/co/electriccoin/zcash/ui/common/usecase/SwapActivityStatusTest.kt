@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.TransactionOverview
+import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip318Kind
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -48,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.filterIsInstance
@@ -332,6 +334,42 @@ class SwapActivityStatusTest {
         assertFalse(available.isContactKnown)
         assertNull(available.contact)
         assertEquals(TransactionDetailRead.Unavailable, stages.last())
+    }
+
+    @Test
+    fun detailDropsTheOldResolvedAddressWhileTheCurrentAddressWaits() = runTest {
+        val next = confirmed.copy(recipient = "next-recipient")
+        val history = MutableStateFlow<List<Transaction>?>(listOf(confirmed))
+        val oldAddress = mockk<WalletAddress>()
+        val newAddress = mockk<WalletAddress>()
+        val firstAddress = CompletableDeferred<WalletAddress>()
+        val pendingAddress = CompletableDeferred<WalletAddress>()
+        val transactions = mockk<TransactionRepository> {
+            every { observeSelectedTransactions(owner.sdkAccount.accountUuid) } returns history
+            coEvery { getMemos(any()) } returns emptyList()
+            coEvery { resolveWalletAddress(deposit) } coAnswers { firstAddress.await() }
+            coEvery { resolveWalletAddress("next-recipient") } coAnswers { pendingAddress.await() }
+        }
+        val contacts = mockk<AddressBookRepository> { every { this@mockk.contacts } returns flowOf(emptyList()) }
+        val metadata = mockk<MetadataRepository> {
+            every { observeTransactionMetadata(any()) } returns flowOf(TransactionMetadata(false, true, null, null))
+        }
+        val accounts = detailAccounts(MutableStateFlow(listOf(owner)))
+        val details = GetTransactionDetailByIdUseCase(transactions, contacts, metadata, mockk(), accounts)
+        val recipients = withContext(Dispatchers.Default) {
+            withTimeout(2_000) {
+                details.observe(id.txIdString()).filterIsInstance<TransactionDetailRead.Ready>()
+                    .map { it.details.transaction.recipient to it.details.recipient }
+                    .distinctUntilChanged()
+                    .onEach { (raw, resolved) ->
+                        if (raw == deposit && resolved == null) firstAddress.complete(oldAddress)
+                        if (resolved == oldAddress) history.value = listOf(next)
+                        if (raw == next.recipient && resolved == null) pendingAddress.complete(newAddress)
+                    }.take(4).toList()
+            }
+        }
+        assertEquals(listOf(deposit to null, deposit to oldAddress, next.recipient to null,
+            next.recipient to newAddress), recipients)
     }
 
     private fun detailAccounts(hydrated: MutableStateFlow<List<WalletAccount>?>) = mockk<AccountDataSource> {

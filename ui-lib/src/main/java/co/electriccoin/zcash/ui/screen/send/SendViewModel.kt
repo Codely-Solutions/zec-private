@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.common.repository.AddressBookContactRead
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
@@ -70,36 +71,30 @@ class SendViewModel(
         recipientAddressState
             .flatMapLatest { recipientAddressState ->
                 combine(
-                    observeWalletAccounts.require(),
-                    observeContactByAddress(recipientAddressState.address)
+                    observeWalletAccounts.observe(),
+                    observeContactByAddress.forDisplay(recipientAddressState.address),
                 ) { accounts, contact -> accounts to contact }
                     .flatMapLatest { (accounts, contact) ->
                         flow {
-                            val exists =
-                                contact != null ||
-                                    accounts.any { it.unifiedAddress == recipientAddressState.address }
-                            val isValid = recipientAddressState.type?.isNotValid == false
+                            val canAdd = recipientAddressState.type?.isNotValid == false &&
+                                contact == AddressBookContactRead.Known(null) &&
+                                accounts?.none { it.unifiedAddress == recipientAddressState.address } == true
                             val mode =
-                                if (isValid) {
-                                    if (exists) {
-                                        SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK
-                                    } else {
-                                        SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK
-                                    }
+                                if (canAdd) {
+                                    SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK
                                 } else {
                                     SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK
                                 }
-                            val isHintVisible = !exists && isValid
 
                             emit(
                                 SendAddressBookState(
                                     mode = mode,
-                                    isHintVisible = isHintVisible,
+                                    isHintVisible = canAdd,
                                     onButtonClick = { onAddressBookButtonClicked(mode, recipientAddressState) }
                                 )
                             )
 
-                            if (isHintVisible) {
+                            if (canAdd) {
                                 delay(3.seconds)
                                 emit(
                                     SendAddressBookState(
@@ -141,7 +136,9 @@ class SendViewModel(
 
             SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK -> {
                 viewModelScope.launch {
-                    navigationRouter.commitFrom(sendEntryId) {
+                    navigationRouter.commitFrom(sendEntryId, isStillAllowed = {
+                        recipientState.value === recipient && sendAddressBookState.value.mode == mode
+                    }) {
                         NavigationCommand.Forward(listOf(AddZashiABContactArgs(recipient.address)))
                     }
                 }

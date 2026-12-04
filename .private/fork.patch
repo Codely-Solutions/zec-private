@@ -9411,7 +9411,7 @@ index 9451c3bae..b1b5b229e 100644
 - * [CheckMigrationRecoveryUseCase]'s app-open trigger needs.
 + * The sync and app-open recovery paths reconcile the fallback of a scheduled worker.
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/DebugStartMigrationE2EUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/DebugStartMigrationE2EUseCase.kt
-index b0b3f2cd0..bda4f6870 100644
+index b0b3f2cd0..7d9525534 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/DebugStartMigrationE2EUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/DebugStartMigrationE2EUseCase.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.TransferResult
@@ -9435,7 +9435,7 @@ index b0b3f2cd0..bda4f6870 100644
 @@ -87 +90,4 @@ class DebugStartMigrationE2EUseCase(
 -                val splitResult = sdk.submitNoteSplit(proposal, zashiSpendingKeyDataSource.getZashiSpendingKey())
 +                val spendingKey = zashiSpendingKeyDataSource.getZashiSpendingKey()
-+                val splitResult = submissionTransport.submit(accountKeyId) { currentSdk ->
++                val splitResult = submissionTransport.withCurrentSdk(accountKeyId) { currentSdk ->
 +                    currentSdk.submitNoteSplit(proposal, spendingKey)
 +                }
 @@ -89 +95 @@ class DebugStartMigrationE2EUseCase(
@@ -10115,26 +10115,29 @@ index 000000000..fb4db85b1
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationSubmissionTransport.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationSubmissionTransport.kt
 new file mode 100644
-index 000000000..2214d89ad
+index 000000000..5753f0113
 --- /dev/null
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/MigrationSubmissionTransport.kt
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,20 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.OrchardMigrationSdk
++import cash.z.ecc.android.sdk.Synchronizer
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +
-+/** Resolves the account SDK only after the wallet server is stable for this submission. */
++/** Resolves the account SDK only after acquiring the shared wallet transport lease. */
 +class MigrationSubmissionTransport internal constructor(
 +    private val transport: WalletTransportAccess,
 +    private val getCurrentSdk: suspend (String) -> OrchardMigrationSdk?,
 +) {
-+    internal suspend fun <T : Any> submit(
++    internal suspend fun <T : Any> withCurrentSdk(
 +        accountKeyId: String,
 +        block: suspend (OrchardMigrationSdk) -> T?,
 +    ): T? = transport.withStableEndpoint {
 +        getCurrentSdk(accountKeyId)?.let { block(it) }
 +    }
++
++    internal fun permits(synchronizer: Synchronizer): Boolean = !transport.isRetired(synchronizer)
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveMigrationLiveReadoutUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveMigrationLiveReadoutUseCase.kt
 index 7c9893c8a..c050e4cf5 100644
@@ -12677,7 +12680,7 @@ index 2c9a83423..20fd87cae 100644
 @@ -271,0 +274 @@ internal fun ImmediateDetailsRow(label: String, value: String) {
 +            textAlign = TextAlign.End,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVM.kt
-index ccdc9db31..078ddc5ae 100644
+index ccdc9db31..5dc06766b 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVM.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.review
@@ -13034,8 +13037,8 @@ index ccdc9db31..078ddc5ae 100644
 +        authority: ConfirmationAuthority,
 +    ) {
 +        val splitResult = reviewed.noteSplit?.let { split ->
-+            val result = submissionTransport.submit(accountKeyId) { currentSdk ->
-+                if (!authority.canConfirm()) return@submit null
++            val result = submissionTransport.withCurrentSdk(accountKeyId) { currentSdk ->
++                if (!authority.canConfirm()) return@withCurrentSdk null
 +                currentSdk.submitNoteSplit(split, spendingKey)
 @@ -448,0 +550,67 @@ class MigrationReviewVM(
 +            if (result == null && !authority.canConfirm()) return
@@ -13385,7 +13388,7 @@ index d80cbcdb3..58516c1d5 100644
 +
 +        else -> LceRenderer(
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
-index c53b8b4a0..c32788470 100644
+index c53b8b4a0..be88df5a4 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/scheduled/MigrationScheduledVM.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.scheduled
@@ -13609,7 +13612,7 @@ index c53b8b4a0..c32788470 100644
 +        return if (split.needsSignature()) {
 +            val useTor = isMigrationTorEnabledStorageProvider.get(accountKeyId)
 +            requireCurrent()
-+            checkNotNull(submissionTransport.submit(accountKeyId) { currentSdk ->
++            checkNotNull(submissionTransport.withCurrentSdk(accountKeyId) { currentSdk ->
 +                requireCurrent()
 +                currentSdk.storeSignedNoteSplitPczt(Pczt(signedSplit), NetworkPrivacyOptions(useTor = useTor))
 +            }) { "Migration transport is unavailable" }
@@ -13762,7 +13765,7 @@ index 9899c12bd..1a365aeb8 100644
 +        onBack = onOpenProgress,
 +    ),
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
-index f6acbc6ca..7586df76a 100644
+index f6acbc6ca..3a19f20a2 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/sending/MigrationSendingVM.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.sending
@@ -14122,11 +14125,11 @@ index f6acbc6ca..7586df76a 100644
 -                outcome = sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
 -                migrationLog("SendingVM: attempt=${attempt + 1} outcome=$outcome")
 +            if (!canEnterSend()) break
-+            submissionTransport.submit(args.accountKeyId) { currentSdk ->
++            submissionTransport.withCurrentSdk(args.accountKeyId) { currentSdk ->
 +                val target = if (args.isRecoveryRetry) readRetryTarget(currentSdk) else null
 +                canRetry = !args.isRecoveryRetry || target != null
 +                if (!canRetry || !migrationDriveOnce.mayBroadcastFor(args, currentSdk)) {
-+                    return@submit null
++                    return@withCurrentSdk null
 +                }
 +                val caller = currentCoroutineContext()
 +                caller.ensureActive()
@@ -14697,7 +14700,7 @@ index 000000000..f91367f2e
 +    }
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
-index 79bb58513..872e90f1c 100644
+index 79bb58513..e4f401a6f 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 @@ -3 +3,2 @@ package co.electriccoin.zcash.work
@@ -14783,9 +14786,9 @@ index 79bb58513..872e90f1c 100644
 +    ): MigrationTransferState? = withIdleDrive {
 +        if (!stillOwns() || !permitsForeground(accountKeyId)) return@withIdleDrive null
 +        if (pendingMigrationTorFailureStorageProvider.readRecovery(accountKeyId) != recovery) return@withIdleDrive null
-+        submissionTransport.submit(accountKeyId) { sdk ->
++        submissionTransport.withCurrentSdk(accountKeyId) { sdk ->
 +            val step = readMigrationDecision(sdk, accountKeyId, stillOwns)
-+                ?.step as? MigrationAdvanceStep.Broadcast ?: return@submit null
++                ?.step as? MigrationAdvanceStep.Broadcast ?: return@withCurrentSdk null
 +            sdk.getMigrationTransferStates()?.retryBroadcastRow(step.transferId)?.takeIf {
 +                recovery.permitsRetry(it) && stillOwns()
 +            }
@@ -14908,14 +14911,14 @@ index 79bb58513..872e90f1c 100644
 -                    syncRun(sdk, accountKeyId, allowForcedBroadcastWindow)
 -                }
 +            is MigrationAdvanceStep.Prove -> {
-+                syncRun(sdk, accountKeyId)
++                syncRun(accountKeyId)
 +            }
 @@ -145,3 +212,3 @@ class MigrationDriveOnce(
 -                is MigrationAdvanceStep.Broadcast -> {
 -                    broadcastRun(sdk, accountKeyId, step.transferId, allowForcedBroadcastWindow)
 -                }
 +            MigrationAdvanceStep.Reevaluate -> {
-+                syncRun(sdk, accountKeyId)
++                syncRun(accountKeyId)
 +            }
 @@ -149,3 +216,3 @@ class MigrationDriveOnce(
 -                MigrationAdvanceStep.Waiting -> {
@@ -14968,14 +14971,14 @@ index 79bb58513..872e90f1c 100644
 +    ): DriveOnceResult {
 @@ -205 +269 @@ class MigrationDriveOnce(
 -                syncRun(sdk, accountKeyId, allowForcedBroadcastWindow = false)
-+                syncRun(sdk, accountKeyId)
++                syncRun(accountKeyId)
 @@ -210 +274 @@ class MigrationDriveOnce(
 -                DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
-+                DriveOnceResult.NextWake(nextWakeDelay(sdk, peek))
++                DriveOnceResult.NextWake(lastNetworkActivity.nextWakeDelay(sdk, peek))
 @@ -219 +283 @@ class MigrationDriveOnce(
 -                syncRun(sdk, accountKeyId, allowForcedBroadcastWindow = false)
-+                syncRun(sdk, accountKeyId)
-@@ -224,8 +288,2 @@ class MigrationDriveOnce(
++                syncRun(accountKeyId)
+@@ -224,9 +288,8 @@ class MigrationDriveOnce(
 -    /**
 -     * A sync (prove) run: syncToTip + finalizeReadyTransfers + reconcile, gated by the
 -     * post-broadcast privacy buffer. Afterwards the engine is asked again: a ready PREPARATION
@@ -14984,22 +14987,35 @@ index 79bb58513..872e90f1c 100644
 -     * there is no separate nextStep() round-trip to wait through. A due TRANSFER still waits out
 -     * the quiet gap this sync just opened (existing behavior, unchanged).
 -     */
+-    private suspend fun syncRun(
 +    /** Syncs and proves after the post-broadcast gap, then schedules any broadcast for a later wake. */
++    private suspend fun syncRun(accountKeyId: String): DriveOnceResult =
++        submissionTransport.withCurrentSdk(accountKeyId) { currentSdk ->
++            syncWithCurrentTransport(currentSdk, accountKeyId)
++        } ?: DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
++
 +    @Suppress("ReturnCount") // Defer unavailable or retired engine work before entering proof.
-@@ -235 +292,0 @@ class MigrationDriveOnce(
++    private suspend fun syncWithCurrentTransport(
+@@ -235 +297,0 @@ class MigrationDriveOnce(
 -        allowForcedBroadcastWindow: Boolean,
-@@ -237 +294,6 @@ class MigrationDriveOnce(
+@@ -237 +299,10 @@ class MigrationDriveOnce(
 -        if (sdk.isSyncBlocked().first()) {
 +        val synchronizer = synchronizerProvider.synchronizer.value?.takeIf(synchronizerProvider::isCurrentEngine)
 +            ?: return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-+        val stillOwnsSync = { synchronizerProvider.isCurrentEngine(synchronizer) && permitsForeground(accountKeyId) }
++        val stillOwnsSync = {
++            synchronizerProvider.isCurrentEngine(synchronizer) && submissionTransport.permits(synchronizer) &&
++                permitsForeground(accountKeyId)
++        }
++        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
 +        val isBlocked = withTimeoutOrNull(STATUS_READ_TIMEOUT) { sdk.isSyncBlocked().firstOrNull() }
 +        if (isBlocked == null || !stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
 +        if (isBlocked) {
-@@ -239 +301,9 @@ class MigrationDriveOnce(
+@@ -239 +310 @@ class MigrationDriveOnce(
 -            return DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration()))
 +            return DriveOnceResult.NextWake(maxOf(REARM_FLOOR, sdk.privacySyncBufferDuration()))
-+        }
+@@ -241,2 +312,10 @@ class MigrationDriveOnce(
+-        val burst = synchronizerProvider.getSynchronizerOrNull()?.syncToTip(timeout = SYNC_TIMEOUT)
+-        migrationLog("MigrationDriveOnce: syncToTip result=$burst")
 +        var burst: Synchronizer.SyncBurstResult? = null
 +        try {
 +            burst = synchronizer.syncToTip(timeout = SYNC_TIMEOUT)
@@ -15007,24 +15023,23 @@ index 79bb58513..872e90f1c 100644
 +            if (!burst.rejectedBeforeStart()) {
 +                withContext(NonCancellable) { recordNetworkActivity() }
 +            }
-@@ -241,2 +311,2 @@ class MigrationDriveOnce(
--        val burst = synchronizerProvider.getSynchronizerOrNull()?.syncToTip(timeout = SYNC_TIMEOUT)
--        migrationLog("MigrationDriveOnce: syncToTip result=$burst")
++        }
 +        migrationLog("MigrationDriveOnce: syncToTip outcome=$burst")
 +        if (!stillOwnsSync() || burst.rejectedBeforeStart()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-@@ -244,0 +315 @@ class MigrationDriveOnce(
+@@ -244,0 +324 @@ class MigrationDriveOnce(
 +        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-@@ -250 +321,3 @@ class MigrationDriveOnce(
+@@ -250 +330,3 @@ class MigrationDriveOnce(
 -        if (sdk.reconcileInvalidations()) {
 +        val invalidated = sdk.reconcileInvalidations()
 +        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
 +        return if (invalidated) {
-@@ -256 +329,15 @@ class MigrationDriveOnce(
+@@ -256 +338,3 @@ class MigrationDriveOnce(
 -            return DriveOnceResult.Terminal
 +            DriveOnceResult.Terminal
 +        } else {
 +            driveAfterSync(sdk, accountKeyId, stillOwnsSync)
-+        }
+@@ -258 +342,14 @@ class MigrationDriveOnce(
+-        lastNetworkActivity.stampNow()
 +    }
 +
 +    private suspend fun driveAfterSync(
@@ -15036,13 +15051,12 @@ index 79bb58513..872e90f1c 100644
 +        val nextStep = decision?.step
 +        if (!stillOwnsSync() && nextStep != MigrationAdvanceStep.Replan) {
 +            return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-@@ -258 +345,2 @@ class MigrationDriveOnce(
--        lastNetworkActivity.stampNow()
++        }
 +        return when (nextStep) {
 +            MigrationAdvanceStep.Replan -> DriveOnceResult.Terminal
-@@ -260 +347,0 @@ class MigrationDriveOnce(
+@@ -260 +356,0 @@ class MigrationDriveOnce(
 -        return when (val nextStep = sdk.nextStep()?.step) {
-@@ -262,17 +349,2 @@ class MigrationDriveOnce(
+@@ -262,17 +358,2 @@ class MigrationDriveOnce(
 -                // §2.1 same-beat check: key off the ENGINE-NAMED transferId nextStep() just
 -                // returned, not a schedule-order scan (nextDueUnsentIsPreparation's earliestUnsent
 -                // could name a different transaction than the one the engine actually served,
@@ -15062,10 +15076,10 @@ index 79bb58513..872e90f1c 100644
 -                }
 +                migrationLog("MigrationDriveOnce: sync done. Broadcast deferred.")
 +                DriveOnceResult.NextWake(sdk.privacySyncBufferDuration())
-@@ -282 +354 @@ class MigrationDriveOnce(
+@@ -282 +363 @@ class MigrationDriveOnce(
 -                handleCompleteStep(sdk, accountKeyId) { completeRun(accountKeyId) }
 +                handleCompleteStep(sdk, applicationContext, accountKeyId, migrationNotifier)
-@@ -286,11 +358 @@ class MigrationDriveOnce(
+@@ -286,11 +367 @@ class MigrationDriveOnce(
 -                rebuildRun(sdk, accountKeyId, nextStep.transferId)
 -                DriveOnceResult.Terminal
 -            }
@@ -15078,7 +15092,7 @@ index 79bb58513..872e90f1c 100644
 -                // sdk.nextStep() already marks the migration Superseded either way.
 -                replanRun(sdk, accountKeyId)
 +                rebuildRun(sdk, accountKeyId)
-@@ -307,3 +369,47 @@ class MigrationDriveOnce(
+@@ -307,3 +378,9 @@ class MigrationDriveOnce(
 -                migrationLog("MigrationDriveOnce: sync done, next=$nextStep — re-arming.")
 -                surfaceUnprovableBlocker(sdk, accountKeyId, sdk.getMigrationTransferStates())
 -                DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
@@ -15086,15 +15100,13 @@ index 79bb58513..872e90f1c 100644
 +                val states = sdk.getMigrationTransferStates()
 +                surfaceUnprovableBlocker(sdk, accountKeyId, states, stillOwnsSync)
 +                val delay = if (stillOwnsSync()) {
-+                    nextWakeDelay(sdk, decision?.next)
++                    lastNetworkActivity.nextWakeDelay(sdk, decision?.next)
 +                } else {
 +                    SKIP_RETRY_DELAY
 +                }
 +                DriveOnceResult.NextWake(if (stillOwnsSync()) delay else SKIP_RETRY_DELAY)
-+            }
-+        }
-+    }
-+
+@@ -314 +391,89 @@ class MigrationDriveOnce(
+-    @Suppress("ReturnCount", "LongMethod", "CyclomaticComplexMethod")
 +    internal suspend fun mayBroadcastCrossing(sdk: OrchardMigrationSdk): Boolean {
 +        val privacyBuffer = sdk.privacySyncBufferDuration()
 +        val storedActivity = lastNetworkActivity.get()
@@ -15129,8 +15141,10 @@ index 79bb58513..872e90f1c 100644
 +            if (recovery != null) {
 +                migrationNotifier.cancelTorFailure(accountKeyId)
 +                clearPendingTorFailure(accountKeyId, recovery.id)
-@@ -314 +420,51 @@ class MigrationDriveOnce(
--    @Suppress("ReturnCount", "LongMethod", "CyclomaticComplexMethod")
++            }
++        }
++    }
++
 +    internal suspend fun verifyAcknowledgedBroadcast(
 +        sdk: OrchardMigrationSdk,
 +        outcome: TransferAttemptOutcome,
@@ -15182,9 +15196,9 @@ index 79bb58513..872e90f1c 100644
 +        }
 +    }
 +
-@@ -319 +474,0 @@ class MigrationDriveOnce(
+@@ -319 +483,0 @@ class MigrationDriveOnce(
 -        allowForcedBroadcastWindow: Boolean,
-@@ -321,71 +476,11 @@ class MigrationDriveOnce(
+@@ -321,71 +485,11 @@ class MigrationDriveOnce(
 -        val states = sdk.getMigrationTransferStates()
 -        val est = sdk.estimatedChainTip()
 -        // The transaction the ENGINE already named via nextStep()'s own Broadcast(transferId) —
@@ -15267,7 +15281,7 @@ index 79bb58513..872e90f1c 100644
 +                val due = states?.retryBroadcastRow(transferId)
 +                if (due != null && recovery.permitsRetry(due) && permitsForeground(accountKeyId)) {
 +                    migrationNotifier.notifyMigrationRecoveryRequired(accountKeyId)
-@@ -393,10 +488 @@ class MigrationDriveOnce(
+@@ -393,10 +497 @@ class MigrationDriveOnce(
 -            } else {
 -                // Quiet-gap-only defer (nothing running to pause, or the worker caller, or genuinely
 -                // backgrounded) — unchanged from today's behavior.
@@ -15279,7 +15293,7 @@ index 79bb58513..872e90f1c 100644
 -                )
 -                return DriveOnceResult.ReArmed(deferDelay, respectAntiSpinFloor = !prepFastTrack)
 +                return if (states == null) DriveOnceResult.NextWake(REARM_FLOOR) else DriveOnceResult.Terminal
-@@ -403,0 +490,10 @@ class MigrationDriveOnce(
+@@ -403,0 +499,10 @@ class MigrationDriveOnce(
 +            migrationNotifier.cancelTorFailure(accountKeyId)
 +            clearPendingTorFailure(accountKeyId, recovery.id)
 +        }
@@ -15290,7 +15304,7 @@ index 79bb58513..872e90f1c 100644
 +            DriveOnceResult.NextWake(sdk.privacySyncBufferDuration())
 +        } else {
 +            withActiveBroadcast(accountKeyId) { attemptBroadcast(sdk, accountKeyId, transferId, candidate) }
-@@ -405,13 +500,0 @@ class MigrationDriveOnce(
+@@ -405,13 +509,0 @@ class MigrationDriveOnce(
 -        return attemptBroadcast(sdk, accountKeyId, nextCandidate)
 -    }
 -
@@ -15304,11 +15318,11 @@ index 79bb58513..872e90f1c 100644
 -        val elapsed = (Clock.System.now().epochSeconds - last.epochSecond).seconds
 -        val remaining = privacyBuffer - elapsed
 -        return if (remaining.isPositive()) remaining else Duration.ZERO
-@@ -423,0 +507 @@ class MigrationDriveOnce(
+@@ -423,0 +516 @@ class MigrationDriveOnce(
 +        transferId: Long,
-@@ -427,0 +512 @@ class MigrationDriveOnce(
+@@ -427,0 +521 @@ class MigrationDriveOnce(
 +        val attempt = ScheduledBroadcast(accountKeyId, transferId, useTor)
-@@ -429,6 +514,3 @@ class MigrationDriveOnce(
+@@ -429,6 +523,3 @@ class MigrationDriveOnce(
 -        // Hard timeout around the whole broadcast attempt: a cold-bootstrapping Tor client can
 -        // hang the submit indefinitely (observed live: tx stuck in-flight 10+ minutes until the
 -        // WorkManager execution ceiling killed the worker and nothing re-armed). On timeout the
@@ -15318,7 +15332,7 @@ index 79bb58513..872e90f1c 100644
 +        // Bound cancellable work. The endpoint lease remains held while an entered synchronous
 +        // Tor SDK call returns. After a timeout, the SDK's pending-transfer and duplicate checks
 +        // reconcile any server-side submission before advancing the plan.
-@@ -437,4 +519,6 @@ class MigrationDriveOnce(
+@@ -437,4 +528,6 @@ class MigrationDriveOnce(
 -                executeWithRetries {
 -                    sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
 -                }
@@ -15329,13 +15343,13 @@ index 79bb58513..872e90f1c 100644
 +        val recovery = attempt.recovery
 +        return when (outcome) {
 +            null -> {
-@@ -444 +528 @@ class MigrationDriveOnce(
+@@ -444 +537 @@ class MigrationDriveOnce(
 -                return DriveOnceResult.ReArmed(reArm(sdk, accountKeyId, floor = REARM_FLOOR))
 +                scheduleNextWake(sdk, accountKeyId, floor = REARM_FLOOR)
-@@ -446 +530 @@ class MigrationDriveOnce(
+@@ -446 +539 @@ class MigrationDriveOnce(
 -        return when (outcome) {
 +
-@@ -449,3 +533,5 @@ class MigrationDriveOnce(
+@@ -449,3 +542,5 @@ class MigrationDriveOnce(
 -                val delay = reArm(sdk, accountKeyId)
 -                migrationLog("MigrationDriveOnce: NothingDue — re-armed for the next window.")
 -                DriveOnceResult.ReArmed(delay)
@@ -15344,7 +15358,7 @@ index 79bb58513..872e90f1c 100644
 +                }
 +                migrationLog("MigrationDriveOnce: NothingDue — waiting for the next window.")
 +                scheduleNextWake(sdk, accountKeyId)
-@@ -458,5 +544,3 @@ class MigrationDriveOnce(
+@@ -458,5 +553,3 @@ class MigrationDriveOnce(
 -                migrationLog(
 -                    "MigrationDriveOnce: AwaitingProof for ${outcome.transferId} despite a Broadcast step — " +
 -                        "re-arming."
@@ -15353,7 +15367,7 @@ index 79bb58513..872e90f1c 100644
 +                if (!attempt.unresolvedSubmission) recovery?.let { clearPendingTorFailure(accountKeyId, it.id) }
 +                migrationLog("MigrationDriveOnce: broadcast is awaiting proof. Scheduling a wake.")
 +                scheduleNextWake(sdk, accountKeyId, floor = REARM_FLOOR)
-@@ -465,8 +549,21 @@ class MigrationDriveOnce(
+@@ -465,8 +558,21 @@ class MigrationDriveOnce(
 -            is TransferAttemptOutcome.Executed -> {
 -                handleExecuted(
 -                    sdk,
@@ -15383,24 +15397,25 @@ index 79bb58513..872e90f1c 100644
 +            when {
 +                result is TransferResult.NetworkError && result.isTorFailure -> recordTorFailure(owner, recovery)
 +                attempt.canClearAfter(result) -> recovery?.let { clearPendingTorFailure(owner, it.id) }
-@@ -474,0 +572,5 @@ class MigrationDriveOnce(
+@@ -474,0 +581,44 @@ class MigrationDriveOnce(
 +        return if (result is TransferResult.Success && recovery != null && !attempt.recoveryResolved) {
 +            DriveOnceResult.NextWake(REARM_FLOOR)
 +        } else {
 +            handleExecuted(sdk, owner, result, snapshotBefore, sentWasPrep)
 +        }
-@@ -476,0 +579,42 @@ class MigrationDriveOnce(
++    }
++
 +    private suspend fun submitScheduledBroadcast(attempt: ScheduledBroadcast): TransferAttemptOutcome {
 +        attempt.calledNative = false
-+        return submissionTransport.submit(attempt.owner) { sdk ->
++        return submissionTransport.withCurrentSdk(attempt.owner) { sdk ->
 +            val decision = readMigrationDecision(sdk, attempt.owner, onReplan = { attempt.replanned = true })
 +            val step = decision?.step as? MigrationAdvanceStep.Broadcast
 +            if (step?.transferId != attempt.transferId || !mayBroadcastCrossing(sdk) ||
 +                !permitsForeground(attempt.owner)
-+            ) return@submit TransferAttemptOutcome.NothingDue
++            ) return@withCurrentSdk TransferAttemptOutcome.NothingDue
 +            val previous = attempt.recovery
 +            val row = attempt.findRowForTor(sdk)
-+            if (attempt.useTor && row == null) return@submit TransferAttemptOutcome.NothingDue
++            if (attempt.useTor && row == null) return@withCurrentSdk TransferAttemptOutcome.NothingDue
 +            try {
 +                currentCoroutineContext().ensureActive()
 +                if (row != null) {
@@ -15412,7 +15427,7 @@ index 79bb58513..872e90f1c 100644
 +                currentCoroutineContext().ensureActive()
 +                val quiet = attempt.recovery == null || mayBroadcastCrossing(sdk)
 +                currentCoroutineContext().ensureActive()
-+                if (!quiet || !permitsForeground(attempt.owner)) return@submit TransferAttemptOutcome.NothingDue
++                if (!quiet || !permitsForeground(attempt.owner)) return@withCurrentSdk TransferAttemptOutcome.NothingDue
 +                attempt.calledNative = true
 +                sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = attempt.useTor), useEstimatedTip = true)
 +                    .also { outcome ->
@@ -15427,12 +15442,11 @@ index 79bb58513..872e90f1c 100644
 +                }
 +            }
 +        } ?: TransferAttemptOutcome.NothingDue
-+    }
-+
+@@ -476,0 +627,3 @@ class MigrationDriveOnce(
 +    private suspend fun clearPendingTorFailure(accountKeyId: String, recoveryId: String? = null) =
 +        broadcastJournal.clear(accountKeyId, recoveryId)
 +
-@@ -487,8 +631,3 @@ class MigrationDriveOnce(
+@@ -487,8 +640,3 @@ class MigrationDriveOnce(
 -                migrationLog("MigrationDriveOnce: sent — txId=${result.txId.txIdString()}")
 -                // Classify zip318_kind immediately rather than waiting on the mempool watcher or a
 -                // later rescan — our own broadcast path already stores `raw` locally, which makes
@@ -15444,7 +15458,7 @@ index 79bb58513..872e90f1c 100644
 +                migrationLog("MigrationDriveOnce: sent a migration transaction.")
 +                // The SDK's explicit enhancement is a remote exact-ID lookup on the general wallet
 +                // route. Keep the crossing on its chosen route and read live migration progress locally.
-@@ -511,10 +650,2 @@ class MigrationDriveOnce(
+@@ -511,10 +659,2 @@ class MigrationDriveOnce(
 -                    // Prep fast-track: whole ready prep batches go back-to-back — no send spacing
 -                    // between preparations (one logical tree, in-pool, nothing to de-correlate).
 -                    // CROSSINGS take the opposite rule: never two sends closer than the privacy
@@ -15457,64 +15471,64 @@ index 79bb58513..872e90f1c 100644
 -                    // the crossings' anchor boundaries — the exact tx9 latency condition (review H1).
 +                    // A due preparation can wake at the earliest permitted time. The next generic
 +                    // submission will still recheck quiet because the SDK can select a crossing.
-@@ -522,2 +653,2 @@ class MigrationDriveOnce(
+@@ -522,2 +662,2 @@ class MigrationDriveOnce(
 -                        scheduleUnlessLiveLoop(accountKeyId, PREP_FAST_TRACK_REARM)
 -                        migrationLog("MigrationDriveOnce: ready preparation next — chaining in $PREP_FAST_TRACK_REARM")
 +                        val delay = maxOf(PREP_FAST_TRACK_REARM, sdk.privacySyncBufferDuration())
 +                        migrationLog("MigrationDriveOnce: ready preparation next — waking after $delay")
-@@ -531 +662 @@ class MigrationDriveOnce(
+@@ -531 +671 @@ class MigrationDriveOnce(
 -                        DriveOnceResult.ReArmed(PREP_FAST_TRACK_REARM, respectAntiSpinFloor = false)
 +                        DriveOnceResult.NextWake(delay, respectAntiSpinFloor = false)
-@@ -533 +663,0 @@ class MigrationDriveOnce(
+@@ -533 +672,0 @@ class MigrationDriveOnce(
 -                        val delay = reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration())
-@@ -541 +671 @@ class MigrationDriveOnce(
+@@ -541 +680 @@ class MigrationDriveOnce(
 -                        DriveOnceResult.ReArmed(delay)
 +                        scheduleNextWake(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration())
-@@ -544 +673,0 @@ class MigrationDriveOnce(
+@@ -544 +682,0 @@ class MigrationDriveOnce(
 -                    migrationNotifier.notifyMigrationComplete(accountKeyId)
-@@ -548,3 +677,2 @@ class MigrationDriveOnce(
+@@ -548,3 +686,2 @@ class MigrationDriveOnce(
 -                    val delay = reArm(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration())
 -                    migrationLog("MigrationDriveOnce: all transfers sent — completion sweep armed.")
 -                    DriveOnceResult.ReArmed(delay)
 +                    migrationLog("MigrationDriveOnce: all transfers sent — completion check due next.")
 +                    scheduleNextWake(sdk, accountKeyId, floor = sdk.privacySyncBufferDuration())
-@@ -560,4 +687,0 @@ class MigrationDriveOnce(
+@@ -560,4 +696,0 @@ class MigrationDriveOnce(
 -                    // Persist a flag so app-open reconciliation (CheckMigrationRecoveryUseCase)
 -                    // routes back through the Sending screen instead of the generic
 -                    // manual-confirmation path, and surface a distinct notification.
 -                    pendingMigrationTorFailureStorageProvider.store(accountKeyId, true)
-@@ -599 +723 @@ class MigrationDriveOnce(
+@@ -599 +732 @@ class MigrationDriveOnce(
 -                DriveOnceResult.ReArmed(reArm(sdk, accountKeyId))
 +                scheduleNextWake(sdk, accountKeyId)
-@@ -612 +736 @@ class MigrationDriveOnce(
+@@ -612 +745 @@ class MigrationDriveOnce(
 -     * The engine wants [transferId] rebuilt (expired today; unprovable-anchor too once the engine
 +     * The engine wants a transfer rebuilt (expired today; unprovable-anchor too once the engine
-@@ -617 +741 @@ class MigrationDriveOnce(
+@@ -617 +750 @@ class MigrationDriveOnce(
 -    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String, transferId: Long) {
 +    private suspend fun rebuildRun(sdk: OrchardMigrationSdk, accountKeyId: String) {
-@@ -619 +743 @@ class MigrationDriveOnce(
+@@ -619 +752 @@ class MigrationDriveOnce(
 -        migrationLog("MigrationDriveOnce: engine requests Rebuild{$transferId} — user-driven reschedule required.")
 +        migrationLog("MigrationDriveOnce: engine requests a rebuild. The user must reschedule.")
-@@ -630 +754 @@ class MigrationDriveOnce(
+@@ -630 +763 @@ class MigrationDriveOnce(
 -     * single [transferId][MigrationAdvanceStep.Rebuild.transferId] to point at; the entire plan
 +     * single transfer to point at. The entire plan
-@@ -635,2 +759 @@ class MigrationDriveOnce(
+@@ -635,2 +768 @@ class MigrationDriveOnce(
 -    private suspend fun replanRun(sdk: OrchardMigrationSdk, accountKeyId: String) {
 -        val snapshot = sdk.snapshot()
 +    private fun notifyReplan(accountKeyId: String) {
-@@ -640,5 +763 @@ class MigrationDriveOnce(
+@@ -640,5 +772 @@ class MigrationDriveOnce(
 -        migrationNotifier.notifyRescheduleRequired(
 -            accountKeyId,
 -            (snapshot?.nextPending?.index?.plus(1)) ?: 1,
 -            snapshot?.totalCount ?: 0,
 -        )
 +        migrationNotifier.notifyRetiredPlan(accountKeyId)
-@@ -657,2 +776,2 @@ class MigrationDriveOnce(
+@@ -657,2 +785,2 @@ class MigrationDriveOnce(
 -            "MigrationDriveOnce: the NU7 activation ($activationHeight) interrupted the run — cancelling it, " +
 -                "the user is offered a new migration. (account=$accountKeyId)"
 +            "MigrationDriveOnce: the NU7 activation ($activationHeight) interrupted the run. " +
 +                "Cancelling it and offering a new migration."
-@@ -660,7 +779,8 @@ class MigrationDriveOnce(
+@@ -660,7 +788,8 @@ class MigrationDriveOnce(
 -        sdk.cancelMigrationRun()
 -        migrationUpgradeNotice.markPending(accountKeyId)
 -    }
@@ -15530,20 +15544,20 @@ index 79bb58513..872e90f1c 100644
 +                migrationUpgradeNotice.markPending(accountKeyId)
 +            }
 +        }
-@@ -682,0 +803 @@ class MigrationDriveOnce(
+@@ -682,0 +812 @@ class MigrationDriveOnce(
 +        isStillAllowed: () -> Boolean = { true },
-@@ -684 +805,2 @@ class MigrationDriveOnce(
+@@ -684 +814,2 @@ class MigrationDriveOnce(
 -        val stuck = states?.transfers?.firstOrNull { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } ?: return
 +        val blocked = states?.transfers?.any { it.blocker == MigrationBlocker.UNPROVABLE_ANCHOR } ?: false
 +        if (!blocked || !isStillAllowed()) return
-@@ -686,4 +808,2 @@ class MigrationDriveOnce(
+@@ -686,4 +817,2 @@ class MigrationDriveOnce(
 -        migrationLog(
 -            "MigrationDriveOnce: transfer ${stuck.id} blocked on an unprovable anchor — user-driven reschedule " +
 -                "required."
 -        )
 +        if (!isStillAllowed()) return
 +        migrationLog("MigrationDriveOnce: an unprovable anchor requires the user to reschedule.")
-@@ -697,12 +817,12 @@ class MigrationDriveOnce(
+@@ -697,27 +826 @@ class MigrationDriveOnce(
 -    /**
 -     * Every WorkManager (re)schedule funnels through here so [liveLoopActive] gates it in one
 -     * place. While the live driver drives this call, it will locally `delay(...)` on the returned
@@ -15556,19 +15570,9 @@ index 79bb58513..872e90f1c 100644
 -    private fun scheduleUnlessLiveLoop(accountKeyId: String, delay: Duration) {
 -        if (!liveLoopActive) {
 -            MigrationScheduler(applicationContext).schedule(accountKeyId, delay)
-+    private suspend fun scheduleNextWake(
-+        sdk: OrchardMigrationSdk,
-+        accountKeyId: String,
-+        floor: Duration = Duration.ZERO,
-+    ): DriveOnceResult {
-+        val decision = readMigrationDecision(sdk, accountKeyId)
-+        return if (decision?.step == MigrationAdvanceStep.Replan) {
-+            DriveOnceResult.Terminal
-+        } else if (!permitsForeground(accountKeyId)) {
-+            DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-+        } else {
-+            DriveOnceResult.NextWake(nextWakeDelay(sdk, decision?.next, floor))
-@@ -712,12 +832,2 @@ class MigrationDriveOnce(
+-        }
+-    }
+-
 -    /**
 -     * The "when?" half of the loop (core sync call 2026-08-05 §2.4's end-state): one future run
 -     * at the engine's own next execution point ([MigrationPeek], from a fresh [OrchardMigrationSdk.nextStep]
@@ -15581,18 +15585,23 @@ index 79bb58513..872e90f1c 100644
 -     * the call that returned it" doc.
 -     */
 -    private suspend fun reArm(
-+    /** Combines an already read SDK projection with the wallet's privacy quiet gap. */
-+    private suspend fun nextWakeDelay(
-@@ -725 +835 @@ class MigrationDriveOnce(
--        accountKeyId: String,
-+        peek: MigrationPeek?,
-@@ -730 +840 @@ class MigrationDriveOnce(
++    private suspend fun scheduleNextWake(
+@@ -727,26 +830,9 @@ class MigrationDriveOnce(
+-    ): Duration {
+-        val states = sdk.getMigrationTransferStates()
+-        val est = sdk.estimatedChainTip()
 -        val peek = sdk.nextStep()?.next
-+        val activity = lastNetworkActivity.latestObserved ?: lastNetworkActivity.get()
-@@ -736 +846 @@ class MigrationDriveOnce(
+-        val delay =
+-            nextWake(
+-                states,
+-                est,
+-                sdk.estimatedSecondsPerBlock(),
 -                lastActivityEpochSeconds = lastNetworkActivity.get()?.epochSecond,
-+                lastActivityEpochSeconds = activity?.epochSecond,
-@@ -742,11 +852,2 @@ class MigrationDriveOnce(
+-                privacyBufferSeconds = sdk.privacySyncBufferDuration().inWholeSeconds,
+-                nowEpochSeconds = nowEpochSeconds(),
+-                peek = peek,
+-                nu7ActivationHeight = sdk.nu7ActivationHeight,
+-            )
 -        val armed = maxOf(delay ?: migrationCadence(), floor)
 -        scheduleUnlessLiveLoop(accountKeyId, armed)
 -        // The full "why" of the chosen wake, so timing is diagnosable from logs alone: the
@@ -15604,9 +15613,16 @@ index 79bb58513..872e90f1c 100644
 -                if (delay == null) ", cadence fallback)" else ")"
 -        )
 -        return armed
-+        migrationLog("MigrationDriveOnce: selected the next wake (cadenceFallback=${delay == null}).")
-+        return maxOf(delay ?: migrationCadence(), floor)
-@@ -757,0 +859,14 @@ class MigrationDriveOnce(
++    ): DriveOnceResult {
++        val decision = readMigrationDecision(sdk, accountKeyId)
++        return if (decision?.step == MigrationAdvanceStep.Replan) {
++            DriveOnceResult.Terminal
++        } else if (!permitsForeground(accountKeyId)) {
++            DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
++        } else {
++            DriveOnceResult.NextWake(lastNetworkActivity.nextWakeDelay(sdk, decision?.next, floor))
++        }
+@@ -757,0 +844,23 @@ class MigrationDriveOnce(
 +        private val activeBroadcast = MutableStateFlow<String?>(null)
 +        internal val activeBroadcastOwner: StateFlow<String?> = activeBroadcast
 +
@@ -15621,13 +15637,7 @@ index 79bb58513..872e90f1c 100644
 +        }
 +
 +        private val recoveryPlans = java.util.concurrent.ConcurrentHashMap<String, Any>()
-@@ -759,6 +874,17 @@ class MigrationDriveOnce(
--        // Set at the top of run() (inside the DRIVE_LOCK critical section) and read by every
--        // scheduleUnlessLiveLoop call in the same execution. Safe without its own lock: DRIVE_LOCK
--        // already guarantees only one run() call is ever inside its try block at a time,
--        // process-wide, and kotlinx.coroutines.sync.Mutex's lock/unlock pair gives the memory-
--        // visibility guarantee a plain var needs here (2026-08-06 REPLACE-race fix).
--        private var liveLoopActive = false
++
 +        internal fun captureRecoveryPlan(accountKeyId: String): () -> Boolean {
 +            val original = recoveryPlans[accountKeyId]
 +            return { recoveryPlans[accountKeyId] === original }
@@ -15636,7 +15646,13 @@ index 79bb58513..872e90f1c 100644
 +        internal fun retireRecoveryPlan(accountKeyId: String) {
 +            recoveryPlans[accountKeyId] = Any()
 +        }
-+
+@@ -759,6 +868,8 @@ class MigrationDriveOnce(
+-        // Set at the top of run() (inside the DRIVE_LOCK critical section) and read by every
+-        // scheduleUnlessLiveLoop call in the same execution. Safe without its own lock: DRIVE_LOCK
+-        // already guarantees only one run() call is ever inside its try block at a time,
+-        // process-wide, and kotlinx.coroutines.sync.Mutex's lock/unlock pair gives the memory-
+-        // visibility guarantee a plain var needs here (2026-08-06 REPLACE-race fix).
+-        private var liveLoopActive = false
 +        internal suspend fun <T> tryDrive(block: suspend () -> T): T? {
 +            if (!DRIVE_LOCK.tryLock()) return null
 +            try {
@@ -15645,14 +15661,39 @@ index 79bb58513..872e90f1c 100644
 +                DRIVE_LOCK.unlock()
 +            }
 +        }
-@@ -768,4 +894,2 @@ class MigrationDriveOnce(
+@@ -768,4 +879,2 @@ class MigrationDriveOnce(
 -         * larger than a "normal" step's duration: when the winner is a forced broadcast window
 -         * (up to ~13 minutes: privacy buffer + broadcast timeout), a short retry here would have
 -         * the worker hammering `MigrationScheduler.schedule()` (WorkManager REPLACE + heartbeat
 -         * write + alarm re-arm) every few seconds for the whole window.
 +         * larger than a normal step's duration to avoid repeatedly replacing wakes while a native
 +         * synchronization or network attempt still owns the drive.
-@@ -776,0 +901,35 @@ class MigrationDriveOnce(
+@@ -776,0 +886,60 @@ class MigrationDriveOnce(
++/** Combines an already read SDK projection with the wallet's privacy quiet gap. */
++private suspend fun LastNetworkActivityStorageProvider.nextWakeDelay(
++    sdk: OrchardMigrationSdk,
++    peek: MigrationPeek?,
++    floor: Duration = Duration.ZERO,
++): Duration {
++    val states = sdk.getMigrationTransferStates()
++    val est = sdk.estimatedChainTip()
++    val activity = latestObserved ?: get()
++    val delay =
++        nextWake(
++            states,
++            est,
++            sdk.estimatedSecondsPerBlock(),
++            lastActivityEpochSeconds = activity?.epochSecond,
++            privacyBufferSeconds = sdk.privacySyncBufferDuration().inWholeSeconds,
++            nowEpochSeconds = nowEpochSeconds(),
++            peek = peek,
++            nu7ActivationHeight = sdk.nu7ActivationHeight,
++        )
++    migrationLog("MigrationDriveOnce: selected the next wake (cadenceFallback=${delay == null}).")
++    return maxOf(delay ?: migrationCadence(), floor)
++}
++
++
 +private class ScheduledBroadcast(val owner: String, val transferId: Long, val useTor: Boolean) {
 +    var replanned = false
 +    var recovery: MigrationBroadcastRecovery? = null
@@ -15688,11 +15729,11 @@ index 79bb58513..872e90f1c 100644
 +private fun Synchronizer.SyncBurstResult?.rejectedBeforeStart() =
 +    this == Synchronizer.SyncBurstResult.PRIVACY_BLOCKED || this == Synchronizer.SyncBurstResult.UNAVAILABLE
 +
-@@ -796,2 +955 @@ private val BROADCAST_ATTEMPT_TIMEOUT = 3.minutes
+@@ -796,2 +965 @@ private val BROADCAST_ATTEMPT_TIMEOUT = 3.minutes
 - * (WorkManager dispatch latency is the only real gap) and the short retry when a fast-tracked
 - * prep only lost its window to a live sync overlap.
 + * (WorkManager dispatch latency is the only real gap).
-@@ -874,17 +1032,5 @@ internal fun decideBroadcastPreflight(
+@@ -874,17 +1042,5 @@ internal fun decideBroadcastPreflight(
 -    prepFastTrack: Boolean = false,
 -): BroadcastPreflight {
 -    // Preparation fast-track (security split, 2026-07-30): note-split preparations are fully
@@ -15715,12 +15756,12 @@ index 79bb58513..872e90f1c 100644
 +    lastNetworkActivityEpochSeconds != null &&
 +        nowEpochSeconds - lastNetworkActivityEpochSeconds < privacyBufferSeconds -> BroadcastPreflight.DEFER
 +    else -> BroadcastPreflight.BROADCAST
-@@ -906,2 +1052,2 @@ internal fun earliestUnsent(states: MigrationTransferStates?): MigrationTransfer
+@@ -906,2 +1062,2 @@ internal fun earliestUnsent(states: MigrationTransferStates?): MigrationTransfer
 - * the estimated tip — the trigger for the preparation fast-track (see [decideBroadcastPreflight])
 - * and for immediate re-chaining after a prep broadcast (no send spacing: the prep tree is one
 + * the estimated tip. The result selects the next wake after a prep broadcast
 + * (no send spacing: the prep tree is one
-@@ -915,8 +1060,0 @@ internal fun nextDueUnsentIsPreparation(states: MigrationTransferStates?, estima
+@@ -915,8 +1070,0 @@ internal fun nextDueUnsentIsPreparation(states: MigrationTransferStates?, estima
 -/**
 - * Whether the specific transaction the engine named (e.g. [MigrationAdvanceStep.Broadcast]'s own
 - * `transferId`) is a preparation — the precise, id-keyed check for the §2.1 same-beat decision, as
@@ -15729,33 +15770,33 @@ index 79bb58513..872e90f1c 100644
 -internal fun isPreparationTransfer(states: MigrationTransferStates?, transferId: Long): Boolean =
 -    states?.transfers?.firstOrNull { it.id == transferId }?.isTransfer == false
 -
-@@ -954,2 +1092,3 @@ internal enum class WaitingDisposition { COMPLETION_SWEEP, SURFACE_UNPROVABLE, R
+@@ -954,2 +1102,3 @@ internal enum class WaitingDisposition { COMPLETION_SWEEP, SURFACE_UNPROVABLE, R
 - * `Complete` — see `derive_migration_state` in `migration.rs`), so [onActuallyComplete] — the
 - * caller's `completeRun` effects — only runs for a genuinely complete migration. Top-level
 + * `Complete` — see `derive_migration_state` in `migration.rs`).
 + * The fallback is cleared only for a genuinely complete migration.
 + * Top-level
-@@ -960,0 +1100 @@ private suspend fun handleCompleteStep(
+@@ -960,0 +1110 @@ private suspend fun handleCompleteStep(
 +    context: android.content.Context,
-@@ -962 +1102 @@ private suspend fun handleCompleteStep(
+@@ -962 +1112 @@ private suspend fun handleCompleteStep(
 -    onActuallyComplete: suspend () -> Unit,
 +    migrationNotifier: MigrationNotifier,
-@@ -963,0 +1104 @@ private suspend fun handleCompleteStep(
+@@ -963,0 +1114 @@ private suspend fun handleCompleteStep(
 +    // The caller holds the drive lock, so a new plan cannot replace this completion.
-@@ -965 +1106,5 @@ private suspend fun handleCompleteStep(
+@@ -965 +1116,5 @@ private suspend fun handleCompleteStep(
 -        onActuallyComplete()
 +        MigrationScheduler.withdrawCompletedFallback(context, accountKeyId) { firstCompletion ->
 +            migrationNotifier.cancelStepDue(accountKeyId)
 +            if (firstCompletion) migrationNotifier.notifyMigrationComplete(accountKeyId)
 +        }
 +        migrationLog("MigrationDriveOnce: migration complete. Stopping the work chain.")
-@@ -967,4 +1112 @@ private suspend fun handleCompleteStep(
+@@ -967,4 +1122 @@ private suspend fun handleCompleteStep(
 -        migrationLog(
 -            "MigrationDriveOnce: nextStep reported Complete but the migration state is not " +
 -                "actually Complete (superseded/failed) — not surfacing as complete. (account=$accountKeyId)"
 -        )
 +        migrationLog("MigrationDriveOnce: the engine reported a terminal step with no completed migration.")
-@@ -979 +1121 @@ private suspend fun handleCompleteStep(
+@@ -979 +1131 @@ private suspend fun handleCompleteStep(
 - * `completeRun`'s effects must NOT fire.
 + * the finished-migration log applies only to a genuine completion.
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDueAlarmScheduler.kt
@@ -24653,10 +24694,10 @@ index 637ea2df6..000000000
 -}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt
 new file mode 100644
-index 000000000..b4c95c25a
+index 000000000..50c3f6d7a
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt
-@@ -0,0 +1,1038 @@
+@@ -0,0 +1,1079 @@
 +package co.electriccoin.zcash.work
 +
 +import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
@@ -24676,7 +24717,9 @@ index 000000000..b4c95c25a
 +import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
 +import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 +import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
++import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
++import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 +import io.mockk.coEvery
 +import io.mockk.coVerify
@@ -24779,7 +24822,7 @@ index 000000000..b4c95c25a
 +                coEvery { isSyncBlocked() } returns flowOf(false)
 +            }
 +            val activity = mockk<LastNetworkActivityStorageProvider>()
-+            val drive = drive(sync, mockk(), mockk(), activity)
++            val drive = drive(sync, mockk(), mockk(), activity, submissionSdk = sdk)
 +
 +            assertIs<DriveOnceResult.NextWake>(drive.run(sdk, "rejected-sync"))
 +            coVerify(exactly = 1) { sync.syncToTip(any()) }
@@ -24788,6 +24831,44 @@ index 000000000..b4c95c25a
 +            coVerify(exactly = 0) { sdk.reconcileInvalidations() }
 +            coVerify(exactly = 1) { sdk.nextStep() }
 +        }
++    }
++
++    @Test
++    fun migrationSyncWaitsForTransportAndUsesTheSdkResolvedInsideTheLease() = runTest {
++        val currentEngine = mockk<Synchronizer> {
++            coEvery { syncToTip(any()) } returns Synchronizer.SyncBurstResult.UNAVAILABLE
++        }
++        val priorSdk = mockk<OrchardMigrationSdk> {
++            coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Reevaluate, null)
++        }
++        val currentSdk = mockk<OrchardMigrationSdk> {
++            coEvery { isSyncBlocked() } returns flowOf(false)
++        }
++        var leaseAvailable = false
++        var engineRetired = false
++        val transport = mockk<WalletTransportAccess> {
++            coEvery { withStableEndpoint<DriveOnceResult?>(any()) } coAnswers {
++                if (leaseAvailable) firstArg<suspend () -> DriveOnceResult?>()() else null
++            }
++            every { isRetired(currentEngine) } answers { engineRetired }
++        }
++        val activity = mockk<LastNetworkActivityStorageProvider>()
++        val drive = drive(currentEngine, mockk(), mockk(), activity,
++            transport = MigrationSubmissionTransport(transport) { currentSdk })
++
++        assertIs<DriveOnceResult.NextWake>(drive.run(priorSdk, "transport-sync"))
++        coVerify(exactly = 0) { currentSdk.isSyncBlocked() }
++        leaseAvailable = true
++        engineRetired = true
++        assertIs<DriveOnceResult.NextWake>(drive.run(priorSdk, "transport-sync"))
++        coVerify(exactly = 0) { currentEngine.syncToTip(any()) }
++        engineRetired = false
++        assertIs<DriveOnceResult.NextWake>(drive.run(priorSdk, "transport-sync"))
++        coVerify(exactly = 1) { currentEngine.syncToTip(any()) }
++        coVerify(exactly = 0) { priorSdk.isSyncBlocked() }
++        coVerify(exactly = 1) { currentSdk.isSyncBlocked() }
++        coVerify(exactly = 0) { activity.stampNow() }
++        coVerify(exactly = 0) { currentSdk.finalizeReadyTransfers() }
 +    }
 +
 +    @Test
@@ -24878,6 +24959,7 @@ index 000000000..b4c95c25a
 +        },
 +        submissionSdk: OrchardMigrationSdk? = null,
 +        pendingTorFailure: PendingMigrationTorFailureStorageProvider = noSavedRecovery(),
++        transport: MigrationSubmissionTransport = fixtureSubmissionTransport { submissionSdk },
 +    ) = MigrationDriveOnce(
 +        applicationContext = mockk(relaxed = true),
 +        migrationNotifier = notifier,
@@ -24892,7 +24974,7 @@ index 000000000..b4c95c25a
 +        migrationUpgradeNotice = mockk(relaxed = true),
 +        resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
 +        migrationTransferStateRepository = readouts,
-+        submissionTransport = fixtureSubmissionTransport { submissionSdk },
++        submissionTransport = transport,
 +    )
 +}
 +
@@ -69017,7 +69099,7 @@ index a33c847ad..71744c3d9 100644
 +            executedAmountOut == other.executedAmountOut && quotedAmountOut == other.quotedAmountOut &&
 +            observedRefundAmount == other.observedRefundAmount
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
-index fbae02e04..702ed3819 100644
+index fbae02e04..3d804ba55 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
 @@ -3,0 +4,5 @@ import cash.z.ecc.android.sdk.model.WalletAddress
@@ -69033,11 +69115,13 @@ index fbae02e04..702ed3819 100644
 @@ -19 +26 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 -import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.mapNotNull
-@@ -33 +40,2 @@ class GetTransactionDetailByIdUseCase(
+@@ -20,0 +28 @@ import kotlinx.coroutines.flow.flatMapLatest
++import kotlinx.coroutines.flow.flow
+@@ -33 +41,2 @@ class GetTransactionDetailByIdUseCase(
 -    private val getSwapStatus: GetSwapStatusUseCase
 +    private val getSwapStatus: GetSwapStatusUseCase,
 +    private val accountDataSource: AccountDataSource,
-@@ -36,2 +44,32 @@ class GetTransactionDetailByIdUseCase(
+@@ -36,2 +45,32 @@ class GetTransactionDetailByIdUseCase(
 -    fun observe(txId: String) =
 -        channelFlow {
 +    fun observe(txId: String, accountKeyId: String? = null): Flow<TransactionDetailRead> =
@@ -69072,7 +69156,7 @@ index fbae02e04..702ed3819 100644
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    private fun observeForAccount(txId: String, account: WalletAccount): Flow<TransactionDetailRead> =
 +        channelFlow<TransactionDetailRead> {
-@@ -49,5 +87,17 @@ class GetTransactionDetailByIdUseCase(
+@@ -49,5 +88,17 @@ class GetTransactionDetailByIdUseCase(
 -            val transactionFlow =
 -                transactionRepository
 -                    .observeTransaction(txId)
@@ -69095,10 +69179,10 @@ index fbae02e04..702ed3819 100644
 +                    }
 +                }
 +            }
-@@ -63 +113 @@ class GetTransactionDetailByIdUseCase(
+@@ -63 +114 @@ class GetTransactionDetailByIdUseCase(
 -                    .distinctUntilChangedBy { it.id to it.recipient }
 +                    .distinctUntilChangedBy { Triple(it.id, it.recipient, it.accountUuid) }
-@@ -70,7 +120,6 @@ class GetTransactionDetailByIdUseCase(
+@@ -70,7 +121,6 @@ class GetTransactionDetailByIdUseCase(
 -                    .flatMapLatest {
 -                        val address = it.recipient
 -                        if (address == null) {
@@ -69112,18 +69196,18 @@ index fbae02e04..702ed3819 100644
 +                        val reads = address?.let(addressBookRepository::observeDisplayContact)
 +                            ?: flowOf(AddressBookContactRead.Known(null))
 +                        reads.map { address to it }
-@@ -83,2 +132,3 @@ class GetTransactionDetailByIdUseCase(
+@@ -83,2 +133,3 @@ class GetTransactionDetailByIdUseCase(
 -                        metadataFlow
 -                            .map { it.swapMetadata != null }
 +                        kotlinx.coroutines.flow.combine(metadataFlow, scopedTransaction) { metadata, current ->
 +                            current?.transaction?.recipient?.takeIf { it == metadata.swapMetadata?.depositAddress }
 +                        }
-@@ -86,2 +136,2 @@ class GetTransactionDetailByIdUseCase(
+@@ -86,2 +137,2 @@ class GetTransactionDetailByIdUseCase(
 -                            .flatMapLatest { hasMetadata ->
 -                                if (!hasMetadata) {
 +                            .flatMapLatest { depositAddress ->
 +                                if (depositAddress == null) {
-@@ -90,10 +140 @@ class GetTransactionDetailByIdUseCase(
+@@ -90,10 +141 @@ class GetTransactionDetailByIdUseCase(
 -                                    transactionFlow
 -                                        .map { it.recipient }
 -                                        .distinctUntilChanged()
@@ -69135,20 +69219,31 @@ index fbae02e04..702ed3819 100644
 -                                            }
 -                                        }
 +                                    getSwapStatus.observeForAccount(depositAddress, account)
-@@ -117 +158,3 @@ class GetTransactionDetailByIdUseCase(
+@@ -108 +150,6 @@ class GetTransactionDetailByIdUseCase(
+-                    .mapLatest { address -> address?.let { transactionRepository.resolveWalletAddress(it) } }
++                    .flatMapLatest { address ->
++                        flow {
++                            emit(address to null)
++                            if (address != null) emit(address to transactionRepository.resolveWalletAddress(address))
++                        }
++                    }
+@@ -117 +164,3 @@ class GetTransactionDetailByIdUseCase(
 -            ) { transaction, memos, metadata, contact, swap, recipient ->
-+            ) { transaction, memos, metadata, (contactAddress, contact), swap, recipient ->
++            ) { transaction, memos, metadata, (contactAddress, contact), swap, (resolvedAddress, recipient) ->
 +                val known = (contact as? AddressBookContactRead.Known)
 +                    ?.takeIf { contactAddress == transaction.recipient }
-@@ -121 +164 @@ class GetTransactionDetailByIdUseCase(
+@@ -121 +170 @@ class GetTransactionDetailByIdUseCase(
 -                    contact = contact,
 +                    contact = known?.contact,
-@@ -125,0 +169 @@ class GetTransactionDetailByIdUseCase(
+@@ -124 +173 @@ class GetTransactionDetailByIdUseCase(
+-                    recipient = recipient,
++                    recipient = recipient?.takeIf { resolvedAddress == transaction.recipient },
+@@ -125,0 +175 @@ class GetTransactionDetailByIdUseCase(
 +                    isContactKnown = known != null,
-@@ -128 +172 @@ class GetTransactionDetailByIdUseCase(
+@@ -128 +178 @@ class GetTransactionDetailByIdUseCase(
 -                send(it)
 +                if (scopedTransaction.value?.transaction === it.transaction) send(TransactionDetailRead.Ready(it))
-@@ -136,0 +181,8 @@ class GetTransactionDetailByIdUseCase(
+@@ -136,0 +187,8 @@ class GetTransactionDetailByIdUseCase(
 +private data class LoadedTransaction(val transaction: Transaction?)
 +
 +sealed interface TransactionDetailRead {
@@ -69157,7 +69252,7 @@ index fbae02e04..702ed3819 100644
 +    data class Ready(val details: DetailedTransactionData) : TransactionDetailRead
 +}
 +
-@@ -144,2 +196,10 @@ data class DetailedTransactionData(
+@@ -144,2 +202,10 @@ data class DetailedTransactionData(
 -    val recipient: WalletAddress?
 -)
 +    val recipient: WalletAddress?,
@@ -69170,7 +69265,7 @@ index fbae02e04..702ed3819 100644
 +                fee != null && sent.amount > fee
 +        } == true
 +}
-@@ -149,0 +210,2 @@ interface ReloadHandle {
+@@ -149,0 +216,2 @@ interface ReloadHandle {
 +
 +internal class ActivityDetailUnavailableException : IllegalStateException("Activity details are unavailable")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionMetadataUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionMetadataUseCase.kt
@@ -70792,7 +70887,7 @@ index 0fb36e850..000000000
 -        }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt
-index 9c8b54fdb..29801d201 100644
+index 9c8b54fdb..67230b9d5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt
 @@ -3,0 +4 @@ import android.app.Application
@@ -70887,7 +70982,7 @@ index 9c8b54fdb..29801d201 100644
 +            }
 +        }
 +        return saved == true
-@@ -36,4 +94,15 @@ class PersistServerSelectionUseCase(
+@@ -36,4 +94,16 @@ class PersistServerSelectionUseCase(
 -    private suspend fun validateServerEndpoint(endpoint: LightWalletEndpoint) =
 -        synchronizerProvider
 -            .getSynchronizer()
@@ -70903,11 +70998,12 @@ index 9c8b54fdb..29801d201 100644
 +        return walletTransport.whileOperating {
 +            if (!isStillAllowed()) return@whileOperating null
 +            val synchronizer =
-+                walletTransport.current(synchronizerProvider) ?: throw ServerSelectionWalletBusyException()
++                walletTransport.current(synchronizerProvider, waitForInitial = false)
++                    ?: throw ServerSelectionWalletBusyException()
 +            if (isStillAllowed()) synchronizer.validateServerEndpoint(application, endpoint) else null
 +        }
 +    }
-@@ -40,0 +110,2 @@ class PersistServerSelectionUseCase(
+@@ -40,0 +111,2 @@ class PersistServerSelectionUseCase(
 +
 +internal class ServerSelectionWalletBusyException : IOException("A wallet operation is still running")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt
@@ -74912,8 +75008,23 @@ index 792f6224a..5b1abd356 100644
 +                navigateToScanGenericAddressUseCase.scanFrom(sourceEntryId) { contact ->
 +                    NavigationCommand.Replace(listOf(AddGenericABContactArgs(address = contact.address)))
 +                }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookView.kt
+index 9eff13f86..4ad242cb2 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookView.kt
+@@ -72,0 +73,3 @@ import kotlinx.coroutines.launch
++private fun AddressBookState.showsBottomAction(showRecipientEntryWhileLoading: Boolean): Boolean =
++    items.isNotEmpty() || (isLoading && showRecipientEntryWhileLoading)
++
+@@ -75 +78,2 @@ fun AddressBookView(
+-    state: AddressBookState
++    state: AddressBookState,
++    showRecipientEntryWhileLoading: Boolean = false,
+@@ -90 +94 @@ fun AddressBookView(
+-            if (state.items.isNotEmpty()) {
++            if (state.showsBottomAction(showRecipientEntryWhileLoading)) {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientScreen.kt
-index a7238b4c3..6944b3f14 100644
+index a7238b4c3..c768d2fef 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/addressbook/SelectABRecipientScreen.kt
 @@ -8,0 +9 @@ import org.koin.androidx.compose.koinViewModel
@@ -74923,6 +75034,9 @@ index a7238b4c3..6944b3f14 100644
 -    val viewModel = koinViewModel<SelectABRecipientVM>()
 +fun SelectABRecipientScreen(args: SelectABRecipientArgs, entryId: String) {
 +    val viewModel = koinViewModel<SelectABRecipientVM> { parametersOf(args, entryId) }
+@@ -15 +16 @@ fun SelectABRecipientScreen() {
+-    AddressBookView(state = state)
++    AddressBookView(state = state, showRecipientEntryWhileLoading = true)
 @@ -19 +20 @@ fun SelectABRecipientScreen() {
 -data object SelectABRecipientArgs
 +data class SelectABRecipientArgs(val sendEntryId: String)
@@ -75642,39 +75756,48 @@ index 68f4d521d..cd2d7112a 100644
 +        override val reason: StringResource? = null
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
-index 4b4eb7ebf..b1e3784e8 100644
+index 4b4eb7ebf..e80db2065 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
 @@ -3,0 +4 @@ import android.app.Application
 +import androidx.annotation.StringRes
-@@ -10,0 +12,2 @@ import co.electriccoin.zcash.ui.R
+@@ -10,0 +12,3 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.backFrom
 +import co.electriccoin.zcash.ui.captureWalletScreenAction
-@@ -13,0 +17,2 @@ import co.electriccoin.zcash.ui.common.datasource.resolveIsEndpointCustom
++import co.electriccoin.zcash.ui.walletScreenActionChanges
+@@ -13,0 +18,2 @@ import co.electriccoin.zcash.ui.common.datasource.resolveIsEndpointCustom
 +import co.electriccoin.zcash.ui.common.datasource.resolveIsServerSelectionAutomatic
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -15,0 +21 @@ import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
+@@ -15,0 +22 @@ import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletServerSelectionProvider
-@@ -17,2 +22,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetAutomaticEndpointUseCase
+@@ -17,2 +23,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetAutomaticEndpointUseCase
 -import co.electriccoin.zcash.ui.common.usecase.GetSelectedEndpointUseCase
 -import co.electriccoin.zcash.ui.common.usecase.IsServerAutomaticUseCase
-@@ -22,0 +27 @@ import co.electriccoin.zcash.ui.common.usecase.RefreshFastestServersUseCase
+@@ -22,0 +28 @@ import co.electriccoin.zcash.ui.common.usecase.RefreshFastestServersUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ServerSelectionWalletBusyException
-@@ -37,0 +43 @@ import kotlinx.coroutines.launch
+@@ -26,0 +33,3 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import kotlinx.coroutines.Job
++import kotlinx.coroutines.async
++import kotlinx.coroutines.coroutineScope
+@@ -32,0 +42 @@ import kotlinx.coroutines.flow.filterNotNull
++import kotlinx.coroutines.flow.first
+@@ -37,0 +48 @@ import kotlinx.coroutines.launch
 +import java.io.IOException
-@@ -43,2 +49 @@ class ChooseServerVM(
+@@ -43,2 +54 @@ class ChooseServerVM(
 -    getSelectedEndpoint: GetSelectedEndpointUseCase,
 -    isServerAutomatic: IsServerAutomaticUseCase,
 +    walletServerSelectionProvider: WalletServerSelectionProvider,
-@@ -49 +54,3 @@ class ChooseServerVM(
+@@ -49 +59,3 @@ class ChooseServerVM(
 -    private val getAutomaticEndpoint: GetAutomaticEndpointUseCase
 +    private val getAutomaticEndpoint: GetAutomaticEndpointUseCase,
 +    private val appAccessSession: AppAccessSession,
 +    private val sourceEntryId: String? = null,
-@@ -191 +198 @@ class ChooseServerVM(
+@@ -54,0 +67 @@ class ChooseServerVM(
++    private var saveJob: Job? = null
+@@ -191 +204 @@ class ChooseServerVM(
 -            onClick = ::onSaveButtonClicked,
 +            onClick = { onSaveButtonClicked(local, persisted) },
-@@ -197,5 +204,3 @@ class ChooseServerVM(
+@@ -197,5 +210,3 @@ class ChooseServerVM(
 -        combine(
 -            isServerAutomatic.observe(),
 -            getSelectedEndpoint.observe().filterNotNull()
@@ -75683,38 +75806,42 @@ index 4b4eb7ebf..b1e3784e8 100644
 +        walletServerSelectionProvider.serverSelection
 +            .filterNotNull()
 +            .onEach { selection ->
-@@ -202,0 +208 @@ class ChooseServerVM(
+@@ -202,0 +214 @@ class ChooseServerVM(
 +                    val endpoint = selection.endpoint
-@@ -206 +212,5 @@ class ChooseServerVM(
+@@ -206 +218,5 @@ class ChooseServerVM(
 -                            isAutomatic = isAutomatic,
 +                            isAutomatic = resolveIsServerSelectionAutomatic(
 +                                selection.isAutomatic,
 +                                endpoint,
 +                                inner.availableServers
 +                            ),
-@@ -237 +247 @@ class ChooseServerVM(
+@@ -237 +253 @@ class ChooseServerVM(
 -                false
 +                local.isSaveRetryPending
-@@ -243 +253 @@ class ChooseServerVM(
+@@ -243 +259 @@ class ChooseServerVM(
 -                effectiveEndpoint != null && effectiveEndpoint != persisted.endpoint
 +                effectiveEndpoint != null && (local.isSaveRetryPending || effectiveEndpoint != persisted.endpoint)
-@@ -249 +259 @@ class ChooseServerVM(
+@@ -248,3 +264,2 @@ class ChooseServerVM(
+-        if (canUpdateSelection()) {
 -            navigationRouter.back()
-+            navigationRouter.backFrom(sourceEntryId)
-@@ -391 +401,6 @@ class ChooseServerVM(
+-        }
++        saveJob?.cancel()
++        navigationRouter.backFrom(sourceEntryId)
+@@ -391,5 +406,8 @@ class ChooseServerVM(
 -    private fun onSaveButtonClicked() =
+-        viewModelScope.launch {
+-            val local = innerState.value.requireLocal()
+-            if (local.isSaveInProgress) return@launch
+-            innerState.update { it.copy(local = it.requireLocal().copy(isSaveInProgress = true)) }
 +    private fun onSaveButtonClicked(local: InnerState.Local, persisted: InnerState.Persisted) {
 +        val current = innerState.value
 +        val ready = !local.isSaveInProgress && hasUnsavedChanges(local, persisted)
 +        if (!ready || current.local != local || current.persisted != persisted) return
 +        val canSave = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return
 +        innerState.update { it.copy(local = local.copy(isSaveInProgress = true)) }
-@@ -393,3 +408 @@ class ChooseServerVM(
--            val local = innerState.value.requireLocal()
--            if (local.isSaveInProgress) return@launch
--            innerState.update { it.copy(local = it.requireLocal().copy(isSaveInProgress = true)) }
++        saveJob = viewModelScope.launch {
 +            var isSaveRetryPending = local.isSaveRetryPending
-@@ -397,10 +410 @@ class ChooseServerVM(
+@@ -397,10 +415 @@ class ChooseServerVM(
 -                if (local.isAutomatic) {
 -                    persistServerSelection.persistAutomatic()
 -                } else {
@@ -75725,8 +75852,8 @@ index 4b4eb7ebf..b1e3784e8 100644
 -                    }
 -                    persistServerSelection.persistManual(ep)
 -                }
-+                if (canSave() && persist(local, canSave)) isSaveRetryPending = false
-@@ -408 +412,11 @@ class ChooseServerVM(
++                if (canSave() && persistWhileOwned(local, canSave)) isSaveRetryPending = false
+@@ -408 +417,11 @@ class ChooseServerVM(
 -                showValidationErrorDialog(e.message)
 +                if (canSave()) showValidationErrorDialog(e.message)
 +            } catch (_: ServerSelectionWalletBusyException) {
@@ -75739,7 +75866,7 @@ index 4b4eb7ebf..b1e3784e8 100644
 +                    isSaveRetryPending = true
 +                    showSaveFailureDialog(R.string.choose_server_save_error_text)
 +                }
-@@ -410 +424,8 @@ class ChooseServerVM(
+@@ -410 +429,8 @@ class ChooseServerVM(
 -                innerState.update { it.copy(local = it.requireLocal().copy(isSaveInProgress = false)) }
 +                innerState.update {
 +                    it.copy(
@@ -75749,7 +75876,20 @@ index 4b4eb7ebf..b1e3784e8 100644
 +                        )
 +                    )
 +                }
-@@ -412,0 +434,7 @@ class ChooseServerVM(
+@@ -412,0 +439,20 @@ class ChooseServerVM(
++    }
++
++    private suspend fun persistWhileOwned(local: InnerState.Local, canSave: () -> Boolean): Boolean = coroutineScope {
++        val save = async { persist(local, canSave) }
++        val revoke = launch {
++            navigationRouter.walletScreenActionChanges(sourceEntryId, appAccessSession).first { !canSave() }
++            save.cancel()
++        }
++        try {
++            save.await()
++        } finally {
++            revoke.cancel()
++        }
 +    }
 +
 +    private suspend fun persist(local: InnerState.Local, canSave: () -> Boolean): Boolean {
@@ -75757,7 +75897,7 @@ index 4b4eb7ebf..b1e3784e8 100644
 +        val endpoint = if (local.isCustomSelected) local.customEndpoint.endpoint else local.selectedEndpoint
 +        return persistServerSelection.persistManual(endpoint ?: throw PersistEndpointException(null), canSave)
 +    }
-@@ -421,8 +449,3 @@ class ChooseServerVM(
+@@ -421,8 +467,3 @@ class ChooseServerVM(
 -                        AlertDialogState(
 -                            title = stringRes(R.string.choose_server_validation_dialog_error_title),
 -                            text = stringRes(R.string.choose_server_validation_dialog_error_text),
@@ -75769,7 +75909,7 @@ index 4b4eb7ebf..b1e3784e8 100644
 +                        createErrorDialog(
 +                            title = R.string.choose_server_validation_dialog_error_title,
 +                            text = R.string.choose_server_validation_dialog_error_text,
-@@ -434,0 +458,24 @@ class ChooseServerVM(
+@@ -434,0 +476,24 @@ class ChooseServerVM(
 +
 +    private fun showSaveFailureDialog(@StringRes reason: Int) {
 +        innerState.update {
@@ -75794,7 +75934,7 @@ index 4b4eb7ebf..b1e3784e8 100644
 +                    onClick = ::onConfirmDialogButtonClicked
 +                ),
 +        )
-@@ -452,0 +500 @@ private data class InnerState(
+@@ -452,0 +518 @@ private data class InnerState(
 +        val isSaveRetryPending: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerView.kt
 index cc829b5e8..aa0b297ef 100644
@@ -85707,7 +85847,7 @@ index fd16f97b7..4666e264a 100644
 @@ -8,0 +10 @@ object SendTag {
 +    const val SEND_FIAT_AMOUNT_FIELD = "SEND_FIAT_AMOUNT_FIELD"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
-index fb69233f2..c7c35bfc6 100644
+index fb69233f2..b1e843d1f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/send/SendViewModel.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.send
@@ -85716,31 +85856,32 @@ index fb69233f2..c7c35bfc6 100644
 +import cash.z.ecc.android.sdk.type.AddressType
 @@ -7,0 +10 @@ import co.electriccoin.zcash.spackle.Twig
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -8,0 +12,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -8,0 +12,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -13 +17,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
++import co.electriccoin.zcash.ui.common.repository.AddressBookContactRead
+@@ -13 +18,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectRecipientUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
-@@ -14,0 +19 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
+@@ -14,0 +20 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ValidateAddressUseCase
-@@ -20,0 +26 @@ import co.electriccoin.zcash.ui.screen.send.model.SendStage
+@@ -20,0 +27 @@ import co.electriccoin.zcash.ui.screen.send.model.SendStage
 +import kotlinx.coroutines.CancellationException
-@@ -23,0 +30 @@ import kotlinx.coroutines.delay
+@@ -23,0 +31 @@ import kotlinx.coroutines.delay
 +import kotlinx.coroutines.ensureActive
-@@ -26,0 +34 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -26,0 +35 @@ import kotlinx.coroutines.flow.WhileSubscribed
 +import kotlinx.coroutines.flow.asStateFlow
-@@ -31 +38,0 @@ import kotlinx.coroutines.flow.stateIn
+@@ -31 +39,0 @@ import kotlinx.coroutines.flow.stateIn
 -import kotlinx.coroutines.flow.update
-@@ -36 +43,2 @@ class SendViewModel(
+@@ -36 +44,2 @@ class SendViewModel(
 -    exchangeRateRepository: ExchangeRateRepository,
 +    private val sendEntryId: String,
 +    private val exchangeRateRepository: ExchangeRateRepository,
-@@ -38 +45,0 @@ class SendViewModel(
+@@ -38 +46,0 @@ class SendViewModel(
 -    private val observeContactPicked: ObserveABContactPickedUseCase,
-@@ -42,0 +50,2 @@ class SendViewModel(
+@@ -42,0 +51,2 @@ class SendViewModel(
 +    private val savedStateHandle: SavedStateHandle,
 +    private val validateAddress: ValidateAddressUseCase,
-@@ -44 +53,10 @@ class SendViewModel(
+@@ -44 +54,10 @@ class SendViewModel(
 -    val recipientAddressState = MutableStateFlow(RecipientAddressState.new("", null))
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sendEntryId)
@@ -85752,10 +85893,40 @@ index fb69233f2..c7c35bfc6 100644
 +            ?.let(RecipientAddressState::fromSavedState) ?: RecipientAddressState.new("")
 +    )
 +    val recipientAddressState = recipientState.asStateFlow()
-@@ -46,0 +65,2 @@ class SendViewModel(
+@@ -46,0 +66,2 @@ class SendViewModel(
 +    private var pendingReview: Any? = null
 +    private var recipientValidationJob: Job? = null
-@@ -110,5 +130,2 @@ class SendViewModel(
+@@ -53,2 +74,2 @@ class SendViewModel(
+-                    observeWalletAccounts.require(),
+-                    observeContactByAddress(recipientAddressState.address)
++                    observeWalletAccounts.observe(),
++                    observeContactByAddress.forDisplay(recipientAddressState.address),
+@@ -58,4 +79,3 @@ class SendViewModel(
+-                            val exists =
+-                                contact != null ||
+-                                    accounts.any { it.unifiedAddress == recipientAddressState.address }
+-                            val isValid = recipientAddressState.type?.isNotValid == false
++                            val canAdd = recipientAddressState.type?.isNotValid == false &&
++                                contact == AddressBookContactRead.Known(null) &&
++                                accounts?.none { it.unifiedAddress == recipientAddressState.address } == true
+@@ -63,6 +83,2 @@ class SendViewModel(
+-                                if (isValid) {
+-                                    if (exists) {
+-                                        SendAddressBookState.Mode.PICK_FROM_ADDRESS_BOOK
+-                                    } else {
+-                                        SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK
+-                                    }
++                                if (canAdd) {
++                                    SendAddressBookState.Mode.ADD_TO_ADDRESS_BOOK
+@@ -72 +87,0 @@ class SendViewModel(
+-                            val isHintVisible = !exists && isValid
+@@ -77 +92 @@ class SendViewModel(
+-                                    isHintVisible = isHintVisible,
++                                    isHintVisible = canAdd,
+@@ -82 +97 @@ class SendViewModel(
+-                            if (isHintVisible) {
++                            if (canAdd) {
+@@ -110,5 +125,2 @@ class SendViewModel(
 -        viewModelScope.launch {
 -            observeContactPicked().collect {
 -                onRecipientAddressChanged(it)
@@ -85763,19 +85934,21 @@ index fb69233f2..c7c35bfc6 100644
 -        }
 +        val draft = recipientState.value
 +        if (draft.type == null && draft.address.isNotEmpty()) validateRecipient(draft.address)
-@@ -118,0 +136 @@ class SendViewModel(
+@@ -118,0 +131 @@ class SendViewModel(
 +        cancelProposalPreparation()
-@@ -121 +139 @@ class SendViewModel(
+@@ -121 +134 @@ class SendViewModel(
 -                viewModelScope.launch { navigateToSelectRecipient() }
 +                viewModelScope.launch { navigateToSelectRecipient(sendEntryId) }
-@@ -125 +143,5 @@ class SendViewModel(
+@@ -125 +138,7 @@ class SendViewModel(
 -                navigationRouter.forward(AddZashiABContactArgs(recipient.address))
 +                viewModelScope.launch {
-+                    navigationRouter.commitFrom(sendEntryId) {
++                    navigationRouter.commitFrom(sendEntryId, isStillAllowed = {
++                        recipientState.value === recipient && sendAddressBookState.value.mode == mode
++                    }) {
 +                        NavigationCommand.Forward(listOf(AddZashiABContactArgs(recipient.address)))
 +                    }
 +                }
-@@ -129,0 +152,13 @@ class SendViewModel(
+@@ -129,0 +149,13 @@ class SendViewModel(
 +    internal fun initializeRecipient(route: Send) {
 +        val address = route.recipientAddress
 +        if (address == null || savedStateHandle.contains(RECIPIENT_STATE_KEY)) return
@@ -85789,7 +85962,7 @@ index fb69233f2..c7c35bfc6 100644
 +        onRecipientAddressChanged(RecipientAddressState.new(address, type))
 +    }
 +
-@@ -131 +166,24 @@ class SendViewModel(
+@@ -131 +163,24 @@ class SendViewModel(
 -        recipientAddressState.update { state }
 +        cancelProposalPreparation()
 +        recipientValidationJob?.cancel()
@@ -85815,9 +85988,9 @@ index fb69233f2..c7c35bfc6 100644
 +    internal fun cancelProposalPreparation() {
 +        pendingReview = null
 +        onCreateZecSendClickJob?.cancel()
-@@ -137,0 +196 @@ class SendViewModel(
+@@ -137,0 +193 @@ class SendViewModel(
 +        renderedRecipient: RecipientAddressState,
-@@ -140 +199,8 @@ class SendViewModel(
+@@ -140 +196,8 @@ class SendViewModel(
 -        if (onCreateZecSendClickJob?.isActive == true) return
 +        val admittedRecipient = recipientState.value
 +        val matchesRecipient = renderedRecipient.type is AddressType.Valid &&
@@ -85827,7 +86000,7 @@ index fb69233f2..c7c35bfc6 100644
 +        val attempt = Any()
 +        pendingReview = attempt
 +        val canReview = { pendingReview === attempt && recipientState.value === admittedRecipient }
-@@ -144 +210,10 @@ class SendViewModel(
+@@ -144 +207,10 @@ class SendViewModel(
 -                    createProposal(newZecSend, amountState.lastFieldChangedByUser == AmountField.FIAT)
 +                    if (!canReview()) return@launch
 +                    val enteredInFiat = amountState.lastFieldChangedByUser == AmountField.FIAT
@@ -85839,10 +86012,10 @@ index fb69233f2..c7c35bfc6 100644
 +                    createProposal(newZecSend, enteredInFiat, sendEntryId, canReview)
 +                } catch (e: CancellationException) {
 +                    throw e
-@@ -146 +221 @@ class SendViewModel(
+@@ -146 +218 @@ class SendViewModel(
 -                    setSendStage(SendStage.SendFailure(e.cause?.message ?: e.message ?: ""))
 +                    if (canReview()) setSendStage(SendStage.SendFailure(e.cause?.message ?: e.message ?: ""))
-@@ -150,0 +226,4 @@ class SendViewModel(
+@@ -150,0 +223,4 @@ class SendViewModel(
 +
 +    private companion object {
 +        const val RECIPIENT_STATE_KEY = "sendRecipient"
@@ -87466,7 +87639,7 @@ index d615a4199..fc257f10d 100644
 +                return@launch
 +            }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientScreen.kt
-index 8458fbd36..2db8b9cd7 100644
+index 8458fbd36..2cbec02a7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientScreen.kt
 @@ -14,2 +14,2 @@ import java.util.UUID
@@ -87474,6 +87647,9 @@ index 8458fbd36..2db8b9cd7 100644
 -    val viewModel = koinViewModel<SelectSwapABRecipientVM> { parametersOf(args) }
 +fun SelectSwapABRecipientScreen(args: SelectABSwapRecipientArgs, sourceEntryId: String) {
 +    val viewModel = koinViewModel<SelectSwapABRecipientVM> { parametersOf(args, sourceEntryId) }
+@@ -18 +18 @@ fun SelectSwapABRecipientScreen(args: SelectABSwapRecipientArgs) {
+-    AddressBookView(state = state)
++    AddressBookView(state = state, showRecipientEntryWhileLoading = true)
 @@ -23 +23,2 @@ data class SelectABSwapRecipientArgs(
 -    val requestId: String = UUID.randomUUID().toString()
 +    val requestId: String = UUID.randomUUID().toString(),
@@ -90453,58 +90629,62 @@ index a7daa6d5b..0db064000 100644
 @@ -15,0 +16 @@ data class TransactionDetailState(
 +    val explorerLinks: List<TransactionExplorerLink> = emptyList(),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
-index 00fe60557..bebc755af 100644
+index 00fe60557..be629bd62 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
 -import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-@@ -12,0 +12 @@ import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
+@@ -9,0 +9 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -11,0 +12 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.commitFrom
+@@ -12,0 +14 @@ import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 +import co.electriccoin.zcash.ui.common.mapper.savedSwapSupportButton
-@@ -19,0 +20,3 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING
+@@ -19,0 +22,3 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus.PENDING
 +import co.electriccoin.zcash.ui.common.model.SwapStatus.PAYMENT_SHORTFALL
 +import co.electriccoin.zcash.ui.common.model.positiveRefund
 +import co.electriccoin.zcash.ui.common.model.settlementStatus
-@@ -25,0 +29 @@ import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
+@@ -25,0 +31 @@ import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
-@@ -28 +32 @@ import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
+@@ -28 +34 @@ import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
 -import co.electriccoin.zcash.ui.common.usecase.FlipTransactionBookmarkUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ActivityDetailUnavailableException
-@@ -29,0 +34 @@ import co.electriccoin.zcash.ui.common.usecase.GetTransactionDetailByIdUseCase
+@@ -29,0 +36 @@ import co.electriccoin.zcash.ui.common.usecase.GetTransactionDetailByIdUseCase
 +import co.electriccoin.zcash.ui.common.usecase.TransactionDetailRead
-@@ -31,0 +37 @@ import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
+@@ -31,0 +39 @@ import co.electriccoin.zcash.ui.common.usecase.SendTransactionAgainUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SetTransactionBookmarkUseCase
-@@ -33 +38,0 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
+@@ -33 +40,0 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 -import co.electriccoin.zcash.ui.design.component.IconButtonState
-@@ -48,0 +54 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwapState
+@@ -48,0 +56 @@ import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwapState
 +import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.toDetailStatusRow
-@@ -56 +61,0 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
+@@ -56 +63,0 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 -import co.electriccoin.zcash.ui.util.loggableNot
-@@ -58,0 +64 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -58,0 +66 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.Job
-@@ -61 +67 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -61 +69 @@ import kotlinx.coroutines.flow.WhileSubscribed
 -import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.filterIsInstance
-@@ -64,0 +71 @@ import kotlinx.coroutines.flow.stateIn
+@@ -64,0 +73 @@ import kotlinx.coroutines.flow.stateIn
 +import kotlinx.coroutines.flow.shareIn
-@@ -76 +83 @@ class TransactionDetailVM(
+@@ -76 +85 @@ class TransactionDetailVM(
 -    private val flipTransactionBookmark: FlipTransactionBookmarkUseCase,
 +    private val setTransactionBookmark: SetTransactionBookmarkUseCase,
-@@ -78,0 +86 @@ class TransactionDetailVM(
+@@ -78,0 +88 @@ class TransactionDetailVM(
 +    private val sourceEntryId: String,
-@@ -80 +88 @@ class TransactionDetailVM(
+@@ -80 +90 @@ class TransactionDetailVM(
 -    val log = loggableNot("TransactionDetailVM")
 +    private var bookmarkJob: Job? = null
-@@ -83,2 +91,2 @@ class TransactionDetailVM(
+@@ -83,2 +93,2 @@ class TransactionDetailVM(
 -            .observe(transactionDetailArgs.transactionId)
 -            .stateIn(
 +            .observe(transactionDetailArgs.transactionId, transactionDetailArgs.accountKeyId)
 +            .shareIn(
-@@ -86,2 +94,2 @@ class TransactionDetailVM(
+@@ -86,2 +96,2 @@ class TransactionDetailVM(
 -                started = SharingStarted.WhileSubscribed(),
 -                initialValue = null
 +                started = SharingStarted.WhileSubscribed(replayExpirationMillis = 0),
 +                replay = 1,
-@@ -93,3 +101,27 @@ class TransactionDetailVM(
+@@ -93,3 +103,27 @@ class TransactionDetailVM(
 -            .filterNotNull()
 -            .mapLatest { transaction ->
 -                var info = createTransactionInfoState(transaction)
@@ -90535,9 +90715,9 @@ index 00fe60557..bebc755af 100644
 +                }
 +                val refresh = retry ?: transaction.swap?.settlementCheckButton(transaction.reloadHandle)
 +                val support = createSwapSupportButton(transaction)
-@@ -96,0 +129 @@ class TransactionDetailVM(
+@@ -96,0 +131 @@ class TransactionDetailVM(
 +                    explorerLinks = createExplorerLinks(transaction),
-@@ -100,22 +133,17 @@ class TransactionDetailVM(
+@@ -100,22 +135,18 @@ class TransactionDetailVM(
 -                    primaryButton = createPrimaryButtonState(transaction),
 -                    secondaryButton = createSecondaryButtonState(transaction),
 -                    bookmarkButton =
@@ -90560,7 +90740,8 @@ index 00fe60557..bebc755af 100644
 -                    infoFooter =
 -                        stringRes(R.string.deposits_info)
 -                            .takeIf { transaction.swap?.status?.status == PENDING }
-+                    primaryButton = refresh ?: createPrimaryButtonState(transaction, support),
++                    primaryButton =
++                        refresh ?: transaction.primaryButton(support, ::onSaveAddressClick, ::onSendAgainClick),
 +                    secondaryButton = if (refresh != null) support else createSecondaryButtonState(transaction),
 +                    bookmarkButton = mapper.createBookmarkButton(transaction.metadata.isBookmarked) {
 +                        onBookmarkClick(transaction)
@@ -90577,12 +90758,12 @@ index 00fe60557..bebc755af 100644
 +                                sendSwap?.statusRow?.status == PENDING && !sendSwap.statusRow.fundingNotSubmitted
 +                        }
 +                    }
-@@ -125 +153,3 @@ class TransactionDetailVM(
+@@ -125 +156,3 @@ class TransactionDetailVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +                started = SharingStarted.WhileSubscribed(
 +                    ANDROID_STATE_FLOW_TIMEOUT, replayExpiration = kotlin.time.Duration.ZERO
 +                ),
-@@ -132,3 +162,5 @@ class TransactionDetailVM(
+@@ -132,3 +165,5 @@ class TransactionDetailVM(
 -                val transaction = transaction.filterNotNull().first()
 -                if (transaction.transaction.memoCount > 0) {
 -                    markTxMemoAsRead(transactionDetailArgs.transactionId)
@@ -90591,7 +90772,7 @@ index 00fe60557..bebc755af 100644
 +                val token = transaction.metadata.bookmarkWriteToken
 +                if (transaction.transaction.memoCount > 0 && accountUuid != null && token != null) {
 +                    markTxMemoAsRead(transactionDetailArgs.transactionId, accountUuid, token)
-@@ -162,2 +194,29 @@ class TransactionDetailVM(
+@@ -162,2 +197,29 @@ class TransactionDetailVM(
 -    private fun onAddOrEditNoteClick() {
 -        navigationRouter.forward(TransactionNote(transactionDetailArgs.transactionId))
 +    private fun createExplorerLinks(data: DetailedTransactionData): List<TransactionExplorerLink> {
@@ -90623,9 +90804,9 @@ index 00fe60557..bebc755af 100644
 +            testnet = testnet,
 +            router = navigationRouter
 +        )
-@@ -168 +226,0 @@ class TransactionDetailVM(
+@@ -168 +229,0 @@ class TransactionDetailVM(
 -        log("createTransactionInfoState ${transaction.transaction}")
-@@ -176,0 +235,13 @@ class TransactionDetailVM(
+@@ -176,0 +238,13 @@ class TransactionDetailVM(
 +                        val saved = transaction.swap.savedMetadata ?: transaction.metadata.swapMetadata
 +                        val statusOverride = saved?.outgoingStatus(
 +                            transaction.transaction,
@@ -90639,7 +90820,7 @@ index 00fe60557..bebc755af 100644
 +                            destinationAsset = transaction.swap.destinationAsset,
 +                            savedMetadata = transaction.swap.savedMetadata,
 +                        )
-@@ -178,8 +249,13 @@ class TransactionDetailVM(
+@@ -178,8 +252,13 @@ class TransactionDetailVM(
 -                            status = transaction.swap.status?.status,
 -                            message = getSwapMessage.getMessage(transaction.swap.status),
 -                            quoteHeader =
@@ -90661,11 +90842,11 @@ index 00fe60557..bebc755af 100644
 +                            }?.executedAmountOut?.let {
 +                                stringResByCurrencyNumber(it, saved.destination.tokenTicker, minDecimals = 0)
 +                            },
-@@ -191,2 +267 @@ class TransactionDetailVM(
+@@ -191,2 +270 @@ class TransactionDetailVM(
 -                                transaction.metadata.swapMetadata
 -                                    ?.totalFees
 +                                transaction.transaction.fee
-@@ -200,8 +275,2 @@ class TransactionDetailVM(
+@@ -200,8 +278,2 @@ class TransactionDetailVM(
 -                            refundedAmount =
 -                                transaction.swap.status
 -                                    ?.refundedFormatted
@@ -90676,11 +90857,11 @@ index 00fe60557..bebc755af 100644
 -                                    },
 +                            refundedAmount = (saved?.observedRefundAmount ?: transaction.swap.status?.positiveRefund)
 +                                ?.let { stringResByCurrencyNumber(amount = it, ticker = CURRENCY_TICKER) },
-@@ -211,3 +279,0 @@ class TransactionDetailVM(
+@@ -211,3 +282,0 @@ class TransactionDetailVM(
 -                            onDepositAddressClick = {
 -                                onCopyToClipboard(transaction.recipient?.address.orEmpty())
 -                            },
-@@ -227,0 +294,10 @@ class TransactionDetailVM(
+@@ -227,0 +297,10 @@ class TransactionDetailVM(
 +                            donationBasisZec = transaction.transaction.fee?.let { fee ->
 +                                (transaction.transaction.amount - fee).value
 +                                    .toBigDecimal().movePointLeft(ZEC_DECIMAL_PLACES)
@@ -90691,7 +90872,7 @@ index 00fe60557..bebc755af 100644
 +                                            co.electriccoin.zcash.ui.common.model.SwapStatus.SUCCESS
 +                                    }?.toPlainString()
 +                            },
-@@ -370,16 +446,10 @@ class TransactionDetailVM(
+@@ -370,42 +449,6 @@ class TransactionDetailVM(
 -    private fun createPrimaryButtonState(data: DetailedTransactionData): ButtonState? {
 -        val supportButton =
 -            getSwapMessage.getButton(data.swap?.status) {
@@ -90708,37 +90889,46 @@ index 00fe60557..bebc755af 100644
 -                    reloadHandle = data.reloadHandle
 -                )
 -            }
+-
+-            data.swap != null -> {
+-                null
+-            }
+-
+-            data.contact == null -> {
+-                if (data.transaction is SendTransaction) {
+-                    ButtonState(
+-                        text = stringRes(R.string.transactionHistory_saveAddress),
+-                        onClick = { onSaveAddressClick(data) }
+-                    )
+-                } else {
+-                    null
+-                }
+-            }
+-
+-            else -> {
+-                if (data.transaction is SendTransaction) {
+-                    ButtonState(
+-                        text = stringRes(R.string.transactionHistory_sendAgain),
+-                        onClick = { onSendAgainClick(data) }
+-                    )
+-                } else {
+-                    null
+-                }
+-            }
 +    private fun createSwapSupportButton(data: DetailedTransactionData): ButtonState? {
 +        val swap = data.swap
 +        val accountKeyId = data.transaction.accountUuid?.toStorageKeyId()
 +        if (swap == null || accountKeyId == null) return null
 +        val contactSupport: (String) -> Unit = { depositAddress ->
 +            navigationRouter.forward(SwapSupportArgs(depositAddress, accountKeyId))
-+        }
-+        return getSwapMessage.getButton(swap.status, contactSupport)
-+            ?: (swap.savedMetadata ?: data.metadata.swapMetadata)?.savedSwapSupportButton(contactSupport)
-+    }
-@@ -387,3 +457,4 @@ class TransactionDetailVM(
--            data.swap != null -> {
--                null
--            }
-+    private fun createPrimaryButtonState(data: DetailedTransactionData, support: ButtonState?): ButtonState? =
-+        when {
-+            data.swap != null -> support
-+            !data.isContactKnown -> null
-@@ -392 +463 @@ class TransactionDetailVM(
--                if (data.transaction is SendTransaction) {
-+                if (data.transaction is SendTransaction && data.recipient != null) {
-@@ -403 +474 @@ class TransactionDetailVM(
--                if (data.transaction is SendTransaction) {
-+                if (data.canSendAgain) {
-@@ -413,5 +483,0 @@ class TransactionDetailVM(
+@@ -413,4 +456,2 @@ class TransactionDetailVM(
 -    }
 -
 -    private fun onContactSupport(depositAddress: String) {
 -        navigationRouter.forward(SwapSupportArgs(depositAddress))
--    }
-@@ -420,2 +486,5 @@ class TransactionDetailVM(
++        return getSwapMessage.getButton(swap.status, contactSupport)
++            ?: (swap.savedMetadata ?: data.metadata.swapMetadata)?.savedSwapSupportButton(contactSupport)
+@@ -420,2 +461,5 @@ class TransactionDetailVM(
 -        fun createAddNoteButtonState() =
 -            ButtonState(
 +        fun createAddNoteButtonState(): ButtonState? {
@@ -90746,19 +90936,31 @@ index 00fe60557..bebc755af 100644
 +            val token = transaction.metadata.bookmarkWriteToken
 +            if (accountUuid == null || token == null) return null
 +            return ButtonState(
-@@ -428 +497,5 @@ class TransactionDetailVM(
+@@ -428 +472,5 @@ class TransactionDetailVM(
 -                onClick = ::onAddOrEditNoteClick
 +                onClick = {
 +                    navigationRouter.forward(
 +                        TransactionNote(transactionDetailArgs.transactionId, accountUuid.toStorageKeyId(), token)
 +                    )
 +                }
-@@ -429,0 +503 @@ class TransactionDetailVM(
+@@ -429,0 +478 @@ class TransactionDetailVM(
 +        }
-@@ -450 +524 @@ class TransactionDetailVM(
+@@ -443,3 +492,8 @@ class TransactionDetailVM(
+-    private fun onSaveAddressClick(transaction: DetailedTransactionData) {
+-        transaction.recipient?.let {
+-            navigationRouter.forward(AddZashiABContactArgs(it.address))
++    private fun onSaveAddressClick(rendered: DetailedTransactionData) {
++        val address = rendered.recipient?.address ?: return
++        viewModelScope.launch {
++            navigationRouter.commitFrom(sourceEntryId) {
++                val current = (transaction.replayCache.lastOrNull() as? TransactionDetailRead.Ready)?.details
++                    ?: return@commitFrom null
++                current.saveAddressCommand(rendered, address)
++            }
+@@ -450 +504 @@ class TransactionDetailVM(
 -        viewModelScope.launch { sendTransactionAgain(transaction) }
 +        viewModelScope.launch { sendTransactionAgain(transaction, sourceEntryId) }
-@@ -520,12 +594,15 @@ class TransactionDetailVM(
+@@ -520,12 +574,15 @@ class TransactionDetailVM(
 -                            if (transaction is SendTransaction.Failed) {
 -                                when (data.metadata.swapMetadata.mode) {
 -                                    EXACT_INPUT -> stringRes(R.string.swapStatus_swapFailed)
@@ -90786,35 +90988,34 @@ index 00fe60557..bebc755af 100644
 +                                                R.string.swapStatus_swapping
 +                                            }
 +                                        )
-@@ -533 +610 @@ class TransactionDetailVM(
+@@ -533 +590 @@ class TransactionDetailVM(
 -                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
 +                                        INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
-@@ -535 +612,2 @@ class TransactionDetailVM(
+@@ -535 +592,2 @@ class TransactionDetailVM(
 -                                            SUCCESS -> stringRes(R.string.swapStatus_swapped)
 +                                        SUCCESS -> stringRes(R.string.swapStatus_swapped)
 +                                        PAYMENT_SHORTFALL -> stringRes(R.string.private_payment_shortfall)
-@@ -537 +615 @@ class TransactionDetailVM(
+@@ -537 +595 @@ class TransactionDetailVM(
 -                                            REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
 +                                        REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
-@@ -539 +617 @@ class TransactionDetailVM(
+@@ -539 +597 @@ class TransactionDetailVM(
 -                                            FAILED -> stringRes(R.string.swapStatus_swapFailed)
 +                                        FAILED -> stringRes(R.string.swapStatus_swapFailed)
-@@ -541,2 +619 @@ class TransactionDetailVM(
+@@ -541,2 +599 @@ class TransactionDetailVM(
 -                                            EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
 -                                        }
 +                                        EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
-@@ -543,0 +621 @@ class TransactionDetailVM(
+@@ -543,0 +601,5 @@ class TransactionDetailVM(
 +                                }
-@@ -545,4 +623,3 @@ class TransactionDetailVM(
++
++                                EXACT_OUTPUT -> {
++                                    when (swapStatus) {
++                                        PROCESSING -> stringRes(R.string.swapStatus_paying)
+@@ -545,4 +607,7 @@ class TransactionDetailVM(
 -                                    EXACT_OUTPUT -> {
 -                                        when (data.metadata.swapMetadata.status) {
 -                                            PROCESSING,
 -                                            PENDING -> stringRes(R.string.swapStatus_paying)
-+                                EXACT_OUTPUT -> {
-+                                    when (swapStatus) {
-+                                        PROCESSING -> stringRes(R.string.swapStatus_paying)
-@@ -550 +627,7 @@ class TransactionDetailVM(
--                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
 +                                        PENDING -> stringRes(
 +                                            if (saved.fundingNotSubmitted) {
 +                                                R.string.private_swap_funding_not_sent
@@ -90822,31 +91023,32 @@ index 00fe60557..bebc755af 100644
 +                                                R.string.swapStatus_paying
 +                                            }
 +                                        )
-@@ -552 +635 @@ class TransactionDetailVM(
--                                            SUCCESS -> stringRes(R.string.swapStatus_paid)
+@@ -550 +615 @@ class TransactionDetailVM(
+-                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
 +                                        INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
-@@ -554 +637,2 @@ class TransactionDetailVM(
--                                            REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
+@@ -552 +617,2 @@ class TransactionDetailVM(
+-                                            SUCCESS -> stringRes(R.string.swapStatus_paid)
 +                                        SUCCESS -> stringRes(R.string.swapStatus_paid)
 +                                        PAYMENT_SHORTFALL -> stringRes(R.string.private_payment_shortfall)
-@@ -556 +640 @@ class TransactionDetailVM(
--                                            FAILED -> stringRes(R.string.swapStatus_paymentFailed)
+@@ -554 +620 @@ class TransactionDetailVM(
+-                                            REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
 +                                        REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
-@@ -558,3 +642 @@ class TransactionDetailVM(
+@@ -556 +622 @@ class TransactionDetailVM(
+-                                            FAILED -> stringRes(R.string.swapStatus_paymentFailed)
++                                        FAILED -> stringRes(R.string.swapStatus_paymentFailed)
+@@ -558,2 +624 @@ class TransactionDetailVM(
 -                                            EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
 -                                        }
--                                    }
-+                                        FAILED -> stringRes(R.string.swapStatus_paymentFailed)
-@@ -562,2 +644 @@ class TransactionDetailVM(
++                                        EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
+@@ -560,0 +626 @@ class TransactionDetailVM(
++                                }
+@@ -562,3 +628,2 @@ class TransactionDetailVM(
 -                                    FLEX_INPUT -> {
 -                                        throw UnsupportedOperationException("FLEX_INPUT not supported")
-+                                        EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
-@@ -565,0 +647,4 @@ class TransactionDetailVM(
-+
+-                                    }
 +                                FLEX_INPUT -> {
 +                                    throw UnsupportedOperationException("FLEX_INPUT not supported")
-+                                }
-@@ -626,3 +711,9 @@ class TransactionDetailVM(
+@@ -626,3 +691,9 @@ class TransactionDetailVM(
 -    private fun onBookmarkClick() =
 -        viewModelScope.launch {
 -            flipTransactionBookmark(transactionDetailArgs.transactionId)
@@ -90859,9 +91061,47 @@ index 00fe60557..bebc755af 100644
 +                    data.transaction.id.txIdString(), !data.metadata.isBookmarked, accountUuid, token
 +                )
 +            }
-@@ -629,0 +721 @@ class TransactionDetailVM(
+@@ -629,0 +701 @@ class TransactionDetailVM(
 +    }
-@@ -630,0 +723,2 @@ class TransactionDetailVM(
+@@ -630,0 +703,40 @@ class TransactionDetailVM(
++
++private fun DetailedTransactionData.primaryButton(
++    support: ButtonState?,
++    onSaveAddress: (DetailedTransactionData) -> Unit,
++    onSendAgain: (DetailedTransactionData) -> Unit,
++): ButtonState? = when {
++    swap != null -> support
++    !isContactKnown -> null
++    contact == null -> savableRecipient()?.let {
++        ButtonState(
++            text = stringRes(R.string.transactionHistory_saveAddress),
++            onClick = { onSaveAddress(this) },
++        )
++    }
++
++    canSendAgain -> ButtonState(
++        text = stringRes(R.string.transactionHistory_sendAgain),
++        onClick = { onSendAgain(this) },
++    )
++
++    else -> null
++}
++
++private fun DetailedTransactionData.savableRecipient(): String? =
++    recipient?.address?.takeIf { transaction is SendTransaction && it == transaction.recipient }
++
++private fun DetailedTransactionData.saveAddressCommand(
++    rendered: DetailedTransactionData,
++    address: String,
++): NavigationCommand? {
++    if (transaction.id != rendered.transaction.id || transaction.accountUuid != rendered.transaction.accountUuid) {
++        return null
++    }
++    return savableRecipient()
++        ?.takeIf { isContactKnown && contact == null && swap == null }
++        ?.takeIf { it == address }
++        ?.let { NavigationCommand.Forward(listOf(AddZashiABContactArgs(it))) }
++}
 +
 +private const val ZEC_DECIMAL_PLACES = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt
@@ -119946,7 +120186,7 @@ index 000000000..f63997b4a
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt
-index 5db80f520..77bf7677a 100644
+index 5db80f520..3680ca3c0 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCaseTest.kt
 @@ -7 +7 @@ import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
@@ -120007,16 +120247,25 @@ index 5db80f520..77bf7677a 100644
 +                every { getDecommissionedHosts() } returns setOf("retired.example")
 +                every { getDefaultEndpoint() } returns fastest
 +            },
-@@ -45,0 +76,2 @@ class PersistServerSelectionUseCaseTest {
+@@ -45,0 +76,11 @@ class PersistServerSelectionUseCaseTest {
 +        every { synchronizerProvider.synchronizer } returns MutableStateFlow(synchronizer)
 +        every { synchronizerProvider.coordinatorEngine } answers { coordinatorEngine.value }
-@@ -55,2 +87,3 @@ class PersistServerSelectionUseCaseTest {
++        every { synchronizerProvider.isCurrentEngine(synchronizer) } returns true
++    }
++
++    @Test
++    fun manualValidationReturnsBusyWithNoCurrentEngine() = runTest {
++        every { synchronizerProvider.synchronizer } returns MutableStateFlow(null)
++        assertFailsWith<ServerSelectionWalletBusyException> { useCase.persistManual(endpoint) }
++        coVerify(exactly = 0) { synchronizerProvider.getSynchronizer() }
++        coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any(), any()) }
+@@ -55,2 +96,3 @@ class PersistServerSelectionUseCaseTest {
 -            coVerify(exactly = 1) { isAutomaticProvider.store(false) }
 -            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(endpoint) }
 +            coVerify(exactly = 1) {
 +                storage.storeServerSelection(WalletServerSelection(endpoint, false), 12L, null, any(), any())
 +            }
-@@ -68,2 +101,26 @@ class PersistServerSelectionUseCaseTest {
+@@ -68,2 +110,26 @@ class PersistServerSelectionUseCaseTest {
 -            coVerify(exactly = 0) { isAutomaticProvider.store(any()) }
 -            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
 +            coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any(), any()) }
@@ -120045,20 +120294,20 @@ index 5db80f520..77bf7677a 100644
 +
 +        coVerify(exactly = 1) {
 +            storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any(), any())
-@@ -70,0 +128,2 @@ class PersistServerSelectionUseCaseTest {
+@@ -70,0 +137,2 @@ class PersistServerSelectionUseCaseTest {
 +        assertFalse(transport.isRetired(synchronizer))
 +    }
-@@ -79,2 +138 @@ class PersistServerSelectionUseCaseTest {
+@@ -79,2 +147 @@ class PersistServerSelectionUseCaseTest {
 -            coVerify(exactly = 0) { isAutomaticProvider.store(any()) }
 -            coVerify(exactly = 0) { walletRepository.updateWalletEndpoint(any()) }
 +            coVerify(exactly = 0) { storage.storeServerSelection(any(), any(), any(), any(), any()) }
-@@ -90,2 +148,3 @@ class PersistServerSelectionUseCaseTest {
+@@ -90,2 +157,124 @@ class PersistServerSelectionUseCaseTest {
 -            coVerify(exactly = 1) { isAutomaticProvider.store(true) }
 -            coVerify(exactly = 1) { walletRepository.updateWalletEndpoint(fastest) }
 +            coVerify(exactly = 1) {
 +                storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any(), any())
 +            }
-@@ -92,0 +152,127 @@ class PersistServerSelectionUseCaseTest {
++        }
 +    @Test
 +    fun refusedWalletWriteIsASaveFailure() = runTest {
 +        coEvery { getAutomaticEndpoint() } returns fastest
@@ -120179,7 +120428,7 @@ index 5db80f520..77bf7677a 100644
 +        assertFailsWith<ServerSelectionWalletBusyException> { useCase.persistAutomatic() }
 +        coVerify(exactly = 0) {
 +            storage.storeServerSelection(WalletServerSelection(fastest, true), 12L, null, any(), any())
-+        }
+@@ -92,0 +282,6 @@ class PersistServerSelectionUseCaseTest {
 +
 +        val replacement = mockk<Synchronizer>()
 +        active.value = replacement
@@ -123669,15 +123918,16 @@ index 2c3089d4f..66009c54d 100644
 -    private inline fun <reified T : WalletAccount> spendable(): T = mockk<T> { every { isSpendable } returns true }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
 new file mode 100644
-index 000000000..de43ed377
+index 000000000..e679b3986
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
-@@ -0,0 +1,548 @@
+@@ -0,0 +1,586 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
 +import cash.z.ecc.android.sdk.model.TransactionId
 +import cash.z.ecc.android.sdk.model.TransactionOverview
++import cash.z.ecc.android.sdk.model.WalletAddress
 +import cash.z.ecc.android.sdk.model.Zatoshi
 +import cash.z.ecc.android.sdk.model.Zip318Kind
 +import co.electriccoin.zcash.ui.NavigationRouter
@@ -123723,6 +123973,7 @@ index 000000000..de43ed377
 +import kotlinx.coroutines.awaitCancellation
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.distinctUntilChangedBy
++import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.filterIsInstance
@@ -124007,6 +124258,42 @@ index 000000000..de43ed377
 +        assertFalse(available.isContactKnown)
 +        assertNull(available.contact)
 +        assertEquals(TransactionDetailRead.Unavailable, stages.last())
++    }
++
++    @Test
++    fun detailDropsTheOldResolvedAddressWhileTheCurrentAddressWaits() = runTest {
++        val next = confirmed.copy(recipient = "next-recipient")
++        val history = MutableStateFlow<List<Transaction>?>(listOf(confirmed))
++        val oldAddress = mockk<WalletAddress>()
++        val newAddress = mockk<WalletAddress>()
++        val firstAddress = CompletableDeferred<WalletAddress>()
++        val pendingAddress = CompletableDeferred<WalletAddress>()
++        val transactions = mockk<TransactionRepository> {
++            every { observeSelectedTransactions(owner.sdkAccount.accountUuid) } returns history
++            coEvery { getMemos(any()) } returns emptyList()
++            coEvery { resolveWalletAddress(deposit) } coAnswers { firstAddress.await() }
++            coEvery { resolveWalletAddress("next-recipient") } coAnswers { pendingAddress.await() }
++        }
++        val contacts = mockk<AddressBookRepository> { every { this@mockk.contacts } returns flowOf(emptyList()) }
++        val metadata = mockk<MetadataRepository> {
++            every { observeTransactionMetadata(any()) } returns flowOf(TransactionMetadata(false, true, null, null))
++        }
++        val accounts = detailAccounts(MutableStateFlow(listOf(owner)))
++        val details = GetTransactionDetailByIdUseCase(transactions, contacts, metadata, mockk(), accounts)
++        val recipients = withContext(Dispatchers.Default) {
++            withTimeout(2_000) {
++                details.observe(id.txIdString()).filterIsInstance<TransactionDetailRead.Ready>()
++                    .map { it.details.transaction.recipient to it.details.recipient }
++                    .distinctUntilChanged()
++                    .onEach { (raw, resolved) ->
++                        if (raw == deposit && resolved == null) firstAddress.complete(oldAddress)
++                        if (resolved == oldAddress) history.value = listOf(next)
++                        if (raw == next.recipient && resolved == null) pendingAddress.complete(newAddress)
++                    }.take(4).toList()
++            }
++        }
++        assertEquals(listOf(deposit to null, deposit to oldAddress, next.recipient to null,
++            next.recipient to newAddress), recipients)
 +    }
 +
 +    private fun detailAccounts(hydrated: MutableStateFlow<List<WalletAccount>?>) = mockk<AccountDataSource> {
@@ -125818,6 +126105,56 @@ index 354e7ee0b..60c4e6d89 100644
 -                    every { require() } returns accounts.filterNotNull()
 @@ -146,0 +192 @@ class WalletOptionsVMTest {
 +            sourceEntryId = sourceEntryId,
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookLoadingLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookLoadingLayoutTest.kt
+new file mode 100644
+index 000000000..53c8f1106
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookLoadingLayoutTest.kt
+@@ -0,0 +1,44 @@
++package co.electriccoin.zcash.ui.screen.addressbook
++
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.component.ButtonState
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class AddressBookLoadingLayoutTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun recipientEntryActionsOpenWhileContactsLoad() {
++        var manualEntry = 0
++        val state = AddressBookState(
++            info = null,
++            title = stringRes(R.string.addressBook_selectRecipient),
++            items = emptyList(),
++            isLoading = true,
++            onBack = {},
++            scanButton = ButtonState(text = stringRes(R.string.addressBook_scanAddress), onClick = {}),
++            manualButton = ButtonState(text = stringRes(R.string.addressBook_manualEntry), onClick = { manualEntry++ }),
++        )
++        compose.setContent {
++            ZcashTheme { AddressBookView(state, showRecipientEntryWhileLoading = true) }
++        }
++        compose.onNodeWithTag(AddressBookTag.ADD_CONTACT).assertIsDisplayed().performClick()
++        compose.onNodeWithTag(AddressBookTag.SCAN_ENTRY).assertIsDisplayed()
++        compose.onNodeWithTag(AddressBookTag.MANUAL_ENTRY).assertIsDisplayed().performClick()
++        compose.runOnIdle { assertEquals(1, manualEntry) }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt
 index db3854016..f6ec2dc90 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/advancedsettings/AdvancedSettingsVMTest.kt
@@ -126125,10 +126462,10 @@ index 032535da4..5e3dc11c7 100644
 +            sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVMTest.kt
 new file mode 100644
-index 000000000..2911ad635
+index 000000000..c88caa073
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVMTest.kt
-@@ -0,0 +1,555 @@
+@@ -0,0 +1,583 @@
 +package co.electriccoin.zcash.ui.screen.chooseserver
 +
 +import android.content.SharedPreferences
@@ -126226,6 +126563,9 @@ index 000000000..2911ad635
 +
 +            screen.access.lock()
 +            screen.access.unlock()
++            runCurrent()
++            assertFalse(screen.state.saveButton.isLoading)
++            assertEquals(true, screen.transport.ifIdleSwitch { true })
 +            result.complete(ServerValidation.Valid)
 +            runCurrent()
 +
@@ -126236,6 +126576,30 @@ index 000000000..2911ad635
 +            screen.state.saveButton.onClick()
 +            runCurrent()
 +            screen.assertSelected(WalletServerSelection(corrected, false))
++        }
++    }
++
++    @Test
++    fun backCancelsValidationAndReleasesItsTransportLease() = runTest {
++        withScreen(PreferenceDisk(bundled, true)) { screen ->
++            val result = CompletableDeferred<ServerValidation>()
++            coEvery { screen.synchronizer.validateServerEndpoint(any(), corrected) } coAnswers { result.await() }
++            screen.enter(corrected)
++            runCurrent()
++            screen.state.saveButton.onClick()
++            runCurrent()
++            assertTrue(screen.state.saveButton.isLoading)
++            assertNull(screen.transport.ifIdleSwitch { true })
++
++            screen.state.onBack()
++            runCurrent()
++
++            verify(exactly = 1) { screen.navigation.back() }
++            assertFalse(screen.state.saveButton.isLoading)
++            assertEquals(true, screen.transport.ifIdleSwitch { true })
++            result.complete(ServerValidation.Valid)
++            runCurrent()
++            assertEquals(0, screen.disk.attempts)
 +        }
 +    }
 +
@@ -126583,6 +126947,7 @@ index 000000000..2911ad635
 +                coEvery { getSynchronizer() } returns this@Screen.synchronizer
 +                every { synchronizer } returns MutableStateFlow(this@Screen.synchronizer)
 +                every { coordinatorEngine } returns this@Screen.synchronizer
++                every { isCurrentEngine(this@Screen.synchronizer) } returns true
 +            },
 +            automaticEndpoint,
 +            transport,
@@ -138684,7 +139049,7 @@ index 000000000..db35a7bfd
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/ScannedSendRecipientTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/ScannedSendRecipientTest.kt
 new file mode 100644
-index 000000000..da0a89863
+index 000000000..854cb7b97
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/ScannedSendRecipientTest.kt
 @@ -0,0 +1,301 @@
@@ -138797,10 +139162,10 @@ index 000000000..da0a89863
 +            every { canSpend(any()) } returns true
 +        }
 +        val accounts = mockk<GetWalletAccountsUseCase> {
-+            every { require() } returns flowOf(listOf(account))
++            every { observe() } returns MutableStateFlow<List<WalletAccount>?>(listOf(account))
 +        }
 +        val addressBook = mockk<AddressBookRepository> {
-+            every { observeContactByAddress(any()) } returns flowOf(null)
++            every { contacts } returns flowOf(emptyList())
 +        }
 +        val proposals = mockk<ZashiProposalRepository>(relaxed = true) {
 +            coEvery { preparePayment(any(), any()) } returns mockk()
@@ -139293,10 +139658,10 @@ index 000000000..209c3d533
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendRecipientSelectionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendRecipientSelectionTest.kt
 new file mode 100644
-index 000000000..403a6000c
+index 000000000..216829fc2
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/send/SendRecipientSelectionTest.kt
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,268 @@
 +package co.electriccoin.zcash.ui.screen.send
 +
 +import androidx.lifecycle.SavedStateHandle
@@ -139328,7 +139693,9 @@ index 000000000..403a6000c
 +import co.electriccoin.zcash.ui.screen.addressbook.AddressBookItem
 +import co.electriccoin.zcash.ui.screen.addressbook.SelectABRecipientArgs
 +import co.electriccoin.zcash.ui.screen.addressbook.SelectABRecipientVM
++import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
 +import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
++import co.electriccoin.zcash.ui.screen.send.model.SendAddressBookState.Mode
 +import io.mockk.coEvery
 +import io.mockk.coVerify
 +import io.mockk.every
@@ -139340,6 +139707,7 @@ index 000000000..403a6000c
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withTimeoutOrNull
 +import kotlinx.serialization.json.Json
 +import kotlinx.coroutines.test.StandardTestDispatcher
@@ -139484,6 +139852,57 @@ index 000000000..403a6000c
 +            coVerify(exactly = 0) { synchronizer.validateAddress(oldAddress) }
 +        } finally {
 +            picker.viewModelScope.cancel()
++            send.viewModelScope.cancel()
++        }
++    }
++
++    @Test
++    fun addContactBelongsToTheCurrentRecipientAndVerifiedContacts() = runTest {
++        val contacts = MutableStateFlow<List<EnhancedABContact>?>(emptyList())
++        val addressBook = mockk<AddressBookRepository> { every { this@mockk.contacts } returns contacts }
++        val accounts = mockk<GetWalletAccountsUseCase> {
++            every { observe() } returns MutableStateFlow<List<WalletAccount>?>(listOf(account("Wallet", "own-address")))
++        }
++        val navigator = TestNavigator()
++        val send = SendViewModel(
++            sendEntryId = "fixture-send",
++            exchangeRateRepository = mockk(relaxed = true),
++            observeContactByAddress = ObserveContactByAddressUseCase(addressBook),
++            createProposal = mockk(),
++            observeWalletAccounts = accounts,
++            navigateToSelectRecipient = NavigateToSelectRecipientUseCase(navigator.router),
++            navigationRouter = navigator.router,
++            savedStateHandle = SavedStateHandle(),
++            validateAddress = mockk(),
++        )
++        backgroundScope.launch { send.sendAddressBookState.collect {} }
++        try {
++            send.onRecipientAddressChanged(RecipientAddressState.new("first-address", AddressType.Unified))
++            runCurrent()
++            val first = send.sendAddressBookState.value
++            assertEquals(Mode.ADD_TO_ADDRESS_BOOK, first.mode)
++
++            send.onRecipientAddressChanged(RecipientAddressState.new("second-address", AddressType.Unified))
++            first.onButtonClick()
++            runCurrent()
++            assertEquals(emptyList<NavigationCommand>(), navigator.actions)
++
++            val second = send.sendAddressBookState.value
++            assertEquals(Mode.ADD_TO_ADDRESS_BOOK, second.mode)
++            contacts.value = null
++            runCurrent()
++            assertEquals(Mode.PICK_FROM_ADDRESS_BOOK, send.sendAddressBookState.value.mode)
++            second.onButtonClick()
++            runCurrent()
++            assertEquals(emptyList<NavigationCommand>(), navigator.actions)
++
++            contacts.value = emptyList()
++            runCurrent()
++            send.sendAddressBookState.value.onButtonClick()
++            runCurrent()
++            val addSecondAddress = NavigationCommand.Forward(listOf(AddZashiABContactArgs("second-address")))
++            assertEquals(listOf<NavigationCommand>(addSecondAddress), navigator.actions)
++        } finally {
 +            send.viewModelScope.cancel()
 +        }
 +    }
@@ -145204,10 +145623,10 @@ index 000000000..2beed7535
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..26ddd2dd8
+index 000000000..6b3b02730
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,699 @@
+@@ -0,0 +1,701 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -145390,6 +145809,8 @@ index 000000000..26ddd2dd8
 +        val address = mockk<WalletAddress.Unified> { every { this@mockk.address } returns failed.recipient.orEmpty() }
 +        val withAddress = state(data(failed).copy(recipient = address))
 +        assertEquals(stringRes(R.string.transactionHistory_saveAddress), withAddress.primaryButton?.text)
++        val stale = mockk<WalletAddress.Unified> { every { this@mockk.address } returns "previous-recipient" }
++        assertNull(state(data(failed).copy(recipient = stale)).primaryButton)
 +    }
 +
 +    @Test

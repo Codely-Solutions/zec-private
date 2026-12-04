@@ -6,8 +6,10 @@ import cash.z.ecc.android.sdk.model.TransactionPool
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zip318Kind
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.mapper.savedSwapSupportButton
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
@@ -130,7 +132,8 @@ class TransactionDetailVM(
                     onBack = ::onBack,
                     info = info,
                     header = createTransactionHeaderState(transaction, info),
-                    primaryButton = refresh ?: createPrimaryButtonState(transaction, support),
+                    primaryButton =
+                        refresh ?: transaction.primaryButton(support, ::onSaveAddressClick, ::onSendAgainClick),
                     secondaryButton = if (refresh != null) support else createSecondaryButtonState(transaction),
                     bookmarkButton = mapper.createBookmarkButton(transaction.metadata.isBookmarked) {
                         onBookmarkClick(transaction)
@@ -454,34 +457,6 @@ class TransactionDetailVM(
             ?: (swap.savedMetadata ?: data.metadata.swapMetadata)?.savedSwapSupportButton(contactSupport)
     }
 
-    private fun createPrimaryButtonState(data: DetailedTransactionData, support: ButtonState?): ButtonState? =
-        when {
-            data.swap != null -> support
-            !data.isContactKnown -> null
-
-            data.contact == null -> {
-                if (data.transaction is SendTransaction && data.recipient != null) {
-                    ButtonState(
-                        text = stringRes(R.string.transactionHistory_saveAddress),
-                        onClick = { onSaveAddressClick(data) }
-                    )
-                } else {
-                    null
-                }
-            }
-
-            else -> {
-                if (data.canSendAgain) {
-                    ButtonState(
-                        text = stringRes(R.string.transactionHistory_sendAgain),
-                        onClick = { onSendAgainClick(data) }
-                    )
-                } else {
-                    null
-                }
-            }
-        }
-
     private fun createSecondaryButtonState(transaction: DetailedTransactionData): ButtonState? {
         fun createAddNoteButtonState(): ButtonState? {
             val accountUuid = transaction.transaction.accountUuid
@@ -514,9 +489,14 @@ class TransactionDetailVM(
         }
     }
 
-    private fun onSaveAddressClick(transaction: DetailedTransactionData) {
-        transaction.recipient?.let {
-            navigationRouter.forward(AddZashiABContactArgs(it.address))
+    private fun onSaveAddressClick(rendered: DetailedTransactionData) {
+        val address = rendered.recipient?.address ?: return
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId) {
+                val current = (transaction.replayCache.lastOrNull() as? TransactionDetailRead.Ready)?.details
+                    ?: return@commitFrom null
+                current.saveAddressCommand(rendered, address)
+            }
         }
     }
 
@@ -719,6 +699,44 @@ class TransactionDetailVM(
             }
         }
     }
+}
+
+private fun DetailedTransactionData.primaryButton(
+    support: ButtonState?,
+    onSaveAddress: (DetailedTransactionData) -> Unit,
+    onSendAgain: (DetailedTransactionData) -> Unit,
+): ButtonState? = when {
+    swap != null -> support
+    !isContactKnown -> null
+    contact == null -> savableRecipient()?.let {
+        ButtonState(
+            text = stringRes(R.string.transactionHistory_saveAddress),
+            onClick = { onSaveAddress(this) },
+        )
+    }
+
+    canSendAgain -> ButtonState(
+        text = stringRes(R.string.transactionHistory_sendAgain),
+        onClick = { onSendAgain(this) },
+    )
+
+    else -> null
+}
+
+private fun DetailedTransactionData.savableRecipient(): String? =
+    recipient?.address?.takeIf { transaction is SendTransaction && it == transaction.recipient }
+
+private fun DetailedTransactionData.saveAddressCommand(
+    rendered: DetailedTransactionData,
+    address: String,
+): NavigationCommand? {
+    if (transaction.id != rendered.transaction.id || transaction.accountUuid != rendered.transaction.accountUuid) {
+        return null
+    }
+    return savableRecipient()
+        ?.takeIf { isContactKnown && contact == null && swap == null }
+        ?.takeIf { it == address }
+        ?.let { NavigationCommand.Forward(listOf(AddZashiABContactArgs(it))) }
 }
 
 private const val ZEC_DECIMAL_PLACES = 8

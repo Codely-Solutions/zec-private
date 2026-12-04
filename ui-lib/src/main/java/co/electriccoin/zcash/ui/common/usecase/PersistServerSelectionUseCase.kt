@@ -102,7 +102,8 @@ class PersistServerSelectionUseCase(
         return walletTransport.whileOperating {
             if (!isStillAllowed()) return@whileOperating null
             val synchronizer =
-                walletTransport.current(synchronizerProvider) ?: throw ServerSelectionWalletBusyException()
+                walletTransport.current(synchronizerProvider, waitForInitial = false)
+                    ?: throw ServerSelectionWalletBusyException()
             if (isStillAllowed()) synchronizer.validateServerEndpoint(application, endpoint) else null
         }
     }

@@ -107,10 +107,10 @@ class ScannedSendRecipientTest {
             every { canSpend(any()) } returns true
         }
         val accounts = mockk<GetWalletAccountsUseCase> {
-            every { require() } returns flowOf(listOf(account))
+            every { observe() } returns MutableStateFlow<List<WalletAccount>?>(listOf(account))
         }
         val addressBook = mockk<AddressBookRepository> {
-            every { observeContactByAddress(any()) } returns flowOf(null)
+            every { contacts } returns flowOf(emptyList())
         }
         val proposals = mockk<ZashiProposalRepository>(relaxed = true) {
             coEvery { preparePayment(any(), any()) } returns mockk()

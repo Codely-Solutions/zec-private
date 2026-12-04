@@ -70,9 +70,13 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.withStyle
 import kotlinx.coroutines.launch
 
+private fun AddressBookState.showsBottomAction(showRecipientEntryWhileLoading: Boolean): Boolean =
+    items.isNotEmpty() || (isLoading && showRecipientEntryWhileLoading)
+
 @Composable
 fun AddressBookView(
-    state: AddressBookState
+    state: AddressBookState,
+    showRecipientEntryWhileLoading: Boolean = false,
 ) {
     val hazeState = rememberZashiFrostState()
     BlankBgScaffold(
@@ -87,7 +91,7 @@ fun AddressBookView(
             )
         },
         bottomBar = {
-            if (state.items.isNotEmpty()) {
+            if (state.showsBottomAction(showRecipientEntryWhileLoading)) {
                 AddContactBottomBar(
                     state = state,
                     modifier =

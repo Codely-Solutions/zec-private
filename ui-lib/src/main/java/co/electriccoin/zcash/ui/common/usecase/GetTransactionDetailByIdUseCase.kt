@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -146,7 +147,12 @@ class GetTransactionDetailByIdUseCase(
                 transactionFlow
                     .map { it.recipient }
                     .distinctUntilChanged()
-                    .mapLatest { address -> address?.let { transactionRepository.resolveWalletAddress(it) } }
+                    .flatMapLatest { address ->
+                        flow {
+                            emit(address to null)
+                            if (address != null) emit(address to transactionRepository.resolveWalletAddress(address))
+                        }
+                    }
 
             combine(
                 transactionFlow,
@@ -155,7 +161,7 @@ class GetTransactionDetailByIdUseCase(
                 contactFlow,
                 swapFlow,
                 recipientFlow
-            ) { transaction, memos, metadata, (contactAddress, contact), swap, recipient ->
+            ) { transaction, memos, metadata, (contactAddress, contact), swap, (resolvedAddress, recipient) ->
                 val known = (contact as? AddressBookContactRead.Known)
                     ?.takeIf { contactAddress == transaction.recipient }
                 DetailedTransactionData(
@@ -164,7 +170,7 @@ class GetTransactionDetailByIdUseCase(
                     contact = known?.contact,
                     metadata = metadata,
                     swap = swap,
-                    recipient = recipient,
+                    recipient = recipient?.takeIf { resolvedAddress == transaction.recipient },
                     reloadHandle = reloadHandle,
                     isContactKnown = known != null,
                 )

@@ -113,9 +113,9 @@ class MigrationDriveOnce(
     ): MigrationTransferState? = withIdleDrive {
         if (!stillOwns() || !permitsForeground(accountKeyId)) return@withIdleDrive null
         if (pendingMigrationTorFailureStorageProvider.readRecovery(accountKeyId) != recovery) return@withIdleDrive null
-        submissionTransport.submit(accountKeyId) { sdk ->
+        submissionTransport.withCurrentSdk(accountKeyId) { sdk ->
             val step = readMigrationDecision(sdk, accountKeyId, stillOwns)
-                ?.step as? MigrationAdvanceStep.Broadcast ?: return@submit null
+                ?.step as? MigrationAdvanceStep.Broadcast ?: return@withCurrentSdk null
             sdk.getMigrationTransferStates()?.retryBroadcastRow(step.transferId)?.takeIf {
                 recovery.permitsRetry(it) && stillOwns()
             }
@@ -206,11 +206,11 @@ class MigrationDriveOnce(
             MigrationAdvanceStep.Replan -> DriveOnceResult.Terminal
 
             is MigrationAdvanceStep.Prove -> {
-                syncRun(sdk, accountKeyId)
+                syncRun(accountKeyId)
             }
 
             MigrationAdvanceStep.Reevaluate -> {
-                syncRun(sdk, accountKeyId)
+                syncRun(accountKeyId)
             }
 
             is MigrationAdvanceStep.Broadcast -> {
@@ -266,12 +266,12 @@ class MigrationDriveOnce(
                 // reconcile, so the sweep must be a REAL sync run — a passive wait would never let
                 // the engine reach Complete in the background (review M2).
                 migrationLog("MigrationDriveOnce: all transactions sent — completion sweep sync run.")
-                syncRun(sdk, accountKeyId)
+                syncRun(accountKeyId)
             }
 
             WaitingDisposition.SURFACE_UNPROVABLE -> {
                 surfaceUnprovableBlocker(sdk, accountKeyId, states)
-                DriveOnceResult.NextWake(nextWakeDelay(sdk, peek))
+                DriveOnceResult.NextWake(lastNetworkActivity.nextWakeDelay(sdk, peek))
             }
 
             WaitingDisposition.RE_ARM -> {
@@ -280,20 +280,29 @@ class MigrationDriveOnce(
                 // real sync can. syncRun's own else-fallback (below) safely re-arms if, after
                 // syncing, there is still genuinely nothing due — no busy-loop risk. Root cause
                 // and live diagnosis: 2026-08-06 overnight stall (spec in z/wt/migration/spec/).
-                syncRun(sdk, accountKeyId)
+                syncRun(accountKeyId)
             }
         }
     }
 
     /** Syncs and proves after the post-broadcast gap, then schedules any broadcast for a later wake. */
+    private suspend fun syncRun(accountKeyId: String): DriveOnceResult =
+        submissionTransport.withCurrentSdk(accountKeyId) { currentSdk ->
+            syncWithCurrentTransport(currentSdk, accountKeyId)
+        } ?: DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
+
     @Suppress("ReturnCount") // Defer unavailable or retired engine work before entering proof.
-    private suspend fun syncRun(
+    private suspend fun syncWithCurrentTransport(
         sdk: OrchardMigrationSdk,
         accountKeyId: String,
     ): DriveOnceResult {
         val synchronizer = synchronizerProvider.synchronizer.value?.takeIf(synchronizerProvider::isCurrentEngine)
             ?: return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
-        val stillOwnsSync = { synchronizerProvider.isCurrentEngine(synchronizer) && permitsForeground(accountKeyId) }
+        val stillOwnsSync = {
+            synchronizerProvider.isCurrentEngine(synchronizer) && submissionTransport.permits(synchronizer) &&
+                permitsForeground(accountKeyId)
+        }
+        if (!stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
         val isBlocked = withTimeoutOrNull(STATUS_READ_TIMEOUT) { sdk.isSyncBlocked().firstOrNull() }
         if (isBlocked == null || !stillOwnsSync()) return DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
         if (isBlocked) {
@@ -370,7 +379,7 @@ class MigrationDriveOnce(
                 val states = sdk.getMigrationTransferStates()
                 surfaceUnprovableBlocker(sdk, accountKeyId, states, stillOwnsSync)
                 val delay = if (stillOwnsSync()) {
-                    nextWakeDelay(sdk, decision?.next)
+                    lastNetworkActivity.nextWakeDelay(sdk, decision?.next)
                 } else {
                     SKIP_RETRY_DELAY
                 }
@@ -578,15 +587,15 @@ class MigrationDriveOnce(
 
     private suspend fun submitScheduledBroadcast(attempt: ScheduledBroadcast): TransferAttemptOutcome {
         attempt.calledNative = false
-        return submissionTransport.submit(attempt.owner) { sdk ->
+        return submissionTransport.withCurrentSdk(attempt.owner) { sdk ->
             val decision = readMigrationDecision(sdk, attempt.owner, onReplan = { attempt.replanned = true })
             val step = decision?.step as? MigrationAdvanceStep.Broadcast
             if (step?.transferId != attempt.transferId || !mayBroadcastCrossing(sdk) ||
                 !permitsForeground(attempt.owner)
-            ) return@submit TransferAttemptOutcome.NothingDue
+            ) return@withCurrentSdk TransferAttemptOutcome.NothingDue
             val previous = attempt.recovery
             val row = attempt.findRowForTor(sdk)
-            if (attempt.useTor && row == null) return@submit TransferAttemptOutcome.NothingDue
+            if (attempt.useTor && row == null) return@withCurrentSdk TransferAttemptOutcome.NothingDue
             try {
                 currentCoroutineContext().ensureActive()
                 if (row != null) {
@@ -598,7 +607,7 @@ class MigrationDriveOnce(
                 currentCoroutineContext().ensureActive()
                 val quiet = attempt.recovery == null || mayBroadcastCrossing(sdk)
                 currentCoroutineContext().ensureActive()
-                if (!quiet || !permitsForeground(attempt.owner)) return@submit TransferAttemptOutcome.NothingDue
+                if (!quiet || !permitsForeground(attempt.owner)) return@withCurrentSdk TransferAttemptOutcome.NothingDue
                 attempt.calledNative = true
                 sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = attempt.useTor), useEstimatedTip = true)
                     .also { outcome ->
@@ -825,32 +834,8 @@ class MigrationDriveOnce(
         } else if (!permitsForeground(accountKeyId)) {
             DriveOnceResult.NextWake(SKIP_RETRY_DELAY)
         } else {
-            DriveOnceResult.NextWake(nextWakeDelay(sdk, decision?.next, floor))
+            DriveOnceResult.NextWake(lastNetworkActivity.nextWakeDelay(sdk, decision?.next, floor))
         }
-    }
-
-    /** Combines an already read SDK projection with the wallet's privacy quiet gap. */
-    private suspend fun nextWakeDelay(
-        sdk: OrchardMigrationSdk,
-        peek: MigrationPeek?,
-        floor: Duration = Duration.ZERO,
-    ): Duration {
-        val states = sdk.getMigrationTransferStates()
-        val est = sdk.estimatedChainTip()
-        val activity = lastNetworkActivity.latestObserved ?: lastNetworkActivity.get()
-        val delay =
-            nextWake(
-                states,
-                est,
-                sdk.estimatedSecondsPerBlock(),
-                lastActivityEpochSeconds = activity?.epochSecond,
-                privacyBufferSeconds = sdk.privacySyncBufferDuration().inWholeSeconds,
-                nowEpochSeconds = nowEpochSeconds(),
-                peek = peek,
-                nu7ActivationHeight = sdk.nu7ActivationHeight,
-            )
-        migrationLog("MigrationDriveOnce: selected the next wake (cadenceFallback=${delay == null}).")
-        return maxOf(delay ?: migrationCadence(), floor)
     }
 
     companion object {
@@ -897,6 +882,31 @@ class MigrationDriveOnce(
         private val SKIP_RETRY_DELAY = 30.seconds
     }
 }
+
+/** Combines an already read SDK projection with the wallet's privacy quiet gap. */
+private suspend fun LastNetworkActivityStorageProvider.nextWakeDelay(
+    sdk: OrchardMigrationSdk,
+    peek: MigrationPeek?,
+    floor: Duration = Duration.ZERO,
+): Duration {
+    val states = sdk.getMigrationTransferStates()
+    val est = sdk.estimatedChainTip()
+    val activity = latestObserved ?: get()
+    val delay =
+        nextWake(
+            states,
+            est,
+            sdk.estimatedSecondsPerBlock(),
+            lastActivityEpochSeconds = activity?.epochSecond,
+            privacyBufferSeconds = sdk.privacySyncBufferDuration().inWholeSeconds,
+            nowEpochSeconds = nowEpochSeconds(),
+            peek = peek,
+            nu7ActivationHeight = sdk.nu7ActivationHeight,
+        )
+    migrationLog("MigrationDriveOnce: selected the next wake (cadenceFallback=${delay == null}).")
+    return maxOf(delay ?: migrationCadence(), floor)
+}
+
 
 private class ScheduledBroadcast(val owner: String, val transferId: Long, val useTor: Boolean) {
     var replanned = false

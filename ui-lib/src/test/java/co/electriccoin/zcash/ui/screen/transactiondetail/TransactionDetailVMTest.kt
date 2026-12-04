@@ -180,6 +180,8 @@ class TransactionDetailVMTest {
         val address = mockk<WalletAddress.Unified> { every { this@mockk.address } returns failed.recipient.orEmpty() }
         val withAddress = state(data(failed).copy(recipient = address))
         assertEquals(stringRes(R.string.transactionHistory_saveAddress), withAddress.primaryButton?.text)
+        val stale = mockk<WalletAddress.Unified> { every { this@mockk.address } returns "previous-recipient" }
+        assertNull(state(data(failed).copy(recipient = stale)).primaryButton)
     }
 
     @Test

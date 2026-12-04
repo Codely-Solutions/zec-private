@@ -29,7 +29,9 @@ import co.electriccoin.zcash.ui.screen.addressbook.ADDRESS_MAX_LENGTH
 import co.electriccoin.zcash.ui.screen.addressbook.AddressBookItem
 import co.electriccoin.zcash.ui.screen.addressbook.SelectABRecipientArgs
 import co.electriccoin.zcash.ui.screen.addressbook.SelectABRecipientVM
+import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
 import co.electriccoin.zcash.ui.screen.send.model.RecipientAddressState
+import co.electriccoin.zcash.ui.screen.send.model.SendAddressBookState.Mode
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -41,6 +43,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -185,6 +188,57 @@ class SendRecipientSelectionTest {
             coVerify(exactly = 0) { synchronizer.validateAddress(oldAddress) }
         } finally {
             picker.viewModelScope.cancel()
+            send.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun addContactBelongsToTheCurrentRecipientAndVerifiedContacts() = runTest {
+        val contacts = MutableStateFlow<List<EnhancedABContact>?>(emptyList())
+        val addressBook = mockk<AddressBookRepository> { every { this@mockk.contacts } returns contacts }
+        val accounts = mockk<GetWalletAccountsUseCase> {
+            every { observe() } returns MutableStateFlow<List<WalletAccount>?>(listOf(account("Wallet", "own-address")))
+        }
+        val navigator = TestNavigator()
+        val send = SendViewModel(
+            sendEntryId = "fixture-send",
+            exchangeRateRepository = mockk(relaxed = true),
+            observeContactByAddress = ObserveContactByAddressUseCase(addressBook),
+            createProposal = mockk(),
+            observeWalletAccounts = accounts,
+            navigateToSelectRecipient = NavigateToSelectRecipientUseCase(navigator.router),
+            navigationRouter = navigator.router,
+            savedStateHandle = SavedStateHandle(),
+            validateAddress = mockk(),
+        )
+        backgroundScope.launch { send.sendAddressBookState.collect {} }
+        try {
+            send.onRecipientAddressChanged(RecipientAddressState.new("first-address", AddressType.Unified))
+            runCurrent()
+            val first = send.sendAddressBookState.value
+            assertEquals(Mode.ADD_TO_ADDRESS_BOOK, first.mode)
+
+            send.onRecipientAddressChanged(RecipientAddressState.new("second-address", AddressType.Unified))
+            first.onButtonClick()
+            runCurrent()
+            assertEquals(emptyList<NavigationCommand>(), navigator.actions)
+
+            val second = send.sendAddressBookState.value
+            assertEquals(Mode.ADD_TO_ADDRESS_BOOK, second.mode)
+            contacts.value = null
+            runCurrent()
+            assertEquals(Mode.PICK_FROM_ADDRESS_BOOK, send.sendAddressBookState.value.mode)
+            second.onButtonClick()
+            runCurrent()
+            assertEquals(emptyList<NavigationCommand>(), navigator.actions)
+
+            contacts.value = emptyList()
+            runCurrent()
+            send.sendAddressBookState.value.onButtonClick()
+            runCurrent()
+            val addSecondAddress = NavigationCommand.Forward(listOf(AddZashiABContactArgs("second-address")))
+            assertEquals(listOf<NavigationCommand>(addSecondAddress), navigator.actions)
+        } finally {
             send.viewModelScope.cancel()
         }
     }
