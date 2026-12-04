@@ -43,23 +43,27 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
                    'price check unavailable', 'no market reference for this asset'}
     seen = set()
     while True:
-        current = {node['text'].casefold() for node in state.get('nodes', []) if node.get('text')}
+        nodes = state.get('nodes', [])
+        current = {node['text'].casefold() for node in nodes if node.get('text')}
         seen.update(current & safe_labels)
-        result = market_reference_state(current)
+        on_review = 'review quote' in current or (
+            'quote details' in current and bool(current & {'confirm', 'swap anyway'})
+        )
+        on_form = not on_review and bool(current & {'get a quote', 'quote unavailable', 'edit swap', 'select token'})
+        result = None if on_form else market_reference_state(current)
         if result is not None:
             return result
         if clock() >= deadline:
             break
-        on_review = 'review quote' in current or (
-            'quote details' in current and bool(current & {'confirm', 'swap anyway'})
-        )
+        # Expanded details can fill the visible hierarchy and push the title and footer off screen.
+        can_scroll = on_review or (expansion_seconds is not None and bool(nodes) and not on_form)
         if on_review and 'quote details' in current and expansion_seconds is None:
             started = clock()
             state = action('click_text', text='Quote details')
             acknowledged = clock()
             expansion_seconds = round(acknowledged - started, 1)
             deadline = acknowledged + 22
-        elif on_review and scrolls < 3 and 'checking market price…' not in current:
+        elif can_scroll and scrolls < 3 and 'checking market price…' not in current:
             scrolls += 1
             try:
                 state = action('scroll')
@@ -70,7 +74,8 @@ def inspect_market_reference(state, action, *, clock=time.monotonic):
         else:
             state = action('snapshot')
     raise RuntimeError(f'Quote market result unavailable to the UI test (expansion_seconds={expansion_seconds}, '
-                       f'scrolls={scrolls}, controls={sorted(seen)}, last_controls={sorted(current & safe_labels)})')
+                       f'scrolls={scrolls}, controls={sorted(seen)}, last_controls={sorted(current & safe_labels)}, '
+                       f'last_nodes={len(nodes)}, returned_to_form={on_form})')
 
 
 def set_quote_tor_mode(use_tor, action, click, wait, back):
