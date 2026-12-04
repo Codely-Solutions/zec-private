@@ -4,7 +4,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.ConflictingContactException
 import co.electriccoin.zcash.ui.common.datasource.ConflictingContactField
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
-import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
@@ -77,8 +76,7 @@ internal suspend fun submitContact(
                 if (draft.chain == null) {
                     address.takeUnless { synchronizerProvider.getSynchronizer().validateAddress(it).isNotValid }
                 } else {
-                    validateSwapRecipient(address, draft.chain, allowPaymentAmount = false)
-                        .takeIf { it.isValid }?.input?.address
+                    synchronizerProvider.validatedSwapContactAddress(address, draft.chain)
                 }
             }.fold(
                 onSuccess = { checked ->

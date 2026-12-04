@@ -4,6 +4,7 @@ import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
+import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
@@ -109,6 +110,7 @@ class GiftCardContactGuardTest {
     @Test
     fun ordinaryAddressesAreSavedAndUpdatedAsBefore() =
         runTest {
+            coEvery { sdkSynchronizer.validateAddress("u1new") } returns AddressType.Unified
             assertEquals(
                 ABContactSaveResult.Saved,
                 SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)(
@@ -213,5 +215,28 @@ class GiftCardContactGuardTest {
         coEvery { sdkSynchronizer.validateAddress("accepted-native") } returns AddressType.Unified
         assertEquals(ABContactSaveResult.Saved, save(" Alias ", " accepted-native ", null))
         coVerify(exactly = 1) { addressBookRepository.saveContact("Alias", "accepted-native", null) }
+    }
+
+    @Test
+    fun explicitZcashContactsRequireSdkApprovalBeforeValidationAndWrites() = runTest {
+        val address = "u1l8xunezsvhq8fgzfl7404m450nwnd76zshscn6nfys7vyz2ywyh4cc5daaq0c7q2su5lqfh23sp7fk" +
+            "f3kt27ve5948mzpfdvckzaect2jtte308mkwlycj2u0eac077wu70vqcetkxf"
+        val zcash = SwapAssetTestFixture.blockchain("zec")
+        val validate = ValidateSwapABContactAddressUseCase(addressBookRepository, synchronizerProvider)
+        val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
+        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
+        coEvery { sdkSynchronizer.validateAddress(address) } returns AddressType.Invalid("fixture")
+
+        assertEquals(ContactAddressValidationResult.Invalid, validate(address, zcash))
+        assertEquals(ABContactSaveResult.InvalidAddress, save("Alias", address, "ZEC"))
+        assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Alias", address, "zec"))
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
+        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
+        verify { navigationRouter wasNot Called }
+
+        coEvery { sdkSynchronizer.validateAddress(address) } returns AddressType.Unified
+        assertEquals(ContactAddressValidationResult.Valid, validate("zcash:$address", zcash))
+        assertEquals(ABContactSaveResult.Saved, update(existing, "Alias", "zcash:$address", "ZEC"))
+        coVerify(exactly = 1) { addressBookRepository.updateContact(existing, "Alias", address, "ZEC") }
     }
 }

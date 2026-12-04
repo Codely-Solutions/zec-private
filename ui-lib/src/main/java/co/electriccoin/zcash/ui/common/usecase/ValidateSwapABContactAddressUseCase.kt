@@ -1,7 +1,9 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.model.SwapBlockchain
+import co.electriccoin.zcash.ui.common.model.matchesRecipient
+import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
@@ -10,6 +12,7 @@ import kotlinx.coroutines.flow.first
 
 class ValidateSwapABContactAddressUseCase(
     private val addressBookRepository: AddressBookRepository,
+    private val synchronizerProvider: SynchronizerProvider,
 ) {
     suspend operator fun invoke(
         address: String,
@@ -18,14 +21,10 @@ class ValidateSwapABContactAddressUseCase(
     ): ContactAddressValidationResult {
         if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ContactAddressValidationResult.GiftCardLink
         val ticker = blockchain?.chainTicker
-        val recipient = ticker?.let { validateSwapRecipient(address, it, allowPaymentAmount = false) }
-        val normalized = recipient?.input?.address
-        val originalAddress = exclude?.address
-        val originalChain = exclude?.contact?.chain
-        val keepsOriginal = originalChain.equals(ticker, ignoreCase = true) &&
-            (address.trim() == originalAddress || normalized == originalAddress)
+        val normalized = ticker?.let { synchronizerProvider.validatedSwapContactAddress(address, it) }
+        val keepsOriginal = normalized != null && exclude?.contact?.matchesRecipient(normalized, ticker) == true
         return when {
-            ticker == null || recipient?.isValid != true || normalized == null -> ContactAddressValidationResult.Invalid
+            ticker == null || normalized == null -> ContactAddressValidationResult.Invalid
 
             keepsOriginal -> ContactAddressValidationResult.Valid
 
@@ -33,10 +32,18 @@ class ValidateSwapABContactAddressUseCase(
                 .filterNotNull()
                 .first()
                 .any {
-                    it != exclude && it.address == normalized && it.contact.chain.equals(ticker, ignoreCase = true)
+                    it != exclude && it.contact.matchesRecipient(normalized, ticker)
                 } -> ContactAddressValidationResult.NotUnique
 
             else -> ContactAddressValidationResult.Valid
         }
+    }
+}
+
+internal suspend fun SynchronizerProvider.validatedSwapContactAddress(address: String, chain: String): String? {
+    val recipient = validateSwapRecipient(address, chain, allowPaymentAmount = false)
+    val parsed = recipient.input?.address ?: return null
+    return parsed.takeUnless {
+        chain.equals("zec", ignoreCase = true) && getSynchronizer().validateAddress(it).isNotValid
     }
 }

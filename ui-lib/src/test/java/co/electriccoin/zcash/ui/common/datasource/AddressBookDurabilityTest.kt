@@ -88,6 +88,21 @@ class AddressBookDurabilityTest {
     }
 
     @Test
+    fun aStoredShortSuiRecipientBlocksAnEquivalentNewContactWithoutChangingTheStoredSpelling() = runTest {
+        val fixture = Fixture()
+        val source = fixture.dataSource()
+        source.saveContact("Legacy", "0x1", "SUI", fixture.key)
+        val canonical = "0x${"1".padStart(64, '0')}"
+        val failure = assertFailsWith<ConflictingContactException> {
+            source.saveContact("New", canonical, "sui", fixture.key)
+        }
+        assertEquals(ConflictingContactField.ADDRESS, failure.field)
+        val contact = source.observe(fixture.key).filterNotNull().first().contacts.single()
+        source.updateContact(contact, "Renamed", contact.address, contact.chain, fixture.key)
+        assertEquals("0x1", source.observe(fixture.key).filterNotNull().first().contacts.single().address)
+    }
+
+    @Test
     fun unreadableEncryptedBookIsKeptEvenWhenALegacyBookIsPresent() = runTest {
         val fixture = Fixture()
         val unreadable = byteArrayOf(1, 2, 3)

@@ -56343,46 +56343,47 @@ index 4d388e80f..fcbd64429 100644
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt
-index 107ae9fdd..b67061469 100644
+index 107ae9fdd..ebf4efeba 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt
 @@ -3,2 +2,0 @@ package co.electriccoin.zcash.ui.common.datasource
 -import co.electriccoin.zcash.spackle.Twig
 -import co.electriccoin.zcash.spackle.io.deleteSuspend
-@@ -6,0 +5 @@ import co.electriccoin.zcash.ui.common.model.AddressBookContact
+@@ -6,0 +5,2 @@ import co.electriccoin.zcash.ui.common.model.AddressBookContact
++import co.electriccoin.zcash.ui.common.model.matchesRecipient
 +import co.electriccoin.zcash.ui.common.provider.ADDRESS_BOOK_TEMP_FILE_SUFFIX
-@@ -8,0 +8,3 @@ import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
+@@ -8,0 +9,3 @@ import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
 +import co.electriccoin.zcash.ui.common.provider.DirectorySync
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
-@@ -12 +14 @@ import kotlinx.coroutines.flow.Flow
+@@ -12 +15 @@ import kotlinx.coroutines.flow.Flow
 -import kotlinx.coroutines.flow.MutableSharedFlow
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -14 +16,4 @@ import kotlinx.coroutines.flow.distinctUntilChanged
+@@ -14 +17,4 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 -import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOn
 +import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.onStart
 +import kotlinx.coroutines.flow.update
-@@ -17,0 +23,3 @@ import kotlinx.coroutines.withContext
+@@ -17,0 +24,3 @@ import kotlinx.coroutines.withContext
 +import java.io.File
 +import java.nio.file.Files
 +import java.nio.file.LinkOption
-@@ -41,0 +50,2 @@ interface AddressBookDataSource {
+@@ -41,0 +51,2 @@ interface AddressBookDataSource {
 +
 +    suspend fun deleteAll()
-@@ -43,0 +54 @@ interface AddressBookDataSource {
+@@ -43,0 +55 @@ interface AddressBookDataSource {
 +@Suppress("TooManyFunctions")
-@@ -46 +57,3 @@ class AddressBookDataSourceImpl(
+@@ -46 +58,3 @@ class AddressBookDataSourceImpl(
 -    private val addressBookProvider: AddressBookProvider
 +    private val addressBookProvider: AddressBookProvider,
 +    private val directorySync: DirectorySync,
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -50 +63,2 @@ class AddressBookDataSourceImpl(
+@@ -50 +64,2 @@ class AddressBookDataSourceImpl(
 -    private val abUpdatePipeline = MutableSharedFlow<Pair<AddressBookKey, AddressBook?>>()
 +    private val revision = MutableStateFlow(0L)
 +    private var legacyDirectorySynced = false
-@@ -52,8 +66,5 @@ class AddressBookDataSourceImpl(
+@@ -52,8 +67,5 @@ class AddressBookDataSourceImpl(
 -    override fun observe(key: AddressBookKey) =
 -        flow {
 -            emit(null)
@@ -56396,7 +56397,7 @@ index 107ae9fdd..b67061469 100644
 +        return revision
 +            .map<Long, AddressBook?> {
 +                walletWriteAccess.write(token) { mutex.withLock { getAddressBookInternal(key) } }
-@@ -61 +72,12 @@ class AddressBookDataSourceImpl(
+@@ -61 +73,12 @@ class AddressBookDataSourceImpl(
 -        }.distinctUntilChanged()
 +            .onStart { emit(null) }
 +            .distinctUntilChanged()
@@ -56410,7 +56411,7 @@ index 107ae9fdd..b67061469 100644
 +            revision.update { it + 1 }
 +        }
 +    }
-@@ -69,7 +91,7 @@ class AddressBookDataSourceImpl(
+@@ -69,7 +92,7 @@ class AddressBookDataSourceImpl(
 -        contacts +
 -            AddressBookContact(
 -                name = name.trim(),
@@ -56425,7 +56426,7 @@ index 107ae9fdd..b67061469 100644
 +            contacts.requireUniqueFields(replacement)
 +            contacts + replacement
 +        }
-@@ -85,10 +107,8 @@ class AddressBookDataSourceImpl(
+@@ -85,10 +108,8 @@ class AddressBookDataSourceImpl(
 -        contacts.apply {
 -            set(
 -                indexOf(contact),
@@ -56444,9 +56445,9 @@ index 107ae9fdd..b67061469 100644
 +        } else {
 +            // A retry after directory sync failed can find the replacement already on disk.
 +            check(contacts.any { it.hasSameDetails(replacement) }) { "Contact changed before it could be updated" }
-@@ -95,0 +116 @@ class AddressBookDataSourceImpl(
+@@ -95,0 +117 @@ class AddressBookDataSourceImpl(
 +        contacts
-@@ -104,2 +125,6 @@ class AddressBookDataSourceImpl(
+@@ -104,2 +126,6 @@ class AddressBookDataSourceImpl(
 -                addressBookStorageProvider.getStorageFile(key)?.delete()
 -                abUpdatePipeline.emit(key to null)
 +                val target = addressBookStorageProvider.getStorageTarget(key)
@@ -56455,7 +56456,7 @@ index 107ae9fdd..b67061469 100644
 +                directorySync.sync(checkNotNull(target.parentFile))
 +                retireLegacy(addressBookStorageProvider.getLegacyUnencryptedStorageTarget())
 +                revision.update { it + 1 }
-@@ -110,27 +135,16 @@ class AddressBookDataSourceImpl(
+@@ -110,27 +136,16 @@ class AddressBookDataSourceImpl(
 -    @Suppress("ReturnCount")
 -    private suspend fun getAddressBookInternal(addressBookKey: AddressBookKey): AddressBook {
 -        suspend fun readLocalFileToAddressBook(addressBookKey: AddressBookKey): AddressBook? {
@@ -56499,7 +56500,7 @@ index 107ae9fdd..b67061469 100644
 +                } else if (!hasLegacy && !legacyDirectorySynced) {
 +                    // An earlier unlink may have landed without the legacy directory flush.
 +                    syncLegacyDirectory(legacy)
-@@ -139,7 +153,5 @@ class AddressBookDataSourceImpl(
+@@ -139,7 +154,5 @@ class AddressBookDataSourceImpl(
 -        }
 -
 -        return withContext(Dispatchers.IO) {
@@ -56512,10 +56513,10 @@ index 107ae9fdd..b67061469 100644
 +                writeToLocalStorage(book, addressBookKey)
 +                retireLegacy(legacy)
 +                book
-@@ -147 +159 @@ class AddressBookDataSourceImpl(
+@@ -147 +160 @@ class AddressBookDataSourceImpl(
 -            addressBook
 +            else -> AddressBook(lastUpdated = getTimestampNow(), contacts = emptyList())
-@@ -150,0 +163,11 @@ class AddressBookDataSourceImpl(
+@@ -150,0 +164,11 @@ class AddressBookDataSourceImpl(
 +    private fun retireLegacy(file: File) {
 +        legacyDirectorySynced = false
 +        Files.deleteIfExists(file.toPath())
@@ -56527,17 +56528,17 @@ index 107ae9fdd..b67061469 100644
 +        legacyDirectorySynced = true
 +    }
 +
-@@ -152,4 +175,2 @@ class AddressBookDataSourceImpl(
+@@ -152,4 +176,2 @@ class AddressBookDataSourceImpl(
 -        runCatching {
 -            val file = addressBookStorageProvider.getOrCreateStorageFile(key)
 -            addressBookProvider.writeAddressBookToFile(file, addressBook, key)
 -        }.onFailure { e -> Twig.warn(e) { "Failed to write address book" } }
 +        val target = addressBookStorageProvider.getStorageTarget(key)
 +        addressBookProvider.writeAddressBookToFile(target, addressBook, key)
-@@ -170 +191 @@ class AddressBookDataSourceImpl(
+@@ -170 +192 @@ class AddressBookDataSourceImpl(
 -            abUpdatePipeline.emit(key to newAddressBook)
 +            revision.update { it + 1 }
-@@ -172,0 +194,9 @@ class AddressBookDataSourceImpl(
+@@ -172,0 +195,9 @@ class AddressBookDataSourceImpl(
 +}
 +
 +private fun newContact(name: String, address: String, chain: String?) =
@@ -56547,7 +56548,7 @@ index 107ae9fdd..b67061469 100644
 +        chain = chain?.trim()?.takeIf { it.isNotEmpty() },
 +        lastUpdated = getTimestampNow(),
 +    )
-@@ -174,2 +204,15 @@ class AddressBookDataSourceImpl(
+@@ -174,2 +205,15 @@ class AddressBookDataSourceImpl(
 -    private fun getTimestampNow(): Instant =
 -        Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds())
 +internal enum class ConflictingContactField { NAME, ADDRESS }
@@ -56565,13 +56566,13 @@ index 107ae9fdd..b67061469 100644
 +    if (original?.hasSameRecipient(replacement) != true && any { it.hasSameRecipient(replacement) }) {
 +        throw ConflictingContactException(ConflictingContactField.ADDRESS)
 +    }
-@@ -176,0 +220,9 @@ class AddressBookDataSourceImpl(
+@@ -176,0 +221,9 @@ class AddressBookDataSourceImpl(
 +
 +private fun AddressBookContact.hasSameDetails(other: AddressBookContact) =
 +    name == other.name && address == other.address && chain == other.chain
 +
 +private fun AddressBookContact.hasSameRecipient(other: AddressBookContact) =
-+    address == other.address && chain.equals(other.chain, ignoreCase = true)
++    matchesRecipient(other.address, other.chain)
 +
 +private fun getTimestampNow(): Instant =
 +    Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds())
@@ -58463,12 +58464,21 @@ index 77bfd5ff3..0989f382e 100644
 -
 -private const val ACCOUNT_ID_OFFSET_MASK = 0xFFFF
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AddressBookContact.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AddressBookContact.kt
-index 57778b9b3..1e720f908 100644
+index 57778b9b3..2a89659b2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AddressBookContact.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/AddressBookContact.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.model
 +import java.security.MessageDigest
-@@ -10,0 +12,9 @@ data class AddressBookContact(
+@@ -10,0 +12,18 @@ data class AddressBookContact(
++
++internal fun AddressBookContact.matchesRecipient(otherAddress: String, otherChain: String?): Boolean {
++    if (!chain.equals(otherChain, ignoreCase = true)) return false
++    return if (chain.equals("sui", ignoreCase = true)) {
++        RecipientAddressPolicy.normalize(address, "sui") == RecipientAddressPolicy.normalize(otherAddress, "sui")
++    } else {
++        address == otherAddress
++    }
++}
 +
 +/** Identifies the exact stored record without adding its display name to navigation state. */
 +internal val AddressBookContact.navigationIdentity: String
@@ -74214,22 +74224,21 @@ index 000000000..d376fec03
 +    )
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
-index 30515d3df..a495e8845 100644
+index 30515d3df..4d5f08186 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
-@@ -3,0 +4,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -3,0 +4,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.datasource.ConflictingContactException
 +import co.electriccoin.zcash.ui.common.datasource.ConflictingContactField
 +import co.electriccoin.zcash.ui.common.model.AddressBookContact
-+import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
-@@ -16,0 +23 @@ class SaveABContactUseCase(
+@@ -16,0 +22 @@ class SaveABContactUseCase(
 +    private val synchronizerProvider: SynchronizerProvider,
-@@ -18 +25 @@ class SaveABContactUseCase(
+@@ -18 +24 @@ class SaveABContactUseCase(
 -    operator fun invoke(
 +    suspend operator fun invoke(
-@@ -22,5 +29,6 @@ class SaveABContactUseCase(
+@@ -22,5 +28,6 @@ class SaveABContactUseCase(
 -    ): ABContactSaveResult {
 -        if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ABContactSaveResult.GiftCardLinkRefused
 -        addressBookRepository.saveContact(name = name, address = address, chain = chain)
@@ -74241,7 +74250,7 @@ index 30515d3df..a495e8845 100644
 +        navigationRouter = navigationRouter,
 +    ) { accepted ->
 +        addressBookRepository.saveContact(name = accepted.name, address = accepted.address, chain = accepted.chain)
-@@ -31,0 +40,10 @@ sealed interface ABContactSaveResult {
+@@ -31,0 +39,10 @@ sealed interface ABContactSaveResult {
 +    data object InvalidAddress : ABContactSaveResult
 +
 +    data object InvalidName : ABContactSaveResult
@@ -74252,7 +74261,7 @@ index 30515d3df..a495e8845 100644
 +
 +    data object DuplicateAddress : ABContactSaveResult
 +
-@@ -40,0 +59,54 @@ sealed interface ABContactSaveResult {
+@@ -40,0 +58,53 @@ sealed interface ABContactSaveResult {
 +
 +internal data class ContactDraft(val name: String, val address: String, val chain: String?)
 +
@@ -74274,8 +74283,7 @@ index 30515d3df..a495e8845 100644
 +                if (draft.chain == null) {
 +                    address.takeUnless { synchronizerProvider.getSynchronizer().validateAddress(it).isNotValid }
 +                } else {
-+                    validateSwapRecipient(address, draft.chain, allowPaymentAmount = false)
-+                        .takeIf { it.isValid }?.input?.address
++                    synchronizerProvider.validatedSwapContactAddress(address, draft.chain)
 +                }
 +            }.fold(
 +                onSuccess = { checked ->
@@ -76004,29 +76012,29 @@ index c2513c799..3639dc831 100644
 +        name.trim() == exclude?.name -> ValidateContactNameResult.Valid
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt
-index 7bda1f0f5..9863d7e94 100644
+index 7bda1f0f5..f0f7bbc4f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCase.kt
-@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
+@@ -3,0 +4,3 @@ import co.electriccoin.zcash.ui.common.model.SwapBlockchain
++import co.electriccoin.zcash.ui.common.model.matchesRecipient
 +import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
-@@ -17,3 +18,13 @@ class ValidateSwapABContactAddressUseCase(
++import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -11,0 +15 @@ class ValidateSwapABContactAddressUseCase(
++    private val synchronizerProvider: SynchronizerProvider,
+@@ -17,3 +21,9 @@ class ValidateSwapABContactAddressUseCase(
 -    ): ContactAddressValidationResult =
 -        when {
 -            GiftCardSecretDetector.mayContainGiftCardSecret(address) -> ContactAddressValidationResult.GiftCardLink
 +    ): ContactAddressValidationResult {
 +        if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ContactAddressValidationResult.GiftCardLink
 +        val ticker = blockchain?.chainTicker
-+        val recipient = ticker?.let { validateSwapRecipient(address, it, allowPaymentAmount = false) }
-+        val normalized = recipient?.input?.address
-+        val originalAddress = exclude?.address
-+        val originalChain = exclude?.contact?.chain
-+        val keepsOriginal = originalChain.equals(ticker, ignoreCase = true) &&
-+            (address.trim() == originalAddress || normalized == originalAddress)
++        val normalized = ticker?.let { synchronizerProvider.validatedSwapContactAddress(address, it) }
++        val keepsOriginal = normalized != null && exclude?.contact?.matchesRecipient(normalized, ticker) == true
 +        return when {
-+            ticker == null || recipient?.isValid != true || normalized == null -> ContactAddressValidationResult.Invalid
++            ticker == null || normalized == null -> ContactAddressValidationResult.Invalid
 +
 +            keepsOriginal -> ContactAddressValidationResult.Valid
-@@ -24,6 +35,2 @@ class ValidateSwapABContactAddressUseCase(
+@@ -24,6 +34,2 @@ class ValidateSwapABContactAddressUseCase(
 -                .filter { it.blockchain != null }
 -                .filter {
 -                    if (exclude == null) true else it != exclude
@@ -76034,8 +76042,16 @@ index 7bda1f0f5..9863d7e94 100644
 -                    it.address == address.trim() &&
 -                        it.blockchain?.chainTicker?.lowercase() == blockchain?.chainTicker?.lowercase()
 +                .any {
-+                    it != exclude && it.address == normalized && it.contact.chain.equals(ticker, ignoreCase = true)
-@@ -33,0 +41 @@ class ValidateSwapABContactAddressUseCase(
++                    it != exclude && it.contact.matchesRecipient(normalized, ticker)
+@@ -33,0 +40,9 @@ class ValidateSwapABContactAddressUseCase(
++    }
++}
++
++internal suspend fun SynchronizerProvider.validatedSwapContactAddress(address: String, chain: String): String? {
++    val recipient = validateSwapRecipient(address, chain, allowPaymentAmount = false)
++    val parsed = recipient.input?.address ?: return null
++    return parsed.takeUnless {
++        chain.equals("zec", ignoreCase = true) && getSynchronizer().validateAddress(it).isNotValid
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ValidateZashiABContactAddressUseCase.kt
 index 856ef9db2..0890b413d 100644
@@ -105797,10 +105813,10 @@ index 04895fbcd..8e771aef3 100644
 +            walletTransport = WalletTransportAccess(),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDurabilityTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDurabilityTest.kt
 new file mode 100644
-index 000000000..754e10cb5
+index 000000000..fabbde614
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDurabilityTest.kt
-@@ -0,0 +1,254 @@
+@@ -0,0 +1,269 @@
 +package co.electriccoin.zcash.ui.common.datasource
 +
 +import android.content.Context
@@ -105888,6 +105904,21 @@ index 000000000..754e10cb5
 +        source.updateContact(alice, "Alicia", "one", "eth", fixture.key)
 +        val renamed = source.observe(fixture.key).filterNotNull().first()
 +        assertEquals(listOf("Alicia", "Bob"), renamed.contacts.map { it.name })
++    }
++
++    @Test
++    fun aStoredShortSuiRecipientBlocksAnEquivalentNewContactWithoutChangingTheStoredSpelling() = runTest {
++        val fixture = Fixture()
++        val source = fixture.dataSource()
++        source.saveContact("Legacy", "0x1", "SUI", fixture.key)
++        val canonical = "0x${"1".padStart(64, '0')}"
++        val failure = assertFailsWith<ConflictingContactException> {
++            source.saveContact("New", canonical, "sui", fixture.key)
++        }
++        assertEquals(ConflictingContactField.ADDRESS, failure.field)
++        val contact = source.observe(fixture.key).filterNotNull().first().contacts.single()
++        source.updateContact(contact, "Renamed", contact.address, contact.chain, fixture.key)
++        assertEquals("0x1", source.observe(fixture.key).filterNotNull().first().contacts.single().address)
 +    }
 +
 +    @Test
@@ -123485,10 +123516,12 @@ index f03b598db..d2ceb370e 100644
 +        wallet: WalletWriteAccess = WalletWriteAccess(),
 +    ) = GetVKUseCase(mockk<AccountDataSource> { every { allAccounts } returns accounts }, wallet)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt
-index b1db33a76..d0463b29d 100644
+index b1db33a76..5bcdd8f9d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt
-@@ -77,2 +77,15 @@ class GiftCardContactGuardTest {
+@@ -6,0 +7 @@ import co.electriccoin.zcash.ui.common.model.AddressBookContact
++import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+@@ -77,2 +78,31 @@ class GiftCardContactGuardTest {
 -    fun saveRefusesAGiftCardLinkWithoutSavingOrNavigating() {
 -        val save = SaveABContactUseCase(addressBookRepository, navigationRouter)
 +    fun saveRefusesAGiftCardLinkWithoutSavingOrNavigating() =
@@ -123506,8 +123539,7 @@ index b1db33a76..d0463b29d 100644
 +            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
 +            verify { navigationRouter wasNot Called }
 +        }
-@@ -80 +93,25 @@ class GiftCardContactGuardTest {
--        GiftCardSecretFixture.all.forEach { (name, link) ->
++
 +    @Test
 +    fun updateRefusesAGiftCardLinkWithoutSavingOrNavigating() =
 +        runTest {
@@ -123523,20 +123555,22 @@ index b1db33a76..d0463b29d 100644
 +            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
 +            verify { navigationRouter wasNot Called }
 +        }
-+
+@@ -80 +110,4 @@ class GiftCardContactGuardTest {
+-        GiftCardSecretFixture.all.forEach { (name, link) ->
 +    @Test
 +    fun ordinaryAddressesAreSavedAndUpdatedAsBefore() =
 +        runTest {
-+            assertEquals(
++            coEvery { sdkSynchronizer.validateAddress("u1new") } returns AddressType.Unified
+@@ -82,3 +115,4 @@ class GiftCardContactGuardTest {
+-                ABContactSaveResult.GiftCardLinkRefused,
+-                save(name = "Card", address = link, chain = null),
+-                name
 +                ABContactSaveResult.Saved,
 +                SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)(
 +                    name = "A", address = "u1new", chain = null
 +                )
-+            )
-@@ -82,3 +119,7 @@ class GiftCardContactGuardTest {
--                ABContactSaveResult.GiftCardLinkRefused,
--                save(name = "Card", address = link, chain = null),
--                name
+@@ -85,0 +120,33 @@ class GiftCardContactGuardTest {
++            assertEquals(
 +                ABContactSaveResult.Saved,
 +                UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)(
 +                    contact = existing,
@@ -123544,20 +123578,16 @@ index b1db33a76..d0463b29d 100644
 +                    address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
 +                    chain = "btc"
 +                )
-@@ -85,0 +127,6 @@ class GiftCardContactGuardTest {
++            )
 +
 +            coVerify(exactly = 1) { addressBookRepository.saveContact("A", "u1new", null) }
 +            coVerify(exactly = 1) {
 +                addressBookRepository.updateContact(existing, "B", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc")
 +            }
 +            verify(exactly = 2) { navigationRouter.back() }
-@@ -87,3 +133,0 @@ class GiftCardContactGuardTest {
--        verify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
--        verify { navigationRouter wasNot Called }
--    }
-@@ -92,2 +136,16 @@ class GiftCardContactGuardTest {
--    fun updateRefusesAGiftCardLinkWithoutSavingOrNavigating() {
--        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter)
++        }
++
++    @Test
 +    fun invalidNetworkAddressesCannotBeSavedOrUpdated() =
 +        runTest {
 +            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
@@ -123573,14 +123603,13 @@ index b1db33a76..d0463b29d 100644
 +            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
 +            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
 +            verify { navigationRouter wasNot Called }
-+        }
-@@ -95,5 +153,22 @@ class GiftCardContactGuardTest {
--        GiftCardSecretFixture.all.forEach { (name, link) ->
--            assertEquals(
--                ABContactSaveResult.GiftCardLinkRefused,
--                update(contact = existing, name = "Card", address = link, chain = "btc"),
--                name
-+    @Test
+@@ -87,3 +153,0 @@ class GiftCardContactGuardTest {
+-        verify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
+-        verify { navigationRouter wasNot Called }
+-    }
+@@ -92,2 +156,12 @@ class GiftCardContactGuardTest {
+-    fun updateRefusesAGiftCardLinkWithoutSavingOrNavigating() {
+-        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter)
 +    fun savesAndUpdatesParsedPaymentUriAddresses() =
 +        runTest {
 +            val btc = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
@@ -123593,7 +123622,12 @@ index b1db33a76..d0463b29d 100644
 +            coVerify(exactly = 1) { addressBookRepository.updateContact(existing, "Synthetic EVM", evm, "eth") }
 +            verify(exactly = 2) { navigationRouter.back() }
 +        }
-+
+@@ -95,5 +169,8 @@ class GiftCardContactGuardTest {
+-        GiftCardSecretFixture.all.forEach { (name, link) ->
+-            assertEquals(
+-                ABContactSaveResult.GiftCardLinkRefused,
+-                update(contact = existing, name = "Card", address = link, chain = "btc"),
+-                name
 +    @Test
 +    fun amountBearingPaymentUrisCannotBeSavedOrUpdated() =
 +        runTest {
@@ -123602,7 +123636,7 @@ index b1db33a76..d0463b29d 100644
 +            val requests = listOf(
 +                "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=1" to "btc",
 +                "ethereum:0x1111111111111111111111111111111111111111@1?value=1e18" to "eth"
-@@ -100,0 +176,20 @@ class GiftCardContactGuardTest {
+@@ -100,0 +178,20 @@ class GiftCardContactGuardTest {
 +            requests.forEach { (request, chain) ->
 +                assertEquals(ABContactSaveResult.InvalidAddress, save("Synthetic", request, chain))
 +                assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Synthetic", request, chain))
@@ -123623,10 +123657,28 @@ index b1db33a76..d0463b29d 100644
 +        coVerify(exactly = 1) { addressBookRepository.updateContact(legacy, "Renamed", "0x1", "sui") }
 +        coVerify(exactly = 1) {
 +            addressBookRepository.updateContact(legacy, "Renamed", "0x${"2".padStart(64, '0')}", "sui")
-@@ -102,2 +196,0 @@ class GiftCardContactGuardTest {
+@@ -102 +199,14 @@ class GiftCardContactGuardTest {
 -        verify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
--        verify { navigationRouter wasNot Called }
-@@ -107,14 +200,12 @@ class GiftCardContactGuardTest {
++    }
++
++    @Test
++    fun rejectsInvalidNamesAndNativeRecipientsBeforeContactWrites() = runTest {
++        val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
++        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
++        coEvery { sdkSynchronizer.validateAddress("invalid-native") } returns AddressType.Invalid("fixture")
++
++        assertEquals(ABContactSaveResult.InvalidName, save("   ", "invalid-native", null))
++        assertEquals(ABContactSaveResult.InvalidName, update(existing, "x".repeat(33), "invalid-native", null))
++        assertEquals(ABContactSaveResult.InvalidAddress, save("Alias", "invalid-native", null))
++        assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Alias", "invalid-native", null))
++        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
++        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
+@@ -103,0 +214,4 @@ class GiftCardContactGuardTest {
++
++        coEvery { sdkSynchronizer.validateAddress("accepted-native") } returns AddressType.Unified
++        assertEquals(ABContactSaveResult.Saved, save(" Alias ", " accepted-native ", null))
++        coVerify(exactly = 1) { addressBookRepository.saveContact("Alias", "accepted-native", null) }
+@@ -107,14 +221,15 @@ class GiftCardContactGuardTest {
 -    fun ordinaryAddressesAreSavedAndUpdatedAsBefore() {
 -        assertEquals(
 -            ABContactSaveResult.Saved,
@@ -123641,25 +123693,29 @@ index b1db33a76..d0463b29d 100644
 -                chain = "btc"
 -            )
 -        )
-+    fun rejectsInvalidNamesAndNativeRecipientsBeforeContactWrites() = runTest {
++    fun explicitZcashContactsRequireSdkApprovalBeforeValidationAndWrites() = runTest {
++        val address = "u1l8xunezsvhq8fgzfl7404m450nwnd76zshscn6nfys7vyz2ywyh4cc5daaq0c7q2su5lqfh23sp7fk" +
++            "f3kt27ve5948mzpfdvckzaect2jtte308mkwlycj2u0eac077wu70vqcetkxf"
++        val zcash = SwapAssetTestFixture.blockchain("zec")
++        val validate = ValidateSwapABContactAddressUseCase(addressBookRepository, synchronizerProvider)
 +        val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
 +        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
-+        coEvery { sdkSynchronizer.validateAddress("invalid-native") } returns AddressType.Invalid("fixture")
++        coEvery { sdkSynchronizer.validateAddress(address) } returns AddressType.Invalid("fixture")
 +
-+        assertEquals(ABContactSaveResult.InvalidName, save("   ", "invalid-native", null))
-+        assertEquals(ABContactSaveResult.InvalidName, update(existing, "x".repeat(33), "invalid-native", null))
-+        assertEquals(ABContactSaveResult.InvalidAddress, save("Alias", "invalid-native", null))
-+        assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Alias", "invalid-native", null))
++        assertEquals(ContactAddressValidationResult.Invalid, validate(address, zcash))
++        assertEquals(ABContactSaveResult.InvalidAddress, save("Alias", address, "ZEC"))
++        assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Alias", address, "zec"))
 +        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
 +        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
 +        verify { navigationRouter wasNot Called }
-@@ -122,3 +213,3 @@ class GiftCardContactGuardTest {
+@@ -122,3 +237,4 @@ class GiftCardContactGuardTest {
 -        verify(exactly = 1) { addressBookRepository.saveContact("A", "u1new", null) }
 -        verify(exactly = 1) { addressBookRepository.updateContact(existing, "B", "bc1qordinary", "btc") }
 -        verify(exactly = 2) { navigationRouter.back() }
-+        coEvery { sdkSynchronizer.validateAddress("accepted-native") } returns AddressType.Unified
-+        assertEquals(ABContactSaveResult.Saved, save(" Alias ", " accepted-native ", null))
-+        coVerify(exactly = 1) { addressBookRepository.saveContact("Alias", "accepted-native", null) }
++        coEvery { sdkSynchronizer.validateAddress(address) } returns AddressType.Unified
++        assertEquals(ContactAddressValidationResult.Valid, validate("zcash:$address", zcash))
++        assertEquals(ABContactSaveResult.Saved, update(existing, "Alias", "zcash:$address", "ZEC"))
++        coVerify(exactly = 1) { addressBookRepository.updateContact(existing, "Alias", address, "ZEC") }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/KeystoneDecoderSessionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/KeystoneDecoderSessionTest.kt
 new file mode 100644
 index 000000000..3e767b896
@@ -128886,23 +128942,28 @@ index 6bdf30543..42c944949 100644
 +            coEvery { metadataRepository.setTxBookmark("tx1", true, account, 0) } returns true
 +            assertTrue(useCase("tx1", true, account, 0))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
-index 9e55e6f64..391854493 100644
+index 9e55e6f64..e22d67ffa 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
-@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretFixture
+@@ -4,0 +5 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
++import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -7,0 +9 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretFixture
 +import io.mockk.coVerify
-@@ -28 +29 @@ class ValidateSwapABContactAddressUseCaseTest {
+@@ -28 +30 @@ class ValidateSwapABContactAddressUseCaseTest {
 -                    address = "bc1qexisting",
 +                    address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
-@@ -48,0 +50 @@ class ValidateSwapABContactAddressUseCaseTest {
+@@ -40 +42 @@ class ValidateSwapABContactAddressUseCaseTest {
+-    private val validate = ValidateSwapABContactAddressUseCase(addressBookRepository = addressBookRepository)
++    private val validate = ValidateSwapABContactAddressUseCase(addressBookRepository, mockk<SynchronizerProvider>())
+@@ -48,0 +51 @@ class ValidateSwapABContactAddressUseCaseTest {
 +            coVerify(exactly = 0) { addressBookRepository.contacts }
-@@ -54,2 +56,3 @@ class ValidateSwapABContactAddressUseCaseTest {
+@@ -54,2 +57,3 @@ class ValidateSwapABContactAddressUseCaseTest {
 -            assertEquals(ContactAddressValidationResult.Valid, validate("bc1qnew", btc))
 -            assertEquals(ContactAddressValidationResult.NotUnique, validate("bc1qexisting", btc))
 +            assertEquals(ContactAddressValidationResult.Valid, validate("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", btc))
 +            assertEquals(ContactAddressValidationResult.NotUnique, validate(existing.address, btc))
 +            assertEquals(ContactAddressValidationResult.Valid, validate(existing.address, btc, exclude = existing))
-@@ -56,0 +60,56 @@ class ValidateSwapABContactAddressUseCaseTest {
+@@ -56,0 +61,65 @@ class ValidateSwapABContactAddressUseCaseTest {
 +
 +    @Test
 +    fun keepingTheOriginalRecipientPermitsRenamingALegacyDuplicate() = runTest {
@@ -128922,6 +128983,15 @@ index 9e55e6f64..391854493 100644
 +
 +        assertEquals(ContactAddressValidationResult.NotUnique, validate(legacy.address, sui))
 +        assertEquals(ContactAddressValidationResult.Valid, validate(legacy.address, sui, exclude = legacy))
++    }
++
++    @Test
++    fun aStoredShortRecipientBlocksItsCanonicalDuplicate() = runTest {
++        val sui = SwapAssetTestFixture.blockchain("sui")
++        val legacy = existing.copy(contact = existing.contact.copy(address = "0x1", chain = "SUI"), blockchain = sui)
++        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(legacy))
++
++        assertEquals(ContactAddressValidationResult.NotUnique, validate("0x${"1".padStart(64, '0')}", sui))
 +    }
 +
 +    @Test

@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.datasource
 
 import co.electriccoin.zcash.ui.common.model.AddressBook
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
+import co.electriccoin.zcash.ui.common.model.matchesRecipient
 import co.electriccoin.zcash.ui.common.provider.ADDRESS_BOOK_TEMP_FILE_SUFFIX
 import co.electriccoin.zcash.ui.common.provider.AddressBookProvider
 import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
@@ -222,7 +223,7 @@ private fun AddressBookContact.hasSameDetails(other: AddressBookContact) =
     name == other.name && address == other.address && chain == other.chain
 
 private fun AddressBookContact.hasSameRecipient(other: AddressBookContact) =
-    address == other.address && chain.equals(other.chain, ignoreCase = true)
+    matchesRecipient(other.address, other.chain)
 
 private fun getTimestampNow(): Instant =
     Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds())

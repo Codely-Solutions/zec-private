@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretFixture
@@ -38,7 +39,7 @@ class ValidateSwapABContactAddressUseCaseTest {
             every { contacts } returns MutableStateFlow(listOf(existing))
         }
 
-    private val validate = ValidateSwapABContactAddressUseCase(addressBookRepository = addressBookRepository)
+    private val validate = ValidateSwapABContactAddressUseCase(addressBookRepository, mockk<SynchronizerProvider>())
 
     @Test
     fun giftCardLinkIsRejected() =
@@ -76,6 +77,15 @@ class ValidateSwapABContactAddressUseCaseTest {
 
         assertEquals(ContactAddressValidationResult.NotUnique, validate(legacy.address, sui))
         assertEquals(ContactAddressValidationResult.Valid, validate(legacy.address, sui, exclude = legacy))
+    }
+
+    @Test
+    fun aStoredShortRecipientBlocksItsCanonicalDuplicate() = runTest {
+        val sui = SwapAssetTestFixture.blockchain("sui")
+        val legacy = existing.copy(contact = existing.contact.copy(address = "0x1", chain = "SUI"), blockchain = sui)
+        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(legacy))
+
+        assertEquals(ContactAddressValidationResult.NotUnique, validate("0x${"1".padStart(64, '0')}", sui))
     }
 
     @Test

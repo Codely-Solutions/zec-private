@@ -10,6 +10,15 @@ data class AddressBookContact(
     val chain: String?,
 )
 
+internal fun AddressBookContact.matchesRecipient(otherAddress: String, otherChain: String?): Boolean {
+    if (!chain.equals(otherChain, ignoreCase = true)) return false
+    return if (chain.equals("sui", ignoreCase = true)) {
+        RecipientAddressPolicy.normalize(address, "sui") == RecipientAddressPolicy.normalize(otherAddress, "sui")
+    } else {
+        address == otherAddress
+    }
+}
+
 /** Identifies the exact stored record without adding its display name to navigation state. */
 internal val AddressBookContact.navigationIdentity: String
     get() {
