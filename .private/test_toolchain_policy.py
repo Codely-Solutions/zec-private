@@ -220,6 +220,34 @@ class GradleResolutionTests(unittest.TestCase):
             self.assertTrue(resolution.rate_limited_before_tasks(
                 self.rate_limit(url), ROOT/'gradle/verification-metadata.xml'))
 
+    def test_bridge_root_wrapper_requires_its_own_disabled_repository_rate_limit(self):
+        url = resolution.CENTRAL + (
+            'org/jetbrains/kotlin/kotlin-gradle-plugin/2.2.10/kotlin-gradle-plugin-2.2.10.pom'
+        )
+        log = ("* What went wrong:\n"
+               "A problem occurred configuring root project 'UiBridge'.\n"
+               "> Could not resolve all artifacts for configuration 'classpath'.\n"
+               "   > Could not resolve com.google.guava:guava:33.4.0-jre.\n"
+               "     Required by:\n"
+               "         buildscript of root project 'UiBridge' > com.android.tools.build:gradle:9.5.1\n"
+               "      > Repository MavenRepo is disabled due to earlier error below:\n"
+               "         > Could not resolve org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10.\n"
+               f"            > Could not get resource '{url}'.\n"
+               f"               > Could not GET '{url}'.\n"
+               "                  > Received status code 429 from server: Too Many Requests\n"
+               "> There are 8 more failures with identical causes.\n"
+               "\n* Try:\n")
+        pins = ROOT / 'gradle/verification-metadata.xml'
+        self.assertTrue(resolution.rate_limited_before_tasks(log, pins))
+        for malformed in (
+            log.replace('is disabled due to earlier error below:', 'had an unexpected error:'),
+            log.replace("               > Could not GET", "   > Could not GET"),
+            log.replace("   > Could not resolve com.google", "   > Could not resolve example:other:1.0.\n"
+                        "   > Could not resolve com.google"),
+        ):
+            with self.subTest(malformed=malformed):
+                self.assertFalse(resolution.rate_limited_before_tasks(malformed, pins))
+
     def test_repeated_metadata_errors_must_refer_to_the_same_pinned_coordinate(self):
         failure = self.rate_limit()
         request = failure.split('   > Could not GET', 1)[1].split('\n\n* Try:', 1)[0]

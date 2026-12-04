@@ -272,6 +272,8 @@ Build the standalone UI bridge with `python3 -B .private/build_ui_bridge.py asse
 
 Hosted preflight and the production and testnet APK producers retry their original strict Gradle command once after 30 seconds when Maven Central returns HTTP 429 for a single checksum-pinned Kotlin metadata coordinate during classpath configuration before any task starts. The emulator and quote bridge keep their existing missing-metadata recovery and can also recover this exact rate limit. Preserve lockfiles, repositories, verification pins, and the original Gradle arguments. Keep other errors in the failing stage's diagnostics.
 
+The quote bridge can report a pinned Kotlin rate limit under an unrelated dependency whose repository was disabled. Confirm that the HTTP 429 belongs to that dependency's nested repository cause. An independent sibling failure leaves the original result unchanged.
+
 For the resolver boundary, dispatch `toolchain-review.yml` with `resolution_probe=true`. It runs the normal root configuration/resource check, standalone included-build configuration, strict bridge configuration and a loopback Maven fixture. The root composite and bridge use the canonical pins. The standalone included-build configuration check establishes plugin compatibility. The fixture records whether Gradle retains a miss or re-fetches it, rejects an invalid checksum, and removes its server and disposable state. It assembles no app APK and uses no signing or wallet credentials. [Gradle cache semantics](https://docs.gradle.org/current/userguide/dependency_caching.html) explain why repository identities and missing entries matter.
 
 ## Reuse artifacts and guest state

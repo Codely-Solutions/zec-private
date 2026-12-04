@@ -21,16 +21,40 @@ KOTLIN_METADATA_URL = re.compile(
     re.escape(CENTRAL) + r'org/jetbrains/kotlin/([\w.-]+)/(\d+\.\d+\.\d+)/\1-\2\.(?:pom|module)')
 RATE_LIMIT_BACKOFF_SECONDS = 30
 CONFIGURATION_429_LINE = re.compile(
-    r"A problem occurred configuring project '[^']+'\."
+    r"A problem occurred configuring (?:root )?project '[^']+'\."
     r"|Could not resolve all artifacts for configuration ':?classpath'\."
     r"|Could not resolve org\.jetbrains\.kotlin:[\w.-]+:\d+\.\d+\.\d+\."
     r"|Required by:"
-    r"|buildscript of project '[^']+'(?: > [\w.:-]+)*"
+    r"|buildscript of (?:root )?project '[^']+'(?: > [\w.:-]+)*"
     r"|Repository [\w.-]+ is disabled due to earlier error below:"
     r"|Could not (?:get resource|GET|HEAD) '[^']+'\."
     r"|Received status code 429 from server: .+"
     r"|There (?:is|are) \d+ more failures? with identical causes?\."
 )
+DEPENDENCY_WRAPPER = re.compile(r"Could not resolve [\w.-]+:[\w.-]+:[\w.+-]+\.")
+DISABLED_REPOSITORY = re.compile(r"Repository [\w.-]+ is disabled due to earlier error below:")
+
+
+def is_disabled_repository_wrapper(lines, index):
+    line = lines[index]
+    outer_depth = len(line) - len(line.lstrip(' \t'))
+    start = index + 1
+    while start < len(lines) and lines[start].lstrip().startswith(('Required by:', 'buildscript of ')):
+        start += 1
+    if start >= len(lines):
+        return False
+    repository = lines[start]
+    if (len(repository) - len(repository.lstrip(' \t')) <= outer_depth
+            or not DISABLED_REPOSITORY.fullmatch(repository.strip(' \t>'))):
+        return False
+    # A sibling failure cannot supply this wrapper's rate limit.
+    repository_depth = len(repository) - len(repository.lstrip(' \t'))
+    cause = []
+    for line in lines[start + 1:]:
+        if not line.strip() or len(line) - len(line.lstrip(' \t')) <= repository_depth:
+            break
+        cause.append(line)
+    return bool(HTTP_FAILURE_STATUS.search('\n'.join(cause)))
 
 
 def run_logged(command):
@@ -111,9 +135,13 @@ def rate_limited_before_tasks(log, metadata):
     failures = HTTP_FAILURE_STATUS.findall(failure)
     if not 1 <= len(failures) <= 8 or len(failures) != len(HTTP_REQUEST_FAILURE.findall(log)):
         return False
-    lines = (line.strip(' \t>') for line in failure.splitlines())
-    if any(line and not CONFIGURATION_429_LINE.fullmatch(line) for line in lines):
-        return False
+    lines = failure.splitlines()
+    for index, raw_line in enumerate(lines):
+        line = raw_line.strip(' \t>')
+        if not line or CONFIGURATION_429_LINE.fullmatch(line):
+            continue
+        if not DEPENDENCY_WRAPPER.fullmatch(line) or not is_disabled_repository_wrapper(lines, index):
+            return False
     resource_urls = set(re.findall(r"Could not get resource '([^']+)'\.", failure))
     if not resource_urls.issubset(url for url, _ in failures):
         return False
