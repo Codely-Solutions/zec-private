@@ -14,6 +14,7 @@ import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.groupLce
+import co.electriccoin.zcash.ui.common.model.migration.MigrationAttentionKind
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.model.migration.affectedTransferIndices
 import co.electriccoin.zcash.ui.common.model.migration.toMigrationRangeText
@@ -86,6 +87,7 @@ class MigrationTransferInvalidVM(
     // the transfer's stable engine id.
     private data class RecoveryInfo(
         val reason: AttentionReason,
+        val kind: MigrationAttentionKind,
         val review: MigrationPlanReview?
     )
 
@@ -113,7 +115,8 @@ class MigrationTransferInvalidVM(
                 val sdk = getOrchardMigrationSdk(owner) ?: return@execute
                 when (val state = sdk.getMigrationStateUnreconciled()) {
                     is MigrationState.RequiresAttention -> {
-                        recoveryInfo.value = RecoveryInfo(state.reason, getMigrationSnapshot.review(sdk))
+                        val kind = state.reason.toUiKind() ?: return@execute
+                        recoveryInfo.value = RecoveryInfo(state.reason, kind, getMigrationSnapshot.review(sdk))
                     }
                     MigrationState.ReadyToPropose -> {
                         val permitsReplan = migrationDriveOnce.finishRetiredPlanRecovery(owner, canRouteFromLoad) {
@@ -140,7 +143,6 @@ class MigrationTransferInvalidVM(
         val completed = snapshot?.completedCount ?: 0
         val total = snapshot?.totalCount ?: 0
         val reason = info.reason
-        val kind = reason.toUiKind()
         val affectedIndices =
             if (snapshot != null) {
                 reason.affectedTransferIndices(snapshot, Clock.System.now())
@@ -155,7 +157,7 @@ class MigrationTransferInvalidVM(
                 if (total > firstInvalid) "$firstInvalid–$total" else "$firstInvalid"
             }
         return MigrationTransferInvalidState(
-            kind = kind,
+            kind = info.kind,
             completedCount = completed,
             totalCount = total,
             remainingCount = affectedIndices.size.takeIf { it > 0 } ?: (total - completed),

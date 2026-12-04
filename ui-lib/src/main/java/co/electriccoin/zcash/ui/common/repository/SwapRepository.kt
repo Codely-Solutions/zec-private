@@ -108,7 +108,7 @@ interface SwapRepository {
 
     fun clearIfCurrent(expected: SwapQuoteData.Success): Boolean
 
-    fun clearQuote(expected: SwapQuoteData.Success? = null)
+    fun clearQuote(expected: SwapQuoteData? = null)
 
     /** Admit only the current request after its local funding preparation succeeds. */
     fun markReviewReady(result: SwapQuoteData): Boolean
@@ -697,7 +697,7 @@ class SwapRepositoryImpl(
         }
     }
 
-    override fun clearQuote(expected: SwapQuoteData.Success?) {
+    override fun clearQuote(expected: SwapQuoteData?) {
         synchronized(this) {
             if (expected != null && quote.value !== expected) return
             quoteGeneration.advance()

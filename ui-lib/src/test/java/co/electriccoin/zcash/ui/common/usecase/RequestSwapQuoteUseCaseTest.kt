@@ -306,6 +306,61 @@ class RequestSwapQuoteUseCaseTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
+    fun aPausedProviderErrorIsRetiredWhenItsOriginalGrantIsLost() = runTest(dispatcher) {
+        for (failure in listOf(
+            TestException(),
+            mismatchError(SwapMode.EXACT_INPUT, SwapQuoteMismatchType.REQUESTED_AMOUNT).exception,
+        )) {
+            val sourceEntry = ActiveNavigationEntry("swap-entry", "Swap", routeActivation = 4L)
+            val active = MutableStateFlow<ActiveNavigationEntry?>(sourceEntry)
+            val pending = PendingNavigation()
+            every { navigationRouter.activeEntry } returns active
+            every { navigationRouter.pendingNavigation } returns pending
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val source = mockk<SwapDataSource> {
+                coEvery { requestQuote(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
+                    entered.complete(Unit)
+                    release.await()
+                    throw failure
+                }
+            }
+            val repository = SwapRepositoryImpl(source, mockk()).apply {
+                scope = backgroundScope
+                assets.value = SwapAssetsData(data = listOf(btc), zecAsset = zec)
+            }
+            val instance = useCase(SwapQuoteData.Error(SwapMode.EXACT_INPUT, failure), zodl(), repository)
+            val navigator = mockk<Navigator>(relaxed = true)
+            val observer = backgroundScope.launch {
+                navigationRouter.collectPendingForwards(navigator) { active.value?.hostResumed == true }
+            }
+            val request = launch {
+                instance.requestExactInput(
+                    BigDecimal.ONE, "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", btc, BigDecimal.ONE,
+                    canNavigateToSwapQuote = { true }, sourceEntryId = sourceEntry.id
+                )
+            }
+            entered.await()
+            active.value = sourceEntry.copy(hostResumed = false)
+            release.complete(Unit)
+            request.join()
+            runCurrent()
+            assertTrue(sourceEntry.id in pending.commands.value)
+            assertTrue(repository.quote.value is SwapQuoteData.Error)
+
+            access.lock()
+            access.unlock()
+            active.value = sourceEntry
+            runCurrent()
+            assertTrue(pending.commands.value.isEmpty())
+            assertNull(repository.quote.value)
+            assertNull(repository.consumeReview())
+            observer.cancel()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
     fun reviewCannotBeConsumedBeforeTheProposalAndRoutesOnceAfter() = runTest(dispatcher) {
         for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
         val quote = swapQuote(originAsset = zec, destinationAsset = btc, mode = mode)
@@ -749,14 +804,11 @@ class RequestSwapQuoteUseCaseTest {
             verify(exactly = 0) { navigationRouter.forward(SwapQuoteArgs) }
         }
 
-    /**
-     * With the cancel sheet up there is nowhere to navigate, so the rejection stays in the repository's
-     * quote — exactly like every other quote error — and surfaces once the sheet is dismissed.
-     */
     @Test
-    fun mismatchErrorIsKeptWhenTheSwapScreenIsGone() =
+    fun mismatchErrorIsRetiredWhenTheFormRefusesDelivery() =
         runBlocking {
-            useCase(mismatchError(SwapMode.EXACT_INPUT, SwapQuoteMismatchType.SWAP_TYPE))
+            val result = mismatchError(SwapMode.EXACT_INPUT, SwapQuoteMismatchType.SWAP_TYPE)
+            useCase(result)
                 .requestExactInput(
                     amount = BigDecimal("1"),
                     address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
@@ -765,7 +817,7 @@ class RequestSwapQuoteUseCaseTest {
                     canNavigateToSwapQuote = { false }
                 )
 
-            verify(exactly = 0) { swapRepository.clearQuote(any()) }
+            verify(exactly = 1) { swapRepository.clearQuote(result) }
             verify(exactly = 0) { navigationRouter.forward(ofType<SwapQuoteMismatchArgs>()) }
         }
 

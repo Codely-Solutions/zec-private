@@ -316,20 +316,22 @@ class RequestSwapQuoteUseCase(
         val result = swapRepository.quote.filterNotNull().first { it != SwapQuoteData.Loading }
         currentCoroutineContext().ensureActive()
 
-        val mismatchArgs = (result as? SwapQuoteData.Error)?.toMismatchArgs()
-        if (mismatchArgs != null) {
-            if (canNavigateToSwapQuote()) {
-                forward {
-                    swapRepository.consumeReview(result)?.let {
-                        swapRepository.clearQuote()
-                        mismatchArgs
-                    }
-                }
-            }
-            return
-        }
-
         try {
+            val mismatchArgs = (result as? SwapQuoteData.Error)?.toMismatchArgs()
+            if (mismatchArgs != null) {
+                if (canNavigateToSwapQuote()) {
+                    currentCoroutineContext().ensureActive()
+                    forward(onDiscarded = { swapRepository.clearQuote(result) }) {
+                        swapRepository.consumeReview(result)?.let {
+                            swapRepository.clearQuote(result)
+                            mismatchArgs
+                        }
+                    }
+                } else {
+                    swapRepository.clearQuote(result)
+                }
+                return
+            }
             if (result is SwapQuoteData.Success && !prepareForReview(result, fundingOwner, canNavigateToSwapQuote)) {
                 return
             }
@@ -367,7 +369,7 @@ class RequestSwapQuoteUseCase(
             true
         } catch (e: IllegalArgumentException) {
             if (canNavigate() && swapRepository.quote.value === result) {
-                swapRepository.clearQuote()
+                swapRepository.clearQuote(result)
                 error(ErrorArgs.General(e))
             }
             false
@@ -408,7 +410,7 @@ class RequestSwapQuoteUseCase(
         currentCoroutineContext().ensureActive()
         if (swapRepository.quote.value !== result) return
         discardPreparedSwap(result, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline)
-        swapRepository.clearQuote(result as? SwapQuoteData.Success)
+        swapRepository.clearQuote(result)
         if (canNavigate()) navigate()
     }
 
@@ -449,8 +451,9 @@ class RequestSwapQuoteUseCase(
     }
 
     private fun retirePreparedReview(result: SwapQuoteData) {
-        if (result !is SwapQuoteData.Success) return
-        discardPreparedSwap(result, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline)
+        if (result is SwapQuoteData.Success) {
+            discardPreparedSwap(result, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline)
+        }
         swapRepository.clearQuote(result)
     }
 

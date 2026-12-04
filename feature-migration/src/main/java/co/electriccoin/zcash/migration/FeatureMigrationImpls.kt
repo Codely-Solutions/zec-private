@@ -243,7 +243,7 @@ class MigrationAppHooksImpl(
         }
         if (account == null || !permits()) return null
         val replan = if (retiredPlan) replanAccess?.capture(owner) else null
-        val route = if (replan != null) MigrationSetupArgs(owner) else MigrationProgressArgs(owner)
+        val route = if (replan != null) MigrationTransferInvalidArgs(owner) else MigrationProgressArgs(owner)
         return NoticeDestination(route) { permits() && replan?.invoke() != false }
     }
 

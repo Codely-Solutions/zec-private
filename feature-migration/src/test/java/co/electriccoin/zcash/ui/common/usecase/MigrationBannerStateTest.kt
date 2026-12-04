@@ -15,17 +15,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * Characterization tests for two unverified home-banner gaps:
+ * Covers a transient sync wait and the balance-driven banner during an immediate sweep.
  *
- * 1. [AttentionReason.SyncRequiredBeforeNext] — not covered in [GetHomeMessageUseCaseMigrationTest].
- *    [migrationMessageFor] does produce a banner for this reason (the RequiresAttention branch
- *    fires), but [AttentionReason.SyncRequiredBeforeNext.toUiKind()] returns [MigrationAttentionKind.TRANSFER_EXPIRED]
- *    — the same value as [AttentionReason.TransferExpired] — even though the two have distinct
- *    semantics. The [MigrationAttention.kt] doc explicitly marks SyncRequiredBeforeNext "out of scope"
- *    for [toUiKind] and warns callers to filter on the reason type before calling it; this pinning
- *    test documents the current (probably wrong) mapping so any future intentional change is visible.
- *
- * 2. In-flight IMMEDIATE staleness — while a send-max IMMEDIATE sweep is in flight (broadcast but
+ * In-flight IMMEDIATE staleness — while a send-max IMMEDIATE sweep is in flight (broadcast but
  *    not yet confirmed) the banner still reads "Migrate required" because [migrationMessageFor] sees
  *    the pre-confirmation orchardBalance (still ≥ MIGRATION_RESIDUAL_MIN_ZATOSHI) combined with
  *    no-run, and fires the REQUIRED branch. The reactive [getOrchardBalance.observe()] fix
@@ -76,15 +68,9 @@ class MigrationBannerStateTest {
     // ─── §1 SyncRequiredBeforeNext ────────────────────────────────────────────
 
     /**
-     * FIXED (bug 1): [AttentionReason.SyncRequiredBeforeNext] must NOT surface an attention banner.
-     *
      * [AttentionReason.SyncRequiredBeforeNext] means the previous transfer produced change back to
-     * Orchard and the wallet must sync before the next transfer can spend it. This is a sync-wait
-     * condition, NOT a transfer-expiry event. [toUiKind()] collapses it onto
-     * [MigrationAttentionKind.TRANSFER_EXPIRED], which would have shown incorrect "Transfer expired"
-     * copy. [migrationMessageFor] now explicitly excludes SyncRequiredBeforeNext from the
-     * RequiresAttention branch (see [MigrationAttention.kt]'s doc marking it out of scope for
-     * toUiKind, and CheckMigrationRecoveryUseCase which likewise does not route on this reason).
+     * Orchard and the wallet must sync before the next transfer can spend it. The reason has no
+     * recovery action and the banner follows its ordinary in-progress branches when syncing resumes.
      *
      * With the fix it falls through: not InProgress, not Complete, and run active so the
      * residue/required branches (both gated on no-run) don't fire — the result is null (no

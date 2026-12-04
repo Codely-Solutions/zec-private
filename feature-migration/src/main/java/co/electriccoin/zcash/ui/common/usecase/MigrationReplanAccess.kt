@@ -20,7 +20,7 @@ class MigrationReplanAccess(
         }
         val access = account?.let { walletActionAccess.capture(it) } ?: return null
         val current = { access() && !MigrationAccountRetirement.blocks(owner) }
-        val state = getMigrationSdk(owner)?.getMigrationStateUnreconciled()
+        val state = getMigrationSdk.fromHydratedAccounts(owner)?.getMigrationStateUnreconciled()
         return current.takeIf { state is MigrationState.ReadyToPropose && it() }
     }
 }

@@ -9,19 +9,15 @@ import kotlin.time.Instant
  * Plan Update) vs §6.3 (Transfer(s) Expired). Screens/the home banner must key their copy off this,
  * never collapse both causes into one generic "invalid" message again.
  *
- * [AttentionReason.SyncRequiredBeforeNext] is intentionally out of scope here — nothing in the app
- * surfaces that reason today (see [cash.z.ecc.android.sdk.OrchardMigrationSdk.isSyncBlocked]'s own
- * sync/broadcast decoupling, which already covers the real case that reason would otherwise be
- * for) — callers that only care about the two attention screens should filter on the reason type
- * before ever calling [toUiKind].
+ * A sync wait has no recovery action. Sync and broadcast coordination handle it separately.
  */
 enum class MigrationAttentionKind { PLAN_UPDATE, TRANSFER_EXPIRED }
 
-fun AttentionReason.toUiKind(): MigrationAttentionKind =
+fun AttentionReason.toUiKind(): MigrationAttentionKind? =
     when (this) {
         is AttentionReason.InvalidTransfer -> MigrationAttentionKind.PLAN_UPDATE
         AttentionReason.TransferExpired -> MigrationAttentionKind.TRANSFER_EXPIRED
-        AttentionReason.SyncRequiredBeforeNext -> MigrationAttentionKind.TRANSFER_EXPIRED
+        AttentionReason.SyncRequiredBeforeNext -> null
     }
 
 /**

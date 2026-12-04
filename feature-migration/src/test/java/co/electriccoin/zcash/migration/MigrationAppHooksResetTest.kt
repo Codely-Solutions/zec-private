@@ -26,8 +26,8 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationReplanAccess
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetStage
+import co.electriccoin.zcash.ui.screen.migration.invalid.MigrationTransferInvalidArgs
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
-import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationAccountRetirement
 import co.electriccoin.zcash.work.MigrationLiveDriver
@@ -540,7 +540,7 @@ class MigrationAppHooksResetTest {
         mockk<AppAccessSession> { every { authorizedGrants() } returns grants }
 
     @Test
-    fun aRestoredRetiredPlanOpensOwnerBoundSetupOnlyForTheCurrentEligibleAccount() = runTest {
+    fun aRestoredRetiredPlanEntersCleanupOnlyForTheCurrentEligibleAccount() = runTest {
         val uuid = AccountUuid.new(ByteArray(16))
         val owner = uuid.toStorageKeyId()
         var selected = true
@@ -555,7 +555,7 @@ class MigrationAppHooksResetTest {
         }
         var state: MigrationState = MigrationState.ReadyToPropose
         val sdk = mockk<OrchardMigrationSdk> { coEvery { getMigrationStateUnreconciled() } coAnswers { state } }
-        val migrationSdk = mockk<GetOrchardMigrationSdkUseCase> { coEvery { this@mockk(owner) } returns sdk }
+        val migrationSdk = mockk<GetOrchardMigrationSdkUseCase> { coEvery { fromHydratedAccounts(owner) } returns sdk }
         val actionAccess = mockk<WalletActionAccess> { coEvery { capture(account) } returns { selected } }
         val replan = MigrationReplanAccess(GetSelectedWalletAccountUseCase(accounts), actionAccess, migrationSdk)
         val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
@@ -566,7 +566,7 @@ class MigrationAppHooksResetTest {
             mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), WalletWriteAccess(reset),
             appAccess = notificationAccess(grants), navigationRouter = resumedRouter(), replanAccess = replan,
         )
-        val expected = NavigationCommand.ReplaceAll(listOf(MigrationSetupArgs(owner)))
+        val expected = NavigationCommand.ReplaceAll(listOf(MigrationTransferInvalidArgs(owner)))
         val status = NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(owner)))
 
         hooks.restoreNotificationProgress(owner, this, retiredPlan = true)
@@ -587,6 +587,7 @@ class MigrationAppHooksResetTest {
         runCurrent()
         verify(exactly = 2) { navigation.finishMigrationProgress(any(), status, any()) }
         coVerify(exactly = 2) { sdk.getMigrationStateUnreconciled() }
+        coVerify(exactly = 0) { migrationSdk(owner) }
         coVerify(exactly = 0) { sdk.getMigrationState() }
         coVerify(exactly = 0) { accounts.selectAccount(any<WalletAccount>()) }
         coVerify(exactly = 0) { accounts.selectAccount(any<Account>()) }

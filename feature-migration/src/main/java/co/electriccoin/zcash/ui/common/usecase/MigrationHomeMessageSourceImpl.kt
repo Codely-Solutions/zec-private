@@ -366,13 +366,11 @@ class MigrationHomeMessageSourceImpl(
     private fun attentionInfoFor(
         reason: AttentionReason,
         snapshot: LiveMigrationSnapshot?,
-    ): Pair<MigrationAttentionKind, String?> {
-        val kind = reason.toUiKind()
-        if (snapshot == null) return kind to null
-        val rangeText =
-            reason
-                .affectedTransferIndices(snapshot, Clock.System.now())
-                .toMigrationRangeText()
+    ): Pair<MigrationAttentionKind, String?>? {
+        val kind = reason.toUiKind() ?: return null
+        val rangeText = snapshot?.let {
+            reason.affectedTransferIndices(it, Clock.System.now()).toMigrationRangeText()
+        }
         return kind to rangeText
     }
 }
@@ -443,6 +441,7 @@ internal fun migrationMessageFor(
     // not fire over it (the old plan-cache equivalent was their `plan == null` guard). With no
     // statuses (defensive: attention without a run) they stay reachable.
     val midRunAttention = sdkState is MigrationState.RequiresAttention && snapshot != null
+    val sdkAttentionKind = (sdkState as? MigrationState.RequiresAttention)?.reason?.toUiKind()
     // An unsigned committed step needs user action. The banner uses the retained reviewed
     // plan when available and offers explicit recovery if this process no longer has it.
     val hasSignatureBlock =
@@ -458,14 +457,12 @@ internal fun migrationMessageFor(
         // Spec §6.2/§6.3 — takes priority over InProgress/Complete below.
         // SyncRequiredBeforeNext is explicitly excluded (a transient "keep syncing" condition,
         // not a user-action-required expiry) — falls through to the ordinary branches.
-        sdkState is MigrationState.RequiresAttention &&
-            sdkState.reason != AttentionReason.SyncRequiredBeforeNext &&
-            snapshot != null -> {
+        sdkAttentionKind != null && snapshot != null -> {
             MigrationHomeMessageData(
                 isRunActive = true,
                 completedCount = snapshot.minedCount,
                 totalCount = snapshot.totalCount,
-                attentionKind = attentionKind ?: sdkState.reason.toUiKind(),
+                attentionKind = attentionKind ?: sdkAttentionKind,
                 attentionRangeText = attentionRangeText,
             )
         }

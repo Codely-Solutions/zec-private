@@ -444,6 +444,26 @@ class MigrationTransferInvalidVMTest {
     }
 
     @Test
+    fun aSyncWaitHasNoRestartActionAndCanBeRefreshed() = runTest {
+        var reason: AttentionReason = AttentionReason.SyncRequiredBeforeNext
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } answers { MigrationState.RequiresAttention(reason) }
+        }
+        val vm = vm(snapshot(emptyList()), migrationSdk(sdk))
+        val collection = launch { vm.state.collect {} }
+        advanceUntilIdle()
+
+        assertNull(vm.state.value.content)
+        coVerify(exactly = 0) { sdk.restartCurrentMigrationStep() }
+
+        reason = AttentionReason.TransferExpired
+        vm.load()
+        advanceUntilIdle()
+        assertEquals(MigrationAttentionKind.TRANSFER_EXPIRED, vm.state.value.content?.kind)
+        collection.cancel()
+    }
+
+    @Test
     fun restoredRecoveryCanOpenFreshSetupForTheVerifiedRetiredPlanOwner() = runTest {
         val owner = "00000000000000000000000000000001"
         val sdk = mockk<OrchardMigrationSdk> {
@@ -451,16 +471,21 @@ class MigrationTransferInvalidVMTest {
         }
         val router = FakeNavigationRouter()
         val replanAccess = mockk<MigrationReplanAccess> {
-            coEvery { capture(owner) } returnsMany listOf(null, { true })
+            coEvery { capture(owner) } returnsMany listOf(null, { true }, { true })
         }
         var retired = 0
+        var retry: (() -> Unit)? = null
         val vm = vm(
             null,
             migrationSdk(sdk),
             router = router,
             replanAccess = replanAccess,
-            recordRetirement = { retired++ },
+            recordRetirement = {
+                if (++retired == 1) throw IOException("Synthetic journal clear failure")
+            },
+            onError = { retry = it.restart },
         )
+        val collection = launch { vm.state.collect {} }
         advanceUntilIdle()
         assertEquals(emptyList(), router.replacedRoutes)
         assertEquals(0, retired)
@@ -468,9 +493,15 @@ class MigrationTransferInvalidVMTest {
         vm.load()
         advanceUntilIdle()
 
-        assertEquals(MigrationSetupArgs(owner), router.replacedRoutes.single() as MigrationSetupArgs)
+        assertEquals(emptyList(), router.replacedRoutes)
         assertEquals(1, retired)
+        requireNotNull(retry).invoke()
+        advanceUntilIdle()
+
+        assertEquals(MigrationSetupArgs(owner), router.replacedRoutes.single() as MigrationSetupArgs)
+        assertEquals(2, retired)
         coVerify(exactly = 0) { sdk.restartCurrentMigrationStep() }
+        collection.cancel()
     }
 
     private fun vm(
