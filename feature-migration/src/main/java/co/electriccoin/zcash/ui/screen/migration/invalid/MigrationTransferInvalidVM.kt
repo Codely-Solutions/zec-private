@@ -31,6 +31,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationPlanReview
+import co.electriccoin.zcash.ui.common.usecase.MigrationReplanAccess
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
 import co.electriccoin.zcash.work.MigrationDriveOnce
@@ -56,6 +57,7 @@ class MigrationTransferInvalidVM(
     private val errorStateMapper: ErrorMapperUseCase,
     private val appAccess: AppAccessSession,
     private val walletWriteAccess: WalletWriteAccess,
+    private val replanAccess: MigrationReplanAccess,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val recoveryId = UUID.randomUUID().toString()
@@ -94,15 +96,32 @@ class MigrationTransferInvalidVM(
     }
 
     fun load() {
+        val origin = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId }
+        val grant = appAccess.captureCurrentGrant()
+        val wallet = walletWriteAccess.token()
+        val canRouteFromLoad = {
+            (sourceEntryId == null || origin != null) && grant() && walletWriteAccess.permits(wallet) &&
+                navigationRouter.isAtActivation(origin)
+        }
         loadLce.execute {
             val owner = args.accountKeyId
-            if (restartMigrationScheduleRepository.find(owner, recoveryId) != null) return@execute
+            if (restartMigrationScheduleRepository.find(owner, recoveryId) != null ||
+                synchronized(handoff) { pendingRetirement?.walletToken == wallet }
+            ) return@execute
             recoveryInfo.value = null
             if (selectedOwner() == owner) {
                 val sdk = getOrchardMigrationSdk(owner) ?: return@execute
-                val state = sdk.getMigrationStateUnreconciled()
-                if (state is MigrationState.RequiresAttention) {
-                    recoveryInfo.value = RecoveryInfo(state.reason, getMigrationSnapshot.review(sdk))
+                when (val state = sdk.getMigrationStateUnreconciled()) {
+                    is MigrationState.RequiresAttention -> {
+                        recoveryInfo.value = RecoveryInfo(state.reason, getMigrationSnapshot.review(sdk))
+                    }
+                    MigrationState.ReadyToPropose -> {
+                        val permitsReplan = replanAccess.capture(owner) ?: return@execute
+                        navigationRouter.stageResultFrom(sourceEntryId, { canRouteFromLoad() && permitsReplan() }) {
+                            NavigationCommand.Replace(listOf(MigrationSetupArgs(owner)))
+                        }
+                    }
+                    else -> Unit
                 }
             }
         }

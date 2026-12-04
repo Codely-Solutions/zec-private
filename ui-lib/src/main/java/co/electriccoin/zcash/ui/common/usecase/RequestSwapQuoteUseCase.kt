@@ -147,7 +147,8 @@ class RequestSwapQuoteUseCase(
             }
         }
 
-        fun forward(route: () -> Any?) = navigationRouter.forwardFrom(sourceEntryId, ::isCurrent, route)
+        fun forward(onDiscarded: (() -> Unit)? = null, route: () -> Any?) =
+            navigationRouter.forwardFrom(sourceEntryId, ::isCurrent, onDiscarded, route)
 
         fun error(args: ErrorArgs) {
             navigateToErrorUseCase(args) { route -> forward { route } }
@@ -431,7 +432,7 @@ class RequestSwapQuoteUseCase(
                     }
                 }
             }
-            else -> forward { takePreparedReview(result, owner) }
+            else -> forward(onDiscarded = { retirePreparedReview(result) }) { takePreparedReview(result, owner) }
         }
     }
 
@@ -439,10 +440,15 @@ class RequestSwapQuoteUseCase(
         val ownerMatches = result !is SwapQuoteData.Success || owner?.matchesCurrentSelection() != false
         if (ownerMatches && swapRepository.consumeReview(result) != null) return SwapQuoteArgs
         if (result is SwapQuoteData.Success && (!ownerMatches || !swapRepository.isReviewCurrent(result))) {
-            discardPreparedSwap(result, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline)
-            swapRepository.clearQuote(result)
+            retirePreparedReview(result)
         }
         return null
+    }
+
+    private fun retirePreparedReview(result: SwapQuoteData) {
+        if (result !is SwapQuoteData.Success) return
+        discardPreparedSwap(result, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline)
+        swapRepository.clearQuote(result)
     }
 
     private suspend fun FundingOwner.requireCurrent() {

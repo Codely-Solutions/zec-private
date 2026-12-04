@@ -29,6 +29,7 @@ package co.electriccoin.zcash.di
 
 import android.content.Context
 import co.electriccoin.zcash.migration.di.featureMigrationModule
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
@@ -101,7 +102,9 @@ import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureA
 import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureVM
 import co.electriccoin.zcash.work.MigrationScheduler
 import co.electriccoin.zcash.work.MigrationDriveOnce
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -150,7 +153,11 @@ class MigrationKoinGraphSmokeTest {
                 single { AppAccessSession() }
 
                 // NavigationRouter
-                single<NavigationRouter> { mockk(relaxed = true) }
+                single<NavigationRouter> {
+                    mockk<NavigationRouter>(relaxed = true) {
+                        every { activeEntry } returns MutableStateFlow<ActiveNavigationEntry?>(null)
+                    }
+                }
 
                 // UseCases
                 factory { mockk<ErrorMapperUseCase>(relaxed = true) }

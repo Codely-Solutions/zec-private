@@ -7,6 +7,8 @@ import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouterImpl
+import co.electriccoin.zcash.ui.Navigator
+import co.electriccoin.zcash.ui.collectPendingForwards
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -260,6 +262,45 @@ class RequestSwapQuoteUseCaseTest {
         access.lock()
         access.unlock()
         assertFalse(command.isStillAllowed())
+        verify(exactly = 0) { swapRepository.consumeReview(any()) }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun restoringAPausedFormPreservesItsPreparedQuoteUntilTheGrantIsPermanentlyLost() = runTest(dispatcher) {
+        val quote = swapQuote(originAsset = zec, destinationAsset = btc)
+        val request = useCase(quote, keystone())
+        val prepared = mockk<ExactInputSwapTransactionProposal> { every { this@mockk.quote } returns quote }
+        every { keystoneProposalRepository.transactionProposal } returns MutableStateFlow(prepared)
+        coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), refEq(quote), any()) } returns prepared
+        val source = ActiveNavigationEntry("swap-entry", "Swap", routeActivation = 4L)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(source)
+        val pending = PendingNavigation()
+        every { navigationRouter.activeEntry } returns active
+        every { navigationRouter.pendingNavigation } returns pending
+        request.requestExactInput(
+            BigDecimal.ONE, "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", btc, BigDecimal.ONE,
+            canNavigateToSwapQuote = { true }, sourceEntryId = source.id,
+        )
+        val publication = swapRepository.quote.value as SwapQuoteData.Success
+
+        active.value = source.copy(hostResumed = false)
+        val navigator = mockk<Navigator>(relaxed = true)
+        backgroundScope.launch {
+            navigationRouter.collectPendingForwards(navigator) { active.value?.hostResumed == true }
+        }
+        runCurrent()
+        assertTrue(source.id in pending.commands.value)
+        verify(exactly = 0) { keystoneProposalRepository.clear(prepared) }
+
+        access.lock()
+        access.unlock()
+        active.value = source
+        runCurrent()
+
+        assertTrue(pending.commands.value.isEmpty())
+        verify(exactly = 1) { keystoneProposalRepository.clear(prepared) }
+        verify(exactly = 1) { swapRepository.clearQuote(publication) }
         verify(exactly = 0) { swapRepository.consumeReview(any()) }
     }
 

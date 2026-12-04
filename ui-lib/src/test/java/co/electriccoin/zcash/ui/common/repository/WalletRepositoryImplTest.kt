@@ -477,13 +477,17 @@ class WalletRepositoryImplTest {
             val contacts = mockk<AddressBookStorageProvider> {
                 every { quarantineUnboundLegacyFile() } throws IOException("Synthetic legacy contact sync failure")
             }
-            val (repository, harness) = newRepository(OnboardingState.NONE, null, addressBookStorage = contacts)
+            val tor = mockk<IsTorEnabledStorageProvider>(relaxed = true)
+            val (repository, harness) = newRepository(
+                OnboardingState.NONE, null, torPreference = tor, addressBookStorage = contacts,
+            )
             repository.useTestScope(testScheduler)
-            if (restore) repository.restoreFixture() else repository.createNewWallet()
+            if (restore) repository.restoreFixture(enableTor = true) else repository.createNewWallet()
             advanceUntilIdle()
 
             assertNull(harness.walletProvider.getPersistableWallet())
             repository.walletInitialization.first { it == WalletInitializationState.FAILED }
+            coVerify(exactly = 0) { tor.store(any()) }
 
             every { contacts.quarantineUnboundLegacyFile() } returns Unit
             repository.retryWalletInitialization()
@@ -496,14 +500,26 @@ class WalletRepositoryImplTest {
     }
 
     @Test
-    fun continuingAnExistingWalletLeavesItsLegacyContactMigrationAvailable() = runTest {
-        val contacts = mockk<AddressBookStorageProvider>()
+    fun continuingAnIncompleteWalletDoesNotClaimAnUnboundLegacyBook() = runTest {
+        val contacts = mockk<AddressBookStorageProvider>(relaxUnitFun = true)
         val (repository, harness) = newRepository(OnboardingState.NONE, fixtureWallet(), addressBookStorage = contacts)
         repository.useTestScope(testScheduler)
         repository.continueWalletSetup()
         advanceUntilIdle()
 
         assertEquals("3", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
+        verify(exactly = 1) { contacts.quarantineUnboundLegacyFile() }
+    }
+
+    @Test
+    fun reopeningAReadyWalletLeavesItsLegacyContactMigrationAvailable() = runTest {
+        val contacts = mockk<AddressBookStorageProvider>()
+        val (repository, _) = newRepository(OnboardingState.READY, fixtureWallet(), addressBookStorage = contacts)
+        repository.useTestScope(testScheduler)
+        repository.init()
+        advanceUntilIdle()
+
+        assertEquals(SecretState.READY, repository.secretState.first { it != SecretState.LOADING })
         verify(exactly = 0) { contacts.quarantineUnboundLegacyFile() }
     }
 

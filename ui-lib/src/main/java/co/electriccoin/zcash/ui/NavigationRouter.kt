@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -114,17 +115,23 @@ class PendingNavigation {
     internal val commands = pending.asStateFlow()
 
     internal fun offer(command: NavigationCommand.ForEntry) {
-        pending.update { it + (command.sourceEntryId to command) }
+        val before = pending.getAndUpdate { it + (command.sourceEntryId to command) }
+        before[command.sourceEntryId]?.takeUnless { it == command }?.onDiscarded?.invoke()
     }
 
-    internal fun remove(command: NavigationCommand.ForEntry) {
-        pending.update { current ->
+    internal fun discard(command: NavigationCommand.ForEntry) {
+        if (remove(command)) command.onDiscarded?.invoke()
+    }
+
+    internal fun remove(command: NavigationCommand.ForEntry): Boolean {
+        val before = pending.getAndUpdate { current ->
             if (current[command.sourceEntryId] === command) current - command.sourceEntryId else current
         }
+        return before[command.sourceEntryId] === command
     }
 
     internal fun retainFor(sourceEntryId: String, contentEntryId: String) {
-        pending.update { current ->
+        val before = pending.getAndUpdate { current ->
             val command = current[sourceEntryId]
             when {
                 command == null -> current
@@ -132,22 +139,27 @@ class PendingNavigation {
                 else -> current - sourceEntryId + (contentEntryId to command.copy(sourceEntryId = contentEntryId))
             }
         }
+        val original = before[sourceEntryId] ?: return
+        if (!original.retainAfterSourceCloses || contentEntryId in before) original.onDiscarded?.invoke()
     }
 
     internal fun removeFor(sourceEntryId: String) {
-        pending.update { it - sourceEntryId }
+        pending.getAndUpdate { it - sourceEntryId }[sourceEntryId]?.onDiscarded?.invoke()
     }
 }
 
 internal fun NavigationRouter.forwardFrom(
     sourceEntryId: String?,
     isStillAllowed: () -> Boolean,
+    onDiscarded: (() -> Unit)? = null,
     buildRoute: () -> Any?,
 ) {
     if (isAtEntry(sourceEntryId)) {
-        stageResultFrom(sourceEntryId, isStillAllowed) {
+        stageResultFrom(sourceEntryId, isStillAllowed, onDiscarded = onDiscarded) {
             buildRoute()?.let { NavigationCommand.Forward(listOf(it)) }
         }
+    } else {
+        onDiscarded?.invoke()
     }
 }
 
@@ -157,15 +169,20 @@ fun NavigationRouter.stageResultFrom(
     isStillAllowed: () -> Boolean = { true },
     retainAfterSourceCloses: Boolean = false,
     deliveryReady: (() -> Boolean)? = null,
+    onDiscarded: (() -> Unit)? = null,
     buildCommand: () -> NavigationCommand?,
 ) {
-    if (!isStillAllowed()) return
+    if (!isStillAllowed()) {
+        onDiscarded?.invoke()
+        return
+    }
     if (sourceEntryId == null) {
         if (deliveryReady?.invoke() != false) buildCommand()?.let { dispatchUnscoped(it) }
     } else {
         val command = NavigationCommand.ForEntry(
             sourceEntryId, isStillAllowed, buildCommand, retainAfterSourceCloses, acknowledge = {},
             deliveryReady = deliveryReady,
+            onDiscarded = onDiscarded,
         )
         pendingNavigation?.offer(command) ?: custom { command.takeIf { deliveryReady?.invoke() != false } }
     }
@@ -198,12 +215,11 @@ internal suspend fun NavigationRouter.collectPendingForwards(navigator: Navigato
                             command.isStillAllowed() && command.deliveryReady?.invoke() != false
                     },
                     buildCommand = {
-                        queue.remove(command)
-                        command.buildCommand()
+                        if (queue.remove(command)) command.buildCommand() else null
                     },
                 )
                 navigator.executeCommand(currentCommand)
-                if (!command.isStillAllowed()) queue.remove(command)
+                if (!command.isStillAllowed()) queue.discard(command)
             }
         }
 }
@@ -396,6 +412,7 @@ sealed interface NavigationCommand : BaseNavigationCommand {
         val retainAfterSourceCloses: Boolean = false,
         // Snapshot state can temporarily prevent delivery without invalidating the result.
         val deliveryReady: (() -> Boolean)? = null,
+        val onDiscarded: (() -> Unit)? = null,
         val acknowledge: (Boolean) -> Unit,
     ) : NavigationCommand
 

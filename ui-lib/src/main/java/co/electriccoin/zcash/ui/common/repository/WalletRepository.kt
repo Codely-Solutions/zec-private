@@ -654,6 +654,9 @@ class WalletRepositoryImpl(
             throw WalletInitializationConflictException()
         }
         if (onboarding != OnboardingState.READY || stored == null) {
+            val startsFresh = stored == null && request != WalletInitializationRequest.Continue
+            val continuesStored = stored != null && request == WalletInitializationRequest.Continue
+            if (startsFresh || continuesStored) addressBookStorageProvider.quarantineUnboundLegacyFile()
             accepted.operation(accepted, stored, version)
         } else if (request is WalletInitializationRequest.Restore && !request.matches(stored)) {
             throw WalletInitializationConflictException()
@@ -672,7 +675,6 @@ class WalletRepositoryImpl(
         private var seedWriteAcknowledged = false
 
         suspend fun commitSeed(wallet: PersistableWallet, stored: PersistableWallet?) {
-            if (stored == null) addressBookStorageProvider.quarantineUnboundLegacyFile()
             storedByCurrentSetup.value = setupVersion
             if (stored == null) {
                 persistableWalletProvider.store(wallet)

@@ -31,6 +31,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.usecase.MigrationPlanReview
+import co.electriccoin.zcash.ui.common.usecase.MigrationReplanAccess
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
@@ -442,6 +443,27 @@ class MigrationTransferInvalidVMTest {
         collection.cancel()
     }
 
+    @Test
+    fun restoredRecoveryCanOpenFreshSetupForTheVerifiedRetiredPlanOwner() = runTest {
+        val owner = "00000000000000000000000000000001"
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.ReadyToPropose
+        }
+        val router = FakeNavigationRouter()
+        val replanAccess = mockk<MigrationReplanAccess> {
+            coEvery { capture(owner) } returnsMany listOf(null, { true })
+        }
+        val vm = vm(null, migrationSdk(sdk), router = router, replanAccess = replanAccess)
+        advanceUntilIdle()
+        assertEquals(emptyList(), router.replacedRoutes)
+
+        vm.load()
+        advanceUntilIdle()
+
+        assertEquals(MigrationSetupArgs(owner), router.replacedRoutes.single() as MigrationSetupArgs)
+        coVerify(exactly = 0) { sdk.restartCurrentMigrationStep() }
+    }
+
     private fun vm(
         snapshot: LiveMigrationSnapshot?,
         getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
@@ -455,6 +477,9 @@ class MigrationTransferInvalidVMTest {
         recordRetirement: suspend () -> Unit = {},
         onError: (LceContent.Error) -> Unit = {},
         drive: Mutex = Mutex(),
+        replanAccess: MigrationReplanAccess = mockk<MigrationReplanAccess> {
+            coEvery { this@mockk.capture(any()) } returns null
+        },
     ): MigrationTransferInvalidVM {
         val fakeAccount =
             AccountFixture.new(
@@ -514,6 +539,7 @@ class MigrationTransferInvalidVMTest {
             },
             appAccess = mockk<AppAccessSession> { every { captureCurrentGrant() } returns { true } },
             walletWriteAccess = walletWriteAccess,
+            replanAccess = replanAccess,
         )
     }
 
