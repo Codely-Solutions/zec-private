@@ -1,11 +1,13 @@
 """Verify the latest public wallet APK from the original unsigned artifact."""
 import base64
 import hashlib
+from http.client import IncompleteRead
 import io
 import json
 import os
 from pathlib import Path
 import re
+import socket
 import subprocess
 import tempfile
 import time
@@ -36,8 +38,19 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def gh(path, *options):
-    return json.loads(subprocess.check_output(['gh', 'api', f'{API}/{path}', *options], timeout=30))
+def gh(path, *options, structured_http=False):
+    command = ['gh', 'api', f'{API}/{path}', *options]
+    if not structured_http:
+        return json.loads(subprocess.check_output(command, timeout=30))
+    try:
+        return json.loads(subprocess.check_output(command, timeout=30, stderr=subprocess.PIPE))
+    except subprocess.CalledProcessError as error:
+        # Only classify a complete GitHub CLI HTTP diagnostic. Do not retry ambiguous CLI failures.
+        status = re.fullmatch(rb'gh: [^\r\n]{1,512} \(HTTP ([1-5][0-9]{2})\)\r?\n?', error.stderr or b'')
+        if status is None:
+            raise
+        raise HTTPError(f'https://api.github.com/{API}/{path}', int(status[1]), 'GitHub API discovery failed',
+                        {}, None) from None
 
 
 def public_read(url, maximum):
@@ -63,7 +76,7 @@ def latest_record(tag):
     prefix = f'{PUBLIC}/releases/tag/'
     require(re.fullmatch(re.escape(prefix) + r'v[0-9]+\.[0-9]+\.[0-9]+-private\.[1-9][0-9]*', public_url),
             'Public latest release redirect differs')
-    value = gh('releases/latest') if public_url == prefix + tag else {}
+    value = gh('releases/latest', structured_http=True) if public_url == prefix + tag else {}
     return value, 'public-latest-redirect-and-read-only-api'
 
 
@@ -72,14 +85,16 @@ def transient_discovery_failure(error):
         error.close()
         return error.code in (408, 429, 500, 502, 503, 504)
     reason = error.reason if isinstance(error, URLError) else error
-    return isinstance(reason, (ConnectionError, TimeoutError, subprocess.TimeoutExpired))
+    if isinstance(reason, socket.gaierror):
+        return reason.errno == socket.EAI_AGAIN
+    return isinstance(reason, (ConnectionError, TimeoutError, IncompleteRead, subprocess.TimeoutExpired))
 
 
 def latest(tag):
     for attempt in range(3):
         try:
             value, route = latest_record(tag)
-        except (URLError, ConnectionError, TimeoutError, subprocess.TimeoutExpired) as error:
+        except (URLError, ConnectionError, TimeoutError, IncompleteRead, subprocess.TimeoutExpired) as error:
             if not transient_discovery_failure(error) or attempt == 2:
                 raise
         else:

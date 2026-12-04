@@ -1290,7 +1290,7 @@ class PublishMetadataTest(unittest.TestCase):
             ):
                 if succeeds:
                     self.assertEqual(verify.latest(expected), (record, 'public-latest-redirect-and-read-only-api'))
-                    metadata.assert_called_once_with('releases/latest')
+                    metadata.assert_called_once_with('releases/latest', structured_http=True)
                     sleep.assert_called_once_with(5)
                 else:
                     with self.assertRaisesRegex(ValueError, 'discovery has not reached'):
@@ -1323,8 +1323,39 @@ class PublishMetadataTest(unittest.TestCase):
                 patch.object(verify, 'urlopen', side_effect=[ConnectionResetError(), redirect]), \
                 patch.object(verify, 'gh', return_value=record) as metadata, patch.object(verify.time, 'sleep') as sleep:
             self.assertEqual(verify.latest(tag), (record, 'public-latest-redirect-and-read-only-api'))
-            metadata.assert_called_once_with('releases/latest')
+            metadata.assert_called_once_with('releases/latest', structured_http=True)
             sleep.assert_called_once_with(5)
+
+    def test_quota_fallback_retries_only_classified_transient_cli_http_responses(self):
+        import verify_public_release as verify
+
+        tag = 'v3.19.0-private.39'
+        record = {'tag_name': tag}
+        redirect = MagicMock()
+        redirect.__enter__.return_value.geturl.return_value = f'{verify.PUBLIC}/releases/tag/{tag}'
+        quota = HTTPError('https://api.github.com', 429, 'rate limited', {}, None)
+        for status, should_retry in ((503, True), (401, False), (None, False)):
+            stderr = b'gh: could not read credentials\n'
+            if status is not None:
+                stderr = f'gh: GitHub API error (HTTP {status})\n'.encode()
+            failure = subprocess.CalledProcessError(1, ['gh'], stderr=stderr)
+            with (
+                self.subTest(status=status),
+                patch.object(verify, 'public_read', side_effect=quota),
+                patch.object(verify, 'urlopen', return_value=redirect),
+                patch.object(verify.subprocess, 'check_output',
+                             side_effect=[failure, json.dumps(record).encode()]) as api,
+                patch.object(verify.time, 'sleep') as sleep,
+            ):
+                if should_retry:
+                    self.assertEqual(verify.latest(tag), (record, 'public-latest-redirect-and-read-only-api'))
+                    self.assertEqual(api.call_count, 2)
+                    sleep.assert_called_once_with(5)
+                else:
+                    with self.assertRaises(HTTPError if status else subprocess.CalledProcessError):
+                        verify.latest(tag)
+                    api.assert_called_once()
+                    sleep.assert_not_called()
 
     def test_public_discovery_stops_after_its_read_retry_budget(self):
         import verify_public_release as verify
