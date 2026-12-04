@@ -571,6 +571,89 @@ class QuoteRecoveryTests(unittest.TestCase):
                     verify.assert_called_once()
                 logs.assert_not_called()
 
+    def test_unacknowledged_reservation_recovers_only_with_exact_ref_and_unentered_wallet(self):
+        reservation = 'f' * 40
+        for reserve_status, wallet_status, steps, later_states, ref_error, expected in (
+            ('failure', 'skipped', [], None, None, None),
+            ('cancelled', 'skipped', [], {'unsigned': 'failure'}, None, None),
+            ('failure', 'failure', [], None, None, 'required boundary: build / hosted_core / wallet'),
+            ('failure', 'skipped', [{'name': 'Wallet started'}], None, None, 'metadata describes executed steps'),
+            ('failure', 'skipped', [], {WALLET: 'failure'}, None, 'later attempt executed the prior wallet'),
+            ('failure', 'skipped', [], {RESERVE: 'failure'}, None, 'later attempt executed a new funding reservation'),
+            ('failure', 'skipped', [], None, ValueError('Exact protected reservation mismatch'), 'reservation mismatch'),
+        ):
+            states = dict(admit_hosted='success', publish='skipped', **{RESERVE: reserve_status, WALLET: wallet_status})
+            original = self.recovery_run(7, OLD, states, (), conclusion=reserve_status)
+            next(job for job in original[1] if job['name'].endswith(WALLET))['steps'] = steps
+            runs = [original]
+            if later_states is not None:
+                runs.append(self.rerun(original, later_states))
+            metadata = self.recovery_metadata(*runs, reservation=reservation)
+            with (
+                self.subTest(reserve=reserve_status, wallet=wallet_status, later=later_states, expected=expected),
+                patch('quote_recovery.git', return_value=OLD.encode()),
+                patch('release_inputs.version_code', return_value=42),
+                patch('hosted_claim.verify', side_effect=ref_error) as verify,
+                patch('quote_recovery.subprocess.check_output') as logs,
+            ):
+                if expected:
+                    with self.assertRaisesRegex(ValueError, expected):
+                        unused_reservation(Path('.'), SOURCE, MAIN, '7', OLD, '7', metadata)
+                    self.assertEqual(verify.call_count, int(ref_error is not None))
+                else:
+                    self.assertEqual(unused_reservation(Path('.'), SOURCE, MAIN, '7', OLD, '7', metadata),
+                                     PreclaimReservation(reservation, 'wallet_not_admitted'))
+                    verify.assert_called_once()
+                    self.assertEqual(verify.call_args.args[:2],
+                                     (dict(source=SOURCE, controller=OLD, version=42, run=7, rehearsal=False),
+                                      reservation))
+                logs.assert_not_called()
+
+    def test_unacknowledged_reservation_admission_keeps_the_existing_one_use_boundary(self):
+        primary = 'refs/heads/testnet-claims/release-42'
+        reservation = 'f' * 40
+        expected = dict(source=SOURCE, controller=OLD, version=42, run=7, rehearsal=False)
+        states = dict(BUILD_JOBS, publish='skipped', **{RESERVE: 'failure', WALLET: 'skipped', QUOTE: 'success'})
+        original = self.recovery_run(7, OLD, states, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
+        next(job for job in original[1] if job['name'].endswith(WALLET))['steps'] = []
+
+        for binding, linked, rule_types, error in (
+            (expected, False, ('update', 'deletion'), None),
+            (dict(expected, run=8), False, ('update', 'deletion'), 'belongs to different inputs'),
+            (expected, False, ('update',), 'missing its update and deletion protections'),
+            (expected, True, ('update', 'deletion'), 'already has a protected funding reservation'),
+        ):
+            refs = [{'ref': primary}]
+            if linked:
+                refs.append({'ref': primary + '-preclaim-recovery'})
+            metadata = self.recovery_metadata(original, refs=refs, reservation=reservation)
+            api = metadata.api.side_effect
+
+            def values(path):
+                if path == '/git/commits/' + reservation:
+                    return {'message': json.dumps(binding)}
+                if path.startswith('/rules/branches/'):
+                    return [{'type': rule} for rule in rule_types]
+                return api(path)
+
+            metadata.api.side_effect = values
+            with (
+                self.subTest(linked=linked, binding=binding, rule_types=rule_types),
+                authorized_dispatch(),
+                patch('quote_recovery.git', return_value=OLD.encode()),
+                patch('quote_recovery.verify_delta', return_value=None),
+                patch('release_inputs.version_code', return_value=42),
+                patch('hosted_claim.claim_revision', return_value=reservation),
+            ):
+                if error:
+                    with self.assertRaisesRegex(ValueError, error):
+                        resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run='7')
+                else:
+                    result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run='7')
+                    self.assertEqual(result['previous_reservation'], reservation)
+                    self.assertEqual(result['run_missing_core'], 'true')
+                    self.assertEqual(result['quote_receipt_id'], '74')
+
     def test_guest_failure_reports_positive_no_entry_only_before_wallet_lifecycle(self):
         launcher = Path(__file__).with_name('hosted_emulator_smoke.sh').read_text(encoding='utf-8')
         body = launcher.split("<<'PY'\n", 1)[1].split('\nPY\n', 1)[0]

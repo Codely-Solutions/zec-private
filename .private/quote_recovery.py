@@ -863,17 +863,24 @@ def unused_reservation(root, source, controller, original_run, original, prior_r
             'Expected a failed or cancelled first pre-claim attempt without a wallet receipt')
     reserve_name, wallet_name = 'hosted_core / reserve', 'hosted_core / wallet'
     history.state('admit_hosted', ('success',))
-    history.state(reserve_name, ('success',))
-    wallet_state = history.state(wallet_name, ('failure', 'cancelled', 'skipped') if interrupted else ('failure',))
+    acknowledged = history.state(reserve_name, ('success', 'failure', 'cancelled')) == 'success'
+    wallet_outcomes = ('skipped',)
+    if acknowledged:
+        wallet_outcomes = ('failure', 'cancelled', 'skipped') if interrupted else ('failure',)
+    wallet_state = history.state(wallet_name, wallet_outcomes)
     history.state('publish', ('skipped',))
     reserve = history.job(reserve_name, 1)
     for number in range(2, run['run_attempt'] + 1):
         require(history.state(wallet_name, attempt=number) in ('skipped', None),
                 'A later attempt executed the prior wallet')
+        if not acknowledged:
+            later_wallet = history.job(wallet_name, number)
+            require(later_wallet is None or not later_wallet.get('steps'),
+                    'Skipped wallet metadata describes executed steps')
         later = history.job(reserve_name, number)
         if history.state(reserve_name, attempt=number) in ('skipped', None):
             continue
-        require(copied_job_matches(reserve, later) and
+        require(acknowledged and copied_job_matches(reserve, later) and
                 job_timestamp(initial.get('run_started_at')) <= job_timestamp(reserve.get('started_at')) <=
                 job_timestamp(reserve.get('completed_at')) <
                 job_timestamp(history.attempt(number).get('run_started_at')),
