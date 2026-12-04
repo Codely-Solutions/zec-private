@@ -120,5 +120,8 @@
   ],
   "v3.19.0-private.39": [
     "Open the shielding explanation when you tap the Home banner. Use the Shield button to start shielding."
+  ],
+  "v3.19.0-private.40": [
+    "Hide invalid negative fiat values from the provider in settled swap details. Keep the token amounts and any valid fiat value visible."
   ]
 }

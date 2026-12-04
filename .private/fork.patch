@@ -2376,7 +2376,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..b084d7fed 100644
+index ec56161b5..34299a4ef 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -23258,7 +23258,7 @@ index e5b3ebffe..a150fc3e6 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt
-index b2c6505ad..f47b512a3 100644
+index b2c6505ad..5a1cfa501 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatus.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.model.near
@@ -23370,13 +23370,13 @@ index b2c6505ad..f47b512a3 100644
 +    override val amountInUsd: BigDecimal? = when (executedAmountIn?.signum()) {
 +        null -> quote.amountInUsd
 +        0 -> BigDecimal.ZERO
-+        else -> response.swapDetails?.amountInUsd
++        else -> response.swapDetails?.amountInUsd?.takeIf { it.signum() >= 0 }
 +    }
 +
 +    override val amountOutUsd: BigDecimal? = when (executedAmountOut?.signum()) {
 +        null -> quote.amountOutUsd
 +        0 -> BigDecimal.ZERO
-+        else -> response.swapDetails?.amountOutUsd
++        else -> response.swapDetails?.amountOutUsd?.takeIf { it.signum() >= 0 }
 +    }
 @@ -116,0 +156 @@ data class NearSwapQuoteStatus(
 +        ?: response.swapDetails?.depositedAmount?.movePointLeft(origin.decimals)
@@ -38425,7 +38425,7 @@ index 000000000..badfb64ef
 +    private fun asset(id: String): SwapAsset = mockk { every { assetId } returns id }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
-index 1f1b3f2c9..70f06f69f 100644
+index 1f1b3f2c9..ea0ec793c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.common.model.near
@@ -38474,7 +38474,7 @@ index 1f1b3f2c9..70f06f69f 100644
 @@ -58,2 +68,0 @@ class NearSwapQuoteStatusTest {
 -        // Synthesis only kicks in for PENDING_DEPOSIT — a server-reported SUCCESS passes through
 -        // unchanged regardless of the deadline.
-@@ -87,0 +97,120 @@ class NearSwapQuoteStatusTest {
+@@ -87,0 +97,145 @@ class NearSwapQuoteStatusTest {
 +    @Test
 +    fun executedOutputUsesRawBaseUnitsWhenFormattedFieldIsMissing() {
 +        val original = nearSwapQuoteStatus(SwapStatus.SUCCESS, Clock.System.now() + 1.hours)
@@ -38582,6 +38582,31 @@ index 1f1b3f2c9..70f06f69f 100644
 +        assertNull(assertNotNull(header.to).fiatAmount)
 +        assertEquals(BigDecimal("10"), original.amountInUsd)
 +        assertEquals(BigDecimal("10"), original.amountOutUsd)
++    }
++
++    @Test
++    fun negativeReportedFiatIsHiddenIndependentlyOfTokenAmountsAndTheOtherLeg() {
++        val original = nearSwapQuoteStatus(SwapStatus.SUCCESS, EPOCH + 1.hours)
++        val negative = BigDecimal("-1")
++        val positive = BigDecimal("12.34")
++        val mapper = CommonTransactionDetailMapper()
++        for ((inputUsd, outputUsd) in listOf(negative to positive, positive to negative)) {
++            val details = SwapDetails(
++                amountIn = BigDecimal("50000000"),
++                amountOut = BigDecimal("1500000"),
++                amountInUsd = inputUsd,
++                amountOutUsd = outputUsd,
++            )
++            val swap = original.copy(response = original.response.copy(swapDetails = details))
++            val header = mapper.createTransactionDetailQuoteHeaderState(swap, swap.originAsset, swap.destinationAsset)
++            val from = assertNotNull(header.from)
++            val to = assertNotNull(header.to)
++            val visibleFiat = stringResByDynamicCurrencyNumber(positive, FiatCurrency.USD.symbol)
++            assertEquals(stringResByNumber(BigDecimal("0.50000000")), from.amount)
++            assertEquals(stringResByNumber(BigDecimal("1.500000")), to.amount)
++            assertEquals(visibleFiat.takeIf { inputUsd == positive }, from.fiatAmount)
++            assertEquals(visibleFiat.takeIf { outputUsd == positive }, to.fiatAmount)
++        }
 +    }
 +
 +    @Test

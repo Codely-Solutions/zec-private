@@ -204,6 +204,31 @@ class NearSwapQuoteStatusTest {
     }
 
     @Test
+    fun negativeReportedFiatIsHiddenIndependentlyOfTokenAmountsAndTheOtherLeg() {
+        val original = nearSwapQuoteStatus(SwapStatus.SUCCESS, EPOCH + 1.hours)
+        val negative = BigDecimal("-1")
+        val positive = BigDecimal("12.34")
+        val mapper = CommonTransactionDetailMapper()
+        for ((inputUsd, outputUsd) in listOf(negative to positive, positive to negative)) {
+            val details = SwapDetails(
+                amountIn = BigDecimal("50000000"),
+                amountOut = BigDecimal("1500000"),
+                amountInUsd = inputUsd,
+                amountOutUsd = outputUsd,
+            )
+            val swap = original.copy(response = original.response.copy(swapDetails = details))
+            val header = mapper.createTransactionDetailQuoteHeaderState(swap, swap.originAsset, swap.destinationAsset)
+            val from = assertNotNull(header.from)
+            val to = assertNotNull(header.to)
+            val visibleFiat = stringResByDynamicCurrencyNumber(positive, FiatCurrency.USD.symbol)
+            assertEquals(stringResByNumber(BigDecimal("0.50000000")), from.amount)
+            assertEquals(stringResByNumber(BigDecimal("1.500000")), to.amount)
+            assertEquals(visibleFiat.takeIf { inputUsd == positive }, from.fiatAmount)
+            assertEquals(visibleFiat.takeIf { outputUsd == positive }, to.fiatAmount)
+        }
+    }
+
+    @Test
     fun negativeObservedInputStillFailsValidation() {
         val original = nearSwapQuoteStatus(SwapStatus.PROCESSING, EPOCH + 1.hours)
         val negative = BigDecimal("-1")
