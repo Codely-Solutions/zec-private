@@ -143,13 +143,13 @@ data class NearSwapQuoteStatus(
     override val amountInUsd: BigDecimal? = when (executedAmountIn?.signum()) {
         null -> quote.amountInUsd
         0 -> BigDecimal.ZERO
-        else -> response.swapDetails?.amountInUsd
+        else -> response.swapDetails?.amountInUsd?.takeIf { it.signum() >= 0 }
     }
 
     override val amountOutUsd: BigDecimal? = when (executedAmountOut?.signum()) {
         null -> quote.amountOutUsd
         0 -> BigDecimal.ZERO
-        else -> response.swapDetails?.amountOutUsd
+        else -> response.swapDetails?.amountOutUsd?.takeIf { it.signum() >= 0 }
     }
 
     override val depositedAmountFormatted: BigDecimal? = response.swapDetails?.depositedAmountFormatted
