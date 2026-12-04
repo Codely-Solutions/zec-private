@@ -429,6 +429,34 @@ class RequestSwapQuoteUseCaseTest {
     }
 
     @Test
+    fun cancellingWhileTheSheetBlocksReviewClearsThePreparedKeystoneQuote() = runTest {
+        val quote = swapQuote(originAsset = zec, destinationAsset = btc)
+        val request = useCase(quote, keystone())
+        val prepared = mockk<ExactInputSwapTransactionProposal> { every { this@mockk.quote } returns quote }
+        every { keystoneProposalRepository.transactionProposal } returns MutableStateFlow(prepared)
+        coEvery { keystoneProposalRepository.createExactInputSwapProposal(any(), refEq(quote), any()) } returns prepared
+        val waitingForSheet = CompletableDeferred<Unit>()
+        val job = launch {
+            request.requestExactInput(
+                amount = BigDecimal.ONE,
+                address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
+                selectedAsset = btc,
+                slippage = BigDecimal("2"),
+                canNavigateToSwapQuote = {
+                    waitingForSheet.complete(Unit)
+                    awaitCancellation()
+                }
+            )
+        }
+        waitingForSheet.await()
+        coVerify(exactly = 1) { keystoneProposalRepository.createPCZTFromProposal(any()) }
+        job.cancelAndJoin()
+
+        verify(exactly = 1) { keystoneProposalRepository.clear(prepared) }
+        verify(exactly = 0) { navigationRouter.forward(SwapQuoteArgs) }
+    }
+
+    @Test
     fun exactInputLedgerCreatesProposalAndPcztAndForwards() =
         runBlocking {
             useCase(swapQuote(originAsset = zec, destinationAsset = btc), ledger()).exactInput()

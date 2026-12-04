@@ -179,7 +179,7 @@ class UpdateGenericABContactVM(
                 value = stringRes(name),
                 error = contactNameError,
                 onValueChange = { newValue ->
-                    contactName.update { newValue }
+                    if (canEditDraft()) contactName.update { newValue }
                 }
             )
         }
@@ -241,19 +241,19 @@ class UpdateGenericABContactVM(
             operationState,
             blockChainPickerState,
         ) { address, name, saveButton, deleteButton, (storageError, completed), blockchainPicker ->
-            val canEdit = completed == null
+            val canEdit = completed == null && !saveButton.isLoading && !deleteButton.isLoading
             ABContactState(
                 info = null,
                 title = completed ?: stringRes(R.string.update_contact_title),
-                walletAddress = if (canEdit) address else address.copy(isEnabled = false, error = null),
-                contactName = if (canEdit) name else name.copy(isEnabled = false, error = null),
+                walletAddress = address.copy(isEnabled = canEdit, error = address.error.takeIf { completed == null }),
+                contactName = name.copy(isEnabled = canEdit, error = name.error.takeIf { completed == null }),
                 chain = blockchainPicker.copy(isEnabled = canEdit && blockchainPicker.isEnabled),
-                negativeButton = deleteButton.takeIf { canEdit },
-                positiveButton = if (canEdit) saveButton else ButtonState(
+                negativeButton = deleteButton.takeIf { completed == null },
+                positiveButton = if (completed == null) saveButton else ButtonState(
                     text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_back),
                     onClick = ::onBack,
                 ),
-                operationError = storageError.takeIf { canEdit },
+                operationError = storageError.takeIf { completed == null },
                 onBack = ::onBack
             )
         }.stateIn(
@@ -288,13 +288,16 @@ class UpdateGenericABContactVM(
         }
     }
 
+    private fun canEditDraft() = originalContact.value != null && !isUpdatingContact.value && !isDeletingContact.value
+
     private fun onAddressChange(newValue: String) =
         viewModelScope.launch {
+            if (!canEditDraft()) return@launch
             val address = newValue.trim()
             val contact = originalContact.value ?: return@launch
             contactAddress.update { address }
             val validation = validateZashiABContactAddress(address, contact)
-            if (contactAddress.value != address || originalContact.value !== contact) return@launch
+            if (!canEditDraft() || contactAddress.value != address || originalContact.value !== contact) return@launch
             if (validation == ContactAddressValidationResult.Valid ||
                 validation == ContactAddressValidationResult.NotUnique
             ) {
@@ -388,9 +391,9 @@ class UpdateGenericABContactVM(
 
     private fun onBlockchainClick() =
         viewModelScope.launch {
-            if (originalContact.value == null || isUpdatingContact.value || isDeletingContact.value) return@launch
+            if (!canEditDraft()) return@launch
             val result = navigateToSelectSwapBlockchain()
-            if (result != null && originalContact.value != null) {
+            if (result != null && canEditDraft()) {
                 selectedBlockchain.update { result }
             }
         }

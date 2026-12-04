@@ -250,6 +250,36 @@ class ContactGiftCardLinkRefusalTest {
     }
 
     @Test
+    fun aPendingEditRejectsQueuedInputAndShowsTheSavedDraft() = runTest {
+        val finishSave = CompletableDeferred<ABContactSaveResult>()
+        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
+        val update = mockk<UpdateABContactUseCase> {
+            coEvery { this@mockk(any(), any(), any(), any()) } coAnswers { finishSave.await() }
+        }
+        val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), lookup, update)
+        val state = observe(vm.state)
+        val draft = state()
+        draft.contactName.onValueChange("Renamed")
+        runCurrent()
+        state().positiveButton.onClick()
+        runCurrent()
+
+        assertTrue(state().positiveButton.isLoading)
+        assertFalse(state().contactName.isEnabled)
+        assertFalse(state().walletAddress.isEnabled)
+        draft.contactName.onValueChange("Unsaved")
+        draft.walletAddress.onValueChange("unsaved-recipient")
+        runCurrent()
+        finishSave.complete(ABContactSaveResult.Saved)
+        runCurrent()
+
+        assertEquals(stringRes(R.string.contact_saved), state().title)
+        assertEquals(stringRes("Renamed"), state().contactName.value)
+        assertEquals(stringRes(existing.address), state().walletAddress.value)
+        coVerify(exactly = 1) { update(existing, "Renamed", existing.address, any()) }
+    }
+
+    @Test
     fun addingAContactWaitsForStorageAndCanRetryTheSameFormAfterFailure() =
         runTest {
             val allowWrite = CompletableDeferred<Unit>()

@@ -61,10 +61,14 @@ class MigrationTransferInvalidVM(
     private val recoveryId = UUID.randomUUID().toString()
     private val handoff = Any()
     private var disposed = false
+    private var pendingRetirement: PendingRetirement? = null
+
+    private data class PendingRetirement(val walletToken: Long, val outcome: MigrationRestartOutcome)
 
     override fun onCleared() {
         synchronized(handoff) {
             disposed = true
+            pendingRetirement = null
             restartMigrationScheduleRepository.clear(args.accountKeyId, recoveryId)
         }
         navigationRouter.discardResultFrom(sourceEntryId)
@@ -161,7 +165,7 @@ class MigrationTransferInvalidVM(
                 continueReplan(owner, canDeliver)
                 return@execute
             }
-            val outcome = restartReviewedStep(owner, info, affectedIndices, canEnter, canDeliver)
+            val outcome = restartReviewedStep(owner, info, affectedIndices, wallet, canEnter, canDeliver)
             showRestartResult(owner, outcome, canEnter, canDeliver)
         }
     }
@@ -195,11 +199,19 @@ class MigrationTransferInvalidVM(
         owner: String,
         info: RecoveryInfo,
         affectedIndices: List<Int>,
+        walletToken: Long,
         canEnter: () -> Boolean,
         canDeliver: () -> Boolean,
     ): MigrationRestartOutcome? = migrationDriveOnce.withExclusiveAccess(owner) {
         if (!canEnter()) return@withExclusiveAccess null
         requireCurrentOwner(owner)
+        val retired = synchronized(handoff) { pendingRetirement?.takeIf { it.walletToken == walletToken } }
+        if (retired != null) {
+            return@withExclusiveAccess withContext(NonCancellable) {
+                if (!canEnter()) return@withContext null
+                finishRetirement(owner, retired.outcome, canDeliver)
+            }
+        }
         val sdk = getOrchardMigrationSdk.fromHydratedAccounts(owner) ?: return@withExclusiveAccess null
         val state = sdk.getMigrationStateUnreconciled()
         if (state !is MigrationState.RequiresAttention || state.reason != info.reason) {
@@ -216,18 +228,26 @@ class MigrationTransferInvalidVM(
             requireCurrentOwner(owner)
             MigrationDriveOnce.retireRecoveryPlan(owner)
             val restarted = sdk.restartCurrentMigrationStep()
-            migrationDriveOnce.recordRetiredPlan(owner)
-            if (restarted is MigrationRestartOutcome.Replanned) {
-                synchronized(handoff) {
-                    if (!disposed && canDeliver()) {
-                        restartMigrationScheduleRepository.set(
-                            owner, recoveryId, ReviewedMigrationSchedule(restarted.schedule)
-                        )
-                    }
-                }
+            synchronized(handoff) {
+                if (!disposed && canDeliver()) pendingRetirement = PendingRetirement(walletToken, restarted)
             }
-            restarted
+            finishRetirement(owner, restarted, canDeliver)
         }
+    }
+
+    private suspend fun finishRetirement(
+        owner: String,
+        outcome: MigrationRestartOutcome,
+        canDeliver: () -> Boolean,
+    ): MigrationRestartOutcome {
+        migrationDriveOnce.recordRetiredPlan(owner)
+        synchronized(handoff) {
+            pendingRetirement = null
+            if (outcome is MigrationRestartOutcome.Replanned && !disposed && canDeliver()) {
+                restartMigrationScheduleRepository.set(owner, recoveryId, ReviewedMigrationSchedule(outcome.schedule))
+            }
+        }
+        return outcome
     }
 
     private suspend fun continueReplan(owner: String, permits: () -> Boolean) {

@@ -12,6 +12,7 @@ import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.LceContent
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
@@ -51,6 +52,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import java.io.IOException
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.test.AfterTest
@@ -394,6 +396,44 @@ class MigrationTransferInvalidVMTest {
         collection.cancel()
     }
 
+    @Test
+    fun retryClearsTheOldJournalAndKeepsTheScheduleReturnedByTheSdk() = runTest {
+        val schedule = MigrationSchedule(emptyList(), 0, 1L)
+        var state: MigrationState = MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } answers { state }
+            coEvery { restartCurrentMigrationStep() } coAnswers {
+                state = mockk<MigrationState.InProgress>()
+                MigrationRestartOutcome.Replanned(schedule)
+            }
+        }
+        val repo = RestartMigrationScheduleRepositoryImpl()
+        val router = FakeNavigationRouter()
+        var retireCalls = 0
+        var retry: (() -> Unit)? = null
+        val vm = vm(
+            snapshot(emptyList()), migrationSdk(sdk), repo, router,
+            recordRetirement = {
+                if (++retireCalls == 1) throw IOException("Synthetic journal clear failure")
+            },
+            onError = { retry = it.restart },
+        )
+        val collection = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        requireNotNull(vm.state.value.content).onContinue()
+        advanceUntilIdle()
+
+        assertEquals(emptyList(), router.forwardedRoutes)
+        requireNotNull(retry).invoke()
+        advanceUntilIdle()
+
+        val privacy = router.forwardedRoutes.single() as MigrationPrivacyArgs
+        assertEquals(schedule, repo.find(privacy.accountKeyId, requireNotNull(privacy.recoveryId))?.schedule)
+        assertEquals(2, retireCalls)
+        coVerify(exactly = 1) { sdk.restartCurrentMigrationStep() }
+        collection.cancel()
+    }
+
     private fun vm(
         snapshot: LiveMigrationSnapshot?,
         getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
@@ -404,6 +444,8 @@ class MigrationTransferInvalidVMTest {
         isCustomServer: () -> Boolean = { false },
         readSnapshot: () -> LiveMigrationSnapshot? = { snapshot },
         walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
+        recordRetirement: suspend () -> Unit = {},
+        onError: (LceContent.Error) -> Unit = {},
     ): MigrationTransferInvalidVM {
         val fakeAccount =
             AccountFixture.new(
@@ -423,7 +465,7 @@ class MigrationTransferInvalidVMTest {
             args = args,
             migrationDriveOnce = mockk {
                 every { permitsForeground(args.accountKeyId) } returns true
-                coEvery { recordRetiredPlan(args.accountKeyId) } returns Unit
+                coEvery { recordRetiredPlan(args.accountKeyId) } coAnswers { recordRetirement() }
                 coEvery { withExclusiveAccess<MigrationRestartOutcome?>(args.accountKeyId, any()) } coAnswers {
                     if (drive.tryLock()) {
                         try {
@@ -451,7 +493,12 @@ class MigrationTransferInvalidVMTest {
                 mockk<AutomaticServerRepository> { coEvery { isServerCustom() } answers { isCustomServer() } }
             ),
             navigationRouter = router,
-            errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
+            errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true) {
+                every { mapToState(any()) } answers {
+                    onError(firstArg())
+                    mockk(relaxed = true)
+                }
+            },
             appAccess = mockk<AppAccessSession> { every { captureCurrentGrant() } returns { true } },
             walletWriteAccess = walletWriteAccess,
         )

@@ -328,12 +328,17 @@ class RequestSwapQuoteUseCase(
             return
         }
 
-        if (result is SwapQuoteData.Success && !prepareForReview(result, fundingOwner, canNavigateToSwapQuote)) {
-            return
-        }
+        try {
+            if (result is SwapQuoteData.Success && !prepareForReview(result, fundingOwner, canNavigateToSwapQuote)) {
+                return
+            }
 
-        currentCoroutineContext().ensureActive()
-        navigateToPreparedReview(result, fundingOwner, canNavigateToSwapQuote)
+            currentCoroutineContext().ensureActive()
+            navigateToPreparedReview(result, fundingOwner, canNavigateToSwapQuote)
+        } catch (e: CancellationException) {
+            discardPreparedSwap(result, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline)
+            throw e
+        }
     }
 
     private suspend fun QuoteNavigation.prepareForReview(
@@ -379,7 +384,6 @@ class RequestSwapQuoteUseCase(
             owner.requireCurrent()
             true
         } catch (e: CancellationException) {
-            discardPreparedSwap(result, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline)
             throw e
         } catch (_: TexUnsupportedOnKSException) {
             val isLedger = owner.account is LedgerAccount
