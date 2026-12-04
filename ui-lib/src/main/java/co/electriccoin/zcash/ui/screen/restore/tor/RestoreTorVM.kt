@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.model.LceState
@@ -92,14 +93,16 @@ class RestoreTorVM(
 
     private fun onBack(canLeave: () -> Boolean = { true }) {
         if (dismissal?.isActive == true) return
-        if (!canLeave() || !canDismiss()) {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId)
+        if (ownsVisit == null || !canLeave() || !canDismiss()) {
             reopening.update { it + 1 }
             return
         }
         dismissal = viewModelScope.launch {
-            val left = navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { canLeave() && canDismiss() }) {
-                NavigationCommand.Back
-            }
+            val left = navigationRouter.commitFrom(
+                sourceEntryId,
+                isStillAllowed = { ownsVisit() && canLeave() && canDismiss() }
+            ) { NavigationCommand.Back }
             if (!left) reopening.update { it + 1 }
         }
     }

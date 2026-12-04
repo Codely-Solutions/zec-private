@@ -8,6 +8,7 @@ import cash.z.ecc.android.sdk.SdkSynchronizer
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.sdk.type.fromResources
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
@@ -44,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -183,6 +185,9 @@ class RestoreTorVMTest {
         val seed = enteredSeed()
         val args = enterBirthday(seed)
         val entry = mockk<NavBackStackEntry> { every { id } returns "restore-tor-entry" }
+        val origin = ActiveNavigationEntry(entry.id, null, foregroundActivation = 1)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(origin)
+        every { navigation.activeEntry } returns active
         lateinit var back: NavigationCommand.ForEntry
         every { navigation.custom(any()) } answers {
             val build = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
@@ -201,6 +206,8 @@ class RestoreTorVMTest {
         verify(exactly = 0) { repository.restoreWallet(any(), any(), any(), any(), any()) }
 
         assertEquals(0L, vm.reopenRequests.value)
+        active.value = origin.copy(foregroundActivation = 2)
+        assertFalse(back.isStillAllowed())
         back.acknowledge(false)
         runCurrent()
         assertEquals(1L, vm.reopenRequests.value)

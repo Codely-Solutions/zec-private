@@ -39,12 +39,12 @@ import co.electriccoin.zcash.ui.design.util.combineToFlow
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.util.loggableNot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -65,7 +65,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -271,23 +270,21 @@ class AccountDataSourceImpl(
                                     },
                                     observeLedgerBinding(sdkAccount),
                                 ) { snapshot, ledgerBinding ->
-                                    createWalletAccount(sdkAccount, snapshot, ledgerBinding)
+                                    AccountRowInput(sdkAccount, snapshot, ledgerBinding)
                                 }
                             }.combineToFlow().map { AccountRows(generation, it) }
                     }
                     ?: flowOf(null)
             }.retainWhileWalletExists(persistableWalletProvider)
-            .combine(currentSelection) { snapshot, read -> applyAccountSelection(snapshot, read) }
-            // A verified selection can immediately start work that reads the account rows.
-            .onEach { accountRows.value = it.rows }
+            .combine(currentSelection) { snapshot, read -> publishAccountDisplay(snapshot, read) }
             .stateIn(
                 scope = scope,
                 started = SharingStarted.Eagerly,
-                initialValue = AccountDisplay(null, SelectedAccountDisplay.Checking)
+                initialValue = SelectedAccountDisplay.Checking
             )
 
     override val allAccounts = accountRows.asStateFlow()
-    override val selectedAccountDisplay = accountDisplay.map { it.selection }.distinctUntilChanged()
+    override val selectedAccountDisplay = accountDisplay
 
     override val selectedAccount: Flow<WalletAccount?> =
         allAccounts
@@ -475,8 +472,17 @@ class AccountDataSourceImpl(
         canRotate: (() -> Boolean)?,
     ): String? {
         if (canRotate?.invoke() == false) return null
-        val requestedAccount = account ?: allAccounts.value?.firstOrNull { it.isSelected }
-        val address = requestedAccount?.let { rotateShieldedAddress(it, canRotate) }
+        val rows = allAccounts.value
+        val requestedAccount = account ?: rows?.firstOrNull { it.isSelected }
+        val address = requestedAccount?.let { candidate ->
+            if (canRotate == null) {
+                rotateShieldedAddress(candidate, canRotate = null)
+            } else {
+                captureRotationSelection(candidate, rows.orEmpty(), canRotate)?.let {
+                    rotateShieldedAddress(candidate, it)
+                }
+            }
+        }
         return when {
             canRotate?.invoke() == false -> null
             address != null -> address
@@ -485,17 +491,31 @@ class AccountDataSourceImpl(
         }
     }
 
+    private suspend fun captureRotationSelection(
+        origin: WalletAccount,
+        rows: List<WalletAccount>,
+        canRotate: () -> Boolean,
+    ): (() -> Boolean)? {
+        val read = runCatchingRecoverable { selectedAccountUUIDProvider.captureSelection() }.getOrNull() ?: return null
+        val uuid = read.uuid?.takeIf { stored -> rows.any { it.sdkAccount.accountUuid == stored } }
+        return if (isSelected(origin.sdkAccount, uuid, rows.size, currentAccountList = true)) {
+            { canRotate() && selectedAccountUUIDProvider.isCurrent(read) }
+        } else {
+            null
+        }
+    }
+
     @Suppress("TooGenericExceptionCaught")
     private suspend fun rotateShieldedAddress(account: WalletAccount, canRotate: (() -> Boolean)?): String? {
-        val responseChannel = Channel<String?>(1)
+        val response = CompletableDeferred<String?>()
         log("requesting a fresh shielded address")
         return try {
             withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) {
                 val caller = currentCoroutineContext()
                 val permits = { canRotate == null || (caller.isActive && canRotate()) }
-                val request = AddressRequest(account.sdkAccount.accountUuid, responseChannel, permits)
+                val request = AddressRequest(account.sdkAccount.accountUuid, response, permits, canRotate != null)
                 requestNextShieldedAddressChannel.emit(request)
-                Result.success(responseChannel.receive())
+                Result.success(response.await())
             }.also {
                 if (it == null) log("timed out waiting for a shielded address")
             }?.getOrNull()
@@ -505,7 +525,7 @@ class AccountDataSourceImpl(
             log("failed to receive a shielded address (${e.javaClass.simpleName})")
             null
         } finally {
-            responseChannel.close()
+            response.cancel()
         }
     }
 
@@ -606,13 +626,14 @@ class AccountDataSourceImpl(
     private fun createWalletAccount(
         sdkAccount: Account,
         snapshot: AccountSnapshot,
+        unifiedAddress: String,
         ledgerBinding: LedgerAccountBindingData?,
     ): WalletAccount =
         when {
             isLedgerAccount(sdkAccount) -> {
                 LedgerAccount(
                     sdkAccount = sdkAccount,
-                    unifiedAddress = snapshot.unifiedAddress,
+                    unifiedAddress = unifiedAddress,
                     transparentAddress = requireNotNull(snapshot.transparentAddress),
                     orchardBalance = snapshot.balance?.orchard,
                     ironwoodBalance = snapshot.balance?.ironwood,
@@ -626,7 +647,7 @@ class AccountDataSourceImpl(
             isKeystoneAccount(sdkAccount) -> {
                 KeystoneAccount(
                     sdkAccount = sdkAccount,
-                    unifiedAddress = snapshot.unifiedAddress,
+                    unifiedAddress = unifiedAddress,
                     transparentAddress = requireNotNull(snapshot.transparentAddress),
                     orchardBalance = snapshot.balance?.orchard,
                     ironwoodBalance = snapshot.balance?.ironwood,
@@ -639,7 +660,7 @@ class AccountDataSourceImpl(
                 val customName = sdkAccount.accountName?.takeIf { it.isNotBlank() }
                 ViewOnlyAccount(
                     sdkAccount = sdkAccount,
-                    unifiedAddress = snapshot.unifiedAddress,
+                    unifiedAddress = unifiedAddress,
                     transparentAddress = snapshot.transparentAddress,
                     orchardBalance = snapshot.balance?.orchard,
                     saplingBalance = snapshot.balance?.sapling,
@@ -655,7 +676,7 @@ class AccountDataSourceImpl(
             else -> {
                 ZodlAccount(
                     sdkAccount = sdkAccount,
-                    unifiedAddress = snapshot.unifiedAddress,
+                    unifiedAddress = unifiedAddress,
                     transparentAddress = requireNotNull(snapshot.transparentAddress),
                     saplingAddress = snapshot.saplingAddress!!,
                     orchardBalance = snapshot.balance?.orchard,
@@ -682,23 +703,29 @@ class AccountDataSourceImpl(
      * is selected. That heals a selection [deleteAccount] could not clear, for example when the
      * process died between the SDK deletion and the clear.
      */
-    private fun applyAccountSelection(
+    private fun publishAccountDisplay(
         snapshot: AccountRows?,
         read: SelectedAccountRead?,
-    ): AccountDisplay {
+    ): SelectedAccountDisplay {
         val generation = accountPreferenceReads.value
         val verified = read?.takeIf { it.generation == generation }?.result
         val storedUuid = verified?.getOrNull()
         val currentAccountList = snapshot?.generation == generation
         val rows = snapshot?.accounts
         val uuid = storedUuid?.takeIf { stored ->
-            !currentAccountList || rows.orEmpty().any { it.sdkAccount.accountUuid == stored }
+            !currentAccountList || rows.orEmpty().any { it.account.accountUuid == stored }
         }
-        val visibleRows = rows?.map { account ->
-            account.withSelection(
-                verified?.isSuccess == true && isSelected(account.sdkAccount, uuid, rows.size, currentAccountList)
+        val existingRows = accountRows.value.orEmpty()
+        val publications = rows?.map { row ->
+            val selected = verified?.isSuccess == true && isSelected(row.account, uuid, rows.size, currentAccountList)
+            val previous = existingRows.find { it.sdkAccount.accountUuid == row.account.accountUuid }
+            val address = row.snapshot.unifiedAddress.forPublication(
+                previous?.unifiedAddress, currentAccountList && selected,
             )
-        }?.sortedDescending()
+            createWalletAccount(row.account, row.snapshot, address.value, row.ledgerBinding)
+                .withSelection(selected) to address.acknowledge
+        }
+        val visibleRows = publications?.map { it.first }?.sortedDescending()
         val selection = when {
             verified?.isFailure == true -> SelectedAccountDisplay(AccountSelectionReadState.UNAVAILABLE, null)
             verified == null || !currentAccountList -> SelectedAccountDisplay.Checking
@@ -706,7 +733,10 @@ class AccountDataSourceImpl(
                 AccountSelectionReadState.VERIFIED, visibleRows?.firstOrNull { it.isSelected },
             )
         }
-        return AccountDisplay(visibleRows, selection)
+        // Publish the address before admitting the waiting navigation to the new destination.
+        accountRows.value = visibleRows
+        publications?.forEach { (_, acknowledge) -> acknowledge?.invoke() }
+        return selection
     }
 
     private fun isSelected(sdkAccount: Account, uuid: AccountUuid?, count: Int, currentAccountList: Boolean) =
@@ -714,7 +744,7 @@ class AccountDataSourceImpl(
             (currentAccountList && (count == 1 || (uuid == null && !isOrchardOnlyAccount(sdkAccount))))
 
     @Suppress("TooGenericExceptionCaught")
-    private fun observeUnifiedAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String> {
+    private fun observeUnifiedAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<AccountAddressUpdate> {
         suspend fun rotateAddress(): String {
             log("deriving a unified address")
 
@@ -733,25 +763,43 @@ class AccountDataSourceImpl(
         }
 
         return channelFlow {
-            send(rotateAddress())
+            val initialAddress = rotateAddress()
+            send(AccountAddressUpdate(initialAddress))
 
             launch {
                 requestNextShieldedAddressChannel
                     .filter { it.accountUuid == sdkAccount.accountUuid }
-                    .collect { request ->
+                    .collect { original ->
+                        val request = if (original.scoped) {
+                            original.copy(permits = {
+                                original.permits() && synchronizerProvider.isCurrentEngine(synchronizer) &&
+                                    !walletTransport.isRetired(synchronizer)
+                            })
+                        } else {
+                            original
+                        }
                         val address =
                             try {
                                 if (request.permits()) rotateAddress() else null
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                request.responseChannel.close(e)
-                                throw e
+                                request.response.completeExceptionally(e)
+                                if (!request.scoped) throw e
+                                return@collect
                             }
-                        val currentAddress = address?.takeIf { request.permits() }
-                        if (currentAddress != null) send(currentAddress)
-                        request.responseChannel.trySend(currentAddress)
-                        request.responseChannel.close()
+                        val candidate = address?.takeIf { request.permits() }
+                        when {
+                            candidate == null -> request.response.complete(null)
+                            request.scoped -> {
+                                send(AccountAddressUpdate(candidate, initialAddress, request))
+                                request.response.join()
+                            }
+                            else -> {
+                                send(AccountAddressUpdate(candidate))
+                                request.response.complete(candidate)
+                            }
+                        }
                     }
             }
 
@@ -807,9 +855,31 @@ class AccountDataSourceImpl(
 
 private data class AddressRequest(
     val accountUuid: AccountUuid,
-    val responseChannel: Channel<String?>,
+    val response: CompletableDeferred<String?>,
     val permits: () -> Boolean,
+    val scoped: Boolean,
 )
+
+private class AccountAddressUpdate(
+    private val value: String,
+    private val initialAddress: String = value,
+    private var request: AddressRequest? = null,
+) {
+    private var publishedValue: String? = null
+
+    fun forPublication(previous: String?, currentSelection: Boolean): AddressPublication {
+        val pending = request ?: return AddressPublication(publishedValue ?: value)
+        val accepted = currentSelection && pending.permits()
+        val displayAddress = if (accepted) value else previous ?: initialAddress
+        return AddressPublication(displayAddress) {
+            publishedValue = displayAddress
+            request = null
+            pending.response.complete(value.takeIf { accepted })
+        }
+    }
+}
+
+private data class AddressPublication(val value: String, val acknowledge: (() -> Unit)? = null)
 
 /**
  * Everything one account's per-field flows contribute, bundled so the Ledger binding can be combined
@@ -817,8 +887,13 @@ private data class AddressRequest(
  */
 private data class SelectedAccountRead(val generation: Long, val result: Result<AccountUuid?>)
 
-private data class AccountRows(val generation: Long, val accounts: List<WalletAccount>)
-private data class AccountDisplay(val rows: List<WalletAccount>?, val selection: SelectedAccountDisplay)
+private data class AccountRowInput(
+    val account: Account,
+    val snapshot: AccountSnapshot,
+    val ledgerBinding: LedgerAccountBindingData?,
+)
+
+private data class AccountRows(val generation: Long, val accounts: List<AccountRowInput>)
 
 private fun WalletAccount.withSelection(selected: Boolean): WalletAccount =
     if (isSelected == selected) this else when (this) {
@@ -830,7 +905,7 @@ private fun WalletAccount.withSelection(selected: Boolean): WalletAccount =
 
 private data class AccountSnapshot(
     val balance: AccountBalance?,
-    val unifiedAddress: String,
+    val unifiedAddress: AccountAddressUpdate,
     val transparentAddress: String?,
     val saplingAddress: String?,
 )

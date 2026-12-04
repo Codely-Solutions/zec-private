@@ -17,6 +17,7 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,7 +50,11 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 internal fun SeedInfoView(
     state: SeedInfoState?,
     sheetState: SheetState = rememberScreenModalBottomSheetState(),
+    reopenRequest: Long = 0,
 ) {
+    LaunchedEffect(reopenRequest) {
+        if (reopenRequest > 0 && sheetState.targetValue == SheetValue.Hidden) sheetState.show()
+    }
     ZashiScreenModalBottomSheet(
         state = state,
         sheetState = sheetState,

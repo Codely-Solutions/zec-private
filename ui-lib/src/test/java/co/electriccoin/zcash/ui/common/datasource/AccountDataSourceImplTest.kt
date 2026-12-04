@@ -19,6 +19,7 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.provider.SelectedAccountSelection
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProviderImpl
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -716,43 +717,120 @@ class AccountDataSourceImplTest {
         )
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AccountDataSourceAddressRotationTest {
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun abandonedScopedRotationDoesNotPublishItsAddressAndFreshVisitCanRetry() = runTest {
-        var calls = 0
-        val rotated = CompletableDeferred<String>()
-        val account = Account.new(AccountUuid.new(ByteArray(16)))
-        val sync = mockk<Synchronizer>(relaxed = true) {
-            every { accountsFlow } returns MutableStateFlow(listOf(account))
-            every { walletBalances } returns MutableStateFlow(null)
-            coEvery { getCustomUnifiedAddress(any(), any()) } coAnswers {
+    fun abandonedScopedRotationKeepsTheExistingAddressOnSuccessOrFailure() = runTest {
+        for (fails in listOf(false, true)) {
+            var calls = 0
+            val rotated = CompletableDeferred<String>()
+            val source = source(backgroundScope) {
                 when (++calls) {
                     1 -> "existing-address"
                     2 -> rotated.await()
                     else -> "next-address"
                 }
             }
+            runCurrent()
+            var ownsVisit = true
+            val pending = async { source.requestNextShieldedAddress(canRotate = { ownsVisit }) }
+            runCurrent()
+            assertEquals(2, calls)
+
+            ownsVisit = false
+            if (fails) {
+                rotated.completeExceptionally(IllegalStateException("fixture rotation failed"))
+            } else {
+                rotated.complete("abandoned-address")
+            }
+            runCurrent()
+            assertNull(pending.await())
+            assertEquals("existing-address", assertNotNull(source.allAccounts.value).single().unifiedAddress)
+            assertNull(source.requestNextShieldedAddress(canRotate = { ownsVisit }))
+            assertEquals(2, calls)
+        }
+    }
+
+    @Test
+    fun withdrawalAtPublicationKeepsTheExistingAddressAndAnAcceptedReplyFollowsPublication() = runTest {
+        var calls = 0
+        val source = source(backgroundScope) {
+            when (++calls) {
+                1 -> "existing-address"
+                2 -> "abandoned-address"
+                else -> "accepted-address"
+            }
+        }
+        runCurrent()
+
+        var ownershipChecks = 0
+        val rejected = source.requestNextShieldedAddress(canRotate = { ++ownershipChecks < 4 })
+        assertNull(rejected)
+        assertEquals("existing-address", assertNotNull(source.allAccounts.value).single().unifiedAddress)
+        assertEquals(2, calls)
+        assertEquals("accepted-address", source.requestNextShieldedAddress(canRotate = { true }))
+        assertEquals("accepted-address", assertNotNull(source.allAccounts.value).single().unifiedAddress)
+    }
+
+    @Test
+    fun retirementBeforePublicationKeepsThePreviouslyPublishedAddress() = runTest {
+        var currentEngine = true
+        var calls = 0
+        val source = source(backgroundScope, engineCurrent = { currentEngine }) {
+            if (++calls == 1) "existing-address" else "retired-engine-address"
+        }
+        runCurrent()
+
+        var ownershipChecks = 0
+        val result = source.requestNextShieldedAddress(canRotate = {
+            if (++ownershipChecks == 4) currentEngine = false
+            true
+        })
+        assertEquals("existing-address", result)
+        assertEquals("existing-address", assertNotNull(source.allAccounts.value).single().unifiedAddress)
+        assertEquals(2, calls)
+    }
+
+    @Test
+    fun aPersistedSelectionChangeRevokesThePendingAddressBeforeTheRowsCatchUp() = runTest {
+        var selectionVersion = 0L
+        var calls = 0
+        val source = source(backgroundScope, selectionVersion = { selectionVersion }) {
+            if (++calls == 1) "existing-address" else "previous-selection-address"
+        }
+        runCurrent()
+
+        var ownershipChecks = 0
+        val result = source.requestNextShieldedAddress(canRotate = {
+            if (++ownershipChecks == 4) selectionVersion++
+            true
+        })
+        assertEquals("existing-address", result)
+        assertEquals("existing-address", assertNotNull(source.allAccounts.value).single().unifiedAddress)
+        assertEquals(2, calls)
+    }
+
+    private fun source(
+        scope: CoroutineScope,
+        engineCurrent: () -> Boolean = { true },
+        selectionVersion: () -> Long = { 0L },
+        deriveAddress: suspend () -> String,
+    ): AccountDataSource {
+        val account = Account.new(AccountUuid.new(ByteArray(16)))
+        val sync = mockk<Synchronizer>(relaxed = true) {
+            every { accountsFlow } returns MutableStateFlow(listOf(account))
+            every { walletBalances } returns MutableStateFlow(null)
+            coEvery { getCustomUnifiedAddress(any(), any()) } coAnswers { deriveAddress() }
             coEvery { getTransparentAddress(any()) } returns "transparent"
             coEvery { getSaplingAddress(any()) } returns "sapling"
         }
-        val source = dataSource(sync, mockk(relaxed = true), scope = backgroundScope)
-        runCurrent()
-        var ownsVisit = true
-        val pending = async { source.requestNextShieldedAddress(canRotate = { ownsVisit }) }
-        runCurrent()
-        assertEquals(2, calls)
-
-        ownsVisit = false
-        rotated.complete("abandoned-address")
-        runCurrent()
-        assertNull(pending.await())
-        assertEquals("existing-address", assertNotNull(source.allAccounts.value).single().unifiedAddress)
-        assertNull(source.requestNextShieldedAddress(canRotate = { ownsVisit }))
-        assertEquals(2, calls)
-
-        assertEquals("next-address", source.requestNextShieldedAddress(canRotate = { true }))
-        assertEquals(3, calls)
+        val selection = mockk<SelectedAccountUUIDProvider> {
+            every { uuid } returns MutableStateFlow(null)
+            coEvery { getUUID() } returns null
+            coEvery { captureSelection() } coAnswers { SelectedAccountSelection(null, selectionVersion()) }
+            every { isCurrent(any()) } answers { firstArg<SelectedAccountSelection>().version == selectionVersion() }
+        }
+        return dataSource(sync, mockk(relaxed = true), selection, scope, engineCurrent)
     }
 }
 
@@ -764,12 +842,13 @@ private fun dataSource(
         coEvery { getUUID() } returns null
     },
     scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+    engineCurrent: () -> Boolean = { true },
 ): AccountDataSourceImpl {
     val synchronizerProvider =
         mockk<SynchronizerProvider> {
             every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
             coEvery { getSynchronizer() } returns synchronizer
-            every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === synchronizer }
+            every { isCurrentEngine(any()) } answers { firstArg<Synchronizer>() === synchronizer && engineCurrent() }
         }
     return AccountDataSourceImpl(
         walletTransport = WalletTransportAccess(),
