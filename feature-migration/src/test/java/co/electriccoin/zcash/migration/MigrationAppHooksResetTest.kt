@@ -44,6 +44,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkConstructor
+import io.mockk.slot
 import io.mockk.spyk
 import io.mockk.unmockkConstructor
 import io.mockk.unmockkObject
@@ -543,6 +544,7 @@ class MigrationAppHooksResetTest {
     fun aRestoredRetiredPlanEntersCleanupOnlyForTheCurrentEligibleAccount() = runTest {
         val uuid = AccountUuid.new(ByteArray(16))
         val owner = uuid.toStorageKeyId()
+        val accountLookup = CompletableDeferred<Unit>()
         var selected = true
         val account = mockk<ZodlAccount> {
             every { sdkAccount } returns Account.new(uuid)
@@ -551,7 +553,10 @@ class MigrationAppHooksResetTest {
         }
         val accounts = mockk<AccountDataSource> {
             every { allAccounts } returns MutableStateFlow(listOf(account))
-            coEvery { getAllAccounts() } returns listOf(account)
+            coEvery { getAllAccounts() } coAnswers {
+                accountLookup.await()
+                listOf(account)
+            }
         }
         var state: MigrationState = MigrationState.ReadyToPropose
         val sdk = mockk<OrchardMigrationSdk> { coEvery { getMigrationStateUnreconciled() } coAnswers { state } }
@@ -561,10 +566,13 @@ class MigrationAppHooksResetTest {
         val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
         val navigation = spyk(LaunchNavigationRequests())
         val grants = MutableSharedFlow<() -> Boolean>(replay = 1)
+        val originalEntry = ActiveNavigationEntry("home", null, routeActivation = 3L)
+        val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(originalEntry)
+        val router = mockk<NavigationRouter> { every { this@mockk.activeEntry } returns activeEntry }
         val hooks = MigrationAppHooksImpl(
             mockk(), mockk(), navigation, accounts, mockk(), mockk(), reset,
             mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), WalletWriteAccess(reset),
-            appAccess = notificationAccess(grants), navigationRouter = resumedRouter(), replanAccess = replan,
+            appAccess = notificationAccess(grants), navigationRouter = router, replanAccess = replan,
         )
         val expected = NavigationCommand.ReplaceAll(listOf(MigrationTransferInvalidArgs(owner)))
         val status = NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(owner)))
@@ -575,7 +583,16 @@ class MigrationAppHooksResetTest {
         coVerify(exactly = 0) { sdk.getMigrationStateUnreconciled() }
         grants.emit { true }
         runCurrent()
-        verify(exactly = 1) { navigation.finishMigrationProgress(any(), expected, any()) }
+        activeEntry.value = originalEntry.copy(hostResumed = false)
+        accountLookup.complete(Unit)
+        runCurrent()
+        val deliver = slot<() -> Boolean>()
+        verify(exactly = 1) { navigation.finishMigrationProgress(any(), expected, capture(deliver)) }
+        assertTrue(deliver.captured())
+        activeEntry.value = originalEntry
+        assertTrue(deliver.captured())
+        activeEntry.value = originalEntry.copy(routeActivation = 4L)
+        assertFalse(deliver.captured())
 
         state = MigrationState.Complete
         hooks.restoreNotificationProgress(owner, this, retiredPlan = true)

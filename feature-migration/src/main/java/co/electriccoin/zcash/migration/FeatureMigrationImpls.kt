@@ -209,9 +209,9 @@ class MigrationAppHooksImpl(
         } ?: return
         scope.launch {
             try {
-                val foreground = awaitNotificationAccess()
+                val sameVisit = awaitNotificationAccess()
                 val permits = {
-                    foreground() && walletWriteAccess.token() == generation && !resetProgress.isPending.value &&
+                    sameVisit() && walletWriteAccess.token() == generation && !resetProgress.isPending.value &&
                         !MigrationAccountRetirement.blocks(key)
                 }
                 val destination = notificationDestination(key, retiredPlan, permits)
@@ -255,7 +255,7 @@ class MigrationAppHooksImpl(
         }.filterNotNull().first()
         return {
             grant() && navigationRouter.activeEntry.value?.let {
-                it.id == original.id && it.routeActivation == original.routeActivation && it.hostResumed
+                it.id == original.id && it.routeActivation == original.routeActivation
             } == true
         }
     }

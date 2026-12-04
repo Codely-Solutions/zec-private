@@ -7632,7 +7632,7 @@ index a86423914..f20452d20 100644
 +        </receiver>
 +
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
-index 294506ed1..28562bab0 100644
+index 294506ed1..04b1e99f7 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/migration/FeatureMigrationImpls.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.migration
@@ -7761,9 +7761,9 @@ index 294506ed1..28562bab0 100644
 +        } ?: return
 +        scope.launch {
 +            try {
-+                val foreground = awaitNotificationAccess()
++                val sameVisit = awaitNotificationAccess()
 +                val permits = {
-+                    foreground() && walletWriteAccess.token() == generation && !resetProgress.isPending.value &&
++                    sameVisit() && walletWriteAccess.token() == generation && !resetProgress.isPending.value &&
 +                        !MigrationAccountRetirement.blocks(key)
 +                }
 +                val destination = notificationDestination(key, retiredPlan, permits)
@@ -7811,7 +7811,7 @@ index 294506ed1..28562bab0 100644
 +        }.filterNotNull().first()
 +        return {
 +            grant() && navigationRouter.activeEntry.value?.let {
-+                it.id == original.id && it.routeActivation == original.routeActivation && it.hostResumed
++                it.id == original.id && it.routeActivation == original.routeActivation
 +            } == true
 +        }
 +    }
@@ -17518,10 +17518,10 @@ index 698a60fbd..b8dfe920c 100644
 +        }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationAppHooksResetTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationAppHooksResetTest.kt
 new file mode 100644
-index 000000000..7c1552618
+index 000000000..7c22ad68d
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/migration/MigrationAppHooksResetTest.kt
-@@ -0,0 +1,628 @@
+@@ -0,0 +1,645 @@
 +package co.electriccoin.zcash.migration
 +
 +import android.content.Context
@@ -17568,6 +17568,7 @@ index 000000000..7c1552618
 +import io.mockk.mockk
 +import io.mockk.mockkObject
 +import io.mockk.mockkConstructor
++import io.mockk.slot
 +import io.mockk.spyk
 +import io.mockk.unmockkConstructor
 +import io.mockk.unmockkObject
@@ -18067,6 +18068,7 @@ index 000000000..7c1552618
 +    fun aRestoredRetiredPlanEntersCleanupOnlyForTheCurrentEligibleAccount() = runTest {
 +        val uuid = AccountUuid.new(ByteArray(16))
 +        val owner = uuid.toStorageKeyId()
++        val accountLookup = CompletableDeferred<Unit>()
 +        var selected = true
 +        val account = mockk<ZodlAccount> {
 +            every { sdkAccount } returns Account.new(uuid)
@@ -18075,7 +18077,10 @@ index 000000000..7c1552618
 +        }
 +        val accounts = mockk<AccountDataSource> {
 +            every { allAccounts } returns MutableStateFlow(listOf(account))
-+            coEvery { getAllAccounts() } returns listOf(account)
++            coEvery { getAllAccounts() } coAnswers {
++                accountLookup.await()
++                listOf(account)
++            }
 +        }
 +        var state: MigrationState = MigrationState.ReadyToPropose
 +        val sdk = mockk<OrchardMigrationSdk> { coEvery { getMigrationStateUnreconciled() } coAnswers { state } }
@@ -18085,10 +18090,13 @@ index 000000000..7c1552618
 +        val reset = mockk<ResetProgressStore> { every { isPending } returns MutableStateFlow(false) }
 +        val navigation = spyk(LaunchNavigationRequests())
 +        val grants = MutableSharedFlow<() -> Boolean>(replay = 1)
++        val originalEntry = ActiveNavigationEntry("home", null, routeActivation = 3L)
++        val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(originalEntry)
++        val router = mockk<NavigationRouter> { every { this@mockk.activeEntry } returns activeEntry }
 +        val hooks = MigrationAppHooksImpl(
 +            mockk(), mockk(), navigation, accounts, mockk(), mockk(), reset,
 +            mockk(), mockk(), mockk(), mockk(), mockk(relaxed = true), WalletWriteAccess(reset),
-+            appAccess = notificationAccess(grants), navigationRouter = resumedRouter(), replanAccess = replan,
++            appAccess = notificationAccess(grants), navigationRouter = router, replanAccess = replan,
 +        )
 +        val expected = NavigationCommand.ReplaceAll(listOf(MigrationTransferInvalidArgs(owner)))
 +        val status = NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(owner)))
@@ -18099,7 +18107,16 @@ index 000000000..7c1552618
 +        coVerify(exactly = 0) { sdk.getMigrationStateUnreconciled() }
 +        grants.emit { true }
 +        runCurrent()
-+        verify(exactly = 1) { navigation.finishMigrationProgress(any(), expected, any()) }
++        activeEntry.value = originalEntry.copy(hostResumed = false)
++        accountLookup.complete(Unit)
++        runCurrent()
++        val deliver = slot<() -> Boolean>()
++        verify(exactly = 1) { navigation.finishMigrationProgress(any(), expected, capture(deliver)) }
++        assertTrue(deliver.captured())
++        activeEntry.value = originalEntry
++        assertTrue(deliver.captured())
++        activeEntry.value = originalEntry.copy(routeActivation = 4L)
++        assertFalse(deliver.captured())
 +
 +        state = MigrationState.Complete
 +        hooks.restoreNotificationProgress(owner, this, retiredPlan = true)
