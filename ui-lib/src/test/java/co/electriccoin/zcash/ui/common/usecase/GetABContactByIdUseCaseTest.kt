@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.model.SwapBlockchain
+import co.electriccoin.zcash.ui.common.model.navigationIdentity
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.design.util.imageRes
@@ -12,10 +13,10 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 /**
- * MOB-1473: editing an existing contact whose chain is no longer curated must still resolve it, so
- * the editor's lookup stays unfiltered (and case-insensitive on the chain ticker).
+ * Editing an existing contact whose chain is no longer curated must still resolve the original record.
  */
 class GetABContactByIdUseCaseTest {
     private val doge = contact(name = "Doge", address = "doge-address", chain = "doge")
@@ -28,16 +29,49 @@ class GetABContactByIdUseCaseTest {
     private val useCase = GetABContactByIdUseCase(addressBookRepository)
 
     @Test
-    fun resolvesNonCuratedContactCaseInsensitively() =
+    fun resolvesNonCuratedContactByItsIdentity() =
         runTest {
-            assertEquals(doge, useCase(address = "doge-address", chain = "DOGE"))
+            assertEquals(doge, useCase(doge.contact.navigationIdentity))
         }
 
     @Test
     fun returnsNullWhenAddressDoesNotMatch() =
         runTest {
-            assertEquals(null, useCase(address = "other-address", chain = "doge"))
+            val other = contact(name = doge.name, address = "other-address", chain = "doge")
+            assertNull(useCase(other.contact.navigationIdentity))
         }
+
+    @Test
+    fun duplicateLegacyRecipientsRequireTheIdentityOfTheTappedRecord() = runTest {
+        val second = contact(name = "Other Doge", address = doge.address, chain = "doge")
+        every { addressBookRepository.contacts } returns flowOf(listOf(doge, second))
+
+        assertEquals(second, useCase(second.contact.navigationIdentity))
+    }
+
+    @Test
+    fun aRestoredTargetDoesNotOpenAnotherRecordAfterTheOriginalChanges() = runTest {
+        val second = contact(name = "Other Doge", address = doge.address, chain = "doge")
+        val changed = second.copy(contact = second.contact.copy(name = "Updated Doge"))
+        every { addressBookRepository.contacts } returns flowOf(listOf(doge, changed))
+
+        assertNull(useCase(second.contact.navigationIdentity))
+    }
+
+    @Test
+    fun aLegacyContactUsesItsStoredChainWhenProviderDisplayMetadataIsMissing() = runTest {
+        val hiddenChain = doge.copy(blockchain = null)
+        every { addressBookRepository.contacts } returns flowOf(listOf(hiddenChain))
+
+        assertEquals(hiddenChain, useCase(doge.contact.navigationIdentity))
+    }
+
+    @Test
+    fun duplicatedIdenticalRecordsAreUnavailable() = runTest {
+        every { addressBookRepository.contacts } returns flowOf(listOf(doge, doge.copy()))
+
+        assertNull(useCase(doge.contact.navigationIdentity))
+    }
 
     private fun contact(name: String, address: String, chain: String?): EnhancedABContact =
         EnhancedABContact(

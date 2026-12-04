@@ -6,6 +6,7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.navigationIdentity
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.usecase.GetABContactsUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
@@ -15,7 +16,7 @@ import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.screen.contact.AddGenericABContactArgs
-import co.electriccoin.zcash.ui.screen.contact.UpdateGenericABContactArgs
+import co.electriccoin.zcash.ui.screen.contact.UpdateABContactByIdentityArgs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
@@ -86,12 +87,7 @@ class AddressBookVM(
     private fun onBack() = navigationRouter.back()
 
     private fun onContactClick(contact: EnhancedABContact) {
-        navigationRouter.forward(
-            UpdateGenericABContactArgs(
-                address = contact.address,
-                chain = contact.blockchain?.chainTicker
-            )
-        )
+        navigationRouter.forward(UpdateABContactByIdentityArgs(contact.contact.navigationIdentity))
     }
 
     private fun onAddContactManuallyClick() = navigationRouter.forward(AddGenericABContactArgs(null))

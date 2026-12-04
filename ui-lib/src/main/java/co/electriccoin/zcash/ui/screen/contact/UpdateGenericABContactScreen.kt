@@ -12,7 +12,7 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun UpdateGenericABContactScreen(args: UpdateGenericABContactArgs) {
+internal fun UpdateGenericABContactScreen(args: UpdateABContactTarget) {
     val viewModel = koinViewModel<UpdateGenericABContactVM> { parametersOf(args) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(state != null) { state?.onBack?.invoke() }
@@ -26,5 +26,10 @@ internal fun UpdateGenericABContactScreen(args: UpdateGenericABContactArgs) {
 @Serializable
 data class UpdateGenericABContactArgs(
     val address: String,
-    val chain: String?
-)
+    val chain: String?,
+) : UpdateABContactTarget
+
+@Serializable
+data class UpdateABContactByIdentityArgs(val identity: String) : UpdateABContactTarget
+
+sealed interface UpdateABContactTarget

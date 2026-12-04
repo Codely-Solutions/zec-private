@@ -15,28 +15,27 @@ class ValidateSwapABContactAddressUseCase(
         address: String,
         blockchain: SwapBlockchain?,
         exclude: EnhancedABContact? = null
-    ): ContactAddressValidationResult =
-        when {
-            GiftCardSecretDetector.mayContainGiftCardSecret(address) -> ContactAddressValidationResult.GiftCardLink
+    ): ContactAddressValidationResult {
+        if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ContactAddressValidationResult.GiftCardLink
+        val ticker = blockchain?.chainTicker
+        val recipient = ticker?.let { validateSwapRecipient(address, it, allowPaymentAmount = false) }
+        val normalized = recipient?.input?.address
+        val originalAddress = exclude?.address
+        val originalChain = exclude?.contact?.chain
+        return when {
+            ticker == null || recipient?.isValid != true || normalized == null -> ContactAddressValidationResult.Invalid
 
-            blockchain == null || !validateSwapRecipient(
-                address, blockchain.chainTicker, allowPaymentAmount = false
-            ).isValid ->
-                ContactAddressValidationResult.Invalid
+            normalized == originalAddress && originalChain.equals(ticker, ignoreCase = true) ->
+                ContactAddressValidationResult.Valid
 
             addressBookRepository.contacts
                 .filterNotNull()
                 .first()
-                .filter { it.blockchain != null }
-                .filter {
-                    if (exclude == null) true else it != exclude
-                }.any {
-                    it.address == validateSwapRecipient(
-                        address, blockchain.chainTicker, allowPaymentAmount = false
-                    ).input?.address &&
-                        it.blockchain?.chainTicker.equals(blockchain.chainTicker, ignoreCase = true)
+                .any {
+                    it != exclude && it.address == normalized && it.contact.chain.equals(ticker, ignoreCase = true)
                 } -> ContactAddressValidationResult.NotUnique
 
             else -> ContactAddressValidationResult.Valid
         }
+    }
 }

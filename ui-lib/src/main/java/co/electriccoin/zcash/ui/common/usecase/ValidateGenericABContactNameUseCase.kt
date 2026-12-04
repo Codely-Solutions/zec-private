@@ -14,6 +14,8 @@ class ValidateGenericABContactNameUseCase(
     ) = when {
         name.trim().length > CONTACT_NAME_MAX_LENGTH -> ValidateContactNameResult.TooLong
 
+        name.trim() == exclude?.name -> ValidateContactNameResult.Valid
+
         addressBookRepository.contacts
             .filterNotNull()
             .first()

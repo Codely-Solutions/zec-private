@@ -17,13 +17,16 @@ class ValidateZashiABContactAddressUseCase(
     ): ContactAddressValidationResult {
         if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ContactAddressValidationResult.GiftCardLink
         val result = synchronizerProvider.getSynchronizer().validateAddress(address)
+        val unchanged = exclude?.contact?.chain == null && exclude?.address == address.trim()
         return when {
             result.isNotValid -> ContactAddressValidationResult.Invalid
+
+            unchanged -> ContactAddressValidationResult.Valid
 
             addressBookRepository.contacts
                 .filterNotNull()
                 .first()
-                .filter { it.blockchain == null }
+                .filter { it.contact.chain == null }
                 .filter {
                     if (exclude == null) true else it != exclude
                 }.any { it.address == address.trim() } -> ContactAddressValidationResult.NotUnique

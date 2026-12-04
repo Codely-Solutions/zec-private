@@ -59,6 +59,15 @@ class ValidateSwapABContactAddressUseCaseTest {
         }
 
     @Test
+    fun keepingTheOriginalRecipientPermitsRenamingALegacyDuplicate() = runTest {
+        val duplicate = existing.copy(contact = existing.contact.copy(name = "Another contact"), blockchain = null)
+        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(existing, duplicate))
+
+        assertEquals(ContactAddressValidationResult.NotUnique, validate(existing.address, btc))
+        assertEquals(ContactAddressValidationResult.Valid, validate(existing.address, btc, exclude = duplicate))
+    }
+
+    @Test
     fun invalidAddressAndMissingNetworkAreRejectedBeforeContactLookup() = runTest {
         assertEquals(ContactAddressValidationResult.Invalid, validate("bc1qinvalid", btc))
         assertEquals(ContactAddressValidationResult.Invalid, validate(existing.address, null))

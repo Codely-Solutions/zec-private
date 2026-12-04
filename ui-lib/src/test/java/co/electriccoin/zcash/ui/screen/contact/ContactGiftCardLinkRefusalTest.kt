@@ -4,10 +4,12 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.model.navigationIdentity
 import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretFixture
+import co.electriccoin.zcash.ui.common.usecase.ABContactSaveResult
 import co.electriccoin.zcash.ui.common.usecase.ContactAddressValidationResult
 import co.electriccoin.zcash.ui.common.usecase.DeleteABContactUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetABContactByIdUseCase
@@ -125,20 +127,8 @@ class ContactGiftCardLinkRefusalTest {
     fun updatingAContactWithAGiftCardLinkShowsTheRefusal() =
         runTest {
             val getContact =
-                mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any(), any()) } returns existing }
-            val vm =
-                UpdateGenericABContactVM(
-                    blockchainProvider = blockchainProvider,
-                    args = UpdateGenericABContactArgs(address = existing.address, chain = null),
-                    validateGenericABContactName = validateName,
-                    updateContact = UpdateABContactUseCase(addressBookRepository, navigationRouter),
-                    deleteContact = mockk<DeleteABContactUseCase>(relaxed = true),
-                    getContactByAddress = getContact,
-                    navigationRouter = navigationRouter,
-                    navigateToSelectSwapBlockchain = mockk<NavigateToSelectSwapBlockchainUseCase>(relaxed = true),
-                    validateZashiABContactAddress = validateZashiAddress,
-                    validateSwapABContactAddress = validateSwapAddress
-                )
+                mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
+            val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), getContact)
             val state = observe(vm.state)
             state().walletAddress.onValueChange(GiftCardSecretFixture.LINK)
             runCurrent()
@@ -149,6 +139,39 @@ class ContactGiftCardLinkRefusalTest {
             assertRefused(state())
             coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
         }
+
+    @Test
+    fun aRestoredLegacyEditOffersBackWithoutSelectingAnotherContact() = runTest {
+        val lookup = mockk<GetABContactByIdUseCase>()
+        val vm = editor(UpdateGenericABContactArgs(existing.address, null), lookup)
+        val state = observe(vm.state)
+
+        assertFalse(state().positiveButton.isEnabled)
+        assertFalse(requireNotNull(state().negativeButton).isEnabled)
+        val dialog = requireNotNull(vm.dialogState.value)
+        assertEquals(stringRes(R.string.contact_error_unavailable_title), dialog.title)
+        dialog.positive.onClick()
+        verify(exactly = 1) { navigationRouter.back() }
+        coVerify(exactly = 0) { lookup(any()) }
+    }
+
+    @Test
+    fun renamingAnExplicitZecContactPreservesItsStoredChain() = runTest {
+        val original = existing.copy(contact = existing.contact.copy(chain = "ZEC"), blockchain = zcash)
+        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns original }
+        val update = mockk<UpdateABContactUseCase> {
+            coEvery { this@mockk(any(), any(), any(), any()) } returns ABContactSaveResult.Saved
+        }
+        val vm = editor(UpdateABContactByIdentityArgs(original.contact.navigationIdentity), lookup, update)
+        val state = observe(vm.state)
+        state().contactName.onValueChange("Renamed")
+        runCurrent()
+        assertTrue(state().positiveButton.isEnabled)
+        state().positiveButton.onClick()
+        runCurrent()
+
+        coVerify(exactly = 1) { update(original, "Renamed", original.address, "ZEC") }
+    }
 
     @Test
     fun addingAContactWaitsForStorageAndCanRetryTheSameFormAfterFailure() =
@@ -199,6 +222,23 @@ class ContactGiftCardLinkRefusalTest {
         runCurrent()
         return { requireNotNull(flow.value) }
     }
+
+    private fun editor(
+        args: UpdateABContactTarget,
+        lookup: GetABContactByIdUseCase,
+        update: UpdateABContactUseCase = UpdateABContactUseCase(addressBookRepository, navigationRouter),
+    ) = UpdateGenericABContactVM(
+        blockchainProvider = blockchainProvider,
+        args = args,
+        validateGenericABContactName = validateName,
+        updateContact = update,
+        deleteContact = mockk<DeleteABContactUseCase>(relaxed = true),
+        getContactByAddress = lookup,
+        navigationRouter = navigationRouter,
+        navigateToSelectSwapBlockchain = mockk<NavigateToSelectSwapBlockchainUseCase>(relaxed = true),
+        validateZashiABContactAddress = validateZashiAddress,
+        validateSwapABContactAddress = validateSwapAddress,
+    )
 
     private fun assertRefused(state: ABContactState) {
         assertEquals(stringRes(R.string.contact_error_giftCardLink), state.walletAddress.error)

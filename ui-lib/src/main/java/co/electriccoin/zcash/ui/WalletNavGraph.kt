@@ -55,6 +55,7 @@ import co.electriccoin.zcash.ui.screen.contact.AddGenericABContactScreen
 import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
 import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactScreen
 import co.electriccoin.zcash.ui.screen.contact.UpdateGenericABContactArgs
+import co.electriccoin.zcash.ui.screen.contact.UpdateABContactByIdentityArgs
 import co.electriccoin.zcash.ui.screen.contact.UpdateGenericABContactScreen
 import co.electriccoin.zcash.ui.screen.crashreporting.AndroidCrashReportingOptIn
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiArgs
@@ -342,7 +343,12 @@ fun NavGraphBuilder.walletNavGraph(
         composable<SelectABSwapRecipientArgs> { SelectSwapABRecipientScreen(it.toRoute(), it.id) }
         composable<AddSwapABContactArgs> { AddSwapABContactScreen(it.toRoute()) }
         composable<AddGenericABContactArgs> { AddGenericABContactScreen(it.toRoute()) }
-        composable<UpdateGenericABContactArgs> { UpdateGenericABContactScreen(it.toRoute()) }
+        composable<UpdateGenericABContactArgs> {
+            UpdateGenericABContactScreen(it.toRoute<UpdateGenericABContactArgs>())
+        }
+        composable<UpdateABContactByIdentityArgs> {
+            UpdateGenericABContactScreen(it.toRoute<UpdateABContactByIdentityArgs>())
+        }
         composable<TorSettingsArgs> { TorSettingsScreen(it.id) }
         composable<ThemeSettingsArgs> { ThemeSettingsScreen(it.id) }
         dialogComposable<ThemeDarkLookArgs> { ThemeDarkLookScreen(it.toRoute(), it.id) }
