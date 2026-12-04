@@ -24,7 +24,7 @@ Use the [Kotlin resolution procedure](DEVELOPMENT.md#kotlin-plugin-resolution) f
 
 If shared preflight failed before any APK producer started, verify that wallet and reservation work did not run and that the version has no protected reservation. A new publish dispatch can then use the same reviewed candidate on the unchanged controller. Keep the original run and any completed bridge in the incident record. The recovery path needs the original APK producers and cannot adopt a standalone bridge.
 
-If an APK producer failed after shared preflight passed, let the sibling producers finish. Rerun only failed jobs and their dependents on the original run to keep successful APKs, the bridge and any receipts bound to their original uploads. Use the descendant-controller recovery below when the rerun supplies the last APK.
+If an APK producer failed after shared preflight passed, let the sibling producers finish and record their artifact IDs and producer attempts. For a single failed producer, use GitHub's job-level rerun on the original run. For several failures, rerun only failed jobs. Both preserve successful APKs, the bridge and accepted receipts at their original uploads. Use the descendant-controller recovery below when the rerun supplies the last APK.
 
 | Last verified stage | Next action and required evidence |
 | --- | --- |
