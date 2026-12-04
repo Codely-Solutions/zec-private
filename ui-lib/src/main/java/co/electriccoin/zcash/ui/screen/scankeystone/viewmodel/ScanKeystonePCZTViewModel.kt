@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.R
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 internal class ScanKeystonePCZTViewModel(
@@ -50,14 +52,15 @@ internal class ScanKeystonePCZTViewModel(
             )
         )
 
-    fun onScanned(result: String, args: ScanKeystonePCZTRequest) =
-        viewModelScope.launch {
-            if (!canScan(args)) return@launch
+    fun onScanned(result: String, args: ScanKeystonePCZTRequest): Job {
+        val permits = captureScan(args)
+        return viewModelScope.launch {
+            if (!permits()) return@launch
             try {
                 val scanResult = if (sourceEntryId == null) {
                     parseKeystonePCZT(result, args.preparationId)
                 } else {
-                    parseKeystonePCZT.scanFrom(result, args.preparationId, sourceEntryId)
+                    parseKeystonePCZT.scanFrom(result, args.preparationId, sourceEntryId, permits)
                 }
                 state.update { it.copy(progress = scanResult.progress) }
             } catch (e: KeystoneFirmwareBelowMinimumException) {
@@ -65,7 +68,7 @@ internal class ScanKeystonePCZTViewModel(
                 // scan screen with the firmware-update sheet so closing it lands back on the sign
                 // screen instead of the camera instantly re-scanning the same rejected QR.
                 navigateToError(ErrorArgs.KeystoneFirmwareUpdateRequired(e)) { route ->
-                    stageResultFrom(sourceEntryId, { canScan(args) }) {
+                    stageResultFrom(sourceEntryId, permits) {
                         NavigationCommand.Replace(listOf(route))
                     }
                 }
@@ -81,6 +84,16 @@ internal class ScanKeystonePCZTViewModel(
                 // do nothing
             }
         }
+    }
+
+    private fun captureScan(args: ScanKeystonePCZTRequest): () -> Boolean {
+        if (sourceEntryId == null) return { canScan(args) }
+        val entry = navigationRouter?.activeEntry?.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
+        return {
+            entry != null && canScan(args) &&
+                navigationRouter.isAtActivation(entry, continuousForeground = true)
+        }
+    }
 
     override fun onCleared() {
         navigationRouter?.discardResultFrom(sourceEntryId)

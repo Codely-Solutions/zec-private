@@ -43,6 +43,7 @@ import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider
 import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.UREncoder
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -143,6 +144,13 @@ interface KeystoneProposalRepository {
      */
     @Throws(ParsePCZTException::class)
     suspend fun parsePCZT(ur: UR, preparationId: String): TransactionProposal
+
+    suspend fun acceptPCZT(
+        ur: UR,
+        preparationId: String,
+        permits: () -> Boolean,
+        onAccepted: (TransactionProposal, SwapQuoteData.Success?) -> Unit,
+    )
 
     fun signingOwner(expectedProposal: TransactionProposal): AccountUuid?
 
@@ -381,35 +389,59 @@ class KeystoneProposalRepositoryImpl(
 
     override suspend fun parsePCZT(ur: UR, preparationId: String) =
         withContext(Dispatchers.IO) {
-            val prepared = hardwareProposal.getApproved(transactionProposal.value)
-                ?.takeIf { it.id == preparationId } ?: throw MissingKeystoneSigningPreparation()
-            val parsed =
-                try {
-                    keystoneSDKProvider.parsePczt(ur)
-                } catch (_: Exception) {
-                    throw ParsePCZTException()
-                }
-
-            val stamp = parsed.readKeystoneFwStamp()
-            val detected = stamp?.let(KeystoneFirmwareVersion::fromStamp)
-            val outcome = KeystoneFirmwarePolicy.evaluate(detected, KeystoneFirmwareVersion.MINIMUM_SUPPORTED)
-            val logMessage = {
-                "Keystone firmware on signed PCZT: raw stamp ${stamp ?: "absent"}, normalized " +
-                    "${detected ?: "unknown"} (required ${KeystoneFirmwareVersion.MINIMUM_SUPPORTED}) -> $outcome"
-            }
-            if (outcome != KeystoneFirmwarePolicy.Outcome.OK) {
-                Twig.warn(logMessage)
-                throw KeystoneFirmwareBelowMinimumException(detected)
-            } else {
-                Twig.info(logMessage)
-            }
-
+            val prepared = getSigningPreparation(preparationId)
+            val signature = decodeSignature(ur)
             if (hardwareProposal.getApproved(transactionProposal.value) !== prepared) {
                 throw MissingKeystoneSigningPreparation()
             }
-            prepared.signatures = Pczt(parsed)
+            prepared.signatures = signature
             prepared.proposal
         }
+
+    override suspend fun acceptPCZT(
+        ur: UR,
+        preparationId: String,
+        permits: () -> Boolean,
+        onAccepted: (TransactionProposal, SwapQuoteData.Success?) -> Unit,
+    ) {
+        val prepared = getSigningPreparation(preparationId)
+        val signature = withContext(Dispatchers.IO) { decodeSignature(ur) }
+        withContext(Dispatchers.Main.immediate) {
+            if (!hardwareProposal.acceptSignature(transactionProposal.value, prepared, signature, permits)) {
+                throw CancellationException("The scanner visit no longer accepts this signature.")
+            }
+            onAccepted(prepared.proposal, prepared.reviewedQuote)
+        }
+    }
+
+    private fun getSigningPreparation(id: String): PreparedHardwareProposal =
+        hardwareProposal.getApproved(transactionProposal.value)
+            ?.takeIf { it.id == id } ?: throw MissingKeystoneSigningPreparation()
+
+    private fun decodeSignature(ur: UR): Pczt {
+        val parsed =
+            try {
+                keystoneSDKProvider.parsePczt(ur)
+            } catch (_: Exception) {
+                throw ParsePCZTException()
+            }
+
+        val stamp = parsed.readKeystoneFwStamp()
+        val detected = stamp?.let(KeystoneFirmwareVersion::fromStamp)
+        val outcome = KeystoneFirmwarePolicy.evaluate(detected, KeystoneFirmwareVersion.MINIMUM_SUPPORTED)
+        val logMessage = {
+            "Keystone firmware on signed PCZT: raw stamp ${stamp ?: "absent"}, normalized " +
+                "${detected ?: "unknown"} (required ${KeystoneFirmwareVersion.MINIMUM_SUPPORTED}) -> $outcome"
+        }
+        if (outcome != KeystoneFirmwarePolicy.Outcome.OK) {
+            Twig.warn(logMessage)
+            throw KeystoneFirmwareBelowMinimumException(detected)
+        } else {
+            Twig.info(logMessage)
+        }
+
+        return Pczt(parsed)
+    }
 
     @Suppress("TooGenericExceptionCaught")
     override suspend fun submit(expectedProposal: TransactionProposal?, preparationId: String?): SubmitResult =

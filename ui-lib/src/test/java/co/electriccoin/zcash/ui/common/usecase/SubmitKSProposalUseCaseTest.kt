@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
+import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressArgs
 import io.mockk.coEvery
@@ -24,7 +25,7 @@ import kotlin.test.Test
 import kotlin.test.assertFailsWith
 
 /**
- * [SubmitKSProposalUseCase] submits an already-prepared Keystone proposal: it clears swap state,
+ * [SubmitKSProposalUseCase] submits an already-prepared Keystone proposal: it retires the exact reviewed swap quote,
  * submits off-thread, and navigates to the progress screen. A swap proposal additionally kicks off
  * [ProcessSwapTransactionUseCase] on a successful submit, and the off-thread submit always clears the
  * send prefill (even when it throws).
@@ -32,24 +33,26 @@ import kotlin.test.assertFailsWith
 @OptIn(ExperimentalCoroutinesApi::class)
 class SubmitKSProposalUseCaseTest {
     @Test
-    fun swapProposalClearsSubmitsProcessesAndNavigates() =
+    fun swapProposalRetiresItsReviewedQuoteAndNavigates() =
         runTest {
             val fx = useCase()
             val proposal = swapProposal()
             val submitResult = mockk<SubmitResult>(relaxed = true)
+            val quote = mockk<SwapQuoteData.Success>()
             every { fx.keystoneProposalRepository.transactionProposal } returns MutableStateFlow(proposal)
             coEvery { fx.keystoneProposalRepository.submit(any(), eq("prepared")) } returns submitResult
 
-            fx.useCase(proposal, "prepared")
+            fx.useCase(proposal, "prepared", reviewedQuote = quote)
 
-            verify(exactly = 1) { fx.swapRepository.clear() }
+            verify(exactly = 1) { fx.swapRepository.clearIfCurrent(quote) }
+            verify(exactly = 0) { fx.swapRepository.clear() }
             coVerify(exactly = 1) { fx.keystoneProposalRepository.submit(any(), eq("prepared")) }
             coVerify(exactly = 1) { fx.processSwapTransaction(proposal, submitResult) }
             verify(exactly = 1) { fx.navigationRouter.replace(TransactionProgressArgs) }
             verify(exactly = 1) { fx.prefillSend.clearThrough(any()) }
             // Swap state is cleared before submitting, and navigation happens after submit is kicked off.
             coVerifyOrder {
-                fx.swapRepository.clear()
+                fx.swapRepository.clearIfCurrent(quote)
                 fx.keystoneProposalRepository.submit(any(), eq("prepared"))
                 fx.navigationRouter.replace(TransactionProgressArgs)
             }
@@ -65,7 +68,8 @@ class SubmitKSProposalUseCaseTest {
 
             fx.useCase(proposal, "prepared")
 
-            verify(exactly = 1) { fx.swapRepository.clear() }
+            verify(exactly = 0) { fx.swapRepository.clearIfCurrent(any()) }
+            verify(exactly = 0) { fx.swapRepository.clear() }
             coVerify(exactly = 1) { fx.keystoneProposalRepository.submit(any(), eq("prepared")) }
             coVerify(exactly = 0) { fx.processSwapTransaction(any(), any()) }
             verify(exactly = 1) { fx.navigationRouter.replace(TransactionProgressArgs) }

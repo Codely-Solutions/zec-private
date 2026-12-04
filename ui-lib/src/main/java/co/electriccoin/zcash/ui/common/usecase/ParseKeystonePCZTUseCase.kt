@@ -17,14 +17,19 @@ class ParseKeystonePCZTUseCase(
     keystoneSDKProvider: KeystoneSDKProvider,
 ) : BaseKeystoneScanner(keystoneSDKProvider) {
     override suspend fun onSuccess(ur: UR, scanSessionId: String?) =
-        submit(ur, checkNotNull(scanSessionId), sourceEntryId = null)
+        submit(ur, checkNotNull(scanSessionId), sourceEntryId = null) { true }
 
-    internal suspend fun scanFrom(result: String, preparationId: String, sourceEntryId: String) =
-        invoke(result, preparationId) { ur -> submit(ur, preparationId, sourceEntryId) }
+    internal suspend fun scanFrom(
+        result: String,
+        preparationId: String,
+        sourceEntryId: String,
+        permits: () -> Boolean,
+    ) = invoke(result, preparationId) { ur -> submit(ur, preparationId, sourceEntryId, permits) }
 
-    private suspend fun submit(ur: UR, preparationId: String, sourceEntryId: String?) {
-        val proposal = keystoneProposalRepository.parsePCZT(ur, preparationId)
-        submitKSProposal(proposal, preparationId, sourceEntryId)
+    private suspend fun submit(ur: UR, preparationId: String, sourceEntryId: String?, permits: () -> Boolean) {
+        keystoneProposalRepository.acceptPCZT(ur, preparationId, permits) { proposal, reviewedQuote ->
+            submitKSProposal(proposal, preparationId, sourceEntryId, reviewedQuote)
+        }
     }
 }
 

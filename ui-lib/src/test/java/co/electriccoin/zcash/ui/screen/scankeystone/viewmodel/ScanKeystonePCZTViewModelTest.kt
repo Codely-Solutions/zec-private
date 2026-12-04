@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.model.Proposal
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZecSend
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.PendingNavigation
@@ -49,6 +50,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -177,6 +179,60 @@ class ScanKeystonePCZTViewModelTest {
     }
 
     @Test
+    fun decodedSignatureCannotSubmitAfterItsOriginalScannerVisitEnds() = runTest {
+        val entry = "approval-scan"
+        val originalVisit = ActiveNavigationEntry(entry, route = null, foregroundActivation = 1)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(originalVisit)
+        val pending = PendingNavigation()
+        every { router.activeEntry } returns active
+        every { router.pendingNavigation } returns pending
+        val native = mockk<KeystoneSDKProvider>()
+        val accounts = mockk<AccountDataSource> {
+            coEvery { getSelectedAccount() } returns EditAccountFixtures.keystone()
+        }
+        val proposals = mockk<ProposalDataSource>()
+        val repository = KeystoneProposalRepositoryImpl(accounts, proposals, native, mockk())
+        val submit = SubmitKSProposalUseCase(repository, router, mockk(), mockk(), mockk(relaxed = true))
+        submit.scope = this
+        val parser = ParseKeystonePCZTUseCase(submit, repository, native)
+        val vm = ScanKeystonePCZTViewModel(parser, navigateToError, repository, router, entry)
+        val recipient = WalletAddress.Unified.new("synthetic-recipient")
+        val sdkProposal = mockk<Proposal>()
+        val approved = RegularTransactionProposal(recipient, Zatoshi(1), Memo(""), sdkProposal)
+        coEvery { proposals.createProposal(any(), any()) } returns approved
+        coEvery { proposals.createPcztFromProposal(any(), sdkProposal, any()) } returns Pczt(byteArrayOf(1))
+        coEvery { proposals.addProofsToPczt(any(), any()) } returns Pczt(byteArrayOf(2))
+        val submitted = CompletableDeferred<Unit>()
+        coEvery { proposals.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) } coAnswers {
+            submitted.complete(Unit)
+            SubmitResult.Success(listOf("synthetic-transaction"))
+        }
+        val send = ZecSend(destination = recipient, amount = Zatoshi(1), memo = Memo(""), proposal = null)
+        repository.createProposal(send)
+        repository.createPCZTFromProposal()
+        repository.approveForSigning(approved)
+        val route = ScanKeystonePCZTRequest(checkNotNull(repository.signingPreparationId()))
+        val signed = "keystone:fw_version".encodeToByteArray() + byteArrayOf(3, 13, 0, 1)
+        val decoded = UR.fromBytes("zcash-pczt", signed)
+        every { native.decodeQR("fixture") } returns DecodeResult(100, decoded)
+        every { native.resetQRDecoder() } returns Unit
+        every { native.parsePczt(decoded) } answers {
+            active.value = originalVisit.copy(foregroundActivation = 2)
+            signed
+        }
+
+        vm.onScanned("fixture", route).join()
+        coVerify(exactly = 0) { proposals.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
+        assertTrue(pending.commands.value.isEmpty())
+
+        every { native.parsePczt(decoded) } returns signed
+        List(2) { vm.onScanned("fixture", route) }.joinAll()
+        assertNotNull(pending.commands.value[entry])
+        submitted.await()
+        coVerify(exactly = 1) { proposals.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
+    }
+
+    @Test
     fun unreadableQrIsInvalid() = runTest {
         assertInvalidScan(InvalidKeystonePCZTQRException())
     }
@@ -228,8 +284,9 @@ class ScanKeystonePCZTViewModelTest {
         val entry = "keystone-scanner"
         val pending = PendingNavigation()
         every { router.pendingNavigation } returns pending
+        every { router.activeEntry } returns MutableStateFlow(ActiveNavigationEntry(entry, route = null))
         val obsolete = KeystoneFirmwareBelowMinimumException(detected = null)
-        coEvery { parse.scanFrom("legacy-signer-qr", route.preparationId, entry) } throws obsolete
+        coEvery { parse.scanFrom("legacy-signer-qr", route.preparationId, entry, any()) } throws obsolete
         val vm = ScanKeystonePCZTViewModel(parse, navigateToError, ready, router, entry)
 
         vm.onScanned("legacy-signer-qr", route).join()

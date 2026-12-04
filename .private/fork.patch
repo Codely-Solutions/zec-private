@@ -63261,10 +63261,10 @@ index f1a3fd737..e8acbf815 100644
 +        var redemptionStarted = false
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwareProposalBinding.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwareProposalBinding.kt
 new file mode 100644
-index 000000000..b80b5af31
+index 000000000..2f4d7f94f
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/HardwareProposalBinding.kt
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,154 @@
 +package co.electriccoin.zcash.ui.common.repository
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -63390,6 +63390,19 @@ index 000000000..b80b5af31
 +    }
 +
 +    @Synchronized
++    internal fun acceptSignature(
++        current: TransactionProposal?,
++        expected: PreparedHardwareProposal,
++        signature: Pczt,
++        permits: () -> Boolean,
++    ): Boolean {
++        if (getApproved(current) !== expected) throw MissingKeystoneSigningPreparation()
++        if (expected.signatures != null || !permits()) return false
++        expected.signatures = signature
++        return true
++    }
++
++    @Synchronized
 +    fun getPrepared(current: TransactionProposal?): PreparedHardwareProposal? =
 +        prepared?.takeIf { it.proposal === current && walletWriteAccess.permits(it.walletGeneration) }
 +
@@ -63421,7 +63434,7 @@ index 6c3044c28..fdc25f62d 100644
 +        val zatoshi: Zatoshi,
 +        val account: WalletAccount,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
-index f9a562c53..92b58ab70 100644
+index f9a562c53..e659d54ee 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.exception.PcztException
@@ -63445,45 +63458,47 @@ index f9a562c53..92b58ab70 100644
 +import co.electriccoin.zcash.ui.common.model.ZecSwapComposition
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.usecase.ProcessSwapTransactionUseCase
-@@ -31,0 +47,2 @@ import kotlinx.coroutines.Dispatchers
+@@ -30,0 +46 @@ import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.CancellationException
+@@ -31,0 +48,2 @@ import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -35,0 +53 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -35,0 +54 @@ import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.Flow
-@@ -37 +55 @@ import kotlinx.coroutines.flow.StateFlow
+@@ -37 +56 @@ import kotlinx.coroutines.flow.StateFlow
 -import kotlinx.coroutines.flow.filter
 +import kotlinx.coroutines.flow.combine
-@@ -41 +58,0 @@ import kotlinx.coroutines.flow.update
+@@ -41 +59,0 @@ import kotlinx.coroutines.flow.update
 -import kotlinx.coroutines.launch
-@@ -45,0 +63,2 @@ interface KeystoneProposalRepository {
+@@ -45,0 +64,2 @@ interface KeystoneProposalRepository {
 +    suspend fun preparePayment(draft: PaymentDraft, owner: PaymentDraftOwner): SendTransactionProposal
 +
-@@ -49,0 +69,4 @@ interface KeystoneProposalRepository {
+@@ -49,0 +70,4 @@ interface KeystoneProposalRepository {
 +    val signingPreparationIds: Flow<String?>
 +
 +    fun signingPreparationId(): String?
 +
-@@ -54 +77,5 @@ interface KeystoneProposalRepository {
+@@ -54 +78,5 @@ interface KeystoneProposalRepository {
 -    suspend fun createExactInputSwapProposal(zecSend: ZecSend, quote: SwapQuote): ExactInputSwapTransactionProposal
 +    suspend fun createExactInputSwapProposal(
 +        zecSend: ZecSend,
 +        quote: SwapQuote,
 +        account: WalletAccount,
 +    ): ExactInputSwapTransactionProposal
-@@ -57 +84,5 @@ interface KeystoneProposalRepository {
+@@ -57 +85,5 @@ interface KeystoneProposalRepository {
 -    suspend fun createExactOutputSwapProposal(zecSend: ZecSend, quote: SwapQuote): ExactOutputSwapTransactionProposal
 +    suspend fun createExactOutputSwapProposal(
 +        zecSend: ZecSend,
 +        quote: SwapQuote,
 +        account: WalletAccount,
 +    ): ExactOutputSwapTransactionProposal
-@@ -63 +94 @@ interface KeystoneProposalRepository {
+@@ -63 +95 @@ interface KeystoneProposalRepository {
 -    suspend fun createShieldProposal()
 +    suspend fun createShieldProposal(approval: ShieldingApproval): ShieldTransactionProposal
-@@ -70 +101 @@ interface KeystoneProposalRepository {
+@@ -70 +102 @@ interface KeystoneProposalRepository {
 -    fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi)
 +    fun setMigrationSweepProposal(proposal: Proposal): MigrationSweepTransactionProposal
-@@ -86,0 +118,16 @@ interface KeystoneProposalRepository {
+@@ -86,0 +119,16 @@ interface KeystoneProposalRepository {
 +    suspend fun createPCZTFromProposal(account: WalletAccount)
 +
 +    suspend fun prepareReviewedMigration(
@@ -63500,27 +63515,34 @@ index f9a562c53..92b58ab70 100644
 +        canSign: () -> Boolean = { true },
 +    )
 +
-@@ -98 +145 @@ interface KeystoneProposalRepository {
+@@ -98 +146,10 @@ interface KeystoneProposalRepository {
 -    suspend fun parsePCZT(ur: UR)
 +    suspend fun parsePCZT(ur: UR, preparationId: String): TransactionProposal
-@@ -100 +147 @@ interface KeystoneProposalRepository {
--    suspend fun submit(): SubmitResult
-+    fun signingOwner(expectedProposal: TransactionProposal): AccountUuid?
-@@ -102 +149,3 @@ interface KeystoneProposalRepository {
--    fun clear()
-+    suspend fun submit(expectedProposal: TransactionProposal? = null, preparationId: String? = null): SubmitResult
 +
++    suspend fun acceptPCZT(
++        ur: UR,
++        preparationId: String,
++        permits: () -> Boolean,
++        onAccepted: (TransactionProposal, SwapQuoteData.Success?) -> Unit,
++    )
++
++    fun signingOwner(expectedProposal: TransactionProposal): AccountUuid?
+@@ -100 +157 @@ interface KeystoneProposalRepository {
+-    suspend fun submit(): SubmitResult
++    suspend fun submit(expectedProposal: TransactionProposal? = null, preparationId: String? = null): SubmitResult
+@@ -102 +159 @@ interface KeystoneProposalRepository {
+-    fun clear()
 +    fun clear(expected: TransactionProposal? = null)
-@@ -110,0 +160,2 @@ class ParsePCZTException : Exception()
+@@ -110,0 +168,2 @@ class ParsePCZTException : Exception()
 +class MissingKeystoneSigningPreparation : IllegalStateException("The signing session is unavailable.")
 +
-@@ -135,0 +187,3 @@ class KeystoneProposalRepositoryImpl(
+@@ -135,0 +195,3 @@ class KeystoneProposalRepositoryImpl(
 +    private val processSwapTransaction: ProcessSwapTransactionUseCase,
 +    walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 +    appAccessSession: AppAccessSession = AppAccessSession(),
-@@ -141 +194,0 @@ class KeystoneProposalRepositoryImpl(
+@@ -141 +202,0 @@ class KeystoneProposalRepositoryImpl(
 -    override val submitState = MutableStateFlow<SubmitProposalState?>(null)
-@@ -143,3 +196,13 @@ class KeystoneProposalRepositoryImpl(
+@@ -143,3 +204,13 @@ class KeystoneProposalRepositoryImpl(
 -    private val pcztWithProofs = MutableStateFlow(PcztState(isLoading = false, pczt = null))
 -    private var proposalPczt: Pczt? = null
 -    private var pcztWithSignatures: Pczt? = null
@@ -63537,7 +63559,7 @@ index f9a562c53..92b58ab70 100644
 +    }
 +
 +    override fun signingPreparationId(): String? = hardwareProposal.getApproved(transactionProposal.value)?.id
-@@ -148,0 +212,12 @@ class KeystoneProposalRepositoryImpl(
+@@ -148,0 +220,12 @@ class KeystoneProposalRepositoryImpl(
 +    override suspend fun preparePayment(draft: PaymentDraft, owner: PaymentDraftOwner): SendTransactionProposal {
 +        val previous = transactionProposal.value
 +        val proposal = proposalDataSource.preparePayment(owner, draft)
@@ -63550,20 +63572,20 @@ index f9a562c53..92b58ab70 100644
 +        return proposal
 +    }
 +
-@@ -160,0 +236 @@ class KeystoneProposalRepositoryImpl(
+@@ -160,0 +244 @@ class KeystoneProposalRepositoryImpl(
 +        account: WalletAccount,
-@@ -164 +240 @@ class KeystoneProposalRepositoryImpl(
+@@ -164 +248 @@ class KeystoneProposalRepositoryImpl(
 -                account = accountDataSource.getSelectedAccount(),
 +                account = account,
-@@ -172,0 +249 @@ class KeystoneProposalRepositoryImpl(
+@@ -172,0 +257 @@ class KeystoneProposalRepositoryImpl(
 +        account: WalletAccount,
-@@ -176 +253 @@ class KeystoneProposalRepositoryImpl(
+@@ -176 +261 @@ class KeystoneProposalRepositoryImpl(
 -                account = accountDataSource.getSelectedAccount(),
 +                account = account,
-@@ -183 +260 @@ class KeystoneProposalRepositoryImpl(
+@@ -183 +268 @@ class KeystoneProposalRepositoryImpl(
 -        createProposalInternal {
 +        createProposalInternal(includeFailureCause = false) {
-@@ -190,5 +267,8 @@ class KeystoneProposalRepositoryImpl(
+@@ -190,5 +275,8 @@ class KeystoneProposalRepositoryImpl(
 -    override suspend fun createShieldProposal() {
 -        createProposalInternal {
 -            proposalDataSource.createShieldProposal(
@@ -63577,15 +63599,15 @@ index f9a562c53..92b58ab70 100644
 +        approval.requireCurrent()
 +        check(transactionProposal.value === preceding && transactionProposal.compareAndSet(preceding, shield)) {
 +            "The transaction changed during shielding preparation."
-@@ -195,0 +276 @@ class KeystoneProposalRepositoryImpl(
+@@ -195,0 +284 @@ class KeystoneProposalRepositoryImpl(
 +        return shield
-@@ -198,3 +279,2 @@ class KeystoneProposalRepositoryImpl(
+@@ -198,3 +287,2 @@ class KeystoneProposalRepositoryImpl(
 -    override fun setMigrationSweepProposal(proposal: Proposal, amount: Zatoshi) {
 -        transactionProposal.update { MigrationSweepTransactionProposal(amount, proposal) }
 -    }
 +    override fun setMigrationSweepProposal(proposal: Proposal): MigrationSweepTransactionProposal =
 +        MigrationSweepTransactionProposal(proposal).also { sweep -> transactionProposal.update { sweep } }
-@@ -202,10 +282,13 @@ class KeystoneProposalRepositoryImpl(
+@@ -202,10 +290,13 @@ class KeystoneProposalRepositoryImpl(
 -    override suspend fun createPCZTFromProposal() {
 -        val transactionProposal = getTransactionProposal()
 -        val result =
@@ -63609,7 +63631,7 @@ index f9a562c53..92b58ab70 100644
 +        fun requireCurrent() {
 +            check(canPrepare() && transactionProposal.value === proposal) {
 +                "The migration review changed during preparation."
-@@ -213,2 +296,8 @@ class KeystoneProposalRepositoryImpl(
+@@ -213,2 +304,8 @@ class KeystoneProposalRepositoryImpl(
 -        proposalPczt = result
 -        addProofsToPczt(result)
 +        }
@@ -63620,7 +63642,7 @@ index f9a562c53..92b58ab70 100644
 +        hardwareProposal.prepare(proposal, pczt, account.sdkAccount.accountUuid)
 +        pcztWithProofsJob?.cancel()
 +        pcztWithProofsJob = null
-@@ -217,2 +306,41 @@ class KeystoneProposalRepositoryImpl(
+@@ -217,2 +314,41 @@ class KeystoneProposalRepositoryImpl(
 -    private fun TransactionProposal.paysTexAddress(): Boolean =
 -        this is SendTransactionProposal && destination is WalletAddress.Tex
 +    override fun activateReviewedMigration(
@@ -63664,10 +63686,10 @@ index f9a562c53..92b58ab70 100644
 +        val prepared = hardwareProposal.prepare(proposal, result, owner.sdkAccount.accountUuid)
 +        startProofs(prepared)
 +    }
-@@ -220 +348 @@ class KeystoneProposalRepositoryImpl(
+@@ -220 +356 @@ class KeystoneProposalRepositoryImpl(
 -    private fun addProofsToPczt(proposalPczt: Pczt) {
 +    private fun startProofs(prepared: PreparedHardwareProposal, canProve: () -> Boolean = { true }) {
-@@ -222,10 +350,4 @@ class KeystoneProposalRepositoryImpl(
+@@ -222,10 +358,4 @@ class KeystoneProposalRepositoryImpl(
 -        pcztWithProofsJob =
 -            scope.launch {
 -                pcztWithProofs.update { PcztState(isLoading = true, pczt = null) }
@@ -63682,9 +63704,9 @@ index f9a562c53..92b58ab70 100644
 +            proposalDataSource.addProofsToPczt(pczt) {
 +                check(canProve()) { "The reviewed transaction changed before proof preparation." }
 +                hardwareProposal.requireProofOwner(prepared, transactionProposal.value)
-@@ -232,0 +355 @@ class KeystoneProposalRepositoryImpl(
+@@ -232,0 +363 @@ class KeystoneProposalRepositoryImpl(
 +        }
-@@ -235 +358,10 @@ class KeystoneProposalRepositoryImpl(
+@@ -235 +366,10 @@ class KeystoneProposalRepositoryImpl(
 -    @Suppress("UseCheckOrError")
 +
 +    override fun approveForSigning(
@@ -63696,29 +63718,86 @@ index f9a562c53..92b58ab70 100644
 +    private fun TransactionProposal.paysTexAddress(): Boolean =
 +        this is SendTransactionProposal && destination is WalletAddress.Tex
 +
-@@ -238,2 +370,2 @@ class KeystoneProposalRepositoryImpl(
+@@ -238,2 +378,2 @@ class KeystoneProposalRepositoryImpl(
 -            val pczt = proposalPczt ?: throw IllegalStateException("Proposal not created")
 -            val redactedPczt = proposalDataSource.redactPcztForSigner(pczt.clonePczt())
 +            val prepared = hardwareProposal.requireApproved(transactionProposal.value)
 +            val redactedPczt = proposalDataSource.redactPcztForSigner(prepared.pczt.clonePczt())
-@@ -240,0 +373,3 @@ class KeystoneProposalRepositoryImpl(
+@@ -240,0 +381,3 @@ class KeystoneProposalRepositoryImpl(
 +                check(hardwareProposal.getApproved(transactionProposal.value) === prepared) {
 +                    "The reviewed transaction changed before signing."
 +                }
-@@ -247 +382 @@ class KeystoneProposalRepositoryImpl(
+@@ -247 +390 @@ class KeystoneProposalRepositoryImpl(
 -    override suspend fun parsePCZT(ur: UR) =
 +    override suspend fun parsePCZT(ur: UR, preparationId: String) =
-@@ -248,0 +384,2 @@ class KeystoneProposalRepositoryImpl(
-+            val prepared = hardwareProposal.getApproved(transactionProposal.value)
-+                ?.takeIf { it.id == preparationId } ?: throw MissingKeystoneSigningPreparation()
-@@ -270 +407,5 @@ class KeystoneProposalRepositoryImpl(
--            pcztWithSignatures = Pczt(parsed)
+@@ -249,6 +392,8 @@ class KeystoneProposalRepositoryImpl(
+-            val parsed =
+-                try {
+-                    keystoneSDKProvider.parsePczt(ur)
+-                } catch (_: Exception) {
+-                    throw ParsePCZTException()
+-                }
++            val prepared = getSigningPreparation(preparationId)
++            val signature = decodeSignature(ur)
 +            if (hardwareProposal.getApproved(transactionProposal.value) !== prepared) {
 +                throw MissingKeystoneSigningPreparation()
 +            }
-+            prepared.signatures = Pczt(parsed)
++            prepared.signatures = signature
 +            prepared.proposal
-@@ -273,35 +414,18 @@ class KeystoneProposalRepositoryImpl(
++        }
+@@ -256,6 +401,11 @@ class KeystoneProposalRepositoryImpl(
+-            val stamp = parsed.readKeystoneFwStamp()
+-            val detected = stamp?.let(KeystoneFirmwareVersion::fromStamp)
+-            val outcome = KeystoneFirmwarePolicy.evaluate(detected, KeystoneFirmwareVersion.MINIMUM_SUPPORTED)
+-            val logMessage = {
+-                "Keystone firmware on signed PCZT: raw stamp ${stamp ?: "absent"}, normalized " +
+-                    "${detected ?: "unknown"} (required ${KeystoneFirmwareVersion.MINIMUM_SUPPORTED}) -> $outcome"
++    override suspend fun acceptPCZT(
++        ur: UR,
++        preparationId: String,
++        permits: () -> Boolean,
++        onAccepted: (TransactionProposal, SwapQuoteData.Success?) -> Unit,
++    ) {
++        val prepared = getSigningPreparation(preparationId)
++        val signature = withContext(Dispatchers.IO) { decodeSignature(ur) }
++        withContext(Dispatchers.Main.immediate) {
++            if (!hardwareProposal.acceptSignature(transactionProposal.value, prepared, signature, permits)) {
++                throw CancellationException("The scanner visit no longer accepts this signature.")
+@@ -263,5 +413,14 @@ class KeystoneProposalRepositoryImpl(
+-            if (outcome != KeystoneFirmwarePolicy.Outcome.OK) {
+-                Twig.warn(logMessage)
+-                throw KeystoneFirmwareBelowMinimumException(detected)
+-            } else {
+-                Twig.info(logMessage)
++            onAccepted(prepared.proposal, prepared.reviewedQuote)
++        }
++    }
++
++    private fun getSigningPreparation(id: String): PreparedHardwareProposal =
++        hardwareProposal.getApproved(transactionProposal.value)
++            ?.takeIf { it.id == id } ?: throw MissingKeystoneSigningPreparation()
++
++    private fun decodeSignature(ur: UR): Pczt {
++        val parsed =
++            try {
++                keystoneSDKProvider.parsePczt(ur)
++            } catch (_: Exception) {
++                throw ParsePCZTException()
+@@ -270 +429,12 @@ class KeystoneProposalRepositoryImpl(
+-            pcztWithSignatures = Pczt(parsed)
++        val stamp = parsed.readKeystoneFwStamp()
++        val detected = stamp?.let(KeystoneFirmwareVersion::fromStamp)
++        val outcome = KeystoneFirmwarePolicy.evaluate(detected, KeystoneFirmwareVersion.MINIMUM_SUPPORTED)
++        val logMessage = {
++            "Keystone firmware on signed PCZT: raw stamp ${stamp ?: "absent"}, normalized " +
++                "${detected ?: "unknown"} (required ${KeystoneFirmwareVersion.MINIMUM_SUPPORTED}) -> $outcome"
++        }
++        if (outcome != KeystoneFirmwarePolicy.Outcome.OK) {
++            Twig.warn(logMessage)
++            throw KeystoneFirmwareBelowMinimumException(detected)
++        } else {
++            Twig.info(logMessage)
+@@ -273,35 +443,21 @@ class KeystoneProposalRepositoryImpl(
 -    @Suppress("UseCheckOrError", "ThrowingExceptionsWithoutMessageOrCause", "TooGenericExceptionCaught")
 -    override suspend fun submit(): SubmitResult =
 -        scope
@@ -63754,6 +63833,9 @@ index f9a562c53..92b58ab70 100644
 -                            submitState.update { SubmitProposalState.Result(result) }
 -                            throw e
 -                        }
++        return Pczt(parsed)
++    }
++
 +    @Suppress("TooGenericExceptionCaught")
 +    override suspend fun submit(expectedProposal: TransactionProposal?, preparationId: String?): SubmitResult =
 +        scope.async {
@@ -63772,7 +63854,7 @@ index f9a562c53..92b58ab70 100644
 +                    if (proposal is SwapTransactionProposal) {
 +                        proposal.requireFundingApproval(prepared.reviewedQuote)
 +                        ZecSwapComposition.validate(proposal.quote)
-@@ -310 +434,32 @@ class KeystoneProposalRepositoryImpl(
+@@ -310 +466,32 @@ class KeystoneProposalRepositoryImpl(
 -            }.await()
 +                val submit: suspend (() -> Unit, () -> Unit) -> SubmitResult = { beforeCreation, beforeSubmission ->
 +                    proposalDataSource.submitTransaction(
@@ -63806,31 +63888,31 @@ index f9a562c53..92b58ab70 100644
 +            "The reviewed transaction changed before submission."
 +        }
 +    }
-@@ -314 +469 @@ class KeystoneProposalRepositoryImpl(
+@@ -314 +501 @@ class KeystoneProposalRepositoryImpl(
 -    override fun getProposalPCZT(): Pczt? = proposalPczt
 +    override fun getProposalPCZT(): Pczt? = hardwareProposal.getPrepared(transactionProposal.value)?.pczt
-@@ -316 +471,4 @@ class KeystoneProposalRepositoryImpl(
+@@ -316 +503,4 @@ class KeystoneProposalRepositoryImpl(
 -    override fun clear() {
 +    override fun clear(expected: TransactionProposal?) {
 +        if (expected != null && (transactionProposal.value !== expected ||
 +                !transactionProposal.compareAndSet(expected, null))
 +        ) return
-@@ -319 +476,0 @@ class KeystoneProposalRepositoryImpl(
+@@ -319 +508,0 @@ class KeystoneProposalRepositoryImpl(
 -        pcztWithProofs.update { PcztState(isLoading = false, pczt = null) }
-@@ -321,4 +478,2 @@ class KeystoneProposalRepositoryImpl(
+@@ -321,4 +510,2 @@ class KeystoneProposalRepositoryImpl(
 -        transactionProposal.update { null }
 -        submitState.update { null }
 -        proposalPczt = null
 -        pcztWithSignatures = null
 +        if (expected == null) transactionProposal.update { null }
 +        hardwareProposal.clear()
-@@ -327 +482,4 @@ class KeystoneProposalRepositoryImpl(
+@@ -327 +514,4 @@ class KeystoneProposalRepositoryImpl(
 -    private inline fun <T : TransactionProposal> createProposalInternal(block: () -> T): T {
 +    private suspend inline fun <T : TransactionProposal> createProposalInternal(
 +        includeFailureCause: Boolean = true,
 +        block: () -> T,
 +    ): T {
-@@ -332 +490,6 @@ class KeystoneProposalRepositoryImpl(
+@@ -332 +522,6 @@ class KeystoneProposalRepositoryImpl(
 -                Twig.error(e) { "Unable to create proposal" }
 +                currentCoroutineContext().ensureActive()
 +                if (includeFailureCause) {
@@ -63838,7 +63920,7 @@ index f9a562c53..92b58ab70 100644
 +                } else {
 +                    Twig.error { "Unable to create ZIP321 proposal" }
 +                }
-@@ -336 +499,6 @@ class KeystoneProposalRepositoryImpl(
+@@ -336 +531,6 @@ class KeystoneProposalRepositoryImpl(
 -                Twig.error(e) { "Insufficient funds" }
 +                currentCoroutineContext().ensureActive()
 +                if (includeFailureCause) {
@@ -63846,9 +63928,9 @@ index f9a562c53..92b58ab70 100644
 +                } else {
 +                    Twig.error { "Insufficient funds for ZIP321 proposal" }
 +                }
-@@ -339,0 +508 @@ class KeystoneProposalRepositoryImpl(
+@@ -339,0 +540 @@ class KeystoneProposalRepositoryImpl(
 +        currentCoroutineContext().ensureActive()
-@@ -344,6 +512,0 @@ class KeystoneProposalRepositoryImpl(
+@@ -344,6 +544,0 @@ class KeystoneProposalRepositoryImpl(
 -
 -private data class PcztState(
 -    val isLoading: Boolean,
@@ -70756,30 +70838,35 @@ index 069fb5728..f4f4b066f 100644
 +        isExchangeRateEnabledStorageProvider.store(optIn, fiatCurrency)
 +        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystonePCZTUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystonePCZTUseCase.kt
-index 6600cf554..0cb458b0d 100644
+index 6600cf554..749b3d69c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystonePCZTUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystonePCZTUseCase.kt
-@@ -19,3 +19,9 @@ class ParseKeystonePCZTUseCase(
+@@ -19,3 +19,14 @@ class ParseKeystonePCZTUseCase(
 -    override suspend fun onSuccess(ur: UR) {
 -        keystoneProposalRepository.parsePCZT(ur)
 -        submitKSProposal()
 +    override suspend fun onSuccess(ur: UR, scanSessionId: String?) =
-+        submit(ur, checkNotNull(scanSessionId), sourceEntryId = null)
++        submit(ur, checkNotNull(scanSessionId), sourceEntryId = null) { true }
 +
-+    internal suspend fun scanFrom(result: String, preparationId: String, sourceEntryId: String) =
-+        invoke(result, preparationId) { ur -> submit(ur, preparationId, sourceEntryId) }
++    internal suspend fun scanFrom(
++        result: String,
++        preparationId: String,
++        sourceEntryId: String,
++        permits: () -> Boolean,
++    ) = invoke(result, preparationId) { ur -> submit(ur, preparationId, sourceEntryId, permits) }
 +
-+    private suspend fun submit(ur: UR, preparationId: String, sourceEntryId: String?) {
-+        val proposal = keystoneProposalRepository.parsePCZT(ur, preparationId)
-+        submitKSProposal(proposal, preparationId, sourceEntryId)
-@@ -36 +42,2 @@ abstract class BaseKeystoneScanner(
++    private suspend fun submit(ur: UR, preparationId: String, sourceEntryId: String?, permits: () -> Boolean) {
++        keystoneProposalRepository.acceptPCZT(ur, preparationId, permits) { proposal, reviewedQuote ->
++            submitKSProposal(proposal, preparationId, sourceEntryId, reviewedQuote)
++        }
+@@ -36 +47,2 @@ abstract class BaseKeystoneScanner(
 -        scanSessionId: String? = null
 +        scanSessionId: String? = null,
 +        handleComplete: (suspend (UR) -> Unit)? = null,
-@@ -52 +59 @@ abstract class BaseKeystoneScanner(
+@@ -52 +64 @@ abstract class BaseKeystoneScanner(
 -                            onSuccess(ur)
 +                            handleComplete?.invoke(ur) ?: onSuccess(ur, scanSessionId)
-@@ -83 +90 @@ abstract class BaseKeystoneScanner(
+@@ -83 +95 @@ abstract class BaseKeystoneScanner(
 -    abstract suspend fun onSuccess(ur: UR)
 +    protected abstract suspend fun onSuccess(ur: UR, scanSessionId: String?)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneSignInRequestUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneSignInRequestUseCase.kt
@@ -73293,34 +73380,41 @@ index a683516fe..05a988e88 100644
 @@ -47,0 +50 @@ class SubmitIncreaseEphemeralGapLimitUseCase(
 +                    keystoneProposalRepository.approveForSigning()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCase.kt
-index d950f7042..4a2a1be19 100644
+index d950f7042..c40a9e0a0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCase.kt
-@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
+@@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 +import co.electriccoin.zcash.ui.common.repository.MissingKeystoneSigningPreparation
-@@ -10 +11 @@ import co.electriccoin.zcash.ui.common.repository.SwapRepository
++import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
+@@ -10 +12 @@ import co.electriccoin.zcash.ui.common.repository.SwapRepository
 -import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressArgs
 +import kotlinx.coroutines.CancellationException
-@@ -21,0 +23 @@ class SubmitKSProposalUseCase(
+@@ -21,0 +24 @@ class SubmitKSProposalUseCase(
 +    private val submissionProgress: SubmissionProgressStore? = null,
-@@ -30,2 +32,6 @@ class SubmitKSProposalUseCase(
+@@ -30,5 +33,17 @@ class SubmitKSProposalUseCase(
 -    suspend operator fun invoke() {
 -        val proposal = keystoneProposalRepository.getTransactionProposal()
-+    operator fun invoke(proposal: TransactionProposal, preparationId: String, sourceEntryId: String? = null) {
+-        swapRepository.clear()
+-        submitKSProposal(proposal)
+-        navigationRouter.replace(TransactionProgressArgs)
++    operator fun invoke(
++        proposal: TransactionProposal,
++        preparationId: String,
++        sourceEntryId: String? = null,
++        reviewedQuote: SwapQuoteData.Success? = null,
++    ) {
 +        if (keystoneProposalRepository.transactionProposal.value !== proposal ||
 +            keystoneProposalRepository.signingPreparationId() != preparationId
 +        ) {
 +            throw MissingKeystoneSigningPreparation()
 +        }
-@@ -33,2 +39,5 @@ class SubmitKSProposalUseCase(
--        submitKSProposal(proposal)
--        navigationRouter.replace(TransactionProgressArgs)
++        if (proposal is SwapTransactionProposal) reviewedQuote?.let(swapRepository::clearIfCurrent)
 +        val progress = sourceEntryId?.let {
 +            submissionProgress?.begin(proposal, owner = keystoneProposalRepository.signingOwner(proposal))
 +        }
 +        submitKSProposal(proposal, preparationId, progress)
 +        navigationRouter.showTransactionProgress(sourceEntryId, progress?.id)
-@@ -37 +46,7 @@ class SubmitKSProposalUseCase(
+@@ -37 +52,7 @@ class SubmitKSProposalUseCase(
 -    private fun submitKSProposal(proposal: TransactionProposal) {
 +    @Suppress("TooGenericExceptionCaught") // Retain the SDK result or a typed failure for its original review.
 +    private fun submitKSProposal(
@@ -73329,18 +73423,18 @@ index d950f7042..4a2a1be19 100644
 +        progress: SubmissionProgress?,
 +    ) {
 +        val originalPrefill = prefillSend.pendingThrough()
-@@ -40 +55,2 @@ class SubmitKSProposalUseCase(
+@@ -40 +61,2 @@ class SubmitKSProposalUseCase(
 -                val result = keystoneProposalRepository.submit()
 +                val result = keystoneProposalRepository.submit(proposal, preparationId)
 +                progress?.record(result)
-@@ -44,2 +60,4 @@ class SubmitKSProposalUseCase(
+@@ -44,2 +66,4 @@ class SubmitKSProposalUseCase(
 -            } catch (_: Exception) {
 -                // do nothing
 +            } catch (error: CancellationException) {
 +                throw error
 +            } catch (error: Exception) {
 +                progress?.recordFailure(error)
-@@ -47 +65 @@ class SubmitKSProposalUseCase(
+@@ -47 +71 @@ class SubmitKSProposalUseCase(
 -                prefillSend.clear()
 +                prefillSend.clearThrough(originalPrefill)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
@@ -85528,28 +85622,30 @@ index 0c8321986..90dab79c6 100644
 @@ -118,0 +120 @@ fun ScanKeystoneView(
 +    SecureScreen()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
-index 02557c26e..d8b52c42c 100644
+index 02557c26e..52f73f52e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
-@@ -4,0 +5,4 @@ import androidx.lifecycle.viewModelScope
+@@ -4,0 +5,5 @@ import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.isAtActivation
 +import co.electriccoin.zcash.ui.stageResultFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -6,0 +11,2 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneFirmwareBelowMinimumEx
+@@ -6,0 +12,2 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneFirmwareBelowMinimumEx
 +import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 +import co.electriccoin.zcash.ui.common.repository.MissingKeystoneSigningPreparation
-@@ -13,0 +20 @@ import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
+@@ -13,0 +21 @@ import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 +import co.electriccoin.zcash.ui.screen.scankeystone.ScanKeystonePCZTRequest
-@@ -15,0 +23 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -15,0 +24 @@ import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.combine
-@@ -16,0 +25 @@ import kotlinx.coroutines.flow.update
+@@ -16,0 +26,2 @@ import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.CancellationException
-@@ -21,0 +31,3 @@ internal class ScanKeystonePCZTViewModel(
++import kotlinx.coroutines.Job
+@@ -21,0 +33,3 @@ internal class ScanKeystonePCZTViewModel(
 +    private val repository: KeystoneProposalRepository,
 +    private val navigationRouter: NavigationRouter? = null,
 +    private val sourceEntryId: String? = null,
-@@ -22,0 +35,8 @@ internal class ScanKeystonePCZTViewModel(
+@@ -22,0 +37,8 @@ internal class ScanKeystonePCZTViewModel(
 +    private val lostPreparation = MutableStateFlow(false)
 +
 +    fun canScan(args: ScanKeystonePCZTRequest) = !lostPreparation.value &&
@@ -85558,31 +85654,43 @@ index 02557c26e..d8b52c42c 100644
 +    fun observeCanScan(args: ScanKeystonePCZTRequest) =
 +        combine(repository.signingPreparationIds, lostPreparation) { _, _ -> canScan(args) }
 +
-@@ -33 +53 @@ internal class ScanKeystonePCZTViewModel(
+@@ -33,2 +55,4 @@ internal class ScanKeystonePCZTViewModel(
 -    fun onScanned(result: String) =
-+    fun onScanned(result: String, args: ScanKeystonePCZTRequest) =
-@@ -34,0 +55 @@ internal class ScanKeystonePCZTViewModel(
-+            if (!canScan(args)) return@launch
-@@ -36 +57,5 @@ internal class ScanKeystonePCZTViewModel(
+-        viewModelScope.launch {
++    fun onScanned(result: String, args: ScanKeystonePCZTRequest): Job {
++        val permits = captureScan(args)
++        return viewModelScope.launch {
++            if (!permits()) return@launch
+@@ -36 +60,5 @@ internal class ScanKeystonePCZTViewModel(
 -                val scanResult = parseKeystonePCZT(result)
 +                val scanResult = if (sourceEntryId == null) {
 +                    parseKeystonePCZT(result, args.preparationId)
 +                } else {
-+                    parseKeystonePCZT.scanFrom(result, args.preparationId, sourceEntryId)
++                    parseKeystonePCZT.scanFrom(result, args.preparationId, sourceEntryId, permits)
 +                }
-@@ -42 +67,5 @@ internal class ScanKeystonePCZTViewModel(
+@@ -42 +70,5 @@ internal class ScanKeystonePCZTViewModel(
 -                navigateToError(ErrorArgs.KeystoneFirmwareUpdateRequired(e)) { replace(it) }
 +                navigateToError(ErrorArgs.KeystoneFirmwareUpdateRequired(e)) { route ->
-+                    stageResultFrom(sourceEntryId, { canScan(args) }) {
++                    stageResultFrom(sourceEntryId, permits) {
 +                        NavigationCommand.Replace(listOf(route))
 +                    }
 +                }
-@@ -46,0 +76,4 @@ internal class ScanKeystonePCZTViewModel(
+@@ -46,0 +79,4 @@ internal class ScanKeystonePCZTViewModel(
 +            } catch (_: MissingKeystoneSigningPreparation) {
 +                lostPreparation.value = true
 +            } catch (e: CancellationException) {
 +                throw e
-@@ -50,0 +84,5 @@ internal class ScanKeystonePCZTViewModel(
+@@ -50,0 +87,15 @@ internal class ScanKeystonePCZTViewModel(
++    }
++
++    private fun captureScan(args: ScanKeystonePCZTRequest): () -> Boolean {
++        if (sourceEntryId == null) return { canScan(args) }
++        val entry = navigationRouter?.activeEntry?.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
++        return {
++            entry != null && canScan(args) &&
++                navigationRouter.isAtActivation(entry, continuousForeground = true)
++        }
++    }
 +
 +    override fun onCleared() {
 +        navigationRouter?.discardResultFrom(sourceEntryId)
@@ -86569,45 +86677,47 @@ index 2fa3791c5..be13a88b9 100644
 +enum class KeystoneQrPreparation { LOADING, ERROR, READY }
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVM.kt
-index 285d9d850..e59a49c0a 100644
+index 285d9d850..5d044ce9c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/signkeystonetransaction/SignKeystoneTransactionVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
 +import cash.z.ecc.android.sdk.model.AccountUuid
-@@ -7,0 +9,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +9,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
++import co.electriccoin.zcash.ui.forwardFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
-@@ -9,0 +13,4 @@ import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
+@@ -9,0 +15,4 @@ import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
 +import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 +import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
-@@ -12,2 +19 @@ import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneProposalPCZTEncoder
+@@ -12,2 +21 @@ import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneProposalPCZTEncoder
 -import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 +import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
-@@ -19,0 +26 @@ import com.sparrowwallet.hummingbird.UREncoder
+@@ -19,0 +28 @@ import com.sparrowwallet.hummingbird.UREncoder
 +import kotlinx.coroutines.currentCoroutineContext
-@@ -20,0 +28 @@ import kotlinx.coroutines.delay
+@@ -20,0 +30 @@ import kotlinx.coroutines.delay
 +import kotlinx.coroutines.ensureActive
-@@ -24,0 +33 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -24,0 +35 @@ import kotlinx.coroutines.flow.WhileSubscribed
 +import kotlinx.coroutines.flow.collectLatest
-@@ -25,0 +35 @@ import kotlinx.coroutines.flow.combine
+@@ -25,0 +37 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.distinctUntilChangedBy
-@@ -28,0 +39 @@ import kotlinx.coroutines.flow.update
+@@ -28,0 +41 @@ import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.isActive
-@@ -29,0 +41 @@ import kotlinx.coroutines.launch
+@@ -29,0 +43 @@ import kotlinx.coroutines.launch
 +import kotlin.time.Duration
-@@ -33,2 +45,2 @@ class SignKeystoneTransactionVM(
+@@ -33,2 +47,2 @@ class SignKeystoneTransactionVM(
 -    observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
 -    observeProposalUseCase: ObserveProposalUseCase,
 +    getWalletAccounts: GetWalletAccountsUseCase,
 +    private val keystoneProposalRepository: KeystoneProposalRepository,
-@@ -38 +50,2 @@ class SignKeystoneTransactionVM(
+@@ -38 +52,2 @@ class SignKeystoneTransactionVM(
 -    private val sharePCZT: SharePCZTUseCase
 +    private val sharePCZT: SharePCZTUseCase,
 +    private val sourceEntryId: String? = null,
-@@ -40,5 +53,9 @@ class SignKeystoneTransactionVM(
+@@ -40,5 +55,9 @@ class SignKeystoneTransactionVM(
 -    private var encoder: UREncoder? = null
 -
 -    private val isBottomSheetVisible = MutableStateFlow(false)
@@ -86622,7 +86732,7 @@ index 285d9d850..e59a49c0a 100644
 +    // The repository holds a single approved proposal even when the selected Keystone account changes.
 +    private var signingAccount = wallets.value.selectedKeystone()?.sdkAccount?.accountUuid
 +    private val rejection = MutableStateFlow<Attempt?>(null)
-@@ -47,23 +64,14 @@ class SignKeystoneTransactionVM(
+@@ -47,23 +66,14 @@ class SignKeystoneTransactionVM(
 -        isBottomSheetVisible
 -            .map { isVisible ->
 -                if (isVisible) {
@@ -86660,13 +86770,13 @@ index 285d9d850..e59a49c0a 100644
 +                        text = stringRes(R.string.keystoneTransactionReject_rejectSig),
 +                        onClick = { confirmRejection(attempt) }
 +                    ),
-@@ -70,0 +79,5 @@ class SignKeystoneTransactionVM(
+@@ -70,0 +81,5 @@ class SignKeystoneTransactionVM(
 +        }.stateIn(
 +            scope = viewModelScope,
 +            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, replayExpiration = Duration.ZERO),
 +            initialValue = null
 +        )
-@@ -74,4 +87,18 @@ class SignKeystoneTransactionVM(
+@@ -74,4 +89,18 @@ class SignKeystoneTransactionVM(
 -            observeProposalUseCase(),
 -            observeSelectedWalletAccount.require(),
 -            currentQrPart
@@ -86689,7 +86799,7 @@ index 285d9d850..e59a49c0a 100644
 +            val attempt = current?.attempt
 +            val phase = current?.phase ?: KeystoneQrPreparation.LOADING
 +            val ready = phase == KeystoneQrPreparation.READY
-@@ -94,2 +121,9 @@ class SignKeystoneTransactionVM(
+@@ -94,2 +123,9 @@ class SignKeystoneTransactionVM(
 -                generateNextQrCode = { currentQrPart.update { encoder?.nextPart() } },
 -                qrData = qrData,
 +                generateNextQrCode = { if (attempt != null && ready) generateNextQrCode(attempt) },
@@ -86701,18 +86811,20 @@ index 285d9d850..e59a49c0a 100644
 +                        onClick = { retryPreparation(it) }
 +                    )
 +                },
-@@ -99 +133,6 @@ class SignKeystoneTransactionVM(
+@@ -99 +135,8 @@ class SignKeystoneTransactionVM(
 -                        onClick = ::onSignTransactionClick
 +                        onClick = {
 +                            if (attempt != null && ready && isReady(attempt)) {
-+                                navigationRouter.forward(ScanKeystonePCZTRequest(attempt.approvalId))
++                                navigationRouter.forwardFrom(sourceEntryId, { isReady(attempt) }) {
++                                    ScanKeystonePCZTRequest(attempt.approvalId)
++                                }
 +                            }
 +                        },
 +                        isEnabled = ready
-@@ -104 +143 @@ class SignKeystoneTransactionVM(
+@@ -104 +147 @@ class SignKeystoneTransactionVM(
 -                        onClick = ::onRejectClick
 +                        onClick = { reject(attempt) }
-@@ -109 +148,10 @@ class SignKeystoneTransactionVM(
+@@ -109 +152,10 @@ class SignKeystoneTransactionVM(
 -                        onClick = ::onSharePCZTClick
 +                        onClick = {
 +                            if (attempt != null && ready && isReady(attempt)) {
@@ -86724,15 +86836,15 @@ index 285d9d850..e59a49c0a 100644
 +                            }
 +                        },
 +                        isEnabled = ready
-@@ -111 +159 @@ class SignKeystoneTransactionVM(
+@@ -111 +163 @@ class SignKeystoneTransactionVM(
 -                onBack = ::onBack,
 +                onBack = { reject(attempt) },
-@@ -115 +163 @@ class SignKeystoneTransactionVM(
+@@ -115 +167 @@ class SignKeystoneTransactionVM(
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, replayExpiration = Duration.ZERO),
-@@ -119,0 +168 @@ class SignKeystoneTransactionVM(
+@@ -119,0 +172 @@ class SignKeystoneTransactionVM(
 +        addCloseable(AutoCloseable { navigationRouter.discardResultFrom(sourceEntryId) })
-@@ -121,5 +170,3 @@ class SignKeystoneTransactionVM(
+@@ -121,5 +174,3 @@ class SignKeystoneTransactionVM(
 -            try {
 -                encoder = createKeystoneProposalPCZTEncoder()
 -                currentQrPart.update { encoder?.nextPart() }
@@ -86741,7 +86853,7 @@ index 285d9d850..e59a49c0a 100644
 +            val selected = wallets.map { it.selectedKeystone() }.distinctUntilChangedBy { it?.sdkAccount?.accountUuid }
 +            combine(proposals, selected, retryRequests, approvalIds) { proposal, wallet, _, approvalId ->
 +                Triple(proposal, wallet, approvalId)
-@@ -126,0 +174,22 @@ class SignKeystoneTransactionVM(
+@@ -126,0 +178,22 @@ class SignKeystoneTransactionVM(
 +                .collectLatest { (proposal, wallet, approvalId) ->
 +                    rejection.value = null
 +                    preparation.value = null
@@ -86764,7 +86876,7 @@ index 285d9d850..e59a49c0a 100644
 +                        if (isCurrent(attempt)) preparation.value = Preparation(attempt, KeystoneQrPreparation.ERROR)
 +                    }
 +                }
-@@ -130,5 +199,4 @@ class SignKeystoneTransactionVM(
+@@ -130,5 +203,4 @@ class SignKeystoneTransactionVM(
 -    private fun onRejectBottomSheetClick() {
 -        viewModelScope.launch {
 -            isBottomSheetVisible.update { false }
@@ -86774,7 +86886,7 @@ index 285d9d850..e59a49c0a 100644
 +        if (isCurrent(attempt) && preparation.value?.phase == KeystoneQrPreparation.ERROR) {
 +            preparation.value = Preparation(attempt)
 +            retryRequests.update { it + 1 }
-@@ -138,2 +206,9 @@ class SignKeystoneTransactionVM(
+@@ -138,2 +210,9 @@ class SignKeystoneTransactionVM(
 -    private fun onCloseBottomSheetClick() {
 -        isBottomSheetVisible.update { false }
 +    private fun generateNextQrCode(attempt: Attempt) {
@@ -86786,21 +86898,21 @@ index 285d9d850..e59a49c0a 100644
 +        } catch (_: Exception) {
 +            if (isCurrent(attempt)) preparation.value = Preparation(attempt, KeystoneQrPreparation.ERROR)
 +        }
-@@ -142,3 +217,3 @@ class SignKeystoneTransactionVM(
+@@ -142,3 +221,3 @@ class SignKeystoneTransactionVM(
 -    private fun onSharePCZTClick() =
 -        viewModelScope.launch {
 -            sharePCZT()
 +    private fun reject(attempt: Attempt?) {
 +        if (attempt != null && isCurrent(attempt) && preparation.value?.isRejecting == false) {
 +            rejection.value = attempt
-@@ -146,3 +220,0 @@ class SignKeystoneTransactionVM(
+@@ -146,3 +224,0 @@ class SignKeystoneTransactionVM(
 -
 -    private fun onBack() {
 -        isBottomSheetVisible.update { !it }
-@@ -151,2 +223,12 @@ class SignKeystoneTransactionVM(
+@@ -151,2 +227,12 @@ class SignKeystoneTransactionVM(
 -    private fun onRejectClick() {
 -        isBottomSheetVisible.update { true }
-+    internal fun leaveSigning() = navigationRouter.back()
++    internal fun leaveSigning() = navigationRouter.backFrom(sourceEntryId)
 +
 +    private fun confirmRejection(attempt: Attempt) {
 +        if (rejection.value !== attempt || !isCurrent(attempt)) return
@@ -86812,12 +86924,12 @@ index 285d9d850..e59a49c0a 100644
 +                cancelKeystoneProposalFlow.rejectKeystone(attempt.proposal, attempt.account, sourceEntryId)
 +            }
 +        }
-@@ -155,2 +237,2 @@ class SignKeystoneTransactionVM(
+@@ -155,2 +241,2 @@ class SignKeystoneTransactionVM(
 -    private fun onSignTransactionClick() {
 -        navigationRouter.forward(ScanKeystonePCZTRequest)
 +    private fun closeRejection(attempt: Attempt) {
 +        if (rejection.value === attempt) rejection.value = null
-@@ -157,0 +240,29 @@ class SignKeystoneTransactionVM(
+@@ -157,0 +244,29 @@ class SignKeystoneTransactionVM(
 +
 +    private fun isCurrent(attempt: Attempt): Boolean =
 +        isActiveSigningAccount(attempt.account) && preparation.value?.attempt === attempt &&
@@ -123506,58 +123618,75 @@ index 000000000..2aa5733ed
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCaseTest.kt
-index c24cb37bd..c055d89ca 100644
+index c24cb37bd..51cdefe3a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitKSProposalUseCaseTest.kt
-@@ -18,0 +19 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
++import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
+@@ -18,0 +20 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -22,0 +24 @@ import kotlin.test.Test
+@@ -22,0 +25 @@ import kotlin.test.Test
 +import kotlin.test.assertFailsWith
-@@ -38,2 +40,2 @@ class SubmitKSProposalUseCaseTest {
+@@ -25 +28 @@ import kotlin.test.Test
+- * [SubmitKSProposalUseCase] submits an already-prepared Keystone proposal: it clears swap state,
++ * [SubmitKSProposalUseCase] submits an already-prepared Keystone proposal: it retires the exact reviewed swap quote,
+@@ -33 +36 @@ class SubmitKSProposalUseCaseTest {
+-    fun swapProposalClearsSubmitsProcessesAndNavigates() =
++    fun swapProposalRetiresItsReviewedQuoteAndNavigates() =
+@@ -38,2 +41,3 @@ class SubmitKSProposalUseCaseTest {
 -            coEvery { fx.keystoneProposalRepository.getTransactionProposal() } returns proposal
 -            coEvery { fx.keystoneProposalRepository.submit() } returns submitResult
++            val quote = mockk<SwapQuoteData.Success>()
 +            every { fx.keystoneProposalRepository.transactionProposal } returns MutableStateFlow(proposal)
 +            coEvery { fx.keystoneProposalRepository.submit(any(), eq("prepared")) } returns submitResult
-@@ -41 +43 @@ class SubmitKSProposalUseCaseTest {
+@@ -41 +45 @@ class SubmitKSProposalUseCaseTest {
 -            fx.useCase()
-+            fx.useCase(proposal, "prepared")
-@@ -44 +46 @@ class SubmitKSProposalUseCaseTest {
++            fx.useCase(proposal, "prepared", reviewedQuote = quote)
+@@ -43,2 +47,3 @@ class SubmitKSProposalUseCaseTest {
+-            verify(exactly = 1) { fx.swapRepository.clear() }
 -            coVerify(exactly = 1) { fx.keystoneProposalRepository.submit() }
++            verify(exactly = 1) { fx.swapRepository.clearIfCurrent(quote) }
++            verify(exactly = 0) { fx.swapRepository.clear() }
 +            coVerify(exactly = 1) { fx.keystoneProposalRepository.submit(any(), eq("prepared")) }
-@@ -47 +49 @@ class SubmitKSProposalUseCaseTest {
+@@ -47 +52 @@ class SubmitKSProposalUseCaseTest {
 -            verify(exactly = 1) { fx.prefillSend.clear() }
 +            verify(exactly = 1) { fx.prefillSend.clearThrough(any()) }
-@@ -51 +53 @@ class SubmitKSProposalUseCaseTest {
+@@ -50,2 +55,2 @@ class SubmitKSProposalUseCaseTest {
+-                fx.swapRepository.clear()
 -                fx.keystoneProposalRepository.submit()
++                fx.swapRepository.clearIfCurrent(quote)
 +                fx.keystoneProposalRepository.submit(any(), eq("prepared"))
-@@ -60,2 +62,3 @@ class SubmitKSProposalUseCaseTest {
+@@ -60,2 +65,3 @@ class SubmitKSProposalUseCaseTest {
 -            coEvery { fx.keystoneProposalRepository.getTransactionProposal() } returns mockk<TransactionProposal>()
 -            coEvery { fx.keystoneProposalRepository.submit() } returns mockk(relaxed = true)
 +            val proposal = mockk<TransactionProposal>()
 +            every { fx.keystoneProposalRepository.transactionProposal } returns MutableStateFlow(proposal)
 +            coEvery { fx.keystoneProposalRepository.submit(any(), eq("prepared")) } returns mockk(relaxed = true)
-@@ -63 +66 @@ class SubmitKSProposalUseCaseTest {
+@@ -63 +69 @@ class SubmitKSProposalUseCaseTest {
 -            fx.useCase()
 +            fx.useCase(proposal, "prepared")
-@@ -66 +69 @@ class SubmitKSProposalUseCaseTest {
+@@ -65,2 +71,3 @@ class SubmitKSProposalUseCaseTest {
+-            verify(exactly = 1) { fx.swapRepository.clear() }
 -            coVerify(exactly = 1) { fx.keystoneProposalRepository.submit() }
++            verify(exactly = 0) { fx.swapRepository.clearIfCurrent(any()) }
++            verify(exactly = 0) { fx.swapRepository.clear() }
 +            coVerify(exactly = 1) { fx.keystoneProposalRepository.submit(any(), eq("prepared")) }
-@@ -69 +72 @@ class SubmitKSProposalUseCaseTest {
+@@ -69 +76 @@ class SubmitKSProposalUseCaseTest {
 -            verify(exactly = 1) { fx.prefillSend.clear() }
 +            verify(exactly = 1) { fx.prefillSend.clearThrough(any()) }
-@@ -76,2 +79,3 @@ class SubmitKSProposalUseCaseTest {
+@@ -76,2 +83,3 @@ class SubmitKSProposalUseCaseTest {
 -            coEvery { fx.keystoneProposalRepository.getTransactionProposal() } returns swapProposal()
 -            coEvery { fx.keystoneProposalRepository.submit() } throws RuntimeException("boom")
 +            val proposal = swapProposal()
 +            every { fx.keystoneProposalRepository.transactionProposal } returns MutableStateFlow(proposal)
 +            coEvery { fx.keystoneProposalRepository.submit(any(), eq("prepared")) } throws RuntimeException("boom")
-@@ -79 +83 @@ class SubmitKSProposalUseCaseTest {
+@@ -79 +87 @@ class SubmitKSProposalUseCaseTest {
 -            fx.useCase()
 +            fx.useCase(proposal, "prepared")
-@@ -84 +88 @@ class SubmitKSProposalUseCaseTest {
+@@ -84 +92 @@ class SubmitKSProposalUseCaseTest {
 -            verify(exactly = 1) { fx.prefillSend.clear() }
 +            verify(exactly = 1) { fx.prefillSend.clearThrough(any()) }
-@@ -87,0 +92,13 @@ class SubmitKSProposalUseCaseTest {
+@@ -87,0 +96,13 @@ class SubmitKSProposalUseCaseTest {
 +    @Test
 +    fun aSignedScanCannotSubmitTheReplacementProposal() = runTest {
 +        val fx = useCase()
@@ -123571,7 +123700,7 @@ index c24cb37bd..c055d89ca 100644
 +        verify(exactly = 0) { fx.navigationRouter.replace(TransactionProgressArgs) }
 +    }
 +
-@@ -105 +122,3 @@ class SubmitKSProposalUseCaseTest {
+@@ -105 +126,3 @@ class SubmitKSProposalUseCaseTest {
 -        val keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true)
 +        val keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true) {
 +            every { signingPreparationId() } returns "prepared"
@@ -138944,10 +139073,10 @@ index f2c1fe099..788056a4a 100644
 +                    navigationRouter = router,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModelTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModelTest.kt
 new file mode 100644
-index 000000000..db35a7bfd
+index 000000000..edbc7d7c6
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModelTest.kt
-@@ -0,0 +1,256 @@
+@@ -0,0 +1,313 @@
 +package co.electriccoin.zcash.ui.screen.scankeystone.viewmodel
 +
 +import cash.z.ecc.android.sdk.model.Memo
@@ -138956,6 +139085,7 @@ index 000000000..db35a7bfd
 +import cash.z.ecc.android.sdk.model.WalletAddress
 +import cash.z.ecc.android.sdk.model.Zatoshi
 +import cash.z.ecc.android.sdk.model.ZecSend
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.PendingNavigation
@@ -138999,6 +139129,7 @@ index 000000000..db35a7bfd
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.joinAll
++import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runTest
@@ -139127,6 +139258,60 @@ index 000000000..db35a7bfd
 +    }
 +
 +    @Test
++    fun decodedSignatureCannotSubmitAfterItsOriginalScannerVisitEnds() = runTest {
++        val entry = "approval-scan"
++        val originalVisit = ActiveNavigationEntry(entry, route = null, foregroundActivation = 1)
++        val active = MutableStateFlow<ActiveNavigationEntry?>(originalVisit)
++        val pending = PendingNavigation()
++        every { router.activeEntry } returns active
++        every { router.pendingNavigation } returns pending
++        val native = mockk<KeystoneSDKProvider>()
++        val accounts = mockk<AccountDataSource> {
++            coEvery { getSelectedAccount() } returns EditAccountFixtures.keystone()
++        }
++        val proposals = mockk<ProposalDataSource>()
++        val repository = KeystoneProposalRepositoryImpl(accounts, proposals, native, mockk())
++        val submit = SubmitKSProposalUseCase(repository, router, mockk(), mockk(), mockk(relaxed = true))
++        submit.scope = this
++        val parser = ParseKeystonePCZTUseCase(submit, repository, native)
++        val vm = ScanKeystonePCZTViewModel(parser, navigateToError, repository, router, entry)
++        val recipient = WalletAddress.Unified.new("synthetic-recipient")
++        val sdkProposal = mockk<Proposal>()
++        val approved = RegularTransactionProposal(recipient, Zatoshi(1), Memo(""), sdkProposal)
++        coEvery { proposals.createProposal(any(), any()) } returns approved
++        coEvery { proposals.createPcztFromProposal(any(), sdkProposal, any()) } returns Pczt(byteArrayOf(1))
++        coEvery { proposals.addProofsToPczt(any(), any()) } returns Pczt(byteArrayOf(2))
++        val submitted = CompletableDeferred<Unit>()
++        coEvery { proposals.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) } coAnswers {
++            submitted.complete(Unit)
++            SubmitResult.Success(listOf("synthetic-transaction"))
++        }
++        val send = ZecSend(destination = recipient, amount = Zatoshi(1), memo = Memo(""), proposal = null)
++        repository.createProposal(send)
++        repository.createPCZTFromProposal()
++        repository.approveForSigning(approved)
++        val route = ScanKeystonePCZTRequest(checkNotNull(repository.signingPreparationId()))
++        val signed = "keystone:fw_version".encodeToByteArray() + byteArrayOf(3, 13, 0, 1)
++        val decoded = UR.fromBytes("zcash-pczt", signed)
++        every { native.decodeQR("fixture") } returns DecodeResult(100, decoded)
++        every { native.resetQRDecoder() } returns Unit
++        every { native.parsePczt(decoded) } answers {
++            active.value = originalVisit.copy(foregroundActivation = 2)
++            signed
++        }
++
++        vm.onScanned("fixture", route).join()
++        coVerify(exactly = 0) { proposals.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
++        assertTrue(pending.commands.value.isEmpty())
++
++        every { native.parsePczt(decoded) } returns signed
++        List(2) { vm.onScanned("fixture", route) }.joinAll()
++        assertNotNull(pending.commands.value[entry])
++        submitted.await()
++        coVerify(exactly = 1) { proposals.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
++    }
++
++    @Test
 +    fun unreadableQrIsInvalid() = runTest {
 +        assertInvalidScan(InvalidKeystonePCZTQRException())
 +    }
@@ -139178,8 +139363,9 @@ index 000000000..db35a7bfd
 +        val entry = "keystone-scanner"
 +        val pending = PendingNavigation()
 +        every { router.pendingNavigation } returns pending
++        every { router.activeEntry } returns MutableStateFlow(ActiveNavigationEntry(entry, route = null))
 +        val obsolete = KeystoneFirmwareBelowMinimumException(detected = null)
-+        coEvery { parse.scanFrom("legacy-signer-qr", route.preparationId, entry) } throws obsolete
++        coEvery { parse.scanFrom("legacy-signer-qr", route.preparationId, entry, any()) } throws obsolete
 +        val vm = ScanKeystonePCZTViewModel(parse, navigateToError, ready, router, entry)
 +
 +        vm.onScanned("legacy-signer-qr", route).join()

@@ -6,6 +6,8 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.BuildConfig
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.forwardFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.R
@@ -132,7 +134,9 @@ class SignKeystoneTransactionVM(
                         text = stringRes(R.string.keystone_signWith_getSignature),
                         onClick = {
                             if (attempt != null && ready && isReady(attempt)) {
-                                navigationRouter.forward(ScanKeystonePCZTRequest(attempt.approvalId))
+                                navigationRouter.forwardFrom(sourceEntryId, { isReady(attempt) }) {
+                                    ScanKeystonePCZTRequest(attempt.approvalId)
+                                }
                             }
                         },
                         isEnabled = ready
@@ -220,7 +224,7 @@ class SignKeystoneTransactionVM(
         }
     }
 
-    internal fun leaveSigning() = navigationRouter.back()
+    internal fun leaveSigning() = navigationRouter.backFrom(sourceEntryId)
 
     private fun confirmRejection(attempt: Attempt) {
         if (rejection.value !== attempt || !isCurrent(attempt)) return

@@ -7,6 +7,7 @@ import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.MissingKeystoneSigningPreparation
+import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -29,13 +30,18 @@ class SubmitKSProposalUseCase(
     /**
      * Submit a prepared Keystone proposal and navigate to Transaction Progress screen.
      */
-    operator fun invoke(proposal: TransactionProposal, preparationId: String, sourceEntryId: String? = null) {
+    operator fun invoke(
+        proposal: TransactionProposal,
+        preparationId: String,
+        sourceEntryId: String? = null,
+        reviewedQuote: SwapQuoteData.Success? = null,
+    ) {
         if (keystoneProposalRepository.transactionProposal.value !== proposal ||
             keystoneProposalRepository.signingPreparationId() != preparationId
         ) {
             throw MissingKeystoneSigningPreparation()
         }
-        swapRepository.clear()
+        if (proposal is SwapTransactionProposal) reviewedQuote?.let(swapRepository::clearIfCurrent)
         val progress = sourceEntryId?.let {
             submissionProgress?.begin(proposal, owner = keystoneProposalRepository.signingOwner(proposal))
         }

@@ -123,6 +123,19 @@ class HardwareProposalBinding(private val walletWriteAccess: WalletWriteAccess =
     }
 
     @Synchronized
+    internal fun acceptSignature(
+        current: TransactionProposal?,
+        expected: PreparedHardwareProposal,
+        signature: Pczt,
+        permits: () -> Boolean,
+    ): Boolean {
+        if (getApproved(current) !== expected) throw MissingKeystoneSigningPreparation()
+        if (expected.signatures != null || !permits()) return false
+        expected.signatures = signature
+        return true
+    }
+
+    @Synchronized
     fun getPrepared(current: TransactionProposal?): PreparedHardwareProposal? =
         prepared?.takeIf { it.proposal === current && walletWriteAccess.permits(it.walletGeneration) }
 
