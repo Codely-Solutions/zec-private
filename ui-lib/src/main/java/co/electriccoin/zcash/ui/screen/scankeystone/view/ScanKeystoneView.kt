@@ -368,6 +368,7 @@ private fun ScanMainContent(
     var scanFrameLayoutSizeWindow by remember { mutableStateOf<IntSize?>(null) }
 
     val (isTorchOn, setIsTorchOn) = rememberSaveable { mutableStateOf(false) }
+    val injectedFrames = remember { E2eKeystoneQrFrameSource.InboxCursor() }
 
     ConstraintLayout(modifier = modifier) {
         val cutoutWidth by remember {
@@ -418,7 +419,7 @@ private fun ScanMainContent(
                 if (!LocalInspectionMode.current && frameActivation != null) {
                     key(frameActivation) {
                         if (E2eKeystoneQrFrameSource.isEnabled(LocalContext.current)) {
-                            E2eKeystoneQrFrameSource.Compose(onScan = onScan)
+                            E2eKeystoneQrFrameSource.Compose(cursor = injectedFrames, onScan = onScan)
                         } else {
                             ScanCameraView(
                                 framePosition = framePosition,

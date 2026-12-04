@@ -34,29 +34,34 @@ object E2eKeystoneQrFrameSource {
     fun isEnabled(context: Context): Boolean = BuildConfig.DEBUG && inboxFile(context).exists()
 
     @Composable
-    fun Compose(onScan: (String) -> Unit) {
+    internal fun Compose(cursor: InboxCursor, onScan: (String) -> Unit) {
         val context = LocalContext.current
         LaunchedEffect(Unit) {
             Twig.debug { "E2E Keystone scan: fake camera active, polling ${inboxFile(context)}" }
-            var linesDelivered = 0
             while (true) {
                 val lines =
                     runCatching {
                         inboxFile(context).takeIf { it.exists() }?.readLines().orEmpty()
                     }.getOrDefault(emptyList())
 
-                if (lines.size > linesDelivered) {
-                    for (index in linesDelivered until lines.size) {
-                        val frame = lines[index].trim()
-                        if (frame.isNotEmpty()) {
-                            Twig.debug { "E2E Keystone scan: delivering frame $index" }
-                            onScan(frame)
-                        }
-                    }
-                    linesDelivered = lines.size
+                cursor.deliver(lines) { index, frame ->
+                    Twig.debug { "E2E Keystone scan: delivering frame $index" }
+                    onScan(frame)
                 }
 
                 delay(POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    internal class InboxCursor {
+        private var nextLine = 0
+
+        fun deliver(lines: List<String>, onFrame: (Int, String) -> Unit) {
+            for (index in nextLine until lines.size) {
+                val frame = lines[index].trim()
+                nextLine = index + 1
+                if (frame.isNotEmpty()) onFrame(index, frame)
             }
         }
     }

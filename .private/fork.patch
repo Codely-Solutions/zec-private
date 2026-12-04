@@ -88651,6 +88651,41 @@ index 182c900da..1785581bf 100644
 @@ -6 +6 @@ import kotlinx.serialization.Serializable
 -object ScanKeystonePCZTRequest
 +data class ScanKeystonePCZTRequest(val preparationId: String)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/E2eKeystoneQrFrameSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/E2eKeystoneQrFrameSource.kt
+index 41b0b5832..578d03342 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/E2eKeystoneQrFrameSource.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/E2eKeystoneQrFrameSource.kt
+@@ -37 +37 @@ object E2eKeystoneQrFrameSource {
+-    fun Compose(onScan: (String) -> Unit) {
++    internal fun Compose(cursor: InboxCursor, onScan: (String) -> Unit) {
+@@ -41 +40,0 @@ object E2eKeystoneQrFrameSource {
+-            var linesDelivered = 0
+@@ -48,9 +47,3 @@ object E2eKeystoneQrFrameSource {
+-                if (lines.size > linesDelivered) {
+-                    for (index in linesDelivered until lines.size) {
+-                        val frame = lines[index].trim()
+-                        if (frame.isNotEmpty()) {
+-                            Twig.debug { "E2E Keystone scan: delivering frame $index" }
+-                            onScan(frame)
+-                        }
+-                    }
+-                    linesDelivered = lines.size
++                cursor.deliver(lines) { index, frame ->
++                    Twig.debug { "E2E Keystone scan: delivering frame $index" }
++                    onScan(frame)
+@@ -62,0 +56,12 @@ object E2eKeystoneQrFrameSource {
++
++    internal class InboxCursor {
++        private var nextLine = 0
++
++        fun deliver(lines: List<String>, onFrame: (Int, String) -> Unit) {
++            for (index in nextLine until lines.size) {
++                val frame = lines[index].trim()
++                nextLine = index + 1
++                if (frame.isNotEmpty()) onFrame(index, frame)
++            }
++        }
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/KeystoneCameraFrames.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/KeystoneCameraFrames.kt
 new file mode 100644
 index 000000000..df0a10020
@@ -88683,7 +88718,7 @@ index 000000000..df0a10020
 +
 +private val REPEAT_DELAY = 500.milliseconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt
-index 0c8321986..249fda3f3 100644
+index 0c8321986..793ef5cb8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt
 @@ -40,0 +41 @@ import androidx.compose.runtime.getValue
@@ -88700,7 +88735,9 @@ index 0c8321986..249fda3f3 100644
 +                frameActivation = frameActivation,
 @@ -329,0 +336 @@ private fun ScanMainContent(
 +    frameActivation: Long?,
-@@ -411,11 +418,13 @@ private fun ScanMainContent(
+@@ -363,0 +371 @@ private fun ScanMainContent(
++    val injectedFrames = remember { E2eKeystoneQrFrameSource.InboxCursor() }
+@@ -411,11 +419,13 @@ private fun ScanMainContent(
 -                if (!LocalInspectionMode.current) {
 -                    if (E2eKeystoneQrFrameSource.isEnabled(LocalContext.current)) {
 -                        E2eKeystoneQrFrameSource.Compose(onScan = onScan)
@@ -88715,7 +88752,7 @@ index 0c8321986..249fda3f3 100644
 +                if (!LocalInspectionMode.current && frameActivation != null) {
 +                    key(frameActivation) {
 +                        if (E2eKeystoneQrFrameSource.isEnabled(LocalContext.current)) {
-+                            E2eKeystoneQrFrameSource.Compose(onScan = onScan)
++                            E2eKeystoneQrFrameSource.Compose(cursor = injectedFrames, onScan = onScan)
 +                        } else {
 +                            ScanCameraView(
 +                                framePosition = framePosition,
@@ -88725,12 +88762,12 @@ index 0c8321986..249fda3f3 100644
 +                                setScanState = setScanState,
 +                            )
 +                        }
-@@ -672 +681 @@ fun ScanCameraView(
+@@ -672 +682 @@ fun ScanCameraView(
 -        val imageAnalysis =
 +        val imageAnalysis = remember {
-@@ -676,0 +686 @@ fun ScanCameraView(
+@@ -676,0 +687 @@ fun ScanCameraView(
 +        }
-@@ -724,8 +734,5 @@ fun ScanCameraView(
+@@ -724,8 +735,5 @@ fun ScanCameraView(
 -        imageAnalysis
 -            .qrCodeFlow(
 -                framePosition = framePosition,
@@ -88744,10 +88781,10 @@ index 0c8321986..249fda3f3 100644
 +        LaunchedEffect(frames) {
 +            frames.withVisibleFrameRetries().collect { onScanFrame(it) }
 +        }
-@@ -741 +748 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+@@ -741 +749 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
 -    return remember {
 +    return remember(this, framePosition, context) {
-@@ -757,3 +764 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+@@ -757,3 +765 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
 -            awaitClose {
 -                // Nothing to close
 -            }
@@ -143871,6 +143908,31 @@ index f2c1fe099..788056a4a 100644
 +                    navigationRouter = router,
 @@ -95,0 +97 @@ class ScanGiftCardLinkTest {
 +                    navigationRouter = router,
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/KeystoneDebugInboxTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/KeystoneDebugInboxTest.kt
+new file mode 100644
+index 000000000..4f589da46
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/KeystoneDebugInboxTest.kt
+@@ -0,0 +1,19 @@
++package co.electriccoin.zcash.ui.screen.scankeystone.e2e
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++class KeystoneDebugInboxTest {
++    @Test
++    fun aNewFrameCollectorDoesNotReplayLinesFromTheSameScanner() {
++        val cursor = E2eKeystoneQrFrameSource.InboxCursor()
++        val firstVisit = mutableListOf<String>()
++        val nextVisit = mutableListOf<String>()
++
++        cursor.deliver(listOf(" old ", "")) { _, frame -> firstVisit += frame }
++        cursor.deliver(listOf("old", "", "fresh")) { _, frame -> nextVisit += frame }
++
++        assertEquals(listOf("old"), firstVisit)
++        assertEquals(listOf("fresh"), nextVisit)
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/view/KeystoneCameraFramesTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/view/KeystoneCameraFramesTest.kt
 new file mode 100644
 index 000000000..3ee42db81
