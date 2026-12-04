@@ -21,6 +21,7 @@ import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 import co.electriccoin.zcash.ui.common.model.FastestServersState
 import co.electriccoin.zcash.ui.common.model.OnboardingState
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
+import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
 import co.electriccoin.zcash.ui.common.provider.IsIronwoodAnnouncementShownStorageProvider
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
@@ -132,6 +133,7 @@ class WalletRepositoryImpl(
     accountDataSource: AccountDataSource? = null,
     private val walletWriteAccess: WalletWriteAccess,
     private val walletTransport: WalletTransportAccess,
+    private val addressBookStorageProvider: AddressBookStorageProvider,
 ) : WalletRepository {
     /**
      * Scope the repository's `stateIn`-shared flows run on. Captured by those flows at
@@ -670,6 +672,7 @@ class WalletRepositoryImpl(
         private var seedWriteAcknowledged = false
 
         suspend fun commitSeed(wallet: PersistableWallet, stored: PersistableWallet?) {
+            if (stored == null) addressBookStorageProvider.quarantineUnboundLegacyFile()
             storedByCurrentSetup.value = setupVersion
             if (stored == null) {
                 persistableWalletProvider.store(wallet)

@@ -79,7 +79,6 @@ class PayCatalogRecoveryTest {
             cancelSwap = mockk(),
             navigationRouter = mockk(),
             requestSwapQuote = quoteRequest,
-            navigateToSwapQuoteIfAvailable = mockk(),
             exactOutputVMMapper = ExactOutputVMMapper(),
             navigateToScanAddress = mockk(),
             navigateToSelectSwapRecipient = mockk(),

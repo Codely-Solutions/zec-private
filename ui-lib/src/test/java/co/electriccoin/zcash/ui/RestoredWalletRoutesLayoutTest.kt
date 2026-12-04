@@ -31,7 +31,6 @@ import androidx.navigation.toRoute
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.repository.WalletRepository
-import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapQuoteIfAvailableUseCase
 import co.electriccoin.zcash.ui.common.usecase.RescanQrUseCase
 import co.electriccoin.zcash.ui.common.usecase.SaveORSwapUseCase
 import co.electriccoin.zcash.ui.common.viewmodel.SecretState
@@ -463,28 +462,25 @@ class RestoredWalletRoutesLayoutTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun preparedQuoteOpensWhenTheOwningActivityResumes() {
+    fun queuedQuoteNavigationWaitsForTheOwningActivity() {
         install()
         compose.runOnIdle {
             runTest {
                 val resumed = MutableStateFlow(false)
                 val navigation = collectOwnedNavigation(resumed) { resumed.value }
-                val publication = SwapQuoteData.Success(mockk<SwapQuote>())
-                val swaps = mockk<SwapRepository> {
-                    every { quote } returns MutableStateFlow(publication)
-                    every { isReviewCurrent(publication) } returns true
-                    every { consumeReview(publication) } returns publication
-                }
                 val form = checkNotNull(controller.currentBackStackEntry).id
-                val openQuote = NavigateToSwapQuoteIfAvailableUseCase(swaps, navigation)
-                openQuote(sourceEntryId = form) { }
+                var deliveries = 0
+                navigation.stageResultFrom(form) {
+                    deliveries++
+                    NavigationCommand.Forward(listOf(SwapQuoteArgs))
+                }
                 assertEquals(form, controller.currentBackStackEntry?.id)
-                verify(exactly = 0) { swaps.consumeReview(any()) }
+                assertEquals(0, deliveries)
 
                 resumed.value = true
                 runCurrent()
                 assertEquals(SwapQuoteArgs, controller.currentBackStackEntry?.toRoute<SwapQuoteArgs>())
-                verify(exactly = 1) { swaps.consumeReview(publication) }
+                assertEquals(1, deliveries)
             }
         }
     }

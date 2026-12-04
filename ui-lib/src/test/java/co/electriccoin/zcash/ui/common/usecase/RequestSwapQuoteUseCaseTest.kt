@@ -8,7 +8,6 @@ import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouterImpl
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
@@ -16,6 +15,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
@@ -265,7 +265,7 @@ class RequestSwapQuoteUseCaseTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun dismissalWaitsForProposalAndNavigationIsConsumedOnce() = runTest(dispatcher) {
+    fun reviewCannotBeConsumedBeforeTheProposalAndRoutesOnceAfter() = runTest(dispatcher) {
         for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
         val quote = swapQuote(originAsset = zec, destinationAsset = btc, mode = mode)
         val request = useCase(quote, zodl())
@@ -321,10 +321,7 @@ class RequestSwapQuoteUseCaseTest {
         try {
             proposalStarted.await()
             val review: BaseNavigationCommand = NavigationCommand.Forward(listOf(SwapQuoteArgs))
-            // Recreate the dismissal call after the form has cleared its cancellation-sheet flag.
-            launch { NavigateToSwapQuoteIfAvailableUseCase(swapRepository, router).invoke { delay(350) } }
-            advanceTimeBy(350)
-            runCurrent()
+            assertNull(readiness.consumeReview())
             assertEquals(emptyList(), commands)
             assertFalse(pendingRequest.isCompleted)
 
@@ -333,7 +330,7 @@ class RequestSwapQuoteUseCaseTest {
             pendingRequest.join()
             runCurrent()
             assertEquals(listOf(review), commands)
-            NavigateToSwapQuoteIfAvailableUseCase(swapRepository, router).invoke { }
+            assertNull(readiness.consumeReview())
             assertEquals(listOf(review), commands)
             advanceTimeBy(500)
             runCurrent()

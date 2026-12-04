@@ -124,7 +124,6 @@ class CrossPayCatalogDriftReviewTest {
                 cancelSwap = mockk(),
                 navigationRouter = router,
                 requestSwapQuote = request,
-                navigateToSwapQuoteIfAvailable = mockk(),
                 exactOutputVMMapper = ExactOutputVMMapper(),
                 navigateToScanAddress = mockk(),
                 navigateToSelectSwapRecipient = mockk(),

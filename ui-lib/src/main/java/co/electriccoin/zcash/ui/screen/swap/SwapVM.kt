@@ -31,7 +31,6 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectABSwapRecipientUs
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapInfoUseCase
-import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapQuoteIfAvailableUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapRefundWarningUseCase
 import co.electriccoin.zcash.ui.common.usecase.RequestSwapQuoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.awaitQuoteOrigin
@@ -69,7 +68,6 @@ internal class SwapVM(
     private val cancelSwap: CancelSwapUseCase,
     private val navigationRouter: NavigationRouter,
     private val requestSwapQuote: RequestSwapQuoteUseCase,
-    private val navigateToSwapQuoteIfAvailable: NavigateToSwapQuoteIfAvailableUseCase,
     private val swapVMMapper: SwapVMMapper,
     private val navigateToScanAddress: NavigateToScanGenericAddressUseCase,
     private val navigateToSelectSwapRecipient: NavigateToSelectABSwapRecipientUseCase,
@@ -323,7 +321,7 @@ internal class SwapVM(
                         cancelSheet.value = requestSwapQuote.captureNavigationOwnership(quoteRequestJob)
                     }
                 }
-                owner != null -> continueQuote(owner)
+                owner != null -> dismissCancelSheet()
                 else -> {
                     isCancellingQuote = true
                     try {
@@ -351,13 +349,8 @@ internal class SwapVM(
     private fun onDismissCancelClick(owner: () -> Boolean) =
         viewModelScope.launch {
             if (isCancellingQuote || cancelSheet.value !== owner) return@launch
-            continueQuote(owner)
+            dismissCancelSheet()
         }
-
-    private suspend fun continueQuote(owner: () -> Boolean) {
-        dismissCancelSheet()
-        navigateToSwapQuoteIfAvailable(owner, sourceEntryId) {}
-    }
 
     private suspend fun dismissCancelSheet() = cancelSheetDismissal.awaitHidden { cancelSheet.value = null }
 

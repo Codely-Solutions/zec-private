@@ -33,6 +33,26 @@ class AddressBookStorageProviderTest {
     }
 
     @Test
+    fun aMovedUnboundBookStillRequiresDirectorySyncOnRetry() {
+        var attempts = 0
+        val sync = DirectorySync {
+            if (++attempts == 1) throw IOException("Synthetic legacy directory sync failure")
+        }
+        val storage = storage(sync)
+        val legacy = storage.getLegacyUnencryptedStorageTarget().apply { writeText("synthetic legacy file") }
+
+        assertFailsWith<IOException> { storage.quarantineUnboundLegacyFile() }
+        assertFalse(legacy.exists())
+        val isolated = requireNotNull(legacy.parentFile).listFiles().orEmpty().single()
+
+        storage(sync).quarantineUnboundLegacyFile()
+
+        assertEquals(2, attempts)
+        assertEquals("synthetic legacy file", isolated.readText())
+        assertEquals(listOf(isolated), requireNotNull(legacy.parentFile).listFiles().orEmpty().toList())
+    }
+
+    @Test
     fun repeatedCleanupRemovesEarlierWalletFilesAndPreservesUnrelatedPaths() {
         val storage = storage(DirectorySync {})
         val old = storage.getStorageTarget(key(1)).apply { writeText("old encrypted fixture") }

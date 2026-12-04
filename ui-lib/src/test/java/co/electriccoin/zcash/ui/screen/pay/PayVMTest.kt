@@ -18,7 +18,6 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCa
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectABSwapRecipientUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSlippageUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapAssetPickerUseCase
-import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapQuoteIfAvailableUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapRefundWarningUseCase
 import co.electriccoin.zcash.ui.common.usecase.RequestSwapQuoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.ScanResult
@@ -458,22 +457,23 @@ class PayVMTest {
         }
 
     @Test
-    fun backFromCancelConfirmationChecksForAvailableQuote() =
+    fun backFromCancelConfirmationResumesTheOriginalRequestAfterHiding() =
         runTest {
             val harness = harness()
             harness.collectState(this)
-            val gate = harness.makeQuoteHang()
+            val resumed = CompletableDeferred<Boolean>()
+            val gate = harness.makeQuoteHang(resumed)
             harness.onAddressChange(BTC_ADDRESS)
             harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
             harness.onBack() // requesting -> show cancel confirmation
-            gate.complete(Unit) // request finishes -> no longer requesting, sheet still visible
+            gate.complete(Unit) // The request reaches the review gate while the sheet is visible.
 
             assertNotNull(harness.vm.cancelState.value).onBack()
 
             assertNull(harness.vm.cancelState.value)
-            coVerify(exactly = 0) { harness.navigateToSwapQuoteIfAvailable(any(), any(), any()) }
+            assertFalse(resumed.isCompleted)
             harness.vm.onCancelSheetHidden()
-            coVerify { harness.navigateToSwapQuoteIfAvailable(any(), any(), any()) }
+            assertTrue(resumed.await())
         }
 
     @Test
@@ -500,14 +500,16 @@ class PayVMTest {
         }
 
     @Test
-    fun cancelConfirmationPositiveButtonChecksForQuote() =
+    fun continueResumesTheOriginalRequestAfterHiding() =
         runTest {
             val harness = harness()
             harness.collectState(this)
-            harness.makeQuoteHang()
+            val resumed = CompletableDeferred<Boolean>()
+            val gate = harness.makeQuoteHang(resumed)
             harness.onAddressChange(BTC_ADDRESS)
             harness.onRequestSwapQuoteClick(BigDecimal("1"), null, BTC_ADDRESS)
             harness.onBack()
+            gate.complete(Unit)
 
             harness.vm.cancelState.value
                 ?.positiveButton
@@ -515,9 +517,9 @@ class PayVMTest {
                 ?.invoke()
 
             assertNull(harness.vm.cancelState.value)
-            coVerify(exactly = 0) { harness.navigateToSwapQuoteIfAvailable(any(), any(), any()) }
+            assertFalse(resumed.isCompleted)
             harness.vm.onCancelSheetHidden()
-            coVerify { harness.navigateToSwapQuoteIfAvailable(any(), any(), any()) }
+            assertTrue(resumed.await())
         }
 
     // endregion
@@ -707,7 +709,6 @@ class PayVMTest {
             every { captureNavigationOwnership(any()) } returns { true }
         }
         val cancelSwap = mockk<CancelSwapUseCase>(relaxed = true)
-        val navigateToSwapQuoteIfAvailable = mockk<NavigateToSwapQuoteIfAvailableUseCase>(relaxed = true)
         val navigationRouter = mockk<NavigationRouter>(relaxed = true)
         val getSwapAssets =
             mockk<GetCuratedSwapAssetsUseCase> { every { observe() } returns MutableStateFlow(assets) }
@@ -737,7 +738,6 @@ class PayVMTest {
                 requestSwapQuote = requestSwapQuote,
                 mapper = mapper,
                 cancelSwap = cancelSwap,
-                navigateToSwapQuoteIfAvailable = navigateToSwapQuoteIfAvailable,
                 navigationRouter = navigationRouter,
                 repositoryAssets = repositoryAssets
             )
@@ -791,7 +791,6 @@ class PayVMTest {
                 cancelSwap = cancelSwap,
                 navigationRouter = navigationRouter,
                 requestSwapQuote = requestSwapQuote,
-                navigateToSwapQuoteIfAvailable = navigateToSwapQuoteIfAvailable,
                 exactOutputVMMapper = mapper,
                 navigateToScanAddress = navigateToScanAddress,
                 navigateToSelectSwapRecipient = navigateToSelectSwapRecipient,
@@ -812,7 +811,6 @@ class PayVMTest {
         val requestSwapQuote: RequestSwapQuoteUseCase,
         val mapper: ExactOutputVMMapper,
         val cancelSwap: CancelSwapUseCase,
-        val navigateToSwapQuoteIfAvailable: NavigateToSwapQuoteIfAvailableUseCase,
         val navigationRouter: NavigationRouter,
         val repositoryAssets: MutableStateFlow<SwapAssetsData>,
     ) {
@@ -831,11 +829,14 @@ class PayVMTest {
         var onRequestSwapQuoteClick: (BigDecimal, BigDecimal?, String) -> Unit = { _, _, _ -> }
 
         /** Makes the next exact-output quote request hang so `isRequestingQuote` stays true. */
-        fun makeQuoteHang(): CompletableDeferred<Unit> {
+        fun makeQuoteHang(resumed: CompletableDeferred<Boolean>? = null): CompletableDeferred<Unit> {
             val gate = CompletableDeferred<Unit>()
             coEvery {
                 requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
-            } coAnswers { gate.await() }
+            } coAnswers {
+                gate.await()
+                resumed?.complete(arg<suspend () -> Boolean>(4)())
+            }
             return gate
         }
 

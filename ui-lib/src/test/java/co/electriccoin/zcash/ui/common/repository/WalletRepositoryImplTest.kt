@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.common.model.OnboardingState
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import co.electriccoin.zcash.ui.common.provider.GetMonotonicTimeProvider
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
 import co.electriccoin.zcash.ui.common.provider.IsIronwoodAnnouncementShownStorageProvider
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProviderImpl
@@ -92,6 +93,7 @@ import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -468,6 +470,42 @@ class WalletRepositoryImplTest {
             coVerify(exactly = 0) { PersistableWallet.new(any(), any(), any(), any()) }
             coVerify(exactly = 1) { harness.backupProvider.store(true) }
         }
+
+    @Test
+    fun freshSetupWaitsForLegacyIsolationBeforePublishingAnyWallet() = runTest {
+        for (restore in listOf(false, true)) {
+            val contacts = mockk<AddressBookStorageProvider> {
+                every { quarantineUnboundLegacyFile() } throws IOException("Synthetic legacy contact sync failure")
+            }
+            val (repository, harness) = newRepository(OnboardingState.NONE, null, addressBookStorage = contacts)
+            repository.useTestScope(testScheduler)
+            if (restore) repository.restoreFixture() else repository.createNewWallet()
+            advanceUntilIdle()
+
+            assertNull(harness.walletProvider.getPersistableWallet())
+            repository.walletInitialization.first { it == WalletInitializationState.FAILED }
+
+            every { contacts.quarantineUnboundLegacyFile() } returns Unit
+            repository.retryWalletInitialization()
+            advanceUntilIdle()
+
+            assertNotNull(harness.walletProvider.getPersistableWallet())
+            repository.walletInitialization.first { it == WalletInitializationState.IDLE }
+            verify(exactly = 2) { contacts.quarantineUnboundLegacyFile() }
+        }
+    }
+
+    @Test
+    fun continuingAnExistingWalletLeavesItsLegacyContactMigrationAvailable() = runTest {
+        val contacts = mockk<AddressBookStorageProvider>()
+        val (repository, harness) = newRepository(OnboardingState.NONE, fixtureWallet(), addressBookStorage = contacts)
+        repository.useTestScope(testScheduler)
+        repository.continueWalletSetup()
+        advanceUntilIdle()
+
+        assertEquals("3", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
+        verify(exactly = 0) { contacts.quarantineUnboundLegacyFile() }
+    }
 
     @Test
     fun failedMetadataWriteRetriesTheAcceptedWallet() =
@@ -1321,6 +1359,7 @@ class WalletRepositoryImplTest {
         synchronizerOverride: SynchronizerProvider? = null,
         storedOnboarding: String? = onboardingState.toNumber().toString(),
         onboardingReadFails: Boolean = false,
+        addressBookStorage: AddressBookStorageProvider = mockk(relaxed = true),
     ): Pair<WalletRepositoryImpl, TestHarness> {
         val events = mutableListOf<String>()
 
@@ -1398,6 +1437,7 @@ class WalletRepositoryImplTest {
                 accountDataSource = accountDataSource,
                 walletWriteAccess = walletWriteAccess,
                 walletTransport = walletTransport,
+                addressBookStorageProvider = addressBookStorage,
             )
 
         scopes += repository.scope

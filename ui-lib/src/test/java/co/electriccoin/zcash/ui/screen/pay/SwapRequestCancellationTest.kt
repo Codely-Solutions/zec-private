@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.type.AddressType
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
@@ -15,6 +17,7 @@ import co.electriccoin.zcash.ui.common.datasource.SwapDataSource
 import co.electriccoin.zcash.ui.common.model.FakeSwapQuote
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.near.NearSwapAsset
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -26,7 +29,6 @@ import co.electriccoin.zcash.ui.common.usecase.GetCuratedSwapAssetsUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetPreselectedSwapAssetUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.IsABContactHintVisibleUseCase
-import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapQuoteIfAvailableUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapRefundWarningUseCase
 import co.electriccoin.zcash.ui.common.usecase.RequestSwapQuoteUseCase
 import co.electriccoin.zcash.ui.design.component.NumberTextFieldInnerState
@@ -95,6 +97,10 @@ class SwapRequestCancellationTest {
     fun continuingIncomingSwapOpensExactlyOneReview() = exercise(SwapMode.FLEX_INPUT, shouldContinue = true)
 
     @Test
+    fun continuingCrossPayCannotReplaceTheAccountBoundQueuedReview() =
+        exercise(SwapMode.EXACT_OUTPUT, shouldContinue = true, loseFundingAfterQueue = true)
+
+    @Test
     fun continuePreservesThePreparationFailureBeforeAndDuringSheetDismissal() {
         for (failedWhileOpen in listOf(false, true)) {
             exercise(
@@ -136,6 +142,7 @@ class SwapRequestCancellationTest {
         checkPriceRefresh: Boolean = false,
         invalidateDuringDismissal: Boolean = false,
         finishWhileOpen: Boolean = false,
+        loseFundingAfterQueue: Boolean = false,
     ) = runTest(timeout = 15.seconds) {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         mockkObject(FiatCurrency.USD)
@@ -183,11 +190,18 @@ class SwapRequestCancellationTest {
                 it.scope = backgroundScope
             }
             val router = mockk<NavigationRouter>(relaxed = true)
+            val pendingNavigation = PendingNavigation()
+            val entry = ActiveNavigationEntry("quote-form", "Pay").takeIf { loseFundingAfterQueue }
+            if (entry != null) {
+                every { router.activeEntry } returns MutableStateFlow(entry)
+                every { router.pendingNavigation } returns pendingNavigation
+            }
             val account = mockk<ZodlAccount> {
                 every { isSpendable } returns true
                 every { isSelected } returns true
                 every { canSpend(any()) } returns true
             }
+            val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(account))
             val replacementAddress = CompletableDeferred<Unit>()
             val accountSource = mockk<AccountDataSource> {
                 var freshAddressRequests = 0
@@ -196,7 +210,7 @@ class SwapRequestCancellationTest {
                     refund
                 }
                 coEvery { getSelectedAccount() } returns account
-                every { allAccounts } returns MutableStateFlow(listOf(account))
+                every { allAccounts } returns accounts
             }
             val synchronizer = mockk<Synchronizer> {
                 coEvery { validateAddress(any()) } returns AddressType.Unified
@@ -230,10 +244,9 @@ class SwapRequestCancellationTest {
                 coEvery { this@mockk.invoke() } returns btc
             }
             val warning = mockk<NavigateToSwapRefundWarningUseCase> {
-                coEvery { this@mockk.invoke(any(), any()) } returns true
+                coEvery { this@mockk.invoke(any(), any(), any()) } returns true
             }
             val cancel = CancelSwapUseCase(repository, router)
-            val continueQuote = NavigateToSwapQuoteIfAvailableUseCase(repository, router)
             val pay = if (incoming) null else PayVM(
                 getCuratedSwapAssetsUseCase = curated,
                 getSelectedWalletAccount = selectedAccount,
@@ -241,7 +254,6 @@ class SwapRequestCancellationTest {
                 cancelSwap = cancel,
                 navigationRouter = router,
                 requestSwapQuote = request,
-                navigateToSwapQuoteIfAvailable = continueQuote,
                 exactOutputVMMapper = ExactOutputVMMapper(),
                 navigateToScanAddress = mockk(),
                 navigateToSelectSwapRecipient = mockk(),
@@ -252,6 +264,7 @@ class SwapRequestCancellationTest {
                 navigateToSlippage = mockk(),
                 navigateToSwapAssetPicker = mockk(),
                 navigateToSwapRefundWarning = warning,
+                sourceEntryId = entry?.id,
             )
             val swap = if (!incoming) null else SwapVM(
                 getCuratedSwapAssetsUseCase = curated,
@@ -262,7 +275,6 @@ class SwapRequestCancellationTest {
                 cancelSwap = cancel,
                 navigationRouter = router,
                 requestSwapQuote = request,
-                navigateToSwapQuoteIfAvailable = continueQuote,
                 swapVMMapper = SwapVMMapper(),
                 navigateToScanAddress = mockk(),
                 navigateToSelectSwapRecipient = mockk(),
@@ -354,7 +366,14 @@ class SwapRequestCancellationTest {
                         pay?.onCancelSheetHidden()
                         swap?.onCancelSheetHidden()
                         runCurrent()
-                        val admitted = !invalidateDuringDismissal && failure == null
+                        if (entry != null) {
+                            val command = pendingNavigation.commands.value.getValue(entry.id)
+                            accounts.value = null
+                            assertTrue(command.isStillAllowed())
+                            assertNull(command.buildCommand())
+                            assertNull(repository.quote.value)
+                        }
+                        val admitted = !invalidateDuringDismissal && failure == null && !loseFundingAfterQueue
                         verify(exactly = if (admitted) 1 else 0) { router.forward(SwapQuoteArgs) }
                         verify(exactly = if (failure is InsufficientFundsException) 1 else 0) {
                             router.forward(InsufficientFundsArgs)

@@ -431,11 +431,18 @@ class RequestSwapQuoteUseCase(
                     }
                 }
             }
-            else -> forward {
-                val ownerMatches = result !is SwapQuoteData.Success || owner?.matchesCurrentSelection() != false
-                if (ownerMatches && swapRepository.consumeReview(result) != null) SwapQuoteArgs else null
-            }
+            else -> forward { takePreparedReview(result, owner) }
         }
+    }
+
+    private fun takePreparedReview(result: SwapQuoteData, owner: FundingOwner?): SwapQuoteArgs? {
+        val ownerMatches = result !is SwapQuoteData.Success || owner?.matchesCurrentSelection() != false
+        if (ownerMatches && swapRepository.consumeReview(result) != null) return SwapQuoteArgs
+        if (result is SwapQuoteData.Success && (!ownerMatches || !swapRepository.isReviewCurrent(result))) {
+            discardPreparedSwap(result, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline)
+            swapRepository.clearQuote(result)
+        }
+        return null
     }
 
     private suspend fun FundingOwner.requireCurrent() {

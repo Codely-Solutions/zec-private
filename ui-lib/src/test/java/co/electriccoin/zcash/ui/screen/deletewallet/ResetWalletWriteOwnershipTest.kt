@@ -547,6 +547,7 @@ class ResetWalletWriteOwnershipTest {
                 resetProgressStore = progress,
                 walletWriteAccess = writeAccess,
                 walletTransport = WalletTransportAccess(),
+                addressBookStorageProvider = mockk(relaxed = true),
             )
             if (scopeOverride != null) {
                 repository.scope.cancel()
