@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -86,18 +86,20 @@ class RestoreHeightVM(
     }
 
     internal fun close(cancelSession: () -> Unit) {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
         viewModelScope.launch {
-            if (navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) cancelSession()
+            if (navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }) cancelSession()
         }
     }
 
-    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
+    private fun onBack() = close { }
 
     private fun onInfoButtonClick() = forward(SeedInfo)
 
     private fun forward(route: Any) {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
         viewModelScope.launch {
-            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(route)) }
+            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Forward(listOf(route)) }
         }
     }
 

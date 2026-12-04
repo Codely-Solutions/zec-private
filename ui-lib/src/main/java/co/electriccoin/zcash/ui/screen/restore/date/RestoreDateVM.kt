@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.SdkSynchronizer
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
@@ -117,14 +118,18 @@ class RestoreDateVM(
 
     private fun onBack() {
         if (backJob?.isActive == true) return
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
         estimateLce.cancel()
         estimateRequest.retire()
-        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
+        backJob = viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }
+        }
     }
 
     private fun onInfoButtonClick() {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
         viewModelScope.launch {
-            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(SeedInfo)) }
+            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Forward(listOf(SeedInfo)) }
         }
     }
 

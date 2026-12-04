@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
@@ -66,13 +66,19 @@ class RestoreEstimationVM(
         forward(RestoreTorArgs(sessionId = args.sessionId, blockHeight = args.blockHeight))
     }
 
-    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
+    private fun onBack() {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }
+        }
+    }
 
     private fun onInfoButtonClick() = forward(SeedInfo)
 
     private fun forward(route: Any) {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
         viewModelScope.launch {
-            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(route)) }
+            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Forward(listOf(route)) }
         }
     }
 }

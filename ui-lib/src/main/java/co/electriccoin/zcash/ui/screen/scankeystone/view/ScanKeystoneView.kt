@@ -40,6 +40,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -102,6 +103,7 @@ import com.google.accompanist.permissions.shouldShowRationale
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.guava.await
 
@@ -671,11 +673,12 @@ fun ScanCameraView(
     } else {
         val contentDescription = stringResource(id = R.string.scan_preview_content_description)
 
-        val imageAnalysis =
+        val imageAnalysis = remember {
             ImageAnalysis
                 .Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
+        }
 
         AndroidView(
             factory = { factoryContext ->
@@ -723,14 +726,11 @@ fun ScanCameraView(
                     .testTag(ScanTag.CAMERA_VIEW)
         )
 
-        imageAnalysis
-            .qrCodeFlow(
-                framePosition = framePosition,
-            ).collectAsState(initial = null)
-            .value
-            ?.let {
-                onScan(it)
-            }
+        val onScanFrame by rememberUpdatedState(onScan)
+        val frames = imageAnalysis.qrCodeFlow(framePosition)
+        LaunchedEffect(frames) {
+            frames.distinctUntilChanged().collect { onScanFrame(it) }
+        }
     }
 }
 
@@ -740,7 +740,7 @@ fun ScanCameraView(
 fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
     val context = LocalContext.current
 
-    return remember {
+    return remember(this, framePosition, context) {
         callbackFlow {
             setAnalyzer(
                 ContextCompat.getMainExecutor(context),
@@ -756,9 +756,7 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
                 )
             )
 
-            awaitClose {
-                // Nothing to close
-            }
+            awaitClose { clearAnalyzer() }
         }
     }
 }

@@ -226,7 +226,7 @@ class ScanKeystonePCZTViewModelTest {
             signed
         }
 
-        vm.onScanned("fixture", route).join()
+        vm.onScanned("fixture", route, originalVisit).join()
         coVerify(exactly = 0) { proposals.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
         assertTrue(pending.commands.value.isEmpty())
 
@@ -238,7 +238,7 @@ class ScanKeystonePCZTViewModelTest {
         assertTrue(vm.canLeave())
 
         every { native.parsePczt(decoded) } returns signed
-        List(2) { vm.onScanned("fixture", route) }.joinAll()
+        List(2) { vm.onScanned("fixture", route, active.value) }.joinAll()
         assertFalse(vm.canLeave())
         assertNull(backCommand.await().invoke(source))
         assertFalse(close.await())
@@ -260,12 +260,16 @@ class ScanKeystonePCZTViewModelTest {
         val parser = ParseKeystonePCZTUseCase(mockk(), ready, native)
         val vm = ScanKeystonePCZTViewModel(parser, navigateToError, ready, router, entry)
 
-        vm.onScanned("first", route).join()
+        vm.onScanned("first", route, original).join()
         assertEquals(50, vm.state.value.progress)
-        active.value = original.copy(foregroundActivation = 2)
+        val reopened = original.copy(foregroundActivation = 2)
+        active.value = reopened
         runCurrent()
         assertNull(vm.state.value.progress)
-        vm.onScanned("new", route).join()
+        vm.onScanned("first", route, original).join()
+        assertNull(vm.state.value.progress)
+        verify(exactly = 1) { native.decodeQR("first") }
+        vm.onScanned("new", route, reopened).join()
         assertEquals(25, vm.state.value.progress)
         verifyOrder {
             native.decodeQR("first")
@@ -326,12 +330,13 @@ class ScanKeystonePCZTViewModelTest {
         val entry = "keystone-scanner"
         val pending = PendingNavigation()
         every { router.pendingNavigation } returns pending
-        every { router.activeEntry } returns MutableStateFlow(ActiveNavigationEntry(entry, route = null))
+        val visit = ActiveNavigationEntry(entry, route = null)
+        every { router.activeEntry } returns MutableStateFlow(visit)
         val obsolete = KeystoneFirmwareBelowMinimumException(detected = null)
         coEvery { parse.scanFrom("legacy-signer-qr", route.preparationId, any()) } throws obsolete
         val vm = ScanKeystonePCZTViewModel(parse, navigateToError, ready, router, entry)
 
-        vm.onScanned("legacy-signer-qr", route).join()
+        vm.onScanned("legacy-signer-qr", route, visit).join()
 
         val handoff = assertNotNull(pending.commands.value[entry])
         assertTrue(handoff.isStillAllowed())

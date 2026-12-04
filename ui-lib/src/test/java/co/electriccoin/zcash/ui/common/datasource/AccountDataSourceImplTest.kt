@@ -716,6 +716,46 @@ class AccountDataSourceImplTest {
         )
 }
 
+class AccountDataSourceAddressRotationTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun abandonedScopedRotationDoesNotPublishItsAddressAndFreshVisitCanRetry() = runTest {
+        var calls = 0
+        val rotated = CompletableDeferred<String>()
+        val account = Account.new(AccountUuid.new(ByteArray(16)))
+        val sync = mockk<Synchronizer>(relaxed = true) {
+            every { accountsFlow } returns MutableStateFlow(listOf(account))
+            every { walletBalances } returns MutableStateFlow(null)
+            coEvery { getCustomUnifiedAddress(any(), any()) } coAnswers {
+                when (++calls) {
+                    1 -> "existing-address"
+                    2 -> rotated.await()
+                    else -> "next-address"
+                }
+            }
+            coEvery { getTransparentAddress(any()) } returns "transparent"
+            coEvery { getSaplingAddress(any()) } returns "sapling"
+        }
+        val source = dataSource(sync, mockk(relaxed = true), scope = backgroundScope)
+        runCurrent()
+        var ownsVisit = true
+        val pending = async { source.requestNextShieldedAddress(canRotate = { ownsVisit }) }
+        runCurrent()
+        assertEquals(2, calls)
+
+        ownsVisit = false
+        rotated.complete("abandoned-address")
+        runCurrent()
+        assertNull(pending.await())
+        assertEquals("existing-address", assertNotNull(source.allAccounts.value).single().unifiedAddress)
+        assertNull(source.requestNextShieldedAddress(canRotate = { ownsVisit }))
+        assertEquals(2, calls)
+
+        assertEquals("next-address", source.requestNextShieldedAddress(canRotate = { true }))
+        assertEquals(3, calls)
+    }
+}
+
 private fun dataSource(
     synchronizer: Synchronizer,
     ledgerAccountBindingProvider: LedgerAccountBindingProvider,
@@ -723,6 +763,7 @@ private fun dataSource(
         every { uuid } returns MutableStateFlow(null)
         coEvery { getUUID() } returns null
     },
+    scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
 ): AccountDataSourceImpl {
     val synchronizerProvider =
         mockk<SynchronizerProvider> {
@@ -741,5 +782,6 @@ private fun dataSource(
         ledgerAccountBindingProvider = ledgerAccountBindingProvider,
         viewOnlyContent = mockk(relaxed = true),
         context = mockk(relaxed = true),
+        scope = scope,
     )
 }

@@ -14,9 +14,10 @@ class NavigateToRequestShieldedUseCase(
     ) {
         if (!canNavigate()) return
         val canUseAccount = accountDataSource.captureFundingAccount(sourceEntryId)
-        if (requestNewAddress) accountDataSource.requestNextShieldedAddress()
-        navigateToRequestZec.openFrom(sourceEntryId, ReceiveAddressType.Unified.ordinal) {
-            canNavigate() && canUseAccount()
+        val ownsRequest = { canNavigate() && canUseAccount() }
+        if (requestNewAddress) {
+            accountDataSource.requestNextShieldedAddress(canRotate = ownsRequest.takeIf { sourceEntryId != null })
         }
+        navigateToRequestZec.openFrom(sourceEntryId, ReceiveAddressType.Unified.ordinal, ownsRequest)
     }
 }

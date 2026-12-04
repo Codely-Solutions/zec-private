@@ -52,13 +52,20 @@ class WalletEntryNavigationTest {
         val receive = NavigateToReceiveUseCase(router, accounts)
         val request = NavigateToRequestShieldedUseCase(accounts, NavigateToRequestZecUseCase(router, rates))
         val address = CompletableDeferred<String>()
-        coEvery { accounts.requestNextShieldedAddress() } coAnswers { address.await() }
+        val permissions = mutableListOf<() -> Boolean>()
+        coEvery { accounts.requestNextShieldedAddress(canRotate = any()) } coAnswers {
+            permissions += thirdArg<() -> Boolean>()
+            address.await()
+        }
         var allowed = true
         val pendingReceive = async { receive(entry) { allowed } }
         val pendingRequest = async { request(sourceEntryId = entry) { allowed } }
         runCurrent()
         assertTrue(commands.isEmpty())
+        assertEquals(2, permissions.size)
+        assertTrue(permissions.all { it() })
         allowed = false
+        assertTrue(permissions.none { it() })
         address.complete("synthetic")
         pendingReceive.await()
         pendingRequest.await()

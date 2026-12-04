@@ -17827,7 +17827,7 @@ index 000000000..f2b25904b
 +    }
 +}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationTorPreferenceAccountScopingTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationTorPreferenceAccountScopingTest.kt
-index 0f4dd1930..104b69b4b 100644
+index 0f4dd1930..d339d58d5 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationTorPreferenceAccountScopingTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/provider/MigrationTorPreferenceAccountScopingTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.provider
@@ -17872,11 +17872,15 @@ index 0f4dd1930..104b69b4b 100644
 +        synchronizer: cash.z.ecc.android.sdk.Synchronizer,
 @@ -219,0 +252 @@ private class FakeAccountDataSource(
 +        synchronizer: Synchronizer,
-@@ -224 +257,2 @@ private class FakeAccountDataSource(
+@@ -224 +257,6 @@ private class FakeAccountDataSource(
 -    override suspend fun requestNextShieldedAddress(): String = error("unsupported")
-+    override suspend fun requestNextShieldedAddress(requireFresh: Boolean, account: WalletAccount?): String =
++    override suspend fun requestNextShieldedAddress(
++        requireFresh: Boolean,
++        account: WalletAccount?,
++        canRotate: (() -> Boolean)?,
++    ): String =
 +        error("unsupported")
-@@ -226 +260,2 @@ private class FakeAccountDataSource(
+@@ -226 +264,2 @@ private class FakeAccountDataSource(
 -    override suspend fun deleteAccount(account: WalletAccount) = error("unsupported")
 +    override suspend fun deleteAccountIfAuthorized(account: WalletAccount, beforeDelete: () -> Boolean): Boolean =
 +        error("unsupported")
@@ -53009,10 +53013,10 @@ index d3bb1ef01..7441e84b5 100644
 -    const val WHATS_NEW = "whats_new"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt
 new file mode 100644
-index 000000000..ff9494a23
+index 000000000..87fe9fdb1
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt
-@@ -0,0 +1,53 @@
+@@ -0,0 +1,60 @@
 +package co.electriccoin.zcash.ui
 +
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -53031,6 +53035,13 @@ index 000000000..ff9494a23
 +        if (continuousForeground) it.hostResumed && it.foregroundActivation == origin.foregroundActivation
 +        else it.routeActivation == origin.routeActivation
 +    } == true
++
++/** Captures a user action before it queues work for the current foreground visit. */
++internal fun NavigationRouter.captureForegroundAction(sourceEntryId: String?): (() -> Boolean)? {
++    if (sourceEntryId == null) return { true }
++    val entry = activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
++    return entry?.let { origin -> { isAtActivation(origin, continuousForeground = true) } }
++}
 +
 +/** Keeps a wallet action with its original unlocked foreground visit. */
 +fun NavigationRouter.captureWalletScreenAction(
@@ -54415,7 +54426,7 @@ index a6896cfd7..61a711eb6 100644
 -                    color = ZashiColors.Text.textLightSupport,
 +                    color = ZashiColors.HintTooltips.defaultFg,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
-index 4d388e80f..9099fca7d 100644
+index 4d388e80f..cb505576c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSource.kt
 @@ -14,0 +15 @@ import cash.z.ecc.android.sdk.model.UnifiedFullViewingKey
@@ -54432,13 +54443,17 @@ index 4d388e80f..9099fca7d 100644
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 @@ -41 +47,0 @@ import kotlinx.coroutines.channels.Channel
 -import kotlinx.coroutines.channels.ClosedSendChannelException
-@@ -45,0 +52 @@ import kotlinx.coroutines.flow.MutableSharedFlow
+@@ -42,0 +49 @@ import kotlinx.coroutines.channels.awaitClose
++import kotlinx.coroutines.currentCoroutineContext
+@@ -43,0 +51 @@ import kotlinx.coroutines.delay
++import kotlinx.coroutines.isActive
+@@ -45,0 +54 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -47,0 +55 @@ import kotlinx.coroutines.flow.StateFlow
+@@ -47,0 +57 @@ import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.flow.asStateFlow
-@@ -57,0 +66 @@ import kotlinx.coroutines.flow.map
+@@ -57,0 +68 @@ import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.onEach
-@@ -70,0 +80,11 @@ interface AccountDataSource {
+@@ -70,0 +82,11 @@ interface AccountDataSource {
 +    val selectedAccountDisplay: Flow<SelectedAccountDisplay>
 +        get() = selectedAccount.map { account ->
 +            if (account == null) SelectedAccountDisplay.Checking
@@ -54450,30 +54465,34 @@ index 4d388e80f..9099fca7d 100644
 +    val accountSelectionReadState: Flow<AccountSelectionAvailability>
 +        get() = flowOf(AccountSelectionAvailability(null, AccountSelectionReadState.VERIFIED))
 +
-@@ -76,0 +97,3 @@ interface AccountDataSource {
+@@ -76,0 +99,3 @@ interface AccountDataSource {
 +    /** Verifies the selected account against the SDK before approving an operation. */
 +    suspend fun confirmSelection(account: WalletAccount): ConfirmedAccountSelection?
 +
-@@ -82,0 +106,2 @@ interface AccountDataSource {
+@@ -82,0 +108,2 @@ interface AccountDataSource {
 +    suspend fun selectAccountIfAllowed(account: WalletAccount, canCommit: () -> Boolean): Boolean
 +
-@@ -83,0 +109 @@ interface AccountDataSource {
+@@ -83,0 +111 @@ interface AccountDataSource {
 +        synchronizer: Synchronizer,
-@@ -94,0 +121 @@ interface AccountDataSource {
+@@ -94,0 +123 @@ interface AccountDataSource {
 +        synchronizer: Synchronizer,
-@@ -113,0 +141 @@ interface AccountDataSource {
+@@ -113,0 +143 @@ interface AccountDataSource {
 +        synchronizer: Synchronizer,
-@@ -119 +147,5 @@ interface AccountDataSource {
+@@ -119 +149,9 @@ interface AccountDataSource {
 -    suspend fun requestNextShieldedAddress(): String
 +    /**
 +     * A best-effort request uses the selected account if it is ready, or returns null while it
 +     * loads. A strict request throws when it cannot obtain a fresh address from the requested account.
 +     */
-+    suspend fun requestNextShieldedAddress(requireFresh: Boolean = false, account: WalletAccount? = null): String?
-@@ -121 +153 @@ interface AccountDataSource {
++    suspend fun requestNextShieldedAddress(
++        requireFresh: Boolean = false,
++        account: WalletAccount? = null,
++        canRotate: (() -> Boolean)? = null,
++    ): String?
+@@ -121 +159 @@ interface AccountDataSource {
 -    suspend fun deleteAccount(account: WalletAccount)
 +    suspend fun deleteAccountIfAuthorized(account: WalletAccount, beforeDelete: () -> Boolean): Boolean
-@@ -135,0 +168,17 @@ interface AccountDataSource {
+@@ -135,0 +174,17 @@ interface AccountDataSource {
 +data class AccountSelectionAvailability(val generation: Long?, val state: AccountSelectionReadState)
 +
 +enum class AccountSelectionReadState { CHECKING, VERIFIED, UNAVAILABLE }
@@ -54491,15 +54510,15 @@ index 4d388e80f..9099fca7d 100644
 +    fun canOperate(): Boolean = isSameSelection() && usesCurrentSynchronizer()
 +}
 +
-@@ -143,0 +193,5 @@ class AccountDataSourceImpl(
+@@ -143,0 +199,5 @@ class AccountDataSourceImpl(
 +    private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
 +    private val accountPreferenceReads: StateFlow<Long> = MutableStateFlow(0L),
 +    accountWalletAvailability: Flow<StoredWalletAvailabilityRead> =
 +        flowOf(StoredWalletAvailabilityRead(null, StoredWalletAvailability.PRESENT)),
 +    private val walletTransport: WalletTransportAccess,
-@@ -146 +199,0 @@ class AccountDataSourceImpl(
+@@ -146 +205,0 @@ class AccountDataSourceImpl(
 -    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-@@ -149,0 +203,26 @@ class AccountDataSourceImpl(
+@@ -149,0 +209,26 @@ class AccountDataSourceImpl(
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    private val selectedAccountRead = combine(accountWalletAvailability, accountPreferenceReads, ::Pair)
 +        .flatMapLatest { (wallet, generation) ->
@@ -54526,35 +54545,35 @@ index 4d388e80f..9099fca7d 100644
 +
 +    private val accountRows = MutableStateFlow<List<WalletAccount>?>(null)
 +
-@@ -157 +236 @@ class AccountDataSourceImpl(
+@@ -157 +242 @@ class AccountDataSourceImpl(
 -    override val allAccounts: StateFlow<List<WalletAccount>?> =
 +    private val accountDisplay =
-@@ -160,0 +240 @@ class AccountDataSourceImpl(
+@@ -160,0 +246 @@ class AccountDataSourceImpl(
 +                val generation = accountPreferenceReads.value
-@@ -173 +252,0 @@ class AccountDataSourceImpl(
+@@ -173 +258,0 @@ class AccountDataSourceImpl(
 -                                        observeIsSelected(sdkAccount, allSdkAccounts),
-@@ -179 +257,0 @@ class AccountDataSourceImpl(
+@@ -179 +263,0 @@ class AccountDataSourceImpl(
 -                                        isSelected,
-@@ -186 +263,0 @@ class AccountDataSourceImpl(
+@@ -186 +269,0 @@ class AccountDataSourceImpl(
 -                                            isSelected = isSelected,
-@@ -193 +270 @@ class AccountDataSourceImpl(
+@@ -193 +276 @@ class AccountDataSourceImpl(
 -                            }.combineToFlow()
 +                            }.combineToFlow().map { AccountRows(generation, it) }
-@@ -196,2 +273,4 @@ class AccountDataSourceImpl(
+@@ -196,2 +279,4 @@ class AccountDataSourceImpl(
 -            }.map { it?.sortedDescending() }
 -            .retainWhileWalletExists(persistableWalletProvider)
 +            }.retainWhileWalletExists(persistableWalletProvider)
 +            .combine(currentSelection) { snapshot, read -> applyAccountSelection(snapshot, read) }
 +            // A verified selection can immediately start work that reads the account rows.
 +            .onEach { accountRows.value = it.rows }
-@@ -201 +280 @@ class AccountDataSourceImpl(
+@@ -201 +286 @@ class AccountDataSourceImpl(
 -                initialValue = null
 +                initialValue = AccountDisplay(null, SelectedAccountDisplay.Checking)
-@@ -203,0 +283,3 @@ class AccountDataSourceImpl(
+@@ -203,0 +289,3 @@ class AccountDataSourceImpl(
 +    override val allAccounts = accountRows.asStateFlow()
 +    override val selectedAccountDisplay = accountDisplay.map { it.selection }.distinctUntilChanged()
 +
-@@ -209,0 +292,7 @@ class AccountDataSourceImpl(
+@@ -209,0 +298,7 @@ class AccountDataSourceImpl(
 +    override val signingAuthorityChanges: Flow<*>
 +        get() = combine(
 +            selectedAccountUUIDProvider.selectionChanges,
@@ -54562,7 +54581,7 @@ index 4d388e80f..9099fca7d 100644
 +            walletTransport.authorityChanges,
 +        ) { _, synchronizer, _ -> synchronizer }
 +
-@@ -219,0 +309,18 @@ class AccountDataSourceImpl(
+@@ -219,0 +315,18 @@ class AccountDataSourceImpl(
 +    override suspend fun confirmSelection(account: WalletAccount) = withContext(Dispatchers.IO) {
 +        val sync = walletTransport.current(synchronizerProvider, waitForInitial = false) ?: return@withContext null
 +        runCatchingRecoverable {
@@ -54581,15 +54600,15 @@ index 4d388e80f..9099fca7d 100644
 +        }.getOrNull()
 +    }
 +
-@@ -228,0 +336,5 @@ class AccountDataSourceImpl(
+@@ -228,0 +342,5 @@ class AccountDataSourceImpl(
 +    override suspend fun selectAccountIfAllowed(account: WalletAccount, canCommit: () -> Boolean): Boolean =
 +        withContext(Dispatchers.IO) {
 +            selectedAccountUUIDProvider.setUUIDIfAllowed(account.sdkAccount.accountUuid, canCommit)
 +        }
 +
-@@ -230,0 +343 @@ class AccountDataSourceImpl(
+@@ -230,0 +349 @@ class AccountDataSourceImpl(
 +        synchronizer: Synchronizer,
-@@ -237,15 +350,13 @@ class AccountDataSourceImpl(
+@@ -237,15 +356,13 @@ class AccountDataSourceImpl(
 -            synchronizerProvider
 -                .getSynchronizer()
 -                .importAccountByUfvk(
@@ -54618,29 +54637,35 @@ index 4d388e80f..9099fca7d 100644
 +                    birthday = birthday,
 +                ),
 +            )
-@@ -262,0 +374 @@ class AccountDataSourceImpl(
+@@ -262,0 +380 @@ class AccountDataSourceImpl(
 +        synchronizer: Synchronizer,
-@@ -267 +378,0 @@ class AccountDataSourceImpl(
+@@ -267 +384,0 @@ class AccountDataSourceImpl(
 -            val synchronizer = synchronizerProvider.getSynchronizer()
-@@ -284 +395 @@ class AccountDataSourceImpl(
+@@ -284 +401 @@ class AccountDataSourceImpl(
 -                        .onFailure { log("failed to roll back the Ledger account import", it) }
 +                        .onFailure { log("failed to roll back the Ledger account import (${it.javaClass.simpleName})") }
-@@ -303,0 +415 @@ class AccountDataSourceImpl(
+@@ -303,0 +421 @@ class AccountDataSourceImpl(
 +        synchronizer: Synchronizer,
-@@ -309 +420,0 @@ class AccountDataSourceImpl(
+@@ -309 +426,0 @@ class AccountDataSourceImpl(
 -            val synchronizer = synchronizerProvider.getSynchronizer()
-@@ -354,0 +466,10 @@ class AccountDataSourceImpl(
-+    override suspend fun requestNextShieldedAddress(requireFresh: Boolean, account: WalletAccount?): String? {
+@@ -354,0 +472,16 @@ class AccountDataSourceImpl(
++    override suspend fun requestNextShieldedAddress(
++        requireFresh: Boolean,
++        account: WalletAccount?,
++        canRotate: (() -> Boolean)?,
++    ): String? {
++        if (canRotate?.invoke() == false) return null
 +        val requestedAccount = account ?: allAccounts.value?.firstOrNull { it.isSelected }
-+        val address = requestedAccount?.let { rotateShieldedAddress(it) }
-+        return address ?: if (requireFresh) {
-+            throw FreshShieldedAddressUnavailableException()
-+        } else {
-+            requestedAccount?.unifiedAddress
++        val address = requestedAccount?.let { rotateShieldedAddress(it, canRotate) }
++        return when {
++            canRotate?.invoke() == false -> null
++            address != null -> address
++            requireFresh -> throw FreshShieldedAddressUnavailableException()
++            else -> requestedAccount?.unifiedAddress
 +        }
 +    }
 +
-@@ -356,22 +477,17 @@ class AccountDataSourceImpl(
+@@ -356,22 +489,20 @@ class AccountDataSourceImpl(
 -    override suspend fun requestNextShieldedAddress(): String {
 -        var result: String? = null
 -        scope
@@ -54663,16 +54688,19 @@ index 4d388e80f..9099fca7d 100644
 -            }.join()
 -        return (result ?: getSelectedAccount().unifiedAddress).also {
 -            log("returning address $it")
-+    private suspend fun rotateShieldedAddress(account: WalletAccount): String? {
-+        val responseChannel = Channel<String>(1)
++    private suspend fun rotateShieldedAddress(account: WalletAccount, canRotate: (() -> Boolean)?): String? {
++        val responseChannel = Channel<String?>(1)
 +        log("requesting a fresh shielded address")
 +        return try {
 +            withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) {
-+                requestNextShieldedAddressChannel.emit(AddressRequest(account.sdkAccount.accountUuid, responseChannel))
-+                responseChannel.receive()
++                val caller = currentCoroutineContext()
++                val permits = { canRotate == null || (caller.isActive && canRotate()) }
++                val request = AddressRequest(account.sdkAccount.accountUuid, responseChannel, permits)
++                requestNextShieldedAddressChannel.emit(request)
++                Result.success(responseChannel.receive())
 +            }.also {
 +                if (it == null) log("timed out waiting for a shielded address")
-+            }
++            }?.getOrNull()
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (e: Exception) {
@@ -54680,7 +54708,7 @@ index 4d388e80f..9099fca7d 100644
 +            null
 +        } finally {
 +            responseChannel.close()
-@@ -391,7 +507,3 @@ class AccountDataSourceImpl(
+@@ -391,7 +522,3 @@ class AccountDataSourceImpl(
 -     * Between the cleared selection and the caller's next one there is a short window in which no
 -     * account UUID is stored and the selection falls back to the default account. DisconnectUseCase
 -     * and RemoveViewOnlyAccountUseCase close it by selecting the Zodl account right after this
@@ -54691,59 +54719,59 @@ index 4d388e80f..9099fca7d 100644
 +     * With no surviving selected UUID, the account flow falls back to the default account.
 +     * Clearing the deleted UUID and explicit account selections serialize so a newer selection
 +     * survives account removal.
-@@ -400 +512 @@ class AccountDataSourceImpl(
+@@ -400 +527 @@ class AccountDataSourceImpl(
 -    override suspend fun deleteAccount(account: WalletAccount) =
 +    override suspend fun deleteAccountIfAuthorized(account: WalletAccount, beforeDelete: () -> Boolean): Boolean =
-@@ -404 +516,5 @@ class AccountDataSourceImpl(
+@@ -404 +531,5 @@ class AccountDataSourceImpl(
 -                val synchronizer = synchronizerProvider.getSynchronizer()
 +                // Deletion owns wallet writes. Release that guard if the current engine cannot be used.
 +                val synchronizer = checkNotNull(synchronizerProvider.synchronizer.value?.takeIf(::canDeleteFrom)) {
 +                    "Wallet database is temporarily unavailable"
 +                }
 +                if (!beforeDelete() || !canDeleteFrom(synchronizer)) return@withContext false
-@@ -415,3 +531 @@ class AccountDataSourceImpl(
+@@ -415,3 +546 @@ class AccountDataSourceImpl(
 -                if (selectedAccountUUIDProvider.getUUID() == accountUuid) {
 -                    selectedAccountUUIDProvider.clearUUID()
 -                }
 +                selectedAccountUUIDProvider.clearIfSelected(accountUuid)
-@@ -423,0 +538 @@ class AccountDataSourceImpl(
+@@ -423,0 +553 @@ class AccountDataSourceImpl(
 +            true
-@@ -425,0 +541,3 @@ class AccountDataSourceImpl(
+@@ -425,0 +556,3 @@ class AccountDataSourceImpl(
 +    private fun canDeleteFrom(synchronizer: Synchronizer): Boolean =
 +        synchronizerProvider.isCurrentEngine(synchronizer) && !walletTransport.isRetired(synchronizer)
 +
-@@ -446 +564 @@ class AccountDataSourceImpl(
+@@ -446 +579 @@ class AccountDataSourceImpl(
 -            log(failureMessage, e)
 +            log("$failureMessage (${e.javaClass.simpleName})")
-@@ -483 +601 @@ class AccountDataSourceImpl(
+@@ -483 +616 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -487 +605 @@ class AccountDataSourceImpl(
+@@ -487 +620 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    isSelected = false,
-@@ -497 +615 @@ class AccountDataSourceImpl(
+@@ -497 +630 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -501 +619 @@ class AccountDataSourceImpl(
+@@ -501 +634 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    isSelected = false,
-@@ -515 +633 @@ class AccountDataSourceImpl(
+@@ -515 +648 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    isSelected = false,
-@@ -526 +644 @@ class AccountDataSourceImpl(
+@@ -526 +659 @@ class AccountDataSourceImpl(
 -                    transparentAddress = snapshot.transparentAddress,
 +                    transparentAddress = requireNotNull(snapshot.transparentAddress),
-@@ -532 +650 @@ class AccountDataSourceImpl(
+@@ -532 +665 @@ class AccountDataSourceImpl(
 -                    isSelected = snapshot.isSelected,
 +                    isSelected = false,
-@@ -536,0 +655 @@ class AccountDataSourceImpl(
+@@ -536,0 +670 @@ class AccountDataSourceImpl(
 +    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -539 +658,3 @@ class AccountDataSourceImpl(
+@@ -539 +673,3 @@ class AccountDataSourceImpl(
 -            ledgerAccountBindingProvider.observe(sdkAccount.accountUuid)
 +            accountPreferenceReads.flatMapLatest {
 +                ledgerAccountBindingProvider.observe(sdkAccount.accountUuid).recoverableReads().map { it.getOrNull() }
 +            }
-@@ -549,12 +670,30 @@ class AccountDataSourceImpl(
+@@ -549,12 +685,30 @@ class AccountDataSourceImpl(
 -    private fun observeIsSelected(sdkAccount: Account, allAccounts: List<Account>) =
 -        selectedAccountUUIDProvider
 -            .uuid
@@ -54786,29 +54814,41 @@ index 4d388e80f..9099fca7d 100644
 +    private fun isSelected(sdkAccount: Account, uuid: AccountUuid?, count: Int, currentAccountList: Boolean) =
 +        sdkAccount.accountUuid == uuid ||
 +            (currentAccountList && (count == 1 || (uuid == null && !isOrchardOnlyAccount(sdkAccount))))
-@@ -565 +704 @@ class AccountDataSourceImpl(
+@@ -565 +719 @@ class AccountDataSourceImpl(
 -            log("deriving unified address for ${sdkAccount.accountUuid}")
 +            log("deriving a unified address")
-@@ -576 +715 @@ class AccountDataSourceImpl(
+@@ -576 +730 @@ class AccountDataSourceImpl(
 -            log("derived address $address for ${sdkAccount.accountUuid}")
 +            log("derived a unified address")
-@@ -598,6 +737,2 @@ class AccountDataSourceImpl(
+@@ -587 +741 @@ class AccountDataSourceImpl(
+-                    .collect {
++                    .collect { request ->
+@@ -590 +744 @@ class AccountDataSourceImpl(
+-                                rotateAddress()
++                                if (request.permits()) rotateAddress() else null
+@@ -594 +748 @@ class AccountDataSourceImpl(
+-                                it.responseChannel.close(e)
++                                request.responseChannel.close(e)
+@@ -597,7 +751,4 @@ class AccountDataSourceImpl(
+-                        send(address)
 -                        try {
 -                            it.responseChannel.send(address)
 -                            it.responseChannel.close()
 -                        } catch (_: ClosedSendChannelException) {
 -                            // ignore
 -                        }
-+                        it.responseChannel.trySend(address)
-+                        it.responseChannel.close()
-@@ -610,2 +745 @@ class AccountDataSourceImpl(
++                        val currentAddress = address?.takeIf { request.permits() }
++                        if (currentAddress != null) send(currentAddress)
++                        request.responseChannel.trySend(currentAddress)
++                        request.responseChannel.close()
+@@ -610,2 +761 @@ class AccountDataSourceImpl(
 -                "retrying address derivation for ${sdkAccount.accountUuid}, attempt $attempt",
 -                cause as? Exception
 +                "retrying address derivation (${cause.javaClass.simpleName}), attempt $attempt"
-@@ -626 +760 @@ class AccountDataSourceImpl(
+@@ -626 +776 @@ class AccountDataSourceImpl(
 -    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String> =
 +    private fun observeTransparentAddress(synchronizer: Synchronizer, sdkAccount: Account): Flow<String?> =
-@@ -628 +762,12 @@ class AccountDataSourceImpl(
+@@ -628 +778,12 @@ class AccountDataSourceImpl(
 -            emit(synchronizer.getTransparentAddress(sdkAccount))
 +            emit(resolveTransparentReceiver(
 +                mayOmit = isViewOnlyAccount(sdkAccount),
@@ -54822,7 +54862,11 @@ index 4d388e80f..9099fca7d 100644
 +                    components.hasP2pkh
 +                },
 +            ))
-@@ -655,0 +801,13 @@ private data class AddressRequest(
+@@ -649 +810,2 @@ private data class AddressRequest(
+-    val responseChannel: Channel<String>
++    val responseChannel: Channel<String?>,
++    val permits: () -> Boolean,
+@@ -655,0 +818,13 @@ private data class AddressRequest(
 +private data class SelectedAccountRead(val generation: Long, val result: Result<AccountUuid?>)
 +
 +private data class AccountRows(val generation: Long, val accounts: List<WalletAccount>)
@@ -54836,12 +54880,12 @@ index 4d388e80f..9099fca7d 100644
 +        is ViewOnlyAccount -> copy(isSelected = selected)
 +    }
 +
-@@ -659 +817 @@ private data class AccountSnapshot(
+@@ -659 +834 @@ private data class AccountSnapshot(
 -    val transparentAddress: String,
 +    val transparentAddress: String?,
-@@ -661 +818,0 @@ private data class AccountSnapshot(
+@@ -661 +835,0 @@ private data class AccountSnapshot(
 -    val isSelected: Boolean,
-@@ -665,0 +823,15 @@ private const val RETRY_DELAY = 3L
+@@ -665,0 +840,15 @@ private const val RETRY_DELAY = 3L
 +/** Omit only a receiver the SDK confirms the view-only key does not contain. */
 +// The public SDK has no typed missing-receiver exception; confirm the key components before omitting it.
 +@Suppress("TooGenericExceptionCaught")
@@ -54857,7 +54901,7 @@ index 4d388e80f..9099fca7d 100644
 +    if (mayOmit && !hasTransparentReceiver()) null else throw failure
 +}
 +
-@@ -667,5 +839,2 @@ private const val RETRY_DELAY = 3L
+@@ -667,5 +856,2 @@ private const val RETRY_DELAY = 3L
 - * Upper bound on how long [AccountDataSourceImpl.requestNextShieldedAddress] waits for
 - * [AccountDataSourceImpl.observeUnifiedAddress]'s collector to deliver a rotated address. The
 - * collector can be unsubscribed during a [kotlinx.coroutines.flow.retryWhen] backoff, so an
@@ -54865,7 +54909,7 @@ index 4d388e80f..9099fca7d 100644
 - * address.
 + * Bounds both submission to the rotation collector and delivery of the address. Receive can
 + * use the current address on timeout. A swap that requires a new address must get one first.
-@@ -720,0 +890,3 @@ class AccountDeletionException(
+@@ -720,0 +907,3 @@ class AccountDeletionException(
 +
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
@@ -69788,24 +69832,26 @@ index f70fd5535..000000000
 -    }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt
-index 4ba3d6781..e9437fc75 100644
+index 4ba3d6781..468996ee3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -3,0 +5 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.commitFrom
-@@ -11 +13,3 @@ class NavigateToReceiveUseCase(
+@@ -11,3 +13,8 @@ class NavigateToReceiveUseCase(
 -    suspend operator fun invoke() {
+-        accountDataSource.requestNextShieldedAddress()
+-        navigationRouter.forward(ReceiveArgs)
 +    suspend operator fun invoke(sourceEntryId: String? = null, canNavigate: () -> Boolean = { true }) {
 +        if (!canNavigate()) return
 +        val canUseAccount = accountDataSource.captureFundingAccount(sourceEntryId)
-@@ -13 +17,3 @@ class NavigateToReceiveUseCase(
--        navigationRouter.forward(ReceiveArgs)
-+        navigationRouter.commitFrom(sourceEntryId, { canNavigate() && canUseAccount() }) {
++        val ownsRequest = { canNavigate() && canUseAccount() }
++        accountDataSource.requestNextShieldedAddress(canRotate = ownsRequest.takeIf { sourceEntryId != null })
++        navigationRouter.commitFrom(sourceEntryId, ownsRequest) {
 +            NavigationCommand.Forward(listOf(ReceiveArgs))
 +        }
-@@ -15,0 +22,6 @@ class NavigateToReceiveUseCase(
+@@ -15,0 +23,6 @@ class NavigateToReceiveUseCase(
 +
 +internal fun AccountDataSource.captureFundingAccount(sourceEntryId: String?): () -> Boolean {
 +    if (sourceEntryId == null) return { true }
@@ -69861,13 +69907,11 @@ index 337602656..d5c7beba7 100644
 -        }
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestShieldedUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestShieldedUseCase.kt
-index 215fbe03c..b674e35a6 100644
+index 215fbe03c..bfc20087d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestShieldedUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestShieldedUseCase.kt
-@@ -10,3 +10,10 @@ class NavigateToRequestShieldedUseCase(
+@@ -10 +10,8 @@ class NavigateToRequestShieldedUseCase(
 -    suspend operator fun invoke(requestNewAddress: Boolean = true) {
--        if (requestNewAddress) {
--            accountDataSource.requestNextShieldedAddress()
 +    suspend operator fun invoke(
 +        requestNewAddress: Boolean = true,
 +        sourceEntryId: String? = null,
@@ -69875,11 +69919,13 @@ index 215fbe03c..b674e35a6 100644
 +    ) {
 +        if (!canNavigate()) return
 +        val canUseAccount = accountDataSource.captureFundingAccount(sourceEntryId)
-+        if (requestNewAddress) accountDataSource.requestNextShieldedAddress()
-+        navigateToRequestZec.openFrom(sourceEntryId, ReceiveAddressType.Unified.ordinal) {
-+            canNavigate() && canUseAccount()
-@@ -14 +20,0 @@ class NavigateToRequestShieldedUseCase(
++        val ownsRequest = { canNavigate() && canUseAccount() }
+@@ -12 +19 @@ class NavigateToRequestShieldedUseCase(
+-            accountDataSource.requestNextShieldedAddress()
++            accountDataSource.requestNextShieldedAddress(canRotate = ownsRequest.takeIf { sourceEntryId != null })
+@@ -14 +21 @@ class NavigateToRequestShieldedUseCase(
 -        navigateToRequestZec(ReceiveAddressType.Unified.ordinal)
++        navigateToRequestZec.openFrom(sourceEntryId, ReceiveAddressType.Unified.ordinal, ownsRequest)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt
 index db2346d13..e8b124fa5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt
@@ -84389,63 +84435,64 @@ index 8d15e2f2b..1ec139d02 100644
 -    val seed: String
 +    val sessionId: String
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
-index a6d2baca8..6de6cf399 100644
+index a6d2baca8..236ecc735 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.ViewModel
 +import androidx.lifecycle.viewModelScope
 @@ -5,0 +7 @@ import cash.z.ecc.android.sdk.SdkSynchronizer
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -6,0 +9,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -6,0 +9,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureForegroundAction
 +import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -15,0 +20 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
+@@ -15,0 +21 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
 +import co.electriccoin.zcash.ui.design.component.YearMonthWheelConfirmation
-@@ -17,0 +23 @@ import co.electriccoin.zcash.ui.fixture.WalletFixture
+@@ -17,0 +24 @@ import co.electriccoin.zcash.ui.fixture.WalletFixture
 +import co.electriccoin.zcash.ui.screen.common.BirthdayEstimateRequest
-@@ -20,0 +27,3 @@ import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
+@@ -20,0 +28,3 @@ import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
-@@ -24 +33 @@ import kotlinx.coroutines.flow.combine
+@@ -24 +34 @@ import kotlinx.coroutines.flow.combine
 -import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.launch
-@@ -27,0 +37 @@ import kotlin.time.toKotlinInstant
+@@ -27,0 +38 @@ import kotlin.time.toKotlinInstant
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -33,0 +44 @@ class RestoreDateVM(
+@@ -33,0 +45 @@ class RestoreDateVM(
 +    private val sourceEntryId: String? = null,
-@@ -34,0 +46,5 @@ class RestoreDateVM(
+@@ -34,0 +47,5 @@ class RestoreDateVM(
 +    override fun onCleared() {
 +        estimateRequest.retire()
 +        super.onCleared()
 +    }
 +
-@@ -37,0 +54,3 @@ class RestoreDateVM(
+@@ -37,0 +55,3 @@ class RestoreDateVM(
 +    private val estimateRequest = BirthdayEstimateRequest(navigationRouter, sourceEntryId)
 +    private val wheelConfirmation = YearMonthWheelConfirmation()
 +    private var backJob: Job? = null
-@@ -42 +61 @@ class RestoreDateVM(
+@@ -42 +62 @@ class RestoreDateVM(
 -        }.withLce(estimateLce, errorStateMapper::mapToState)
 +        }.withLce(estimateLce) { errorStateMapper.mapToState(it, supportWithoutDiagnostics = true) }
-@@ -54 +72,0 @@ class RestoreDateVM(
+@@ -54 +73,0 @@ class RestoreDateVM(
 -                    onClick = ::onEstimateClick,
-@@ -55,0 +74,2 @@ class RestoreDateVM(
+@@ -55,0 +75,2 @@ class RestoreDateVM(
 +            wheelConfirmation = wheelConfirmation,
 +            confirmSelection = { onEstimateClick(selection, it) },
-@@ -59,0 +80 @@ class RestoreDateVM(
+@@ -59,0 +81 @@ class RestoreDateVM(
 +                    contentDescription = stringRes(DesignR.string.accessibility_wallet_birthday_help),
-@@ -67 +88,4 @@ class RestoreDateVM(
+@@ -67 +89,4 @@ class RestoreDateVM(
 -    private fun onEstimateClick() =
 +    private fun onEstimateClick(yearMonth: YearMonth, stillSelected: () -> Boolean) {
 +        if (yearMonth != selection.value || backJob?.isActive == true || !stillSelected()) return
 +        val isCurrentRequest = estimateRequest.start()
 +        val ownsSelection = { isCurrentRequest() && yearMonth == selection.value && backJob?.isActive != true }
-@@ -68,0 +93 @@ class RestoreDateVM(
+@@ -68,0 +94 @@ class RestoreDateVM(
 +            if (!ownsSelection() || !stillSelected()) return@execute
-@@ -70 +95 @@ class RestoreDateVM(
+@@ -70 +96 @@ class RestoreDateVM(
 -                selection.value
 +                yearMonth
-@@ -82 +107,8 @@ class RestoreDateVM(
+@@ -82 +108,8 @@ class RestoreDateVM(
 -            navigationRouter.forward(RestoreEstimationArgs(seed = args.seed, blockHeight = bday.value))
 +            currentCoroutineContext().ensureActive()
 +            navigationRouter.stageResultFrom(
@@ -84455,24 +84502,28 @@ index a6d2baca8..6de6cf399 100644
 +                    listOf(RestoreEstimationArgs(sessionId = args.sessionId, blockHeight = bday.value))
 +                )
 +            }
-@@ -83,0 +116 @@ class RestoreDateVM(
+@@ -83,0 +117 @@ class RestoreDateVM(
 +    }
-@@ -85 +118,6 @@ class RestoreDateVM(
+@@ -85 +119,9 @@ class RestoreDateVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        if (backJob?.isActive == true) return
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
 +        estimateLce.cancel()
 +        estimateRequest.retire()
-+        backJob = viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
-+    }
-@@ -87 +125,5 @@ class RestoreDateVM(
--    private fun onInfoButtonClick() = navigationRouter.forward(SeedInfo)
-+    private fun onInfoButtonClick() {
-+        viewModelScope.launch {
-+            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(SeedInfo)) }
++        backJob = viewModelScope.launch {
++            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }
 +        }
 +    }
-@@ -89 +131,6 @@ class RestoreDateVM(
+@@ -87 +129,6 @@ class RestoreDateVM(
+-    private fun onInfoButtonClick() = navigationRouter.forward(SeedInfo)
++    private fun onInfoButtonClick() {
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
++        viewModelScope.launch {
++            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Forward(listOf(SeedInfo)) }
++        }
++    }
+@@ -89 +136,6 @@ class RestoreDateVM(
 -    private fun onYearMonthChange(yearMonth: YearMonth) = selection.update { yearMonth }
 +    private fun onYearMonthChange(yearMonth: YearMonth) {
 +        if (selection.value == yearMonth) return
@@ -84493,14 +84544,14 @@ index 6bb6a1918..3dd52ee32 100644
 -    val seed: String,
 +    val sessionId: String,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
-index d974d3788..b312840ff 100644
+index d974d3788..af3c1f656 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
 @@ -4,0 +5,2 @@ import androidx.lifecycle.ViewModel
 +import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -5,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.backFrom
++import co.electriccoin.zcash.ui.captureForegroundAction
 +import co.electriccoin.zcash.ui.commitFrom
 @@ -17,0 +22,2 @@ import kotlinx.coroutines.flow.asStateFlow
 +import kotlinx.coroutines.launch
@@ -84514,16 +84565,22 @@ index d974d3788..b312840ff 100644
 @@ -58 +66 @@ class RestoreEstimationVM(
 -        navigationRouter.forward(RestoreTorArgs(seed = args.seed.trim(), blockHeight = args.blockHeight))
 +        forward(RestoreTorArgs(sessionId = args.sessionId, blockHeight = args.blockHeight))
-@@ -61 +69 @@ class RestoreEstimationVM(
+@@ -61 +69,8 @@ class RestoreEstimationVM(
 -    private fun onBack() = navigationRouter.back()
-+    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
-@@ -63 +71,7 @@ class RestoreEstimationVM(
--    private fun onInfoButtonClick() = navigationRouter.forward(SeedInfo)
-+    private fun onInfoButtonClick() = forward(SeedInfo)
-+
-+    private fun forward(route: Any) {
++    private fun onBack() {
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
 +        viewModelScope.launch {
-+            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(route)) }
++            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }
++        }
++    }
++
++    private fun onInfoButtonClick() = forward(SeedInfo)
+@@ -63 +78,6 @@ class RestoreEstimationVM(
+-    private fun onInfoButtonClick() = navigationRouter.forward(SeedInfo)
++    private fun forward(route: Any) {
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
++        viewModelScope.launch {
++            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Forward(listOf(route)) }
 +        }
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/AndroidRestoreHeight.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/AndroidRestoreHeight.kt
@@ -84546,13 +84603,13 @@ index a2030581f..4335dece1 100644
 -    val seed: String
 +    val sessionId: String
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
-index f257cb81f..10fcb7ce9 100644
+index f257cb81f..cca80a3c3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 +import co.electriccoin.zcash.ui.NavigationCommand
 @@ -7,0 +9,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.backFrom
++import co.electriccoin.zcash.ui.captureForegroundAction
 +import co.electriccoin.zcash.ui.commitFrom
 @@ -9 +11,0 @@ import co.electriccoin.zcash.ui.R
 -import co.electriccoin.zcash.ui.common.model.VersionInfo
@@ -84595,38 +84652,49 @@ index f257cb81f..10fcb7ce9 100644
 -                blockHeight = blockHeightText.value.amount?.toLong() ?: return
 +                sessionId = restoreHeight.sessionId,
 +                blockHeight = blockHeightText.value.birthdayHeightOrNull()?.value ?: return
-@@ -91 +88,9 @@ class RestoreHeightVM(
+@@ -91 +88,10 @@ class RestoreHeightVM(
 -    private fun onBack() = navigationRouter.back()
 +    internal fun close(cancelSession: () -> Unit) {
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
 +        viewModelScope.launch {
-+            if (navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) cancelSession()
++            if (navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }) cancelSession()
 +        }
 +    }
 +
-+    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
++    private fun onBack() = close { }
 +
 +    private fun onInfoButtonClick() = forward(SeedInfo)
-@@ -93 +98,5 @@ class RestoreHeightVM(
+@@ -93 +99,6 @@ class RestoreHeightVM(
 -    private fun onInfoButtonClick() = navigationRouter.forward(SeedInfo)
 +    private fun forward(route: Any) {
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
 +        viewModelScope.launch {
-+            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(route)) }
++            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Forward(listOf(route)) }
 +        }
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/info/AndroidSeedInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/info/AndroidSeedInfo.kt
-index 1f8583a87..3acce0609 100644
+index 1f8583a87..36f699562 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/info/AndroidSeedInfo.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/info/AndroidSeedInfo.kt
-@@ -6,0 +7 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.backFrom
-@@ -12 +13 @@ import org.koin.compose.koinInject
+@@ -5 +5,2 @@ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberCoroutineScope
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -6,0 +8,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureForegroundAction
++import co.electriccoin.zcash.ui.commitFrom
++import kotlinx.coroutines.launch
+@@ -12 +16 @@ import org.koin.compose.koinInject
 -fun AndroidSeedInfo() {
 +fun AndroidSeedInfo(sourceEntryId: String) {
-@@ -15 +16,3 @@ fun AndroidSeedInfo() {
+@@ -13,0 +18 @@ fun AndroidSeedInfo() {
++    val scope = rememberCoroutineScope()
+@@ -15 +20,4 @@ fun AndroidSeedInfo() {
 -        state = remember { SeedInfoState(onBack = { navigationRouter.back() }) },
-+        state = remember(sourceEntryId, navigationRouter) {
-+            SeedInfoState(onBack = { navigationRouter.backFrom(sourceEntryId) })
-+        },
++        state = SeedInfoState(onBack = onBack@{
++            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return@onBack
++            scope.launch { navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back } }
++        }),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt
 index c19f96635..9398a3440 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt
@@ -84654,36 +84722,37 @@ index 3dd8a88f2..6723c04f1 100644
 @@ -6,0 +7 @@ object RestoreSeedTag {
 +    const val PASTE = "restore_seed_paste"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
-index b9cced4ff..ab033d365 100644
+index b9cced4ff..5164f5127 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 @@ -8 +8 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 -import co.electriccoin.zcash.ui.BuildConfig
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -9,0 +10 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -9,0 +10,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureForegroundAction
 +import co.electriccoin.zcash.ui.commitFrom
-@@ -10,0 +12,3 @@ import co.electriccoin.zcash.ui.R
+@@ -10,0 +13,3 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
-@@ -12,0 +17 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
+@@ -12,0 +18 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 +import co.electriccoin.zcash.ui.design.component.ButtonStyle
-@@ -35,0 +41 @@ import java.util.Locale
+@@ -35,0 +42 @@ import java.util.Locale
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -39 +45,5 @@ class RestoreSeedVM(
+@@ -39 +46,5 @@ class RestoreSeedVM(
 -    private val validateSeed: ValidateSeedUseCase
 +    private val validateSeed: ValidateSeedUseCase,
 +    private val readClipboardText: ReadClipboardTextUseCase,
 +    private val clearClipboard: ClearClipboardUseCase,
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 +    private val sourceEntryId: String? = null,
-@@ -40,0 +51,5 @@ class RestoreSeedVM(
+@@ -40,0 +52,5 @@ class RestoreSeedVM(
 +    private val pasteError = MutableStateFlow(false)
 +    private val setupGeneration = walletWriteAccess.setupVersion.value
 +    private val ownsWalletSetup get() = walletWriteAccess.setupAdmissionVersion == setupGeneration
 +    internal val restoreSession = RestoreSession { ownsWalletSetup }
 +
-@@ -51,14 +66,17 @@ class RestoreSeedVM(
+@@ -51,14 +67,17 @@ class RestoreSeedVM(
 -    @Suppress("MagicNumber")
 -    private val seedWords =
 -        MutableStateFlow(
@@ -84715,16 +84784,17 @@ index b9cced4ff..ab033d365 100644
 +            clearSeed()
 +        }
 +    }
-@@ -96,2 +114,2 @@ class RestoreSeedVM(
+@@ -96,2 +115,2 @@ class RestoreSeedVM(
 -        combine(seedWords, seedValidations, validSeed) { words, seedValidations, validation ->
 -            createState(words, seedValidations, validation)
 +        combine(seedWords, seedValidations, validSeed, pasteError) { words, seedValidations, validation, pasteError ->
 +            createState(words, seedValidations, validation.takeUnless { pasteError }).copy(isPasteError = pasteError)
-@@ -135 +153,11 @@ class RestoreSeedVM(
+@@ -135 +154,12 @@ class RestoreSeedVM(
 -        onBack = ::onBack,
-+        onBack = {
++        onBack = back@{
++            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return@back
 +            viewModelScope.launch {
-+                if (navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) clearSeed()
++                if (navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }) clearSeed()
 +            }
 +        },
 +        pasteButton =
@@ -84733,15 +84803,18 @@ index b9cced4ff..ab033d365 100644
 +                style = ButtonStyle.SECONDARY,
 +                onClick = ::onPasteClicked
 +            ),
-@@ -139 +167,6 @@ class RestoreSeedVM(
+@@ -139 +169,9 @@ class RestoreSeedVM(
 -                onClick = ::onInfoButtonClick
 +                contentDescription = stringRes(DesignR.string.accessibility_recovery_phrase_help),
-+                onClick = {
++                onClick = help@{
++                    val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return@help
 +                    viewModelScope.launch {
-+                        navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(SeedInfo)) }
++                        navigationRouter.commitFrom(sourceEntryId, ownsVisit) {
++                            NavigationCommand.Forward(listOf(SeedInfo))
++                        }
 +                    }
-+                }
-@@ -148,2 +181,7 @@ class RestoreSeedVM(
++                },
+@@ -148,2 +186,7 @@ class RestoreSeedVM(
 -    private fun onBack() {
 -        navigationRouter.back()
 +    internal fun completeRestore(id: String) {
@@ -84751,29 +84824,31 @@ index b9cced4ff..ab033d365 100644
 +    override fun onCleared() {
 +        clearSeed()
 +        super.onCleared()
-@@ -152,2 +190,4 @@ class RestoreSeedVM(
+@@ -152,2 +195,4 @@ class RestoreSeedVM(
 -    private fun onInfoButtonClick() {
 -        navigationRouter.forward(SeedInfo)
 +    private fun clearSeed() {
 +        restoreSession.clear()
 +        pasteError.value = false
 +        seedWords.value = emptySeedWords
-@@ -158,2 +198,8 @@ class RestoreSeedVM(
+@@ -156,0 +202 @@ class RestoreSeedVM(
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
+@@ -158,2 +204,8 @@ class RestoreSeedVM(
 -            val seed = validSeed.first() ?: return@launch
 -            navigationRouter.forward(RestoreHeight(seed.joinToString()))
 +            if (pasteError.value || !ownsWalletSetup) return@launch
 +            val input = enteredWords
 +            val seed = validateSeed(input) ?: return@launch
 +            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
-+                ownsWalletSetup && !pasteError.value && enteredWords == input
++                ownsVisit() && ownsWalletSetup && !pasteError.value && enteredWords == input
 +            }) {
 +                NavigationCommand.Forward(listOf(RestoreHeight(restoreSession.start(seed))))
 +            }
-@@ -162,0 +209,3 @@ class RestoreSeedVM(
+@@ -162,0 +215,3 @@ class RestoreSeedVM(
 +    private val enteredWords: List<String>
 +        get() = seedWords.value.map { it.innerState.value.trim() }
 +
-@@ -167,7 +216,4 @@ class RestoreSeedVM(
+@@ -167,7 +222,4 @@ class RestoreSeedVM(
 -        if (BuildConfig.DEBUG) {
 -            val seed = validateSeed(state.value.trim().split(" "))
 -            if (seed != null) {
@@ -84785,7 +84860,7 @@ index b9cced4ff..ab033d365 100644
 +        pasteError.value = false
 +        if (state.value.trim().any { it.isWhitespace() }) {
 +            pasteSeed(state.value)
-@@ -178,0 +225,18 @@ class RestoreSeedVM(
+@@ -178,0 +231,18 @@ class RestoreSeedVM(
 +    private fun onPasteClicked() {
 +        if (!ownsWalletSetup) return
 +        val sample = readClipboardText()
@@ -84804,7 +84879,7 @@ index b9cced4ff..ab033d365 100644
 +        return seed != null
 +    }
 +
-@@ -199,0 +264,4 @@ class RestoreSeedVM(
+@@ -199,0 +270,4 @@ class RestoreSeedVM(
 +
 +    private companion object {
 +        const val SEED_WORD_COUNT = 24
@@ -85809,28 +85884,33 @@ index 163e29c1e..d9b91c196 100644
 +        viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt
-index 4eda11997..04828e189 100644
+index 4eda11997..aaa063845 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt
-@@ -11,0 +12 @@ import co.electriccoin.zcash.di.koinActivityViewModel
+@@ -6,0 +7 @@ import androidx.compose.runtime.getValue
++import androidx.compose.runtime.key
+@@ -11,0 +13,2 @@ import co.electriccoin.zcash.di.koinActivityViewModel
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -12,0 +14 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -12,0 +16 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.commitFrom
-@@ -15,0 +18,3 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
+@@ -15,0 +20,3 @@ import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
 +import co.electriccoin.zcash.ui.design.component.ButtonState
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.common.UnavailableWalletAction
-@@ -21,0 +27 @@ import org.koin.compose.koinInject
+@@ -21,0 +29 @@ import org.koin.compose.koinInject
 +import org.koin.core.parameter.parametersOf
-@@ -24 +30 @@ import org.koin.compose.koinInject
+@@ -24 +32 @@ import org.koin.compose.koinInject
 -internal fun WrapScanKeystonePCZTRequest() {
 +internal fun WrapScanKeystonePCZTRequest(args: ScanKeystonePCZTRequest, sourceEntryId: String) {
-@@ -25,0 +32,16 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -25,0 +34,19 @@ internal fun WrapScanKeystonePCZTRequest() {
 +    val walletViewModel = koinActivityViewModel<WalletViewModel>()
 +    val synchronizer = walletViewModel.synchronizer.collectAsStateWithLifecycle().value
 +    val scope = rememberCoroutineScope()
 +    val viewModel = koinViewModel<ScanKeystonePCZTViewModel> { parametersOf(sourceEntryId) }
-+    KeystoneSignatureScanner(args, viewModel, synchronizer != null) {
++    val activeEntry by navigationRouter.activeEntry.collectAsStateWithLifecycle()
++    val scanVisit = activeEntry?.takeIf { it.id == sourceEntryId && it.hostResumed }
++    KeystoneSignatureScanner(args, viewModel, synchronizer != null && scanVisit != null, scanVisit) {
 +        scope.launch { navigationRouter.commitFrom(sourceEntryId, viewModel::canLeave) { NavigationCommand.Back } }
 +    }
 +}
@@ -85840,22 +85920,23 @@ index 4eda11997..04828e189 100644
 +    args: ScanKeystonePCZTRequest,
 +    viewModel: ScanKeystonePCZTViewModel,
 +    synchronizerReady: Boolean,
++    scanVisit: ActiveNavigationEntry? = null,
 +    goBack: () -> Unit,
 +) {
-@@ -29,3 +50,0 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -29,3 +55,0 @@ internal fun WrapScanKeystonePCZTRequest() {
 -    val walletViewModel = koinActivityViewModel<WalletViewModel>()
 -    val viewModel = koinViewModel<ScanKeystonePCZTViewModel>()
 -    val synchronizer = walletViewModel.synchronizer.collectAsStateWithLifecycle().value
-@@ -33,0 +53,2 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -33,0 +58,2 @@ internal fun WrapScanKeystonePCZTRequest() {
 +    val canScan by remember(viewModel, args) { viewModel.observeCanScan(args) }
 +        .collectAsStateWithLifecycle(initialValue = viewModel.canScan(args))
-@@ -35,3 +56,2 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -35,3 +61,2 @@ internal fun WrapScanKeystonePCZTRequest() {
 -    BackHandler {
 -        navigationRouter.back()
 -    }
 +    val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
 +    BackHandler(onBack = goBack)
-@@ -39,4 +59,10 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -39,4 +64,10 @@ internal fun WrapScanKeystonePCZTRequest() {
 -    if (synchronizer == null) {
 -        // TODO [#1146]: Consider moving CircularScreenProgressIndicator from Android layer to View layer
 -        // TODO [#1146]: Improve this by allowing screen composition and updating it after the data is available
@@ -85870,12 +85951,54 @@ index 4eda11997..04828e189 100644
 +            action = ButtonState(text = stringRes(R.string.general_back), onClick = goBack),
 +        )
 +    } else if (!synchronizerReady) {
-@@ -47 +73 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -45,16 +76,18 @@ internal fun WrapScanKeystonePCZTRequest() {
+-        ScanKeystoneView(
+-            snackbarHostState = snackbarHostState,
 -            onBack = { navigationRouter.back() },
-+            onBack = goBack,
-@@ -49 +75 @@ internal fun WrapScanKeystonePCZTRequest() {
+-            onScan = {
 -                viewModel.onScanned(it)
-+                viewModel.onScanned(it, args)
+-            },
+-            onOpenSettings = {
+-                runCatching {
+-                    context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
+-                }.onFailure {
+-                    // This case should not really happen, as the Settings app should be available on every
+-                    // Android device, but rather handle it.
+-                    scope.launch {
+-                        snackbarHostState.showSnackbar(
+-                            message = context.getString(R.string.scan_settings_open_failed)
+-                        )
++        key(scanVisit?.foregroundActivation) {
++            ScanKeystoneView(
++                snackbarHostState = snackbarHostState,
++                onBack = goBack,
++                onScan = {
++                    viewModel.onScanned(it, args, scanVisit)
++                },
++                onOpenSettings = {
++                    runCatching {
++                        context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
++                    }.onFailure {
++                        // This case should not really happen, as the Settings app should be available on every
++                        // Android device, but rather handle it.
++                        scope.launch {
++                            snackbarHostState.showSnackbar(
++                                message = context.getString(R.string.scan_settings_open_failed)
++                            )
++                        }
+@@ -62,6 +95,6 @@ internal fun WrapScanKeystonePCZTRequest() {
+-                }
+-            },
+-            onScanStateChange = {},
+-            validationResult = validationState,
+-            state = state,
+-        )
++                },
++                onScanStateChange = {},
++                validationResult = validationState,
++                state = state,
++            )
++        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt
 index 747c776ff..cace60930 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt
@@ -85954,43 +86077,75 @@ index 182c900da..1785581bf 100644
 -object ScanKeystonePCZTRequest
 +data class ScanKeystonePCZTRequest(val preparationId: String)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt
-index 0c8321986..90dab79c6 100644
+index 0c8321986..97eabfbf0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/view/ScanKeystoneView.kt
-@@ -76,0 +77 @@ import co.electriccoin.zcash.ui.R
+@@ -42,0 +43 @@ import androidx.compose.runtime.remember
++import androidx.compose.runtime.rememberUpdatedState
+@@ -76,0 +78 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.compose.SecureScreen
-@@ -118,0 +120 @@ fun ScanKeystoneView(
+@@ -103,0 +106 @@ import kotlinx.coroutines.flow.callbackFlow
++import kotlinx.coroutines.flow.distinctUntilChanged
+@@ -118,0 +122 @@ fun ScanKeystoneView(
 +    SecureScreen()
+@@ -672 +676 @@ fun ScanCameraView(
+-        val imageAnalysis =
++        val imageAnalysis = remember {
+@@ -676,0 +681 @@ fun ScanCameraView(
++        }
+@@ -724,8 +729,5 @@ fun ScanCameraView(
+-        imageAnalysis
+-            .qrCodeFlow(
+-                framePosition = framePosition,
+-            ).collectAsState(initial = null)
+-            .value
+-            ?.let {
+-                onScan(it)
+-            }
++        val onScanFrame by rememberUpdatedState(onScan)
++        val frames = imageAnalysis.qrCodeFlow(framePosition)
++        LaunchedEffect(frames) {
++            frames.distinctUntilChanged().collect { onScanFrame(it) }
++        }
+@@ -741 +743 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+-    return remember {
++    return remember(this, framePosition, context) {
+@@ -757,3 +759 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+-            awaitClose {
+-                // Nothing to close
+-            }
++            awaitClose { clearAnalyzer() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
-index 02557c26e..fea0979be 100644
+index 02557c26e..6617e919a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
-@@ -4,0 +5,5 @@ import androidx.lifecycle.viewModelScope
+@@ -4,0 +5,6 @@ import androidx.lifecycle.viewModelScope
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.isAtActivation
 +import co.electriccoin.zcash.ui.stageResultFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -6,0 +12,2 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneFirmwareBelowMinimumEx
+@@ -6,0 +13,2 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneFirmwareBelowMinimumEx
 +import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 +import co.electriccoin.zcash.ui.common.repository.MissingKeystoneSigningPreparation
-@@ -8,0 +16 @@ import co.electriccoin.zcash.ui.common.usecase.InvalidKeystonePCZTQRException
+@@ -8,0 +17 @@ import co.electriccoin.zcash.ui.common.usecase.InvalidKeystonePCZTQRException
 +import co.electriccoin.zcash.ui.common.usecase.KeystoneScanAdmission
-@@ -13,0 +22 @@ import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
+@@ -13,0 +23 @@ import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 +import co.electriccoin.zcash.ui.screen.scankeystone.ScanKeystonePCZTRequest
-@@ -15,0 +25,4 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -15,0 +26,4 @@ import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.asStateFlow
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.map
-@@ -16,0 +30,2 @@ import kotlinx.coroutines.flow.update
+@@ -16,0 +31,2 @@ import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.Job
-@@ -21,0 +37,3 @@ internal class ScanKeystonePCZTViewModel(
+@@ -21,0 +38,3 @@ internal class ScanKeystonePCZTViewModel(
 +    private val repository: KeystoneProposalRepository,
 +    private val navigationRouter: NavigationRouter? = null,
 +    private val sourceEntryId: String? = null,
-@@ -22,0 +41,12 @@ internal class ScanKeystonePCZTViewModel(
+@@ -22,0 +42,12 @@ internal class ScanKeystonePCZTViewModel(
 +    private val lostPreparation = MutableStateFlow(false)
 +    private val acceptedSignature = MutableStateFlow(false)
 +    val isSubmitting = acceptedSignature.asStateFlow()
@@ -86003,7 +86158,7 @@ index 02557c26e..fea0979be 100644
 +    fun observeCanScan(args: ScanKeystonePCZTRequest) =
 +        combine(repository.signingPreparationIds, lostPreparation) { _, _ -> canScan(args) }
 +
-@@ -33,16 +63,57 @@ internal class ScanKeystonePCZTViewModel(
+@@ -33,16 +64,57 @@ internal class ScanKeystonePCZTViewModel(
 -    fun onScanned(result: String) =
 -        viewModelScope.launch {
 -            try {
@@ -86036,11 +86191,11 @@ index 02557c26e..fea0979be 100644
 +        }
 +    }
 +
-+    fun onScanned(result: String, args: ScanKeystonePCZTRequest): Job {
-+        val origin = navigationRouter?.activeEntry?.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
++    fun onScanned(result: String, args: ScanKeystonePCZTRequest, origin: ActiveNavigationEntry? = null): Job {
 +        val ownsVisit = {
 +            sourceEntryId == null ||
-+                (origin != null && navigationRouter.isAtActivation(origin, continuousForeground = true))
++                (origin != null && origin.id == sourceEntryId && origin.hostResumed &&
++                    navigationRouter?.isAtActivation(origin, continuousForeground = true) == true)
 +        }
 +        val permits = { ownsVisit() && canLeave() && canScan(args) }
 +        return viewModelScope.launch {
@@ -86077,7 +86232,7 @@ index 02557c26e..fea0979be 100644
 +                stageResultFrom(sourceEntryId, permits) {
 +                    NavigationCommand.Replace(listOf(route))
 +                }
-@@ -49,0 +121,10 @@ internal class ScanKeystonePCZTViewModel(
+@@ -49,0 +122,10 @@ internal class ScanKeystonePCZTViewModel(
 +        } catch (_: InvalidKeystonePCZTQRException) {
 +            if (permits()) validationState.value = ScanValidationState.INVALID
 +        } catch (_: ParsePCZTException) {
@@ -86088,7 +86243,7 @@ index 02557c26e..fea0979be 100644
 +            throw e
 +        } catch (_: Exception) {
 +            // do nothing
-@@ -50,0 +132,6 @@ internal class ScanKeystonePCZTViewModel(
+@@ -50,0 +133,6 @@ internal class ScanKeystonePCZTViewModel(
 +    }
 +
 +    override fun onCleared() {
@@ -102178,7 +102333,7 @@ index 4e28ba3d9..7ffa64524 100644
 -                coEvery { isFlexaAvailable() } returns false
 -            },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
-index 5c72d78d5..a0f3a1847 100644
+index 5c72d78d5..d83749ab4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplTest.kt
 @@ -10,0 +11,4 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -102450,7 +102605,7 @@ index 5c72d78d5..a0f3a1847 100644
 +
 @@ -495,0 +717 @@ class AccountDataSourceImplTest {
 +}
-@@ -497,25 +719,26 @@ class AccountDataSourceImplTest {
+@@ -497,8 +719,16 @@ class AccountDataSourceImplTest {
 -    private fun dataSource(
 -        synchronizer: Synchronizer,
 -        ledgerAccountBindingProvider: LedgerAccountBindingProvider,
@@ -102459,7 +102614,23 @@ index 5c72d78d5..a0f3a1847 100644
 -            mockk<SynchronizerProvider> {
 -                every { this@mockk.synchronizer } returns MutableStateFlow(synchronizer)
 -                coEvery { getSynchronizer() } returns synchronizer
--            }
++class AccountDataSourceAddressRotationTest {
++    @OptIn(ExperimentalCoroutinesApi::class)
++    @Test
++    fun abandonedScopedRotationDoesNotPublishItsAddressAndFreshVisitCanRetry() = runTest {
++        var calls = 0
++        val rotated = CompletableDeferred<String>()
++        val account = Account.new(AccountUuid.new(ByteArray(16)))
++        val sync = mockk<Synchronizer>(relaxed = true) {
++            every { accountsFlow } returns MutableStateFlow(listOf(account))
++            every { walletBalances } returns MutableStateFlow(null)
++            coEvery { getCustomUnifiedAddress(any(), any()) } coAnswers {
++                when (++calls) {
++                    1 -> "existing-address"
++                    2 -> rotated.await()
++                    else -> "next-address"
++                }
+@@ -506,15 +736,20 @@ class AccountDataSourceImplTest {
 -        return AccountDataSourceImpl(
 -            synchronizerProvider = synchronizerProvider,
 -            selectedAccountUUIDProvider =
@@ -102475,7 +102646,28 @@ index 5c72d78d5..a0f3a1847 100644
 -            viewOnlyContent = viewOnlyContent,
 -            context = mockk(relaxed = true),
 -        )
--    }
++            coEvery { getTransparentAddress(any()) } returns "transparent"
++            coEvery { getSaplingAddress(any()) } returns "sapling"
++        }
++        val source = dataSource(sync, mockk(relaxed = true), scope = backgroundScope)
++        runCurrent()
++        var ownsVisit = true
++        val pending = async { source.requestNextShieldedAddress(canRotate = { ownsVisit }) }
++        runCurrent()
++        assertEquals(2, calls)
++
++        ownsVisit = false
++        rotated.complete("abandoned-address")
++        runCurrent()
++        assertNull(pending.await())
++        assertEquals("existing-address", assertNotNull(source.allAccounts.value).single().unifiedAddress)
++        assertNull(source.requestNextShieldedAddress(canRotate = { ownsVisit }))
++        assertEquals(2, calls)
++
++        assertEquals("next-address", source.requestNextShieldedAddress(canRotate = { true }))
++        assertEquals(3, calls)
+@@ -522,0 +758,30 @@ class AccountDataSourceImplTest {
++
 +private fun dataSource(
 +    synchronizer: Synchronizer,
 +    ledgerAccountBindingProvider: LedgerAccountBindingProvider,
@@ -102483,6 +102675,7 @@ index 5c72d78d5..a0f3a1847 100644
 +        every { uuid } returns MutableStateFlow(null)
 +        coEvery { getUUID() } returns null
 +    },
++    scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
 +): AccountDataSourceImpl {
 +    val synchronizerProvider =
 +        mockk<SynchronizerProvider> {
@@ -102501,7 +102694,9 @@ index 5c72d78d5..a0f3a1847 100644
 +        ledgerAccountBindingProvider = ledgerAccountBindingProvider,
 +        viewOnlyContent = mockk(relaxed = true),
 +        context = mockk(relaxed = true),
++        scope = scope,
 +    )
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt
 index c57c43f26..059bcb38b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/AccountDataSourceImplViewOnlyDeletionTest.kt
@@ -125567,10 +125762,10 @@ index 0c153d3b3..c64989e1d 100644
 +        },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletEntryNavigationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletEntryNavigationTest.kt
 new file mode 100644
-index 000000000..c7645440d
+index 000000000..c171a9ac6
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletEntryNavigationTest.kt
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,105 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import androidx.navigation.NavBackStackEntry
@@ -125625,13 +125820,20 @@ index 000000000..c7645440d
 +        val receive = NavigateToReceiveUseCase(router, accounts)
 +        val request = NavigateToRequestShieldedUseCase(accounts, NavigateToRequestZecUseCase(router, rates))
 +        val address = CompletableDeferred<String>()
-+        coEvery { accounts.requestNextShieldedAddress() } coAnswers { address.await() }
++        val permissions = mutableListOf<() -> Boolean>()
++        coEvery { accounts.requestNextShieldedAddress(canRotate = any()) } coAnswers {
++            permissions += thirdArg<() -> Boolean>()
++            address.await()
++        }
 +        var allowed = true
 +        val pendingReceive = async { receive(entry) { allowed } }
 +        val pendingRequest = async { request(sourceEntryId = entry) { allowed } }
 +        runCurrent()
 +        assertTrue(commands.isEmpty())
++        assertEquals(2, permissions.size)
++        assertTrue(permissions.all { it() })
 +        allowed = false
++        assertTrue(permissions.none { it() })
 +        address.complete("synthetic")
 +        pendingReceive.await()
 +        pendingRequest.await()
@@ -137753,10 +137955,10 @@ index 8a8f44aa3..a9696976f 100644
 +        return vm
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
 new file mode 100644
-index 000000000..ca1b272a3
+index 000000000..caf285e38
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
-@@ -0,0 +1,598 @@
+@@ -0,0 +1,606 @@
 +package co.electriccoin.zcash.ui.screen.restore.height
 +
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -137769,6 +137971,7 @@ index 000000000..ca1b272a3
 +import cash.z.ecc.android.sdk.Synchronizer
 +import cash.z.ecc.android.sdk.model.Account
 +import cash.z.ecc.android.sdk.model.BlockHeight
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.CustomNavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
@@ -138119,6 +138322,8 @@ index 000000000..ca1b272a3
 +        val origin = mockk<NavBackStackEntry> { every { id } returns "restore-picker" }
 +        val replacement = mockk<NavBackStackEntry> { every { id } returns "next-screen" }
 +        val scoped = NavigationRouterImpl()
++        val observer = scoped.registerEntryObserver()
++        observer.update(ActiveNavigationEntry(origin.id, route = null))
 +        val vm = RestoreDateVM(RestoreDateArgs("session"), scoped, mockk(), errorMapper, origin.id)
 +        val current = MutableStateFlow(origin)
 +        val routes = mutableListOf<NavigationCommand>()
@@ -138139,10 +138344,12 @@ index 000000000..ca1b272a3
 +            help.onClick()
 +            runCurrent()
 +            current.value = replacement
++            observer.update(ActiveNavigationEntry(replacement.id, route = null))
 +            dispatch.complete(Unit)
 +            runCurrent()
 +            assertTrue(routes.isEmpty())
 +            current.value = origin
++            observer.update(ActiveNavigationEntry(origin.id, route = null))
 +            help.onClick()
 +            runCurrent()
 +            val expected: NavigationCommand = NavigationCommand.Forward(listOf(SeedInfo))
@@ -138156,6 +138363,8 @@ index 000000000..ca1b272a3
 +        val replacement = mockk<NavBackStackEntry> { every { id } returns "other-entry" }
 +        val current = MutableStateFlow(replacement)
 +        val router = NavigationRouterImpl()
++        val observer = router.registerEntryObserver()
++        observer.update(ActiveNavigationEntry(replacement.id, route = null))
 +        val manual = RestoreHeightVM(RestoreHeight("session"), router, origin.id)
 +        val estimated = RestoreEstimationVM(RestoreEstimationArgs("session", target), router, mockk(), origin.id)
 +        val routes = mutableListOf<NavigationCommand>()
@@ -138181,6 +138390,7 @@ index 000000000..ca1b272a3
 +            assertEquals(0, cancellations)
 +
 +            current.value = origin
++            observer.update(ActiveNavigationEntry(origin.id, route = null))
 +            assertNotNull(manual.state.value.secondaryButton).onClick()
 +            estimated.state.value.primaryButton.onClick()
 +            manual.close { cancellations++ }
@@ -138357,16 +138567,17 @@ index 000000000..ca1b272a3
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
 new file mode 100644
-index 000000000..80adcf7e7
+index 000000000..9bd50228b
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,263 @@
 +package co.electriccoin.zcash.ui.screen.restore.seed
 +
 +import androidx.lifecycle.viewModelScope
 +import androidx.navigation.NavBackStackEntry
 +import cash.z.ecc.android.bip39.Mnemonics
 +import cash.z.ecc.android.sdk.model.SeedPhrase
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.CustomNavigationCommand
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
@@ -138564,17 +138775,18 @@ index 000000000..80adcf7e7
 +    }
 +
 +    @Test
-+    fun staleSeedEntryCannotNavigateOrClearAStillUsableDraft() = runVmTest {
++    fun anInterruptedVisitCannotNavigateOrClearTheReturningSeedDraft() = runVmTest {
 +        val origin = mockk<NavBackStackEntry> { every { id } returns "seed-form" }
-+        val replacement = mockk<NavBackStackEntry> { every { id } returns "other-entry" }
 +        val router = NavigationRouterImpl()
++        val entry = ActiveNavigationEntry(origin.id, route = null)
++        val host = router.registerEntryObserver()
++        host.update(entry)
 +        val vm = RestoreSeedVM(router, validate, readClipboard, clearClipboard, sourceEntryId = origin.id)
 +            .also { viewModels += it }
-+        var active = replacement
 +        val received = mutableListOf<NavigationCommand>()
 +        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
 +            router.observePipeline().collect { queued ->
-+                val owned = assertIs<CustomNavigationCommand>(queued).block(active) as? NavigationCommand.ForEntry
++                val owned = assertIs<CustomNavigationCommand>(queued).block(origin) as? NavigationCommand.ForEntry
 +                if (owned != null) {
 +                    received.add(assertNotNull(owned.buildCommand()))
 +                    owned.acknowledge(true)
@@ -138587,11 +138799,12 @@ index 000000000..80adcf7e7
 +        state.onBack()
 +        assertNotNull(state.dialogButton).onClick()
 +        assertNotNull(state.nextButton).onClick()
++        host.update(entry.copy(hostResumed = false))
++        host.update(entry)
 +        runCurrent()
 +        assertTrue(received.isEmpty())
 +        assertEquals(words, assertNotNull(vm.state.value).seed.values.map { it.innerState.value })
 +
-+        active = origin
 +        assertNotNull(state.nextButton).onClick()
 +        runCurrent()
 +        val height = assertIs<RestoreHeight>(assertIs<NavigationCommand.Forward>(received.single()).routes.single())
@@ -139727,10 +139940,10 @@ index f2c1fe099..788056a4a 100644
 +                    navigationRouter = router,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModelTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModelTest.kt
 new file mode 100644
-index 000000000..4483a5630
+index 000000000..899ed3c88
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModelTest.kt
-@@ -0,0 +1,355 @@
+@@ -0,0 +1,360 @@
 +package co.electriccoin.zcash.ui.screen.scankeystone.viewmodel
 +
 +import androidx.navigation.NavBackStackEntry
@@ -139959,7 +140172,7 @@ index 000000000..4483a5630
 +            signed
 +        }
 +
-+        vm.onScanned("fixture", route).join()
++        vm.onScanned("fixture", route, originalVisit).join()
 +        coVerify(exactly = 0) { proposals.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
 +        assertTrue(pending.commands.value.isEmpty())
 +
@@ -139971,7 +140184,7 @@ index 000000000..4483a5630
 +        assertTrue(vm.canLeave())
 +
 +        every { native.parsePczt(decoded) } returns signed
-+        List(2) { vm.onScanned("fixture", route) }.joinAll()
++        List(2) { vm.onScanned("fixture", route, active.value) }.joinAll()
 +        assertFalse(vm.canLeave())
 +        assertNull(backCommand.await().invoke(source))
 +        assertFalse(close.await())
@@ -139993,12 +140206,16 @@ index 000000000..4483a5630
 +        val parser = ParseKeystonePCZTUseCase(mockk(), ready, native)
 +        val vm = ScanKeystonePCZTViewModel(parser, navigateToError, ready, router, entry)
 +
-+        vm.onScanned("first", route).join()
++        vm.onScanned("first", route, original).join()
 +        assertEquals(50, vm.state.value.progress)
-+        active.value = original.copy(foregroundActivation = 2)
++        val reopened = original.copy(foregroundActivation = 2)
++        active.value = reopened
 +        runCurrent()
 +        assertNull(vm.state.value.progress)
-+        vm.onScanned("new", route).join()
++        vm.onScanned("first", route, original).join()
++        assertNull(vm.state.value.progress)
++        verify(exactly = 1) { native.decodeQR("first") }
++        vm.onScanned("new", route, reopened).join()
 +        assertEquals(25, vm.state.value.progress)
 +        verifyOrder {
 +            native.decodeQR("first")
@@ -140059,12 +140276,13 @@ index 000000000..4483a5630
 +        val entry = "keystone-scanner"
 +        val pending = PendingNavigation()
 +        every { router.pendingNavigation } returns pending
-+        every { router.activeEntry } returns MutableStateFlow(ActiveNavigationEntry(entry, route = null))
++        val visit = ActiveNavigationEntry(entry, route = null)
++        every { router.activeEntry } returns MutableStateFlow(visit)
 +        val obsolete = KeystoneFirmwareBelowMinimumException(detected = null)
 +        coEvery { parse.scanFrom("legacy-signer-qr", route.preparationId, any()) } throws obsolete
 +        val vm = ScanKeystonePCZTViewModel(parse, navigateToError, ready, router, entry)
 +
-+        vm.onScanned("legacy-signer-qr", route).join()
++        vm.onScanned("legacy-signer-qr", route, visit).join()
 +
 +        val handoff = assertNotNull(pending.commands.value[entry])
 +        assertTrue(handoff.isStillAllowed())

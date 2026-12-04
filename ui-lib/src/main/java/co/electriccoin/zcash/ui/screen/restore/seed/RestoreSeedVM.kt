@@ -7,6 +7,7 @@ import cash.z.ecc.android.sdk.model.SeedPhrase
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -150,9 +151,10 @@ class RestoreSeedVM(
                             word.copy(isError = !seedValidations[index])
                         }
             ),
-        onBack = {
+        onBack = back@{
+            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return@back
             viewModelScope.launch {
-                if (navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) clearSeed()
+                if (navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }) clearSeed()
             }
         },
         pasteButton =
@@ -165,11 +167,14 @@ class RestoreSeedVM(
             IconButtonState(
                 icon = R.drawable.ic_help,
                 contentDescription = stringRes(DesignR.string.accessibility_recovery_phrase_help),
-                onClick = {
+                onClick = help@{
+                    val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return@help
                     viewModelScope.launch {
-                        navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(SeedInfo)) }
+                        navigationRouter.commitFrom(sourceEntryId, ownsVisit) {
+                            NavigationCommand.Forward(listOf(SeedInfo))
+                        }
                     }
-                }
+                },
             ),
         nextButton =
             ButtonState(
@@ -194,12 +199,13 @@ class RestoreSeedVM(
     }
 
     private fun onNextClicked() {
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return
         viewModelScope.launch {
             if (pasteError.value || !ownsWalletSetup) return@launch
             val input = enteredWords
             val seed = validateSeed(input) ?: return@launch
             navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
-                ownsWalletSetup && !pasteError.value && enteredWords == input
+                ownsVisit() && ownsWalletSetup && !pasteError.value && enteredWords == input
             }) {
                 NavigationCommand.Forward(listOf(RestoreHeight(restoreSession.start(seed))))
             }

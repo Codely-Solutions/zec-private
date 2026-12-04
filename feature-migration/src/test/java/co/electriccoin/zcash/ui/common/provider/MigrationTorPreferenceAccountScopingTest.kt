@@ -254,7 +254,11 @@ private class FakeAccountDataSource(
         birthday: BlockHeight?
     ): cash.z.ecc.android.sdk.model.Account = error("unsupported")
 
-    override suspend fun requestNextShieldedAddress(requireFresh: Boolean, account: WalletAccount?): String =
+    override suspend fun requestNextShieldedAddress(
+        requireFresh: Boolean,
+        account: WalletAccount?,
+        canRotate: (() -> Boolean)?,
+    ): String =
         error("unsupported")
 
     override suspend fun deleteAccountIfAuthorized(account: WalletAccount, beforeDelete: () -> Boolean): Boolean =

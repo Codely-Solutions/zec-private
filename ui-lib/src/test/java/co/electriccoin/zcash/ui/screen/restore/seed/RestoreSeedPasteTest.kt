@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.bip39.Mnemonics
 import cash.z.ecc.android.sdk.model.SeedPhrase
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.CustomNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -201,17 +202,18 @@ class RestoreSeedPasteTest {
     }
 
     @Test
-    fun staleSeedEntryCannotNavigateOrClearAStillUsableDraft() = runVmTest {
+    fun anInterruptedVisitCannotNavigateOrClearTheReturningSeedDraft() = runVmTest {
         val origin = mockk<NavBackStackEntry> { every { id } returns "seed-form" }
-        val replacement = mockk<NavBackStackEntry> { every { id } returns "other-entry" }
         val router = NavigationRouterImpl()
+        val entry = ActiveNavigationEntry(origin.id, route = null)
+        val host = router.registerEntryObserver()
+        host.update(entry)
         val vm = RestoreSeedVM(router, validate, readClipboard, clearClipboard, sourceEntryId = origin.id)
             .also { viewModels += it }
-        var active = replacement
         val received = mutableListOf<NavigationCommand>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
             router.observePipeline().collect { queued ->
-                val owned = assertIs<CustomNavigationCommand>(queued).block(active) as? NavigationCommand.ForEntry
+                val owned = assertIs<CustomNavigationCommand>(queued).block(origin) as? NavigationCommand.ForEntry
                 if (owned != null) {
                     received.add(assertNotNull(owned.buildCommand()))
                     owned.acknowledge(true)
@@ -224,11 +226,12 @@ class RestoreSeedPasteTest {
         state.onBack()
         assertNotNull(state.dialogButton).onClick()
         assertNotNull(state.nextButton).onClick()
+        host.update(entry.copy(hostResumed = false))
+        host.update(entry)
         runCurrent()
         assertTrue(received.isEmpty())
         assertEquals(words, assertNotNull(vm.state.value).seed.values.map { it.innerState.value })
 
-        active = origin
         assertNotNull(state.nextButton).onClick()
         runCurrent()
         val height = assertIs<RestoreHeight>(assertIs<NavigationCommand.Forward>(received.single()).routes.single())

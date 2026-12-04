@@ -4,11 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.di.koinActivityViewModel
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
@@ -33,7 +35,9 @@ internal fun WrapScanKeystonePCZTRequest(args: ScanKeystonePCZTRequest, sourceEn
     val synchronizer = walletViewModel.synchronizer.collectAsStateWithLifecycle().value
     val scope = rememberCoroutineScope()
     val viewModel = koinViewModel<ScanKeystonePCZTViewModel> { parametersOf(sourceEntryId) }
-    KeystoneSignatureScanner(args, viewModel, synchronizer != null) {
+    val activeEntry by navigationRouter.activeEntry.collectAsStateWithLifecycle()
+    val scanVisit = activeEntry?.takeIf { it.id == sourceEntryId && it.hostResumed }
+    KeystoneSignatureScanner(args, viewModel, synchronizer != null && scanVisit != null, scanVisit) {
         scope.launch { navigationRouter.commitFrom(sourceEntryId, viewModel::canLeave) { NavigationCommand.Back } }
     }
 }
@@ -43,6 +47,7 @@ internal fun KeystoneSignatureScanner(
     args: ScanKeystonePCZTRequest,
     viewModel: ScanKeystonePCZTViewModel,
     synchronizerReady: Boolean,
+    scanVisit: ActiveNavigationEntry? = null,
     goBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -68,28 +73,30 @@ internal fun KeystoneSignatureScanner(
     } else if (!synchronizerReady) {
         CircularScreenProgressIndicator()
     } else {
-        ScanKeystoneView(
-            snackbarHostState = snackbarHostState,
-            onBack = goBack,
-            onScan = {
-                viewModel.onScanned(it, args)
-            },
-            onOpenSettings = {
-                runCatching {
-                    context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
-                }.onFailure {
-                    // This case should not really happen, as the Settings app should be available on every
-                    // Android device, but rather handle it.
-                    scope.launch {
-                        snackbarHostState.showSnackbar(
-                            message = context.getString(R.string.scan_settings_open_failed)
-                        )
+        key(scanVisit?.foregroundActivation) {
+            ScanKeystoneView(
+                snackbarHostState = snackbarHostState,
+                onBack = goBack,
+                onScan = {
+                    viewModel.onScanned(it, args, scanVisit)
+                },
+                onOpenSettings = {
+                    runCatching {
+                        context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
+                    }.onFailure {
+                        // This case should not really happen, as the Settings app should be available on every
+                        // Android device, but rather handle it.
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                message = context.getString(R.string.scan_settings_open_failed)
+                            )
+                        }
                     }
-                }
-            },
-            onScanStateChange = {},
-            validationResult = validationState,
-            state = state,
-        )
+                },
+                onScanStateChange = {},
+                validationResult = validationState,
+                state = state,
+            )
+        }
     }
 }

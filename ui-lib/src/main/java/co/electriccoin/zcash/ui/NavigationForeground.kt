@@ -17,6 +17,13 @@ fun NavigationRouter.isAtActivation(origin: ActiveNavigationEntry?, continuousFo
         else it.routeActivation == origin.routeActivation
     } == true
 
+/** Captures a user action before it queues work for the current foreground visit. */
+internal fun NavigationRouter.captureForegroundAction(sourceEntryId: String?): (() -> Boolean)? {
+    if (sourceEntryId == null) return { true }
+    val entry = activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
+    return entry?.let { origin -> { isAtActivation(origin, continuousForeground = true) } }
+}
+
 /** Keeps a wallet action with its original unlocked foreground visit. */
 fun NavigationRouter.captureWalletScreenAction(
     sourceEntryId: String?,

@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.scankeystone.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.isAtActivation
@@ -76,11 +77,11 @@ internal class ScanKeystonePCZTViewModel(
         }
     }
 
-    fun onScanned(result: String, args: ScanKeystonePCZTRequest): Job {
-        val origin = navigationRouter?.activeEntry?.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
+    fun onScanned(result: String, args: ScanKeystonePCZTRequest, origin: ActiveNavigationEntry? = null): Job {
         val ownsVisit = {
             sourceEntryId == null ||
-                (origin != null && navigationRouter.isAtActivation(origin, continuousForeground = true))
+                (origin != null && origin.id == sourceEntryId && origin.hostResumed &&
+                    navigationRouter?.isAtActivation(origin, continuousForeground = true) == true)
         }
         val permits = { ownsVisit() && canLeave() && canScan(args) }
         return viewModelScope.launch {

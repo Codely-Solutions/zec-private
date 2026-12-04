@@ -10,6 +10,7 @@ import cash.z.ecc.android.sdk.SdkSynchronizer
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.BlockHeight
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.CustomNavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -360,6 +361,8 @@ class RestoreHeightBoundaryReviewTest {
         val origin = mockk<NavBackStackEntry> { every { id } returns "restore-picker" }
         val replacement = mockk<NavBackStackEntry> { every { id } returns "next-screen" }
         val scoped = NavigationRouterImpl()
+        val observer = scoped.registerEntryObserver()
+        observer.update(ActiveNavigationEntry(origin.id, route = null))
         val vm = RestoreDateVM(RestoreDateArgs("session"), scoped, mockk(), errorMapper, origin.id)
         val current = MutableStateFlow(origin)
         val routes = mutableListOf<NavigationCommand>()
@@ -380,10 +383,12 @@ class RestoreHeightBoundaryReviewTest {
             help.onClick()
             runCurrent()
             current.value = replacement
+            observer.update(ActiveNavigationEntry(replacement.id, route = null))
             dispatch.complete(Unit)
             runCurrent()
             assertTrue(routes.isEmpty())
             current.value = origin
+            observer.update(ActiveNavigationEntry(origin.id, route = null))
             help.onClick()
             runCurrent()
             val expected: NavigationCommand = NavigationCommand.Forward(listOf(SeedInfo))
@@ -397,6 +402,8 @@ class RestoreHeightBoundaryReviewTest {
         val replacement = mockk<NavBackStackEntry> { every { id } returns "other-entry" }
         val current = MutableStateFlow(replacement)
         val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        observer.update(ActiveNavigationEntry(replacement.id, route = null))
         val manual = RestoreHeightVM(RestoreHeight("session"), router, origin.id)
         val estimated = RestoreEstimationVM(RestoreEstimationArgs("session", target), router, mockk(), origin.id)
         val routes = mutableListOf<NavigationCommand>()
@@ -422,6 +429,7 @@ class RestoreHeightBoundaryReviewTest {
             assertEquals(0, cancellations)
 
             current.value = origin
+            observer.update(ActiveNavigationEntry(origin.id, route = null))
             assertNotNull(manual.state.value.secondaryButton).onClick()
             estimated.state.value.primaryButton.onClick()
             manual.close { cancellations++ }

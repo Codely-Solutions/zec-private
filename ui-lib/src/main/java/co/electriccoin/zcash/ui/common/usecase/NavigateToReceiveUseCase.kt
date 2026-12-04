@@ -13,8 +13,9 @@ class NavigateToReceiveUseCase(
     suspend operator fun invoke(sourceEntryId: String? = null, canNavigate: () -> Boolean = { true }) {
         if (!canNavigate()) return
         val canUseAccount = accountDataSource.captureFundingAccount(sourceEntryId)
-        accountDataSource.requestNextShieldedAddress()
-        navigationRouter.commitFrom(sourceEntryId, { canNavigate() && canUseAccount() }) {
+        val ownsRequest = { canNavigate() && canUseAccount() }
+        accountDataSource.requestNextShieldedAddress(canRotate = ownsRequest.takeIf { sourceEntryId != null })
+        navigationRouter.commitFrom(sourceEntryId, ownsRequest) {
             NavigationCommand.Forward(listOf(ReceiveArgs))
         }
     }

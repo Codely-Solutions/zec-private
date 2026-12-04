@@ -46,7 +46,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -148,7 +150,11 @@ interface AccountDataSource {
      * A best-effort request uses the selected account if it is ready, or returns null while it
      * loads. A strict request throws when it cannot obtain a fresh address from the requested account.
      */
-    suspend fun requestNextShieldedAddress(requireFresh: Boolean = false, account: WalletAccount? = null): String?
+    suspend fun requestNextShieldedAddress(
+        requireFresh: Boolean = false,
+        account: WalletAccount? = null,
+        canRotate: (() -> Boolean)? = null,
+    ): String?
 
     suspend fun deleteAccountIfAuthorized(account: WalletAccount, beforeDelete: () -> Boolean): Boolean
 
@@ -463,27 +469,36 @@ class AccountDataSourceImpl(
             throw ViewOnlyAccountImportException()
         }
 
-    override suspend fun requestNextShieldedAddress(requireFresh: Boolean, account: WalletAccount?): String? {
+    override suspend fun requestNextShieldedAddress(
+        requireFresh: Boolean,
+        account: WalletAccount?,
+        canRotate: (() -> Boolean)?,
+    ): String? {
+        if (canRotate?.invoke() == false) return null
         val requestedAccount = account ?: allAccounts.value?.firstOrNull { it.isSelected }
-        val address = requestedAccount?.let { rotateShieldedAddress(it) }
-        return address ?: if (requireFresh) {
-            throw FreshShieldedAddressUnavailableException()
-        } else {
-            requestedAccount?.unifiedAddress
+        val address = requestedAccount?.let { rotateShieldedAddress(it, canRotate) }
+        return when {
+            canRotate?.invoke() == false -> null
+            address != null -> address
+            requireFresh -> throw FreshShieldedAddressUnavailableException()
+            else -> requestedAccount?.unifiedAddress
         }
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private suspend fun rotateShieldedAddress(account: WalletAccount): String? {
-        val responseChannel = Channel<String>(1)
+    private suspend fun rotateShieldedAddress(account: WalletAccount, canRotate: (() -> Boolean)?): String? {
+        val responseChannel = Channel<String?>(1)
         log("requesting a fresh shielded address")
         return try {
             withTimeoutOrNull(ADDRESS_REQUEST_TIMEOUT) {
-                requestNextShieldedAddressChannel.emit(AddressRequest(account.sdkAccount.accountUuid, responseChannel))
-                responseChannel.receive()
+                val caller = currentCoroutineContext()
+                val permits = { canRotate == null || (caller.isActive && canRotate()) }
+                val request = AddressRequest(account.sdkAccount.accountUuid, responseChannel, permits)
+                requestNextShieldedAddressChannel.emit(request)
+                Result.success(responseChannel.receive())
             }.also {
                 if (it == null) log("timed out waiting for a shielded address")
-            }
+            }?.getOrNull()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -723,19 +738,20 @@ class AccountDataSourceImpl(
             launch {
                 requestNextShieldedAddressChannel
                     .filter { it.accountUuid == sdkAccount.accountUuid }
-                    .collect {
+                    .collect { request ->
                         val address =
                             try {
-                                rotateAddress()
+                                if (request.permits()) rotateAddress() else null
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                it.responseChannel.close(e)
+                                request.responseChannel.close(e)
                                 throw e
                             }
-                        send(address)
-                        it.responseChannel.trySend(address)
-                        it.responseChannel.close()
+                        val currentAddress = address?.takeIf { request.permits() }
+                        if (currentAddress != null) send(currentAddress)
+                        request.responseChannel.trySend(currentAddress)
+                        request.responseChannel.close()
                     }
             }
 
@@ -791,7 +807,8 @@ class AccountDataSourceImpl(
 
 private data class AddressRequest(
     val accountUuid: AccountUuid,
-    val responseChannel: Channel<String>
+    val responseChannel: Channel<String?>,
+    val permits: () -> Boolean,
 )
 
 /**
