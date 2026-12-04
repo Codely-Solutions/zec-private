@@ -156,8 +156,11 @@ class ContactGiftCardLinkRefusalTest {
     }
 
     @Test
-    fun renamingAnExplicitZecContactPreservesItsStoredChain() = runTest {
-        val original = existing.copy(contact = existing.contact.copy(chain = "ZEC"), blockchain = zcash)
+    fun editsToAnExplicitZecContactPreserveItsStoredChain() = runTest {
+        val original = existing.copy(
+            contact = existing.contact.copy(chain = "ZEC"),
+            blockchain = zcash.copy(chainTicker = "ZEC"),
+        )
         val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns original }
         val update = mockk<UpdateABContactUseCase> {
             coEvery { this@mockk(any(), any(), any(), any()) } returns ABContactSaveResult.Saved
@@ -171,6 +174,14 @@ class ContactGiftCardLinkRefusalTest {
         runCurrent()
 
         coVerify(exactly = 1) { update(original, "Renamed", original.address, "ZEC") }
+
+        state().walletAddress.onValueChange("u1changed")
+        runCurrent()
+        assertTrue(state().positiveButton.isEnabled)
+        state().positiveButton.onClick()
+        runCurrent()
+
+        coVerify(exactly = 1) { update(original, "Renamed", "u1changed", "ZEC") }
     }
 
     @Test

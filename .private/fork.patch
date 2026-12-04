@@ -79071,7 +79071,7 @@ index f4e6f63b7..df4a8cd63 100644
 +
 +sealed interface UpdateABContactTarget
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
-index cf8c8cf1c..0f4e8006e 100644
+index cf8c8cf1c..26f7789a1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
@@ -79146,7 +79146,7 @@ index cf8c8cf1c..0f4e8006e 100644
 +        if (!isUpdatingContact.value && !isDeletingContact.value) navigationRouter.back()
 +    }
 @@ -280,0 +305,5 @@ class UpdateGenericABContactVM(
-+                val chain = if (selectedBlockchain == original.blockchain) {
++                val chain = if (original.contact.chain.equals(selectedBlockchain.chainTicker, ignoreCase = true)) {
 +                    original.contact.chain
 +                } else {
 +                    selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
@@ -132236,7 +132236,7 @@ index 34f86a64f..f6bcbba8c 100644
 @@ -473,0 +701 @@ class HWEnrollmentVMTest {
 +            reportAccess = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
-index 514e2b2bc..42202cded 100644
+index 514e2b2bc..77286aa4f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 @@ -6,0 +7 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -132254,7 +132254,7 @@ index 514e2b2bc..42202cded 100644
 @@ -117 +123 @@ class ContactGiftCardLinkRefusalTest {
 -            verify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
 +            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-@@ -124 +130,54 @@ class ContactGiftCardLinkRefusalTest {
+@@ -124 +130,65 @@ class ContactGiftCardLinkRefusalTest {
 -                mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any(), any()) } returns existing }
 +                mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
 +            val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), getContact)
@@ -132285,8 +132285,11 @@ index 514e2b2bc..42202cded 100644
 +    }
 +
 +    @Test
-+    fun renamingAnExplicitZecContactPreservesItsStoredChain() = runTest {
-+        val original = existing.copy(contact = existing.contact.copy(chain = "ZEC"), blockchain = zcash)
++    fun editsToAnExplicitZecContactPreserveItsStoredChain() = runTest {
++        val original = existing.copy(
++            contact = existing.contact.copy(chain = "ZEC"),
++            blockchain = zcash.copy(chainTicker = "ZEC"),
++        )
 +        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns original }
 +        val update = mockk<UpdateABContactUseCase> {
 +            coEvery { this@mockk(any(), any(), any(), any()) } returns ABContactSaveResult.Saved
@@ -132300,6 +132303,14 @@ index 514e2b2bc..42202cded 100644
 +        runCurrent()
 +
 +        coVerify(exactly = 1) { update(original, "Renamed", original.address, "ZEC") }
++
++        state().walletAddress.onValueChange("u1changed")
++        runCurrent()
++        assertTrue(state().positiveButton.isEnabled)
++        state().positiveButton.onClick()
++        runCurrent()
++
++        coVerify(exactly = 1) { update(original, "Renamed", "u1changed", "ZEC") }
 +    }
 +
 +    @Test
@@ -132310,31 +132321,31 @@ index 514e2b2bc..42202cded 100644
 +                allowWrite.await()
 +                throw IOException("Synthetic contact write failure")
 +            }
-@@ -126 +185,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -126 +196,2 @@ class ContactGiftCardLinkRefusalTest {
 -                UpdateGenericABContactVM(
 +                AddGenericABContactVM(
 +                    args = AddGenericABContactArgs(address = null),
-@@ -128 +188,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -128 +199,2 @@ class ContactGiftCardLinkRefusalTest {
 -                    args = UpdateGenericABContactArgs(address = existing.address, chain = null),
 +                    validateZashiABContactAddress = validateZashiAddress,
 +                    validateSwapABContactAddress = validateSwapAddress,
-@@ -130,3 +191 @@ class ContactGiftCardLinkRefusalTest {
+@@ -130,3 +202 @@ class ContactGiftCardLinkRefusalTest {
 -                    updateContact = UpdateABContactUseCase(addressBookRepository, navigationRouter),
 -                    deleteContact = mockk<DeleteABContactUseCase>(relaxed = true),
 -                    getContactByAddress = getContact,
 +                    saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter),
-@@ -134,3 +193 @@ class ContactGiftCardLinkRefusalTest {
+@@ -134,3 +204 @@ class ContactGiftCardLinkRefusalTest {
 -                    navigateToSelectSwapBlockchain = mockk<NavigateToSelectSwapBlockchainUseCase>(relaxed = true),
 -                    validateZashiABContactAddress = validateZashiAddress,
 -                    validateSwapABContactAddress = validateSwapAddress
 +                    navigateToSelectSwapBlockchain = mockk(relaxed = true)
-@@ -139 +196,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -139 +207,2 @@ class ContactGiftCardLinkRefusalTest {
 -            state().walletAddress.onValueChange(GiftCardSecretFixture.LINK)
 +            state().walletAddress.onValueChange("synthetic-destination")
 +            state().contactName.onValueChange("Synthetic")
-@@ -141 +198,0 @@ class ContactGiftCardLinkRefusalTest {
+@@ -141 +209,0 @@ class ContactGiftCardLinkRefusalTest {
 -
-@@ -145,2 +202,15 @@ class ContactGiftCardLinkRefusalTest {
+@@ -145,2 +213,15 @@ class ContactGiftCardLinkRefusalTest {
 -            assertRefused(state())
 -            verify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
 +            assertTrue(state().positiveButton.isLoading)
@@ -132352,7 +132363,7 @@ index 514e2b2bc..42202cded 100644
 +            state().positiveButton.onClick()
 +            runCurrent()
 +            verify(exactly = 1) { navigationRouter.back() }
-@@ -155,0 +226,17 @@ class ContactGiftCardLinkRefusalTest {
+@@ -155,0 +237,17 @@ class ContactGiftCardLinkRefusalTest {
 +    private fun editor(
 +        args: UpdateABContactTarget,
 +        lookup: GetABContactByIdUseCase,

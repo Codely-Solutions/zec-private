@@ -302,7 +302,7 @@ class UpdateGenericABContactVM(
             originalContact.value?.let { original ->
                 isUpdatingContact.update { true }
                 val address = contactAddress.value
-                val chain = if (selectedBlockchain == original.blockchain) {
+                val chain = if (original.contact.chain.equals(selectedBlockchain.chainTicker, ignoreCase = true)) {
                     original.contact.chain
                 } else {
                     selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
