@@ -9,7 +9,7 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -182,7 +182,8 @@ class RequestVM(
                             },
                         walletAddress = walletAddress,
                         request = draft,
-                        onQrCodeShare = { _, _, uri ->
+                        onQrCodeShare = share@{ _, _, uri ->
+                            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return@share
                             val permitted = {
                                 appAccessSession.permits(grant) && recipient.isCurrent() &&
                                     step.value === currentStep && uri.isNotBlank() &&
@@ -190,7 +191,7 @@ class RequestVM(
                                     uri == draft.qrCodeState.requestUri
                             }
                             viewModelScope.launch {
-                                if (!permitted()) return@launch
+                                if (!ownsVisit() || !permitted()) return@launch
                                 shareQR(
                                     qrData = uri,
                                     shareText = stringRes(R.string.request_qr_code_share_chooser_text, CURRENCY_TICKER),
@@ -203,10 +204,7 @@ class RequestVM(
                                         } else {
                                             R.drawable.ic_zec_qr_shielded
                                         },
-                                    isAllowed = {
-                                        navigationRouter.isForegroundAtEntry(sourceEntryId) &&
-                                            permitted()
-                                    },
+                                    isAllowed = { ownsVisit() && permitted() },
                                 )
                             }
                         },

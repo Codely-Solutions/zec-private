@@ -121,7 +121,7 @@ class QrCodeVMTest {
         }
 
     @Test
-    fun stagedReceiveQrRequiresTheDisplayedPayloadOriginalGrantAndLiveEntry() = runTest(dispatcher) {
+    fun stagedReceiveQrRequiresTheDisplayedPayloadAndContinuousForegroundVisit() = runTest(dispatcher) {
         val access = AppAccessSession().apply { unlock() }
         val router = FakeNavigationRouter()
         router.activeEntry.value = ActiveNavigationEntry("receive-qr", null)
@@ -132,10 +132,7 @@ class QrCodeVMTest {
                 assertTrue(allowed())
                 router.activeEntry.value = ActiveNavigationEntry("external-scanner", null)
                 assertFalse(allowed())
-                router.activeEntry.value = ActiveNavigationEntry("receive-qr", null)
-                assertTrue(allowed())
-                access.lock()
-                access.unlock()
+                router.activeEntry.value = ActiveNavigationEntry("receive-qr", null, foregroundActivation = 1)
                 assertFalse(allowed())
                 false
             }

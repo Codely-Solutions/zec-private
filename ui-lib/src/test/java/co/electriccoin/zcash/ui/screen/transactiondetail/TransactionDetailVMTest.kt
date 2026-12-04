@@ -567,12 +567,12 @@ class TransactionDetailVMTest {
             val label = if (hasAmount) R.string.private_provider_output else R.string.private_quoted_output
             val fiat = expectedUsd?.let { stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol) }
             assertEquals(destination.chainName + stringRes(" · ") + stringRes(label), output.chain)
-            assertEquals(fiat ?: stringRes(""), output.fiatAmount)
+            assertEquals(fiat, output.fiatAmount)
             if (!hasAmount) {
                 val sparse = SwapQuoteStatusData(status = status, isLoading = false, savedMetadata = saved)
                 val legacy = assertIs<SendSwapState>(state(data(sent, saved, sparse)).info).quoteHeader.to
                 assertEquals(stringResByNumber(saved.amountOutFormatted), legacy?.amount)
-                assertEquals(stringRes(""), legacy?.fiatAmount)
+                assertNull(legacy?.fiatAmount)
             }
         }
     }
@@ -589,8 +589,11 @@ class TransactionDetailVMTest {
                 val input = assertNotNull(assertIs<SendSwapState>(detail.info).quoteHeader.from)
                 val inputNumber = (input.amount as StringResource.ByNumber).number as BigDecimal
                 assertEquals(0, BigDecimal(amount).compareTo(inputNumber), "$mode $fields")
-                assertEquals(usd?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), FiatCurrency.USD.symbol) }
-                    ?: stringRes(""), input.fiatAmount, "$mode $fields")
+                assertEquals(
+                    usd?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), FiatCurrency.USD.symbol) },
+                    input.fiatAmount,
+                    "$mode $fields",
+                )
                 if (status.executedAmountIn == null) {
                     val retained = saved.copy(executedAmountOut = BigDecimal("0.9"))
                     val sparse = SwapQuoteStatusData(status = status, isLoading = false, savedMetadata = retained)

@@ -138,8 +138,8 @@ class NearSwapQuoteStatusTest {
         val output = assertNotNull(header.to)
         assertEquals(stringResByNumber(status.quotedAmountIn), input.amount)
         assertEquals(stringResByNumber(status.quotedAmountOut), output.amount)
-        assertEquals(stringRes(""), input.fiatAmount)
-        assertEquals(stringRes(""), output.fiatAmount)
+        assertNull(input.fiatAmount)
+        assertNull(output.fiatAmount)
     }
 
     @Test
@@ -168,7 +168,7 @@ class NearSwapQuoteStatusTest {
                 val fiat = usd?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), FiatCurrency.USD.symbol) }
                 assertEquals(stringResByNumber(BigDecimal(amount)), output.amount, details)
                 assertEquals(status.destinationAsset.chainName + stringRes(" · ") + stringRes(label), output.chain)
-                assertEquals(fiat ?: stringRes(""), output.fiatAmount, details)
+                assertEquals(fiat, output.fiatAmount, details)
             }
         } finally {
             unmockkObject(FiatCurrency.USD)
@@ -193,7 +193,7 @@ class NearSwapQuoteStatusTest {
                 )
                 val input = assertNotNull(header.from)
                 val output = assertNotNull(header.to)
-                val display = expected?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), "$") } ?: stringRes("")
+                val display = expected?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), "$") }
                 assertEquals(stringResByNumber(BigDecimal("0.8")), input.amount)
                 assertEquals(stringResByNumber(BigDecimal("2.300001")), output.amount)
                 assertEquals(display, input.fiatAmount, "input fiat $observed")
@@ -394,8 +394,8 @@ class NearSwapQuoteStatusTest {
             assertEquals(stringResByNumber(assertNotNull(swap.executedAmountOut)), to.amount)
             assertNull(swap.amountInUsd)
             assertNull(swap.amountOutUsd)
-            assertEquals(stringRes(""), from.fiatAmount)
-            assertEquals(stringRes(""), to.fiatAmount)
+            assertNull(from.fiatAmount)
+            assertNull(to.fiatAmount)
         }
     }
 
@@ -413,8 +413,8 @@ class NearSwapQuoteStatusTest {
         assertEquals(BigDecimal("1.500000"), observed.amountOutFormatted)
         assertNull(observed.amountInUsd)
         assertNull(observed.amountOutUsd)
-        assertEquals(stringRes(""), assertNotNull(header.from).fiatAmount)
-        assertEquals(stringRes(""), assertNotNull(header.to).fiatAmount)
+        assertNull(assertNotNull(header.from).fiatAmount)
+        assertNull(assertNotNull(header.to).fiatAmount)
         assertEquals(BigDecimal("10"), original.amountInUsd)
         assertEquals(BigDecimal("10"), original.amountOutUsd)
     }

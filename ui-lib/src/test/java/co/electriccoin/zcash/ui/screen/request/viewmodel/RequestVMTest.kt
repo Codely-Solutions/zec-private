@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.request.viewmodel
 import android.app.Application
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -164,6 +165,30 @@ class RequestVMTest {
         coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
     }
 
+    @Test
+    fun aNewForegroundVisitCannotLaunchThePreviousRequestShare() = runTest {
+        val original = ActiveNavigationEntry("request", null)
+        val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(original)
+        val router = mockk<NavigationRouter> { every { this@mockk.activeEntry } returns activeEntry }
+        val share = mockk<ShareQRUseCase> {
+            coEvery { this@mockk(any(), any(), any(), any(), any(), any()) } coAnswers {
+                val permitted = arg<() -> Boolean>(5)
+                assertTrue(permitted())
+                activeEntry.value = original.copy(hostResumed = false)
+                assertFalse(permitted())
+                activeEntry.value = original.copy(foregroundActivation = 1)
+                assertFalse(permitted())
+                false
+            }
+        }
+        val vm = startedRequest(EditAccountFixtures.zodl(), share, router = router, sourceEntryId = original.id)
+        assertIs<RequestState.Memo>(vm.state.value).onDone()
+        val ready = assertIs<RequestState.QrCode>(vm.state.value)
+        ready.onQrCodeShare(mockk(), 1, ready.request.qrCodeState.requestUri)
+
+        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
+    }
+
     /** The icon of [account]'s memo stage, reached from the amount stage of a shielded request. */
     private fun TestScope.memoIcon(account: WalletAccount): ImageResource =
         assertIs<RequestState.Memo>(startedRequest(account).state.value).icon
@@ -175,6 +200,7 @@ class RequestVMTest {
         accounts: Flow<WalletAccount?> = flowOf(account),
         encode: (String) -> String = { "zcash:fixture" },
         router: NavigationRouter = mockk(relaxed = true),
+        sourceEntryId: String? = null,
     ): RequestVM {
         val vm =
             RequestVM(
@@ -197,6 +223,7 @@ class RequestVMTest {
                 observeAccountIcon = AccountIconFixtures.useCase(allMetadata),
                 appAccessSession = access,
                 walletWriteAccess = WalletWriteAccess(),
+                sourceEntryId = sourceEntryId,
             )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
 

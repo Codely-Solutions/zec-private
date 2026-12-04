@@ -84510,13 +84510,13 @@ index 55f3c15dd..2b82ea13b 100644
 -        val onBack: () -> Unit,
 +        override val onBack: () -> Unit,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVM.kt
-index 43d1fbbc0..ecd618765 100644
+index 43d1fbbc0..84f4cda3c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVM.kt
 @@ -6 +5,0 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 -import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 @@ -7,0 +7 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.isForegroundAtEntry
++import co.electriccoin.zcash.ui.captureForegroundAction
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -84561,7 +84561,7 @@ index 43d1fbbc0..ecd618765 100644
 +                            current?.sdkAccount?.accountUuid == account.sdkAccount.accountUuid &&
 +                            current.receiveAddress(addressType) == address && address == walletAddress.address
 +                    }
-@@ -50,7 +64,2 @@ class QrCodeVM(
+@@ -50,7 +64,3 @@ class QrCodeVM(
 -                        formatterAddress =
 -                            stringResByAddress(
 -                                walletAddress.address,
@@ -84570,23 +84570,21 @@ index 43d1fbbc0..ecd618765 100644
 -                        onAddressCopy = { address -> onAddressCopyClick(address) },
 -                        onQrCodeShare = {
 +                        onAddressCopy = { address -> if (permitted(address)) copyToClipboard(address) },
-+                        onQrCodeShare = { address ->
-@@ -57,0 +67 @@ class QrCodeVM(
-+                                if (!permitted(address)) return@launch
-@@ -59 +69 @@ class QrCodeVM(
++                        onQrCodeShare = share@{ address ->
++                            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return@share
+@@ -57,0 +68 @@ class QrCodeVM(
++                                if (!ownsVisit() || !permitted(address)) return@launch
+@@ -59 +70 @@ class QrCodeVM(
 -                                    qrData = it,
 +                                    qrData = address,
-@@ -68,0 +79,4 @@ class QrCodeVM(
-+                                    isAllowed = {
-+                                        navigationRouter.isForegroundAtEntry(sourceEntryId) &&
-+                                            permitted(address)
-+                                    },
-@@ -78,2 +92,2 @@ class QrCodeVM(
+@@ -68,0 +80 @@ class QrCodeVM(
++                                    isAllowed = { ownsVisit() && permitted(address) },
+@@ -78,2 +90,2 @@ class QrCodeVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 -                initialValue = QrCodeState.Loading
 +                started = SharingStarted.Eagerly,
 +                initialValue = loading
-@@ -120 +133,0 @@ class QrCodeVM(
+@@ -120 +131,0 @@ class QrCodeVM(
 -    private fun onAddressCopyClick(address: String) = copyToClipboard(address)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
 index cc8d96654..3dc983ea4 100644
@@ -85956,13 +85954,13 @@ index 6b8fdedf6..b672fae2a 100644
 -                    enabled = state.request.amountState.isValid == true,
 +                    enabled = state.canContinue,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
-index d088550af..c69b7f0b1 100644
+index d088550af..0d2afeb69 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 @@ -5,0 +6 @@ import androidx.lifecycle.viewModelScope
 +import cash.z.ecc.android.sdk.model.AccountUuid
 @@ -10,0 +12 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.isForegroundAtEntry
++import co.electriccoin.zcash.ui.captureForegroundAction
 @@ -11,0 +14,2 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -86062,41 +86060,40 @@ index d088550af..c69b7f0b1 100644
 +                            }
 +                        },
 +                        onBack = { if (step.value === currentStep) onBack() },
-@@ -140 +184 @@ class RequestVM(
+@@ -140,2 +184,9 @@ class RequestVM(
 -                        request = request,
+-                        onQrCodeShare = { _, _, uri ->
 +                        request = draft,
-@@ -141,0 +186,6 @@ class RequestVM(
++                        onQrCodeShare = share@{ _, _, uri ->
++                            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return@share
 +                            val permitted = {
 +                                appAccessSession.permits(grant) && recipient.isCurrent() &&
 +                                    step.value === currentStep && uri.isNotBlank() &&
 +                                    request.value.qrCodeState === draft.qrCodeState &&
 +                                    uri == draft.qrCodeState.requestUri
 +                            }
-@@ -142,0 +193 @@ class RequestVM(
-+                                if (!permitted()) return@launch
-@@ -154 +205,5 @@ class RequestVM(
+@@ -142,0 +194 @@ class RequestVM(
++                                if (!ownsVisit() || !permitted()) return@launch
+@@ -154 +206,2 @@ class RequestVM(
 -                                        }
 +                                        },
-+                                    isAllowed = {
-+                                        navigationRouter.isForegroundAtEntry(sourceEntryId) &&
-+                                            permitted()
-+                                    },
-@@ -158,2 +213,2 @@ class RequestVM(
++                                    isAllowed = { ownsVisit() && permitted() },
+@@ -158,2 +211,2 @@ class RequestVM(
 -                        onBack = ::onBack,
 -                        onClose = ::onClose,
 +                        onBack = { if (step.value === currentStep) onBack() },
 +                        onClose = { if (step.value === currentStep) onClose() },
-@@ -167 +222 @@ class RequestVM(
+@@ -167 +220 @@ class RequestVM(
 -            initialValue = RequestState.Loading
 +            initialValue = loadingState
-@@ -171 +226 @@ class RequestVM(
+@@ -171 +224 @@ class RequestVM(
 -        walletAddress: WalletAddress,
 +        recipient: Recipient,
-@@ -173 +228,2 @@ class RequestVM(
+@@ -173 +226,2 @@ class RequestVM(
 -        exchangeRateUsd: ExchangeRateState
 +        displayedAmount: AmountState,
 +        displayedZecAmount: BigDecimal?,
-@@ -175 +231,8 @@ class RequestVM(
+@@ -175 +229,8 @@ class RequestVM(
 -        when (walletAddress) {
 +        val amount = request.value.amountState
 +        val represented = displayedZecAmount ?: return
@@ -86106,16 +86103,16 @@ index d088550af..c69b7f0b1 100644
 +            RequestCurrency.FIAT -> represented.formatRequestZec(application)
 +        }
 +        when (recipient.address) {
-@@ -178 +241 @@ class RequestVM(
+@@ -178 +239 @@ class RequestVM(
 -                    walletAddress.address,
 +                    recipient,
-@@ -180 +243 @@ class RequestVM(
+@@ -180 +241 @@ class RequestVM(
 -                    resolveExchangeRateValue(exchangeRateUsd)
 +                    zecAmount
-@@ -185 +248 @@ class RequestVM(
+@@ -185 +246 @@ class RequestVM(
 -                onAmountDone(resolveExchangeRateValue(exchangeRateUsd))
 +                onAmountDone(zecAmount)
-@@ -194,10 +257,2 @@ class RequestVM(
+@@ -194,10 +255,2 @@ class RequestVM(
 -    private fun resolveExchangeRateValue(exchangeRateUsd: ExchangeRateState): FiatCurrencyConversion? =
 -        when (exchangeRateUsd) {
 -            is ExchangeRateState.Data -> {
@@ -86128,7 +86125,7 @@ index d088550af..c69b7f0b1 100644
 -            }
 +    private fun Recipient.isCurrent(): Boolean =
 +        selectedAccount.value?.sdkAccount?.accountUuid == owner && walletWriteAccess.permits(wallet)
-@@ -205,5 +260,12 @@ class RequestVM(
+@@ -205,5 +258,12 @@ class RequestVM(
 -            else -> {
 -                // Should not happen as the conversion rate related use cases should not be available
 -                Twig.error { "Unexpected screen state" }
@@ -86146,7 +86143,7 @@ index d088550af..c69b7f0b1 100644
 +            return (state as? ExchangeRateState.Data)?.let {
 +                it.copy(currencyConversion = conversion, isStale = it.isRateExpired())
 +            } ?: state
-@@ -210,0 +273,13 @@ class RequestVM(
+@@ -210,0 +271,13 @@ class RequestVM(
 +        val currency = amount.fiatCurrency
 +        val data = state as? ExchangeRateState.Data
 +            ?: ExchangeRateState.Data(isLoading = false, isRefreshEnabled = false, onRefresh = {})
@@ -86160,13 +86157,13 @@ index d088550af..c69b7f0b1 100644
 +            )
 +        }
 +    }
-@@ -212 +287,2 @@ class RequestVM(
+@@ -212 +285,2 @@ class RequestVM(
 -    private fun onAmount(conversion: FiatCurrencyConversion?, onAmount: OnAmount) {
 +    private fun onAmount(onAmount: OnAmount) {
 +        val conversion = currentConversion(request.value.amountState)
-@@ -234,0 +311 @@ class RequestVM(
+@@ -234,0 +309 @@ class RequestVM(
 +                                fiatCurrency = it.amountState.fiatCurrency,
-@@ -303,2 +380,6 @@ class RequestVM(
+@@ -303,2 +378,6 @@ class RequestVM(
 -        // Check for max Zcash supply
 -        return newAmount.amount
 +        val boundAmount = newAmount.copy(fiatCurrency = request.value.amountState.fiatCurrency)
@@ -86175,27 +86172,27 @@ index d088550af..c69b7f0b1 100644
 +            (conversion == null || conversion.fiatCurrency != boundAmount.fiatCurrency)
 +        ) return boundAmount
 +        return boundAmount.amount
-@@ -314 +395 @@ class RequestVM(
+@@ -314 +393 @@ class RequestVM(
 -                    newAmount.copy(amount = request.value.amountState.amount)
 +                    boundAmount.copy(amount = request.value.amountState.amount)
-@@ -316 +397 @@ class RequestVM(
+@@ -316 +395 @@ class RequestVM(
 -                    newAmount
 +                    boundAmount
-@@ -318 +399 @@ class RequestVM(
+@@ -318 +397 @@ class RequestVM(
 -            } ?: newAmount
 +            } ?: boundAmount
-@@ -322 +403 @@ class RequestVM(
+@@ -322 +401 @@ class RequestVM(
 -        when (stage.value) {
 +        when (step.value.stage) {
-@@ -328 +409 @@ class RequestVM(
+@@ -328 +407 @@ class RequestVM(
 -                stage.update { RequestStage.AMOUNT }
 +                step.value = Step(RequestStage.AMOUNT)
-@@ -333,2 +414,2 @@ class RequestVM(
+@@ -333,2 +412,2 @@ class RequestVM(
 -                    ReceiveAddressType.Transparent -> stage.update { RequestStage.AMOUNT }
 -                    ReceiveAddressType.Unified, ReceiveAddressType.Sapling -> stage.update { RequestStage.MEMO }
 +                    ReceiveAddressType.Transparent -> step.value = Step(RequestStage.AMOUNT)
 +                    ReceiveAddressType.Unified, ReceiveAddressType.Sapling -> step.value = Step(RequestStage.MEMO)
-@@ -340,22 +421,4 @@ class RequestVM(
+@@ -340,22 +419,4 @@ class RequestVM(
 -    private fun onClose() = navigationRouter.back()
 -
 -    private fun onAmountDone(conversion: FiatCurrencyConversion?) {
@@ -86222,30 +86219,30 @@ index d088550af..c69b7f0b1 100644
 +        step.value = Step(RequestStage.AMOUNT)
 +        navigationRouter.back()
 +    }
-@@ -363,3 +426,3 @@ class RequestVM(
+@@ -363,3 +424,3 @@ class RequestVM(
 -            it.copy(memoState = MemoState.new(DEFAULT_MEMO, memoAmount))
 -        }
 -        stage.update { RequestStage.MEMO }
 +    private fun onAmountDone(zecAmount: String) {
 +        request.update { it.copy(memoState = MemoState.new(DEFAULT_MEMO, zecAmount)) }
 +        step.value = Step(RequestStage.MEMO)
-@@ -368 +431,2 @@ class RequestVM(
+@@ -368 +429,2 @@ class RequestVM(
 -    private fun onMemoDone(address: String, zip321BuildUriUseCase: Zip321BuildUriUseCase) {
 +    private fun onMemoDone(recipient: Recipient, zip321BuildUriUseCase: Zip321BuildUriUseCase) {
 +        if (!request.value.memoState.isValid()) return
-@@ -375 +439 @@ class RequestVM(
+@@ -375 +437 @@ class RequestVM(
 -                                address = address,
 +                                address = recipient.address.address,
-@@ -385 +449 @@ class RequestVM(
+@@ -385 +447 @@ class RequestVM(
 -        stage.update { RequestStage.QR_CODE }
 +        step.value = Step(RequestStage.QR_CODE, recipient)
-@@ -389 +453 @@ class RequestVM(
+@@ -389 +451 @@ class RequestVM(
 -        address: String,
 +        recipient: Recipient,
-@@ -391 +455 @@ class RequestVM(
+@@ -391 +453 @@ class RequestVM(
 -        conversion: FiatCurrencyConversion?
 +        qrCodeAmount: String,
-@@ -394,18 +457,0 @@ class RequestVM(
+@@ -394,18 +455,0 @@ class RequestVM(
 -            val qrCodeAmount =
 -                when (it.amountState.currency) {
 -                    RequestCurrency.FIAT -> {
@@ -86264,36 +86261,36 @@ index d088550af..c69b7f0b1 100644
 -                        it.amountState.amount
 -                    }
 -                }
-@@ -417 +463 @@ class RequestVM(
+@@ -417 +461 @@ class RequestVM(
 -                                address = address,
 +                                address = recipient.address.address,
-@@ -428 +474 @@ class RequestVM(
+@@ -428 +472 @@ class RequestVM(
 -        stage.update { RequestStage.QR_CODE }
 +        step.value = Step(RequestStage.QR_CODE, recipient)
-@@ -434,2 +480,3 @@ class RequestVM(
+@@ -434,2 +478,3 @@ class RequestVM(
 -    ) = viewModelScope.launch {
 -        if (conversion == null) return@launch
 +    ) {
 +        val amount = request.value.amountState
 +        if (conversion == null || onSwitchTo == amount.currency) return
-@@ -448,4 +495,2 @@ class RequestVM(
+@@ -448,4 +493,2 @@ class RequestVM(
 -                        it.amountState.toZecString(
 -                            conversion,
 -                            application
 -                        )
 +                        it.amountState.validZecAmount(conversion)?.formatRequestZec(application)
 +                            ?: defaultAmount
-@@ -458 +503,3 @@ class RequestVM(
+@@ -458 +501,3 @@ class RequestVM(
 -                        it.amountState.copy(amount = defaultAmount, currency = onSwitchTo)
 +                        it.amountState.copy(
 +                            amount = defaultAmount, currency = onSwitchTo, fiatCurrency = conversion.fiatCurrency
 +                        )
-@@ -460 +507,3 @@ class RequestVM(
+@@ -460 +505,3 @@ class RequestVM(
 -                        it.amountState.copy(amount = newAmount, currency = onSwitchTo)
 +                        it.amountState.copy(
 +                            amount = newAmount, currency = onSwitchTo, fiatCurrency = conversion.fiatCurrency
 +                        )
-@@ -466 +515,3 @@ class RequestVM(
+@@ -466 +513,3 @@ class RequestVM(
 -    private fun onMemo(memoState: MemoState) = request.update { it.copy(memoState = memoState) }
 +    private fun onMemo(memoState: MemoState) = request.update {
 +        it.copy(memoState = MemoState.new(memoState.text, it.memoState.zecAmount))
@@ -93158,7 +93155,7 @@ index 079d6db54..d451890ba 100644
 -    }
 +    val isButtonDisabled = state.isOptedIn == isOptInSelected
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
-index c9e6612fa..16247db25 100644
+index c9e6612fa..81fee4c24 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
@@ -93264,14 +93261,14 @@ index c9e6612fa..16247db25 100644
 -                    fiatAmount = stringResByDynamicCurrencyNumber(swap.amountInUsd, FiatCurrency.USD.symbol),
 +                    fiatAmount = swap.amountInUsd?.let {
 +                        stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
-+                    } ?: stringRes(""),
++                    },
 @@ -96,2 +143,4 @@ class CommonTransactionDetailMapper {
 -                    amount = stringResByNumber(swap.amountOutFormatted),
 -                    fiatAmount = stringResByDynamicCurrencyNumber(swap.amountOutUsd, FiatCurrency.USD.symbol),
 +                    amount = stringResByNumber(savedOutput ?: swap.amountOutFormatted),
 +                    fiatAmount = swap.amountOutUsd.takeIf { savedOutput == null }?.let {
 +                        stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
-+                    } ?: stringRes(""),
++                    },
 @@ -99 +148 @@ class CommonTransactionDetailMapper {
 -                    chain = destinationAsset.chainName
 +                    chain = destinationAsset.chainName + stringRes(" · ") + stringRes(outputLabel)
@@ -111478,7 +111475,7 @@ index 000000000..c376ed493
 +    }
 +""".trimIndent()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
-index 1f1b3f2c9..9bd381e98 100644
+index 1f1b3f2c9..de7c8684c 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/model/near/NearSwapQuoteStatusTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.common.model.near
@@ -111574,8 +111571,8 @@ index 1f1b3f2c9..9bd381e98 100644
 +        val output = assertNotNull(header.to)
 +        assertEquals(stringResByNumber(status.quotedAmountIn), input.amount)
 +        assertEquals(stringResByNumber(status.quotedAmountOut), output.amount)
-+        assertEquals(stringRes(""), input.fiatAmount)
-+        assertEquals(stringRes(""), output.fiatAmount)
++        assertNull(input.fiatAmount)
++        assertNull(output.fiatAmount)
 +    }
 +
 +    @Test
@@ -111604,7 +111601,7 @@ index 1f1b3f2c9..9bd381e98 100644
 +                val fiat = usd?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), FiatCurrency.USD.symbol) }
 +                assertEquals(stringResByNumber(BigDecimal(amount)), output.amount, details)
 +                assertEquals(status.destinationAsset.chainName + stringRes(" · ") + stringRes(label), output.chain)
-+                assertEquals(fiat ?: stringRes(""), output.fiatAmount, details)
++                assertEquals(fiat, output.fiatAmount, details)
 +            }
 +        } finally {
 +            unmockkObject(FiatCurrency.USD)
@@ -111629,7 +111626,7 @@ index 1f1b3f2c9..9bd381e98 100644
 +                )
 +                val input = assertNotNull(header.from)
 +                val output = assertNotNull(header.to)
-+                val display = expected?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), "$") } ?: stringRes("")
++                val display = expected?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), "$") }
 +                assertEquals(stringResByNumber(BigDecimal("0.8")), input.amount)
 +                assertEquals(stringResByNumber(BigDecimal("2.300001")), output.amount)
 +                assertEquals(display, input.fiatAmount, "input fiat $observed")
@@ -111830,8 +111827,8 @@ index 1f1b3f2c9..9bd381e98 100644
 +            assertEquals(stringResByNumber(assertNotNull(swap.executedAmountOut)), to.amount)
 +            assertNull(swap.amountInUsd)
 +            assertNull(swap.amountOutUsd)
-+            assertEquals(stringRes(""), from.fiatAmount)
-+            assertEquals(stringRes(""), to.fiatAmount)
++            assertNull(from.fiatAmount)
++            assertNull(to.fiatAmount)
 +        }
 +    }
 +
@@ -111849,8 +111846,8 @@ index 1f1b3f2c9..9bd381e98 100644
 +        assertEquals(BigDecimal("1.500000"), observed.amountOutFormatted)
 +        assertNull(observed.amountInUsd)
 +        assertNull(observed.amountOutUsd)
-+        assertEquals(stringRes(""), assertNotNull(header.from).fiatAmount)
-+        assertEquals(stringRes(""), assertNotNull(header.to).fiatAmount)
++        assertNull(assertNotNull(header.from).fiatAmount)
++        assertNull(assertNotNull(header.to).fiatAmount)
 +        assertEquals(BigDecimal("10"), original.amountInUsd)
 +        assertEquals(BigDecimal("10"), original.amountOutUsd)
 +    }
@@ -139451,7 +139448,7 @@ index 000000000..80e4910f6
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt
-index 84ae9d368..f73fc251d 100644
+index 84ae9d368..4d6d2327b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt
 @@ -5,0 +6 @@ import cash.z.ecc.android.sdk.model.WalletAddress
@@ -139473,9 +139470,9 @@ index 84ae9d368..f73fc251d 100644
 -                    centerIcon = R.drawable.ic_zec_qr_transparent
 +                    centerIcon = R.drawable.ic_zec_qr_transparent,
 +                    isAllowed = any(),
-@@ -113,0 +123,28 @@ class QrCodeVMTest {
+@@ -113,0 +123,25 @@ class QrCodeVMTest {
 +    @Test
-+    fun stagedReceiveQrRequiresTheDisplayedPayloadOriginalGrantAndLiveEntry() = runTest(dispatcher) {
++    fun stagedReceiveQrRequiresTheDisplayedPayloadAndContinuousForegroundVisit() = runTest(dispatcher) {
 +        val access = AppAccessSession().apply { unlock() }
 +        val router = FakeNavigationRouter()
 +        router.activeEntry.value = ActiveNavigationEntry("receive-qr", null)
@@ -139486,10 +139483,7 @@ index 84ae9d368..f73fc251d 100644
 +                assertTrue(allowed())
 +                router.activeEntry.value = ActiveNavigationEntry("external-scanner", null)
 +                assertFalse(allowed())
-+                router.activeEntry.value = ActiveNavigationEntry("receive-qr", null)
-+                assertTrue(allowed())
-+                access.lock()
-+                access.unlock()
++                router.activeEntry.value = ActiveNavigationEntry("receive-qr", null, foregroundActivation = 1)
 +                assertFalse(allowed())
 +                false
 +            }
@@ -139502,7 +139496,7 @@ index 84ae9d368..f73fc251d 100644
 +        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
 +    }
 +
-@@ -124,0 +162,30 @@ class QrCodeVMTest {
+@@ -124,0 +159,30 @@ class QrCodeVMTest {
 +    @Test
 +    fun retainedCopyRefusesChangedPayloadAndRevokedOwnership() = runTest(dispatcher) {
 +        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
@@ -139533,30 +139527,30 @@ index 84ae9d368..f73fc251d 100644
 +        verify(exactly = 0) { clipboard("other") }
 +    }
 +
-@@ -167 +234 @@ class QrCodeVMTest {
+@@ -167 +231 @@ class QrCodeVMTest {
 -    fun missingSaplingAddressStaysLoading() =
 +    fun missingSaplingAddressStaysLoadingAndStillOffersBack() =
-@@ -169 +236,2 @@ class QrCodeVMTest {
+@@ -169 +233,2 @@ class QrCodeVMTest {
 -            val vm = startedVm(account = keystoneAccount(), addressType = ReceiveAddressType.Sapling)
 +            val router = FakeNavigationRouter()
 +            val vm = startedVm(account = keystoneAccount(), addressType = ReceiveAddressType.Sapling, router = router)
-@@ -171 +239,2 @@ class QrCodeVMTest {
+@@ -171 +236,2 @@ class QrCodeVMTest {
 -            assertIs<QrCodeState.Loading>(vm.state.value)
 +            assertIs<QrCodeState.Loading>(vm.state.value).onBack()
 +            assertEquals(1, router.backCount)
-@@ -230,0 +300,4 @@ class QrCodeVMTest {
+@@ -230,0 +297,4 @@ class QrCodeVMTest {
 +        access: AppAccessSession = AppAccessSession().apply { unlock() },
 +        accountFlow: Flow<WalletAccount?> = flowOf(account),
 +        ownership: WalletWriteAccess = WalletWriteAccess(),
 +        sourceEntryId: String? = null,
-@@ -234 +307 @@ class QrCodeVMTest {
+@@ -234 +304 @@ class QrCodeVMTest {
 -                every { require() } returns flowOf(account)
 +                every { this@mockk() } returns accountFlow
-@@ -243,0 +317,3 @@ class QrCodeVMTest {
+@@ -243,0 +314,3 @@ class QrCodeVMTest {
 +                appAccessSession = access,
 +                walletWriteAccess = ownership,
 +                sourceEntryId = sourceEntryId,
-@@ -263,0 +340,2 @@ private class FakeNavigationRouter : NavigationRouter {
+@@ -263,0 +337,2 @@ private class FakeNavigationRouter : NavigationRouter {
 +    override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt
@@ -140813,32 +140807,33 @@ index 000000000..f9c382acc
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt
-index 8a8f44aa3..a9696976f 100644
+index 8a8f44aa3..281ab9b73 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt
-@@ -5,0 +6 @@ import cash.z.ecc.android.sdk.model.AccountUuid
+@@ -5,0 +6,2 @@ import cash.z.ecc.android.sdk.model.AccountUuid
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationRouter
-@@ -13,0 +15,2 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCa
+@@ -13,0 +16,2 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCa
 +import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 +import co.electriccoin.zcash.ui.common.usecase.Zip321BuildUriUseCase
-@@ -17,0 +21 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
+@@ -17,0 +22 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 +import co.electriccoin.zcash.ui.screen.request.model.OnAmount
-@@ -18,0 +23,4 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
+@@ -18,0 +24,4 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -20,0 +29 @@ import io.mockk.mockk
+@@ -20,0 +30 @@ import io.mockk.mockk
 +import io.mockk.verify
-@@ -22,0 +32 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -22,0 +33 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.Flow
-@@ -30,0 +41 @@ import kotlinx.coroutines.test.setMain
+@@ -30,0 +42 @@ import kotlinx.coroutines.test.setMain
 +import java.math.BigDecimal
-@@ -34,0 +46 @@ import kotlin.test.assertEquals
+@@ -34,0 +47 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
-@@ -35,0 +48 @@ import kotlin.test.assertIs
+@@ -35,0 +49 @@ import kotlin.test.assertIs
 +import kotlin.test.assertTrue
-@@ -89,0 +103,64 @@ class RequestVMTest {
+@@ -89,0 +104,88 @@ class RequestVMTest {
 +    @Test
 +    fun aFinalizedQrKeepsItsOriginalAddressAcrossRotationAndRetiresOnOwnerChange() = runTest {
 +        val original = EditAccountFixtures.zodl().copy(unifiedAddress = "original-address")
@@ -140903,7 +140898,31 @@ index 8a8f44aa3..a9696976f 100644
 +        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
 +    }
 +
-@@ -91 +168,11 @@ class RequestVMTest {
++    @Test
++    fun aNewForegroundVisitCannotLaunchThePreviousRequestShare() = runTest {
++        val original = ActiveNavigationEntry("request", null)
++        val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(original)
++        val router = mockk<NavigationRouter> { every { this@mockk.activeEntry } returns activeEntry }
++        val share = mockk<ShareQRUseCase> {
++            coEvery { this@mockk(any(), any(), any(), any(), any(), any()) } coAnswers {
++                val permitted = arg<() -> Boolean>(5)
++                assertTrue(permitted())
++                activeEntry.value = original.copy(hostResumed = false)
++                assertFalse(permitted())
++                activeEntry.value = original.copy(foregroundActivation = 1)
++                assertFalse(permitted())
++                false
++            }
++        }
++        val vm = startedRequest(EditAccountFixtures.zodl(), share, router = router, sourceEntryId = original.id)
++        assertIs<RequestState.Memo>(vm.state.value).onDone()
++        val ready = assertIs<RequestState.QrCode>(vm.state.value)
++        ready.onQrCodeShare(mockk(), 1, ready.request.qrCodeState.requestUri)
++
++        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
++    }
++
+@@ -91 +193,12 @@ class RequestVMTest {
 -    private fun TestScope.memoIcon(account: WalletAccount): ImageResource {
 +    private fun TestScope.memoIcon(account: WalletAccount): ImageResource =
 +        assertIs<RequestState.Memo>(startedRequest(account).state.value).icon
@@ -140915,26 +140934,28 @@ index 8a8f44aa3..a9696976f 100644
 +        accounts: Flow<WalletAccount?> = flowOf(account),
 +        encode: (String) -> String = { "zcash:fixture" },
 +        router: NavigationRouter = mockk(relaxed = true),
++        sourceEntryId: String? = null,
 +    ): RequestVM {
-@@ -101 +188,3 @@ class RequestVMTest {
+@@ -101 +214,3 @@ class RequestVMTest {
 -                zip321BuildUriUseCase = mockk(relaxed = true),
 +                zip321BuildUriUseCase = mockk<Zip321BuildUriUseCase> {
 +                    every { this@mockk(any<String>(), any<BigDecimal>(), any<String>()) } answers { encode(firstArg()) }
 +                },
-@@ -104 +193 @@ class RequestVMTest {
+@@ -104 +219 @@ class RequestVMTest {
 -                        every { require() } returns flowOf(account)
 +                        every { this@mockk() } returns accounts
-@@ -106,2 +195,2 @@ class RequestVMTest {
+@@ -106,2 +221,2 @@ class RequestVMTest {
 -                navigationRouter = mockk(relaxed = true),
 -                shareQR = mockk(relaxed = true),
 +                navigationRouter = router,
 +                shareQR = share,
-@@ -108,0 +198,2 @@ class RequestVMTest {
+@@ -108,0 +224,3 @@ class RequestVMTest {
 +                appAccessSession = access,
 +                walletWriteAccess = WalletWriteAccess(),
-@@ -111,0 +203 @@ class RequestVMTest {
++                sourceEntryId = sourceEntryId,
+@@ -111,0 +230 @@ class RequestVMTest {
 +        assertIs<RequestState.Amount>(vm.state.value).onAmount(OnAmount.Number(1))
-@@ -114 +206 @@ class RequestVMTest {
+@@ -114 +233 @@ class RequestVMTest {
 -        return assertIs<RequestState.Memo>(vm.state.value).icon
 +        return vm
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
@@ -145927,10 +145948,10 @@ index 000000000..f12495eaa
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
 new file mode 100644
-index 000000000..5b4a7172a
+index 000000000..23f4de159
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/SwapDetailVMTest.kt
-@@ -0,0 +1,706 @@
+@@ -0,0 +1,709 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail
 +
 +import androidx.lifecycle.viewModelScope
@@ -146346,7 +146367,7 @@ index 000000000..5b4a7172a
 +        assertEquals(stringRes(R.string.private_saved_provider_output), detail.transactionHeader.title)
 +        assertEquals(stringResByNumber(execution), detail.transactionHeader.amount)
 +        assertEquals(stringResByNumber(execution), detail.quoteHeader.to?.amount)
-+        assertEquals(stringRes(""), detail.quoteHeader.to?.fiatAmount)
++        assertNull(detail.quoteHeader.to?.fiatAmount)
 +
 +        harness.emit(SwapQuoteStatusData(isLoading = false, savedMetadata = saved, error = unavailable()))
 +        runCurrent()
@@ -146366,7 +146387,7 @@ index 000000000..5b4a7172a
 +        assertEquals(savedOutput, detail.transactionHeader.title)
 +        assertEquals(stringResByNumber(original), detail.transactionHeader.amount)
 +        assertEquals(stringResByNumber(original), detail.quoteHeader.to?.amount)
-+        assertEquals(stringRes(""), detail.quoteHeader.to?.fiatAmount)
++        assertNull(detail.quoteHeader.to?.fiatAmount)
 +        assertEquals(sparse.destinationAsset.chainName + stringRes(" · ") + savedOutput, detail.quoteHeader.to?.chain)
 +
 +        val reported = BigDecimal("2.23456789")
@@ -146395,7 +146416,7 @@ index 000000000..5b4a7172a
 +            val label = if (hasAmount) R.string.private_provider_output else R.string.private_quoted_output
 +            val fiat = expectedUsd?.let { stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol) }
 +            assertEquals(destination.chainName + stringRes(" · ") + stringRes(label), output.chain)
-+            assertEquals(fiat ?: stringRes(""), output.fiatAmount)
++            assertEquals(fiat, output.fiatAmount)
 +        }
 +    }
 +
@@ -146411,8 +146432,11 @@ index 000000000..5b4a7172a
 +            val input = assertNotNull(harness.state().quoteHeader.from)
 +            val inputNumber = (input.amount as StringResource.ByNumber).number as BigDecimal
 +            assertEquals(0, BigDecimal(amount).compareTo(inputNumber), fields)
-+            assertEquals(usd?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), FiatCurrency.USD.symbol) }
-+                ?: stringRes(""), input.fiatAmount, fields)
++            assertEquals(
++                usd?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), FiatCurrency.USD.symbol) },
++                input.fiatAmount,
++                fields,
++            )
 +            if (status.executedAmountIn == null) {
 +                val retained = saved(SwapStatus.SUCCESS).copy(executedAmountOut = BigDecimal("0.9"))
 +                harness.emit(SwapQuoteStatusData(status = status, isLoading = false, savedMetadata = retained))
@@ -149742,23 +149766,26 @@ index 000000000..5e1617224
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt
 new file mode 100644
-index 000000000..c5916aa3d
+index 000000000..02acadb08
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/SwapDetailAmountRenderTest.kt
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,60 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.ui.test.assertCountEquals
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onAllNodesWithText
 +import androidx.compose.ui.test.onNodeWithText
-+import co.electriccoin.zcash.ui.design.R
-+import co.electriccoin.zcash.ui.design.component.SwapQuoteHeaderState
-+import co.electriccoin.zcash.ui.design.component.SwapTokenAmountState
++import co.electriccoin.zcash.ui.common.model.SwapCatalogTestFixture
++import co.electriccoin.zcash.ui.common.model.near.SwapOutputProvenanceFixture
++import co.electriccoin.zcash.ui.common.model.near.SwapType
 +import co.electriccoin.zcash.ui.design.component.ZashiSwapQuoteHeader
 +import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 +import co.electriccoin.zcash.ui.design.theme.ZcashTheme
-+import co.electriccoin.zcash.ui.design.util.imageRes
-+import co.electriccoin.zcash.ui.design.util.stringRes
++import java.math.BigDecimal
++import kotlin.test.assertNotNull
 +import org.junit.Rule
 +import org.junit.Test
 +import org.junit.runner.RunWith
@@ -149774,25 +149801,33 @@ index 000000000..c5916aa3d
 +    val compose = createComposeRule()
 +
 +    @Test
-+    fun missingFiatKeepsTheTokenAmountAndKnownZeroFiatVisible() {
-+        val tokenIcon = imageRes(R.drawable.ic_chain_placeholder)
-+        val observed = SwapTokenAmountState(
-+            amount = stringRes("0.5"),
-+            fiatAmount = null,
-+            token = stringRes("ZEC"),
-+            chain = stringRes("Zcash"),
-+            bigIcon = tokenIcon,
-+            smallIcon = tokenIcon,
++    fun missingFiatAddsNoMaskAndKnownZeroFiatStaysVisible() {
++        val origin = SwapCatalogTestFixture.nativeZec
++        val destination = SwapCatalogTestFixture.externalAssets.first()
++        val fixture = SwapOutputProvenanceFixture.status(
++            origin, destination, "fixture-deposit", SwapType.EXACT_INPUT,
++            hasExecutedAmount = true, hasExecutedUsd = false, reportedOutput = BigDecimal.ZERO,
 +        )
-+        val zero = observed.copy(amount = stringRes("0"), fiatAmount = stringRes("$0.00"), token = stringRes("USDC"))
++        val details = assertNotNull(fixture.response.swapDetails).copy(
++            amountIn = BigDecimal("50000000"),
++            amountOutUsd = BigDecimal.ZERO,
++        )
++        val settled = fixture.copy(response = fixture.response.copy(swapDetails = details))
++        val header = CommonTransactionDetailMapper().createTransactionDetailQuoteHeaderState(
++            settled, origin, destination,
++        )
++        val showBalances = mutableStateOf(true)
 +        compose.setContent {
-+            ZcashTheme(appearanceMode = AppearanceMode.DARK) {
-+                ZashiSwapQuoteHeader(state = SwapQuoteHeaderState(from = observed, to = zero))
++            ZcashTheme(appearanceMode = AppearanceMode.DARK, balancesAvailable = showBalances.value) {
++                ZashiSwapQuoteHeader(state = header)
 +            }
 +        }
 +
 +        compose.onNodeWithText("0.5").assertIsDisplayed()
 +        compose.onNodeWithText("$0.00").assertIsDisplayed()
++
++        compose.runOnIdle { showBalances.value = false }
++        compose.onAllNodesWithText("-----", useUnmergedTree = true).assertCountEquals(3)
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailRowLayoutTest.kt
@@ -150086,10 +150121,10 @@ index 000000000..2beed7535
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
 new file mode 100644
-index 000000000..6b3b02730
+index 000000000..03877829d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt
-@@ -0,0 +1,701 @@
+@@ -0,0 +1,704 @@
 +package co.electriccoin.zcash.ui.screen.transactiondetail
 +
 +import androidx.lifecycle.ViewModelStore
@@ -150659,12 +150694,12 @@ index 000000000..6b3b02730
 +            val label = if (hasAmount) R.string.private_provider_output else R.string.private_quoted_output
 +            val fiat = expectedUsd?.let { stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol) }
 +            assertEquals(destination.chainName + stringRes(" · ") + stringRes(label), output.chain)
-+            assertEquals(fiat ?: stringRes(""), output.fiatAmount)
++            assertEquals(fiat, output.fiatAmount)
 +            if (!hasAmount) {
 +                val sparse = SwapQuoteStatusData(status = status, isLoading = false, savedMetadata = saved)
 +                val legacy = assertIs<SendSwapState>(state(data(sent, saved, sparse)).info).quoteHeader.to
 +                assertEquals(stringResByNumber(saved.amountOutFormatted), legacy?.amount)
-+                assertEquals(stringRes(""), legacy?.fiatAmount)
++                assertNull(legacy?.fiatAmount)
 +            }
 +        }
 +    }
@@ -150681,8 +150716,11 @@ index 000000000..6b3b02730
 +                val input = assertNotNull(assertIs<SendSwapState>(detail.info).quoteHeader.from)
 +                val inputNumber = (input.amount as StringResource.ByNumber).number as BigDecimal
 +                assertEquals(0, BigDecimal(amount).compareTo(inputNumber), "$mode $fields")
-+                assertEquals(usd?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), FiatCurrency.USD.symbol) }
-+                    ?: stringRes(""), input.fiatAmount, "$mode $fields")
++                assertEquals(
++                    usd?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), FiatCurrency.USD.symbol) },
++                    input.fiatAmount,
++                    "$mode $fields",
++                )
 +                if (status.executedAmountIn == null) {
 +                    val retained = saved.copy(executedAmountOut = BigDecimal("0.9"))
 +                    val sparse = SwapQuoteStatusData(status = status, isLoading = false, savedMetadata = retained)

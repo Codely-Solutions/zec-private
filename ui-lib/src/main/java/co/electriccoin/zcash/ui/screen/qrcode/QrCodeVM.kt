@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.WalletAddress
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -62,9 +62,10 @@ class QrCodeVM(
                     QrCodeState.Prepared(
                         walletAddress = walletAddress,
                         onAddressCopy = { address -> if (permitted(address)) copyToClipboard(address) },
-                        onQrCodeShare = { address ->
+                        onQrCodeShare = share@{ address ->
+                            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return@share
                             viewModelScope.launch {
-                                if (!permitted(address)) return@launch
+                                if (!ownsVisit() || !permitted(address)) return@launch
                                 shareQR(
                                     qrData = address,
                                     shareText = stringRes(R.string.qr_code_share_chooser_text, CURRENCY_TICKER),
@@ -76,10 +77,7 @@ class QrCodeVM(
                                         } else {
                                             R.drawable.ic_zec_qr_shielded
                                         },
-                                    isAllowed = {
-                                        navigationRouter.isForegroundAtEntry(sourceEntryId) &&
-                                            permitted(address)
-                                    },
+                                    isAllowed = { ownsVisit() && permitted(address) },
                                 )
                             }
                         },

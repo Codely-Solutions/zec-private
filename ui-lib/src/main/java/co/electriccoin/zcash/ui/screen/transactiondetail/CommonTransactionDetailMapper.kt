@@ -129,7 +129,7 @@ class CommonTransactionDetailMapper {
                     amount = stringResByNumber(swap.amountInFormatted),
                     fiatAmount = swap.amountInUsd?.let {
                         stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
-                    } ?: stringRes(""),
+                    },
                     token = stringRes(originAsset.tokenTicker),
                     chain = originAsset.chainName
                 ),
@@ -143,7 +143,7 @@ class CommonTransactionDetailMapper {
                     amount = stringResByNumber(savedOutput ?: swap.amountOutFormatted),
                     fiatAmount = swap.amountOutUsd.takeIf { savedOutput == null }?.let {
                         stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
-                    } ?: stringRes(""),
+                    },
                     token = stringRes(destinationAsset.tokenTicker),
                     chain = destinationAsset.chainName + stringRes(" · ") + stringRes(outputLabel)
                 )

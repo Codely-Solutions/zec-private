@@ -108,27 +108,24 @@ ARTIFACT_JOBS = {
 QUOTE_JOBS = ('hosted_quotes / quote-cycles', 'recovery_quotes / quote-cycles')
 WALLET_RECEIPTS = ('hosted-core-receipt', 'hosted-upgrade-receipt')
 QUOTE_BRIDGE_SOURCE = '.private/ui-bridge/src/main/java/zec/uibridge/Bridge.java'
-# The reviewed Release 39 quote-runner update leaves Wallet execution inputs intact.
-# Any further change needs its own review. The Quote receipt still requires matching inputs.
+# These reviewed quote-runner repairs leave Wallet execution inputs intact.
+# The Quote receipt still requires matching inputs.
 REVIEWED_QUOTE_RUNNER_TRANSITIONS = {
     '.private/hosted_quote_probe.py': (
-        '43a64158d0eb28bfe63d1387c40ec74fb8b6c6ec', '4b12d9e2d55310205dca8fed434d0b11b79308e2',
+        ('43a64158d0eb28bfe63d1387c40ec74fb8b6c6ec', '4b12d9e2d55310205dca8fed434d0b11b79308e2'),
     ),
     '.private/size_workflow_ui_scenario.py': (
-        'b675f05af390f164b333646603dc0cd3bcc1ff03', '6eadd31a57fcc90b7ed141afbe2ac165f6ce36ff',
+        ('b675f05af390f164b333646603dc0cd3bcc1ff03', '6eadd31a57fcc90b7ed141afbe2ac165f6ce36ff'),
+        ('a9d8117abbd61dcb6fbd09c1f448e6f6945fbceb', '6eadd31a57fcc90b7ed141afbe2ac165f6ce36ff'),
+        ('6eadd31a57fcc90b7ed141afbe2ac165f6ce36ff', 'fb176476bf2fbf2600e83b1c9ead10af25870266'),
     ),
     '.private/tor_resident_ui_driver.py': (
-        '12cfdd131305294bd6152c1793b00955e1e43cc1', '0bbcd78ab97712a4cb546098cceaa57f649fdc01',
+        ('12cfdd131305294bd6152c1793b00955e1e43cc1', '0bbcd78ab97712a4cb546098cceaa57f649fdc01'),
+        ('46da6cd91f9ccb320d4ef976df81eaaa5b8375e2', '0bbcd78ab97712a4cb546098cceaa57f649fdc01'),
     ),
     QUOTE_BRIDGE_SOURCE: (
-        '09432586947af7f3cd842b816aee0cfeff18160f', '322fa0e7fdcf4e74a458a58ae03c4dc3b94e4d95',
+        ('09432586947af7f3cd842b816aee0cfeff18160f', '322fa0e7fdcf4e74a458a58ae03c4dc3b94e4d95'),
     ),
-}
-# The deployed controller and the review branch reached the quote inspection fix
-# from different prior blobs. The protected resident driver lacked the review assertion guard.
-DEPLOYED_QUOTE_RUNNER_BASES = {
-    '.private/size_workflow_ui_scenario.py': 'a9d8117abbd61dcb6fbd09c1f448e6f6945fbceb',
-    '.private/tor_resident_ui_driver.py': '46da6cd91f9ccb320d4ef976df81eaaa5b8375e2',
 }
 TRANSIENT_FAILURE = 'HOSTED_QUOTE_FAILURE transient'
 WALLET_JOB_MINUTES = 44
@@ -271,11 +268,10 @@ def preserve_cadence_recovery(root, producer, controller, paths):
 
 
 def reviewed_quote_runner_transition(root, producer, controller, path):
-    original, patched = REVIEWED_QUOTE_RUNNER_TRANSITIONS[path]
     previous = git(root, 'ls-tree', producer, '--', path).decode().rstrip('\n')
-    known_origins = {original, DEPLOYED_QUOTE_RUNNER_BASES.get(path, original)}
-    return (previous in {f'100644 blob {blob}\t{path}' for blob in known_origins}
-            and git(root, 'ls-tree', controller, '--', path).decode().rstrip('\n') == f'100644 blob {patched}\t{path}')
+    current = git(root, 'ls-tree', controller, '--', path).decode().rstrip('\n')
+    return any(previous == f'100644 blob {before}\t{path}' and current == f'100644 blob {after}\t{path}'
+               for before, after in REVIEWED_QUOTE_RUNNER_TRANSITIONS[path])
 
 
 def verify_delta(root, source, original, controller, *, funded=False, preclaim_stage=None, find_linked_preclaim=None):

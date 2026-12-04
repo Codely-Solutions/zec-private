@@ -413,7 +413,7 @@ class SwapDetailVMTest {
         assertEquals(stringRes(R.string.private_saved_provider_output), detail.transactionHeader.title)
         assertEquals(stringResByNumber(execution), detail.transactionHeader.amount)
         assertEquals(stringResByNumber(execution), detail.quoteHeader.to?.amount)
-        assertEquals(stringRes(""), detail.quoteHeader.to?.fiatAmount)
+        assertNull(detail.quoteHeader.to?.fiatAmount)
 
         harness.emit(SwapQuoteStatusData(isLoading = false, savedMetadata = saved, error = unavailable()))
         runCurrent()
@@ -433,7 +433,7 @@ class SwapDetailVMTest {
         assertEquals(savedOutput, detail.transactionHeader.title)
         assertEquals(stringResByNumber(original), detail.transactionHeader.amount)
         assertEquals(stringResByNumber(original), detail.quoteHeader.to?.amount)
-        assertEquals(stringRes(""), detail.quoteHeader.to?.fiatAmount)
+        assertNull(detail.quoteHeader.to?.fiatAmount)
         assertEquals(sparse.destinationAsset.chainName + stringRes(" · ") + savedOutput, detail.quoteHeader.to?.chain)
 
         val reported = BigDecimal("2.23456789")
@@ -462,7 +462,7 @@ class SwapDetailVMTest {
             val label = if (hasAmount) R.string.private_provider_output else R.string.private_quoted_output
             val fiat = expectedUsd?.let { stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol) }
             assertEquals(destination.chainName + stringRes(" · ") + stringRes(label), output.chain)
-            assertEquals(fiat ?: stringRes(""), output.fiatAmount)
+            assertEquals(fiat, output.fiatAmount)
         }
     }
 
@@ -478,8 +478,11 @@ class SwapDetailVMTest {
             val input = assertNotNull(harness.state().quoteHeader.from)
             val inputNumber = (input.amount as StringResource.ByNumber).number as BigDecimal
             assertEquals(0, BigDecimal(amount).compareTo(inputNumber), fields)
-            assertEquals(usd?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), FiatCurrency.USD.symbol) }
-                ?: stringRes(""), input.fiatAmount, fields)
+            assertEquals(
+                usd?.let { stringResByDynamicCurrencyNumber(BigDecimal(it), FiatCurrency.USD.symbol) },
+                input.fiatAmount,
+                fields,
+            )
             if (status.executedAmountIn == null) {
                 val retained = saved(SwapStatus.SUCCESS).copy(executedAmountOut = BigDecimal("0.9"))
                 harness.emit(SwapQuoteStatusData(status = status, isLoading = false, savedMetadata = retained))

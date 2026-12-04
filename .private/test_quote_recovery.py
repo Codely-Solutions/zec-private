@@ -1025,7 +1025,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         for path, allowed in ((b'.private/funded_reuse.py\0', True),
                               (b'.private/tor_resident_ui_driver.py\0', False)):
             with self.subTest(path=path), patch('quote_recovery.verify_build_candidate'), \
-                    patch('quote_recovery.git', side_effect=[OLD.encode(), path, b'']):
+                    patch('quote_recovery.git', side_effect=[OLD.encode(), path, b'', b'']):
                 if allowed:
                     verify_delta(Path('.'), SOURCE, OLD, MAIN, funded=True)
                 else:
@@ -1044,7 +1044,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                 if command == 'diff':
                     return changed
                 revision, _separator, path = args
-                blob = REVIEWED_QUOTE_RUNNER_TRANSITIONS[path][revision == MAIN]
+                blob = REVIEWED_QUOTE_RUNNER_TRANSITIONS[path][0][revision == MAIN]
                 mode = '100644'
                 if revision == MAIN and path == QUOTE_BRIDGE_SOURCE:
                     if alteration == 'deleted':
@@ -1091,6 +1091,32 @@ class QuoteRecoveryTests(unittest.TestCase):
         with patch('quote_recovery.verify_build_candidate'), patch('quote_recovery.git', side_effect=git_response):
             verify_delta(Path('.'), SOURCE, OLD, MAIN, funded=True)
             verify_receipt_delta(Path('.'), OLD, MAIN, 'Wallet')
+            with self.assertRaisesRegex(ValueError, 'Quote execution inputs changed'):
+                verify_receipt_delta(Path('.'), OLD, MAIN, 'Quote')
+
+    def test_funded_recovery_admits_only_the_exact_release_40_scroll_repair(self):
+        path = '.private/size_workflow_ui_scenario.py'
+        before = '6eadd31a57fcc90b7ed141afbe2ac165f6ce36ff'
+        after = 'fb176476bf2fbf2600e83b1c9ead10af25870266'
+        other = 'a9d8117abbd61dcb6fbd09c1f448e6f6945fbceb'
+        delta = (path + '\0').encode()
+
+        for source_blob, target_blob, target_mode, admitted in (
+            (before, after, '100644', True),
+            (other, after, '100644', False),
+            (before, after, '100755', False),
+        ):
+            with self.subTest(source=source_blob, target_mode=target_mode), \
+                    patch('quote_recovery.verify_build_candidate'), patch('quote_recovery.git', side_effect=[
+                        OLD.encode(), delta, f'100644 blob {source_blob}\t{path}\n'.encode(),
+                        f'{target_mode} blob {target_blob}\t{path}\n'.encode(),
+                    ]):
+                if admitted:
+                    verify_delta(Path('.'), SOURCE, OLD, MAIN, funded=True)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'outside funded recovery paths'):
+                        verify_delta(Path('.'), SOURCE, OLD, MAIN, funded=True)
+        with patch('quote_recovery.git', side_effect=[OLD.encode(), delta]):
             with self.assertRaisesRegex(ValueError, 'Quote execution inputs changed'):
                 verify_receipt_delta(Path('.'), OLD, MAIN, 'Quote')
 
