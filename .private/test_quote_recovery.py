@@ -240,6 +240,8 @@ class QuoteRecoveryTests(unittest.TestCase):
                     if refresh_quote:
                         for key in ('quote_controller', 'quote_run', 'quote_receipt_id'):
                             expected.pop(key)
+                        if not funded:
+                            expected['quote_before_claim'] = 'true'
                     expected['reuse_funded' if funded else 'run_missing_core'] = 'true'
                     if scenario == 'funded-prepared':
                         expected['prepared_id'] = '14'

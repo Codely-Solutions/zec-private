@@ -80,6 +80,13 @@ class PackagingTests(unittest.TestCase):
         self.assertIn('!cancelled()', hosted_core)
         self.assertIn("needs.signing_smoke.result == 'skipped' && needs.preflight.outputs.signing_changed != 'true'", hosted_core)
         self.assertIn("needs.unsigned.result == 'success' && needs.testnet_apk.result == 'success'", hosted_core)
+        self.assertIn("!inputs.preclaim_run && needs.admit_hosted.outputs.quote_before_claim != 'true'", hosted_core)
+        self.assertIn("needs.recovery_quotes.result == 'success' && needs.recovery_quotes.outputs.receipt_id != ''",
+                      hosted_core)
+        normal_quotes, recovery_quotes = workflow.split('  hosted_quotes:\n', 1)[1].split('  recovery_quotes:\n', 1)
+        self.assertIn("needs.admit_hosted.outputs.quote_before_claim != 'true'", normal_quotes)
+        self.assertIn("|| needs.admit_hosted.outputs.quote_before_claim == 'true'",
+                      recovery_quotes.split('  promotion:', 1)[0])
         self.assertIn('needs: [preflight, signing_smoke, unsigned, emulator, promotion, testnet_apk, hosted_core, hosted_quotes, recovery_quotes, admit_hosted]', publish)
         self.assertIn('environment: production-signing', publish)
         for caller in ('custom-release.yml', 'sync-upstream.yml'):

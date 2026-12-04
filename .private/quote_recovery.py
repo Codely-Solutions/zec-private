@@ -214,6 +214,8 @@ def rerun_before_wallet(root, source, controller, run, latest_jobs, metadata, *,
         outputs.update(quote_controller=original, quote_run=run['id'])
         if not signing:
             validate_original_quotes(root, source, run, archives, metadata)
+    elif original_funded is None:
+        outputs['quote_before_claim'] = 'true'
     return outputs
 
 

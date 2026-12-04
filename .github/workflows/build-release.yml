@@ -69,6 +69,7 @@ jobs:
       core_receipt_id: ${{ steps.admission.outputs.core_receipt_id }}
       quote_receipt_id: ${{ steps.admission.outputs.quote_receipt_id }}
       quote_receipt_run: ${{ steps.admission.outputs.quote_run }}
+      quote_before_claim: ${{ steps.admission.outputs.quote_before_claim }}
       run_missing_core: ${{ steps.admission.outputs.run_missing_core }}
       previous_reservation: ${{ steps.admission.outputs.previous_reservation }}
       same_controller_retry: ${{ steps.admission.outputs.same_controller_retry }}
@@ -378,7 +379,16 @@ jobs:
       preflight_only: ${{ inputs.preflight_only }}
   hosted_core:
     needs: [admit_hosted, preflight, signing_smoke, unsigned, testnet_apk, recovery_quotes]
-    if: ${{ !cancelled() && inputs.hosted && !inputs.preflight_only && needs.admit_hosted.result == 'success' && needs.preflight.result == 'success' && (needs.signing_smoke.result == 'success' || (needs.signing_smoke.result == 'skipped' && needs.preflight.outputs.signing_changed != 'true')) && ((!inputs.recover_run && needs.unsigned.result == 'success' && needs.testnet_apk.result == 'success') || (inputs.recover_run && (needs.admit_hosted.outputs.reuse_funded == 'true' || (needs.admit_hosted.outputs.run_missing_core == 'true' && (!inputs.preclaim_run || needs.recovery_quotes.result == 'success' || needs.admit_hosted.outputs.quote_receipt_id != ''))))) }}
+    if: >-
+      ${{ !cancelled() && inputs.hosted && !inputs.preflight_only
+      && needs.admit_hosted.result == 'success' && needs.preflight.result == 'success'
+      && (needs.signing_smoke.result == 'success' || (needs.signing_smoke.result == 'skipped' && needs.preflight.outputs.signing_changed != 'true'))
+      && ((!inputs.recover_run && needs.unsigned.result == 'success' && needs.testnet_apk.result == 'success')
+      || (inputs.recover_run && (needs.admit_hosted.outputs.reuse_funded == 'true'
+      || (needs.admit_hosted.outputs.run_missing_core == 'true'
+      && ((!inputs.preclaim_run && needs.admit_hosted.outputs.quote_before_claim != 'true')
+      || (needs.recovery_quotes.result == 'success' && needs.recovery_quotes.outputs.receipt_id != '')
+      || needs.admit_hosted.outputs.quote_receipt_id != ''))))) }}
     permissions:
       actions: read
       contents: write
@@ -422,7 +432,7 @@ jobs:
           PY
   hosted_quotes:
     needs: [admit_hosted, preflight, signing_smoke, quote_bridge, unsigned, emulator, reserve_quote_retry]
-    if: ${{ always() && !cancelled() && needs.preflight.result == 'success' && needs.quote_bridge.result == 'success' && (needs.signing_smoke.result == 'success' || (needs.signing_smoke.result == 'skipped' && needs.preflight.outputs.signing_changed != 'true')) && inputs.hosted && !inputs.preflight_only && !inputs.preclaim_run && needs.admit_hosted.outputs.quote_receipt_id == '' && needs.admit_hosted.result == 'success' && (needs.admit_hosted.outputs.same_controller_retry != 'true' || (github.run_attempt == 1 && needs.reserve_quote_retry.result == 'success')) && (inputs.recover_run || (needs.unsigned.result == 'success' && needs.emulator.result == 'success')) }}
+    if: ${{ always() && !cancelled() && needs.preflight.result == 'success' && needs.quote_bridge.result == 'success' && (needs.signing_smoke.result == 'success' || (needs.signing_smoke.result == 'skipped' && needs.preflight.outputs.signing_changed != 'true')) && inputs.hosted && !inputs.preflight_only && !inputs.preclaim_run && needs.admit_hosted.outputs.quote_before_claim != 'true' && needs.admit_hosted.outputs.quote_receipt_id == '' && needs.admit_hosted.result == 'success' && (needs.admit_hosted.outputs.same_controller_retry != 'true' || (github.run_attempt == 1 && needs.reserve_quote_retry.result == 'success')) && (inputs.recover_run || (needs.unsigned.result == 'success' && needs.emulator.result == 'success')) }}
     permissions:
       actions: read
       contents: read
@@ -439,7 +449,13 @@ jobs:
       use_tor: false
   recovery_quotes:
     needs: [admit_hosted, preflight, signing_smoke, quote_bridge]
-    if: ${{ !cancelled() && inputs.preclaim_run && needs.admit_hosted.outputs.quote_receipt_id == '' && needs.admit_hosted.outputs.previous_reservation != '' && needs.admit_hosted.result == 'success' && needs.preflight.result == 'success' && needs.quote_bridge.result == 'success' && (needs.signing_smoke.result == 'success' || (needs.signing_smoke.result == 'skipped' && needs.preflight.outputs.signing_changed != 'true')) }}
+    if: >-
+      ${{ !cancelled() && inputs.recover_run && needs.admit_hosted.outputs.quote_receipt_id == ''
+      && ((inputs.preclaim_run && needs.admit_hosted.outputs.previous_reservation != '')
+      || needs.admit_hosted.outputs.quote_before_claim == 'true')
+      && needs.admit_hosted.result == 'success' && needs.preflight.result == 'success'
+      && needs.quote_bridge.result == 'success'
+      && (needs.signing_smoke.result == 'success' || (needs.signing_smoke.result == 'skipped' && needs.preflight.outputs.signing_changed != 'true')) }}
     permissions:
       actions: read
       contents: read
