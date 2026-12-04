@@ -426,10 +426,14 @@ def require_wallet_archive_lifetime(archive):
         archive_expiry(archive), now=datetime.now(timezone.utc) + timedelta(minutes=WALLET_JOB_MINUTES))
 
 
-def require_wallet_recovery_inputs(metadata, run, controller, *, core_id, emulator_id, quote_receipt=''):
+def require_wallet_recovery_inputs(metadata, run, controller, *, core_id, emulator_id, quote_receipt='',
+                                   production_id=None):
     from hosted_release import artifact_record
     from publication_attestation import archive_expiry
 
+    if production_id is not None:
+        production = artifact_record(metadata, production_id, ARTIFACTS['production_id'], run, controller)
+        require_wallet_archive_lifetime(production)
     through_publisher = datetime.now(timezone.utc) + timedelta(minutes=WALLET_JOB_MINUTES + PUBLISH_JOB_MINUTES)
     inputs = [
         (core_id, ARTIFACTS['core_id'], run, controller),
@@ -1112,9 +1116,17 @@ def wallet_claim_wiring(root, revision):
          b"                                   core_id=os.environ['ORIGINAL_CORE_ID'], emulator_id=os.environ['UPGRADE_EMULATOR_ID'],\n"
          b"                                   quote_receipt=os.environ['UPGRADE_QUOTE_RECEIPT'])\n"),
     )
-    if all(source.count(part) == 1 for part in upgrade_expiry_guard):
-        for part in upgrade_expiry_guard:
-            source = source.replace(part, b'', 1)
+    production_expiry_guard = upgrade_expiry_guard[-1].replace(
+        b"quote_receipt=os.environ['UPGRADE_QUOTE_RECEIPT'])\n",
+        b"quote_receipt=os.environ['UPGRADE_QUOTE_RECEIPT'],\n"
+        b"                                   production_id=os.environ['PRODUCTION_ID'])\n",
+    )
+    guards = (upgrade_expiry_guard, (*upgrade_expiry_guard[:-1], production_expiry_guard))
+    for guard in guards:
+        if all(source.count(part) == 1 for part in guard):
+            for part in guard:
+                source = source.replace(part, b'', 1)
+            break
     existing = (b'          ORIGINAL_ARTIFACT_RUN: ${{ inputs.original_run }}\n'
                 b'          PREVIOUS_RESERVATION:')
     guarded = existing.replace(b'          PREVIOUS_RESERVATION:',

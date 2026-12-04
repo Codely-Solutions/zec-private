@@ -300,7 +300,8 @@ jobs:
           if os.environ['UPGRADE_RECOVERY_RUN']:
               check_upgrade_inputs(Metadata(), os.environ['ORIGINAL_RUN'], os.environ['ORIGINAL_CONTROLLER'],
                                    core_id=os.environ['ORIGINAL_CORE_ID'], emulator_id=os.environ['UPGRADE_EMULATOR_ID'],
-                                   quote_receipt=os.environ['UPGRADE_QUOTE_RECEIPT'])
+                                   quote_receipt=os.environ['UPGRADE_QUOTE_RECEIPT'],
+                                   production_id=os.environ['PRODUCTION_ID'])
           stage_upgrade(Path('core-artifact'), source=os.environ['ZEC_CORE_SOURCE'],
                         core_id=os.environ['CORE_ID'], original_core_id=os.environ['ORIGINAL_CORE_ID'],
                         production_id=os.environ['PRODUCTION_ID'], original_run=os.environ['ORIGINAL_RUN'],

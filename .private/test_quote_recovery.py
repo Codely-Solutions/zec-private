@@ -761,7 +761,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                 self.assertNotIn('run_missing_core', recovered)
                 self.assertNotIn('quote_before_claim', recovered)
 
-    def test_queued_zero_claim_upgrade_checks_the_original_quote_before_staging(self):
+    def test_queued_zero_claim_upgrade_checks_original_archives_before_staging(self):
         workflow = Path('.github/workflows/hosted-core.yml').read_text(encoding='utf-8')
         step = workflow.split('      - name: Fetch exact original app and direct test harness\n', 1)[1]
         step = step.split('\n      - name:', 1)[0]
@@ -781,6 +781,11 @@ class QuoteRecoveryTests(unittest.TestCase):
                 exec(compile(script, '<upgrade intake>', 'exec'), {})
             stage.assert_not_called()
             clock.now.return_value = now
+            original[2][0]['expires_at'] = (now + timedelta(hours=24, minutes=58)).strftime('%Y-%m-%dT%H:%M:%SZ')
+            with self.assertRaisesRegex(ValueError, 'minimum attestation retention'):
+                exec(compile(script, '<upgrade intake>', 'exec'), {})
+            stage.assert_not_called()
+            original[2][0]['expires_at'] = (now + timedelta(days=2)).strftime('%Y-%m-%dT%H:%M:%SZ')
             exec(compile(script, '<upgrade intake>', 'exec'), {})
             stage.assert_called_once()
 
@@ -2031,7 +2036,8 @@ class QuoteRecoveryTests(unittest.TestCase):
             (b"          if os.environ['UPGRADE_RECOVERY_RUN']:\n"
              b"              check_upgrade_inputs(Metadata(), os.environ['ORIGINAL_RUN'], os.environ['ORIGINAL_CONTROLLER'],\n"
              b"                                   core_id=os.environ['ORIGINAL_CORE_ID'], emulator_id=os.environ['UPGRADE_EMULATOR_ID'],\n"
-             b"                                   quote_receipt=os.environ['UPGRADE_QUOTE_RECEIPT'])\n"),
+             b"                                   quote_receipt=os.environ['UPGRADE_QUOTE_RECEIPT'],\n"
+             b"                                   production_id=os.environ['PRODUCTION_ID'])\n"),
         ):
             self.assertEqual(original.count(line), 1)
             original = original.replace(line, b'')
@@ -2052,6 +2058,8 @@ class QuoteRecoveryTests(unittest.TestCase):
                 workflow.replace(entry, entry.replace(b'inputs.production_id', b'inputs.artifact_id')),
                 workflow.replace(b"quote_receipt=os.environ['UPGRADE_QUOTE_RECEIPT']",
                                  b"quote_receipt=os.environ['PRODUCTION_ID']"),
+                workflow.replace(b"production_id=os.environ['PRODUCTION_ID'])",
+                                 b"production_id=os.environ['CORE_ID'])"),
             ):
                 with patch('quote_recovery.git', side_effect=[
                     OLD.encode(), b'.github/workflows/hosted-core.yml\0', original, changed,
