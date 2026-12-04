@@ -18,6 +18,29 @@ from test_support import patch_environment
 
 
 class PackagingTests(unittest.TestCase):
+    def test_publish_requires_receipts_for_the_selected_acceptance_path(self):
+        job = workflow_job('build-release.yml', 'publish')
+        results = {job: 'success' for job in ('admit', 'admit_hosted', 'preflight', 'hosted_quotes',
+                                              'recovery_quotes', 'hosted_core')}
+        outputs = {'needs.admit_hosted.outputs.quote_receipt_id': '',
+                   'needs.admit_hosted.outputs.core_receipt_id': '',
+                   'needs.admit_hosted.outputs.reuse_funded': 'false',
+                   'needs.hosted_quotes.outputs.receipt_id': '',
+                   'needs.recovery_quotes.outputs.receipt_id': '',
+                   'needs.hosted_core.outputs.receipt_id': '',
+                   'needs.hosted_core.outputs.upgrade_receipt_id': ''}
+        self.assertFalse(job_activates(job, results, **outputs))
+        outputs['needs.hosted_core.outputs.receipt_id'] = '76'
+        self.assertFalse(job_activates(job, results, **outputs))
+        outputs['needs.recovery_quotes.outputs.receipt_id'] = '77'
+        self.assertTrue(job_activates(job, results, **outputs))
+        outputs['needs.admit_hosted.outputs.reuse_funded'] = 'true'
+        self.assertFalse(job_activates(job, results, **outputs))
+        outputs['needs.hosted_core.outputs.upgrade_receipt_id'] = '78'
+        self.assertTrue(job_activates(job, results, **outputs))
+        self.assertFalse(job_activates(job, dict(results, admit_hosted='failure'), **outputs))
+        self.assertFalse(job_activates(job, dict(results, recovery_quotes='failure'), **outputs))
+
     def test_pinned_tor_ci_bundle_uses_the_official_version_archive(self):
         script = (Path(__file__).resolve().parent / 'run_tor_ci.sh').read_text()
         self.assertIn('url="https://archive.torproject.org/tor-package-archive/torbrowser/$version/$base"', script)
@@ -106,8 +129,6 @@ class PackagingTests(unittest.TestCase):
         self.assertIn('name: isolated-ui-repro-apk', emulator)
         self.assertNotIn('isolated-ui-repro-apk', production)
         self.assertIn("!inputs.build_emulator || needs.emulator.result == 'success'", publish)
-        self.assertIn("needs.recovery_quotes.result == 'success' || needs.admit_hosted.outputs.quote_receipt_id != ''", publish)
-        self.assertIn("needs.hosted_core.result == 'success' || needs.admit_hosted.outputs.core_receipt_id != ''", publish)
         hosted_core = workflow.split('  hosted_core:\n', 1)[1].split('  hosted_quotes:\n', 1)[0]
         self.assertIn('!cancelled()', hosted_core)
         self.assertIn("needs.signing_smoke.result == 'skipped' && needs.preflight.outputs.signing_changed != 'true'", hosted_core)

@@ -107,6 +107,23 @@ ARTIFACT_JOBS = {
 }
 QUOTE_JOBS = ('hosted_quotes / quote-cycles', 'recovery_quotes / quote-cycles')
 WALLET_RECEIPTS = ('hosted-core-receipt', 'hosted-upgrade-receipt')
+QUOTE_BRIDGE_SOURCE = '.private/ui-bridge/src/main/java/zec/uibridge/Bridge.java'
+# The reviewed Release 39 quote-runner update leaves Wallet execution inputs intact.
+# Any further change needs its own review. The Quote receipt still requires matching inputs.
+REVIEWED_QUOTE_RUNNER_TRANSITIONS = {
+    '.private/hosted_quote_probe.py': (
+        '43a64158d0eb28bfe63d1387c40ec74fb8b6c6ec', '4b12d9e2d55310205dca8fed434d0b11b79308e2',
+    ),
+    '.private/size_workflow_ui_scenario.py': (
+        'b675f05af390f164b333646603dc0cd3bcc1ff03', '6eadd31a57fcc90b7ed141afbe2ac165f6ce36ff',
+    ),
+    '.private/tor_resident_ui_driver.py': (
+        '12cfdd131305294bd6152c1793b00955e1e43cc1', '0bbcd78ab97712a4cb546098cceaa57f649fdc01',
+    ),
+    QUOTE_BRIDGE_SOURCE: (
+        '09432586947af7f3cd842b816aee0cfeff18160f', '322fa0e7fdcf4e74a458a58ae03c4dc3b94e4d95',
+    ),
+}
 TRANSIENT_FAILURE = 'HOSTED_QUOTE_FAILURE transient'
 WALLET_JOB_MINUTES = 44
 PUBLISH_JOB_MINUTES = 15
@@ -247,6 +264,12 @@ def preserve_cadence_recovery(root, producer, controller, paths):
         paths.remove(CADENCE_CHECK)
 
 
+def reviewed_quote_runner_transition(root, producer, controller, path):
+    expected = REVIEWED_QUOTE_RUNNER_TRANSITIONS[path]
+    return all(git(root, 'ls-tree', revision, '--', path).decode().rstrip('\n') == f'100644 blob {blob}\t{path}'
+               for revision, blob in zip((producer, controller), expected, strict=True))
+
+
 def verify_delta(root, source, original, controller, *, funded=False, preclaim_stage=None, find_linked_preclaim=None):
     verify_build_candidate(root, source, original)
     require(original != controller and git(root, 'merge-base', original, controller).decode().strip() == original,
@@ -258,6 +281,9 @@ def verify_delta(root, source, original, controller, *, funded=False, preclaim_s
             require(shared_claim_functions(root, original) == shared_claim_functions(root, controller),
                     'Controller changed shared funded recovery claim code')
             paths.remove(CLAIM_SCRIPT)
+        paths = {path for path in paths
+                 if path not in REVIEWED_QUOTE_RUNNER_TRANSITIONS
+                 or not reviewed_quote_runner_transition(root, original, controller, path)}
         require(paths <= FUNDED_RECOVERY_PATHS | PUBLICATION_PATHS, 'Controller changed outside funded recovery paths')
         return None
     changed = paths - RECOVERY_PATHS - PUBLICATION_PATHS
@@ -642,8 +668,14 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
             require(not any(job['name'].startswith(prefixes) for job in history.jobs[1]),
                     'Skipped-wallet recovery requires no previous wallet execution')
         if later_build:
-            require(after_build_rerun and not original_preclaim and initial['conclusion'] == run['conclusion'] == 'failure',
+            require(after_build_rerun and not original_preclaim and initial['conclusion'] == 'failure'
+                    and run['conclusion'] in ('failure', 'success'),
                     'Fresh wallet build rerun needs a failed run that never entered wallet acceptance')
+            if run['conclusion'] == 'success':
+                require(any(state(ARTIFACT_JOBS[ARTIFACTS[key]], attempt=1) == 'failure'
+                            for key in ('production_id', 'core_id', 'quote_id')),
+                        'Successful rerun did not recover a failed original APK producer')
+                state('publish', ('skipped',), attempt=run['run_attempt'])
             require(signing or os.environ.get('GITHUB_RUN_ATTEMPT') == '1',
                     'Wallet recovery requires a fresh dispatch')
             fresh_build_rerun = True
@@ -1083,6 +1115,9 @@ def verify_receipt_delta(root, producer, controller, stage, *, linked_wallet=Fal
         }
     changed = set(filter(None, delta.decode().split('\0')))
     preserve_cadence_recovery(root, producer, controller, changed)
+    if (stage == 'Wallet' and QUOTE_BRIDGE_SOURCE in changed
+            and reviewed_quote_runner_transition(root, producer, controller, QUOTE_BRIDGE_SOURCE)):
+        changed.remove(QUOTE_BRIDGE_SOURCE)
     if CLAIM_SCRIPT in changed:
         if shared_claim_functions(root, producer) != shared_claim_functions(root, controller):
             raise ReceiptInputsChanged(stage + ' execution inputs changed in the shared claim code')

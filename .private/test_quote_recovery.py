@@ -826,12 +826,48 @@ class QuoteRecoveryTests(unittest.TestCase):
         for path, allowed in ((b'.private/funded_reuse.py\0', True),
                               (b'.private/tor_resident_ui_driver.py\0', False)):
             with self.subTest(path=path), patch('quote_recovery.verify_build_candidate'), \
-                    patch('quote_recovery.git', side_effect=[OLD.encode(), path]):
+                    patch('quote_recovery.git', side_effect=[OLD.encode(), path, b'']):
                 if allowed:
                     verify_delta(Path('.'), SOURCE, OLD, MAIN, funded=True)
                 else:
                     with self.assertRaisesRegex(ValueError, 'outside funded recovery paths'):
                         verify_delta(Path('.'), SOURCE, OLD, MAIN, funded=True)
+
+    def test_reviewed_quote_runner_does_not_invalidate_wallet_evidence(self):
+        from quote_recovery import QUOTE_BRIDGE_SOURCE, REVIEWED_QUOTE_RUNNER_TRANSITIONS
+
+        root = Path('.')
+        changed = '\0'.join(REVIEWED_QUOTE_RUNNER_TRANSITIONS).encode() + b'\0'
+        for alteration in (None, 'unexpected blob', 'executable', 'deleted'):
+            def git_response(_root, command, *args):
+                if command == 'merge-base':
+                    return OLD.encode()
+                if command == 'diff':
+                    return changed
+                revision, _separator, path = args
+                blob = REVIEWED_QUOTE_RUNNER_TRANSITIONS[path][revision == MAIN]
+                mode = '100644'
+                if revision == MAIN and path == QUOTE_BRIDGE_SOURCE:
+                    if alteration == 'deleted':
+                        return b''
+                    if alteration == 'executable':
+                        mode = '100755'
+                    if alteration == 'unexpected blob':
+                        blob = 'd' * 40
+                return f'{mode} blob {blob}\t{path}\n'.encode()
+
+            with self.subTest(alteration=alteration), patch('quote_recovery.verify_build_candidate'), \
+                    patch('quote_recovery.git', side_effect=git_response):
+                if alteration is None:
+                    verify_delta(root, SOURCE, OLD, MAIN, funded=True)
+                    verify_receipt_delta(root, OLD, MAIN, 'Wallet')
+                else:
+                    with self.assertRaisesRegex(ValueError, 'outside funded recovery paths'):
+                        verify_delta(root, SOURCE, OLD, MAIN, funded=True)
+                    with self.assertRaisesRegex(ValueError, 'Wallet execution inputs changed'):
+                        verify_receipt_delta(root, OLD, MAIN, 'Wallet')
+                with self.assertRaisesRegex(ValueError, 'Quote execution inputs changed'):
+                    verify_receipt_delta(root, OLD, MAIN, 'Quote')
 
 
     def test_passing_quotes_reuse_requires_unchanged_runner_and_no_prior_attestation(self):
@@ -1379,6 +1415,8 @@ class QuoteRecoveryTests(unittest.TestCase):
         evidence = dict(origin={'release': 'v3.19.0-private.33'}, fixture={'version_code': 41})
         cases = (
             ('unreserved', (), '', '1', None),
+            ('successful latest', (), '', '1', None),
+            ('no original build failure', (), '', '1', 'did not recover a failed original APK producer'),
             ('prior no-POST', (), '8', '1', None),
             ('prior wallet entry', ((WALLET, 'failure'),), '', '1', 'build / ' + WALLET),
             ('prior reservation', ((RESERVE, 'success'),), '', '1', 'build / ' + RESERVE),
@@ -1405,6 +1443,8 @@ class QuoteRecoveryTests(unittest.TestCase):
             if case == 'missing latest skip record':
                 del states[WALLET]
             later = self.rerun(original, states)
+            if case in ('successful latest', 'no original build failure'):
+                later[0]['conclusion'] = 'success'
             self.prove_rerun_uploads(later)
             testnet = next(job for job in later[1] if job['name'].endswith('testnet_apk / testnet'))
             if case == 'unproven upload':
@@ -1416,6 +1456,11 @@ class QuoteRecoveryTests(unittest.TestCase):
                     job['steps'] = []
             artifacts = original[2] if case != 'lost passing quotes' else original[2][:3]
             first = original
+            if case == 'no original build failure':
+                first = original[0], [
+                    {**job, 'conclusion': 'skipped', 'steps': []}
+                    if job['name'].endswith('testnet_apk / testnet') else job for job in original[1]
+                ], original[2]
             if case == 'lost passing quotes':
                 first = original[0], [job for job in original[1] if not job['name'].endswith(QUOTE)], artifacts
             metadata = self.recovery_metadata(first, (*later[:2], artifacts), refs=refs)
