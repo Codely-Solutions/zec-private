@@ -20,6 +20,7 @@ import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.awaitForegroundAtEntry
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
@@ -83,6 +84,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
@@ -179,82 +181,63 @@ class MigrationReviewVM(
 
     private fun loadProposal(refreshRetainedPlan: Boolean = false) {
         proposeLce.execute {
-            // Timed, bracketed logging (2026-08-07 Review-screen slow-load investigation): pairs
-            // with the MIGRATION_DB_ACCESS_MUTEX queued/acquired/released lines OrchardMigrationSdkImpl.logged()
-            // now emits, so a slow Review load is attributable to a SPECIFIC call, and — via the
-            // matching SDK-side lines — to either real mutex contention (queued behind a named
-            // operation) or the Rust computation itself simply taking that long.
             val initStartMs = SystemClock.elapsedRealtime()
             migrationLog("MIGRATION_DIAG ReviewVM: propose start (mode=${args.mode})")
+            val origin = sourceEntryId?.let { id ->
+                navigationRouter.activeEntry.first { it?.id == id && it.hostResumed }
+            }
             val account = getSelectedWalletAccount()
             val key = account.sdkAccount.accountUuid.toStorageKeyId()
             check(args.accountKeyId == null || args.accountKeyId == key) {
                 "The migration draft belongs to a different account"
             }
-            reviewedOwnerKey = key
-            val sdk = checkNotNull(getOrchardMigrationSdk(key)) { "Migration account is unavailable" }
-            val result =
-                when (args.mode) {
-                    MigrationMode.IMMEDIATE -> {
-                        val t0 = SystemClock.elapsedRealtime()
-                        migrationLog("MIGRATION_DIAG ReviewVM: proposeImmediateMigration start")
-                        val proposal = sdk.proposeImmediateMigration()
-                        migrationLog(
-                            "MIGRATION_DIAG ReviewVM: proposeImmediateMigration done in " +
-                                "${SystemClock.elapsedRealtime() - t0}ms"
-                        )
-                        ReviewProposal.Immediate(proposal)
-                    }
-
-                    MigrationMode.AUTOMATIC -> {
-                        // If MigrationTransferInvalidVM.onContinue() already obtained a fresh schedule
-                        // via restartCurrentMigrationStep() — whose own doc requires that returned
-                        // schedule to go through this normal confirmation flow rather than being
-                        // silently re-proposed — reuse that exact schedule instead of calling
-                        // proposeMigrationTransfers() again (see RestartMigrationScheduleRepository's
-                        // doc: the two calls compute independent guesses over the same balance that
-                        // aren't guaranteed to agree). Falls back to a fresh proposal for every
-                        // ordinary, non-recovery entry into this screen.
-                        val reviewed = loadAutomaticPlan(sdk, key, account is KeystoneAccount, refreshRetainedPlan)
-                        val schedule = reviewed.schedule
-                        // IMMEDIATE has no Keystone branch at all (a documented pre-existing gap —
-                        // see MigrationReviewVM.confirmAutomatic()'s Keystone check below), so round
-                        // display is AUTOMATIC-only. Stateless preview, called fresh on every Review
-                        // entry — never cached.
-                        val keystoneRunCount =
-                            if (account is KeystoneAccount) {
-                                val t0 = SystemClock.elapsedRealtime()
-                                migrationLog("MIGRATION_DIAG ReviewVM: estimateMigrationRunCount start")
-                                val count = sdk.estimateMigrationRunCount()
-                                migrationLog(
-                                    "MIGRATION_DIAG ReviewVM: estimateMigrationRunCount done in " +
-                                        "${SystemClock.elapsedRealtime() - t0}ms"
-                                )
-                                count
-                            } else {
-                                null
-                            }
-                        val t0 = SystemClock.elapsedRealtime()
-                        secondsPerBlock = sdk.estimatedSecondsPerBlock()
-                        nu7ActivationHeight = sdk.nu7ActivationHeight
-                        rateReferenceTip =
-                            rateReferenceHeight(
-                                estimatedTip = sdk.estimatedChainTip(),
-                                fallbackHeight = schedule.transfers.maxOfOrNull { it.anchorHeight },
-                            )
-                        migrationLog(
-                            "MIGRATION_DIAG ReviewVM: estimatedSecondsPerBlock done in " +
-                                "${SystemClock.elapsedRealtime() - t0}ms"
-                        )
-                        migrationLog("MigrationReviewVM: proposed ${schedule.transfers.size} transfer(s).")
-                        ReviewProposal.Automatic(reviewed, keystoneRunCount)
-                    }
+            val canOperate = checkNotNull(walletActionAccess.capture(account)) { "Migration account is unavailable" }
+            val job = currentCoroutineContext().job
+            val requireOwner = {
+                job.ensureActive()
+                check(
+                    canOperate() && migrationDrive.permitsForeground(key) &&
+                        navigationRouter.isAtActivation(origin, continuousForeground = true)
+                ) {
+                    "Reopen Review to load the current migration plan."
                 }
-            migrationLog(
-                "MIGRATION_DIAG ReviewVM: propose done in ${SystemClock.elapsedRealtime() - initStartMs}ms total"
-            )
+            }
+            val result = migrationDrive.withIdleDrive {
+                requireOwner()
+                val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(key)) {
+                    "Migration account is unavailable"
+                }
+                requireOwner()
+                val proposal = when (args.mode) {
+                    MigrationMode.IMMEDIATE -> ReviewProposal.Immediate(sdk.reviewImmediate())
+                    MigrationMode.AUTOMATIC -> reviewAutomatic(sdk, key, account, refreshRetainedPlan, requireOwner)
+                }
+                requireOwner()
+                reviewedOwnerKey = key
+                proposal
+            }
+            migrationLog("MIGRATION_DIAG ReviewVM: propose done in ${SystemClock.elapsedRealtime() - initStartMs}ms")
             result
         }
+    }
+
+    private suspend fun reviewAutomatic(
+        sdk: OrchardMigrationSdk,
+        key: String,
+        account: WalletAccount,
+        refreshRetainedPlan: Boolean,
+        requireOwner: () -> Unit,
+    ): ReviewProposal.Automatic {
+        val usesKeystone = account is KeystoneAccount
+        val reviewed = loadAutomaticPlan(sdk, key, usesKeystone, refreshRetainedPlan, requireOwner)
+        requireOwner()
+        val timing = sdk.readReviewTiming(reviewed.schedule, usesKeystone, requireOwner)
+        requireOwner()
+        secondsPerBlock = timing.secondsPerBlock
+        nu7ActivationHeight = timing.nu7ActivationHeight
+        rateReferenceTip = timing.rateReferenceTip
+        migrationLog("MigrationReviewVM: proposed ${reviewed.schedule.transfers.size} transfer(s).")
+        return ReviewProposal.Automatic(reviewed, timing.keystoneRunCount)
     }
 
     val state: StateFlow<LceState<MigrationReviewState>> =
@@ -439,6 +422,7 @@ class MigrationReviewVM(
         accountKeyId: String,
         usesKeystone: Boolean,
         refreshRetainedPlan: Boolean,
+        requireOwner: () -> Unit,
     ): ReviewedMigrationSchedule {
         val recoveryId = args.recoveryId
         val retained = recoveryId?.let { id ->
@@ -454,7 +438,8 @@ class MigrationReviewVM(
 
             retained != null && !refreshRetainedPlan && retained.schedule.proposalHandle >= 0 -> retained
 
-            else -> sdk.prepareReviewedAutomaticMigration().also { replacement ->
+            else -> sdk.prepareReviewedAutomaticMigration(requireOwner).also { replacement ->
+                requireOwner()
                 if (recoveryId != null && retained != null) {
                     check(restartMigrationScheduleRepository.replace(accountKeyId, recoveryId, retained, replacement)) {
                         "Reopen migration recovery from Home to review a new plan."
@@ -818,14 +803,68 @@ internal fun Throwable.requiresNewMigrationReview(): Boolean =
 
 private const val MAX_MIGRATION_PROPOSAL_ATTEMPTS = 8
 
-private suspend fun OrchardMigrationSdk.prepareReviewedAutomaticMigration(): ReviewedMigrationSchedule {
+private suspend fun OrchardMigrationSdk.reviewImmediate(): Proposal {
+    val startMs = SystemClock.elapsedRealtime()
+    migrationLog("MIGRATION_DIAG ReviewVM: proposeImmediateMigration start")
+    val proposal = proposeImmediateMigration()
+    migrationLog(
+        "MIGRATION_DIAG ReviewVM: proposeImmediateMigration done in ${SystemClock.elapsedRealtime() - startMs}ms"
+    )
+    return proposal
+}
+
+private data class ReviewTiming(
+    val keystoneRunCount: Int?,
+    val secondsPerBlock: Long,
+    val nu7ActivationHeight: Long?,
+    val rateReferenceTip: Long?,
+)
+
+private suspend fun OrchardMigrationSdk.readReviewTiming(
+    schedule: MigrationSchedule,
+    usesKeystone: Boolean,
+    requireOwner: () -> Unit,
+): ReviewTiming {
+    val runCount = if (usesKeystone) {
+        val startMs = SystemClock.elapsedRealtime()
+        migrationLog("MIGRATION_DIAG ReviewVM: estimateMigrationRunCount start")
+        estimateMigrationRunCount().also {
+            migrationLog(
+                "MIGRATION_DIAG ReviewVM: estimateMigrationRunCount done in " +
+                    "${SystemClock.elapsedRealtime() - startMs}ms"
+            )
+        }
+    } else {
+        null
+    }
+    requireOwner()
+    val startMs = SystemClock.elapsedRealtime()
+    val rate = estimatedSecondsPerBlock()
+    requireOwner()
+    val activationHeight = nu7ActivationHeight
+    val referenceTip = rateReferenceHeight(
+        estimatedTip = estimatedChainTip(),
+        fallbackHeight = schedule.transfers.maxOfOrNull { it.anchorHeight },
+    )
+    migrationLog(
+        "MIGRATION_DIAG ReviewVM: estimatedSecondsPerBlock done in ${SystemClock.elapsedRealtime() - startMs}ms"
+    )
+    return ReviewTiming(runCount, rate, activationHeight, referenceTip)
+}
+
+private suspend fun OrchardMigrationSdk.prepareReviewedAutomaticMigration(
+    requireOwner: () -> Unit,
+): ReviewedMigrationSchedule {
+    requireOwner()
     val requiresSplit = isNoteSplitNeeded()
     repeat(MAX_MIGRATION_PROPOSAL_ATTEMPTS) {
+        requireOwner()
         // The pinned SDK can expose an unsigned native handle as a negative Kotlin Long and
         // refuses that handle when passed back over JNI. Retry only before displaying the plan.
         if (requiresSplit) {
             val split = prepareNoteSplit()
             if (split.proposalHandle >= 0) {
+                requireOwner()
                 val schedule = proposeMigrationTransfersFromSplit(split)
                 check(schedule.proposalHandle == split.proposalHandle) {
                     "The migration plan changed during preparation"

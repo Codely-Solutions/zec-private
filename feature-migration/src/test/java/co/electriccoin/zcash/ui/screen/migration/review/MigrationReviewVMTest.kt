@@ -84,7 +84,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class MigrationReviewVMTest {
+class MigrationReviewLoadingTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher())
@@ -94,6 +94,73 @@ class MigrationReviewVMTest {
     fun tearDown() {
         Dispatchers.resetMain()
     }
+
+    @Test
+    fun proposalWaitingForTheDriverDoesNotOpenTheSdkAfterWalletAuthorityChanges() = runTest {
+        val driveAvailable = CompletableDeferred<Unit>()
+        var ownsWallet = true
+        val lookup = migrationSdk(mockk())
+        val drive = mockk<MigrationDriveOnce> {
+            coEvery { withIdleDrive<Any>(any()) } coAnswers {
+                driveAvailable.await()
+                firstArg<suspend () -> Any>().invoke()
+            }
+        }
+        val vm = vm(
+            router = FakeNavigationRouter(),
+            getOrchardMigrationSdk = lookup,
+            walletActionAccess = mockk {
+                coEvery { capture(any()) } returns { ownsWallet }
+            },
+            migrationDrive = drive,
+        )
+        runCurrent()
+        coVerify(exactly = 1) { drive.withIdleDrive<Any>(any()) }
+        coVerify(exactly = 0) { lookup.fromHydratedAccounts(any()) }
+
+        ownsWallet = false
+        driveAvailable.complete(Unit)
+        runCurrent()
+
+        coVerify(exactly = 0) { lookup.fromHydratedAccounts(any()) }
+        assertEquals(null, vm.state.value.content)
+    }
+
+    @Test
+    fun splitProposalDoesNotContinueAfterItsReviewReturnsOnANewActivation() = runTest {
+        val entry = ActiveNavigationEntry("review", null)
+        val router = FakeNavigationRouter(entry.id)
+        val pendingSplit = CompletableDeferred<NoteSplitProposal>()
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
+            coEvery { isNoteSplitNeeded() } returns true
+            coEvery { prepareNoteSplit() } coAnswers { pendingSplit.await() }
+        }
+        val vm = vm(
+            router = router,
+            getOrchardMigrationSdk = migrationSdk(sdk),
+            mode = MigrationMode.AUTOMATIC,
+            sourceEntryId = entry.id,
+        )
+        runCurrent()
+        coVerify(exactly = 1) { sdk.prepareNoteSplit() }
+
+        router.activeEntry.value = entry.copy(foregroundActivation = 1)
+        pendingSplit.complete(mockk { every { proposalHandle } returns 1L })
+        runCurrent()
+
+        coVerify(exactly = 0) { sdk.proposeMigrationTransfersFromSplit(any()) }
+        assertEquals(null, vm.state.value.content)
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MigrationReviewVMTest {
+    @BeforeTest
+    fun setUp() = Dispatchers.setMain(StandardTestDispatcher())
+
+    @AfterTest
+    fun tearDown() = Dispatchers.resetMain()
 
     @Test
     fun immediateConfirmOnZashiAccountHandsSweepProposalToSharedSendPipeline() =
@@ -751,6 +818,7 @@ class MigrationReviewAuthorityTest {
         }
         val drive = mockk<MigrationDriveOnce> {
             every { permitsForeground(any()) } returns true
+            coEvery { withIdleDrive<Any>(any()) } coAnswers { firstArg<suspend () -> Any>().invoke() }
             coEvery { withExclusiveAccess<Unit>(any(), any()) } coAnswers { secondArg<suspend () -> Unit>().invoke() }
             coEvery { clearRetiredPlanReminder(any()) } throws java.io.IOException("Test commit unavailable")
         }
@@ -1018,6 +1086,7 @@ private fun vm(
     biometricRepository: BiometricRepository = mockk(relaxed = true),
     migrationDrive: MigrationDriveOnce = mockk {
         every { permitsForeground(any()) } returns true
+        coEvery { withIdleDrive<Any>(any()) } coAnswers { firstArg<suspend () -> Any>().invoke() }
         coEvery { clearRetiredPlanReminder(any()) } returns Unit
         coEvery { withExclusiveAccess<Unit>(any(), any()) } coAnswers { secondArg<suspend () -> Unit>().invoke() }
     },

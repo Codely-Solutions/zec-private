@@ -105,6 +105,16 @@ class ValidateSwapABContactAddressUseCaseTest {
     }
 
     @Test
+    fun aLegacyPaymentUriCanKeepItsStoredSpellingDuringRename() = runTest {
+        val uri = "bitcoin:${existing.address}"
+        val legacy = existing.copy(contact = existing.contact.copy(name = "Legacy", address = uri))
+        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(existing, legacy))
+
+        assertEquals(ContactAddressValidationResult.NotUnique, validate(uri, btc))
+        assertEquals(ContactAddressValidationResult.Valid, validate(uri, btc, exclude = legacy))
+    }
+
+    @Test
     fun amountBearingPaymentUriIsRejectedBeforeContactLookup() = runTest {
         assertEquals(
             ContactAddressValidationResult.Invalid,

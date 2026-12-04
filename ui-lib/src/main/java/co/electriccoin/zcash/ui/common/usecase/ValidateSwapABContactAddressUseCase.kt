@@ -22,7 +22,10 @@ class ValidateSwapABContactAddressUseCase(
         if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ContactAddressValidationResult.GiftCardLink
         val ticker = blockchain?.chainTicker
         val normalized = ticker?.let { synchronizerProvider.validatedSwapContactAddress(address, it) }
-        val keepsOriginal = normalized != null && exclude?.contact?.matchesRecipient(normalized, ticker) == true
+        val keepsOriginal = exclude?.contact?.let { original ->
+            original.matchesRecipient(address.trim(), ticker) ||
+                (normalized != null && original.matchesRecipient(normalized, ticker))
+        } == true
         return when {
             ticker == null || normalized == null -> ContactAddressValidationResult.Invalid
 

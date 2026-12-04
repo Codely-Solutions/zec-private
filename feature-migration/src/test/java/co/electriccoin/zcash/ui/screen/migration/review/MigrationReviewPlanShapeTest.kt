@@ -365,7 +365,7 @@ class MigrationReviewPlanShapeTest {
             }
         return MigrationReviewVM(
             args = MigrationReviewArgs(mode = MigrationMode.AUTOMATIC),
-            getOrchardMigrationSdk = mockk { coEvery { this@mockk(any<String>()) } returns sdk },
+            getOrchardMigrationSdk = mockk { coEvery { fromHydratedAccounts(any()) } returns sdk },
             submissionTransport = fixtureSubmissionTransport { sdk },
             pendingKeystone = mockk { every { peek(any()) } returns null },
             pendingMigrationScheduleRepository = mockk<PendingMigrationScheduleRepository>(relaxed = true),
@@ -391,8 +391,11 @@ class MigrationReviewPlanShapeTest {
             zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true),
             keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true),
             submitProposal = mockk<SubmitProposalUseCase>(relaxed = true),
-            walletActionAccess = mockk(),
-            migrationDrive = mockk(),
+            walletActionAccess = mockk { coEvery { capture(any()) } returns { true } },
+            migrationDrive = mockk {
+                every { permitsForeground(any()) } returns true
+                coEvery { withIdleDrive<Any>(any()) } coAnswers { firstArg<suspend () -> Any>().invoke() }
+            },
         )
     }
 
