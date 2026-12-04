@@ -204,7 +204,6 @@ class MigrationTransferInvalidVM(
         canDeliver: () -> Boolean,
     ): MigrationRestartOutcome? = migrationDriveOnce.withExclusiveAccess(owner) {
         if (!canEnter()) return@withExclusiveAccess null
-        requireCurrentOwner(owner)
         val retired = synchronized(handoff) { pendingRetirement?.takeIf { it.walletToken == walletToken } }
         if (retired != null) {
             return@withExclusiveAccess withContext(NonCancellable) {
@@ -225,7 +224,6 @@ class MigrationTransferInvalidVM(
         currentCoroutineContext().ensureActive()
         withContext(NonCancellable) {
             if (!canEnter()) return@withContext null
-            requireCurrentOwner(owner)
             MigrationDriveOnce.retireRecoveryPlan(owner)
             val restarted = sdk.restartCurrentMigrationStep()
             synchronized(handoff) {
@@ -260,12 +258,6 @@ class MigrationTransferInvalidVM(
     private suspend fun selectedOwner() = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 
     private val currentOwner get() = getSelectedWalletAccount.current()?.sdkAccount?.accountUuid?.toStorageKeyId()
-
-    private fun requireCurrentOwner(owner: String) {
-        check(currentOwner == owner && migrationDriveOnce.permitsForeground(owner)) {
-            "The migration recovery is no longer current"
-        }
-    }
 
     fun onBack() = navigationRouter.backFrom(sourceEntryId)
 }

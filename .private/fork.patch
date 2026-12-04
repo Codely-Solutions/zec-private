@@ -11342,7 +11342,7 @@ index 71e0a2bda..bcda70104 100644
 +                            isEnabled = !isLoading,
 +                            isLoading = isLoading,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
-index f2550b564..b1ca31bbb 100644
+index f2550b564..1c67bb5b4 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.MigrationState
@@ -11510,7 +11510,7 @@ index f2550b564..b1ca31bbb 100644
 +            is MigrationRestartOutcome.CancelledUntilNetworkUpgrade -> {
 +                navigationRouter.stageResultFrom(sourceEntryId, canDeliver) {
 +                    NavigationCommand.Replace(listOf(MigrationSetupArgs()))
-@@ -122,0 +196,73 @@ class MigrationTransferInvalidVM(
+@@ -122,0 +196,65 @@ class MigrationTransferInvalidVM(
 +    }
 +
 +    private suspend fun restartReviewedStep(
@@ -11522,7 +11522,6 @@ index f2550b564..b1ca31bbb 100644
 +        canDeliver: () -> Boolean,
 +    ): MigrationRestartOutcome? = migrationDriveOnce.withExclusiveAccess(owner) {
 +        if (!canEnter()) return@withExclusiveAccess null
-+        requireCurrentOwner(owner)
 +        val retired = synchronized(handoff) { pendingRetirement?.takeIf { it.walletToken == walletToken } }
 +        if (retired != null) {
 +            return@withExclusiveAccess withContext(NonCancellable) {
@@ -11543,7 +11542,6 @@ index f2550b564..b1ca31bbb 100644
 +        currentCoroutineContext().ensureActive()
 +        withContext(NonCancellable) {
 +            if (!canEnter()) return@withContext null
-+            requireCurrentOwner(owner)
 +            MigrationDriveOnce.retireRecoveryPlan(owner)
 +            val restarted = sdk.restartCurrentMigrationStep()
 +            synchronized(handoff) {
@@ -11578,13 +11576,7 @@ index f2550b564..b1ca31bbb 100644
 +    private suspend fun selectedOwner() = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 +
 +    private val currentOwner get() = getSelectedWalletAccount.current()?.sdkAccount?.accountUuid?.toStorageKeyId()
-+
-+    private fun requireCurrentOwner(owner: String) {
-+        check(currentOwner == owner && migrationDriveOnce.permitsForeground(owner)) {
-+            "The migration recovery is no longer current"
-+        }
-+    }
-@@ -124 +270 @@ class MigrationTransferInvalidVM(
+@@ -124 +262 @@ class MigrationTransferInvalidVM(
 -    private fun onBack() = navigationRouter.back()
 +    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanArgs.kt
