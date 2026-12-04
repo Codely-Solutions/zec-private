@@ -4,8 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -54,6 +55,7 @@ internal class RemoveVKAccountVM(
     private val isHidden = MutableStateFlow(false)
 
     private var dismissed = false
+    private var dismissPending = false
     private val accountPresent = getViewOnlyAccount.observePresence(accountKeyId)
         .onEach { present -> if (present == false) closeMissingAccount() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -75,7 +77,7 @@ internal class RemoveVKAccountVM(
 
     private fun onRemoveClick() {
         val canRemove = accountPresent.value == true && getViewOnlyAccount.current(accountKeyId) != null
-        if (dismissed || isRemoving.value || !canRemove) return
+        if (dismissed || dismissPending || isRemoving.value || !canRemove) return
         val entry = sourceEntryId?.let {
             navigationRouter.activeEntry.value?.takeIf { current -> current.id == it && current.hostResumed } ?: return
         }
@@ -114,7 +116,7 @@ internal class RemoveVKAccountVM(
     }
 
     private fun closeMissingAccount() {
-        if (dismissed || isRemoving.value) return
+        if (dismissed || dismissPending || isRemoving.value) return
         dismissed = true
         isHidden.value = true
         navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
@@ -130,8 +132,21 @@ internal class RemoveVKAccountVM(
      * can neither interrupt a deletion halfway nor pop a second screen after the removal.
      */
     private fun onBack() {
-        if (dismissed || isRemoving.value) return
-        dismissed = true
-        navigationRouter.backFrom(sourceEntryId)
+        if (dismissed || dismissPending || isRemoving.value) return
+        val entry = sourceEntryId?.let {
+            navigationRouter.activeEntry.value?.takeIf { current -> current.id == it && current.hostResumed } ?: return
+        }
+        dismissPending = true
+        viewModelScope.launch {
+            try {
+                dismissed = navigationRouter.commitFrom(
+                    sourceEntryId,
+                    isStillAllowed = { navigationRouter.isAtActivation(entry, continuousForeground = true) },
+                ) { NavigationCommand.Back }
+            } finally {
+                dismissPending = false
+            }
+            if (accountPresent.value == false) closeMissingAccount()
+        }
     }
 }

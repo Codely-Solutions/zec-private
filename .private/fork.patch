@@ -27861,61 +27861,63 @@ index a32173b42..29e898ed0 100644
 -                    isEnabled = !isRemoving,
 +                    isEnabled = accountReady && !isRemoving,
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
-index 75b1e6866..889c2f0e6 100644
+index 75b1e6866..8b04773a0 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -5,0 +7,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.backFrom
+@@ -5,0 +7,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
++import co.electriccoin.zcash.ui.isAtActivation
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -13,0 +18 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
+@@ -13,0 +19 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.showFrom
-@@ -15 +19,0 @@ import kotlinx.coroutines.CancellationException
+@@ -15 +20,0 @@ import kotlinx.coroutines.CancellationException
 -import kotlinx.coroutines.Job
-@@ -18,0 +23 @@ import kotlinx.coroutines.flow.StateFlow
+@@ -18,0 +24 @@ import kotlinx.coroutines.flow.StateFlow
 +import kotlinx.coroutines.flow.SharingStarted
-@@ -19,0 +25,2 @@ import kotlinx.coroutines.flow.combine
+@@ -19,0 +26,2 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.onEach
 +import kotlinx.coroutines.flow.stateIn
-@@ -29,2 +36,3 @@ import kotlin.time.Duration.Companion.milliseconds
+@@ -29,2 +37,3 @@ import kotlin.time.Duration.Companion.milliseconds
 - * dismissed or failed authentication leaves the sheet as it was; any other failure shows the error
 - * screen over it. An id that names no view-only account goes straight back. The flow is only
 + * dismissed or failed authentication leaves the sheet open while the account remains available.
 + * A missing account closes the sheet after any removal attempt settles. Other failures can show
 + * an error over a still-eligible sheet. The flow is only
-@@ -39,0 +48 @@ internal class RemoveVKAccountVM(
+@@ -39,0 +49 @@ internal class RemoveVKAccountVM(
 +    private val sourceEntryId: String?,
-@@ -47 +56,4 @@ internal class RemoveVKAccountVM(
+@@ -47 +57,5 @@ internal class RemoveVKAccountVM(
 -    private var removeJob: Job? = null
 +    private var dismissed = false
++    private var dismissPending = false
 +    private val accountPresent = getViewOnlyAccount.observePresence(accountKeyId)
 +        .onEach { present -> if (present == false) closeMissingAccount() }
 +        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
-@@ -50 +62 @@ internal class RemoveVKAccountVM(
+@@ -50 +64 @@ internal class RemoveVKAccountVM(
 -        combine(isRemoving, isHidden) { isRemoving, isHidden ->
 +        combine(isRemoving, isHidden, accountPresent) { isRemoving, isHidden, present ->
-@@ -55,0 +68 @@ internal class RemoveVKAccountVM(
+@@ -55,0 +70 @@ internal class RemoveVKAccountVM(
 +                    accountReady = present == true,
-@@ -63,3 +76,10 @@ internal class RemoveVKAccountVM(
+@@ -63,3 +78,5 @@ internal class RemoveVKAccountVM(
 -    init {
 -        viewModelScope.launch {
 -            if (getViewOnlyAccount(accountKeyId) == null) navigationRouter.back()
 +    private fun onRemoveClick() {
 +        val canRemove = accountPresent.value == true && getViewOnlyAccount.current(accountKeyId) != null
-+        if (dismissed || isRemoving.value || !canRemove) return
++        if (dismissed || dismissPending || isRemoving.value || !canRemove) return
 +        val entry = sourceEntryId?.let {
 +            navigationRouter.activeEntry.value?.takeIf { current -> current.id == it && current.hostResumed } ?: return
-+        }
+@@ -66,0 +84,7 @@ internal class RemoveVKAccountVM(
 +        val ownsEntry = {
 +            entry == null || navigationRouter.activeEntry.value?.let {
 +                it.id == entry.id && it.routeActivation == entry.routeActivation
 +            } == true
-@@ -66,0 +87,2 @@ internal class RemoveVKAccountVM(
++        }
 +        isRemoving.value = true
 +        viewModelScope.launch { removeAndClose(ownsEntry) }
-@@ -70,24 +92,34 @@ internal class RemoveVKAccountVM(
+@@ -70,24 +94,34 @@ internal class RemoveVKAccountVM(
 -    private fun onRemoveClick() {
 -        if (removeJob?.isActive == true) return
 -        removeJob =
@@ -27965,7 +27967,7 @@ index 75b1e6866..889c2f0e6 100644
 +    }
 +
 +    private fun closeMissingAccount() {
-+        if (dismissed || isRemoving.value) return
++        if (dismissed || dismissPending || isRemoving.value) return
 +        dismissed = true
 +        isHidden.value = true
 +        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
@@ -27974,12 +27976,25 @@ index 75b1e6866..889c2f0e6 100644
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
-@@ -101,2 +133,3 @@ internal class RemoveVKAccountVM(
+@@ -101,2 +135,16 @@ internal class RemoveVKAccountVM(
 -        if (removeJob?.isActive == true) return
 -        navigationRouter.back()
-+        if (dismissed || isRemoving.value) return
-+        dismissed = true
-+        navigationRouter.backFrom(sourceEntryId)
++        if (dismissed || dismissPending || isRemoving.value) return
++        val entry = sourceEntryId?.let {
++            navigationRouter.activeEntry.value?.takeIf { current -> current.id == it && current.hostResumed } ?: return
++        }
++        dismissPending = true
++        viewModelScope.launch {
++            try {
++                dismissed = navigationRouter.commitFrom(
++                    sourceEntryId,
++                    isStillAllowed = { navigationRouter.isAtActivation(entry, continuousForeground = true) },
++                ) { NavigationCommand.Back }
++            } finally {
++                dismissPending = false
++            }
++            if (accountPresent.value == false) closeMissingAccount()
++        }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt
 index 51193fc1e..d972d4a04 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt
@@ -30202,7 +30217,7 @@ index 5faf35c95..9f7976292 100644
 +        }
 +        every { preferences.edit() } returns editor
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
-index bef983ac4..c66f4cd24 100644
+index bef983ac4..f09210e82 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.viewingkey
@@ -30227,7 +30242,7 @@ index bef983ac4..c66f4cd24 100644
 @@ -54 +65 @@ class RemoveVKAccountVMTest {
 -            coEvery { this@mockk.invoke(any()) } returns true
 +            coEvery { this@mockk.invoke(any(), any()) } returns true
-@@ -84,0 +96,22 @@ class RemoveVKAccountVMTest {
+@@ -84,0 +96,23 @@ class RemoveVKAccountVMTest {
 +    @Test
 +    fun retainedRemovalStaysDismissableUntilAccountsAreKnown() = runTest {
 +        val ready = accounts.value
@@ -30241,6 +30256,7 @@ index bef983ac4..c66f4cd24 100644
 +        waiting.removeButton.onClick()
 +        runCurrent()
 +        waiting.onBack()
++        runCurrent()
 +        verify(exactly = 1) { navigationRouter.back() }
 +
 +        accounts.value = ready
@@ -30250,28 +30266,64 @@ index bef983ac4..c66f4cd24 100644
 +        coVerify(exactly = 0) { removeViewOnlyAccount(any(), any()) }
 +    }
 +
-@@ -94 +127 @@ class RemoveVKAccountVMTest {
+@@ -94 +128 @@ class RemoveVKAccountVMTest {
 -            coVerify(exactly = 1) { removeViewOnlyAccount(ViewOnlyAccountFixtures.viewOnlyKeyId) }
 +            coVerify(exactly = 1) { removeViewOnlyAccount(ViewOnlyAccountFixtures.viewOnlyKeyId, any()) }
-@@ -107 +140 @@ class RemoveVKAccountVMTest {
+@@ -107 +141 @@ class RemoveVKAccountVMTest {
 -            coEvery { removeViewOnlyAccount(any()) } coAnswers { removed.await() }
 +            coEvery { removeViewOnlyAccount(any(), any()) } coAnswers { removed.await() }
-@@ -130 +163 @@ class RemoveVKAccountVMTest {
+@@ -130 +164 @@ class RemoveVKAccountVMTest {
 -            coVerify(exactly = 1) { removeViewOnlyAccount(any()) }
 +            coVerify(exactly = 1) { removeViewOnlyAccount(any(), any()) }
-@@ -138 +171 @@ class RemoveVKAccountVMTest {
+@@ -138 +172 @@ class RemoveVKAccountVMTest {
 -            coEvery { removeViewOnlyAccount(any()) } throws BiometricsCancelledException()
 +            coEvery { removeViewOnlyAccount(any(), any()) } throws BiometricsCancelledException()
-@@ -155 +188 @@ class RemoveVKAccountVMTest {
+@@ -155 +189 @@ class RemoveVKAccountVMTest {
 -            coEvery { removeViewOnlyAccount(any()) } throws BiometricsFailureException()
 +            coEvery { removeViewOnlyAccount(any(), any()) } throws BiometricsFailureException()
-@@ -171 +204 @@ class RemoveVKAccountVMTest {
+@@ -171 +205 @@ class RemoveVKAccountVMTest {
 -            coEvery { removeViewOnlyAccount(any()) } throws failure
 +            coEvery { removeViewOnlyAccount(any(), any()) } throws failure
-@@ -192 +225 @@ class RemoveVKAccountVMTest {
+@@ -189,0 +224 @@ class RemoveVKAccountVMTest {
++            runCurrent()
+@@ -192 +227 @@ class RemoveVKAccountVMTest {
 -            coVerify(exactly = 0) { removeViewOnlyAccount(any()) }
 +            coVerify(exactly = 0) { removeViewOnlyAccount(any(), any()) }
-@@ -213 +246,142 @@ class RemoveVKAccountVMTest {
+@@ -194,0 +230,33 @@ class RemoveVKAccountVMTest {
++    @Test
++    fun cancelCanBeRetriedAfterTheOwningEntryDeclinesThePop() = runTest {
++        val original = ActiveNavigationEntry(id = "remove", route = "Remove")
++        currentEntry.value = original
++        val source = mockk<NavBackStackEntry> { every { id } returns original.id }
++        val staged = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
++        every { navigationRouter.custom(capture(staged)) } answers {}
++        val vm = vm(sourceEntryId = original.id)
++        collect(vm)
++        val actions = assertNotNull(vm.state.value)
++        actions.cancelButton.onClick()
++        actions.onBack()
++        runCurrent()
++        val first = assertIs<NavigationCommand.ForEntry>(staged.single()(source))
++        currentEntry.value = original.copy(hostResumed = false, foregroundActivation = 1)
++        assertFalse(first.isStillAllowed())
++        first.acknowledge(false)
++        runCurrent()
++
++        currentEntry.value = original.copy(foregroundActivation = 2)
++        actions.cancelButton.onClick()
++        runCurrent()
++        assertEquals(2, staged.size)
++        val retry = assertIs<NavigationCommand.ForEntry>(staged.last()(source))
++        assertTrue(retry.isStillAllowed())
++        assertEquals(NavigationCommand.Back, retry.buildCommand())
++        retry.acknowledge(true)
++        runCurrent()
++        actions.onBack()
++        runCurrent()
++        assertEquals(2, staged.size)
++    }
++
+@@ -213 +281,142 @@ class RemoveVKAccountVMTest {
 -    private fun vm(accountKeyId: String = ViewOnlyAccountFixtures.viewOnlyKeyId) =
 +    @Test
 +    fun aCoveredRemovalVisitCannotResumeOnTheSameEntryAfterCredentials() = runTest {
@@ -30415,10 +30467,10 @@ index bef983ac4..c66f4cd24 100644
 +        sourceEntryId: String? = null,
 +        errorNavigation: NavigateToErrorUseCase = navigateToError,
 +    ) =
-@@ -218 +392 @@ class RemoveVKAccountVMTest {
+@@ -218 +427 @@ class RemoveVKAccountVMTest {
 -            navigateToError = navigateToError,
 +            navigateToError = errorNavigation,
-@@ -219,0 +394 @@ class RemoveVKAccountVMTest {
+@@ -219,0 +429 @@ class RemoveVKAccountVMTest {
 +            sourceEntryId = sourceEntryId,
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
 index a559fccaa..63dabc47e 100644

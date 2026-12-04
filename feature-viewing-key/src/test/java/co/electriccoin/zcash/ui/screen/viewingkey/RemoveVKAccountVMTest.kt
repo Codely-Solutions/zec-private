@@ -106,6 +106,7 @@ class RemoveVKAccountVMTest {
         waiting.removeButton.onClick()
         runCurrent()
         waiting.onBack()
+        runCurrent()
         verify(exactly = 1) { navigationRouter.back() }
 
         accounts.value = ready
@@ -220,10 +221,44 @@ class RemoveVKAccountVMTest {
             collect(vm)
 
             assertNotNull(vm.state.value).cancelButton.onClick()
+            runCurrent()
 
             verify(exactly = 1) { navigationRouter.back() }
             coVerify(exactly = 0) { removeViewOnlyAccount(any(), any()) }
         }
+
+    @Test
+    fun cancelCanBeRetriedAfterTheOwningEntryDeclinesThePop() = runTest {
+        val original = ActiveNavigationEntry(id = "remove", route = "Remove")
+        currentEntry.value = original
+        val source = mockk<NavBackStackEntry> { every { id } returns original.id }
+        val staged = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { navigationRouter.custom(capture(staged)) } answers {}
+        val vm = vm(sourceEntryId = original.id)
+        collect(vm)
+        val actions = assertNotNull(vm.state.value)
+        actions.cancelButton.onClick()
+        actions.onBack()
+        runCurrent()
+        val first = assertIs<NavigationCommand.ForEntry>(staged.single()(source))
+        currentEntry.value = original.copy(hostResumed = false, foregroundActivation = 1)
+        assertFalse(first.isStillAllowed())
+        first.acknowledge(false)
+        runCurrent()
+
+        currentEntry.value = original.copy(foregroundActivation = 2)
+        actions.cancelButton.onClick()
+        runCurrent()
+        assertEquals(2, staged.size)
+        val retry = assertIs<NavigationCommand.ForEntry>(staged.last()(source))
+        assertTrue(retry.isStillAllowed())
+        assertEquals(NavigationCommand.Back, retry.buildCommand())
+        retry.acknowledge(true)
+        runCurrent()
+        actions.onBack()
+        runCurrent()
+        assertEquals(2, staged.size)
+    }
 
     @Test
     fun aMissingAccountGoesBack() =
