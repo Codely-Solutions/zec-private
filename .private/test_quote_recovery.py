@@ -286,6 +286,30 @@ class QuoteRecoveryTests(unittest.TestCase):
         self.assertNotIn('irrelevant data', str(failure.exception))
         self.assertEqual([call.args for call in action.call_args_list], [('click_text',), ('snapshot',)])
 
+    def test_market_comparison_can_scroll_past_hidden_quote_controls(self):
+        def screen(*labels):
+            return {'nodes': [{'text': label} for label in labels]}
+
+        action = Mock(side_effect=[
+            screen('Minimum deposit'),
+            screen('Market comparison', '1.25% more value'),
+        ])
+        self.assertEqual(inspect_market_reference(
+            screen('Review Quote', 'Quote details', 'Confirm'), action, clock=lambda: 0,
+        ), 'compared')
+        self.assertEqual([call.args for call in action.call_args_list], [('click_text',), ('scroll',)])
+
+    def test_market_comparison_on_the_form_does_not_count(self):
+        action = Mock(return_value={'nodes': [{'text': text} for text in (
+            'Get a quote', 'Market comparison', 'In line with market',
+        )]})
+        with self.assertRaisesRegex(RuntimeError, 'returned_to_form=True'):
+            inspect_market_reference(
+                {'nodes': [{'text': label} for label in ('Review Quote', 'Quote details', 'Confirm')]},
+                action, clock=iter((0, 0, 0, 1, 2, 24)).__next__,
+            )
+        self.assertEqual([call.args for call in action.call_args_list], [('click_text',), ('snapshot',)])
+
     def test_market_result_requires_visible_reference_or_warning(self):
         self.assertIsNone(market_reference_state({'quote details', 'market reference'}))
         self.assertIsNone(market_reference_state({'checking market price…', 'confirm'}))

@@ -26,6 +26,8 @@ If shared preflight failed before any APK producer started, verify that wallet a
 
 If an APK producer failed after shared preflight passed, let the sibling producers finish and record their artifact IDs and producer attempts. For a single failed producer, use GitHub's job-level rerun on the original run. For several failures, rerun only failed jobs. Both preserve successful APKs, the bridge and accepted receipts at their original uploads. Use the descendant-controller recovery below when the rerun supplies the last APK.
 
+When Gradle disables a repository after an HTTP 429, use the innermost failed request to identify the throttled dependency. The artifact named at the top of the exception can be different. Check that exact metadata URL returns HTTP 200 before the targeted rerun. Keep the dependency pins, verification metadata and passing sibling artifacts.
+
 | Last verified stage | Next action and required evidence |
 | --- | --- |
 | Before a faucet POST | Fix the failed readiness boundary and use the unfunded probe when needed. If the wallet job never ran, recover the original artifacts and reuse its quote receipt if available. If a protected reservation exists, pass the original or failed wallet recovery run as `preclaim_run` after reviewing the newer controller. Admission requires positive no-POST evidence at startup, pre-claim readiness, an exact faucet challenge refusal for the daily payout cap, or the specifically recorded Release 36 status GET decode failure. It permits one linked reservation and retains the original. |
