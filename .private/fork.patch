@@ -61897,32 +61897,49 @@ index 000000000..417816cee
 +
 +private fun File.sidecars(): List<File> = listOf("-journal", "-wal", "-shm").map { File(path + it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt
-index c8f5b4cbd..cfed1dcda 100644
+index c8f5b4cbd..d9f49a13c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 @@ -20,0 +22 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.combine
-@@ -28 +29,0 @@ import kotlinx.coroutines.flow.shareIn
+@@ -25,0 +28 @@ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.onStart
+@@ -28 +30,0 @@ import kotlinx.coroutines.flow.shareIn
 -import kotlinx.coroutines.launch
-@@ -42 +43 @@ interface AddressBookRepository {
+@@ -42 +44 @@ interface AddressBookRepository {
 -    fun saveContact(
 +    suspend fun saveContact(
-@@ -54 +55 @@ interface AddressBookRepository {
+@@ -54 +56 @@ interface AddressBookRepository {
 -    fun updateContact(
 +    suspend fun updateContact(
-@@ -61 +62 @@ interface AddressBookRepository {
+@@ -61 +63 @@ interface AddressBookRepository {
 -    fun deleteContact(contact: EnhancedABContact)
 +    suspend fun deleteContact(contact: EnhancedABContact)
-@@ -65 +66 @@ interface AddressBookRepository {
+@@ -65 +67 @@ interface AddressBookRepository {
 -    fun delete()
 +    suspend fun delete()
-@@ -96 +97,2 @@ class AddressBookRepositoryImpl(
+@@ -90,0 +93,14 @@ data class EnhancedABContact(
++internal sealed interface AddressBookContactRead {
++    data object Unknown : AddressBookContactRead
++    data class Known(val contact: EnhancedABContact?) : AddressBookContactRead
++}
++
++internal fun AddressBookRepository.observeDisplayContact(address: String): Flow<AddressBookContactRead> =
++    contacts
++        .map { contacts ->
++            contacts?.let { AddressBookContactRead.Known(it.find { contact -> contact.address == address }) }
++                ?: AddressBookContactRead.Unknown
++        }
++        .onStart { emit(AddressBookContactRead.Unknown) }
++        .distinctUntilChanged()
++
+@@ -96 +112,2 @@ class AddressBookRepositoryImpl(
 -    private val blockchainProvider: BlockchainProvider
 +    private val blockchainProvider: BlockchainProvider,
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -108 +110,6 @@ class AddressBookRepositoryImpl(
+@@ -108 +125,6 @@ class AddressBookRepositoryImpl(
 -            .map { getAddressBookKey(it ?: return@map null) }
 +            .combine(walletWriteAccess.version) { account, _ -> account }
 +            .map { account ->
@@ -61930,19 +61947,19 @@ index c8f5b4cbd..cfed1dcda 100644
 +                val key = getAddressBookKey(account ?: return@map null, token)
 +                walletWriteAccess.write(token) { addressBookDataSource.observe(key) }
 +            }
-@@ -110 +117 @@ class AddressBookRepositoryImpl(
+@@ -110 +132 @@ class AddressBookRepositoryImpl(
 -            .flatMapLatest { if (it == null) flowOf(null) else addressBookDataSource.observe(it) }
 +            .flatMapLatest { it ?: flowOf(null) }
-@@ -131 +138 @@ class AddressBookRepositoryImpl(
+@@ -131 +153 @@ class AddressBookRepositoryImpl(
 -    override fun saveContact(
 +    override suspend fun saveContact(
-@@ -148 +155 @@ class AddressBookRepositoryImpl(
+@@ -148 +170 @@ class AddressBookRepositoryImpl(
 -    override fun updateContact(
 +    override suspend fun updateContact(
-@@ -166 +173 @@ class AddressBookRepositoryImpl(
+@@ -166 +188 @@ class AddressBookRepositoryImpl(
 -    override fun deleteContact(contact: EnhancedABContact) =
 +    override suspend fun deleteContact(contact: EnhancedABContact) =
-@@ -181,12 +188,3 @@ class AddressBookRepositoryImpl(
+@@ -181,12 +203,3 @@ class AddressBookRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    override fun delete() {
 -        scope.launch {
@@ -61958,7 +61975,7 @@ index c8f5b4cbd..cfed1dcda 100644
 +    override suspend fun delete() {
 +        mutex.withLock {
 +            addressBookDataSource.deleteAll()
-@@ -196,12 +194,8 @@ class AddressBookRepositoryImpl(
+@@ -196,12 +209,8 @@ class AddressBookRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    private fun updateAB(block: suspend (AddressBookKey) -> Unit) {
 -        scope.launch {
@@ -61979,10 +61996,10 @@ index c8f5b4cbd..cfed1dcda 100644
 +            checkNotNull(walletWriteAccess.write(token) {
 +                block(key)
 +            }) { "Wallet changed before the contact could be saved" }
-@@ -211 +205 @@ class AddressBookRepositoryImpl(
+@@ -211 +220 @@ class AddressBookRepositoryImpl(
 -    private suspend fun getAddressBookKey(zashiAccount: ZodlAccount): AddressBookKey {
 +    private suspend fun getAddressBookKey(zashiAccount: ZodlAccount, token: Long): AddressBookKey {
-@@ -224 +218,3 @@ class AddressBookRepositoryImpl(
+@@ -224 +233,3 @@ class AddressBookRepositoryImpl(
 -            addressBookKeyStorageProvider.storeAddressBookKey(newKey)
 +            checkNotNull(walletWriteAccess.write(token) {
 +                addressBookKeyStorageProvider.storeAddressBookKey(newKey)
@@ -67630,25 +67647,96 @@ index adf8626c5..000000000
 -    suspend operator fun invoke() = exchangeRateRepository.state.first()
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
-index 48c238fb1..0d8182bdb 100644
+index 48c238fb1..d62a3628e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCase.kt
 @@ -5,0 +6 @@ import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 +import co.electriccoin.zcash.ui.common.datasource.getForActivity
-@@ -37,2 +37,0 @@ import java.time.Instant
+@@ -15 +15,0 @@ import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
+-import co.electriccoin.zcash.ui.design.util.combineToFlow
+@@ -30 +29,0 @@ import kotlinx.coroutines.flow.flow
+-import kotlinx.coroutines.flow.flowOf
+@@ -33,0 +33 @@ import kotlinx.coroutines.flow.mapLatest
++import kotlinx.coroutines.flow.onStart
+@@ -37,2 +36,0 @@ import java.time.Instant
 -import java.time.LocalDate
 -import java.time.ZoneId
-@@ -40,0 +40,6 @@ import java.time.ZoneId
+@@ -40,0 +39,6 @@ import java.time.ZoneId
 +internal data class FilteredActivities(
 +    val activities: List<ActivityData>,
 +    val unreadFilterApplied: Boolean = false,
 +    val unreadCutoff: Instant? = null,
 +)
 +
-@@ -125 +130 @@ class GetFilteredActivitiesUseCase(
+@@ -46 +50 @@ class GetFilteredActivitiesUseCase(
+-    private val addressBookRepository: AddressBookRepository,
++    addressBookRepository: AddressBookRepository,
+@@ -49,15 +53 @@ class GetFilteredActivitiesUseCase(
+-    @OptIn(ExperimentalCoroutinesApi::class)
+-    private val detailedActivities =
+-        getActivities
+-            .observe()
+-            .flatMapLatest { activities ->
+-                val enhancedTransactions =
+-                    activities
+-                        ?.map { activity ->
+-                            when (activity) {
+-                                is ActivityData.BySwap -> {
+-                                    flowOf(InternalState.BySwap(activity))
+-                                }
+-
+-                                is ActivityData.ByTransaction -> {
+-                                    val recipient = activity.transaction.recipient
++    private val activities = getActivities.observe()
+@@ -65,15 +55,3 @@ class GetFilteredActivitiesUseCase(
+-                                    if (recipient == null) {
+-                                        flowOf(InternalState.ByTransaction(activity, null))
+-                                    } else {
+-                                        addressBookRepository
+-                                            .observeContactByAddress(recipient)
+-                                            .map { contact ->
+-                                                InternalState.ByTransaction(activity, contact)
+-                                            }
+-                                    }
+-                                }
+-                            }
+-                        }
+-
+-                enhancedTransactions?.combineToFlow() ?: flowOf(null)
+-            }
++    private val contactsByAddress = addressBookRepository.contacts
++        .map { contacts -> contacts.orEmpty().asReversed().associateBy(EnhancedABContact::address) }
++        .onStart { emit(emptyMap()) }
+@@ -82 +60 @@ class GetFilteredActivitiesUseCase(
+-    private val transactionsFilteredByFulltext: Flow<List<InternalState>?> =
++    private val transactionsFilteredByFulltext: Flow<List<ActivityData>?> =
+@@ -84 +62 @@ class GetFilteredActivitiesUseCase(
+-            val detailedActivities = this@GetFilteredActivitiesUseCase.detailedActivities.stateIn(this)
++            val activityRows = activities.stateIn(this)
+@@ -95 +73 @@ class GetFilteredActivitiesUseCase(
+-                                    detailedActivities
++                                    activityRows
+@@ -97,15 +75 @@ class GetFilteredActivitiesUseCase(
+-                                    combine(
+-                                        detailedActivities,
+-                                        transactionRepository.observeTransactionsByMemo(fulltextFilter)
+-                                    ) { transactions, memoTxIds ->
+-                                        transactions to memoTxIds
+-                                    }.mapLatest { (activities, memoTxIds) ->
+-                                        activities
+-                                            ?.filter { activity ->
+-                                                hasMemoInFilteredIds(memoTxIds, activity) ||
+-                                                    hasContactInAddressBookWithFulltext(activity, fulltextFilter) ||
+-                                                    hasAddressWithFulltext(activity, fulltextFilter) ||
+-                                                    hasNotesWithFulltext(activity, fulltextFilter) ||
+-                                                    hasAmountWithFulltext(activity, fulltextFilter)
+-                                            }
+-                                    }
++                                    searchActivities(activityRows, fulltextFilter)
+@@ -125 +89 @@ class GetFilteredActivitiesUseCase(
 -    private val result: Flow<List<ActivityData>?> =
 +    private val result: Flow<FilteredActivities?> =
-@@ -135,12 +140 @@ class GetFilteredActivitiesUseCase(
+@@ -135,12 +99 @@ class GetFilteredActivitiesUseCase(
 -                                        transactions
 -                                            ?.filter { transaction ->
 -                                                filterBySentReceivedSwap(filters, transaction)
@@ -67662,34 +67750,76 @@ index 48c238fb1..0d8182bdb 100644
 -                                                transaction.activity
 -                                            }
 +                                        transactions?.let { filterActivities(filters, it) }
-@@ -160 +154,15 @@ class GetFilteredActivitiesUseCase(
+@@ -160 +113,29 @@ class GetFilteredActivitiesUseCase(
 -    fun observe(): Flow<List<ActivityData>?> = result
 +    internal fun observe(): Flow<FilteredActivities?> = result
 +
++    private fun searchActivities(
++        activityRows: Flow<List<ActivityData>?>,
++        query: String,
++    ): Flow<List<ActivityData>?> =
++        combine(activityRows, transactionRepository.observeTransactionsByMemo(query), contactsByAddress) {
++            rows, memoTxIds, contacts ->
++            rows?.filter { activity ->
++                hasMemoInFilteredIds(memoTxIds, activity) ||
++                    hasContactInAddressBookWithFulltext(activity, query, contacts) ||
++                    hasAddressWithFulltext(activity, query) ||
++                    hasNotesWithFulltext(activity, query) ||
++                    hasAmountWithFulltext(activity, query)
++            }
++        }
++
 +    private suspend fun filterActivities(
 +        filters: List<TransactionFilter>,
-+        activities: List<InternalState>,
++        activities: List<ActivityData>,
 +    ): FilteredActivities {
 +        val unreadApplied = TransactionFilter.UNREAD in filters
 +        val cutoff = if (unreadApplied && activities.isNotEmpty()) restoreTimestampDataSource.getForActivity() else null
 +        val filtered = activities.asSequence()
 +            .filter { filterBySentReceivedSwap(filters, it) }
 +            .filter { filterByGeneralFilters(filters, it, cutoff) }
-+            .map { it.activity }
 +            .toList()
 +        return FilteredActivities(filtered, unreadApplied, cutoff)
 +    }
-@@ -165 +173 @@ class GetFilteredActivitiesUseCase(
+@@ -164,2 +145,2 @@ class GetFilteredActivitiesUseCase(
+-        activity: InternalState,
 -        restoreTimestamp: Instant,
++        activity: ActivityData,
 +        restoreTimestamp: Instant?,
-@@ -176,2 +184,4 @@ class GetFilteredActivitiesUseCase(
+@@ -170,2 +151,2 @@ class GetFilteredActivitiesUseCase(
+-                    is InternalState.BySwap -> false
+-                    is InternalState.ByTransaction -> activity.activity.transaction.memoCount > 0
++                    is ActivityData.BySwap -> false
++                    is ActivityData.ByTransaction -> activity.transaction.memoCount > 0
+@@ -176,3 +157,6 @@ class GetFilteredActivitiesUseCase(
 -        val unreadPass = if (filters.contains(TransactionFilter.UNREAD)) isUnread(activity, restoreTimestamp) else true
 -        val bookmarkPass = if (filters.contains(TransactionFilter.BOOKMARKED)) isBookmark(activity) else true
+-        val notesPass = if (filters.contains(TransactionFilter.NOTES)) hasNotes(activity) else true
 +        val unreadPass = TransactionFilter.UNREAD !in filters ||
-+            (activity is InternalState.ByTransaction && activity.activity.isUnread(restoreTimestamp))
++            (activity is ActivityData.ByTransaction && activity.isUnread(restoreTimestamp))
 +        val bookmarkPass = TransactionFilter.BOOKMARKED !in filters ||
-+            (activity is InternalState.ByTransaction && activity.activity.metadata.isBookmarked)
-@@ -216,24 +225,0 @@ class GetFilteredActivitiesUseCase(
++            (activity is ActivityData.ByTransaction && activity.metadata.isBookmarked)
++        val notesPass = TransactionFilter.NOTES !in filters ||
++            (activity is ActivityData.ByTransaction && activity.metadata.note != null)
+@@ -185 +169 @@ class GetFilteredActivitiesUseCase(
+-        activity: InternalState
++        activity: ActivityData
+@@ -194,2 +178,2 @@ class GetFilteredActivitiesUseCase(
+-                        is InternalState.BySwap -> false
+-                        is InternalState.ByTransaction -> activity.activity.transaction is SendTransaction
++                        is ActivityData.BySwap -> false
++                        is ActivityData.ByTransaction -> activity.transaction is SendTransaction
+@@ -200,2 +184,2 @@ class GetFilteredActivitiesUseCase(
+-                        is InternalState.BySwap -> false
+-                        is InternalState.ByTransaction -> activity.activity.transaction is ReceiveTransaction
++                        is ActivityData.BySwap -> false
++                        is ActivityData.ByTransaction -> activity.transaction is ReceiveTransaction
+@@ -206,2 +190,2 @@ class GetFilteredActivitiesUseCase(
+-                        is InternalState.BySwap -> true
+-                        is InternalState.ByTransaction -> activity.activity.metadata.swapMetadata != null
++                        is ActivityData.BySwap -> true
++                        is ActivityData.ByTransaction -> activity.metadata.swapMetadata != null
+@@ -216,27 +199,0 @@ class GetFilteredActivitiesUseCase(
 -    private fun isUnread(activity: InternalState, restoreTimestamp: Instant): Boolean {
 -        if (activity !is InternalState.ByTransaction) return false
 -
@@ -67714,10 +67844,90 @@ index 48c238fb1..0d8182bdb 100644
 -    private fun isBookmark(activity: InternalState): Boolean =
 -        activity is InternalState.ByTransaction && activity.activity.metadata.isBookmarked
 -
-@@ -261 +247,2 @@ class GetFilteredActivitiesUseCase(
+-    private fun hasNotes(activity: InternalState): Boolean =
+-        activity is InternalState.ByTransaction && activity.activity.metadata.note != null
+-
+@@ -244 +201 @@ class GetFilteredActivitiesUseCase(
+-        activity: InternalState,
++        activity: ActivityData,
+@@ -247 +204 @@ class GetFilteredActivitiesUseCase(
+-        if (activity !is InternalState.ByTransaction) return false
++        if (activity !is ActivityData.ByTransaction) return false
+@@ -249 +206 @@ class GetFilteredActivitiesUseCase(
+-        return activity.activity.metadata.note
++        return activity.metadata.note
+@@ -257 +214 @@ class GetFilteredActivitiesUseCase(
+-    private fun hasAmountWithFulltext(activity: InternalState, fulltextFilter: String): Boolean =
++    private fun hasAmountWithFulltext(activity: ActivityData, fulltextFilter: String): Boolean =
+@@ -259 +216 @@ class GetFilteredActivitiesUseCase(
+-            is InternalState.BySwap -> {
++            is ActivityData.BySwap -> {
+@@ -261 +218,2 @@ class GetFilteredActivitiesUseCase(
 -                    (stringResByNumber(activity.activity.swap.totalFeesUsd) + stringRes(" ZEC"))
-+                    (stringResByNumber(activity.activity.swap.amountOutFormatted) +
-+                        stringRes(" ${activity.activity.swap.destination.tokenTicker}"))
++                    (stringResByNumber(activity.swap.amountOutFormatted) +
++                        stringRes(" ${activity.swap.destination.tokenTicker}"))
+@@ -266 +224 @@ class GetFilteredActivitiesUseCase(
+-            is InternalState.ByTransaction -> {
++            is ActivityData.ByTransaction -> {
+@@ -268 +226 @@ class GetFilteredActivitiesUseCase(
+-                    if (activity.activity.transaction is SendTransaction &&
++                    if (activity.transaction is SendTransaction &&
+@@ -270,2 +228,2 @@ class GetFilteredActivitiesUseCase(
+-                            activity.activity.metadata.swapMetadata == null ||
+-                                activity.activity.metadata.swapMetadata
++                            activity.metadata.swapMetadata == null ||
++                                activity.metadata.swapMetadata
+@@ -277 +235 @@ class GetFilteredActivitiesUseCase(
+-                                stringRes(activity.activity.transaction.amount, HIDDEN) + stringRes(" ZEC")
++                                stringRes(activity.transaction.amount, HIDDEN) + stringRes(" ZEC")
+@@ -280 +238 @@ class GetFilteredActivitiesUseCase(
+-                        (stringRes(activity.activity.transaction.amount, HIDDEN) + stringRes(" ZEC"))
++                        (stringRes(activity.transaction.amount, HIDDEN) + stringRes(" ZEC"))
+@@ -287 +245 @@ class GetFilteredActivitiesUseCase(
+-    private fun hasAddressWithFulltext(transaction: InternalState, fulltextFilter: String): Boolean =
++    private fun hasAddressWithFulltext(transaction: ActivityData, fulltextFilter: String): Boolean =
+@@ -289,2 +247,2 @@ class GetFilteredActivitiesUseCase(
+-            is InternalState.BySwap -> {
+-                transaction.activity.swap.depositAddress
++            is ActivityData.BySwap -> {
++                transaction.swap.depositAddress
+@@ -294,2 +252,2 @@ class GetFilteredActivitiesUseCase(
+-            is InternalState.ByTransaction -> {
+-                transaction.activity.transaction.recipient
++            is ActivityData.ByTransaction -> {
++                transaction.transaction.recipient
+@@ -300,3 +258,7 @@ class GetFilteredActivitiesUseCase(
+-    private fun hasContactInAddressBookWithFulltext(activity: InternalState, fulltextFilter: String): Boolean {
+-        if (activity !is InternalState.ByTransaction) return false
+-        return activity.contact?.name?.contains(fulltextFilter, ignoreCase = true) ?: false
++    private fun hasContactInAddressBookWithFulltext(
++        activity: ActivityData,
++        query: String,
++        contacts: Map<String, EnhancedABContact>,
++    ): Boolean {
++        val address = (activity as? ActivityData.ByTransaction)?.transaction?.recipient ?: return false
++        return contacts[address]?.name?.contains(query, ignoreCase = true) == true
+@@ -305,3 +267,3 @@ class GetFilteredActivitiesUseCase(
+-    private fun hasMemoInFilteredIds(memoTxIds: List<TransactionId>?, activity: InternalState): Boolean {
+-        if (activity !is InternalState.ByTransaction) return false
+-        return memoTxIds?.contains(activity.activity.transaction.id) ?: false
++    private fun hasMemoInFilteredIds(memoTxIds: List<TransactionId>?, activity: ActivityData): Boolean {
++        if (activity !is ActivityData.ByTransaction) return false
++        return memoTxIds?.contains(activity.transaction.id) ?: false
+@@ -311,13 +272,0 @@ class GetFilteredActivitiesUseCase(
+-private sealed interface InternalState {
+-    val activity: ActivityData
+-
+-    data class ByTransaction(
+-        override val activity: ActivityData.ByTransaction,
+-        val contact: EnhancedABContact?,
+-    ) : InternalState
+-
+-    data class BySwap(
+-        override val activity: ActivityData.BySwap
+-    ) : InternalState
+-}
+-
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetFlexaStatusUseCase.kt
 deleted file mode 100644
 index 84d9fd0c0..000000000
@@ -68552,24 +68762,27 @@ index a33c847ad..71744c3d9 100644
 +            executedAmountOut == other.executedAmountOut && quotedAmountOut == other.quotedAmountOut &&
 +            observedRefundAmount == other.observedRefundAmount
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
-index fbae02e04..1b5450a7f 100644
+index fbae02e04..702ed3819 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionDetailByIdUseCase.kt
-@@ -3,0 +4,4 @@ import cash.z.ecc.android.sdk.model.WalletAddress
+@@ -3,0 +4,5 @@ import cash.z.ecc.android.sdk.model.WalletAddress
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.datasource.AccountSelectionReadState
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
-@@ -6,0 +11 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
++import co.electriccoin.zcash.ui.common.repository.AddressBookContactRead
+@@ -6,0 +12 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 +import co.electriccoin.zcash.ui.common.repository.SendTransaction
-@@ -19 +24 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
+@@ -9,0 +16 @@ import co.electriccoin.zcash.ui.common.repository.TransactionRepository
++import co.electriccoin.zcash.ui.common.repository.observeDisplayContact
+@@ -19 +26 @@ import kotlinx.coroutines.flow.distinctUntilChangedBy
 -import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.mapNotNull
-@@ -33 +38,2 @@ class GetTransactionDetailByIdUseCase(
+@@ -33 +40,2 @@ class GetTransactionDetailByIdUseCase(
 -    private val getSwapStatus: GetSwapStatusUseCase
 +    private val getSwapStatus: GetSwapStatusUseCase,
 +    private val accountDataSource: AccountDataSource,
-@@ -36,2 +42,32 @@ class GetTransactionDetailByIdUseCase(
+@@ -36,2 +44,32 @@ class GetTransactionDetailByIdUseCase(
 -    fun observe(txId: String) =
 -        channelFlow {
 +    fun observe(txId: String, accountKeyId: String? = null): Flow<TransactionDetailRead> =
@@ -68604,7 +68817,7 @@ index fbae02e04..1b5450a7f 100644
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    private fun observeForAccount(txId: String, account: WalletAccount): Flow<TransactionDetailRead> =
 +        channelFlow<TransactionDetailRead> {
-@@ -49,5 +85,17 @@ class GetTransactionDetailByIdUseCase(
+@@ -49,5 +87,17 @@ class GetTransactionDetailByIdUseCase(
 -            val transactionFlow =
 -                transactionRepository
 -                    .observeTransaction(txId)
@@ -68627,21 +68840,35 @@ index fbae02e04..1b5450a7f 100644
 +                    }
 +                }
 +            }
-@@ -63 +111 @@ class GetTransactionDetailByIdUseCase(
+@@ -63 +113 @@ class GetTransactionDetailByIdUseCase(
 -                    .distinctUntilChangedBy { it.id to it.recipient }
 +                    .distinctUntilChangedBy { Triple(it.id, it.recipient, it.accountUuid) }
-@@ -83,2 +131,3 @@ class GetTransactionDetailByIdUseCase(
+@@ -70,7 +120,6 @@ class GetTransactionDetailByIdUseCase(
+-                    .flatMapLatest {
+-                        val address = it.recipient
+-                        if (address == null) {
+-                            flowOf(null)
+-                        } else {
+-                            addressBookRepository.observeContactByAddress(address)
+-                        }
++                    .map { it.recipient }
++                    .distinctUntilChanged()
++                    .flatMapLatest { address ->
++                        val reads = address?.let(addressBookRepository::observeDisplayContact)
++                            ?: flowOf(AddressBookContactRead.Known(null))
++                        reads.map { address to it }
+@@ -83,2 +132,3 @@ class GetTransactionDetailByIdUseCase(
 -                        metadataFlow
 -                            .map { it.swapMetadata != null }
 +                        kotlinx.coroutines.flow.combine(metadataFlow, scopedTransaction) { metadata, current ->
 +                            current?.transaction?.recipient?.takeIf { it == metadata.swapMetadata?.depositAddress }
 +                        }
-@@ -86,2 +135,2 @@ class GetTransactionDetailByIdUseCase(
+@@ -86,2 +136,2 @@ class GetTransactionDetailByIdUseCase(
 -                            .flatMapLatest { hasMetadata ->
 -                                if (!hasMetadata) {
 +                            .flatMapLatest { depositAddress ->
 +                                if (depositAddress == null) {
-@@ -90,10 +139 @@ class GetTransactionDetailByIdUseCase(
+@@ -90,10 +140 @@ class GetTransactionDetailByIdUseCase(
 -                                    transactionFlow
 -                                        .map { it.recipient }
 -                                        .distinctUntilChanged()
@@ -68653,10 +68880,20 @@ index fbae02e04..1b5450a7f 100644
 -                                            }
 -                                        }
 +                                    getSwapStatus.observeForAccount(depositAddress, account)
-@@ -128 +168 @@ class GetTransactionDetailByIdUseCase(
+@@ -117 +158,3 @@ class GetTransactionDetailByIdUseCase(
+-            ) { transaction, memos, metadata, contact, swap, recipient ->
++            ) { transaction, memos, metadata, (contactAddress, contact), swap, recipient ->
++                val known = (contact as? AddressBookContactRead.Known)
++                    ?.takeIf { contactAddress == transaction.recipient }
+@@ -121 +164 @@ class GetTransactionDetailByIdUseCase(
+-                    contact = contact,
++                    contact = known?.contact,
+@@ -125,0 +169 @@ class GetTransactionDetailByIdUseCase(
++                    isContactKnown = known != null,
+@@ -128 +172 @@ class GetTransactionDetailByIdUseCase(
 -                send(it)
 +                if (scopedTransaction.value?.transaction === it.transaction) send(TransactionDetailRead.Ready(it))
-@@ -136,0 +177,8 @@ class GetTransactionDetailByIdUseCase(
+@@ -136,0 +181,8 @@ class GetTransactionDetailByIdUseCase(
 +private data class LoadedTransaction(val transaction: Transaction?)
 +
 +sealed interface TransactionDetailRead {
@@ -68665,8 +68902,11 @@ index fbae02e04..1b5450a7f 100644
 +    data class Ready(val details: DetailedTransactionData) : TransactionDetailRead
 +}
 +
-@@ -145 +193,8 @@ data class DetailedTransactionData(
+@@ -144,2 +196,10 @@ data class DetailedTransactionData(
+-    val recipient: WalletAddress?
 -)
++    val recipient: WalletAddress?,
++    val isContactKnown: Boolean = true,
 +) {
 +    val canSendAgain: Boolean
 +        get() = (transaction as? SendTransaction)?.let { sent ->
@@ -68675,7 +68915,7 @@ index fbae02e04..1b5450a7f 100644
 +                fee != null && sent.amount > fee
 +        } == true
 +}
-@@ -149,0 +205,2 @@ interface ReloadHandle {
+@@ -149,0 +210,2 @@ interface ReloadHandle {
 +
 +internal class ActivityDetailUnavailableException : IllegalStateException("Activity details are unavailable")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionMetadataUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetTransactionMetadataUseCase.kt
@@ -69553,6 +69793,15 @@ index 790d84620..000000000
 -            bus.emit(account.unifiedAddress)
 -        }
 -}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveContactByAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveContactByAddressUseCase.kt
+index 8c09a4a6b..3bbe09d91 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveContactByAddressUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveContactByAddressUseCase.kt
+@@ -3,0 +4 @@ import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
++import co.electriccoin.zcash.ui.common.repository.observeDisplayContact
+@@ -8,0 +10,2 @@ class ObserveContactByAddressUseCase(
++
++    internal fun forDisplay(address: String) = addressBookRepository.observeDisplayContact(address)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveProposalUseCase.kt
 index e9705b8e7..c1f3fdc00 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveProposalUseCase.kt
@@ -83818,27 +84067,29 @@ index 479babd2e..b898e84bc 100644
 -data object ReviewTransactionArgs
 +data class ReviewTransactionArgs(val reviewId: String? = null)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
-index 7f73faf20..2c1566d48 100644
+index 7f73faf20..3a2244070 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVM.kt
 @@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.backFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -17,0 +20 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+@@ -16,0 +19 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
++import co.electriccoin.zcash.ui.common.repository.AddressBookContactRead
+@@ -17,0 +21 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 +import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
-@@ -19 +22 @@ import co.electriccoin.zcash.ui.common.usecase.CancelProposalFlowUseCase
+@@ -19 +23 @@ import co.electriccoin.zcash.ui.common.usecase.CancelProposalFlowUseCase
 -import co.electriccoin.zcash.ui.common.usecase.GetExchangeRateUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
-@@ -36 +38,0 @@ import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
+@@ -36 +39,0 @@ import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
 -import co.electriccoin.zcash.ui.util.Quintuple
-@@ -43,0 +46 @@ import kotlinx.coroutines.flow.first
+@@ -43,0 +47 @@ import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.filterNotNull
-@@ -45 +48 @@ import kotlinx.coroutines.flow.flatMapLatest
+@@ -45 +49 @@ import kotlinx.coroutines.flow.flatMapLatest
 -import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
-@@ -47 +49,0 @@ import kotlinx.coroutines.flow.map
+@@ -47 +50,0 @@ import kotlinx.coroutines.flow.map
 -import kotlinx.coroutines.flow.shareIn
-@@ -51,0 +54,12 @@ import kotlinx.coroutines.launch
+@@ -51,0 +55,12 @@ import kotlinx.coroutines.launch
 +internal fun unavailableReview(onBack: () -> Unit) = ReviewTransactionState(
 +    title = stringRes(R.string.send_review),
 +    items = listOf(
@@ -83851,14 +84102,14 @@ index 7f73faf20..2c1566d48 100644
 +    onBack = onBack,
 +)
 +
-@@ -59 +73 @@ class ReviewTransactionVM(
+@@ -59 +74 @@ class ReviewTransactionVM(
 -    private val getExchangeRate: GetExchangeRateUseCase,
 +    exchangeRateRepository: ExchangeRateRepository,
-@@ -61,0 +76,3 @@ class ReviewTransactionVM(
+@@ -61,0 +77,3 @@ class ReviewTransactionVM(
 +    private val sourceEntryId: String? = null,
 +    private val reviewedPaymentStore: ReviewedPaymentStore? = null,
 +    private val args: ReviewTransactionArgs? = null,
-@@ -67,8 +84,10 @@ class ReviewTransactionVM(
+@@ -67,8 +85,10 @@ class ReviewTransactionVM(
 -    private val exchangeRate =
 -        flow {
 -            emit(getExchangeRate())
@@ -83877,9 +84128,9 @@ index 7f73faf20..2c1566d48 100644
 +            }
 +        } ?: published
 +    }
-@@ -76 +94,0 @@ class ReviewTransactionVM(
+@@ -76 +95,0 @@ class ReviewTransactionVM(
 -    @Suppress("DestructuringDeclarationWithTooManyEntries")
-@@ -78 +96,7 @@ class ReviewTransactionVM(
+@@ -78 +97,7 @@ class ReviewTransactionVM(
 -    private val baseState =
 +    private val baseState = reviewProposal.flatMapLatest { proposal ->
 +        if (proposal == null) return@flatMapLatest flowOf(null)
@@ -83888,9 +84139,9 @@ index 7f73faf20..2c1566d48 100644
 +        } else {
 +            proposal.destination.address
 +        }
-@@ -83 +106,0 @@ class ReviewTransactionVM(
+@@ -83 +107,0 @@ class ReviewTransactionVM(
 -            observeProposal.filterSend(),
-@@ -85,5 +108,4 @@ class ReviewTransactionVM(
+@@ -85,5 +109,4 @@ class ReviewTransactionVM(
 -            exchangeRate,
 -            getWalletAccounts.observe()
 -        ) { wallet, zecSend, isReceiverExpanded, exchangeRate, accounts ->
@@ -83898,25 +84149,26 @@ index 7f73faf20..2c1566d48 100644
 -        }.flatMapLatest { (selected, proposal, isReceiverExpanded, exchangeRate, accounts) ->
 +            exchangeRateRepository.state,
 +            getWalletAccounts.observe(),
-+            observeContactByAddress(recipient)
-+        ) { selected, isReceiverExpanded, exchangeRate, accounts, addressBookContact ->
-@@ -91,5 +113,10 @@ class ReviewTransactionVM(
++            observeContactByAddress.forDisplay(recipient)
++        ) { selected, isReceiverExpanded, exchangeRate, accounts, contactRead ->
+@@ -91,5 +114,11 @@ class ReviewTransactionVM(
 -            observeContactByAddress(
 -                if (proposal is ExactOutputSwapTransactionProposal) {
 -                    proposal.quote.destinationAddress.address
 -                } else {
 -                    proposal.destination.address
++            val known = contactRead as? AddressBookContactRead.Known
 +            when (proposal) {
 +                is Zip321TransactionProposal -> {
 +                    createZip321State(
 +                        transactionProposal = proposal,
-+                        addressBookContact = addressBookContact,
++                        contactRead = known,
 +                        selectedWallet = selectedWallet,
 +                        selectedWalletIcon = selectedWalletIcon,
 +                        isReceiverExpanded = isReceiverExpanded,
 +                        exchangeRateState = exchangeRate
 +                    )
-@@ -97,12 +123,0 @@ class ReviewTransactionVM(
+@@ -97,12 +125,0 @@ class ReviewTransactionVM(
 -            ).map { addressBookContact ->
 -                when (proposal) {
 -                    is Zip321TransactionProposal -> {
@@ -83929,7 +84181,7 @@ index 7f73faf20..2c1566d48 100644
 -                            exchangeRateState = exchangeRate
 -                        )
 -                    }
-@@ -110,10 +125,9 @@ class ReviewTransactionVM(
+@@ -110,10 +127,9 @@ class ReviewTransactionVM(
 -                    else -> {
 -                        createState(
 -                            transactionProposal = proposal,
@@ -83943,52 +84195,60 @@ index 7f73faf20..2c1566d48 100644
 +                else -> {
 +                    createState(
 +                        transactionProposal = proposal,
-+                        addressBookContact = addressBookContact,
++                        addressBookContact = known?.contact,
 +                        selectedWallet = selectedWallet,
 +                        selectedWalletIcon = selectedWalletIcon,
 +                        exchangeRateState = exchangeRate,
 +                        accounts = accounts
 +                    )
-@@ -122,0 +137 @@ class ReviewTransactionVM(
+@@ -122,0 +139 @@ class ReviewTransactionVM(
 +    }
-@@ -126 +141 @@ class ReviewTransactionVM(
+@@ -126 +143 @@ class ReviewTransactionVM(
 -            base.copy(orchardWarningSheet = sheet)
 +            base?.copy(orchardWarningSheet = sheet) ?: unavailableReview { navigationRouter.backFrom(sourceEntryId) }
-@@ -132,0 +148 @@ class ReviewTransactionVM(
+@@ -132,0 +150 @@ class ReviewTransactionVM(
 +
-@@ -134,0 +151,6 @@ class ReviewTransactionVM(
+@@ -134,0 +153,6 @@ class ReviewTransactionVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        reviewedPaymentStore?.discard(args?.reviewId)
 +        super.onCleared()
 +    }
 +
-@@ -140 +162,2 @@ class ReviewTransactionVM(
+@@ -140 +164,2 @@ class ReviewTransactionVM(
 -            observeProposal.filterSend().first { it.proposal.usesOrchardInputs() }
 +            val proposal = reviewProposal.filterNotNull().first { it.proposal.usesOrchardInputs() }
 +            val account = observeSelectedWalletAccount.require().first()
-@@ -145 +168,4 @@ class ReviewTransactionVM(
+@@ -145 +170,4 @@ class ReviewTransactionVM(
 -                    onCancel = ::onOrchardWarningCancel,
 +                    onCancel = {
 +                        orchardWarningSheet.value = null
 +                        onBack(proposal, account)
 +                    },
-@@ -168 +194 @@ class ReviewTransactionVM(
+@@ -168 +196 @@ class ReviewTransactionVM(
 -                    title = stringRes(R.string.send_amountSummary),
 +                    title = stringRes(R.string.private_total_zec_to_spend),
-@@ -187 +213 @@ class ReviewTransactionVM(
+@@ -187 +215 @@ class ReviewTransactionVM(
 -                    title = stringRes(R.string.send_feeSummary),
 +                    title = stringRes(R.string.private_wallet_transaction_fee),
-@@ -215 +241 @@ class ReviewTransactionVM(
+@@ -215 +243 @@ class ReviewTransactionVM(
 -                onClick = ::onConfirmClick
 +                onClick = { onConfirmClick(transactionProposal, selectedWallet) }
-@@ -217 +243 @@ class ReviewTransactionVM(
+@@ -217 +245 @@ class ReviewTransactionVM(
 -        onBack = ::onBack,
 +        onBack = { onBack(transactionProposal, selectedWallet) },
-@@ -221 +247 @@ class ReviewTransactionVM(
+@@ -221,2 +249,2 @@ class ReviewTransactionVM(
 -        transactionProposal: SendTransactionProposal,
+-        addressBookContact: EnhancedABContact?,
 +        transactionProposal: Zip321TransactionProposal,
-@@ -267,5 +293,4 @@ class ReviewTransactionVM(
++        contactRead: AddressBookContactRead.Known?,
+@@ -243 +271 @@ class ReviewTransactionVM(
+-                    name = addressBookContact?.name?.let { stringRes(it) },
++                    name = contactRead?.contact?.name?.let { stringRes(it) },
+@@ -265 +293 @@ class ReviewTransactionVM(
+-                        ).takeIf { addressBookContact == null }
++                        ).takeIf { contactRead != null && contactRead.contact == null }
+@@ -267,5 +295,4 @@ class ReviewTransactionVM(
 -                transactionProposal.memo.takeIf { it.value.isNotEmpty() }?.let {
 -                    MessageState(
 -                        title = stringRes(R.string.send_requestPayment_for),
@@ -83998,20 +84258,20 @@ index 7f73faf20..2c1566d48 100644
 +                    val message = binaryMemoByteCount?.let { stringRes(R.string.zip321_binary_memo, it) }
 +                        ?: memo.value.takeIf { it.isNotEmpty() }?.let { stringRes(it) }
 +                    message?.let { MessageState(title = stringRes(R.string.send_requestPayment_for), message = it) }
-@@ -274 +299 @@ class ReviewTransactionVM(
+@@ -274 +301 @@ class ReviewTransactionVM(
 -                    title = stringRes(R.string.send_feeSummary),
 +                    title = stringRes(R.string.private_wallet_transaction_fee),
-@@ -289 +314 @@ class ReviewTransactionVM(
+@@ -289 +316 @@ class ReviewTransactionVM(
 -                onClick = ::onConfirmClick
 +                onClick = { onConfirmClick(transactionProposal, selectedWallet) }
-@@ -291 +316 @@ class ReviewTransactionVM(
+@@ -291 +318 @@ class ReviewTransactionVM(
 -        onBack = ::onBack,
 +        onBack = { onBack(transactionProposal, selectedWallet) },
-@@ -296 +321,2 @@ class ReviewTransactionVM(
+@@ -296 +323,2 @@ class ReviewTransactionVM(
 -    private fun onBack() = viewModelScope.launch { cancelProposalFlow(clearSendForm = false) }
 +    private fun onBack(proposal: SendTransactionProposal, account: WalletAccount) =
 +        cancelProposalFlow.rejectReviewed(proposal, account.sdkAccount.accountUuid, sourceEntryId)
-@@ -304,8 +330 @@ class ReviewTransactionVM(
+@@ -304,8 +332 @@ class ReviewTransactionVM(
 -    // "Cancel" (and back gesture / scrim tap): dismiss the sheet and leave the review screen back to
 -    // Send, reusing the screen's existing cancel-proposal-flow action.
 -    private fun onOrchardWarningCancel() {
@@ -84021,7 +84281,7 @@ index 7f73faf20..2c1566d48 100644
 -
 -    private fun onConfirmClick() {
 +    private fun onConfirmClick(proposal: SendTransactionProposal, selectedWallet: WalletAccount) {
-@@ -313 +332,5 @@ class ReviewTransactionVM(
+@@ -313 +334,5 @@ class ReviewTransactionVM(
 -        onConfirmClickJob = viewModelScope.launch { submitProposal() }
 +        onConfirmClickJob = viewModelScope.launch {
 +            submitProposal(
@@ -89595,7 +89855,7 @@ index a7daa6d5b..0db064000 100644
 @@ -15,0 +16 @@ data class TransactionDetailState(
 +    val explorerLinks: List<TransactionExplorerLink> = emptyList(),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
-index 00fe60557..570bec64f 100644
+index 00fe60557..bebc755af 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
@@ -89860,26 +90120,27 @@ index 00fe60557..570bec64f 100644
 +        return getSwapMessage.getButton(swap.status, contactSupport)
 +            ?: (swap.savedMetadata ?: data.metadata.swapMetadata)?.savedSwapSupportButton(contactSupport)
 +    }
-@@ -387,3 +457,3 @@ class TransactionDetailVM(
+@@ -387,3 +457,4 @@ class TransactionDetailVM(
 -            data.swap != null -> {
 -                null
 -            }
 +    private fun createPrimaryButtonState(data: DetailedTransactionData, support: ButtonState?): ButtonState? =
 +        when {
 +            data.swap != null -> support
-@@ -392 +462 @@ class TransactionDetailVM(
++            !data.isContactKnown -> null
+@@ -392 +463 @@ class TransactionDetailVM(
 -                if (data.transaction is SendTransaction) {
 +                if (data.transaction is SendTransaction && data.recipient != null) {
-@@ -403 +473 @@ class TransactionDetailVM(
+@@ -403 +474 @@ class TransactionDetailVM(
 -                if (data.transaction is SendTransaction) {
 +                if (data.canSendAgain) {
-@@ -413,5 +482,0 @@ class TransactionDetailVM(
+@@ -413,5 +483,0 @@ class TransactionDetailVM(
 -    }
 -
 -    private fun onContactSupport(depositAddress: String) {
 -        navigationRouter.forward(SwapSupportArgs(depositAddress))
 -    }
-@@ -420,2 +485,5 @@ class TransactionDetailVM(
+@@ -420,2 +486,5 @@ class TransactionDetailVM(
 -        fun createAddNoteButtonState() =
 -            ButtonState(
 +        fun createAddNoteButtonState(): ButtonState? {
@@ -89887,19 +90148,19 @@ index 00fe60557..570bec64f 100644
 +            val token = transaction.metadata.bookmarkWriteToken
 +            if (accountUuid == null || token == null) return null
 +            return ButtonState(
-@@ -428 +496,5 @@ class TransactionDetailVM(
+@@ -428 +497,5 @@ class TransactionDetailVM(
 -                onClick = ::onAddOrEditNoteClick
 +                onClick = {
 +                    navigationRouter.forward(
 +                        TransactionNote(transactionDetailArgs.transactionId, accountUuid.toStorageKeyId(), token)
 +                    )
 +                }
-@@ -429,0 +502 @@ class TransactionDetailVM(
+@@ -429,0 +503 @@ class TransactionDetailVM(
 +        }
-@@ -450 +523 @@ class TransactionDetailVM(
+@@ -450 +524 @@ class TransactionDetailVM(
 -        viewModelScope.launch { sendTransactionAgain(transaction) }
 +        viewModelScope.launch { sendTransactionAgain(transaction, sourceEntryId) }
-@@ -520,12 +593,15 @@ class TransactionDetailVM(
+@@ -520,12 +594,15 @@ class TransactionDetailVM(
 -                            if (transaction is SendTransaction.Failed) {
 -                                when (data.metadata.swapMetadata.mode) {
 -                                    EXACT_INPUT -> stringRes(R.string.swapStatus_swapFailed)
@@ -89927,26 +90188,26 @@ index 00fe60557..570bec64f 100644
 +                                                R.string.swapStatus_swapping
 +                                            }
 +                                        )
-@@ -533 +609 @@ class TransactionDetailVM(
+@@ -533 +610 @@ class TransactionDetailVM(
 -                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
 +                                        INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
-@@ -535 +611,2 @@ class TransactionDetailVM(
+@@ -535 +612,2 @@ class TransactionDetailVM(
 -                                            SUCCESS -> stringRes(R.string.swapStatus_swapped)
 +                                        SUCCESS -> stringRes(R.string.swapStatus_swapped)
 +                                        PAYMENT_SHORTFALL -> stringRes(R.string.private_payment_shortfall)
-@@ -537 +614 @@ class TransactionDetailVM(
+@@ -537 +615 @@ class TransactionDetailVM(
 -                                            REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
 +                                        REFUNDED -> stringRes(R.string.swapStatus_swapRefunded)
-@@ -539 +616 @@ class TransactionDetailVM(
+@@ -539 +617 @@ class TransactionDetailVM(
 -                                            FAILED -> stringRes(R.string.swapStatus_swapFailed)
 +                                        FAILED -> stringRes(R.string.swapStatus_swapFailed)
-@@ -541,2 +618 @@ class TransactionDetailVM(
+@@ -541,2 +619 @@ class TransactionDetailVM(
 -                                            EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
 -                                        }
 +                                        EXPIRED -> stringRes(R.string.swapAndPay_expiredTitle)
-@@ -543,0 +620 @@ class TransactionDetailVM(
+@@ -543,0 +621 @@ class TransactionDetailVM(
 +                                }
-@@ -545,4 +622,3 @@ class TransactionDetailVM(
+@@ -545,4 +623,3 @@ class TransactionDetailVM(
 -                                    EXACT_OUTPUT -> {
 -                                        when (data.metadata.swapMetadata.status) {
 -                                            PROCESSING,
@@ -89954,7 +90215,7 @@ index 00fe60557..570bec64f 100644
 +                                EXACT_OUTPUT -> {
 +                                    when (swapStatus) {
 +                                        PROCESSING -> stringRes(R.string.swapStatus_paying)
-@@ -550 +626,7 @@ class TransactionDetailVM(
+@@ -550 +627,7 @@ class TransactionDetailVM(
 -                                            INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
 +                                        PENDING -> stringRes(
 +                                            if (saved.fundingNotSubmitted) {
@@ -89963,31 +90224,31 @@ index 00fe60557..570bec64f 100644
 +                                                R.string.swapStatus_paying
 +                                            }
 +                                        )
-@@ -552 +634 @@ class TransactionDetailVM(
+@@ -552 +635 @@ class TransactionDetailVM(
 -                                            SUCCESS -> stringRes(R.string.swapStatus_paid)
 +                                        INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
-@@ -554 +636,2 @@ class TransactionDetailVM(
+@@ -554 +637,2 @@ class TransactionDetailVM(
 -                                            REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
 +                                        SUCCESS -> stringRes(R.string.swapStatus_paid)
 +                                        PAYMENT_SHORTFALL -> stringRes(R.string.private_payment_shortfall)
-@@ -556 +639 @@ class TransactionDetailVM(
+@@ -556 +640 @@ class TransactionDetailVM(
 -                                            FAILED -> stringRes(R.string.swapStatus_paymentFailed)
 +                                        REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
-@@ -558,3 +641 @@ class TransactionDetailVM(
+@@ -558,3 +642 @@ class TransactionDetailVM(
 -                                            EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
 -                                        }
 -                                    }
 +                                        FAILED -> stringRes(R.string.swapStatus_paymentFailed)
-@@ -562,2 +643 @@ class TransactionDetailVM(
+@@ -562,2 +644 @@ class TransactionDetailVM(
 -                                    FLEX_INPUT -> {
 -                                        throw UnsupportedOperationException("FLEX_INPUT not supported")
 +                                        EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
-@@ -565,0 +646,4 @@ class TransactionDetailVM(
+@@ -565,0 +647,4 @@ class TransactionDetailVM(
 +
 +                                FLEX_INPUT -> {
 +                                    throw UnsupportedOperationException("FLEX_INPUT not supported")
 +                                }
-@@ -626,3 +710,9 @@ class TransactionDetailVM(
+@@ -626,3 +711,9 @@ class TransactionDetailVM(
 -    private fun onBookmarkClick() =
 -        viewModelScope.launch {
 -            flipTransactionBookmark(transactionDetailArgs.transactionId)
@@ -90000,9 +90261,9 @@ index 00fe60557..570bec64f 100644
 +                    data.transaction.id.txIdString(), !data.metadata.isBookmarked, accountUuid, token
 +                )
 +            }
-@@ -629,0 +720 @@ class TransactionDetailVM(
+@@ -629,0 +721 @@ class TransactionDetailVM(
 +    }
-@@ -630,0 +722,2 @@ class TransactionDetailVM(
+@@ -630,0 +723,2 @@ class TransactionDetailVM(
 +
 +private const val ZEC_DECIMAL_PLACES = 8
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailView.kt
@@ -116857,23 +117118,35 @@ index 8d1810539..c5db5d7e8 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
 new file mode 100644
-index 000000000..f5205772e
+index 000000000..36be53b1e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetFilteredActivitiesUseCaseTest.kt
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,142 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
++import cash.z.ecc.android.sdk.model.Zatoshi
 +import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
++import co.electriccoin.zcash.ui.common.model.AddressBookContact
 +import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
++import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
++import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
++import co.electriccoin.zcash.ui.common.repository.SendTransaction
 +import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepositoryImpl
++import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 +import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 +import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 +import io.mockk.coVerify
 +import io.mockk.every
 +import io.mockk.mockk
++import io.mockk.verify
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.emitAll
++import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.produceIn
 +import kotlinx.coroutines.test.runTest
 +import org.junit.runner.RunWith
 +import org.robolectric.RobolectricTestRunner
@@ -116881,9 +117154,11 @@ index 000000000..f5205772e
 +import org.robolectric.annotation.Config
 +import java.math.BigDecimal
 +import java.time.Instant
++import java.util.concurrent.atomic.AtomicInteger
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
 +import kotlin.test.assertTrue
++import kotlin.time.Duration.Companion.seconds
 +
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34])
@@ -116911,6 +117186,61 @@ index 000000000..f5205772e
 +            assertTrue(filteredActivities("0.00").isEmpty())
 +        }
 +
++    @Test
++    fun historyAndAddressSearchWorkWhileContactNamesAreUnavailable() = runTest(timeout = 5.seconds) {
++        val recipient = "synthetic-recipient"
++        val sent = ActivityData.ByTransaction(
++            mockk<SendTransaction> {
++                every { timestamp } returns Instant.EPOCH
++                every { this@mockk.recipient } returns recipient
++                every { amount } returns Zatoshi(10)
++                every { id } returns mockk()
++            },
++            TransactionMetadata(isBookmarked = false, isRead = true, note = null, swapMetadata = null),
++        )
++        val contact = EnhancedABContact(
++            AddressBookContact("Alice", recipient, kotlin.time.Instant.fromEpochMilliseconds(0), chain = null),
++            blockchain = null,
++        )
++        val book = MutableStateFlow<List<EnhancedABContact>?>(null)
++        val bookReads = AtomicInteger()
++        val addressBook = mockk<AddressBookRepository> {
++            every { contacts } returns flow {
++                bookReads.incrementAndGet()
++                emitAll(book)
++            }
++            every { observeContactByAddress(recipient) } returns book.filterNotNull().map { it.firstOrNull() }
++        }
++        val getActivities = mockk<GetActivitiesUseCase> { every { observe() } returns flowOf(listOf(sent)) }
++        val transactions = mockk<TransactionRepository> {
++            every { observeTransactionsByMemo(any()) } returns flowOf(emptyList())
++        }
++        val filters = TransactionFilterRepositoryImpl()
++        val reads = GetFilteredActivitiesUseCase(
++            getActivities,
++            filters,
++            transactions,
++            mockk(),
++            addressBook,
++            RuntimeEnvironment.getApplication(),
++        ).observe().filterNotNull().produceIn(backgroundScope)
++
++        assertEquals(listOf(sent), reads.receive().activities)
++        assertEquals(0, bookReads.get())
++        verify(exactly = 0) { addressBook.observeContactByAddress(any()) }
++
++        filters.applyFulltext("Alice")
++        assertTrue(reads.receive().activities.isEmpty())
++        book.value = listOf(contact)
++        assertEquals(listOf(sent), reads.receive().activities)
++        book.value = null
++        assertTrue(reads.receive().activities.isEmpty())
++
++        filters.applyFulltext("recipient")
++        assertEquals(listOf(sent), reads.receive().activities)
++        reads.cancel()
++    }
++
 +    private suspend fun filteredActivities(query: String): List<ActivityData> {
 +        val getActivities =
 +            mockk<GetActivitiesUseCase> {
@@ -116927,7 +117257,7 @@ index 000000000..f5205772e
 +            transactionFilterRepository = filters,
 +            transactionRepository = transactionRepository,
 +            restoreTimestampDataSource = restoreTimestamp,
-+            addressBookRepository = mockk(),
++            addressBookRepository = mockk { every { contacts } returns flowOf(emptyList()) },
 +            context = RuntimeEnvironment.getApplication(),
 +        ).observe().filterNotNull().first()
 +        coVerify(exactly = 0) { restoreTimestamp.getOrCreate() }
@@ -122434,10 +122764,10 @@ index 2c3089d4f..66009c54d 100644
 -    private inline fun <reified T : WalletAccount> spendable(): T = mockk<T> { every { isSpendable } returns true }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
 new file mode 100644
-index 000000000..1352b66d0
+index 000000000..de43ed377
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
-@@ -0,0 +1,543 @@
+@@ -0,0 +1,548 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -122463,6 +122793,7 @@ index 000000000..1352b66d0
 +import co.electriccoin.zcash.ui.common.provider.SelectedAccountSelection
 +import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 +import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
++import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 +import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 +import co.electriccoin.zcash.ui.common.repository.SendTransaction
 +import co.electriccoin.zcash.ui.common.repository.SwapRepository
@@ -122554,7 +122885,7 @@ index 000000000..1352b66d0
 +            coEvery { resolveWalletAddress(deposit) } returns null
 +        }
 +        val contacts = mockk<AddressBookRepository> {
-+            every { observeContactByAddress(deposit) } returns flowOf(null)
++            every { this@mockk.contacts } returns flowOf(emptyList())
 +        }
 +        val swaps = mockk<SwapRepository> {
 +            coEvery { checkSwapStatus(storedSwap, any()) } returns remote
@@ -122733,7 +123064,7 @@ index 000000000..1352b66d0
 +    }
 +
 +    @Test
-+    fun loadedTransactionDetailClearsWhenItsTransactionDisappears() = runTest {
++    fun transactionDetailLoadsWithoutContactsAndClearsWhenItsTransactionDisappears() = runTest {
 +        val accountId = owner.sdkAccount.accountUuid.toStorageKeyId()
 +        val observed = MutableStateFlow<List<Transaction>?>(null)
 +        val hydrated = MutableStateFlow<List<WalletAccount>?>(null)
@@ -122742,7 +123073,8 @@ index 000000000..1352b66d0
 +            coEvery { getMemos(confirmed) } returns emptyList()
 +            coEvery { resolveWalletAddress(deposit) } returns null
 +        }
-+        val contacts = mockk<AddressBookRepository> { every { observeContactByAddress(deposit) } returns flowOf(null) }
++        val contactReads = MutableStateFlow<List<EnhancedABContact>?>(null)
++        val contacts = mockk<AddressBookRepository> { every { this@mockk.contacts } returns contactReads }
 +        val metadata = mockk<MetadataRepository> {
 +            every { observeTransactionMetadata(confirmed) } returns flowOf(TransactionMetadata(false, true, null, null))
 +        }
@@ -122765,7 +123097,10 @@ index 000000000..1352b66d0
 +            }
 +        }
 +        assertEquals(TransactionDetailRead.Loading, stages.first())
-+        assertEquals(confirmed, assertIs<TransactionDetailRead.Ready>(stages[1]).details.transaction)
++        val available = assertIs<TransactionDetailRead.Ready>(stages[1]).details
++        assertEquals(confirmed, available.transaction)
++        assertFalse(available.isContactKnown)
++        assertNull(available.contact)
 +        assertEquals(TransactionDetailRead.Unavailable, stages.last())
 +    }
 +
@@ -123303,7 +123638,7 @@ index 1d445dd11..c88e87876 100644
 +        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt
 new file mode 100644
-index 000000000..0a4c715d9
+index 000000000..360f88d1c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt
 @@ -0,0 +1,603 @@
@@ -123872,7 +124207,7 @@ index 000000000..0a4c715d9
 +        return ReviewTransactionVM(
 +            getWalletAccounts = GetWalletAccountsUseCase(accountSource),
 +            observeContactByAddress = ObserveContactByAddressUseCase(mockk {
-+                every { observeContactByAddress(any()) } returns flowOf(null)
++                every { contacts } returns flowOf(emptyList())
 +            }),
 +            observeSelectedWalletAccount = ObserveSelectedWalletAccountUseCase(accountSource),
 +            observeProposal = observeProposal,
@@ -136783,7 +137118,7 @@ index 000000000..85b8ce963
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
-index 8ad312da8..b356d31bd 100644
+index 8ad312da8..760545aab 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/reviewtransaction/ReviewTransactionVMTest.kt
 @@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.AccountUuid
@@ -136796,28 +137131,33 @@ index 8ad312da8..b356d31bd 100644
 +import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 +import co.electriccoin.zcash.ui.common.datasource.Zip321TransactionProposal
 +import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
-@@ -12,0 +20,3 @@ import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
+@@ -12,0 +20,4 @@ import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 +import co.electriccoin.zcash.ui.common.repository.BiometricRepository
++import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 +import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 +import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
-@@ -17,0 +28,2 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCa
+@@ -17,0 +29,2 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCa
 +import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 +import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
-@@ -20,0 +33,5 @@ import co.electriccoin.zcash.ui.design.util.imageRes
+@@ -20,0 +34,5 @@ import co.electriccoin.zcash.ui.design.util.imageRes
 +import co.electriccoin.zcash.ui.design.util.stringRes
 +import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressArgs
 +import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -22,0 +40,2 @@ import io.mockk.mockk
+@@ -22,0 +41,2 @@ import io.mockk.mockk
 +import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
-@@ -25,0 +45 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -24,0 +45 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.Flow
+@@ -25,0 +47 @@ import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.StateFlow
-@@ -39,0 +60,2 @@ import kotlin.test.assertNotNull
+@@ -39,0 +62,4 @@ import kotlin.test.assertNotNull
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
 +import kotlin.time.Instant
 +import co.electriccoin.zcash.ui.R as UiR
-@@ -84,0 +107,138 @@ class ReviewTransactionVMTest {
+@@ -84,0 +111,166 @@ class ReviewTransactionVMTest {
 +    @Test
 +    fun sendReviewObservesRatesThatArriveAfterOpening() = runTest {
 +        val loading = ExchangeRateState.Data(onRefresh = {})
@@ -136845,6 +137185,34 @@ index 8ad312da8..b356d31bd 100644
 +    @Test
 +    fun sendConfirmsTheDisplayedProposalAcrossAuthentication() = runTest {
 +        confirmAfterReplacingProposal(proposal(), proposal(amount = 4321L))
++    }
++
++    @Test
++    fun zip321ReviewIsUsableBeforeContactsLoadAndOnlyOffersSaveWhenMissing() = runTest {
++        val request = zip321Proposal()
++        val published = MutableStateFlow<SendTransactionProposal>(request)
++        val contacts = MutableStateFlow<List<EnhancedABContact>?>(null)
++        val vm = vm(
++            metadata = emptyMap(),
++            observeProposal = mockk<ObserveProposalUseCase> {
++                every { filterSend() } returns published
++                every { observeSendReview() } returns published
++            },
++            addressBook = contacts,
++        )
++        backgroundScope.launch { vm.state.collect {} }
++        runCurrent()
++
++        fun receiver() = requireNotNull(vm.state.value).items.filterIsInstance<ReceiverExpandedState>().single()
++
++        assertNull(receiver().saveButton)
++        assertTrue(requireNotNull(vm.state.value).primaryButton.isEnabled)
++        contacts.value = emptyList()
++        runCurrent()
++        assertNotNull(receiver().saveButton)
++        contacts.value = null
++        runCurrent()
++        assertNull(receiver().saveButton)
 +    }
 +
 +    @Test
@@ -136956,7 +137324,7 @@ index 8ad312da8..b356d31bd 100644
 +        verify(exactly = 1) { router.replace(TransactionProgressArgs) }
 +    }
 +
-@@ -88,3 +248,7 @@ class ReviewTransactionVMTest {
+@@ -88,3 +280,8 @@ class ReviewTransactionVMTest {
 -    private suspend fun vm(metadata: Map<AccountUuid, MetadataV3>): ReviewTransactionVM {
 -        val proposal = proposal()
 -        return ReviewTransactionVM(
@@ -136965,16 +137333,23 @@ index 8ad312da8..b356d31bd 100644
 +        observeProposal: ObserveProposalUseCase,
 +        submitProposal: SubmitProposalUseCase = mockk(relaxed = true),
 +        rates: StateFlow<ExchangeRateState> = MutableStateFlow(ExchangeRateState.OptedOut),
++        addressBook: Flow<List<EnhancedABContact>?> = flowOf(emptyList()),
 +    ) =
 +        ReviewTransactionVM(
-@@ -96,2 +260 @@ class ReviewTransactionVMTest {
+@@ -92,2 +289,3 @@ class ReviewTransactionVMTest {
+-            observeContactByAddress =
+-                mockk<ObserveContactByAddressUseCase> { every { this@mockk(any()) } returns flowOf(null) },
++            observeContactByAddress = ObserveContactByAddressUseCase(mockk {
++                every { contacts } returns addressBook
++            }),
+@@ -96,2 +294 @@ class ReviewTransactionVMTest {
 -            observeProposal =
 -                mockk<ObserveProposalUseCase> { every { filterSend() } returns MutableStateFlow(proposal) },
 +            observeProposal = observeProposal,
-@@ -100 +263 @@ class ReviewTransactionVMTest {
+@@ -100 +297 @@ class ReviewTransactionVMTest {
 -            getExchangeRate = mockk(relaxed = true),
 +            exchangeRateRepository = mockk { every { state } returns rates },
-@@ -102 +265,15 @@ class ReviewTransactionVMTest {
+@@ -102 +299,15 @@ class ReviewTransactionVMTest {
 -            submitProposal = mockk(relaxed = true),
 +            submitProposal = submitProposal,
 +        )
@@ -136991,13 +137366,13 @@ index 8ad312da8..b356d31bd 100644
 +                every { observeSendReview() } returns MutableStateFlow(proposal)
 +            },
 +            rates = rates,
-@@ -106 +283 @@ class ReviewTransactionVMTest {
+@@ -106 +317 @@ class ReviewTransactionVMTest {
 -    private suspend fun proposal(): SendTransactionProposal =
 +    private suspend fun proposal(amount: Long = 1234L): SendTransactionProposal =
-@@ -109 +286 @@ class ReviewTransactionVMTest {
+@@ -109 +320 @@ class ReviewTransactionVMTest {
 -            amount = Zatoshi(1234L),
 +            amount = Zatoshi(amount),
-@@ -117,0 +295,11 @@ class ReviewTransactionVMTest {
+@@ -117,0 +329,11 @@ class ReviewTransactionVMTest {
 +    private suspend fun zip321Proposal(
 +        amount: Long = 1234L,
 +        memo: String = "",

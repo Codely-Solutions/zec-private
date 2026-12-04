@@ -563,7 +563,7 @@ class Zip321MemoScanTest {
         return ReviewTransactionVM(
             getWalletAccounts = GetWalletAccountsUseCase(accountSource),
             observeContactByAddress = ObserveContactByAddressUseCase(mockk {
-                every { observeContactByAddress(any()) } returns flowOf(null)
+                every { contacts } returns flowOf(emptyList())
             }),
             observeSelectedWalletAccount = ObserveSelectedWalletAccountUseCase(accountSource),
             observeProposal = observeProposal,

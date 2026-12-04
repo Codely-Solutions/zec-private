@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.sync.Mutex
@@ -88,6 +89,20 @@ data class EnhancedABContact(
     val address = contact.address
     val lastUpdated = contact.lastUpdated
 }
+
+internal sealed interface AddressBookContactRead {
+    data object Unknown : AddressBookContactRead
+    data class Known(val contact: EnhancedABContact?) : AddressBookContactRead
+}
+
+internal fun AddressBookRepository.observeDisplayContact(address: String): Flow<AddressBookContactRead> =
+    contacts
+        .map { contacts ->
+            contacts?.let { AddressBookContactRead.Known(it.find { contact -> contact.address == address }) }
+                ?: AddressBookContactRead.Unknown
+        }
+        .onStart { emit(AddressBookContactRead.Unknown) }
+        .distinctUntilChanged()
 
 class AddressBookRepositoryImpl(
     private val addressBookDataSource: AddressBookDataSource,

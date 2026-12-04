@@ -457,6 +457,7 @@ class TransactionDetailVM(
     private fun createPrimaryButtonState(data: DetailedTransactionData, support: ButtonState?): ButtonState? =
         when {
             data.swap != null -> support
+            !data.isContactKnown -> null
 
             data.contact == null -> {
                 if (data.transaction is SendTransaction && data.recipient != null) {

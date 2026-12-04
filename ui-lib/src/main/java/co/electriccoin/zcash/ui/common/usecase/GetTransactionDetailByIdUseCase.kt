@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.AccountSelectionReadState
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.repository.AddressBookContactRead
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
@@ -12,6 +13,7 @@ import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
+import co.electriccoin.zcash.ui.common.repository.observeDisplayContact
 import co.electriccoin.zcash.ui.design.util.combine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -115,13 +117,12 @@ class GetTransactionDetailByIdUseCase(
 
             val contactFlow =
                 transactionFlow
-                    .flatMapLatest {
-                        val address = it.recipient
-                        if (address == null) {
-                            flowOf(null)
-                        } else {
-                            addressBookRepository.observeContactByAddress(address)
-                        }
+                    .map { it.recipient }
+                    .distinctUntilChanged()
+                    .flatMapLatest { address ->
+                        val reads = address?.let(addressBookRepository::observeDisplayContact)
+                            ?: flowOf(AddressBookContactRead.Known(null))
+                        reads.map { address to it }
                     }.distinctUntilChanged()
 
             val swapFlow =
@@ -154,15 +155,18 @@ class GetTransactionDetailByIdUseCase(
                 contactFlow,
                 swapFlow,
                 recipientFlow
-            ) { transaction, memos, metadata, contact, swap, recipient ->
+            ) { transaction, memos, metadata, (contactAddress, contact), swap, recipient ->
+                val known = (contact as? AddressBookContactRead.Known)
+                    ?.takeIf { contactAddress == transaction.recipient }
                 DetailedTransactionData(
                     transaction = transaction,
                     memos = memos,
-                    contact = contact,
+                    contact = known?.contact,
                     metadata = metadata,
                     swap = swap,
                     recipient = recipient,
                     reloadHandle = reloadHandle,
+                    isContactKnown = known != null,
                 )
             }.collect {
                 if (scopedTransaction.value?.transaction === it.transaction) send(TransactionDetailRead.Ready(it))
@@ -189,7 +193,8 @@ data class DetailedTransactionData(
     val metadata: TransactionMetadata,
     val swap: SwapQuoteStatusData?,
     val reloadHandle: ReloadHandle,
-    val recipient: WalletAddress?
+    val recipient: WalletAddress?,
+    val isContactKnown: Boolean = true,
 ) {
     val canSendAgain: Boolean
         get() = (transaction as? SendTransaction)?.let { sent ->

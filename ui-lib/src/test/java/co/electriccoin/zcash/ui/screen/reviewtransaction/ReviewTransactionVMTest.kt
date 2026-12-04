@@ -18,6 +18,7 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
+import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
@@ -41,6 +42,7 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -57,6 +59,8 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 import co.electriccoin.zcash.ui.R as UiR
 
@@ -131,6 +135,34 @@ class ReviewTransactionVMTest {
     @Test
     fun sendConfirmsTheDisplayedProposalAcrossAuthentication() = runTest {
         confirmAfterReplacingProposal(proposal(), proposal(amount = 4321L))
+    }
+
+    @Test
+    fun zip321ReviewIsUsableBeforeContactsLoadAndOnlyOffersSaveWhenMissing() = runTest {
+        val request = zip321Proposal()
+        val published = MutableStateFlow<SendTransactionProposal>(request)
+        val contacts = MutableStateFlow<List<EnhancedABContact>?>(null)
+        val vm = vm(
+            metadata = emptyMap(),
+            observeProposal = mockk<ObserveProposalUseCase> {
+                every { filterSend() } returns published
+                every { observeSendReview() } returns published
+            },
+            addressBook = contacts,
+        )
+        backgroundScope.launch { vm.state.collect {} }
+        runCurrent()
+
+        fun receiver() = requireNotNull(vm.state.value).items.filterIsInstance<ReceiverExpandedState>().single()
+
+        assertNull(receiver().saveButton)
+        assertTrue(requireNotNull(vm.state.value).primaryButton.isEnabled)
+        contacts.value = emptyList()
+        runCurrent()
+        assertNotNull(receiver().saveButton)
+        contacts.value = null
+        runCurrent()
+        assertNull(receiver().saveButton)
     }
 
     @Test
@@ -250,11 +282,13 @@ class ReviewTransactionVMTest {
         observeProposal: ObserveProposalUseCase,
         submitProposal: SubmitProposalUseCase = mockk(relaxed = true),
         rates: StateFlow<ExchangeRateState> = MutableStateFlow(ExchangeRateState.OptedOut),
+        addressBook: Flow<List<EnhancedABContact>?> = flowOf(emptyList()),
     ) =
         ReviewTransactionVM(
             getWalletAccounts = EditAccountFixtures.getWalletAccounts(accounts),
-            observeContactByAddress =
-                mockk<ObserveContactByAddressUseCase> { every { this@mockk(any()) } returns flowOf(null) },
+            observeContactByAddress = ObserveContactByAddressUseCase(mockk {
+                every { contacts } returns addressBook
+            }),
             observeSelectedWalletAccount =
                 mockk<ObserveSelectedWalletAccountUseCase> { every { require() } returns flowOf(zodl) },
             observeProposal = observeProposal,

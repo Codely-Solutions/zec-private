@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.repository.AddressBookContactRead
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.CancelProposalFlowUseCase
@@ -107,14 +108,15 @@ class ReviewTransactionVM(
             isReceiverExpanded,
             exchangeRateRepository.state,
             getWalletAccounts.observe(),
-            observeContactByAddress(recipient)
-        ) { selected, isReceiverExpanded, exchangeRate, accounts, addressBookContact ->
+            observeContactByAddress.forDisplay(recipient)
+        ) { selected, isReceiverExpanded, exchangeRate, accounts, contactRead ->
             val (selectedWallet, selectedWalletIcon) = selected
+            val known = contactRead as? AddressBookContactRead.Known
             when (proposal) {
                 is Zip321TransactionProposal -> {
                     createZip321State(
                         transactionProposal = proposal,
-                        addressBookContact = addressBookContact,
+                        contactRead = known,
                         selectedWallet = selectedWallet,
                         selectedWalletIcon = selectedWalletIcon,
                         isReceiverExpanded = isReceiverExpanded,
@@ -125,7 +127,7 @@ class ReviewTransactionVM(
                 else -> {
                     createState(
                         transactionProposal = proposal,
-                        addressBookContact = addressBookContact,
+                        addressBookContact = known?.contact,
                         selectedWallet = selectedWallet,
                         selectedWalletIcon = selectedWalletIcon,
                         exchangeRateState = exchangeRate,
@@ -245,7 +247,7 @@ class ReviewTransactionVM(
 
     private fun createZip321State(
         transactionProposal: Zip321TransactionProposal,
-        addressBookContact: EnhancedABContact?,
+        contactRead: AddressBookContactRead.Known?,
         selectedWallet: WalletAccount,
         selectedWalletIcon: ImageResource,
         isReceiverExpanded: Boolean,
@@ -266,7 +268,7 @@ class ReviewTransactionVM(
                 ),
                 ReceiverExpandedState(
                     title = stringRes(R.string.send_requestPayment_requestedBy),
-                    name = addressBookContact?.name?.let { stringRes(it) },
+                    name = contactRead?.contact?.name?.let { stringRes(it) },
                     address =
                         stringResByAddress(
                             transactionProposal.destination.address,
@@ -288,7 +290,7 @@ class ReviewTransactionVM(
                             startIcon = R.drawable.ic_user_plus,
                             text = stringRes(R.string.general_save),
                             onClick = { onAddContactClick(transactionProposal.destination.address) }
-                        ).takeIf { addressBookContact == null }
+                        ).takeIf { contactRead != null && contactRead.contact == null }
                 ),
                 transactionProposal.run {
                     val message = binaryMemoByteCount?.let { stringRes(R.string.zip321_binary_memo, it) }

@@ -13,7 +13,6 @@ import co.electriccoin.zcash.ui.common.repository.TransactionFilter
 import co.electriccoin.zcash.ui.common.repository.TransactionFilterRepository
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
-import co.electriccoin.zcash.ui.design.util.combineToFlow
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
@@ -28,10 +27,10 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -48,45 +47,19 @@ class GetFilteredActivitiesUseCase(
     transactionFilterRepository: TransactionFilterRepository,
     private val transactionRepository: TransactionRepository,
     private val restoreTimestampDataSource: RestoreTimestampDataSource,
-    private val addressBookRepository: AddressBookRepository,
+    addressBookRepository: AddressBookRepository,
     private val context: Context,
 ) {
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val detailedActivities =
-        getActivities
-            .observe()
-            .flatMapLatest { activities ->
-                val enhancedTransactions =
-                    activities
-                        ?.map { activity ->
-                            when (activity) {
-                                is ActivityData.BySwap -> {
-                                    flowOf(InternalState.BySwap(activity))
-                                }
+    private val activities = getActivities.observe()
 
-                                is ActivityData.ByTransaction -> {
-                                    val recipient = activity.transaction.recipient
-
-                                    if (recipient == null) {
-                                        flowOf(InternalState.ByTransaction(activity, null))
-                                    } else {
-                                        addressBookRepository
-                                            .observeContactByAddress(recipient)
-                                            .map { contact ->
-                                                InternalState.ByTransaction(activity, contact)
-                                            }
-                                    }
-                                }
-                            }
-                        }
-
-                enhancedTransactions?.combineToFlow() ?: flowOf(null)
-            }
+    private val contactsByAddress = addressBookRepository.contacts
+        .map { contacts -> contacts.orEmpty().asReversed().associateBy(EnhancedABContact::address) }
+        .onStart { emit(emptyMap()) }
 
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
-    private val transactionsFilteredByFulltext: Flow<List<InternalState>?> =
+    private val transactionsFilteredByFulltext: Flow<List<ActivityData>?> =
         channelFlow {
-            val detailedActivities = this@GetFilteredActivitiesUseCase.detailedActivities.stateIn(this)
+            val activityRows = activities.stateIn(this)
 
             launch {
                 transactionFilterRepository
@@ -97,23 +70,9 @@ class GetFilteredActivitiesUseCase(
                         flow {
                             emitAll(
                                 if (fulltextFilter == null || fulltextFilter.length < MIN_TEXT_FILTER_LENGTH) {
-                                    detailedActivities
+                                    activityRows
                                 } else {
-                                    combine(
-                                        detailedActivities,
-                                        transactionRepository.observeTransactionsByMemo(fulltextFilter)
-                                    ) { transactions, memoTxIds ->
-                                        transactions to memoTxIds
-                                    }.mapLatest { (activities, memoTxIds) ->
-                                        activities
-                                            ?.filter { activity ->
-                                                hasMemoInFilteredIds(memoTxIds, activity) ||
-                                                    hasContactInAddressBookWithFulltext(activity, fulltextFilter) ||
-                                                    hasAddressWithFulltext(activity, fulltextFilter) ||
-                                                    hasNotesWithFulltext(activity, fulltextFilter) ||
-                                                    hasAmountWithFulltext(activity, fulltextFilter)
-                                            }
-                                    }
+                                    searchActivities(activityRows, fulltextFilter)
                                 }
                             )
                         }
@@ -153,46 +112,61 @@ class GetFilteredActivitiesUseCase(
 
     internal fun observe(): Flow<FilteredActivities?> = result
 
+    private fun searchActivities(
+        activityRows: Flow<List<ActivityData>?>,
+        query: String,
+    ): Flow<List<ActivityData>?> =
+        combine(activityRows, transactionRepository.observeTransactionsByMemo(query), contactsByAddress) {
+            rows, memoTxIds, contacts ->
+            rows?.filter { activity ->
+                hasMemoInFilteredIds(memoTxIds, activity) ||
+                    hasContactInAddressBookWithFulltext(activity, query, contacts) ||
+                    hasAddressWithFulltext(activity, query) ||
+                    hasNotesWithFulltext(activity, query) ||
+                    hasAmountWithFulltext(activity, query)
+            }
+        }
+
     private suspend fun filterActivities(
         filters: List<TransactionFilter>,
-        activities: List<InternalState>,
+        activities: List<ActivityData>,
     ): FilteredActivities {
         val unreadApplied = TransactionFilter.UNREAD in filters
         val cutoff = if (unreadApplied && activities.isNotEmpty()) restoreTimestampDataSource.getForActivity() else null
         val filtered = activities.asSequence()
             .filter { filterBySentReceivedSwap(filters, it) }
             .filter { filterByGeneralFilters(filters, it, cutoff) }
-            .map { it.activity }
             .toList()
         return FilteredActivities(filtered, unreadApplied, cutoff)
     }
 
     private fun filterByGeneralFilters(
         filters: List<TransactionFilter>,
-        activity: InternalState,
+        activity: ActivityData,
         restoreTimestamp: Instant?,
     ): Boolean {
         val memoPass =
             if (filters.contains(TransactionFilter.MEMOS)) {
                 when (activity) {
-                    is InternalState.BySwap -> false
-                    is InternalState.ByTransaction -> activity.activity.transaction.memoCount > 0
+                    is ActivityData.BySwap -> false
+                    is ActivityData.ByTransaction -> activity.transaction.memoCount > 0
                 }
             } else {
                 true
             }
         val unreadPass = TransactionFilter.UNREAD !in filters ||
-            (activity is InternalState.ByTransaction && activity.activity.isUnread(restoreTimestamp))
+            (activity is ActivityData.ByTransaction && activity.isUnread(restoreTimestamp))
         val bookmarkPass = TransactionFilter.BOOKMARKED !in filters ||
-            (activity is InternalState.ByTransaction && activity.activity.metadata.isBookmarked)
-        val notesPass = if (filters.contains(TransactionFilter.NOTES)) hasNotes(activity) else true
+            (activity is ActivityData.ByTransaction && activity.metadata.isBookmarked)
+        val notesPass = TransactionFilter.NOTES !in filters ||
+            (activity is ActivityData.ByTransaction && activity.metadata.note != null)
         return memoPass && unreadPass && bookmarkPass && notesPass
     }
 
     @Suppress("CyclomaticComplexMethod")
     private fun filterBySentReceivedSwap(
         filters: List<TransactionFilter>,
-        activity: InternalState
+        activity: ActivityData
     ): Boolean =
         if (TransactionFilter.SENT in filters ||
             TransactionFilter.RECEIVED in filters ||
@@ -201,20 +175,20 @@ class GetFilteredActivitiesUseCase(
             when {
                 TransactionFilter.SENT in filters &&
                     when (activity) {
-                        is InternalState.BySwap -> false
-                        is InternalState.ByTransaction -> activity.activity.transaction is SendTransaction
+                        is ActivityData.BySwap -> false
+                        is ActivityData.ByTransaction -> activity.transaction is SendTransaction
                     } -> true
 
                 TransactionFilter.RECEIVED in filters &&
                     when (activity) {
-                        is InternalState.BySwap -> false
-                        is InternalState.ByTransaction -> activity.activity.transaction is ReceiveTransaction
+                        is ActivityData.BySwap -> false
+                        is ActivityData.ByTransaction -> activity.transaction is ReceiveTransaction
                     } -> true
 
                 TransactionFilter.SWAP in filters &&
                     when (activity) {
-                        is InternalState.BySwap -> true
-                        is InternalState.ByTransaction -> activity.activity.metadata.swapMetadata != null
+                        is ActivityData.BySwap -> true
+                        is ActivityData.ByTransaction -> activity.metadata.swapMetadata != null
                     } -> true
 
                 else -> false
@@ -223,16 +197,13 @@ class GetFilteredActivitiesUseCase(
             true
         }
 
-    private fun hasNotes(activity: InternalState): Boolean =
-        activity is InternalState.ByTransaction && activity.activity.metadata.note != null
-
     private fun hasNotesWithFulltext(
-        activity: InternalState,
+        activity: ActivityData,
         fulltextFilter: String
     ): Boolean {
-        if (activity !is InternalState.ByTransaction) return false
+        if (activity !is ActivityData.ByTransaction) return false
 
-        return activity.activity.metadata.note
+        return activity.metadata.note
             ?.contains(
                 fulltextFilter,
                 ignoreCase = true
@@ -240,72 +211,63 @@ class GetFilteredActivitiesUseCase(
             ?: false
     }
 
-    private fun hasAmountWithFulltext(activity: InternalState, fulltextFilter: String): Boolean =
+    private fun hasAmountWithFulltext(activity: ActivityData, fulltextFilter: String): Boolean =
         when (activity) {
-            is InternalState.BySwap -> {
+            is ActivityData.BySwap -> {
                 val text =
-                    (stringResByNumber(activity.activity.swap.amountOutFormatted) +
-                        stringRes(" ${activity.activity.swap.destination.tokenTicker}"))
+                    (stringResByNumber(activity.swap.amountOutFormatted) +
+                        stringRes(" ${activity.swap.destination.tokenTicker}"))
                         .getString(context)
                 text.contains(fulltextFilter, ignoreCase = true)
             }
 
-            is InternalState.ByTransaction -> {
+            is ActivityData.ByTransaction -> {
                 val text =
-                    if (activity.activity.transaction is SendTransaction &&
+                    if (activity.transaction is SendTransaction &&
                         (
-                            activity.activity.metadata.swapMetadata == null ||
-                                activity.activity.metadata.swapMetadata
+                            activity.metadata.swapMetadata == null ||
+                                activity.metadata.swapMetadata
                                     .destination !is ZecSimpleSwapAsset
                         )
                     ) {
                         (
                             stringRes("- ") +
-                                stringRes(activity.activity.transaction.amount, HIDDEN) + stringRes(" ZEC")
+                                stringRes(activity.transaction.amount, HIDDEN) + stringRes(" ZEC")
                         ).getString(context)
                     } else {
-                        (stringRes(activity.activity.transaction.amount, HIDDEN) + stringRes(" ZEC"))
+                        (stringRes(activity.transaction.amount, HIDDEN) + stringRes(" ZEC"))
                             .getString(context)
                     }
                 text.contains(fulltextFilter, ignoreCase = true)
             }
         }
 
-    private fun hasAddressWithFulltext(transaction: InternalState, fulltextFilter: String): Boolean =
+    private fun hasAddressWithFulltext(transaction: ActivityData, fulltextFilter: String): Boolean =
         when (transaction) {
-            is InternalState.BySwap -> {
-                transaction.activity.swap.depositAddress
+            is ActivityData.BySwap -> {
+                transaction.swap.depositAddress
                     .contains(fulltextFilter, true)
             }
 
-            is InternalState.ByTransaction -> {
-                transaction.activity.transaction.recipient
+            is ActivityData.ByTransaction -> {
+                transaction.transaction.recipient
                     ?.contains(fulltextFilter, ignoreCase = true) ?: false
             }
         }
 
-    private fun hasContactInAddressBookWithFulltext(activity: InternalState, fulltextFilter: String): Boolean {
-        if (activity !is InternalState.ByTransaction) return false
-        return activity.contact?.name?.contains(fulltextFilter, ignoreCase = true) ?: false
+    private fun hasContactInAddressBookWithFulltext(
+        activity: ActivityData,
+        query: String,
+        contacts: Map<String, EnhancedABContact>,
+    ): Boolean {
+        val address = (activity as? ActivityData.ByTransaction)?.transaction?.recipient ?: return false
+        return contacts[address]?.name?.contains(query, ignoreCase = true) == true
     }
 
-    private fun hasMemoInFilteredIds(memoTxIds: List<TransactionId>?, activity: InternalState): Boolean {
-        if (activity !is InternalState.ByTransaction) return false
-        return memoTxIds?.contains(activity.activity.transaction.id) ?: false
+    private fun hasMemoInFilteredIds(memoTxIds: List<TransactionId>?, activity: ActivityData): Boolean {
+        if (activity !is ActivityData.ByTransaction) return false
+        return memoTxIds?.contains(activity.transaction.id) ?: false
     }
-}
-
-private sealed interface InternalState {
-    val activity: ActivityData
-
-    data class ByTransaction(
-        override val activity: ActivityData.ByTransaction,
-        val contact: EnhancedABContact?,
-    ) : InternalState
-
-    data class BySwap(
-        override val activity: ActivityData.BySwap
-    ) : InternalState
 }
 
 const val MIN_TEXT_FILTER_LENGTH = 3

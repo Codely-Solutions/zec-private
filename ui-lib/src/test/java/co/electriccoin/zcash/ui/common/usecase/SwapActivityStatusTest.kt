@@ -23,6 +23,7 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountSelection
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
+import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
@@ -114,7 +115,7 @@ class SwapActivityStatusTest {
             coEvery { resolveWalletAddress(deposit) } returns null
         }
         val contacts = mockk<AddressBookRepository> {
-            every { observeContactByAddress(deposit) } returns flowOf(null)
+            every { this@mockk.contacts } returns flowOf(emptyList())
         }
         val swaps = mockk<SwapRepository> {
             coEvery { checkSwapStatus(storedSwap, any()) } returns remote
@@ -293,7 +294,7 @@ class SwapActivityStatusTest {
     }
 
     @Test
-    fun loadedTransactionDetailClearsWhenItsTransactionDisappears() = runTest {
+    fun transactionDetailLoadsWithoutContactsAndClearsWhenItsTransactionDisappears() = runTest {
         val accountId = owner.sdkAccount.accountUuid.toStorageKeyId()
         val observed = MutableStateFlow<List<Transaction>?>(null)
         val hydrated = MutableStateFlow<List<WalletAccount>?>(null)
@@ -302,7 +303,8 @@ class SwapActivityStatusTest {
             coEvery { getMemos(confirmed) } returns emptyList()
             coEvery { resolveWalletAddress(deposit) } returns null
         }
-        val contacts = mockk<AddressBookRepository> { every { observeContactByAddress(deposit) } returns flowOf(null) }
+        val contactReads = MutableStateFlow<List<EnhancedABContact>?>(null)
+        val contacts = mockk<AddressBookRepository> { every { this@mockk.contacts } returns contactReads }
         val metadata = mockk<MetadataRepository> {
             every { observeTransactionMetadata(confirmed) } returns flowOf(TransactionMetadata(false, true, null, null))
         }
@@ -325,7 +327,10 @@ class SwapActivityStatusTest {
             }
         }
         assertEquals(TransactionDetailRead.Loading, stages.first())
-        assertEquals(confirmed, assertIs<TransactionDetailRead.Ready>(stages[1]).details.transaction)
+        val available = assertIs<TransactionDetailRead.Ready>(stages[1]).details
+        assertEquals(confirmed, available.transaction)
+        assertFalse(available.isContactKnown)
+        assertNull(available.contact)
         assertEquals(TransactionDetailRead.Unavailable, stages.last())
     }
 
