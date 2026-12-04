@@ -1,8 +1,10 @@
 package co.electriccoin.zcash.ui.screen.swap
 
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtActivation
+import co.electriccoin.zcash.ui.stageResultFrom
 
 internal class SwapReportHandoff(
     private val navigationRouter: NavigationRouter,
@@ -18,10 +20,12 @@ internal class SwapReportHandoff(
         }
     }
 
+    fun clear() = navigationRouter.discardResultFrom(sourceEntryId)
+
     fun dismiss() {
         if (navigationRouter.activeEntry.value?.id == sourceEntryId) {
             dismissed = true
-            navigationRouter.backFrom(sourceEntryId)
+            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
         }
     }
 }

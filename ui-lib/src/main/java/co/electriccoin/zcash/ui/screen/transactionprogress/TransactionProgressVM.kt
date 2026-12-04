@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.exception.TransactionEncoderException
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
@@ -65,7 +66,8 @@ class TransactionProgressVM(
     private val progressArgs: BoundTransactionProgressArgs? = null,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
-    private val reportPermission = reportAccess.bind(viewModelScope)
+    private var reportDismissed = false
+    private val reportPermission = reportAccess.bind(viewModelScope) { !reportDismissed }
 
     private fun shareReport(send: suspend (() -> Boolean) -> Unit) {
         val originalGrant = reportPermission()
@@ -480,7 +482,8 @@ class TransactionProgressVM(
             (progressArgs == null || submissionProgress?.canShow(progressArgs.submissionId) == true)
 
     private fun onCloseClick() {
-        if (canUseOutcome()) viewTransactionsAfterSuccessfulProposal() else onOpenActivity()
+        reportDismissed = true
+        if (canUseOutcome()) viewTransactionsAfterSuccessfulProposal(sourceEntryId) else onOpenActivity()
     }
 
     private fun onViewTransactionDetailClick(txId: String) {
@@ -492,6 +495,7 @@ class TransactionProgressVM(
     }
 
     override fun onCleared() {
+        navigationRouter.discardResultFrom(sourceEntryId)
         submissionProgress?.discard(progressArgs?.submissionId)
         super.onCleared()
     }

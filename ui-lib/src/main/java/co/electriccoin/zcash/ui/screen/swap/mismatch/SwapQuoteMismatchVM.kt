@@ -52,6 +52,11 @@ class SwapQuoteMismatchVM(
             )
         }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    override fun onCleared() {
+        reportHandoff.clear()
+        super.onCleared()
+    }
+
     private fun onBack() = reportHandoff.dismiss()
 
     private fun onReport(isAllowed: () -> Boolean) {

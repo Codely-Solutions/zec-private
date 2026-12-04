@@ -36,6 +36,7 @@ class SwapQuoteMismatchVMTest {
     private val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("mismatch", null))
     private val navigationRouter = mockk<NavigationRouter>(relaxed = true) {
         every { activeEntry } returns entry
+        every { pendingNavigation } returns null
     }
     private val sendEmailUseCase = mockk<SendEmailUseCase>(relaxed = true)
 

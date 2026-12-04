@@ -90,6 +90,7 @@ class ErrorReportHandoffTest {
         val commands = mutableListOf<NavigationCommand.ForEntry>()
         val router = mockk<NavigationRouter>(relaxed = true) {
             every { activeEntry } returns active
+            every { pendingNavigation } returns null
             every { custom(any()) } answers {
                 commands += firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(null) as NavigationCommand.ForEntry
             }
@@ -234,7 +235,7 @@ class ErrorReportHandoffTest {
         try {
             for (route in Route.entries) {
                 for (change in Change.entries) {
-                    if (route == Route.MAPPER && change == Change.ACCOUNT) continue
+                    if (route == Route.MAPPER && change in setOf(Change.ACCOUNT, Change.QUEUED_BACK)) continue
                     assertReport(route, change)
                 }
             }
@@ -363,7 +364,10 @@ class ErrorReportHandoffTest {
         val selected = MutableStateFlow<WalletAccount?>(null)
         val accounts = mockk<AccountDataSource> { every { selectedAccount } returns selected }
         val active = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("error", null))
-        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns active }
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns active
+            every { pendingNavigation } returns null
+        }
         val permission = WalletReportAccess(session, writeAccess, ObserveSelectedWalletAccountUseCase(accounts), router)
         val release = CompletableDeferred<Unit>()
         val collecting = CompletableDeferred<Unit>()
@@ -377,33 +381,31 @@ class ErrorReportHandoffTest {
         val owner = NavigateToErrorUseCase(router)
         val send = SendEmailUseCase(application, diagnostics, mockk())
         val failure = IllegalStateException("synthetic failure")
-        val general = ErrorVM(ErrorArgs.General(failure), owner, router, send, mockk(), permission)
+        val general = ErrorVM(
+            ErrorArgs.General(failure), owner, router, send, mockk(), permission, sourceEntryId = "error",
+        )
         val syncVm = SyncErrorVM(
             ErrorArgs.SyncError(SynchronizerError.Critical(failure)), router, send, mockk(),
             mockk<IsTorEnabledUseCase> { every { observe() } returns flowOf(false) }, owner, permission,
-            WalletTransportAccess(),
+            WalletTransportAccess(), sourceEntryId = "error",
         )
         val partial = SubmitProposalState.Result(SubmitResult.Partial(listOf("synthetic-tx"), listOf("synthetic")))
         val progress = TransactionProgressVM(
             mockk<ObserveProposalUseCase> { every { observeNullable() } returns flowOf(mockk<TransactionProposal>()) },
             mockk<ObserveTransactionSubmitStateUseCase> { every { this@mockk() } returns flowOf(partial) },
-            mockk(), mockk(), mockk(), send, mockk(), router, permission,
+            mockk(), mockk(relaxed = true), mockk(), send, mockk(), router, permission, sourceEntryId = "error",
         )
         val progressState = backgroundScope.launch { progress.state.collect {} }
         try {
             runCurrent()
             selected.value = EditAccountFixtures.zodl()
             runCurrent()
-            when (route) {
-                Route.SYNC -> syncVm.state.value.support.onClick()
-                Route.GENERAL -> requireNotNull(general.state.value.negative).onClick()
-                Route.PARTIAL -> requireNotNull(progress.state.value?.primaryButton).onClick()
-                Route.MAPPER -> {
-                    val mapper = ErrorMapperUseCase(send, mockk(), permission)
-                    val state = mapper.mapToState(LceContent.Error(failure, {}, {})).state
-                    requireNotNull(state.secondaryAction).onClick()
-                }
+            val actions = reportActions(route, general, syncVm, progress) {
+                val mapper = ErrorMapperUseCase(send, mockk(), permission)
+                val state = mapper.mapToState(LceContent.Error(failure, {}, {})).state
+                requireNotNull(state.secondaryAction).onClick()
             }
+            actions.request()
             runCurrent()
             assertTrue(collecting.isCompleted)
             when (change) {
@@ -414,6 +416,7 @@ class ErrorReportHandoffTest {
                 Change.ACCOUNT -> selected.value = EditAccountFixtures.keystone()
                 Change.RESET -> writeAccess.beginReset()
                 Change.COVERED -> active.value = ActiveNavigationEntry("new-screen", null)
+                Change.QUEUED_BACK -> actions.dismiss()
                 Change.NONE -> Unit
             }
             runCurrent()
@@ -422,7 +425,9 @@ class ErrorReportHandoffTest {
             val allowed = change == Change.NONE
             val chooserAction = shadowOf(application).nextStartedActivity?.action
             assertEquals(if (allowed) Intent.ACTION_CHOOSER else null, chooserAction)
-            verify(exactly = if (allowed && route in listOf(Route.GENERAL, Route.SYNC)) 1 else 0) { router.back() }
+            val closesOwnedDialog = route in listOf(Route.GENERAL, Route.SYNC) &&
+                (allowed || change == Change.QUEUED_BACK)
+            verify(exactly = if (closesOwnedDialog) 1 else 0) { router.custom(any()) }
         } finally {
             general.viewModelScope.cancel()
             syncVm.viewModelScope.cancel()
@@ -431,6 +436,23 @@ class ErrorReportHandoffTest {
         }
     }
 
-    private enum class Change { LOCK, ACCOUNT, RESET, COVERED, NONE }
+    private fun reportActions(
+        route: Route,
+        general: ErrorVM,
+        sync: SyncErrorVM,
+        progress: TransactionProgressVM,
+        mapper: () -> Unit,
+    ) = when (route) {
+        Route.GENERAL -> ReportActions(requireNotNull(general.state.value.negative).onClick, general.state.value.onBack)
+        Route.SYNC -> ReportActions(sync.state.value.support.onClick, sync.state.value.onBack)
+        Route.PARTIAL -> requireNotNull(progress.state.value).let {
+            ReportActions(requireNotNull(it.primaryButton).onClick, it.onBack)
+        }
+        Route.MAPPER -> ReportActions(mapper) { error("Transient reports close their own content on Report") }
+    }
+
+    private data class ReportActions(val request: () -> Unit, val dismiss: () -> Unit)
+
+    private enum class Change { LOCK, ACCOUNT, RESET, COVERED, QUEUED_BACK, NONE }
     private enum class Route { GENERAL, SYNC, PARTIAL, MAPPER }
 }

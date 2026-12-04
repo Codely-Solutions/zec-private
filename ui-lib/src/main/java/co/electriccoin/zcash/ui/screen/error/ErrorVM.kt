@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
@@ -39,7 +39,8 @@ class ErrorVM(
     private val route: ErrorRoute? = null,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
-    private val reportPermission = reportAccess.bind(viewModelScope)
+    private var reportDismissed = false
+    private val reportPermission = reportAccess.bind(viewModelScope) { !reportDismissed }
     private val walletOwner = when (args) {
         is ErrorArgs.SeedRecoveryFailed -> args.ownsWallet
         is ErrorArgs.SyncError -> if (args.synchronizerError == SynchronizerError.MigrationStateUnavailable) {
@@ -52,11 +53,15 @@ class ErrorVM(
     val state: StateFlow<ErrorState> = MutableStateFlow(createState(args)).asStateFlow()
 
     override fun onCleared() {
+        navigationRouter.discardResultFrom(sourceEntryId)
         route?.let(navigateToErrorBottom::clear)
         super.onCleared()
     }
 
-    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
+    private fun onBack() {
+        reportDismissed = true
+        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
+    }
 
     private fun createState(args: ErrorArgs): ErrorState =
         when (args) {

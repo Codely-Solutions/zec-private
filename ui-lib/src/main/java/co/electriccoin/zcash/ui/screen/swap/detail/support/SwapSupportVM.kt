@@ -94,6 +94,11 @@ class SwapSupportVM(
                 initialValue = null
             )
 
+    override fun onCleared() {
+        reportHandoff.clear()
+        super.onCleared()
+    }
+
     private fun onBack() = reportHandoff.dismiss()
 
     private fun onReportIssue(swapData: SwapData, isAllowed: () -> Boolean) {

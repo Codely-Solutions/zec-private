@@ -4,12 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.forwardFrom
 import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.whileAtEntry
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.EngineFailure
@@ -51,7 +53,8 @@ class SyncErrorVM(
     private val route: ErrorRoute? = null,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
-    private val reportPermission = reportAccess.bind(viewModelScope)
+    private var reportDismissed = false
+    private val reportPermission = reportAccess.bind(viewModelScope) { !reportDismissed }
     private val recoveryWallet = reportAccess.captureWalletOwner()
     private val recoveryEngine = route?.let { args.synchronizerError.origin?.get() }
     private val retryPending = MutableStateFlow(false)
@@ -60,6 +63,7 @@ class SyncErrorVM(
     } ?: flowOf(false)
 
     override fun onCleared() {
+        navigationRouter.discardResultFrom(sourceEntryId)
         route?.let(errorOwner::clear)
         super.onCleared()
     }
@@ -77,7 +81,10 @@ class SyncErrorVM(
                 initialValue = createState(isTorEnabled = false, pending = false, canRetry = false)
             )
 
-    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
+    private fun onBack() {
+        reportDismissed = true
+        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
+    }
 
     private fun createState(isTorEnabled: Boolean, pending: Boolean, canRetry: Boolean) =
         SyncErrorState(

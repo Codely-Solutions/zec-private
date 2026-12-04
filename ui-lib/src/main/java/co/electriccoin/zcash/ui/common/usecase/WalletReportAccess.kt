@@ -32,7 +32,7 @@ class WalletReportAccess(
     internal fun bindToCurrentEntry(allowed: () -> Boolean): () -> Boolean =
         navigationRouter.bindReportHandoff(allowed)
 
-    internal fun bind(scope: CoroutineScope): () -> (() -> Boolean) {
+    internal fun bind(scope: CoroutineScope, isOpen: () -> Boolean): () -> (() -> Boolean) {
         val token = walletWriteAccess.token()
         var owner: Any? = null
         val selections = observeAccount()
@@ -44,7 +44,7 @@ class WalletReportAccess(
         return {
             val grant = appAccessSession.grant.value
             bindToCurrentEntry {
-                scope.isActive && owner != null && selections.value === owner &&
+                scope.isActive && isOpen() && owner != null && selections.value === owner &&
                     appAccessSession.permits(grant) && walletWriteAccess.permits(token)
             }
         }

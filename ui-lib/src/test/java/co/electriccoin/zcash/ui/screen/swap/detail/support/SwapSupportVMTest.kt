@@ -424,6 +424,7 @@ class SwapSupportVMTest {
         entry: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(ActiveNavigationEntry("support", null)),
     ) = mockk<NavigationRouter>(relaxed = true) {
         every { activeEntry } returns entry
+        every { pendingNavigation } returns null
     }
 
     private val ownerKey = "00".repeat(16)

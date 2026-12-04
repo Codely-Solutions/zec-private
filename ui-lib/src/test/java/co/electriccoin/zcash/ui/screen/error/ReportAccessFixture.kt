@@ -5,5 +5,5 @@ import io.mockk.every
 import io.mockk.mockk
 
 internal fun noReportAccess() = mockk<WalletReportAccess> {
-    every { bind(any()) } returns { { false } }
+    every { bind(any(), any()) } returns { { false } }
 }

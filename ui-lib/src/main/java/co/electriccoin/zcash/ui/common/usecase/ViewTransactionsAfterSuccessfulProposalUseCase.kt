@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
@@ -12,11 +14,11 @@ class ViewTransactionsAfterSuccessfulProposalUseCase(
     private val navigationRouter: NavigationRouter,
     private val prefillSend: PrefillSendUseCase,
 ) {
-    operator fun invoke() {
+    operator fun invoke(sourceEntryId: String? = null) {
         zashiProposalRepository.clear()
         keystoneProposalRepository.clear()
         ledgerProposalPipeline.clear()
         prefillSend.clear()
-        navigationRouter.backToRoot()
+        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
     }
 }

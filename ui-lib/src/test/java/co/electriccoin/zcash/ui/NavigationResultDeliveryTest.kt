@@ -33,6 +33,7 @@ import co.electriccoin.zcash.ui.screen.error.SeedRecoveryResetArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
+import co.electriccoin.zcash.ui.screen.swap.SwapReportHandoff
 import co.electriccoin.zcash.ui.screen.transactionhistory.ActivityHistoryArgs
 import co.electriccoin.zcash.ui.screen.transactionprogress.BoundTransactionProgressArgs
 import io.mockk.mockk
@@ -551,6 +552,38 @@ class NavigationResultDeliveryTest {
                 assertTrue(controller.popBackStack())
                 runCurrent()
                 assertEquals(origin, controller.currentBackStackEntry?.id)
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun swapReportRevokesImmediatelyAndBackWaitsForItsOwnDialog() {
+        install()
+        compose.runOnIdle {
+            runTest {
+                var canCommit = false
+                val router = collectOwnedNavigation { canCommit }
+                controller.navigate(DeliverySigningSheet)
+                val entry = requireNotNull(controller.currentBackStackEntry).id
+                val report = SwapReportHandoff(router, entry)
+                val canShare = report.capture { true }
+                assertTrue(canShare())
+
+                report.dismiss()
+                runCurrent()
+                assertFalse(canShare())
+                assertEquals(entry, controller.currentBackStackEntry?.id)
+
+                val covering = DeliveryMigrationWarning("temporary-cover")
+                controller.navigate(covering)
+                canCommit = true
+                runCurrent()
+                assertEquals(covering, controller.currentBackStackEntry?.toRoute<DeliveryMigrationWarning>())
+
+                assertTrue(controller.popBackStack())
+                runCurrent()
+                assertEquals(HomeArgs, controller.currentBackStackEntry?.toRoute<HomeArgs>())
             }
         }
     }
