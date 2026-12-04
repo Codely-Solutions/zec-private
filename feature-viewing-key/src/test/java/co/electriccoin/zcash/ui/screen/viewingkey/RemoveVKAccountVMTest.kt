@@ -311,6 +311,56 @@ class RemoveVKAccountVMTest {
     }
 
     @Test
+    fun aLateMissingAccountPreservesTheReturnAfterACompletedRemoval() = runTest {
+        val original = ActiveNavigationEntry(id = "remove", route = "Remove")
+        currentEntry.value = original
+        val staged = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { navigationRouter.custom(capture(staged)) } answers {}
+        val vm = vm(sourceEntryId = original.id)
+        collect(vm)
+        val remove = assertNotNull(vm.state.value)
+        remove.removeButton.onClick()
+        runCurrent()
+
+        currentEntry.value = ActiveNavigationEntry(id = "other", route = "Other", routeActivation = 1)
+        advanceTimeBy(SHEET_HIDE_DELAY_MS + 1)
+        accounts.value = listOf(ViewOnlyAccountFixtures.zodl())
+        runCurrent()
+        remove.onBack()
+        runCurrent()
+
+        assertNull(vm.state.value)
+        val command = assertIs<NavigationCommand.ForEntry>(staged.single()(null))
+        assertEquals(original.id, command.sourceEntryId)
+        assertEquals(NavigationCommand.BackTo(AccountListArgs::class), command.buildCommand())
+    }
+
+    @Test
+    fun accountLossDuringAnUnsuccessfulRemovalClosesAfterTheAttemptSettles() = runTest {
+        val original = ActiveNavigationEntry(id = "remove", route = "Remove")
+        currentEntry.value = original
+        val completed = CompletableDeferred<Boolean>()
+        coEvery { removeViewOnlyAccount(any(), any()) } coAnswers { completed.await() }
+        val staged = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { navigationRouter.custom(capture(staged)) } answers {}
+        val vm = vm(sourceEntryId = original.id)
+        collect(vm)
+        assertNotNull(vm.state.value).removeButton.onClick()
+        runCurrent()
+
+        accounts.value = listOf(ViewOnlyAccountFixtures.zodl())
+        runCurrent()
+        assertTrue(staged.isEmpty())
+        completed.complete(false)
+        runCurrent()
+
+        assertNull(vm.state.value)
+        val command = assertIs<NavigationCommand.ForEntry>(staged.single()(null))
+        assertEquals(original.id, command.sourceEntryId)
+        assertEquals(NavigationCommand.Back, command.buildCommand())
+    }
+
+    @Test
     fun aDelayedRemovalErrorCannotOpenAfterLeavingItsVisit() = runTest {
         val original = ActiveNavigationEntry(id = "remove", route = "Remove")
         currentEntry.value = original

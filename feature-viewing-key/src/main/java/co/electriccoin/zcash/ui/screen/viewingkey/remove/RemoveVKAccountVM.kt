@@ -17,7 +17,6 @@ import co.electriccoin.zcash.ui.screen.error.ErrorArgs
 import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.error.showFrom
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,8 +33,9 @@ import kotlin.time.Duration.Companion.milliseconds
  * Account authenticates the user and removes the account once, however often it is tapped; the
  * sheet stays up and ignores back until the removal ends. Success hides the sheet and only then
  * returns to the account list, past the edit screen of an account that no longer exists. A
- * dismissed or failed authentication leaves the sheet as it was; any other failure shows the error
- * screen over it. An id that names no view-only account goes straight back. The flow is only
+ * dismissed or failed authentication leaves the sheet open while the account remains available.
+ * A missing account closes the sheet after any removal attempt settles. Other failures can show
+ * an error over a still-eligible sheet. The flow is only
  * reached from the account list, which the landing's `backTo(AccountListArgs::class)` requires on
  * the back stack; without it that call does nothing.
  */
@@ -53,15 +53,9 @@ internal class RemoveVKAccountVM(
 
     private val isHidden = MutableStateFlow(false)
 
-    private var removeJob: Job? = null
     private var dismissed = false
     private val accountPresent = getViewOnlyAccount.observePresence(accountKeyId)
-        .onEach { present ->
-            if (present == false && !dismissed && removeJob?.isActive != true) {
-                isHidden.value = true
-                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
-            }
-        }
+        .onEach { present -> if (present == false) closeMissingAccount() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val state: StateFlow<RemoveVKAccountState?> =
@@ -81,7 +75,7 @@ internal class RemoveVKAccountVM(
 
     private fun onRemoveClick() {
         val canRemove = accountPresent.value == true && getViewOnlyAccount.current(accountKeyId) != null
-        if (dismissed || removeJob?.isActive == true || !canRemove) return
+        if (dismissed || isRemoving.value || !canRemove) return
         val entry = sourceEntryId?.let {
             navigationRouter.activeEntry.value?.takeIf { current -> current.id == it && current.hostResumed } ?: return
         }
@@ -90,12 +84,12 @@ internal class RemoveVKAccountVM(
                 it.id == entry.id && it.routeActivation == entry.routeActivation
             } == true
         }
-        removeJob = viewModelScope.launch { removeAndClose(ownsEntry) }
+        isRemoving.value = true
+        viewModelScope.launch { removeAndClose(ownsEntry) }
     }
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun removeAndClose(ownsEntry: () -> Boolean) {
-        isRemoving.update { true }
         val removed = try {
             removeViewOnlyAccount(accountKeyId, ownsEntry)
         } catch (e: CancellationException) {
@@ -109,12 +103,21 @@ internal class RemoveVKAccountVM(
             false
         }
         if (removed) {
+            dismissed = true
             isHidden.update { true }
             delay(350.milliseconds)
             navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackTo(AccountListArgs::class) }
         } else {
             isRemoving.update { false }
+            if (accountPresent.value == false) closeMissingAccount()
         }
+    }
+
+    private fun closeMissingAccount() {
+        if (dismissed || isRemoving.value) return
+        dismissed = true
+        isHidden.value = true
+        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
     }
 
     override fun onCleared() {
@@ -127,7 +130,7 @@ internal class RemoveVKAccountVM(
      * can neither interrupt a deletion halfway nor pop a second screen after the removal.
      */
     private fun onBack() {
-        if (removeJob?.isActive == true) return
+        if (dismissed || isRemoving.value) return
         dismissed = true
         navigationRouter.backFrom(sourceEntryId)
     }
