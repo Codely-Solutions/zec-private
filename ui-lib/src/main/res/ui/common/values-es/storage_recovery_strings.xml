@@ -4,6 +4,7 @@
     <string name="contact_error_deleteFailed">No se pudo eliminar el contacto. Inténtalo de nuevo.</string>
     <string name="contact_error_unavailable_title">Contacto no disponible</string>
     <string name="contact_error_unavailable_message">Vuelve y elige un contacto de tu libreta de direcciones.</string>
+    <string name="contact_error_invalid_name">Introduce un nombre de 1 a %1$d caracteres.</string>
     <string name="wallet_reset_failed">No se pudo completar el restablecimiento de la billetera. Inténtalo de nuevo.</string>
     <string name="wallet_reset_pending">Completa el restablecimiento de la billetera para continuar.</string>
     <string name="wallet_reset_restart_required">Fuerza la detención de ZEC Private en los ajustes de Android. Después, abre la app y toca Reintentar.</string>

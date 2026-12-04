@@ -1,11 +1,14 @@
 package co.electriccoin.zcash.ui.screen.contact
 
+import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.navigationIdentity
 import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretFixture
@@ -71,6 +74,12 @@ class ContactGiftCardLinkRefusalTest {
     private val addressBookRepository = mockk<AddressBookRepository>(relaxed = true)
     private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
     private val blockchainProvider = mockk<BlockchainProvider> { every { getZcashBlockchain() } returns zcash }
+    private val sdk = mockk<Synchronizer> {
+        coEvery { validateAddress(any()) } returns AddressType.Unified
+    }
+    private val synchronizerProvider = mockk<SynchronizerProvider> {
+        coEvery { getSynchronizer() } returns sdk
+    }
 
     private val validateZashiAddress =
         mockk<ValidateZashiABContactAddressUseCase> {
@@ -107,7 +116,7 @@ class ContactGiftCardLinkRefusalTest {
                     validateZashiABContactAddress = validateZashiAddress,
                     validateSwapABContactAddress = validateSwapAddress,
                     validateGenericABContactName = validateName,
-                    saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter),
+                    saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider),
                     navigationRouter = navigationRouter,
                     navigateToSelectSwapBlockchain = mockk(relaxed = true)
                 )
@@ -122,6 +131,31 @@ class ContactGiftCardLinkRefusalTest {
             assertRefused(state())
             coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
         }
+
+    @Test
+    fun aGenericContactCannotSubmitUntilItHasAChain() = runTest {
+        coEvery { validateZashiAddress(any(), any()) } returns ContactAddressValidationResult.Invalid
+        val vm = AddGenericABContactVM(
+            args = AddGenericABContactArgs(address = null),
+            blockchainProvider = blockchainProvider,
+            validateZashiABContactAddress = validateZashiAddress,
+            validateSwapABContactAddress = validateSwapAddress,
+            validateGenericABContactName = validateName,
+            saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider),
+            navigationRouter = navigationRouter,
+            navigateToSelectSwapBlockchain = mockk(relaxed = true),
+        )
+        val state = observe(vm.state)
+        state().walletAddress.onValueChange("invalid-destination")
+        state().contactName.onValueChange("Synthetic")
+        runCurrent()
+
+        assertFalse(state().positiveButton.isEnabled)
+        state().positiveButton.onClick()
+        runCurrent()
+
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
+    }
 
     @Test
     fun updatingAContactWithAGiftCardLinkShowsTheRefusal() =
@@ -199,7 +233,7 @@ class ContactGiftCardLinkRefusalTest {
                     validateZashiABContactAddress = validateZashiAddress,
                     validateSwapABContactAddress = validateSwapAddress,
                     validateGenericABContactName = validateName,
-                    saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter),
+                    saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider),
                     navigationRouter = navigationRouter,
                     navigateToSelectSwapBlockchain = mockk(relaxed = true)
                 )
@@ -237,7 +271,11 @@ class ContactGiftCardLinkRefusalTest {
     private fun editor(
         args: UpdateABContactTarget,
         lookup: GetABContactByIdUseCase,
-        update: UpdateABContactUseCase = UpdateABContactUseCase(addressBookRepository, navigationRouter),
+        update: UpdateABContactUseCase = UpdateABContactUseCase(
+            addressBookRepository,
+            navigationRouter,
+            synchronizerProvider,
+        ),
     ) = UpdateGenericABContactVM(
         blockchainProvider = blockchainProvider,
         args = args,

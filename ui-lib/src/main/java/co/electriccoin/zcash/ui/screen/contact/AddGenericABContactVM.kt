@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -52,14 +51,18 @@ class AddGenericABContactVM(
 
     private val addressZashiValidation =
         contactAddress
-            .map {
-                if (it.isEmpty()) null else validateZashiABContactAddress(it)
-            }.onEach {
-                if (it == ContactAddressValidationResult.Valid || it == ContactAddressValidationResult.NotUnique) {
-                    selectedBlockchain.update { zcashBlockchain }
-                } else if (selectedBlockchain.value == zcashBlockchain) {
-                    selectedBlockchain.update { null }
+            .map { address ->
+                val result = address.takeIf { it.isNotEmpty() }?.let { validateZashiABContactAddress(it) }
+                if (contactAddress.value == address) {
+                    if (result == ContactAddressValidationResult.Valid ||
+                        result == ContactAddressValidationResult.NotUnique
+                    ) {
+                        selectedBlockchain.update { zcashBlockchain }
+                    } else if (selectedBlockchain.value == zcashBlockchain) {
+                        selectedBlockchain.update { null }
+                    }
                 }
+                result.takeIf { contactAddress.value == address }
             }
 
     private val addressSwapValidation =
@@ -173,14 +176,15 @@ class AddGenericABContactVM(
             addressState,
             nameState,
             isSavingContact,
-        ) { address, name, isSavingContact ->
+            selectedBlockchain,
+        ) { address, name, isSavingContact, blockchain ->
             ButtonState(
                 text = stringRes(R.string.general_save),
                 isEnabled =
-                    address.error == null &&
+                    blockchain != null && address.error == null &&
                         name.error == null &&
                         contactAddress.value.isNotEmpty() &&
-                        contactName.value.isNotEmpty(),
+                        contactName.value.isNotBlank(),
                 onClick = ::onSaveButtonClick,
                 isLoading = isSavingContact,
                 hapticFeedbackType = HapticFeedbackType.Confirm
@@ -229,13 +233,14 @@ class AddGenericABContactVM(
     private fun onSaveButtonClick() =
         viewModelScope.launch {
             if (isSavingContact.value) return@launch
+            val blockchain = selectedBlockchain.value ?: return@launch
             isSavingContact.update { true }
             val address = contactAddress.value
             val result =
                 saveABContact(
                     name = contactName.value,
                     address = address,
-                    chain = selectedBlockchain.value?.takeIf { it != zcashBlockchain }?.chainTicker
+                    chain = blockchain.takeIf { it != zcashBlockchain }?.chainTicker
                 )
             refusedGiftCardLink.onSaveResult(address, result)
             isSavingContact.update { false }

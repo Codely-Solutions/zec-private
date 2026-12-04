@@ -125,7 +125,7 @@ class AddZashiABContactVM(
                     address.error == null &&
                         name.error == null &&
                         contactAddress.value.isNotEmpty() &&
-                        contactName.value.isNotEmpty(),
+                        contactName.value.isNotBlank(),
                 onClick = ::onSaveButtonClick,
                 isLoading = isSavingContact,
                 hapticFeedbackType = HapticFeedbackType.Confirm

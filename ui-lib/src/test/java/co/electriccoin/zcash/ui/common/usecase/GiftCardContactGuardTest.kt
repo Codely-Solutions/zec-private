@@ -76,7 +76,7 @@ class GiftCardContactGuardTest {
     @Test
     fun saveRefusesAGiftCardLinkWithoutSavingOrNavigating() =
         runTest {
-            val save = SaveABContactUseCase(addressBookRepository, navigationRouter)
+            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
 
             GiftCardSecretFixture.all.forEach { (name, link) ->
                 assertEquals(
@@ -93,7 +93,7 @@ class GiftCardContactGuardTest {
     @Test
     fun updateRefusesAGiftCardLinkWithoutSavingOrNavigating() =
         runTest {
-            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter)
+            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
 
             GiftCardSecretFixture.all.forEach { (name, link) ->
                 assertEquals(
@@ -111,13 +111,13 @@ class GiftCardContactGuardTest {
         runTest {
             assertEquals(
                 ABContactSaveResult.Saved,
-                SaveABContactUseCase(addressBookRepository, navigationRouter)(
+                SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)(
                     name = "A", address = "u1new", chain = null
                 )
             )
             assertEquals(
                 ABContactSaveResult.Saved,
-                UpdateABContactUseCase(addressBookRepository, navigationRouter)(
+                UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)(
                     contact = existing,
                     name = "B",
                     address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
@@ -135,8 +135,8 @@ class GiftCardContactGuardTest {
     @Test
     fun invalidNetworkAddressesCannotBeSavedOrUpdated() =
         runTest {
-            val save = SaveABContactUseCase(addressBookRepository, navigationRouter)
-            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter)
+            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
+            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
             listOf(
                 "invalid-address" to "btc",
                 "0x1111111111111111111111111111111111111111" to "btc",
@@ -155,12 +155,10 @@ class GiftCardContactGuardTest {
         runTest {
             val btc = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
             val evm = "0x1111111111111111111111111111111111111111"
-            assertEquals(ABContactSaveResult.Saved, SaveABContactUseCase(addressBookRepository, navigationRouter)(
-                "Synthetic BTC", " bitcoin:$btc ", "btc"
-            ))
-            assertEquals(ABContactSaveResult.Saved, UpdateABContactUseCase(addressBookRepository, navigationRouter)(
-                existing, "Synthetic EVM", "ethereum:$evm@1", "eth"
-            ))
+            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
+            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
+            assertEquals(ABContactSaveResult.Saved, save("Synthetic BTC", " bitcoin:$btc ", "btc"))
+            assertEquals(ABContactSaveResult.Saved, update(existing, "Synthetic EVM", "ethereum:$evm@1", "eth"))
             coVerify(exactly = 1) { addressBookRepository.saveContact("Synthetic BTC", btc, "btc") }
             coVerify(exactly = 1) { addressBookRepository.updateContact(existing, "Synthetic EVM", evm, "eth") }
             verify(exactly = 2) { navigationRouter.back() }
@@ -169,8 +167,8 @@ class GiftCardContactGuardTest {
     @Test
     fun amountBearingPaymentUrisCannotBeSavedOrUpdated() =
         runTest {
-            val save = SaveABContactUseCase(addressBookRepository, navigationRouter)
-            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter)
+            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
+            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
             val requests = listOf(
                 "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=1" to "btc",
                 "ethereum:0x1111111111111111111111111111111111111111@1?value=1e18" to "eth"
@@ -187,7 +185,7 @@ class GiftCardContactGuardTest {
     @Test
     fun renamePreservesTheStoredShortRecipientAndChangedRecipientsAreNormalized() = runTest {
         val legacy = existing.copy(contact = existing.contact.copy(address = "0x1", chain = "sui"))
-        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter)
+        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
 
         assertEquals(ABContactSaveResult.Saved, update(legacy, "Renamed", legacy.address, "sui"))
         assertEquals(ABContactSaveResult.Saved, update(legacy, "Renamed", "0x2", "sui"))
@@ -196,5 +194,24 @@ class GiftCardContactGuardTest {
         coVerify(exactly = 1) {
             addressBookRepository.updateContact(legacy, "Renamed", "0x${"2".padStart(64, '0')}", "sui")
         }
+    }
+
+    @Test
+    fun rejectsInvalidNamesAndNativeRecipientsBeforeContactWrites() = runTest {
+        val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
+        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
+        coEvery { sdkSynchronizer.validateAddress("invalid-native") } returns AddressType.Invalid("fixture")
+
+        assertEquals(ABContactSaveResult.InvalidName, save("   ", "invalid-native", null))
+        assertEquals(ABContactSaveResult.InvalidName, update(existing, "x".repeat(33), "invalid-native", null))
+        assertEquals(ABContactSaveResult.InvalidAddress, save("Alias", "invalid-native", null))
+        assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Alias", "invalid-native", null))
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
+        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
+        verify { navigationRouter wasNot Called }
+
+        coEvery { sdkSynchronizer.validateAddress("accepted-native") } returns AddressType.Unified
+        assertEquals(ABContactSaveResult.Saved, save(" Alias ", " accepted-native ", null))
+        coVerify(exactly = 1) { addressBookRepository.saveContact("Alias", "accepted-native", null) }
     }
 }

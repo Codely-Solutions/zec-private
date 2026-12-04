@@ -158,7 +158,7 @@ class AddSwapABContactVM(
                         address.error == null &&
                         name.error == null &&
                         contactAddress.value.isNotEmpty() &&
-                        contactName.value.isNotEmpty(),
+                        contactName.value.isNotBlank(),
                 onClick = ::onSaveButtonClick,
                 isLoading = isSavingContact,
                 hapticFeedbackType = HapticFeedbackType.Confirm
@@ -209,8 +209,9 @@ class AddSwapABContactVM(
     private fun onSaveButtonClick() =
         viewModelScope.launch {
             if (isSavingContact.value) return@launch
+            val blockchain = selectedBlockchain.value ?: return@launch
             if (args.network != null &&
-                !args.network.equals(selectedBlockchain.value?.chainTicker, ignoreCase = true)
+                !args.network.equals(blockchain.chainTicker, ignoreCase = true)
             ) {
                 return@launch
             }
@@ -220,7 +221,7 @@ class AddSwapABContactVM(
                 saveABContact(
                     name = contactName.value,
                     address = address,
-                    chain = selectedBlockchain.value?.chainTicker
+                    chain = blockchain.chainTicker
                 )
             refusedGiftCardLink.onSaveResult(address, result)
             isSavingContact.update { false }

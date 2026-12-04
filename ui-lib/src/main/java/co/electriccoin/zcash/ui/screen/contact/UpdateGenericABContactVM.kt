@@ -206,7 +206,7 @@ class UpdateGenericABContactVM(
                         address.error == null &&
                         name.error == null &&
                         contactAddress.value.isNotEmpty() &&
-                        contactName.value.isNotEmpty() &&
+                        contactName.value.isNotBlank() &&
                         (nameChanged || addressChanged || blockchainChanged),
                 onClick = ::onUpdateButtonClick,
                 isLoading = isUpdatingContact,
@@ -279,9 +279,11 @@ class UpdateGenericABContactVM(
 
     private fun onAddressChange(newValue: String) =
         viewModelScope.launch {
-            contactAddress.update { newValue.trim() }
-
-            val validation = validateZashiABContactAddress(newValue, originalContact.value)
+            val address = newValue.trim()
+            val contact = originalContact.value
+            contactAddress.update { address }
+            val validation = validateZashiABContactAddress(address, contact)
+            if (contactAddress.value != address || originalContact.value !== contact) return@launch
             if (validation == ContactAddressValidationResult.Valid ||
                 validation == ContactAddressValidationResult.NotUnique
             ) {

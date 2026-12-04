@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.contact
 
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.usecase.ABContactSaveResult
+import co.electriccoin.zcash.ui.common.usecase.CONTACT_NAME_MAX_LENGTH
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +39,8 @@ class RefusedGiftCardLinkAddress {
     ) {
         if (result == ABContactSaveResult.GiftCardLinkRefused) refused.update { address }
         storageError.value = when (result) {
+            ABContactSaveResult.InvalidName -> stringRes(R.string.contact_error_invalid_name, CONTACT_NAME_MAX_LENGTH)
+            ABContactSaveResult.InvalidAddress -> stringRes(R.string.send_error_invalidAddress)
             ABContactSaveResult.DuplicateName -> stringRes(R.string.addressBook_error_nameExists)
             ABContactSaveResult.DuplicateAddress -> stringRes(R.string.contact_address_error_not_unique)
             ABContactSaveResult.StorageFailure -> stringRes(R.string.contact_error_saveFailed)
