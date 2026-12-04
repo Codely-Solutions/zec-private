@@ -215,8 +215,10 @@ class MaintenanceWatchTest(unittest.TestCase):
                             'needs.admit_hosted.outputs.core_receipt_id': '72',
                         }
                         for job in jobs:
-                            statuses = dict(admit='success', preflight='success', signing_smoke='success', emulator='failure')
-                            self.assertEqual(job_activates(workflow_job(workflow, job), statuses, **values), allowed)
+                            with self.subTest(job=job):
+                                statuses = dict(admit='success', admit_hosted='success', preflight='success',
+                                                signing_smoke='success', emulator='failure')
+                                self.assertEqual(job_activates(workflow_job(workflow, job), statuses, **values), allowed)
 
     def test_graph_and_fixture_dispatches_leave_the_main_pending_slot_available(self):
         main, repo = 'refs/heads/main', 'Codely-Solutions/zec-private'
