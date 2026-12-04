@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -117,6 +118,7 @@ fun ScanKeystoneView(
     onScanStateChange: (ScanScreenState) -> Unit,
     validationResult: ScanValidationState,
     state: ScanKeystoneState,
+    frameActivation: Long? = 0L,
 ) = ZcashTheme(appearanceMode = AppearanceMode.DARK) {
     SecureScreen()
     // forces dark theme for this screen
@@ -167,6 +169,7 @@ fun ScanKeystoneView(
                 permissionState = permissionState,
                 scanState = scanState,
                 setScanState = setScanState,
+                frameActivation = frameActivation,
                 modifier =
                     Modifier
                         .fillMaxSize()
@@ -330,6 +333,7 @@ private fun ScanMainContent(
     permissionState: PermissionState,
     scanState: ScanScreenState,
     setScanState: (ScanScreenState) -> Unit,
+    frameActivation: Long?,
     modifier: Modifier = Modifier,
 ) {
     when {
@@ -411,17 +415,19 @@ private fun ScanMainContent(
             ScanScreenState.Scanning -> {
                 onScanStateChange(ScanScreenState.Scanning)
 
-                if (!LocalInspectionMode.current) {
-                    if (E2eKeystoneQrFrameSource.isEnabled(LocalContext.current)) {
-                        E2eKeystoneQrFrameSource.Compose(onScan = onScan)
-                    } else {
-                        ScanCameraView(
-                            framePosition = framePosition,
-                            isTorchOn = isTorchOn,
-                            onScan = onScan,
-                            permissionState = permissionState,
-                            setScanState = setScanState,
-                        )
+                if (!LocalInspectionMode.current && frameActivation != null) {
+                    key(frameActivation) {
+                        if (E2eKeystoneQrFrameSource.isEnabled(LocalContext.current)) {
+                            E2eKeystoneQrFrameSource.Compose(onScan = onScan)
+                        } else {
+                            ScanCameraView(
+                                framePosition = framePosition,
+                                isTorchOn = isTorchOn,
+                                onScan = onScan,
+                                permissionState = permissionState,
+                                setScanState = setScanState,
+                            )
+                        }
                     }
                 }
 

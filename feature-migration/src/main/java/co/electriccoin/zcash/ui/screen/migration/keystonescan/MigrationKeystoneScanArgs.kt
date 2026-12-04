@@ -35,15 +35,18 @@ fun MigrationKeystoneScanScreen(args: MigrationKeystoneScanArgs, sourceEntryId: 
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val readiness by vm.isScanReady.collectAsStateWithLifecycle()
+    val activeEntry by vm.activeEntry.collectAsStateWithLifecycle()
+    val scanVisit = activeEntry?.takeIf { it.id == sourceEntryId && it.hostResumed }
     if (readiness != true) {
-        BackHandler { vm.recoverFromHome() }
+        val returnHome = { vm.onBack(scanVisit, returnHome = true) }
+        BackHandler(onBack = returnHome)
         if (readiness == null) {
             CircularScreenProgressIndicator()
         } else {
             MigrationUnavailable(
                 message = stringRes(DesignR.string.migrationScheduled_signatureRequired),
-                onBack = vm::recoverFromHome,
-                onRetry = vm::recoverFromHome,
+                onBack = returnHome,
+                onRetry = returnHome,
                 retryLabel = stringRes(R.string.general_back),
             )
         }
@@ -53,18 +56,16 @@ fun MigrationKeystoneScanScreen(args: MigrationKeystoneScanArgs, sourceEntryId: 
     val state by vm.state.collectAsStateWithLifecycle()
     val failureSheet by vm.failureSheet.collectAsStateWithLifecycle()
 
-    BackHandler { vm.onBack() }
+    BackHandler { vm.onBack(scanVisit) }
 
     ScanKeystoneView(
         snackbarHostState = snackbarHostState,
-        onBack = { vm.onBack() },
-        onScan = { vm.onScanned(it) },
+        onBack = { vm.onBack(scanVisit) },
+        onScan = { frame -> scanVisit?.let { vm.onScanned(frame, it) } },
         onOpenSettings = {
             runCatching {
                 context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))
             }.onFailure {
-                // This case should not really happen, as the Settings app should be available
-                // on every Android device, but rather handle it.
                 scope.launch {
                     snackbarHostState.showSnackbar(message = context.getString(R.string.scan_settings_open_failed))
                 }
@@ -73,6 +74,7 @@ fun MigrationKeystoneScanScreen(args: MigrationKeystoneScanArgs, sourceEntryId: 
         onScanStateChange = {},
         validationResult = validationState,
         state = state,
+        frameActivation = scanVisit?.foregroundActivation,
     )
     MigrationFailureBottomSheet(failureSheet)
 }

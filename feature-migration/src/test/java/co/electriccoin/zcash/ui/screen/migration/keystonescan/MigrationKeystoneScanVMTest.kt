@@ -114,15 +114,16 @@ class MigrationKeystoneScanVMTest {
             vm.onScanned("frame")
             advanceUntilIdle()
 
-            assertNotNull(vm.failureSheet.value)
+            val sheet = assertNotNull(vm.failureSheet.value)
             assertTrue(router.forwardedRoutes.isEmpty())
             assertNotNull(pendingSchedule.get(testAccountKeyId))
             assertNotNull(pendingPczts.get(testAccountKeyId))
             assertEquals(0, pendingPczts.get(testAccountKeyId)?.roundIndex)
 
-            vm.failureSheet.value
-                ?.onDismiss
-                ?.invoke()
+            vm.onScanned("frame")
+            advanceUntilIdle()
+            assertSame(sheet, vm.failureSheet.value)
+            sheet.onDismiss()
             assertNull(vm.failureSheet.value)
             assertEquals(1, router.backCount)
         }
@@ -269,7 +270,7 @@ class MigrationKeystoneScanVMTest {
     }
 
     @Test
-    fun leavingTheScannerDuringSignatureApplicationKeepsTheOriginalRound() = runTest {
+    fun returningToTheSameScannerDuringSignatureApplicationKeepsTheOriginalRound() = runTest {
         val pendingSchedule = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
         val original = PendingKeystoneMigrationPczts(
             requestId = byteArrayOf(1),
@@ -277,7 +278,8 @@ class MigrationKeystoneScanVMTest {
             transferUnsignedPczts = listOf(11L to byteArrayOf(0)),
         )
         val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, original) }
-        val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("scan", null))
+        val firstVisit = ActiveNavigationEntry("scan", null, foregroundActivation = 1)
+        val entry = MutableStateFlow<ActiveNavigationEntry?>(firstVisit)
         val router = FakeNavigationRouter(entry)
         val entered = CompletableDeferred<Unit>()
         val signature = CompletableDeferred<KeystoneBatchSignedPczts>()
@@ -287,23 +289,174 @@ class MigrationKeystoneScanVMTest {
             signature.await()
         }
         val vm = vm(sdk, pendingSchedule, pendingPczts, router, sourceEntryId = "scan")
-        vm.onScanned("frame")
+        vm.onScanned("frame", firstVisit)
         runCurrent()
         assertTrue(entered.isCompleted)
 
-        entry.value = ActiveNavigationEntry("sign", null)
+        entry.value = firstVisit.copy(hostResumed = false, foregroundActivation = 2)
+        val returned = firstVisit.copy(foregroundActivation = 3)
+        entry.value = returned
         signature.complete(KeystoneBatchSignedPczts(null, listOf(Pczt(byteArrayOf(1)))))
         advanceUntilIdle()
 
         assertSame(original, pendingPczts.peek(testAccountKeyId))
         assertTrue(router.replacedRoutes.isEmpty())
 
-        entry.value = ActiveNavigationEntry("scan", null)
-        vm.onScanned("frame")
+        vm.onScanned("frame", firstVisit)
+        advanceUntilIdle()
+        assertSame(original, pendingPczts.peek(testAccountKeyId))
+
+        vm.onScanned("frame", returned)
         advanceUntilIdle()
         assertTrue(assertNotNull(pendingPczts.peek(testAccountKeyId)).isFullySigned)
         assertEquals(listOf<Any>(MigrationScheduledArgs(testAccountKeyId)), router.replacedRoutes)
         coVerify(exactly = 2) { sdk.resetKeystoneSignBatchDecoder() }
+    }
+
+    @Test
+    fun aDecoderResetFromAPreviousVisitDoesNotDecodeItsFrame() = runTest {
+        val pendingSchedule = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val original = pending(0)
+        val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, original) }
+        val firstVisit = ActiveNavigationEntry("scan", null, foregroundActivation = 1)
+        val entry = MutableStateFlow<ActiveNavigationEntry?>(firstVisit)
+        val sdk = fakeSdk(firmwareVersion = byteArrayOf(3, 0, 2))
+        val reset = CompletableDeferred<Unit>()
+        var resets = 0
+        coEvery { sdk.resetKeystoneSignBatchDecoder() } coAnswers {
+            if (++resets == 1) reset.await()
+        }
+        val router = FakeNavigationRouter(entry)
+        val vm = vm(sdk, pendingSchedule, pendingPczts, router, sourceEntryId = "scan")
+        vm.onScanned("old frame", firstVisit)
+        runCurrent()
+        assertEquals(1, resets)
+
+        entry.value = firstVisit.copy(foregroundActivation = 2, hostResumed = false)
+        val returned = firstVisit.copy(foregroundActivation = 3)
+        entry.value = returned
+        reset.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { sdk.decodeKeystoneSignBatchPart(any(), any()) }
+        assertSame(original, pendingPczts.peek(testAccountKeyId))
+        assertTrue(router.replacedRoutes.isEmpty())
+
+        vm.onScanned("new frame", returned)
+        advanceUntilIdle()
+        assertTrue(assertNotNull(pendingPczts.peek(testAccountKeyId)).isFullySigned)
+        assertEquals(2, resets)
+    }
+
+    @Test
+    fun multipartFramesUseTheSdkWhoseDecoderWasResetForTheBatch() = runTest {
+        val pendingSchedule = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, pending(0)) }
+        val sdk = fakeSdk(firmwareVersion = byteArrayOf(3, 0, 2))
+        val unrelated = fakeSdk(firmwareVersion = byteArrayOf(3, 0, 2))
+        coEvery { sdk.decodeKeystoneSignBatchPart("part one", any()) } returns
+            KeystoneBatchDecodeResult(complete = false, progress = 50, data = null, firmwareVersion = null)
+        var acquisitions = 0
+        val vm = vm(sdk, pendingSchedule, pendingPczts, FakeNavigationRouter(), acquire = {
+            if (++acquisitions == 1) sdk else unrelated
+        })
+
+        vm.onScanned("part one")
+        advanceUntilIdle()
+        assertEquals(50, vm.state.value.progress)
+        vm.onScanned("part two")
+        advanceUntilIdle()
+
+        assertEquals(1, acquisitions)
+        coVerify(exactly = 1) { sdk.resetKeystoneSignBatchDecoder() }
+        coVerify(exactly = 1) { sdk.decodeKeystoneSignBatchPart("part two", any()) }
+        coVerify(exactly = 0) { unrelated.decodeKeystoneSignBatchPart(any(), any()) }
+        assertTrue(assertNotNull(pendingPczts.peek(testAccountKeyId)).isFullySigned)
+    }
+
+    @Test
+    fun aNewWalletGrantStartsAFreshDecoderEvenForTheSameVisitAndBatch() = runTest {
+        val pendingSchedule = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, pending(0)) }
+        val original = fakeSdk(firmwareVersion = byteArrayOf(3, 0, 2))
+        val replacement = fakeSdk(firmwareVersion = byteArrayOf(3, 0, 2))
+        coEvery { original.decodeKeystoneSignBatchPart("part one", any()) } returns
+            KeystoneBatchDecodeResult(complete = false, progress = 50, data = null, firmwareVersion = null)
+        var walletGrant = 1
+        val vm = vm(
+            original, pendingSchedule, pendingPczts, FakeNavigationRouter(),
+            acquire = { if (walletGrant == 1) original else replacement },
+            captureWalletAccess = {
+                val captured = walletGrant
+                { walletGrant == captured }
+            },
+        )
+
+        vm.onScanned("part one")
+        advanceUntilIdle()
+        assertEquals(50, vm.state.value.progress)
+        walletGrant = 2
+        vm.onScanned("new grant")
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { original.decodeKeystoneSignBatchPart("new grant", any()) }
+        coVerify(exactly = 1) { replacement.resetKeystoneSignBatchDecoder() }
+        coVerify(exactly = 1) { replacement.decodeKeystoneSignBatchPart("new grant", any()) }
+    }
+
+    @Test
+    fun anOldFirmwareSheetClosesWithoutNavigatingAfterWalletAuthorityChanges() = runTest {
+        val pendingSchedule = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, pending(0)) }
+        val visit = ActiveNavigationEntry("scan", null, foregroundActivation = 1)
+        val router = FakeNavigationRouter(MutableStateFlow(visit))
+        var allowed = true
+        val vm = vm(
+            fakeSdk(firmwareVersion = byteArrayOf(2, 9, 9)), pendingSchedule, pendingPczts, router,
+            sourceEntryId = "scan",
+            captureWalletAccess = { { allowed } },
+        )
+        vm.onScanned("frame", visit)
+        advanceUntilIdle()
+        val sheet = assertNotNull(vm.failureSheet.value)
+
+        allowed = false
+        sheet.onDismiss()
+
+        assertNull(vm.failureSheet.value)
+        assertEquals(0, router.backCount)
+    }
+
+    @Test
+    fun repeatingTheSameFailureAfterWalletAuthorityChangesReplacesTheOldSheet() = runTest {
+        val pendingSchedule = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl().apply { set(testAccountKeyId, pending(0)) }
+        val visit = ActiveNavigationEntry("scan", null, foregroundActivation = 1)
+        val router = FakeNavigationRouter(MutableStateFlow(visit))
+        var walletGrant = 1
+        val vm = vm(
+            fakeSdk(firmwareVersion = byteArrayOf(2, 9, 9)), pendingSchedule, pendingPczts, router,
+            sourceEntryId = "scan",
+            captureWalletAccess = {
+                val captured = walletGrant
+                { walletGrant == captured }
+            },
+        )
+        vm.onScanned("frame", visit)
+        advanceUntilIdle()
+        val original = assertNotNull(vm.failureSheet.value)
+
+        walletGrant = 2
+        vm.onScanned("frame", visit)
+        advanceUntilIdle()
+        val current = assertNotNull(vm.failureSheet.value)
+        original.onDismiss()
+        assertSame(current, vm.failureSheet.value)
+        assertEquals(0, router.backCount)
+
+        current.onDismiss()
+        assertNull(vm.failureSheet.value)
+        assertEquals(1, router.backCount)
     }
 
     private fun vm(
@@ -312,10 +465,12 @@ class MigrationKeystoneScanVMTest {
         pendingPczts: PendingKeystoneMigrationPcztsRepositoryImpl,
         router: FakeNavigationRouter,
         sourceEntryId: String? = null,
+        acquire: suspend () -> OrchardMigrationSdk = { sdk },
+        captureWalletAccess: () -> (() -> Boolean) = { { true } },
     ) = MigrationKeystoneScanVM(
         args = MigrationKeystoneScanArgs(mode = MigrationMode.IMMEDIATE),
         getOrchardMigrationSdk = mockk<GetOrchardMigrationSdkUseCase> {
-            coEvery { this@mockk(testAccountKeyId) } returns sdk
+            coEvery { this@mockk(testAccountKeyId) } coAnswers { acquire() }
         },
         getSelectedWalletAccount = testGetSelectedWalletAccount,
         pendingSchedule = pendingSchedule,
@@ -323,7 +478,7 @@ class MigrationKeystoneScanVMTest {
         navigationRouter = router,
         sourceEntryId = sourceEntryId,
         walletActionAccess = mockk<WalletActionAccess> {
-            coEvery { this@mockk.capture(any<WalletAccount>()) } answers { { true } }
+            coEvery { this@mockk.capture(any<WalletAccount>()) } answers { captureWalletAccess() }
         },
     )
 
@@ -400,13 +555,16 @@ class MigrationKeystoneScanVMTest {
             val current = activeEntry.value ?: return
             val entry = mockk<NavBackStackEntry> { every { id } returns current.id }
             val command = block(entry) as? NavigationCommand.ForEntry ?: return
-            val replacement = if (command.isStillAllowed()) command.buildCommand() as? NavigationCommand.ReplaceFrom
-            else null
-            replacement?.let {
-                replacementOrigin = it.route
-                replacedRoutes.addAll(it.routes)
+            val action = if (command.isStillAllowed()) command.buildCommand() else null
+            when (action) {
+                is NavigationCommand.ReplaceFrom -> {
+                    replacementOrigin = action.route
+                    replacedRoutes.addAll(action.routes)
+                }
+                NavigationCommand.Back -> back()
+                else -> Unit
             }
-            command.acknowledge(replacement != null)
+            command.acknowledge(action != null)
         }
 
         override fun backToRoot() = Unit
