@@ -37,7 +37,11 @@ class RefusedGiftCardLinkAddress {
         result: ABContactSaveResult
     ) {
         if (result == ABContactSaveResult.GiftCardLinkRefused) refused.update { address }
-        storageError.value =
-            if (result == ABContactSaveResult.StorageFailure) stringRes(R.string.contact_error_saveFailed) else null
+        storageError.value = when (result) {
+            ABContactSaveResult.DuplicateName -> stringRes(R.string.addressBook_error_nameExists)
+            ABContactSaveResult.DuplicateAddress -> stringRes(R.string.contact_address_error_not_unique)
+            ABContactSaveResult.StorageFailure -> stringRes(R.string.contact_error_saveFailed)
+            else -> null
+        }
     }
 }

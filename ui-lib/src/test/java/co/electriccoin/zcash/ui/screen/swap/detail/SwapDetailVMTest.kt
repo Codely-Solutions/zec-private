@@ -175,6 +175,36 @@ class SwapDetailVMTest {
     }
 
     @Test
+    fun standaloneCrossPayUsesPaymentTitlesForSavedAndLiveOutcomes() = runTest {
+        val cases = mapOf(
+            SwapStatus.EXPIRED to R.string.swapStatus_paymentExpired,
+            SwapStatus.INCOMPLETE_DEPOSIT to R.string.swapStatus_paymentIncomplete,
+            SwapStatus.PROCESSING to R.string.swapStatus_paying,
+            SwapStatus.REFUNDED to R.string.swapStatus_paymentRefunded,
+            SwapStatus.FAILED to R.string.swapStatus_paymentFailed,
+        )
+        val origin = SwapCatalogTestFixture.nativeZec
+        val destination = SwapCatalogTestFixture.externalAssets.first()
+        for ((outcome, title) in cases) {
+            val stored = saved(
+                outcome, SwapAssetTestFixture.zecSimpleAsset(), SwapAssetTestFixture.simpleAsset()
+            ).copy(mode = SwapMode.EXACT_OUTPUT)
+            val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = stored))
+            assertEquals(outcome, harness.state().status.status)
+            assertEquals(stringRes(title), harness.state().transactionHeader.title)
+
+            val live = status(outcome, origin, destination)
+            every { live.mode } returns SwapMode.EXACT_OUTPUT
+            every { live.depositedAmountFormatted } returns BigDecimal("0.9")
+            every { live.fundingThreshold } returns BigDecimal.ONE
+            harness.emit(SwapQuoteStatusData(status = live, isLoading = false))
+            runCurrent()
+            assertEquals(outcome, harness.state().status.status)
+            assertEquals(stringRes(title), harness.state().transactionHeader.title)
+        }
+    }
+
+    @Test
     fun completedSavedSwapSurvivesTheFirstStatusFailure() = runTest {
         val saved = saved(SwapStatus.SUCCESS)
         val harness = harness(SwapQuoteStatusData(isLoading = false, error = unavailable(), savedMetadata = saved))

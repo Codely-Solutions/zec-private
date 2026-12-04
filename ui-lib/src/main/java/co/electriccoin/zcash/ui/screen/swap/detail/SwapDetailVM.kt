@@ -7,7 +7,9 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.mapper.savedSwapSupportButton
+import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
+import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.SwapStatus.EXPIRED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.FAILED
 import co.electriccoin.zcash.ui.common.model.SwapStatus.INCOMPLETE_DEPOSIT
@@ -180,8 +182,11 @@ class SwapDetailVM(
         navigationRouter.forward(SwapSupportArgs(depositAddress, accountKeyId))
     }
 
+    private val SwapData.mode
+        get() = displayedMetadata?.mode ?: status?.mode
+
     private val SwapData.isOutgoing: Boolean
-        get() = (displayedMetadata?.mode ?: status?.mode)?.let { it != FLEX_INPUT } == true
+        get() = mode?.let { it != FLEX_INPUT } == true
 
     private val SwapData.statusRowMode: TransactionDetailSwapStatusRowState.Mode
         get() = if (isOutgoing) {
@@ -296,17 +301,13 @@ class SwapDetailVM(
         )
     }
 
-    private fun createHeaderTitle(swapData: SwapData): StringResource? =
-        when (swapData.status?.settlementStatus { swapData.displayedMetadata?.executedAmountOut }
-            ?: swapData.displayedMetadata?.status) {
+    private fun createHeaderTitle(swapData: SwapData): StringResource? {
+        val settlement = swapData.status?.settlementStatus { swapData.displayedMetadata?.executedAmountOut }
+            ?: swapData.displayedMetadata?.status
+        val paymentTitle = settlement?.takeIf { swapData.mode == EXACT_OUTPUT }?.paymentProgressTitle()
+        return paymentTitle ?: when (settlement) {
             EXPIRED -> stringRes(R.string.swapStatus_swapExpired)
-            PENDING -> stringRes(
-                when {
-                    swapData.displayedMetadata?.fundingNotSubmitted == true -> R.string.private_swap_funding_not_sent
-                    swapData.isOutgoing -> R.string.private_swap_funding_unconfirmed
-                    else -> R.string.swapAndPay_status_pendingDeposit
-                }
-            )
+            PENDING -> fundingTitle(swapData.isOutgoing, swapData.displayedMetadata?.fundingNotSubmitted == true)
             INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_swapIncomplete)
             PROCESSING -> stringRes(R.string.swapToZec_swapProcessing)
             SUCCESS -> createSuccessfulOutputTitle(swapData)
@@ -315,6 +316,7 @@ class SwapDetailVM(
             FAILED -> stringRes(R.string.swapStatus_swapFailed)
             null -> null
         }
+    }
 
     private fun createSuccessfulOutputTitle(swapData: SwapData): StringResource =
         stringRes(
@@ -339,3 +341,20 @@ private val SwapData.headlineOutput
         ?: displayedMetadata?.legacySuccessfulOutput
         ?: status?.amountOutFormatted
         ?: displayedMetadata?.amountOutFormatted?.takeIf { it.signum() > 0 }
+
+private fun SwapStatus.paymentProgressTitle() = when (this) {
+    EXPIRED -> stringRes(R.string.swapStatus_paymentExpired)
+    INCOMPLETE_DEPOSIT -> stringRes(R.string.swapStatus_paymentIncomplete)
+    PROCESSING -> stringRes(R.string.swapStatus_paying)
+    REFUNDED -> stringRes(R.string.swapStatus_paymentRefunded)
+    FAILED -> stringRes(R.string.swapStatus_paymentFailed)
+    else -> null
+}
+
+private fun fundingTitle(isOutgoing: Boolean, fundingNotSubmitted: Boolean) = stringRes(
+    when {
+        fundingNotSubmitted -> R.string.private_swap_funding_not_sent
+        isOutgoing -> R.string.private_swap_funding_unconfirmed
+        else -> R.string.swapAndPay_status_pendingDeposit
+    }
+)

@@ -103,7 +103,6 @@ import com.google.accompanist.permissions.shouldShowRationale
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.guava.await
 
@@ -729,7 +728,7 @@ fun ScanCameraView(
         val onScanFrame by rememberUpdatedState(onScan)
         val frames = imageAnalysis.qrCodeFlow(framePosition)
         LaunchedEffect(frames) {
-            frames.distinctUntilChanged().collect { onScanFrame(it) }
+            frames.withVisibleFrameRetries().collect { onScanFrame(it) }
         }
     }
 }

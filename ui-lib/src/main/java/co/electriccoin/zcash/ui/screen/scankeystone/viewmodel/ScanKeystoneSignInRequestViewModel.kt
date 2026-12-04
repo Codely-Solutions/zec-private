@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.scankeystone.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.usecase.InvalidKeystonePCZTQRException
 import co.electriccoin.zcash.ui.common.usecase.InvalidKeystoneSignInQRException
 import co.electriccoin.zcash.ui.common.usecase.ParseKeystoneSignInRequestUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -49,6 +50,10 @@ internal class ScanKeystoneSignInRequestViewModel(
                 }
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: InvalidKeystonePCZTQRException) {
+                if (parseKeystoneSignInRequest.isCurrentPresentation(presentationId)) {
+                    validationState.value = ScanValidationState.INVALID
+                }
             } catch (_: InvalidKeystoneSignInQRException) {
                 if (parseKeystoneSignInRequest.isCurrentPresentation(presentationId)) {
                     validationState.value = ScanValidationState.INVALID

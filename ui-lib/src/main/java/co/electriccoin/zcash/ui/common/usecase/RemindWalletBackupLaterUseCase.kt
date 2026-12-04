@@ -27,6 +27,7 @@ class RemindWalletBackupLaterUseCase(
     private val error: NavigateToErrorUseCase,
 ) {
     private val saving = AtomicBoolean()
+    private var acknowledgedGeneration: Long? = null
 
     internal fun capture(sourceEntryId: String?, ownsAction: () -> Boolean = { true }): (() -> Boolean)? {
         val ownsVisit = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: return null
@@ -38,7 +39,8 @@ class RemindWalletBackupLaterUseCase(
     suspend operator fun invoke(persistConsent: Boolean, sourceEntryId: String?, permits: () -> Boolean) {
         if (!permits() || !saving.compareAndSet(false, true)) return
         try {
-            val written = writeReminder(persistConsent, permits)
+            val generation = walletWrites.token()
+            val written = acknowledgedGeneration == generation || writeReminder(persistConsent, generation, permits)
             if (written) navigationRouter.stageResultFrom(sourceEntryId, permits) { NavigationCommand.BackToRoot }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -53,14 +55,19 @@ class RemindWalletBackupLaterUseCase(
         }
     }
 
-    private suspend fun writeReminder(persistConsent: Boolean, permits: () -> Boolean): Boolean {
+    private suspend fun writeReminder(
+        persistConsent: Boolean,
+        generation: Long,
+        permits: () -> Boolean,
+    ): Boolean {
         val caller = currentCoroutineContext()
-        val generation = walletWrites.token()
         return walletWrites.write(generation) {
             withContext(NonCancellable) {
-                reminders.postpone(persistConsent, Instant.now()) {
+                val committed = reminders.postpone(persistConsent, Instant.now()) {
                     caller.isActive && walletWrites.permits(generation) && permits()
                 }
+                if (committed) acknowledgedGeneration = generation
+                committed
             }
         } == true
     }

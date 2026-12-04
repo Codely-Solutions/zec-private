@@ -89,7 +89,12 @@ class AddressBookDataSourceImpl(
         key: AddressBookKey
     ) = updateAB(key) { contacts ->
         val replacement = newContact(name, address, chain)
-        if (contacts.any { it.hasSameDetails(replacement) }) contacts else contacts + replacement
+        if (contacts.any { it.hasSameDetails(replacement) }) {
+            contacts
+        } else {
+            contacts.requireUniqueFields(replacement)
+            contacts + replacement
+        }
     }
 
     override suspend fun updateContact(
@@ -102,6 +107,7 @@ class AddressBookDataSourceImpl(
         val replacement = newContact(name, address, chain)
         val index = contacts.indexOf(contact)
         if (index >= 0) {
+            contacts.requireUniqueFields(replacement, contact)
             contacts[index] = replacement
         } else {
             // A retry after directory sync failed can find the replacement already on disk.
@@ -195,8 +201,28 @@ private fun newContact(name: String, address: String, chain: String?) =
         lastUpdated = getTimestampNow(),
     )
 
+internal enum class ConflictingContactField { NAME, ADDRESS }
+
+internal class ConflictingContactException(val field: ConflictingContactField) :
+    IllegalArgumentException("Contact field is already in use")
+
+private fun List<AddressBookContact>.requireUniqueFields(
+    replacement: AddressBookContact,
+    original: AddressBookContact? = null,
+) {
+    if (original?.name != replacement.name && any { it.name == replacement.name }) {
+        throw ConflictingContactException(ConflictingContactField.NAME)
+    }
+    if (original?.hasSameRecipient(replacement) != true && any { it.hasSameRecipient(replacement) }) {
+        throw ConflictingContactException(ConflictingContactField.ADDRESS)
+    }
+}
+
 private fun AddressBookContact.hasSameDetails(other: AddressBookContact) =
     name == other.name && address == other.address && chain == other.chain
+
+private fun AddressBookContact.hasSameRecipient(other: AddressBookContact) =
+    address == other.address && chain.equals(other.chain, ignoreCase = true)
 
 private fun getTimestampNow(): Instant =
     Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds())

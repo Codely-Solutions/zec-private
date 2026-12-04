@@ -48,6 +48,7 @@ abstract class BaseKeystoneScanner(
 
     private var activeScanSessionId: String? = null
     private var latestResult: ParseKeystoneQrResult? = null
+    private var decoderNeedsReset = false
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
     suspend operator fun invoke(
@@ -83,6 +84,7 @@ abstract class BaseKeystoneScanner(
                             try {
                                 keystoneSDKProvider.resetQRDecoder()
                             } catch (resetException: KeystoneSDKException) {
+                                decoderNeedsReset = true
                                 Twig.warn(resetException) { "Failed to reset QR decoder" }
                             }
                             latestResult =
@@ -108,20 +110,19 @@ abstract class BaseKeystoneScanner(
     private fun resetDecoderForNewSession(scanSessionId: String?) {
         val requestedSessionId = scanSessionId ?: DEFAULT_SCAN_SESSION_ID
         val previousSessionId = activeScanSessionId
-        if (previousSessionId == requestedSessionId) {
-            return
+        if (previousSessionId == requestedSessionId && !decoderNeedsReset) return
+        if (previousSessionId != null) {
+            try {
+                keystoneSDKProvider.resetQRDecoder()
+            } catch (resetException: KeystoneSDKException) {
+                decoderNeedsReset = true
+                Twig.warn(resetException) { "Failed to reset QR decoder for scan session" }
+                throw InvalidKeystonePCZTQRException()
+            }
         }
-
         activeScanSessionId = requestedSessionId
+        decoderNeedsReset = false
         latestResult = null
-        if (previousSessionId == null) {
-            return
-        }
-        try {
-            keystoneSDKProvider.resetQRDecoder()
-        } catch (resetException: KeystoneSDKException) {
-            Twig.warn(resetException) { "Failed to reset QR decoder for new scan session" }
-        }
     }
 
     private fun decodeResult(result: String): DecodeResult =

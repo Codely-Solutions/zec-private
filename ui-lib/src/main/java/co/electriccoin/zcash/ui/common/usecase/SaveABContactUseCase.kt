@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.ConflictingContactException
+import co.electriccoin.zcash.ui.common.datasource.ConflictingContactField
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
@@ -39,6 +41,10 @@ sealed interface ABContactSaveResult {
 
     data object StorageFailure : ABContactSaveResult
 
+    data object DuplicateName : ABContactSaveResult
+
+    data object DuplicateAddress : ABContactSaveResult
+
     /** The contact was saved, and the screen was left. */
     data object Saved : ABContactSaveResult
 
@@ -49,8 +55,15 @@ sealed interface ABContactSaveResult {
     data object GiftCardLinkRefused : ABContactSaveResult
 }
 
-internal inline fun persistABContact(navigationRouter: NavigationRouter, persist: () -> Unit): ABContactSaveResult {
-    if (runCatchingRecoverable(persist).isFailure) return ABContactSaveResult.StorageFailure
-    navigationRouter.back()
-    return ABContactSaveResult.Saved
-}
+internal inline fun persistABContact(navigationRouter: NavigationRouter, persist: () -> Unit): ABContactSaveResult =
+    when (val failure = runCatchingRecoverable(persist).exceptionOrNull()) {
+        null -> {
+            navigationRouter.back()
+            ABContactSaveResult.Saved
+        }
+        is ConflictingContactException -> when (failure.field) {
+            ConflictingContactField.NAME -> ABContactSaveResult.DuplicateName
+            ConflictingContactField.ADDRESS -> ABContactSaveResult.DuplicateAddress
+        }
+        else -> ABContactSaveResult.StorageFailure
+    }

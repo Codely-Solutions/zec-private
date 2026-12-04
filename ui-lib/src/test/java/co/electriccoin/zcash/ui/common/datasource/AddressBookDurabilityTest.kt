@@ -62,6 +62,32 @@ class AddressBookDurabilityTest {
     }
 
     @Test
+    fun contactWritesCheckUniquenessInTheEncryptedBookAndKeepAnExactRetryIdempotent() = runTest {
+        val fixture = Fixture()
+        val source = fixture.dataSource()
+        source.saveContact("Alice", "one", "eth", fixture.key)
+        source.saveContact("Bob", "one", "base", fixture.key)
+        source.saveContact("Alice", "one", "eth", fixture.key)
+        val prior = source.observe(fixture.key).filterNotNull().first()
+        val alice = prior.contacts.first()
+        assertEquals(listOf("Alice", "Bob"), prior.contacts.map { it.name })
+
+        val duplicateName = assertFailsWith<ConflictingContactException> {
+            source.saveContact(" Bob ", "other", "eth", fixture.key)
+        }
+        assertEquals(ConflictingContactField.NAME, duplicateName.field)
+        val duplicateAddress = assertFailsWith<ConflictingContactException> {
+            source.updateContact(alice, "Alice", "one", "BASE", fixture.key)
+        }
+        assertEquals(ConflictingContactField.ADDRESS, duplicateAddress.field)
+        assertEquals(prior, fixture.provider.readAddressBookFromFile(fixture.file, fixture.key))
+
+        source.updateContact(alice, "Alicia", "one", "eth", fixture.key)
+        val renamed = source.observe(fixture.key).filterNotNull().first()
+        assertEquals(listOf("Alicia", "Bob"), renamed.contacts.map { it.name })
+    }
+
+    @Test
     fun unreadableEncryptedBookIsKeptEvenWhenALegacyBookIsPresent() = runTest {
         val fixture = Fixture()
         val unreadable = byteArrayOf(1, 2, 3)

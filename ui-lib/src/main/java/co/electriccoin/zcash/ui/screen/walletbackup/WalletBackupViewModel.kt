@@ -180,10 +180,10 @@ class WalletBackupViewModel(
         viewModelScope.launch { remindWalletBackupLater(false, sourceEntryId, permits) }
     }
 
-    private fun onWalletBackupSavedClick(permission: SensitiveReveal.Permission?) =
-        viewModelScope.launch {
-            if (reveal.permits(permission)) onUserSavedWalletBackup(sourceEntryId)
-        }
+    private fun onWalletBackupSavedClick(permission: SensitiveReveal.Permission?) {
+        val permits = onUserSavedWalletBackup.capture(sourceEntryId) { reveal.permits(permission) } ?: return
+        viewModelScope.launch { onUserSavedWalletBackup(sourceEntryId, permits) }
+    }
 
     private fun onRevealClick() =
         viewModelScope.launch {
