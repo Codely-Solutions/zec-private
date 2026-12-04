@@ -7,6 +7,8 @@ import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.spackle.getInternalCacheDirSuspend
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.AddressBookDataSourceImpl
+import co.electriccoin.zcash.ui.common.model.AddressBook
+import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.provider.AddressBookKeyStorageProvider
 import co.electriccoin.zcash.ui.common.provider.AddressBookProviderImpl
 import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProviderImpl
@@ -31,6 +33,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -44,6 +48,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 class ResetWalletReviewProbesTest {
     @get:Rule val directory = TemporaryFolder()
@@ -158,6 +163,38 @@ class ResetWalletReviewProbesTest {
         listOf(first, current, temporary, legacy).forEach { assertFalse(it.exists(), it.name) }
         assertEquals("keep", unrelated.readText())
         coVerify(exactly = 2) { fixture.sdkData() }
+    }
+
+    @Test
+    fun walletlessRetentionKeepsEncryptedContactsWithoutImportingUnboundLegacyContacts() = runBlocking {
+        val fixture = Fixture()
+        val storage = fixture.addressBookStorage()
+        val source = addressBookSource(storage)
+        val original = addressBookKey(1)
+        val successor = addressBookKey(2)
+        source.saveContact("Original", "synthetic-original-contact", null, original)
+        val legacy = storage.getLegacyUnencryptedStorageTarget()
+        val updated = Instant.fromEpochMilliseconds(123)
+        val book = AddressBook(
+            lastUpdated = updated,
+            contacts = listOf(AddressBookContact("Legacy", "synthetic-legacy-contact", updated, null)),
+        )
+        legacy.outputStream().use { AddressBookSerializer().serializeAddressBook(it, book) }
+        val repository = fixture.contactRepository(source)
+
+        fixture.newReset(repository)(keepFiles = true)
+
+        val quarantined = requireNotNull(legacy.parentFile).listFiles().orEmpty()
+            .single { it.name.startsWith("address_book-unbound-") }
+        assertFalse(legacy.exists())
+        assertEquals(book, quarantined.inputStream().use(AddressBookSerializer()::deserializeAddressBook))
+        assertTrue(source.observe(successor).filterNotNull().first().contacts.isEmpty())
+        assertEquals("Original", source.observe(original).filterNotNull().first().contacts.single().name)
+        assertFalse(storage.getStorageTarget(successor).exists())
+
+        fixture.newReset(repository)(keepFiles = false)
+        assertFalse(quarantined.exists())
+        assertFalse(storage.getStorageTarget(original).exists())
     }
 
     @Test

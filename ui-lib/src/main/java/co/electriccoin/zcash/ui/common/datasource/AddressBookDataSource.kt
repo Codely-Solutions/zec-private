@@ -49,6 +49,8 @@ interface AddressBookDataSource {
 
     suspend fun delete(key: AddressBookKey)
 
+    suspend fun quarantineUnboundLegacyContacts()
+
     suspend fun deleteAll()
 }
 
@@ -80,6 +82,13 @@ class AddressBookDataSourceImpl(
             addressBookStorageProvider.deleteStorageFiles()
             legacyDirectorySynced = true
             revision.update { it + 1 }
+        }
+    }
+
+    override suspend fun quarantineUnboundLegacyContacts() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            addressBookStorageProvider.quarantineUnboundLegacyFile()
+            legacyDirectorySynced = true
         }
     }
 

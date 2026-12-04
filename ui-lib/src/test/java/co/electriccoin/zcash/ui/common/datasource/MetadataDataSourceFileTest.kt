@@ -1351,6 +1351,43 @@ class MetadataDataSourceFileTest {
     }
 
     @Test
+    fun sparseSuccessDoesNotPromoteAnInProgressAmountToSettledOutput() = runTest {
+        val initial = dataSource()
+        assertTrue(markSwap(initial, "near", SwapMode.EXACT_OUTPUT))
+        val intermediate = BigDecimal("0.25")
+
+        suspend fun refresh(source: MetadataDataSourceImpl, status: SwapStatus, seconds: Long, amount: BigDecimal?) =
+            requireNotNull(source.updateSwap(
+                depositAddress = "deposit",
+                amountOutFormatted = BigDecimal.ONE,
+                executedAmountOut = amount,
+                status = status,
+                mode = SwapMode.EXACT_OUTPUT,
+                origin = swapAsset("zec", "zec"),
+                destination = swapAsset("usdc", "near"),
+                key = key,
+                statusUpdatedAt = kotlin.time.Instant.fromEpochSeconds(seconds),
+            ))
+
+        assertEquals(intermediate, refresh(initial, SwapStatus.PROCESSING, 10, intermediate).executedAmountOut)
+        val processingFile = read(canonicalName)
+        val restarted = dataSource()
+        val sparse = refresh(restarted, SwapStatus.SUCCESS, 11, null)
+        assertEquals(SwapStatus.SUCCESS, sparse.status)
+        assertEquals(BigDecimal.ONE, sparse.quotedAmountOut)
+        assertNull(sparse.executedAmountOut)
+        assertNull(storedSwaps().swapIds.single().executedAmountOut)
+        write(legacyName, processingFile, metadataKey(1))
+        val reopened = assertNotNull(repository(metadataProvider).getSwapMetadata("deposit"))
+        assertEquals(SwapStatus.SUCCESS, reopened.status)
+        assertNull(reopened.executedAmountOut)
+
+        val settled = BigDecimal("0.80")
+        assertEquals(settled, refresh(restarted, SwapStatus.SUCCESS, 12, settled).executedAmountOut)
+        assertEquals(settled, refresh(dataSource(), SwapStatus.SUCCESS, 13, null).executedAmountOut)
+    }
+
+    @Test
     fun theSwapAssetHistoryPutsTheLatestFirstAndKeepsTen() =
         runTest {
             val dataSource = dataSource()

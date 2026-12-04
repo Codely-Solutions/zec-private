@@ -121,6 +121,9 @@ class ResetZashiUseCase(
                 addressBookRepository.delete()
                 metadataRepository.delete()
                 progressStore.store(ResetStage.ERASE_SDK)
+            } else {
+                // A device-wide legacy book has no evidence that binds it to the next wallet.
+                addressBookRepository.quarantineUnboundLegacyContacts()
             }
             true
         }

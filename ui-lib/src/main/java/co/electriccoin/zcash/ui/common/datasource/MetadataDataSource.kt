@@ -378,12 +378,15 @@ class MetadataDataSourceImpl(
                     }
                     val keepLegacy = status == SwapStatus.SUCCESS &&
                         current.legacySuccessfulOutput != null && executedAmountOut == null
+                    val retainedExecution = current.executedAmountOut.takeIf {
+                        status.canRetainExecutionFrom(current.status)
+                    }
                     val mergedOutput = if (keepLegacy) {
                         current
                     } else {
                         current.withOutput(
                             quoted = current.quotedAmountOut ?: amountOutFormatted,
-                            executed = executedAmountOut ?: current.executedAmountOut,
+                            executed = executedAmountOut ?: retainedExecution,
                         )
                     }
                     val updated = mergedOutput.copy(
@@ -1004,21 +1007,31 @@ private fun SwapMetadataV3.mergeStatus(candidate: SwapMetadataV3): SwapMetadataV
     if (!sameRoute || !sameAssets) return this
     val newer = hasNewerStatus(candidate)
     val (selected, earlier) = if (newer) candidate to this else this to candidate
-    val keepEarlierAmounts = selected.status == earlier.status || newer
-    val preferred = selected.copy(
+    return selected.copy(
         fundingNotSubmitted = fundingNotSubmitted or candidate.fundingNotSubmitted,
-        observedRefundAmount = selected.observedRefundAmount ?:
-            earlier.observedRefundAmount.takeIf { keepEarlierAmounts },
+    ).mergeStatusAmounts(
+        earlier = earlier,
+        keepEarlierAmounts = selected.status == earlier.status || newer,
+        quoted = quotedAmountOut ?: candidate.quotedAmountOut,
     )
-    val executed = preferred.executedAmountOut ?: earlier.executedAmountOut.takeIf { keepEarlierAmounts }
-    val legacy = preferred.legacySuccessfulOutput ?: earlier.legacySuccessfulOutput
-    return if (preferred.status == SwapStatus.SUCCESS && executed == null && legacy != null) {
+}
+
+private fun SwapMetadataV3.mergeStatusAmounts(
+    earlier: SwapMetadataV3,
+    keepEarlierAmounts: Boolean,
+    quoted: BigDecimal?,
+): SwapMetadataV3 {
+    val preferred = copy(
+        observedRefundAmount = observedRefundAmount ?: earlier.observedRefundAmount.takeIf { keepEarlierAmounts },
+    )
+    val executed = executedAmountOut ?: earlier.executedAmountOut.takeIf {
+        keepEarlierAmounts && status.canRetainExecutionFrom(earlier.status)
+    }
+    val legacy = legacySuccessfulOutput ?: earlier.legacySuccessfulOutput
+    return if (status == SwapStatus.SUCCESS && executed == null && legacy != null) {
         preferred.copy(amountOutFormatted = legacy, quotedAmountOut = null)
     } else {
-        preferred.withOutput(
-            quoted = quotedAmountOut ?: candidate.quotedAmountOut,
-            executed = executed,
-        )
+        preferred.withOutput(quoted = quoted, executed = executed)
     }
 }
 
@@ -1029,6 +1042,9 @@ private fun SwapMetadataV3.hasNewerStatus(candidate: SwapMetadataV3): Boolean {
     return (statusUpdatedAt == null || timestamp > statusUpdatedAt) &&
         acceptsStatus(candidateStatus, timestamp, candidate.executedAmountOut, candidate.observedRefundAmount)
 }
+
+private fun SwapStatus?.canRetainExecutionFrom(previous: SwapStatus?): Boolean =
+    this != SwapStatus.SUCCESS || previous == SwapStatus.SUCCESS
 
 /**
  * Unions two entry lists by [idOf], keeping whichever entry's [lastUpdatedOf] is newer whenever

@@ -178,6 +178,7 @@ class MigrationTransferInvalidVM(
     ) {
         when (outcome) {
             null -> {
+                if (synchronized(handoff) { pendingRetirement?.walletToken == walletWriteAccess.token() }) return
                 recoveryInfo.value = null
                 if (canEnter()) load()
             }
@@ -202,34 +203,36 @@ class MigrationTransferInvalidVM(
         walletToken: Long,
         canEnter: () -> Boolean,
         canDeliver: () -> Boolean,
-    ): MigrationRestartOutcome? = migrationDriveOnce.withExclusiveAccess(owner) {
-        if (!canEnter()) return@withExclusiveAccess null
+    ): MigrationRestartOutcome? {
         val retired = synchronized(handoff) { pendingRetirement?.takeIf { it.walletToken == walletToken } }
         if (retired != null) {
-            return@withExclusiveAccess withContext(NonCancellable) {
+            return migrationDriveOnce.withIdleDrive {
+                if (!canEnter()) return@withIdleDrive null
+                withContext(NonCancellable) { finishRetirement(owner, retired.outcome, canDeliver) }
+            }
+        }
+        return migrationDriveOnce.withExclusiveAccess(owner) {
+            if (!canEnter()) return@withExclusiveAccess null
+            val sdk = getOrchardMigrationSdk.fromHydratedAccounts(owner) ?: return@withExclusiveAccess null
+            val state = sdk.getMigrationStateUnreconciled()
+            if (state !is MigrationState.RequiresAttention || state.reason != info.reason) {
+                return@withExclusiveAccess null
+            }
+            val current = getMigrationSnapshot.review(sdk) ?: return@withExclusiveAccess null
+            val currentAffected = state.reason.affectedTransferIndices(current.snapshot, Clock.System.now())
+            if (current.rows != info.review?.rows || currentAffected != affectedIndices) {
+                return@withExclusiveAccess null
+            }
+            currentCoroutineContext().ensureActive()
+            withContext(NonCancellable) {
                 if (!canEnter()) return@withContext null
-                finishRetirement(owner, retired.outcome, canDeliver)
+                MigrationDriveOnce.retireRecoveryPlan(owner)
+                val restarted = sdk.restartCurrentMigrationStep()
+                synchronized(handoff) {
+                    if (!disposed && canDeliver()) pendingRetirement = PendingRetirement(walletToken, restarted)
+                }
+                finishRetirement(owner, restarted, canDeliver)
             }
-        }
-        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(owner) ?: return@withExclusiveAccess null
-        val state = sdk.getMigrationStateUnreconciled()
-        if (state !is MigrationState.RequiresAttention || state.reason != info.reason) {
-            return@withExclusiveAccess null
-        }
-        val current = getMigrationSnapshot.review(sdk) ?: return@withExclusiveAccess null
-        val currentAffected = state.reason.affectedTransferIndices(current.snapshot, Clock.System.now())
-        if (current.rows != info.review?.rows || currentAffected != affectedIndices) {
-            return@withExclusiveAccess null
-        }
-        currentCoroutineContext().ensureActive()
-        withContext(NonCancellable) {
-            if (!canEnter()) return@withContext null
-            MigrationDriveOnce.retireRecoveryPlan(owner)
-            val restarted = sdk.restartCurrentMigrationStep()
-            synchronized(handoff) {
-                if (!disposed && canDeliver()) pendingRetirement = PendingRetirement(walletToken, restarted)
-            }
-            finishRetirement(owner, restarted, canDeliver)
         }
     }
 
@@ -238,7 +241,7 @@ class MigrationTransferInvalidVM(
         outcome: MigrationRestartOutcome,
         canDeliver: () -> Boolean,
     ): MigrationRestartOutcome {
-        migrationDriveOnce.recordRetiredPlan(owner)
+        migrationDriveOnce.recordRetiredPlan(owner, requireDurableClear = true)
         synchronized(handoff) {
             pendingRetirement = null
             if (outcome is MigrationRestartOutcome.Replanned && !disposed && canDeliver()) {

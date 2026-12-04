@@ -55,6 +55,7 @@ class UpdateGenericABContactVM(
     private val contactAddress = MutableStateFlow("")
     private val contactName = MutableStateFlow("")
     private val selectedBlockchain = MutableStateFlow<SwapBlockchain?>(null)
+    private val pendingAddressClassification = MutableStateFlow<Any?>(null)
 
     private val isUpdatingContact = MutableStateFlow(false)
     private val isDeletingContact = MutableStateFlow(false)
@@ -190,13 +191,15 @@ class UpdateGenericABContactVM(
             nameState,
             isUpdatingContact,
             originalContact,
-            selectedBlockchain
+            selectedBlockchain,
+            pendingAddressClassification,
         ) {
             address,
             name,
             isUpdatingContact,
             contact,
-            blockchain
+            blockchain,
+            classification,
             ->
             val nameChanged = contactName.value.trim() != contact?.name
             val addressChanged = contactAddress.value.trim() != contact?.address
@@ -209,7 +212,7 @@ class UpdateGenericABContactVM(
             ButtonState(
                 text = stringRes(R.string.general_save),
                 isEnabled =
-                    contact != null && blockchain != null &&
+                    classification == null && contact != null && blockchain != null &&
                         address.error == null &&
                         name.error == null &&
                         contactAddress.value.isNotEmpty() &&
@@ -295,15 +298,23 @@ class UpdateGenericABContactVM(
             if (!canEditDraft()) return@launch
             val address = newValue.trim()
             val contact = originalContact.value ?: return@launch
-            contactAddress.update { address }
-            val validation = validateZashiABContactAddress(address, contact)
-            if (!canEditDraft() || contactAddress.value != address || originalContact.value !== contact) return@launch
-            if (validation == ContactAddressValidationResult.Valid ||
-                validation == ContactAddressValidationResult.NotUnique
-            ) {
-                selectedBlockchain.update { zcashBlockchain }
-            } else if (selectedBlockchain.value == zcashBlockchain) {
-                selectedBlockchain.update { null }
+            val classification = Any()
+            pendingAddressClassification.value = classification
+            try {
+                contactAddress.value = address
+                val validation = validateZashiABContactAddress(address, contact)
+                if (pendingAddressClassification.value !== classification || originalContact.value !== contact) {
+                    return@launch
+                }
+                if (validation == ContactAddressValidationResult.Valid ||
+                    validation == ContactAddressValidationResult.NotUnique
+                ) {
+                    selectedBlockchain.update { zcashBlockchain }
+                } else if (selectedBlockchain.value == zcashBlockchain) {
+                    selectedBlockchain.update { null }
+                }
+            } finally {
+                pendingAddressClassification.compareAndSet(classification, null)
             }
         }
 
@@ -314,7 +325,9 @@ class UpdateGenericABContactVM(
     private fun onUpdateButtonClick() =
         viewModelScope.launch {
             val selectedBlockchain = selectedBlockchain.value
-            if (isDeletingContact.value || isUpdatingContact.value || selectedBlockchain == null) return@launch
+            if (!canEditDraft() || selectedBlockchain == null || pendingAddressClassification.value != null) {
+                return@launch
+            }
             originalContact.value?.let { original ->
                 isUpdatingContact.update { true }
                 val address = contactAddress.value

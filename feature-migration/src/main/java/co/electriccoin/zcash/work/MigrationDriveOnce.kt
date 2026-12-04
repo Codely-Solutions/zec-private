@@ -401,9 +401,9 @@ class MigrationDriveOnce(
         ) == BroadcastPreflight.BROADCAST
     }
 
-    internal suspend fun recordRetiredPlan(accountKeyId: String) {
+    internal suspend fun recordRetiredPlan(accountKeyId: String, requireDurableClear: Boolean = false) {
         retireRecoveryPlan(accountKeyId)
-        clearPendingTorFailure(accountKeyId)
+        if (requireDurableClear) forgetRetiredRecovery(accountKeyId) else clearPendingTorFailure(accountKeyId)
         migrationNotifier.cancelTorFailure(accountKeyId)
         migrationTransferStateRepository.clear(accountKeyId)
     }

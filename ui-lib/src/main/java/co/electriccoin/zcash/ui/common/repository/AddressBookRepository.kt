@@ -66,6 +66,8 @@ interface AddressBookRepository {
 
     fun observeContactByAddress(address: String): Flow<EnhancedABContact?>
 
+    suspend fun quarantineUnboundLegacyContacts()
+
     suspend fun delete()
 }
 
@@ -214,6 +216,10 @@ class AddressBookRepositoryImpl(
         mutex.withLock {
             addressBookDataSource.deleteAll()
         }
+    }
+
+    override suspend fun quarantineUnboundLegacyContacts() = mutex.withLock {
+        addressBookDataSource.quarantineUnboundLegacyContacts()
     }
 
     private suspend fun updateAB(canWrite: () -> Boolean, block: suspend (AddressBookKey) -> Unit) {

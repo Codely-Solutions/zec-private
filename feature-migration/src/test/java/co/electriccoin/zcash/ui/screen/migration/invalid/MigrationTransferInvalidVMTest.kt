@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -411,12 +412,14 @@ class MigrationTransferInvalidVMTest {
         val router = FakeNavigationRouter()
         var retireCalls = 0
         var retry: (() -> Unit)? = null
+        val drive = Mutex()
         val vm = vm(
             snapshot(emptyList()), migrationSdk(sdk), repo, router,
             recordRetirement = {
                 if (++retireCalls == 1) throw IOException("Synthetic journal clear failure")
             },
             onError = { retry = it.restart },
+            drive = drive,
         )
         val collection = launch { vm.state.collect {} }
         advanceUntilIdle()
@@ -424,7 +427,12 @@ class MigrationTransferInvalidVMTest {
         advanceUntilIdle()
 
         assertEquals(emptyList(), router.forwardedRoutes)
+        drive.lock()
         requireNotNull(retry).invoke()
+        advanceUntilIdle()
+        assertEquals(1, retireCalls)
+        assertEquals(emptyList(), router.forwardedRoutes)
+        drive.unlock()
         advanceUntilIdle()
 
         val privacy = router.forwardedRoutes.single() as MigrationPrivacyArgs
@@ -446,6 +454,7 @@ class MigrationTransferInvalidVMTest {
         walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
         recordRetirement: suspend () -> Unit = {},
         onError: (LceContent.Error) -> Unit = {},
+        drive: Mutex = Mutex(),
     ): MigrationTransferInvalidVM {
         val fakeAccount =
             AccountFixture.new(
@@ -460,12 +469,16 @@ class MigrationTransferInvalidVMTest {
                 coEvery { this@mockk() } returns walletAccount
                 every { current() } returns walletAccount
             }
-        val drive = Mutex()
         return MigrationTransferInvalidVM(
             args = args,
             migrationDriveOnce = mockk {
                 every { permitsForeground(args.accountKeyId) } returns true
-                coEvery { recordRetiredPlan(args.accountKeyId) } coAnswers { recordRetirement() }
+                coEvery { recordRetiredPlan(args.accountKeyId, requireDurableClear = true) } coAnswers {
+                    recordRetirement()
+                }
+                coEvery { withIdleDrive<MigrationRestartOutcome?>(any()) } coAnswers {
+                    drive.withLock { firstArg<suspend () -> MigrationRestartOutcome?>().invoke() }
+                }
                 coEvery { withExclusiveAccess<MigrationRestartOutcome?>(args.accountKeyId, any()) } coAnswers {
                     if (drive.tryLock()) {
                         try {

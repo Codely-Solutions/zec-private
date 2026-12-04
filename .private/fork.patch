@@ -1818,7 +1818,7 @@ index 000000000..7c8c641cb
 +Foundation runtime changes invalidate both real wallet and quote evidence. Fingerprints remain conservative across the complete runtime graph. Unit tests cover precision, flow incompatibility, stale publication, fee calculations and synthetic legacy persistence. Required real testnet and unfunded production quote acceptance remain separate. Production artifacts are promoted after acceptance without rebuilding; signing secrets remain outside build jobs.
 diff --git a/docs/PRIVACY.md b/docs/PRIVACY.md
 new file mode 100644
-index 000000000..c3db71f64
+index 000000000..4360efea1
 --- /dev/null
 +++ b/docs/PRIVACY.md
 @@ -0,0 +1,23 @@
@@ -1828,7 +1828,7 @@ index 000000000..c3db71f64
 +
 +Android may include encrypted contacts and wallet metadata, such as transaction notes and swap records, in system backup or device transfer according to your Android settings. The app's backup rules exclude wallet keys and the recovery phrase. Keep your recovery phrase and wallet birthday separately for wallet recovery.
 +
-+Reset lets you keep these encrypted local backups. Turning that option off removes the app's local contact and metadata backups for every wallet, including backups kept during earlier resets. Reset cannot recall copies already held by an external backup service.
++Reset lets you keep these encrypted local backups. If an older plaintext contact file has yet to be migrated, Reset with retention keeps it in private storage outside automatic import because the file has no wallet identity. Turning retention off removes local contact and metadata backups for every wallet, including files kept during earlier resets. Reset cannot recall copies already held by an external backup service.
 +
 +## Network connections
 +
@@ -11342,7 +11342,7 @@ index 71e0a2bda..bcda70104 100644
 +                            isEnabled = !isLoading,
 +                            isLoading = isLoading,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
-index f2550b564..1c67bb5b4 100644
+index f2550b564..6c1fd54df 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.MigrationState
@@ -11448,7 +11448,7 @@ index f2550b564..1c67bb5b4 100644
 @@ -99 +142 @@ class MigrationTransferInvalidVM(
 -            onContinue = ::onContinue,
 +            onContinue = { onContinue(info, affectedIndices) },
-@@ -104,13 +147,25 @@ class MigrationTransferInvalidVM(
+@@ -104,12 +147,47 @@ class MigrationTransferInvalidVM(
 -    private fun onContinue() =
 -        restartLce.execute {
 -            val sdk = getOrchardMigrationSdk()
@@ -11461,7 +11461,6 @@ index f2550b564..1c67bb5b4 100644
 -                    val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 -                    restartMigrationScheduleRepository.set(accountKeyId, outcome.schedule)
 -                    navigationRouter.replace(MigrationReviewArgs(MigrationMode.AUTOMATIC))
--                }
 +    private fun onContinue(info: RecoveryInfo, affectedIndices: List<Int>) {
 +        if (restartLce.state.value.loading) return
 +        if (recoveryInfo.value !== info || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
@@ -11487,9 +11486,7 @@ index f2550b564..1c67bb5b4 100644
 +            showRestartResult(owner, outcome, canEnter, canDeliver)
 +        }
 +    }
-@@ -118,2 +173,20 @@ class MigrationTransferInvalidVM(
--                is MigrationRestartOutcome.CancelledUntilNetworkUpgrade -> {
--                    navigationRouter.replace(MigrationSetupArgs)
++
 +    private suspend fun showRestartResult(
 +        owner: String,
 +        outcome: MigrationRestartOutcome?,
@@ -11498,6 +11495,7 @@ index f2550b564..1c67bb5b4 100644
 +    ) {
 +        when (outcome) {
 +            null -> {
++                if (synchronized(handoff) { pendingRetirement?.walletToken == walletWriteAccess.token() }) return
 +                recoveryInfo.value = null
 +                if (canEnter()) load()
 +            }
@@ -11510,9 +11508,13 @@ index f2550b564..1c67bb5b4 100644
 +            is MigrationRestartOutcome.CancelledUntilNetworkUpgrade -> {
 +                navigationRouter.stageResultFrom(sourceEntryId, canDeliver) {
 +                    NavigationCommand.Replace(listOf(MigrationSetupArgs()))
-@@ -122,0 +196,65 @@ class MigrationTransferInvalidVM(
+@@ -116,0 +195,3 @@ class MigrationTransferInvalidVM(
++            }
++        }
 +    }
-+
+@@ -118,2 +199,34 @@ class MigrationTransferInvalidVM(
+-                is MigrationRestartOutcome.CancelledUntilNetworkUpgrade -> {
+-                    navigationRouter.replace(MigrationSetupArgs)
 +    private suspend fun restartReviewedStep(
 +        owner: String,
 +        info: RecoveryInfo,
@@ -11520,34 +11522,36 @@ index f2550b564..1c67bb5b4 100644
 +        walletToken: Long,
 +        canEnter: () -> Boolean,
 +        canDeliver: () -> Boolean,
-+    ): MigrationRestartOutcome? = migrationDriveOnce.withExclusiveAccess(owner) {
-+        if (!canEnter()) return@withExclusiveAccess null
++    ): MigrationRestartOutcome? {
 +        val retired = synchronized(handoff) { pendingRetirement?.takeIf { it.walletToken == walletToken } }
 +        if (retired != null) {
-+            return@withExclusiveAccess withContext(NonCancellable) {
++            return migrationDriveOnce.withIdleDrive {
++                if (!canEnter()) return@withIdleDrive null
++                withContext(NonCancellable) { finishRetirement(owner, retired.outcome, canDeliver) }
++            }
++        }
++        return migrationDriveOnce.withExclusiveAccess(owner) {
++            if (!canEnter()) return@withExclusiveAccess null
++            val sdk = getOrchardMigrationSdk.fromHydratedAccounts(owner) ?: return@withExclusiveAccess null
++            val state = sdk.getMigrationStateUnreconciled()
++            if (state !is MigrationState.RequiresAttention || state.reason != info.reason) {
++                return@withExclusiveAccess null
++            }
++            val current = getMigrationSnapshot.review(sdk) ?: return@withExclusiveAccess null
++            val currentAffected = state.reason.affectedTransferIndices(current.snapshot, Clock.System.now())
++            if (current.rows != info.review?.rows || currentAffected != affectedIndices) {
++                return@withExclusiveAccess null
++            }
++            currentCoroutineContext().ensureActive()
++            withContext(NonCancellable) {
 +                if (!canEnter()) return@withContext null
-+                finishRetirement(owner, retired.outcome, canDeliver)
++                MigrationDriveOnce.retireRecoveryPlan(owner)
++                val restarted = sdk.restartCurrentMigrationStep()
++                synchronized(handoff) {
++                    if (!disposed && canDeliver()) pendingRetirement = PendingRetirement(walletToken, restarted)
+@@ -120,0 +234,15 @@ class MigrationTransferInvalidVM(
++                finishRetirement(owner, restarted, canDeliver)
 +            }
-+        }
-+        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(owner) ?: return@withExclusiveAccess null
-+        val state = sdk.getMigrationStateUnreconciled()
-+        if (state !is MigrationState.RequiresAttention || state.reason != info.reason) {
-+            return@withExclusiveAccess null
-+        }
-+        val current = getMigrationSnapshot.review(sdk) ?: return@withExclusiveAccess null
-+        val currentAffected = state.reason.affectedTransferIndices(current.snapshot, Clock.System.now())
-+        if (current.rows != info.review?.rows || currentAffected != affectedIndices) {
-+            return@withExclusiveAccess null
-+        }
-+        currentCoroutineContext().ensureActive()
-+        withContext(NonCancellable) {
-+            if (!canEnter()) return@withContext null
-+            MigrationDriveOnce.retireRecoveryPlan(owner)
-+            val restarted = sdk.restartCurrentMigrationStep()
-+            synchronized(handoff) {
-+                if (!disposed && canDeliver()) pendingRetirement = PendingRetirement(walletToken, restarted)
-+            }
-+            finishRetirement(owner, restarted, canDeliver)
 +        }
 +    }
 +
@@ -11556,13 +11560,12 @@ index f2550b564..1c67bb5b4 100644
 +        outcome: MigrationRestartOutcome,
 +        canDeliver: () -> Boolean,
 +    ): MigrationRestartOutcome {
-+        migrationDriveOnce.recordRetiredPlan(owner)
++        migrationDriveOnce.recordRetiredPlan(owner, requireDurableClear = true)
 +        synchronized(handoff) {
 +            pendingRetirement = null
 +            if (outcome is MigrationRestartOutcome.Replanned && !disposed && canDeliver()) {
 +                restartMigrationScheduleRepository.set(owner, recoveryId, ReviewedMigrationSchedule(outcome.schedule))
-+            }
-+        }
+@@ -122,0 +251,13 @@ class MigrationTransferInvalidVM(
 +        return outcome
 +    }
 +
@@ -11576,7 +11579,7 @@ index f2550b564..1c67bb5b4 100644
 +    private suspend fun selectedOwner() = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
 +
 +    private val currentOwner get() = getSelectedWalletAccount.current()?.sdkAccount?.accountUuid?.toStorageKeyId()
-@@ -124 +262 @@ class MigrationTransferInvalidVM(
+@@ -124 +265 @@ class MigrationTransferInvalidVM(
 -    private fun onBack() = navigationRouter.back()
 +    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanArgs.kt
@@ -15206,7 +15209,7 @@ index 000000000..f91367f2e
 +    }
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
-index 79bb58513..e4f401a6f 100644
+index 79bb58513..f7b56fc6c 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationDriveOnce.kt
 @@ -3 +3,2 @@ package co.electriccoin.zcash.work
@@ -15626,9 +15629,9 @@ index 79bb58513..e4f401a6f 100644
 +        ) == BroadcastPreflight.BROADCAST
 +    }
 +
-+    internal suspend fun recordRetiredPlan(accountKeyId: String) {
++    internal suspend fun recordRetiredPlan(accountKeyId: String, requireDurableClear: Boolean = false) {
 +        retireRecoveryPlan(accountKeyId)
-+        clearPendingTorFailure(accountKeyId)
++        if (requireDurableClear) forgetRetiredRecovery(accountKeyId) else clearPendingTorFailure(accountKeyId)
 +        migrationNotifier.cancelTorFailure(accountKeyId)
 +        migrationTransferStateRepository.clear(accountKeyId)
 +    }
@@ -21292,7 +21295,7 @@ index 14369fe4c..d335c664e 100644
 +    private class FakeNavigationRouter(entryId: String? = null) : NavigationRouter {
 +        override val activeEntry = MutableStateFlow(entryId?.let { ActiveNavigationEntry(it, null) })
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
-index 60f75827b..bd1b48974 100644
+index 60f75827b..f046fbe7f 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.invalid
@@ -21318,46 +21321,47 @@ index 60f75827b..bd1b48974 100644
 @@ -29,0 +43,2 @@ import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.cancel
-@@ -33,0 +49 @@ import kotlinx.coroutines.launch
+@@ -33,0 +49,2 @@ import kotlinx.coroutines.launch
 +import kotlinx.coroutines.sync.Mutex
-@@ -38,0 +55 @@ import kotlinx.coroutines.test.setMain
++import kotlinx.coroutines.sync.withLock
+@@ -38,0 +56 @@ import kotlinx.coroutines.test.setMain
 +import java.io.IOException
-@@ -44,0 +62 @@ import kotlin.test.assertEquals
+@@ -44,0 +63 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertNull
-@@ -98 +116 @@ class MigrationTransferInvalidVMTest {
+@@ -98 +117 @@ class MigrationTransferInvalidVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = migrationSdk(sdk),
-@@ -134 +152 @@ class MigrationTransferInvalidVMTest {
+@@ -134 +153 @@ class MigrationTransferInvalidVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = migrationSdk(sdk),
-@@ -148,0 +167,2 @@ class MigrationTransferInvalidVMTest {
+@@ -148,0 +168,2 @@ class MigrationTransferInvalidVMTest {
 +            val entered = CompletableDeferred<Unit>()
 +            val finish = CompletableDeferred<Unit>()
-@@ -170 +190,3 @@ class MigrationTransferInvalidVMTest {
+@@ -170 +191,3 @@ class MigrationTransferInvalidVMTest {
 -                    coEvery { restartCurrentMigrationStep() } returns
 +                    coEvery { restartCurrentMigrationStep() } coAnswers {
 +                        entered.complete(Unit)
 +                        finish.await()
-@@ -171,0 +194 @@ class MigrationTransferInvalidVMTest {
+@@ -171,0 +195 @@ class MigrationTransferInvalidVMTest {
 +                    }
-@@ -173 +196 @@ class MigrationTransferInvalidVMTest {
+@@ -173 +197 @@ class MigrationTransferInvalidVMTest {
 -            val restartRepo = mockk<RestartMigrationScheduleRepository>(relaxed = true)
 +            val restartRepo = RestartMigrationScheduleRepositoryImpl()
-@@ -174,0 +198 @@ class MigrationTransferInvalidVMTest {
+@@ -174,0 +199 @@ class MigrationTransferInvalidVMTest {
 +            var custom = true
-@@ -178 +202 @@ class MigrationTransferInvalidVMTest {
+@@ -178 +203 @@ class MigrationTransferInvalidVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = migrationSdk(sdk),
-@@ -180,0 +205 @@ class MigrationTransferInvalidVMTest {
+@@ -180,0 +206 @@ class MigrationTransferInvalidVMTest {
 +                    isCustomServer = { custom },
-@@ -185 +210,5 @@ class MigrationTransferInvalidVMTest {
+@@ -185 +211,5 @@ class MigrationTransferInvalidVMTest {
 -            invokeOnContinue(vm)
 +            requireNotNull(vm.state.value.content).onContinue()
 +            entered.await()
 +            requireNotNull(vm.state.value.content).onContinue()
 +            advanceUntilIdle()
 +            finish.complete(Unit)
-@@ -188,2 +217,14 @@ class MigrationTransferInvalidVMTest {
+@@ -188,2 +218,14 @@ class MigrationTransferInvalidVMTest {
 -            coVerify(exactly = 1) { restartRepo.set(any(), restartedSchedule) }
 -            assertEquals(1, router.replacedRoutes.size)
 +            val warning = router.forwardedRoutes.single() as MigrationCustomServerTorArgs
@@ -21374,23 +21378,23 @@ index 60f75827b..bd1b48974 100644
 +                router.forwardedRoutes.last(),
 +            )
 +            coVerify(exactly = 1) { sdk.restartCurrentMigrationStep() }
-@@ -205 +246,3 @@ class MigrationTransferInvalidVMTest {
+@@ -205 +247,3 @@ class MigrationTransferInvalidVMTest {
 -            val restartRepo = mockk<RestartMigrationScheduleRepository>(relaxed = true)
 +            val restartRepo = mockk<RestartMigrationScheduleRepository>(relaxed = true) {
 +                every { find(any(), any()) } returns null
 +            }
-@@ -210 +253 @@ class MigrationTransferInvalidVMTest {
+@@ -210 +254 @@ class MigrationTransferInvalidVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = migrationSdk(sdk),
-@@ -217 +260 @@ class MigrationTransferInvalidVMTest {
+@@ -217 +261 @@ class MigrationTransferInvalidVMTest {
 -            invokeOnContinue(vm)
 +            requireNotNull(vm.state.value.content).onContinue()
-@@ -220,2 +263,2 @@ class MigrationTransferInvalidVMTest {
+@@ -220,2 +264,2 @@ class MigrationTransferInvalidVMTest {
 -            coVerify(exactly = 0) { restartRepo.set(any(), any()) }
 -            assertEquals(listOf<Any>(MigrationSetupArgs), router.replacedRoutes.toList())
 +            coVerify(exactly = 0) { restartRepo.set(any(), any(), any()) }
 +            assertEquals(listOf<Any>(MigrationSetupArgs()), router.replacedRoutes.toList())
-@@ -225,4 +268,167 @@ class MigrationTransferInvalidVMTest {
+@@ -225,4 +269,174 @@ class MigrationTransferInvalidVMTest {
 -    private fun invokeOnContinue(vm: MigrationTransferInvalidVM) {
 -        val method = MigrationTransferInvalidVM::class.java.getDeclaredMethod("onContinue")
 -        method.isAccessible = true
@@ -21541,12 +21545,14 @@ index 60f75827b..bd1b48974 100644
 +        val router = FakeNavigationRouter()
 +        var retireCalls = 0
 +        var retry: (() -> Unit)? = null
++        val drive = Mutex()
 +        val vm = vm(
 +            snapshot(emptyList()), migrationSdk(sdk), repo, router,
 +            recordRetirement = {
 +                if (++retireCalls == 1) throw IOException("Synthetic journal clear failure")
 +            },
 +            onError = { retry = it.restart },
++            drive = drive,
 +        )
 +        val collection = launch { vm.state.collect {} }
 +        advanceUntilIdle()
@@ -21554,7 +21560,12 @@ index 60f75827b..bd1b48974 100644
 +        advanceUntilIdle()
 +
 +        assertEquals(emptyList(), router.forwardedRoutes)
++        drive.lock()
 +        requireNotNull(retry).invoke()
++        advanceUntilIdle()
++        assertEquals(1, retireCalls)
++        assertEquals(emptyList(), router.forwardedRoutes)
++        drive.unlock()
 +        advanceUntilIdle()
 +
 +        val privacy = router.forwardedRoutes.single() as MigrationPrivacyArgs
@@ -21562,26 +21573,30 @@ index 60f75827b..bd1b48974 100644
 +        assertEquals(2, retireCalls)
 +        coVerify(exactly = 1) { sdk.restartCurrentMigrationStep() }
 +        collection.cancel()
-@@ -234 +440,2 @@ class MigrationTransferInvalidVMTest {
+@@ -234 +448,2 @@ class MigrationTransferInvalidVMTest {
 -        restartMigrationScheduleRepository: RestartMigrationScheduleRepository = mockk(relaxed = true),
 +        restartMigrationScheduleRepository: RestartMigrationScheduleRepository =
 +            RestartMigrationScheduleRepositoryImpl(),
-@@ -235,0 +443,6 @@ class MigrationTransferInvalidVMTest {
+@@ -235,0 +451,7 @@ class MigrationTransferInvalidVMTest {
 +        args: MigrationTransferInvalidArgs = MigrationTransferInvalidArgs("00000000000000000000000000000001"),
 +        isCustomServer: () -> Boolean = { false },
 +        readSnapshot: () -> LiveMigrationSnapshot? = { snapshot },
 +        walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 +        recordRetirement: suspend () -> Unit = {},
 +        onError: (LceContent.Error) -> Unit = {},
-@@ -247,0 +461 @@ class MigrationTransferInvalidVMTest {
++        drive: Mutex = Mutex(),
+@@ -247,0 +470 @@ class MigrationTransferInvalidVMTest {
 +                every { current() } returns walletAccount
-@@ -248,0 +463 @@ class MigrationTransferInvalidVMTest {
-+        val drive = Mutex()
-@@ -249,0 +465,16 @@ class MigrationTransferInvalidVMTest {
+@@ -249,0 +473,21 @@ class MigrationTransferInvalidVMTest {
 +            args = args,
 +            migrationDriveOnce = mockk {
 +                every { permitsForeground(args.accountKeyId) } returns true
-+                coEvery { recordRetiredPlan(args.accountKeyId) } coAnswers { recordRetirement() }
++                coEvery { recordRetiredPlan(args.accountKeyId, requireDurableClear = true) } coAnswers {
++                    recordRetirement()
++                }
++                coEvery { withIdleDrive<MigrationRestartOutcome?>(any()) } coAnswers {
++                    drive.withLock { firstArg<suspend () -> MigrationRestartOutcome?>().invoke() }
++                }
 +                coEvery { withExclusiveAccess<MigrationRestartOutcome?>(args.accountKeyId, any()) } coAnswers {
 +                    if (drive.tryLock()) {
 +                        try {
@@ -21594,18 +21609,18 @@ index 60f75827b..bd1b48974 100644
 +                    }
 +                }
 +            },
-@@ -254 +485,3 @@ class MigrationTransferInvalidVMTest {
+@@ -254 +498,3 @@ class MigrationTransferInvalidVMTest {
 -                    coEvery { this@mockk(null) } returns snapshot
 +                    coEvery { review(any<OrchardMigrationSdk>()) } answers {
 +                        readSnapshot()?.let { MigrationPlanReview(it, emptyList()) }
 +                    }
-@@ -256,0 +490,5 @@ class MigrationTransferInvalidVMTest {
+@@ -256,0 +503,5 @@ class MigrationTransferInvalidVMTest {
 +            chooseTransport = GetMigrationPrivacyOrReviewDestinationUseCase(
 +                getSelectedWalletAccount,
 +                mockk<IsTorEnabledStorageProvider> { coEvery { get() } returns false },
 +                mockk<AutomaticServerRepository> { coEvery { isServerCustom() } answers { isCustomServer() } }
 +            ),
-@@ -258 +496,8 @@ class MigrationTransferInvalidVMTest {
+@@ -258 +509,8 @@ class MigrationTransferInvalidVMTest {
 -            errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
 +            errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true) {
 +                every { mapToState(any()) } answers {
@@ -21615,14 +21630,14 @@ index 60f75827b..bd1b48974 100644
 +            },
 +            appAccess = mockk<AppAccessSession> { every { captureCurrentGrant() } returns { true } },
 +            walletWriteAccess = walletWriteAccess,
-@@ -263,0 +509 @@ class MigrationTransferInvalidVMTest {
+@@ -263,0 +522 @@ class MigrationTransferInvalidVMTest {
 +        val forwardedRoutes = mutableListOf<Any>()
-@@ -265 +511,3 @@ class MigrationTransferInvalidVMTest {
+@@ -265 +524,3 @@ class MigrationTransferInvalidVMTest {
 -        override fun forward(vararg routes: Any) = Unit
 +        override fun forward(vararg routes: Any) {
 +            forwardedRoutes.addAll(routes)
 +        }
-@@ -285,0 +534,5 @@ class MigrationTransferInvalidVMTest {
+@@ -285,0 +547,5 @@ class MigrationTransferInvalidVMTest {
 +
 +private fun migrationSdk(sdk: OrchardMigrationSdk): GetOrchardMigrationSdkUseCase = mockk {
 +    coEvery { this@mockk(any()) } returns sdk
@@ -25565,10 +25580,10 @@ index 637ea2df6..000000000
 -}
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt
 new file mode 100644
-index 000000000..50c3f6d7a
+index 000000000..b7bca45b4
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationDriveOnceForegroundTest.kt
-@@ -0,0 +1,1079 @@
+@@ -0,0 +1,1097 @@
 +package co.electriccoin.zcash.work
 +
 +import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
@@ -26283,6 +26298,24 @@ index 000000000..50c3f6d7a
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class MigrationBroadcastJournalTest {
++    @Test
++    fun explicitReplanWaitsForTheJournalToBeCleared() = runTest {
++        val owner = "synthetic-retired-migration"
++        val notifier = mockk<MigrationNotifier>(relaxed = true)
++        val pending = mockk<PendingMigrationTorFailureStorageProvider> {
++            coEvery { writeRecovery(owner, null) } throws IOException("Synthetic journal write failure")
++        }
++        val drive = torDrive(mockk(), mockk(), pending, notifier)
++
++        assertFailsWith<IOException> { drive.recordRetiredPlan(owner, requireDurableClear = true) }
++        verify(exactly = 0) { notifier.cancelTorFailure(owner) }
++
++        coEvery { pending.writeRecovery(owner, null) } returns Unit
++        drive.recordRetiredPlan(owner, requireDurableClear = true)
++        coVerify(exactly = 2) { pending.writeRecovery(owner, null) }
++        verify(exactly = 1) { notifier.cancelTorFailure(owner) }
++    }
++
 +    @Test
 +    fun aTerminalTorFailureHoldsTheScheduledBroadcastAndAnAdmittedCrossingKeepsItsRoute() = runTest {
 +        val txId = TransactionId.new(ByteArray(32))
@@ -56725,7 +56758,7 @@ index 4d388e80f..fcbd64429 100644
 +class FreshShieldedAddressUnavailableException :
 +    IllegalStateException("A fresh shielded address is unavailable. Wait for wallet synchronization and retry.")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt
-index 107ae9fdd..ebf4efeba 100644
+index 107ae9fdd..b2a3581b5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/AddressBookDataSource.kt
 @@ -3,2 +2,0 @@ package co.electriccoin.zcash.ui.common.datasource
@@ -56751,21 +56784,23 @@ index 107ae9fdd..ebf4efeba 100644
 +import java.io.File
 +import java.nio.file.Files
 +import java.nio.file.LinkOption
-@@ -41,0 +51,2 @@ interface AddressBookDataSource {
+@@ -41,0 +51,4 @@ interface AddressBookDataSource {
++
++    suspend fun quarantineUnboundLegacyContacts()
 +
 +    suspend fun deleteAll()
-@@ -43,0 +55 @@ interface AddressBookDataSource {
+@@ -43,0 +57 @@ interface AddressBookDataSource {
 +@Suppress("TooManyFunctions")
-@@ -46 +58,3 @@ class AddressBookDataSourceImpl(
+@@ -46 +60,3 @@ class AddressBookDataSourceImpl(
 -    private val addressBookProvider: AddressBookProvider
 +    private val addressBookProvider: AddressBookProvider,
 +    private val directorySync: DirectorySync,
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -50 +64,2 @@ class AddressBookDataSourceImpl(
+@@ -50 +66,2 @@ class AddressBookDataSourceImpl(
 -    private val abUpdatePipeline = MutableSharedFlow<Pair<AddressBookKey, AddressBook?>>()
 +    private val revision = MutableStateFlow(0L)
 +    private var legacyDirectorySynced = false
-@@ -52,8 +67,5 @@ class AddressBookDataSourceImpl(
+@@ -52,8 +69,5 @@ class AddressBookDataSourceImpl(
 -    override fun observe(key: AddressBookKey) =
 -        flow {
 -            emit(null)
@@ -56779,7 +56814,7 @@ index 107ae9fdd..ebf4efeba 100644
 +        return revision
 +            .map<Long, AddressBook?> {
 +                walletWriteAccess.write(token) { mutex.withLock { getAddressBookInternal(key) } }
-@@ -61 +73,12 @@ class AddressBookDataSourceImpl(
+@@ -61 +75,19 @@ class AddressBookDataSourceImpl(
 -        }.distinctUntilChanged()
 +            .onStart { emit(null) }
 +            .distinctUntilChanged()
@@ -56793,7 +56828,14 @@ index 107ae9fdd..ebf4efeba 100644
 +            revision.update { it + 1 }
 +        }
 +    }
-@@ -69,7 +92,7 @@ class AddressBookDataSourceImpl(
++
++    override suspend fun quarantineUnboundLegacyContacts() = withContext(Dispatchers.IO) {
++        mutex.withLock {
++            addressBookStorageProvider.quarantineUnboundLegacyFile()
++            legacyDirectorySynced = true
++        }
++    }
+@@ -69,7 +101,7 @@ class AddressBookDataSourceImpl(
 -        contacts +
 -            AddressBookContact(
 -                name = name.trim(),
@@ -56808,7 +56850,7 @@ index 107ae9fdd..ebf4efeba 100644
 +            contacts.requireUniqueFields(replacement)
 +            contacts + replacement
 +        }
-@@ -85,10 +108,8 @@ class AddressBookDataSourceImpl(
+@@ -85,10 +117,8 @@ class AddressBookDataSourceImpl(
 -        contacts.apply {
 -            set(
 -                indexOf(contact),
@@ -56827,9 +56869,9 @@ index 107ae9fdd..ebf4efeba 100644
 +        } else {
 +            // A retry after directory sync failed can find the replacement already on disk.
 +            check(contacts.any { it.hasSameDetails(replacement) }) { "Contact changed before it could be updated" }
-@@ -95,0 +117 @@ class AddressBookDataSourceImpl(
+@@ -95,0 +126 @@ class AddressBookDataSourceImpl(
 +        contacts
-@@ -104,2 +126,6 @@ class AddressBookDataSourceImpl(
+@@ -104,2 +135,6 @@ class AddressBookDataSourceImpl(
 -                addressBookStorageProvider.getStorageFile(key)?.delete()
 -                abUpdatePipeline.emit(key to null)
 +                val target = addressBookStorageProvider.getStorageTarget(key)
@@ -56838,7 +56880,7 @@ index 107ae9fdd..ebf4efeba 100644
 +                directorySync.sync(checkNotNull(target.parentFile))
 +                retireLegacy(addressBookStorageProvider.getLegacyUnencryptedStorageTarget())
 +                revision.update { it + 1 }
-@@ -110,27 +136,16 @@ class AddressBookDataSourceImpl(
+@@ -110,27 +145,16 @@ class AddressBookDataSourceImpl(
 -    @Suppress("ReturnCount")
 -    private suspend fun getAddressBookInternal(addressBookKey: AddressBookKey): AddressBook {
 -        suspend fun readLocalFileToAddressBook(addressBookKey: AddressBookKey): AddressBook? {
@@ -56882,7 +56924,7 @@ index 107ae9fdd..ebf4efeba 100644
 +                } else if (!hasLegacy && !legacyDirectorySynced) {
 +                    // An earlier unlink may have landed without the legacy directory flush.
 +                    syncLegacyDirectory(legacy)
-@@ -139,7 +154,5 @@ class AddressBookDataSourceImpl(
+@@ -139,7 +163,5 @@ class AddressBookDataSourceImpl(
 -        }
 -
 -        return withContext(Dispatchers.IO) {
@@ -56895,10 +56937,10 @@ index 107ae9fdd..ebf4efeba 100644
 +                writeToLocalStorage(book, addressBookKey)
 +                retireLegacy(legacy)
 +                book
-@@ -147 +160 @@ class AddressBookDataSourceImpl(
+@@ -147 +169 @@ class AddressBookDataSourceImpl(
 -            addressBook
 +            else -> AddressBook(lastUpdated = getTimestampNow(), contacts = emptyList())
-@@ -150,0 +164,11 @@ class AddressBookDataSourceImpl(
+@@ -150,0 +173,11 @@ class AddressBookDataSourceImpl(
 +    private fun retireLegacy(file: File) {
 +        legacyDirectorySynced = false
 +        Files.deleteIfExists(file.toPath())
@@ -56910,19 +56952,21 @@ index 107ae9fdd..ebf4efeba 100644
 +        legacyDirectorySynced = true
 +    }
 +
-@@ -152,4 +176,2 @@ class AddressBookDataSourceImpl(
+@@ -152,4 +185,2 @@ class AddressBookDataSourceImpl(
 -        runCatching {
 -            val file = addressBookStorageProvider.getOrCreateStorageFile(key)
 -            addressBookProvider.writeAddressBookToFile(file, addressBook, key)
 -        }.onFailure { e -> Twig.warn(e) { "Failed to write address book" } }
 +        val target = addressBookStorageProvider.getStorageTarget(key)
 +        addressBookProvider.writeAddressBookToFile(target, addressBook, key)
-@@ -170 +192 @@ class AddressBookDataSourceImpl(
+@@ -170 +201 @@ class AddressBookDataSourceImpl(
 -            abUpdatePipeline.emit(key to newAddressBook)
 +            revision.update { it + 1 }
-@@ -172,0 +195,9 @@ class AddressBookDataSourceImpl(
+@@ -172,0 +204 @@ class AddressBookDataSourceImpl(
 +}
-+
+@@ -174,2 +206,23 @@ class AddressBookDataSourceImpl(
+-    private fun getTimestampNow(): Instant =
+-        Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds())
 +private fun newContact(name: String, address: String, chain: String?) =
 +    AddressBookContact(
 +        name = name.trim(),
@@ -56930,9 +56974,7 @@ index 107ae9fdd..ebf4efeba 100644
 +        chain = chain?.trim()?.takeIf { it.isNotEmpty() },
 +        lastUpdated = getTimestampNow(),
 +    )
-@@ -174,2 +205,15 @@ class AddressBookDataSourceImpl(
--    private fun getTimestampNow(): Instant =
--        Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds())
++
 +internal enum class ConflictingContactField { NAME, ADDRESS }
 +
 +internal class ConflictingContactException(val field: ConflictingContactField) :
@@ -56948,7 +56990,7 @@ index 107ae9fdd..ebf4efeba 100644
 +    if (original?.hasSameRecipient(replacement) != true && any { it.hasSameRecipient(replacement) }) {
 +        throw ConflictingContactException(ConflictingContactField.ADDRESS)
 +    }
-@@ -176,0 +221,9 @@ class AddressBookDataSourceImpl(
+@@ -176,0 +230,9 @@ class AddressBookDataSourceImpl(
 +
 +private fun AddressBookContact.hasSameDetails(other: AddressBookContact) =
 +    name == other.name && address == other.address && chain == other.chain
@@ -57303,7 +57345,7 @@ index cd30d81f4..f86808413 100644
 +private val CARD_WALLET_CLOSE_TIMEOUT = 30.seconds
 +private val CARD_WALLET_CLOSE_CONFIRMATION_TIMEOUT = 28.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
-index abf14322d..929c3ed53 100644
+index abf14322d..c0e9dacdc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSource.kt
 @@ -0,0 +1,2 @@
@@ -57331,16 +57373,16 @@ index abf14322d..929c3ed53 100644
 + * their desired edit for an idempotent retry instead of assuming either persisted value.
 @@ -50,0 +65 @@ import kotlin.time.Duration.Companion.milliseconds
 +@Suppress("TooManyFunctions")
-@@ -52 +67,6 @@ interface MetadataDataSource {
+@@ -52 +67,4 @@ interface MetadataDataSource {
 -    fun observe(key: MetadataKey): Flow<MetadataV3?>
 +    fun observe(key: MetadataKey): Flow<MetadataObservation?>
 +
 +    /** Publishes and returns canonical metadata after its directory sync. The caller owns wallet admission. */
 +    suspend fun read(key: MetadataKey): MetadataV3?
-+
-+    suspend fun setTxBookmark(txId: String, isBookmarked: Boolean, key: MetadataKey): Boolean
-@@ -54 +74,2 @@ interface MetadataDataSource {
+@@ -54 +72,4 @@ interface MetadataDataSource {
 -    suspend fun flipTxAsBookmarked(txId: String, key: MetadataKey): Boolean
++    suspend fun setTxBookmark(txId: String, isBookmarked: Boolean, key: MetadataKey): Boolean
++
 +    /** Reads the note only when this account's metadata can be edited. */
 +    suspend fun readTxNote(txId: String, key: MetadataKey): String?
 @@ -76 +97,4 @@ interface MetadataDataSource {
@@ -57477,7 +57519,7 @@ index abf14322d..929c3ed53 100644
 -            updateMetadata(
 +            var savedSwap: SwapMetadataV3? = null
 +            val written = updateMetadata(
-@@ -269,0 +369,31 @@ class MetadataDataSourceImpl(
+@@ -269,0 +369,34 @@ class MetadataDataSourceImpl(
 +                    val current = metadata.swaps.swapIds.firstOrNull { it.depositAddress == depositAddress }
 +                        ?: return@updateMetadata null
 +                    val sameEntry = expectedCreatedAt == null ||
@@ -57490,12 +57532,15 @@ index abf14322d..929c3ed53 100644
 +                    }
 +                    val keepLegacy = status == SwapStatus.SUCCESS &&
 +                        current.legacySuccessfulOutput != null && executedAmountOut == null
++                    val retainedExecution = current.executedAmountOut.takeIf {
++                        status.canRetainExecutionFrom(current.status)
++                    }
 +                    val mergedOutput = if (keepLegacy) {
 +                        current
 +                    } else {
 +                        current.withOutput(
 +                            quoted = current.quotedAmountOut ?: amountOutFormatted,
-+                            executed = executedAmountOut ?: current.executedAmountOut,
++                            executed = executedAmountOut ?: retainedExecution,
 +                        )
 +                    }
 +                    val updated = mergedOutput.copy(
@@ -57509,7 +57554,7 @@ index abf14322d..929c3ed53 100644
 +                        ),
 +                    )
 +                    savedSwap = updated
-@@ -275,17 +405 @@ class MetadataDataSourceImpl(
+@@ -275,17 +408 @@ class MetadataDataSourceImpl(
 -                                        .update(predicate = { it.depositAddress == depositAddress }) {
 -                                            it.copy(
 -                                                status = status,
@@ -57528,9 +57573,9 @@ index abf14322d..929c3ed53 100644
 -                                            )
 -                                        }
 +                                        .update(predicate = { it.depositAddress == depositAddress }) { updated }
-@@ -295,0 +410 @@ class MetadataDataSourceImpl(
+@@ -295,0 +413 @@ class MetadataDataSourceImpl(
 +            savedSwap.takeIf { written }
-@@ -297,0 +413,19 @@ class MetadataDataSourceImpl(
+@@ -297,0 +416,19 @@ class MetadataDataSourceImpl(
 +    override suspend fun markSwapFundingNotSubmitted(
 +        depositAddress: String,
 +        expectedCreatedAt: Instant,
@@ -57550,87 +57595,87 @@ index abf14322d..929c3ed53 100644
 +        })
 +    }
 +
-@@ -336 +470 @@ class MetadataDataSourceImpl(
+@@ -336 +473 @@ class MetadataDataSourceImpl(
 -    override suspend fun delete(key: MetadataKey) =
 +    override suspend fun delete() =
-@@ -339,2 +473,4 @@ class MetadataDataSourceImpl(
+@@ -339,2 +476,4 @@ class MetadataDataSourceImpl(
 -                metadataStorageProvider.deleteStorageFiles(key)
 -                metadataUpdatePipeline.emit(key to null)
 +                metadataStorageProvider.deleteStorageFiles()
 +                undecodableFiles.clear()
 +                mergedFiles.clear()
 +                metadataUpdatePipeline.emit(null to null)
-@@ -344,2 +479,0 @@ class MetadataDataSourceImpl(
+@@ -344,2 +482,0 @@ class MetadataDataSourceImpl(
 -    private suspend fun getMetadataInternal(key: MetadataKey): MetadataV3 = readMetadata(key).metadata
 -
-@@ -374 +508 @@ class MetadataDataSourceImpl(
+@@ -374 +511 @@ class MetadataDataSourceImpl(
 -                    .onFailure { e -> Twig.warn(e) { "Failed to list metadata files" } }
 +                    .onFailure { e -> Twig.warn { "Failed to list metadata files (${e.javaClass.simpleName})" } }
-@@ -378 +512 @@ class MetadataDataSourceImpl(
+@@ -378 +515 @@ class MetadataDataSourceImpl(
 -                    .onFailure { e -> Twig.warn(e) { "Failed to create metadata file" } }
 +                    .onFailure { e -> Twig.warn { "Failed to create metadata file (${e.javaClass.simpleName})" } }
-@@ -398 +532 @@ class MetadataDataSourceImpl(
+@@ -398 +535 @@ class MetadataDataSourceImpl(
 -                    isWritable = false
 +                    isComplete = false
-@@ -404,0 +539,2 @@ class MetadataDataSourceImpl(
+@@ -404,0 +542,2 @@ class MetadataDataSourceImpl(
 +            // Quarantine preserves potentially recoverable history. It cannot establish absence.
 +            val complete = canonicalRead.hasKnownContents && otherReads.all { (_, read) -> read.hasKnownContents }
-@@ -408 +544 @@ class MetadataDataSourceImpl(
+@@ -408 +547 @@ class MetadataDataSourceImpl(
 -                    isWritable = true
 +                    isComplete = complete
-@@ -417 +553 @@ class MetadataDataSourceImpl(
+@@ -417 +556 @@ class MetadataDataSourceImpl(
 -            MetadataRead(metadata = merged, isWritable = true)
 +            MetadataRead(metadata = merged, isComplete = complete)
-@@ -454 +590 @@ class MetadataDataSourceImpl(
+@@ -454 +593 @@ class MetadataDataSourceImpl(
 -            isWritable = false
 +            isComplete = false
-@@ -473 +609 @@ class MetadataDataSourceImpl(
+@@ -473 +612 @@ class MetadataDataSourceImpl(
 -            .onFailure { e -> Twig.warn(e) { "Failed to set the undecodable metadata file aside" } }
 +            .onFailure { e -> Twig.warn { "Failed to set undecodable metadata aside (${e.javaClass.simpleName})" } }
-@@ -480 +616 @@ class MetadataDataSourceImpl(
+@@ -480 +619 @@ class MetadataDataSourceImpl(
 -                    Twig.warn(e) { "Failed to flush the metadata directory" }
 +                    Twig.warn { "Failed to flush the metadata directory (${e.javaClass.simpleName})" }
-@@ -542 +678 @@ class MetadataDataSourceImpl(
+@@ -542 +681 @@ class MetadataDataSourceImpl(
 -            Twig.warn(error) { "Failed to read metadata" }
 +            Twig.warn { "Failed to read metadata (${error.javaClass.simpleName})" }
-@@ -574 +710,2 @@ class MetadataDataSourceImpl(
+@@ -574 +713,2 @@ class MetadataDataSourceImpl(
 -     * Returns whether the write landed. A failed write leaves the previous file content intact.
 +     * Returns whether replacement and directory sync completed. A failed sync keeps any replacement
 +     * already renamed into place so tracking remains available for recovery.
-@@ -581 +718 @@ class MetadataDataSourceImpl(
+@@ -581 +721 @@ class MetadataDataSourceImpl(
 -            }.onFailure { e -> Twig.warn(e) { "Failed to write metadata" } }
 +            }.onFailure { e -> Twig.warn { "Failed to write metadata (${e.javaClass.simpleName})" } }
-@@ -654 +791 @@ class MetadataDataSourceImpl(
+@@ -654 +794 @@ class MetadataDataSourceImpl(
 -        transform: (AccountMetadataV3) -> AccountMetadataV3
 +        transform: (AccountMetadataV3) -> AccountMetadataV3?
-@@ -658,2 +795,3 @@ class MetadataDataSourceImpl(
+@@ -658,2 +798,3 @@ class MetadataDataSourceImpl(
 -            if (!read.isWritable) {
 -                Twig.error { "Skipping the metadata update, the metadata storage is unavailable" }
 +            if (!read.isComplete) {
 +                metadataUpdatePipeline.emit(key to read.observe())
 +                Twig.error { "Skipping the metadata update, the complete metadata is unavailable" }
-@@ -664 +802 @@ class MetadataDataSourceImpl(
+@@ -664 +805 @@ class MetadataDataSourceImpl(
 -            val accountMetadata = metadata.accountMetadata
 +            val accountMetadata = transform(metadata.accountMetadata) ?: return@withContext false
-@@ -669 +807 @@ class MetadataDataSourceImpl(
+@@ -669 +810 @@ class MetadataDataSourceImpl(
 -                    accountMetadata = transform(accountMetadata)
 +                    accountMetadata = accountMetadata
-@@ -674 +812 @@ class MetadataDataSourceImpl(
+@@ -674 +815 @@ class MetadataDataSourceImpl(
 -                metadataUpdatePipeline.emit(key to updatedMetadata)
 +                metadataUpdatePipeline.emit(key to MetadataObservation.Available(updatedMetadata))
-@@ -680,0 +819,5 @@ class MetadataDataSourceImpl(
+@@ -680,0 +822,5 @@ class MetadataDataSourceImpl(
 +    private suspend fun unavailableRead(key: MetadataKey, content: MetadataV3): Nothing {
 +        metadataUpdatePipeline.emit(key to MetadataObservation.Unavailable(content))
 +        throw MetadataReadUnavailableException()
 +    }
 +
-@@ -714,3 +857,2 @@ private data class FileSignature(
+@@ -714,3 +860,2 @@ private data class FileSignature(
 - * The metadata a read produced and whether it may be written back, which it may not when the
 - * files could not be listed, the canonical file could not be created, the canonical file does not
 - * decode and could not be set aside, or the canonical file stayed unreadable.
 + * The metadata a read produced and whether all required files could be accessed. An incomplete
 + * read can provide presentation context but cannot establish absence or acknowledge an edit.
-@@ -720,2 +862,5 @@ private data class MetadataRead(
+@@ -720,2 +865,5 @@ private data class MetadataRead(
 -    val isWritable: Boolean
 -)
 +    val isComplete: Boolean,
@@ -57638,11 +57683,11 @@ index abf14322d..929c3ed53 100644
 +    fun observe(): MetadataObservation =
 +        if (isComplete) MetadataObservation.Available(metadata) else MetadataObservation.Unavailable(metadata)
 +}
-@@ -750,0 +896,3 @@ private sealed interface FileRead {
+@@ -750,0 +899,3 @@ private sealed interface FileRead {
 +private val FileRead.hasKnownContents: Boolean
 +    get() = this != FileRead.Unreadable && this != FileRead.Undecodable
 +
-@@ -841 +989,6 @@ private fun SwapsMetadataV3.merge(other: SwapsMetadataV3, otherIsNewer: Boolean)
+@@ -841 +992,6 @@ private fun SwapsMetadataV3.merge(other: SwapsMetadataV3, otherIsNewer: Boolean)
 -        swapIds = swapIds.mergeById(other.swapIds, idOf = { it.depositAddress }, lastUpdatedOf = { it.lastUpdated }),
 +        swapIds = swapIds.mergeById(
 +            other.swapIds,
@@ -57650,28 +57695,38 @@ index abf14322d..929c3ed53 100644
 +            lastUpdatedOf = { it.lastUpdated },
 +            mergeOnTie = SwapMetadataV3::mergeStatus,
 +        ).withBoundedQuoteEvidence(),
-@@ -847,0 +1001,32 @@ private fun SwapsMetadataV3.merge(other: SwapsMetadataV3, otherIsNewer: Boolean)
+@@ -847,0 +1004,45 @@ private fun SwapsMetadataV3.merge(other: SwapsMetadataV3, otherIsNewer: Boolean)
 +private fun SwapMetadataV3.mergeStatus(candidate: SwapMetadataV3): SwapMetadataV3 {
 +    val sameRoute = reviewedIdentity == candidate.reviewedIdentity && provider == candidate.provider
 +    val sameAssets = fromAsset == candidate.fromAsset && toAsset == candidate.toAsset
 +    if (!sameRoute || !sameAssets) return this
 +    val newer = hasNewerStatus(candidate)
 +    val (selected, earlier) = if (newer) candidate to this else this to candidate
-+    val keepEarlierAmounts = selected.status == earlier.status || newer
-+    val preferred = selected.copy(
++    return selected.copy(
 +        fundingNotSubmitted = fundingNotSubmitted or candidate.fundingNotSubmitted,
-+        observedRefundAmount = selected.observedRefundAmount ?:
-+            earlier.observedRefundAmount.takeIf { keepEarlierAmounts },
++    ).mergeStatusAmounts(
++        earlier = earlier,
++        keepEarlierAmounts = selected.status == earlier.status || newer,
++        quoted = quotedAmountOut ?: candidate.quotedAmountOut,
 +    )
-+    val executed = preferred.executedAmountOut ?: earlier.executedAmountOut.takeIf { keepEarlierAmounts }
-+    val legacy = preferred.legacySuccessfulOutput ?: earlier.legacySuccessfulOutput
-+    return if (preferred.status == SwapStatus.SUCCESS && executed == null && legacy != null) {
++}
++
++private fun SwapMetadataV3.mergeStatusAmounts(
++    earlier: SwapMetadataV3,
++    keepEarlierAmounts: Boolean,
++    quoted: BigDecimal?,
++): SwapMetadataV3 {
++    val preferred = copy(
++        observedRefundAmount = observedRefundAmount ?: earlier.observedRefundAmount.takeIf { keepEarlierAmounts },
++    )
++    val executed = executedAmountOut ?: earlier.executedAmountOut.takeIf {
++        keepEarlierAmounts && status.canRetainExecutionFrom(earlier.status)
++    }
++    val legacy = legacySuccessfulOutput ?: earlier.legacySuccessfulOutput
++    return if (status == SwapStatus.SUCCESS && executed == null && legacy != null) {
 +        preferred.copy(amountOutFormatted = legacy, quotedAmountOut = null)
 +    } else {
-+        preferred.withOutput(
-+            quoted = quotedAmountOut ?: candidate.quotedAmountOut,
-+            executed = executed,
-+        )
++        preferred.withOutput(quoted = quoted, executed = executed)
 +    }
 +}
 +
@@ -57683,26 +57738,29 @@ index abf14322d..929c3ed53 100644
 +        acceptsStatus(candidateStatus, timestamp, candidate.executedAmountOut, candidate.observedRefundAmount)
 +}
 +
-@@ -850,2 +1035,2 @@ private fun SwapsMetadataV3.merge(other: SwapsMetadataV3, otherIsNewer: Boolean)
++private fun SwapStatus?.canRetainExecutionFrom(previous: SwapStatus?): Boolean =
++    this != SwapStatus.SUCCESS || previous == SwapStatus.SUCCESS
++
+@@ -850,2 +1051,2 @@ private fun SwapsMetadataV3.merge(other: SwapsMetadataV3, otherIsNewer: Boolean)
 - * the same id appears twice, within one list or across both. A tie keeps the earlier entry, so
 - * this list wins over [other].
 + * the same id appears twice, within one list or across both. A tie keeps the earlier entry
 + * unless [mergeOnTie] combines them.
-@@ -856 +1041,2 @@ private fun <T> List<T>.mergeById(
+@@ -856 +1057,2 @@ private fun <T> List<T>.mergeById(
 -    lastUpdatedOf: (T) -> Instant
 +    lastUpdatedOf: (T) -> Instant,
 +    mergeOnTie: (T, T) -> T = { current, _ -> current },
-@@ -862 +1048 @@ private fun <T> List<T>.mergeById(
+@@ -862 +1064 @@ private fun <T> List<T>.mergeById(
 -        if (current == null || lastUpdatedOf(candidate) > lastUpdatedOf(current)) {
 +        if (current == null) {
-@@ -863,0 +1050,6 @@ private fun <T> List<T>.mergeById(
+@@ -863,0 +1066,6 @@ private fun <T> List<T>.mergeById(
 +            return@forEach
 +        }
 +        val recency = lastUpdatedOf(candidate).compareTo(lastUpdatedOf(current))
 +        when {
 +            recency > 0 -> merged[id] = candidate
 +            recency == 0 -> merged[id] = mergeOnTie(current, candidate)
-@@ -869,0 +1062,16 @@ private const val MAX_SWAP_ASSETS_IN_HISTORY = 10
+@@ -869,0 +1078,16 @@ private const val MAX_SWAP_ASSETS_IN_HISTORY = 10
 +private const val MAX_RETAINED_SIGNED_QUOTES = 64
 +
 +private fun List<SwapMetadataV3>.withBoundedQuoteEvidence(): List<SwapMetadataV3> {
@@ -61267,53 +61325,51 @@ index 52b159408..495fada5a 100644
 +
 +internal const val ADDRESS_BOOK_TEMP_FILE_SUFFIX = ".tmp"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AddressBookStorageProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AddressBookStorageProvider.kt
-index 4847780f4..71e8053de 100644
+index 4847780f4..2b87e167b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AddressBookStorageProvider.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AddressBookStorageProvider.kt
 @@ -4,0 +5 @@ import co.electriccoin.zcash.ui.common.serialization.addressbook.AddressBookKey
 +import co.electriccoin.zcash.ui.common.serialization.ADDRESS_BOOK_FILE_IDENTIFIER_SIZE
-@@ -5,0 +7,3 @@ import java.io.File
+@@ -5,0 +7,5 @@ import java.io.File
 +import java.io.IOException
 +import java.nio.file.Files
 +import java.nio.file.LinkOption
-@@ -10 +14 @@ interface AddressBookStorageProvider {
++import java.nio.file.StandardCopyOption
++import java.util.UUID
+@@ -10 +16 @@ interface AddressBookStorageProvider {
 -    fun getLegacyUnencryptedStorageFile(): File?
 +    fun getLegacyUnencryptedStorageTarget(): File
-@@ -12 +16,3 @@ interface AddressBookStorageProvider {
+@@ -12 +18,5 @@ interface AddressBookStorageProvider {
 -    fun getOrCreateStorageFile(addressBookKey: AddressBookKey): File
 +    fun getStorageTarget(addressBookKey: AddressBookKey): File
 +
++    fun quarantineUnboundLegacyFile()
++
 +    fun deleteStorageFiles()
-@@ -16 +22,2 @@ class AddressBookStorageProviderImpl(
+@@ -16 +26,2 @@ class AddressBookStorageProviderImpl(
 -    private val context: Context
 +    private val context: Context,
 +    private val directorySync: DirectorySync = OsDirectorySync(),
-@@ -17,0 +25 @@ class AddressBookStorageProviderImpl(
+@@ -17,0 +29 @@ class AddressBookStorageProviderImpl(
 +    private var parentSynced = false
-@@ -20 +28 @@ class AddressBookStorageProviderImpl(
+@@ -20 +32 @@ class AddressBookStorageProviderImpl(
 -            .takeIf { it.exists() && it.isFile }
 +            .takeUnless { Files.notExists(it.toPath(), LinkOption.NOFOLLOW_LINKS) }
-@@ -22 +30 @@ class AddressBookStorageProviderImpl(
+@@ -22 +34 @@ class AddressBookStorageProviderImpl(
 -    override fun getLegacyUnencryptedStorageFile(): File? =
 +    override fun getLegacyUnencryptedStorageTarget(): File =
-@@ -24 +31,0 @@ class AddressBookStorageProviderImpl(
+@@ -24 +35,0 @@ class AddressBookStorageProviderImpl(
 -            .takeIf { it.exists() && it.isFile }
-@@ -26,6 +33,3 @@ class AddressBookStorageProviderImpl(
+@@ -26,4 +37,14 @@ class AddressBookStorageProviderImpl(
 -    override fun getOrCreateStorageFile(addressBookKey: AddressBookKey): File {
 -        val file = File(getOrCreateAddressBookDir(), addressBookKey.fileIdentifier())
 -        if (!file.exists()) {
 -            file.createNewFile()
--        }
--        return file
 +    override fun getStorageTarget(addressBookKey: AddressBookKey): File {
 +        val directory = getOrCreateAddressBookDir()
 +        return File(directory, addressBookKey.fileIdentifier())
-@@ -34,5 +38,20 @@ class AddressBookStorageProviderImpl(
--    private fun getOrCreateAddressBookDir(): File {
--        val filesDir = context.filesDir
--        val addressBookDir = File(filesDir, "address_book")
--        if (!addressBookDir.exists()) {
--            addressBookDir.mkdir()
++    }
++
 +    private fun getOrCreateAddressBookDir(): File =
 +        File(context.filesDir, "address_book").also {
 +            if (!it.exists()) {
@@ -61323,8 +61379,24 @@ index 4847780f4..71e8053de 100644
 +                directorySync.sync(context.filesDir)
 +                parentSynced = true
 +            }
-+        }
+@@ -31 +52,10 @@ class AddressBookStorageProviderImpl(
+-        return file
 +
++    override fun quarantineUnboundLegacyFile() {
++        val legacy = getLegacyUnencryptedStorageTarget()
++        if (!Files.notExists(legacy.toPath(), LinkOption.NOFOLLOW_LINKS)) {
++            check(Files.isRegularFile(legacy.toPath(), LinkOption.NOFOLLOW_LINKS)) { "Legacy contacts are unavailable" }
++            val quarantine = legacy.resolveSibling("$LEGACY_QUARANTINE_PREFIX${UUID.randomUUID()}")
++            Files.move(legacy.toPath(), quarantine.toPath(), StandardCopyOption.ATOMIC_MOVE)
++        }
++        // A previous attempt may already have moved the file without a confirmed directory sync.
++        directorySync.sync(checkNotNull(legacy.parentFile))
+@@ -34,5 +64,21 @@ class AddressBookStorageProviderImpl(
+-    private fun getOrCreateAddressBookDir(): File {
+-        val filesDir = context.filesDir
+-        val addressBookDir = File(filesDir, "address_book")
+-        if (!addressBookDir.exists()) {
+-            addressBookDir.mkdir()
 +    override fun deleteStorageFiles() {
 +        val directory = getOrCreateAddressBookDir()
 +        check(Files.isDirectory(directory.toPath(), LinkOption.NOFOLLOW_LINKS)) { "Contact directory is unavailable" }
@@ -61334,12 +61406,24 @@ index 4847780f4..71e8053de 100644
 +        targets.forEach { target ->
 +            check(!Files.isDirectory(target.toPath(), LinkOption.NOFOLLOW_LINKS)) { "Contact file is a directory" }
 +            Files.deleteIfExists(target.toPath())
-@@ -40 +59,4 @@ class AddressBookStorageProviderImpl(
--        return addressBookDir
++        }
 +        directorySync.sync(directory)
 +        val legacy = getLegacyUnencryptedStorageTarget()
 +        Files.deleteIfExists(legacy.toPath())
-+        directorySync.sync(checkNotNull(legacy.parentFile))
++        val legacyDirectory = checkNotNull(legacy.parentFile)
++        val quarantined = legacyDirectory.listFiles { file -> LEGACY_QUARANTINE_NAME.matches(file.name) }
++            ?: throw IOException("Could not list unbound contact files")
++        quarantined.forEach { file ->
++            check(!Files.isDirectory(file.toPath(), LinkOption.NOFOLLOW_LINKS)) {
++                "Unbound contact file is a directory"
++            }
++            Files.deleteIfExists(file.toPath())
+@@ -40 +86 @@ class AddressBookStorageProviderImpl(
+-        return addressBookDir
++        directorySync.sync(legacyDirectory)
+@@ -44,0 +91,2 @@ private const val LEGACY_UNENCRYPTED_ADDRESS_BOOK_FILE_NAME = "address_book"
++private const val LEGACY_QUARANTINE_PREFIX = "address_book-unbound-"
++private val LEGACY_QUARANTINE_NAME = Regex("${LEGACY_QUARANTINE_PREFIX}[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AppearanceModeStorageProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AppearanceModeStorageProvider.kt
 index 0bda12282..cbe48d09d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/AppearanceModeStorageProvider.kt
@@ -64269,7 +64353,7 @@ index 000000000..417816cee
 +
 +private fun File.sidecars(): List<File> = listOf("-journal", "-wal", "-shm").map { File(path + it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt
-index c8f5b4cbd..b809db249 100644
+index c8f5b4cbd..121aad144 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
@@ -64293,17 +64377,19 @@ index c8f5b4cbd..b809db249 100644
 @@ -61 +65 @@ interface AddressBookRepository {
 -    fun deleteContact(contact: EnhancedABContact)
 +    suspend fun deleteContact(contact: EnhancedABContact, canWrite: () -> Boolean = { true })
-@@ -65 +69 @@ interface AddressBookRepository {
+@@ -65 +69,3 @@ interface AddressBookRepository {
 -    fun delete()
++    suspend fun quarantineUnboundLegacyContacts()
++
 +    suspend fun delete()
-@@ -74,0 +79,6 @@ class GiftCardContactNotAllowedException : IllegalArgumentException("A gift card
+@@ -74,0 +81,6 @@ class GiftCardContactNotAllowedException : IllegalArgumentException("A gift card
 +internal class ContactMutationExpired : IllegalStateException("The contact action has ended")
 +
 +private fun requireContactMutation(canWrite: () -> Boolean) {
 +    if (!canWrite()) throw ContactMutationExpired()
 +}
 +
-@@ -90,0 +101,14 @@ data class EnhancedABContact(
+@@ -90,0 +103,14 @@ data class EnhancedABContact(
 +internal sealed interface AddressBookContactRead {
 +    data object Unknown : AddressBookContactRead
 +    data class Known(val contact: EnhancedABContact?) : AddressBookContactRead
@@ -64318,11 +64404,11 @@ index c8f5b4cbd..b809db249 100644
 +        .onStart { emit(AddressBookContactRead.Unknown) }
 +        .distinctUntilChanged()
 +
-@@ -96 +120,2 @@ class AddressBookRepositoryImpl(
+@@ -96 +122,2 @@ class AddressBookRepositoryImpl(
 -    private val blockchainProvider: BlockchainProvider
 +    private val blockchainProvider: BlockchainProvider,
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -108 +133,6 @@ class AddressBookRepositoryImpl(
+@@ -108 +135,6 @@ class AddressBookRepositoryImpl(
 -            .map { getAddressBookKey(it ?: return@map null) }
 +            .combine(walletWriteAccess.version) { account, _ -> account }
 +            .map { account ->
@@ -64330,31 +64416,31 @@ index c8f5b4cbd..b809db249 100644
 +                val key = getAddressBookKey(account ?: return@map null, token)
 +                walletWriteAccess.write(token) { addressBookDataSource.observe(key) }
 +            }
-@@ -110 +140 @@ class AddressBookRepositoryImpl(
+@@ -110 +142 @@ class AddressBookRepositoryImpl(
 -            .flatMapLatest { if (it == null) flowOf(null) else addressBookDataSource.observe(it) }
 +            .flatMapLatest { it ?: flowOf(null) }
-@@ -131 +161 @@ class AddressBookRepositoryImpl(
+@@ -131 +163 @@ class AddressBookRepositoryImpl(
 -    override fun saveContact(
 +    override suspend fun saveContact(
-@@ -134,0 +165 @@ class AddressBookRepositoryImpl(
+@@ -134,0 +167 @@ class AddressBookRepositoryImpl(
 +        canWrite: () -> Boolean,
-@@ -137 +168 @@ class AddressBookRepositoryImpl(
+@@ -137 +170 @@ class AddressBookRepositoryImpl(
 -        updateAB {
 +        updateAB(canWrite) {
-@@ -148 +179 @@ class AddressBookRepositoryImpl(
+@@ -148 +181 @@ class AddressBookRepositoryImpl(
 -    override fun updateContact(
 +    override suspend fun updateContact(
-@@ -152,0 +184 @@ class AddressBookRepositoryImpl(
+@@ -152,0 +186 @@ class AddressBookRepositoryImpl(
 +        canWrite: () -> Boolean,
-@@ -155 +187 @@ class AddressBookRepositoryImpl(
+@@ -155 +189 @@ class AddressBookRepositoryImpl(
 -        updateAB {
 +        updateAB(canWrite) {
-@@ -166,2 +198,2 @@ class AddressBookRepositoryImpl(
+@@ -166,2 +200,2 @@ class AddressBookRepositoryImpl(
 -    override fun deleteContact(contact: EnhancedABContact) =
 -        updateAB {
 +    override suspend fun deleteContact(contact: EnhancedABContact, canWrite: () -> Boolean) =
 +        updateAB(canWrite) {
-@@ -181,12 +213,3 @@ class AddressBookRepositoryImpl(
+@@ -181,12 +215,3 @@ class AddressBookRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    override fun delete() {
 -        scope.launch {
@@ -64370,7 +64456,7 @@ index c8f5b4cbd..b809db249 100644
 +    override suspend fun delete() {
 +        mutex.withLock {
 +            addressBookDataSource.deleteAll()
-@@ -196,12 +219,11 @@ class AddressBookRepositoryImpl(
+@@ -196,12 +221,15 @@ class AddressBookRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    private fun updateAB(block: suspend (AddressBookKey) -> Unit) {
 -        scope.launch {
@@ -64383,6 +64469,10 @@ index c8f5b4cbd..b809db249 100644
 -                    Twig.error(e) { "Unable to update Address Book" }
 -                }
 -            }
++    override suspend fun quarantineUnboundLegacyContacts() = mutex.withLock {
++        addressBookDataSource.quarantineUnboundLegacyContacts()
++    }
++
 +    private suspend fun updateAB(canWrite: () -> Boolean, block: suspend (AddressBookKey) -> Unit) {
 +        val token = walletWriteAccess.token()
 +        requireContactMutation(canWrite)
@@ -64394,14 +64484,14 @@ index c8f5b4cbd..b809db249 100644
 +                requireContactMutation(canWrite)
 +                block(key)
 +            }) { "Wallet changed before the contact could be saved" }
-@@ -211 +233,5 @@ class AddressBookRepositoryImpl(
+@@ -211 +239,5 @@ class AddressBookRepositoryImpl(
 -    private suspend fun getAddressBookKey(zashiAccount: ZodlAccount): AddressBookKey {
 +    private suspend fun getAddressBookKey(
 +        zashiAccount: ZodlAccount,
 +        token: Long,
 +        canWrite: () -> Boolean = { true },
 +    ): AddressBookKey {
-@@ -224 +250,4 @@ class AddressBookRepositoryImpl(
+@@ -224 +256,4 @@ class AddressBookRepositoryImpl(
 -            addressBookKeyStorageProvider.storeAddressBookKey(newKey)
 +            checkNotNull(walletWriteAccess.write(token) {
 +                requireContactMutation(canWrite)
@@ -79722,7 +79812,7 @@ index f4e6f63b7..abc8e79b7 100644
 +
 +sealed interface UpdateABContactTarget
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
-index cf8c8cf1c..fbc425117 100644
+index cf8c8cf1c..d79a20ee2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -79738,12 +79828,14 @@ index cf8c8cf1c..fbc425117 100644
 +    private val args: UpdateABContactTarget,
 @@ -47,0 +50 @@ class UpdateGenericABContactVM(
 +    private val sourceEntryId: String? = null,
-@@ -58 +60,0 @@ class UpdateGenericABContactVM(
+@@ -54,0 +58 @@ class UpdateGenericABContactVM(
++    private val pendingAddressClassification = MutableStateFlow<Any?>(null)
+@@ -58 +61,0 @@ class UpdateGenericABContactVM(
 -    private val isLoadingContact = MutableStateFlow(true)
-@@ -60,0 +63,2 @@ class UpdateGenericABContactVM(
+@@ -60,0 +64,2 @@ class UpdateGenericABContactVM(
 +    private val completionTitle = MutableStateFlow<StringResource?>(null)
 +    private val operationState = combine(refusedGiftCardLink.storageError, completionTitle, ::Pair)
-@@ -66,11 +70,10 @@ class UpdateGenericABContactVM(
+@@ -66,11 +71,10 @@ class UpdateGenericABContactVM(
 -        selectedBlockchain
 -            .map {
 -                PickerState(
@@ -79765,53 +79857,61 @@ index cf8c8cf1c..fbc425117 100644
 +                onClick = ::onBlockchainClick
 +            )
 +        }
-@@ -80 +83 @@ class UpdateGenericABContactVM(
+@@ -80 +84 @@ class UpdateGenericABContactVM(
 -            if (address.isEmpty()) null else validateZashiABContactAddress(address, contact)
 +            if (address.isEmpty() || contact == null) null else validateZashiABContactAddress(address, contact)
-@@ -89 +92,5 @@ class UpdateGenericABContactVM(
+@@ -89 +93,5 @@ class UpdateGenericABContactVM(
 -            if (address.isEmpty()) null else validateSwapABContactAddress(address, blockchain, contact)
 +            if (address.isEmpty() || contact == null) {
 +                null
 +            } else {
 +                validateSwapABContactAddress(address, blockchain, contact)
 +            }
-@@ -96 +103,2 @@ class UpdateGenericABContactVM(
+@@ -96 +104,2 @@ class UpdateGenericABContactVM(
 -            selectedBlockchain
 +            selectedBlockchain,
 +            originalContact,
-@@ -100 +108,2 @@ class UpdateGenericABContactVM(
+@@ -100 +109,2 @@ class UpdateGenericABContactVM(
 -            blockchain
 +            blockchain,
 +            contact,
-@@ -101,0 +111 @@ class UpdateGenericABContactVM(
+@@ -101,0 +112 @@ class UpdateGenericABContactVM(
 +            val keepsStoredChain = contact?.contact?.chain.equals(blockchain?.chainTicker, ignoreCase = true)
-@@ -105 +115,2 @@ class UpdateGenericABContactVM(
+@@ -105 +116,2 @@ class UpdateGenericABContactVM(
 -                    blockchain == null || blockchain == zcashBlockchain -> zashiValidation
 +                    blockchain == null -> zashiValidation
 +                    blockchain == zcashBlockchain && !keepsStoredChain -> zashiValidation
-@@ -171 +182 @@ class UpdateGenericABContactVM(
+@@ -171 +183 @@ class UpdateGenericABContactVM(
 -                    contactName.update { newValue }
 +                    if (canEditDraft()) contactName.update { newValue }
-@@ -201 +212,2 @@ class UpdateGenericABContactVM(
+@@ -182 +194,2 @@ class UpdateGenericABContactVM(
+-            selectedBlockchain
++            selectedBlockchain,
++            pendingAddressClassification,
+@@ -188 +201,2 @@ class UpdateGenericABContactVM(
+-            blockchain
++            blockchain,
++            classification,
+@@ -201 +215,2 @@ class UpdateGenericABContactVM(
 -                    address.error == null &&
-+                    contact != null && blockchain != null &&
++                    classification == null && contact != null && blockchain != null &&
 +                        address.error == null &&
-@@ -204 +216 @@ class UpdateGenericABContactVM(
+@@ -204 +219 @@ class UpdateGenericABContactVM(
 -                        contactName.value.isNotEmpty() &&
 +                        contactName.value.isNotBlank() &&
-@@ -213 +225 @@ class UpdateGenericABContactVM(
+@@ -213 +228 @@ class UpdateGenericABContactVM(
 -        isDeletingContact.map { isDeletingContact ->
 +        combine(isDeletingContact, originalContact) { isDeletingContact, contact ->
-@@ -215,0 +228 @@ class UpdateGenericABContactVM(
+@@ -215,0 +231 @@ class UpdateGenericABContactVM(
 +                isEnabled = contact != null,
-@@ -228 +241 @@ class UpdateGenericABContactVM(
+@@ -228 +244 @@ class UpdateGenericABContactVM(
 -            isLoadingContact,
 +            operationState,
-@@ -230 +243,2 @@ class UpdateGenericABContactVM(
+@@ -230 +246,2 @@ class UpdateGenericABContactVM(
 -        ) { address, name, saveButton, deleteButton, isLoadingContact, blockchainPicker ->
 +        ) { address, name, saveButton, deleteButton, (storageError, completed), blockchainPicker ->
 +            val canEdit = completed == null && !saveButton.isLoading && !deleteButton.isLoading
-@@ -233,6 +247,10 @@ class UpdateGenericABContactVM(
+@@ -233,6 +250,10 @@ class UpdateGenericABContactVM(
 -                title = stringRes(R.string.update_contact_title),
 -                walletAddress = address,
 -                contactName = name,
@@ -79828,7 +79928,7 @@ index cf8c8cf1c..fbc425117 100644
 +                    onClick = ::onBack,
 +                ),
 +                operationError = storageError.takeIf { completed == null },
-@@ -249,6 +267,21 @@ class UpdateGenericABContactVM(
+@@ -249,6 +270,21 @@ class UpdateGenericABContactVM(
 -            val contact = getContactByAddress(address = args.address, chain = args.chain)
 -            contactAddress.update { contact?.address.orEmpty() }
 -            contactName.update { contact?.name.orEmpty() }
@@ -79856,39 +79956,64 @@ index cf8c8cf1c..fbc425117 100644
 +            contactName.value = contact.name
 +            originalContact.value = contact
 +            selectedBlockchain.value = if (contact.contact.chain == null) zcashBlockchain else contact.blockchain
-@@ -257,0 +291,2 @@ class UpdateGenericABContactVM(
+@@ -257,0 +294,2 @@ class UpdateGenericABContactVM(
 +    private fun canEditDraft() = originalContact.value != null && !isUpdatingContact.value && !isDeletingContact.value
 +
-@@ -260,3 +295,6 @@ class UpdateGenericABContactVM(
+@@ -260,9 +298,20 @@ class UpdateGenericABContactVM(
 -            contactAddress.update { newValue.trim() }
 -
 -            val validation = validateZashiABContactAddress(newValue, originalContact.value)
+-            if (validation == ContactAddressValidationResult.Valid ||
+-                validation == ContactAddressValidationResult.NotUnique
+-            ) {
+-                selectedBlockchain.update { zcashBlockchain }
+-            } else if (selectedBlockchain.value == zcashBlockchain) {
+-                selectedBlockchain.update { null }
 +            if (!canEditDraft()) return@launch
 +            val address = newValue.trim()
 +            val contact = originalContact.value ?: return@launch
-+            contactAddress.update { address }
-+            val validation = validateZashiABContactAddress(address, contact)
-+            if (!canEditDraft() || contactAddress.value != address || originalContact.value !== contact) return@launch
-@@ -272 +310,3 @@ class UpdateGenericABContactVM(
++            val classification = Any()
++            pendingAddressClassification.value = classification
++            try {
++                contactAddress.value = address
++                val validation = validateZashiABContactAddress(address, contact)
++                if (pendingAddressClassification.value !== classification || originalContact.value !== contact) {
++                    return@launch
++                }
++                if (validation == ContactAddressValidationResult.Valid ||
++                    validation == ContactAddressValidationResult.NotUnique
++                ) {
++                    selectedBlockchain.update { zcashBlockchain }
++                } else if (selectedBlockchain.value == zcashBlockchain) {
++                    selectedBlockchain.update { null }
++                }
++            } finally {
++                pendingAddressClassification.compareAndSet(classification, null)
+@@ -272 +321,3 @@ class UpdateGenericABContactVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        if (!isUpdatingContact.value && !isDeletingContact.value) navigationRouter.backFrom(sourceEntryId)
 +    }
-@@ -280,0 +321,5 @@ class UpdateGenericABContactVM(
+@@ -277 +328,3 @@ class UpdateGenericABContactVM(
+-            if (isDeletingContact.value || isUpdatingContact.value || selectedBlockchain == null) return@launch
++            if (!canEditDraft() || selectedBlockchain == null || pendingAddressClassification.value != null) {
++                return@launch
++            }
+@@ -280,0 +334,5 @@ class UpdateGenericABContactVM(
 +                val chain = if (original.contact.chain.equals(selectedBlockchain.chainTicker, ignoreCase = true)) {
 +                    original.contact.chain
 +                } else {
 +                    selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
 +                }
-@@ -286 +331,2 @@ class UpdateGenericABContactVM(
+@@ -286 +344,2 @@ class UpdateGenericABContactVM(
 -                        chain = selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
 +                        chain = chain,
 +                        sourceEntryId = sourceEntryId,
-@@ -288,0 +335 @@ class UpdateGenericABContactVM(
+@@ -288,0 +348 @@ class UpdateGenericABContactVM(
 +                if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_saved))
-@@ -293,0 +341 @@ class UpdateGenericABContactVM(
+@@ -293,0 +354 @@ class UpdateGenericABContactVM(
 +        if (originalContact.value == null || isUpdatingContact.value || isDeletingContact.value) return
-@@ -322 +370,8 @@ class UpdateGenericABContactVM(
+@@ -322 +383,8 @@ class UpdateGenericABContactVM(
 -                deleteContact(it)
 +                val result = deleteContact(it, sourceEntryId)
 +                if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_deleted))
@@ -79898,16 +80023,16 @@ index cf8c8cf1c..fbc425117 100644
 +                    } else {
 +                        null
 +                    }
-@@ -330,0 +386,6 @@ class UpdateGenericABContactVM(
+@@ -330,0 +399,6 @@ class UpdateGenericABContactVM(
 +    private fun finishMutation(title: StringResource) {
 +        originalContact.value = null
 +        _dialogState.value = null
 +        completionTitle.value = title
 +    }
 +
-@@ -332,0 +394 @@ class UpdateGenericABContactVM(
+@@ -332,0 +407 @@ class UpdateGenericABContactVM(
 +            if (!canEditDraft()) return@launch
-@@ -334 +396 @@ class UpdateGenericABContactVM(
+@@ -334 +409 @@ class UpdateGenericABContactVM(
 -            if (result != null) {
 +            if (result != null && canEditDraft()) {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetProgressStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetProgressStore.kt
@@ -80217,7 +80342,7 @@ index d50537e7f..b25ce7683 100644
 +    val isPending: Boolean = false,
 +    val requiresRestart: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt
-index eb47e1885..5ca5860bd 100644
+index eb47e1885..d0af9d4d3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt
 @@ -3,2 +2,0 @@ package co.electriccoin.zcash.ui.screen.deletewallet
@@ -80320,7 +80445,7 @@ index eb47e1885..5ca5860bd 100644
 @@ -54 +94 @@ class ResetZashiUseCase(
 -            // do nothing
 +            // Wait for another confirmation.
-@@ -56 +96,30 @@ class ResetZashiUseCase(
+@@ -56 +96,33 @@ class ResetZashiUseCase(
 -            // do nothing
 +            // Wait for another confirmation.
 +        } finally {
@@ -80350,11 +80475,14 @@ index eb47e1885..5ca5860bd 100644
 +                addressBookRepository.delete()
 +                metadataRepository.delete()
 +                progressStore.store(ResetStage.ERASE_SDK)
++            } else {
++                // A device-wide legacy book has no evidence that binds it to the next wallet.
++                addressBookRepository.quarantineUnboundLegacyContacts()
 +            }
 +            true
-@@ -57,0 +127 @@ class ResetZashiUseCase(
+@@ -57,0 +130 @@ class ResetZashiUseCase(
 +        check(prepared == true) { "Timed out preparing wallet reset" }
-@@ -72,23 +141,0 @@ class ResetZashiUseCase(
+@@ -72,23 +144,0 @@ class ResetZashiUseCase(
 -    /**
 -     * Waits for a synchronizer to close, bounded by [CLOSE_SYNCHRONIZER_TIMEOUT]. A latched seed
 -     * mismatch ([WalletCoordinator.isSeedMismatch]) keeps [SynchronizerProvider.getSynchronizer]'s
@@ -80378,7 +80506,7 @@ index eb47e1885..5ca5860bd 100644
 -        walletCoordinator.deleteSdkDataFlow().first()
 -    }
 -
-@@ -96,7 +143,4 @@ class ResetZashiUseCase(
+@@ -96,7 +146,4 @@ class ResetZashiUseCase(
 -        standardPreferenceProvider().clearPreferences()
 -        encryptedPreferenceProvider().clearPreferences()
 -        encryptedPreferenceProvider.purgeQuarantine()
@@ -80390,7 +80518,7 @@ index eb47e1885..5ca5860bd 100644
 +        check(encryptedPreferenceProvider.purgeQuarantine()) { "Could not remove encrypted preference quarantine" }
 +        check(encryptedPreferences.clearPreferences()) { "Could not clear encrypted wallet preferences" }
 +        check(standardPreferenceProvider().clearPreferences()) { "Could not clear wallet settings" }
-@@ -106 +150 @@ class ResetZashiUseCase(
+@@ -106 +153 @@ class ResetZashiUseCase(
 -        private val CLOSE_SYNCHRONIZER_TIMEOUT = 5.seconds
 +        private val PREPARE_RESET_TIMEOUT = 30.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt
@@ -107781,7 +107909,7 @@ index 000000000..7a53034e0
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
-index aa5a81f8c..d41f6e81c 100644
+index aa5a81f8c..0852297e5 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/MetadataDataSourceFileTest.kt
 @@ -3,0 +4,6 @@ import android.content.Context
@@ -108813,29 +108941,29 @@ index aa5a81f8c..d41f6e81c 100644
 @@ -95 +1083 @@ class MetadataDataSourceFileTest {
 -            assertEquals(expected, dataSource().observe(key).first { it != null })
 +            assertEquals(expected, dataSource().observeContent(key).first { it != null })
-@@ -99,6 +1087,5 @@ class MetadataDataSourceFileTest {
+@@ -99,10 +1087,5 @@ class MetadataDataSourceFileTest {
 -    fun anUndecodableCanonicalFileIsSetAsideThenAFreshOneIsWrittenAndTheOldOneMergedBack() =
 -        runTest {
 -            val otherKey = metadataKey(9)
 -            write(canonicalName, metadata(lastUpdated = 1, read = listOf("old")), otherKey)
 -            val dataSource = dataSource()
 -            val emitted = collectEmissions(dataSource, key)
+-
+-            assertEquals(listOf(emptyList()), emitted.map { it?.accountMetadata?.read })
+-            val setAsideName = fileNames().single()
+-            assertTrue(setAsideName.startsWith("$canonicalName.undecodable-"))
 +    fun quarantinedMetadataRemainsUnavailableUntilACompatibleKeyRecoversIt() = runTest {
 +        val otherKey = metadataKey(9)
 +        val original = metadata(lastUpdated = 1, annotations = listOf(note("tx", "original note", 1)))
 +        write(canonicalName, original, otherKey)
 +        val source = dataSource()
-@@ -106,3 +1093,3 @@ class MetadataDataSourceFileTest {
--            assertEquals(listOf(emptyList()), emitted.map { it?.accountMetadata?.read })
--            val setAsideName = fileNames().single()
--            assertTrue(setAsideName.startsWith("$canonicalName.undecodable-"))
+@@ -110,2 +1093,3 @@ class MetadataDataSourceFileTest {
+-            dataSource.markTxMemoAsRead("new", key)
+-            runCurrent()
 +        assertIs<MetadataObservation.Unavailable>(source.observe(key).first { it != null })
 +        val setAsideName = fileNames().single()
 +        assertTrue(setAsideName.startsWith("$canonicalName.undecodable-"))
-@@ -110,6 +1097,5 @@ class MetadataDataSourceFileTest {
--            dataSource.markTxMemoAsRead("new", key)
--            runCurrent()
--
+@@ -113,3 +1097,5 @@ class MetadataDataSourceFileTest {
 -            assertEquals(listOf(listOf("new")), emitted.drop(1).map { it?.accountMetadata?.read })
 -            assertEquals(listOf(canonicalName, setAsideName), fileNames())
 -            assertEquals(listOf("new"), read(canonicalName).accountMetadata.read)
@@ -108981,7 +109109,7 @@ index aa5a81f8c..d41f6e81c 100644
 -                amountOutFormatted = BigDecimal.TEN,
 +                amountOutFormatted = BigDecimal.ONE,
 +                executedAmountOut = BigDecimal.TEN,
-@@ -219,0 +1308,45 @@ class MetadataDataSourceFileTest {
+@@ -219,0 +1308,82 @@ class MetadataDataSourceFileTest {
 +    @Test
 +    fun restartedStorageKeepsReviewedIdentityAndRejectsStaleStatus() = runTest {
 +        val reviewedIdentity = "synthetic-reviewed-identity"
@@ -109027,26 +109155,64 @@ index aa5a81f8c..d41f6e81c 100644
 +        assertEquals(saved, storedSwaps().swapIds.single())
 +    }
 +
-@@ -253 +1386 @@ class MetadataDataSourceFileTest {
++    @Test
++    fun sparseSuccessDoesNotPromoteAnInProgressAmountToSettledOutput() = runTest {
++        val initial = dataSource()
++        assertTrue(markSwap(initial, "near", SwapMode.EXACT_OUTPUT))
++        val intermediate = BigDecimal("0.25")
++
++        suspend fun refresh(source: MetadataDataSourceImpl, status: SwapStatus, seconds: Long, amount: BigDecimal?) =
++            requireNotNull(source.updateSwap(
++                depositAddress = "deposit",
++                amountOutFormatted = BigDecimal.ONE,
++                executedAmountOut = amount,
++                status = status,
++                mode = SwapMode.EXACT_OUTPUT,
++                origin = swapAsset("zec", "zec"),
++                destination = swapAsset("usdc", "near"),
++                key = key,
++                statusUpdatedAt = kotlin.time.Instant.fromEpochSeconds(seconds),
++            ))
++
++        assertEquals(intermediate, refresh(initial, SwapStatus.PROCESSING, 10, intermediate).executedAmountOut)
++        val processingFile = read(canonicalName)
++        val restarted = dataSource()
++        val sparse = refresh(restarted, SwapStatus.SUCCESS, 11, null)
++        assertEquals(SwapStatus.SUCCESS, sparse.status)
++        assertEquals(BigDecimal.ONE, sparse.quotedAmountOut)
++        assertNull(sparse.executedAmountOut)
++        assertNull(storedSwaps().swapIds.single().executedAmountOut)
++        write(legacyName, processingFile, metadataKey(1))
++        val reopened = assertNotNull(repository(metadataProvider).getSwapMetadata("deposit"))
++        assertEquals(SwapStatus.SUCCESS, reopened.status)
++        assertNull(reopened.executedAmountOut)
++
++        val settled = BigDecimal("0.80")
++        assertEquals(settled, refresh(restarted, SwapStatus.SUCCESS, 12, settled).executedAmountOut)
++        assertEquals(settled, refresh(dataSource(), SwapStatus.SUCCESS, 13, null).executedAmountOut)
++    }
++
+@@ -253 +1423 @@ class MetadataDataSourceFileTest {
 -            dataSource().observe(key).first { it != null }
 +            dataSource().observeContent(key).first { it != null }
-@@ -259 +1392,5 @@ class MetadataDataSourceFileTest {
+@@ -259 +1429,5 @@ class MetadataDataSourceFileTest {
 -    private fun TestScope.dataSource() =
 +    private fun TestScope.dataSource(
 +        provider: MetadataProviderImpl = metadataProvider,
 +        ownership: WalletWriteAccess = WalletWriteAccess(),
 +        storage: MetadataStorageProvider = storageProvider,
 +    ) =
-@@ -261,2 +1398,2 @@ class MetadataDataSourceFileTest {
+@@ -261,2 +1435,2 @@ class MetadataDataSourceFileTest {
 -            metadataStorageProvider = storageProvider,
 -            metadataProvider = metadataProvider,
 +            metadataStorageProvider = storage,
 +            metadataProvider = provider,
-@@ -264 +1401,2 @@ class MetadataDataSourceFileTest {
+@@ -264 +1438,24 @@ class MetadataDataSourceFileTest {
 -            ioDispatcher = StandardTestDispatcher(testScheduler)
 +            ioDispatcher = StandardTestDispatcher(testScheduler),
 +            walletWriteAccess = ownership
-@@ -266,0 +1405,75 @@ class MetadataDataSourceFileTest {
++        )
++
 +    private fun TestScope.repository(
 +        provider: MetadataProviderImpl,
 +        ownership: WalletWriteAccess = WalletWriteAccess(),
@@ -109067,7 +109233,7 @@ index aa5a81f8c..d41f6e81c 100644
 +            simpleSwapAssetProvider = simpleSwapAssetProvider,
 +            walletWriteAccess = ownership,
 +            scope = backgroundScope,
-+        )
+@@ -265,0 +1463,53 @@ class MetadataDataSourceFileTest {
 +    }
 +
 +    private fun fundingQuote(
@@ -109121,11 +109287,10 @@ index aa5a81f8c..d41f6e81c 100644
 +            }
 +        )
 +    }
-+
-@@ -274 +1487 @@ class MetadataDataSourceFileTest {
+@@ -274 +1524 @@ class MetadataDataSourceFileTest {
 -            dataSource.observe(key).drop(1).collect { emitted += it }
 +            dataSource.observeContent(key).drop(1).collect { emitted += it }
-@@ -280 +1493,8 @@ class MetadataDataSourceFileTest {
+@@ -280 +1530,8 @@ class MetadataDataSourceFileTest {
 -    private suspend fun markSwap(dataSource: MetadataDataSourceImpl, provider: String, mode: SwapMode) =
 +    private suspend fun markSwap(
 +        dataSource: MetadataDataSourceImpl,
@@ -109135,15 +109300,15 @@ index aa5a81f8c..d41f6e81c 100644
 +        signedQuoteEvidence: NearSignedQuoteEvidence? = null,
 +        depositAddress: String = "deposit",
 +    ) =
-@@ -282 +1502 @@ class MetadataDataSourceFileTest {
+@@ -282 +1539 @@ class MetadataDataSourceFileTest {
 -            depositAddress = "deposit",
 +            depositAddress = depositAddress,
-@@ -291 +1511,3 @@ class MetadataDataSourceFileTest {
+@@ -291 +1548,3 @@ class MetadataDataSourceFileTest {
 -            key = key
 +            key = key,
 +            reviewedIdentity = reviewedIdentity,
 +            signedQuoteEvidence = signedQuoteEvidence,
-@@ -309,3 +1531,5 @@ class MetadataDataSourceFileTest {
+@@ -309,3 +1568,5 @@ class MetadataDataSourceFileTest {
 -            mockk<SimpleSwapAsset> {
 -                every { tokenTicker } returns token
 -                every { chainTicker } returns chain
@@ -109152,7 +109317,7 @@ index aa5a81f8c..d41f6e81c 100644
 +                ZecSimpleSwapAsset(token, asset.tokenName, asset.tokenIcon, asset.blockchain)
 +            } else {
 +                SwapAssetTestFixture.simpleAsset(token, chain)
-@@ -344,0 +1569,11 @@ class MetadataDataSourceFileTest {
+@@ -344,0 +1606,11 @@ class MetadataDataSourceFileTest {
 +    private suspend fun ProcessSwapTransactionUseCase.reserveWithoutBroadcast(
 +        proposal: SwapTransactionProposal,
 +        validate: () -> Unit = {},
@@ -133500,7 +133665,7 @@ index 000000000..cb7d1393f
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
-index 514e2b2bc..217249a1d 100644
+index 514e2b2bc..8b7cd6d75 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.contact
@@ -133568,7 +133733,7 @@ index 514e2b2bc..217249a1d 100644
 +        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
 +    }
 +
-@@ -124 +170,120 @@ class ContactGiftCardLinkRefusalTest {
+@@ -124 +170,146 @@ class ContactGiftCardLinkRefusalTest {
 -                mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any(), any()) } returns existing }
 +                mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
 +            val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), getContact)
@@ -133683,6 +133848,32 @@ index 514e2b2bc..217249a1d 100644
 +    }
 +
 +    @Test
++    fun aQueuedSaveWaitsForTheCurrentAddressToBeClassified() = runTest {
++        val address = "synthetic-external-recipient"
++        val classification = CompletableDeferred<ContactAddressValidationResult>()
++        coEvery { validateZashiAddress(address, existing) } coAnswers { classification.await() }
++        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
++        val update = mockk<UpdateABContactUseCase>(relaxed = true)
++        val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), lookup, update)
++        val state = observe(vm.state)
++        state().contactName.onValueChange("Renamed")
++        runCurrent()
++        val formerSave = state().positiveButton
++        assertTrue(formerSave.isEnabled)
++
++        state().walletAddress.onValueChange(address)
++        formerSave.onClick()
++        runCurrent()
++        assertFalse(state().positiveButton.isEnabled)
++        coVerify(exactly = 0) { update(any(), any(), any(), any()) }
++
++        classification.complete(ContactAddressValidationResult.Invalid)
++        runCurrent()
++        assertTrue(state().chain?.isEnabled == true)
++        assertFalse(state().positiveButton.isEnabled)
++    }
++
++    @Test
 +    fun addingAContactWaitsForStorageAndCanRetryTheSameFormAfterFailure() =
 +        runTest {
 +            val allowWrite = CompletableDeferred<Unit>()
@@ -133690,31 +133881,31 @@ index 514e2b2bc..217249a1d 100644
 +                allowWrite.await()
 +                throw IOException("Synthetic contact write failure")
 +            }
-@@ -126 +291,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -126 +317,2 @@ class ContactGiftCardLinkRefusalTest {
 -                UpdateGenericABContactVM(
 +                AddGenericABContactVM(
 +                    args = AddGenericABContactArgs(address = null),
-@@ -128 +294,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -128 +320,2 @@ class ContactGiftCardLinkRefusalTest {
 -                    args = UpdateGenericABContactArgs(address = existing.address, chain = null),
 +                    validateZashiABContactAddress = validateZashiAddress,
 +                    validateSwapABContactAddress = validateSwapAddress,
-@@ -130,3 +297 @@ class ContactGiftCardLinkRefusalTest {
+@@ -130,3 +323 @@ class ContactGiftCardLinkRefusalTest {
 -                    updateContact = UpdateABContactUseCase(addressBookRepository, navigationRouter),
 -                    deleteContact = mockk<DeleteABContactUseCase>(relaxed = true),
 -                    getContactByAddress = getContact,
 +                    saveABContact = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider),
-@@ -134,3 +299 @@ class ContactGiftCardLinkRefusalTest {
+@@ -134,3 +325 @@ class ContactGiftCardLinkRefusalTest {
 -                    navigateToSelectSwapBlockchain = mockk<NavigateToSelectSwapBlockchainUseCase>(relaxed = true),
 -                    validateZashiABContactAddress = validateZashiAddress,
 -                    validateSwapABContactAddress = validateSwapAddress
 +                    navigateToSelectSwapBlockchain = mockk(relaxed = true)
-@@ -139 +302,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -139 +328,2 @@ class ContactGiftCardLinkRefusalTest {
 -            state().walletAddress.onValueChange(GiftCardSecretFixture.LINK)
 +            state().walletAddress.onValueChange("synthetic-destination")
 +            state().contactName.onValueChange("Synthetic")
-@@ -141 +304,0 @@ class ContactGiftCardLinkRefusalTest {
+@@ -141 +330,0 @@ class ContactGiftCardLinkRefusalTest {
 -
-@@ -145,2 +308,15 @@ class ContactGiftCardLinkRefusalTest {
+@@ -145,2 +334,15 @@ class ContactGiftCardLinkRefusalTest {
 -            assertRefused(state())
 -            verify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
 +            assertTrue(state().positiveButton.isLoading)
@@ -133732,7 +133923,7 @@ index 514e2b2bc..217249a1d 100644
 +            state().positiveButton.onClick()
 +            runCurrent()
 +            verify(exactly = 1) { navigationRouter.back() }
-@@ -155,0 +332,21 @@ class ContactGiftCardLinkRefusalTest {
+@@ -155,0 +358,21 @@ class ContactGiftCardLinkRefusalTest {
 +    private fun editor(
 +        args: UpdateABContactTarget,
 +        lookup: GetABContactByIdUseCase,
@@ -133851,10 +134042,10 @@ index 000000000..a863df9a5
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletReviewProbesTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletReviewProbesTest.kt
 new file mode 100644
-index 000000000..664c9dd2f
+index 000000000..b162d029c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletReviewProbesTest.kt
-@@ -0,0 +1,297 @@
+@@ -0,0 +1,334 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.content.Context
@@ -133864,6 +134055,8 @@ index 000000000..664c9dd2f
 +import co.electriccoin.zcash.spackle.getInternalCacheDirSuspend
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.datasource.AddressBookDataSourceImpl
++import co.electriccoin.zcash.ui.common.model.AddressBook
++import co.electriccoin.zcash.ui.common.model.AddressBookContact
 +import co.electriccoin.zcash.ui.common.provider.AddressBookKeyStorageProvider
 +import co.electriccoin.zcash.ui.common.provider.AddressBookProviderImpl
 +import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProviderImpl
@@ -133888,6 +134081,8 @@ index 000000000..664c9dd2f
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.awaitCancellation
 +import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.flow.filterNotNull
++import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.launch
 +import kotlinx.coroutines.runBlocking
 +import kotlinx.coroutines.withTimeout
@@ -133901,6 +134096,7 @@ index 000000000..664c9dd2f
 +import kotlin.test.assertNull
 +import kotlin.test.assertTrue
 +import kotlin.time.Duration.Companion.seconds
++import kotlin.time.Instant
 +
 +class ResetWalletReviewProbesTest {
 +    @get:Rule val directory = TemporaryFolder()
@@ -134015,6 +134211,38 @@ index 000000000..664c9dd2f
 +        listOf(first, current, temporary, legacy).forEach { assertFalse(it.exists(), it.name) }
 +        assertEquals("keep", unrelated.readText())
 +        coVerify(exactly = 2) { fixture.sdkData() }
++    }
++
++    @Test
++    fun walletlessRetentionKeepsEncryptedContactsWithoutImportingUnboundLegacyContacts() = runBlocking {
++        val fixture = Fixture()
++        val storage = fixture.addressBookStorage()
++        val source = addressBookSource(storage)
++        val original = addressBookKey(1)
++        val successor = addressBookKey(2)
++        source.saveContact("Original", "synthetic-original-contact", null, original)
++        val legacy = storage.getLegacyUnencryptedStorageTarget()
++        val updated = Instant.fromEpochMilliseconds(123)
++        val book = AddressBook(
++            lastUpdated = updated,
++            contacts = listOf(AddressBookContact("Legacy", "synthetic-legacy-contact", updated, null)),
++        )
++        legacy.outputStream().use { AddressBookSerializer().serializeAddressBook(it, book) }
++        val repository = fixture.contactRepository(source)
++
++        fixture.newReset(repository)(keepFiles = true)
++
++        val quarantined = requireNotNull(legacy.parentFile).listFiles().orEmpty()
++            .single { it.name.startsWith("address_book-unbound-") }
++        assertFalse(legacy.exists())
++        assertEquals(book, quarantined.inputStream().use(AddressBookSerializer()::deserializeAddressBook))
++        assertTrue(source.observe(successor).filterNotNull().first().contacts.isEmpty())
++        assertEquals("Original", source.observe(original).filterNotNull().first().contacts.single().name)
++        assertFalse(storage.getStorageTarget(successor).exists())
++
++        fixture.newReset(repository)(keepFiles = false)
++        assertFalse(quarantined.exists())
++        assertFalse(storage.getStorageTarget(original).exists())
 +    }
 +
 +    @Test

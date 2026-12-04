@@ -280,6 +280,32 @@ class ContactGiftCardLinkRefusalTest {
     }
 
     @Test
+    fun aQueuedSaveWaitsForTheCurrentAddressToBeClassified() = runTest {
+        val address = "synthetic-external-recipient"
+        val classification = CompletableDeferred<ContactAddressValidationResult>()
+        coEvery { validateZashiAddress(address, existing) } coAnswers { classification.await() }
+        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
+        val update = mockk<UpdateABContactUseCase>(relaxed = true)
+        val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), lookup, update)
+        val state = observe(vm.state)
+        state().contactName.onValueChange("Renamed")
+        runCurrent()
+        val formerSave = state().positiveButton
+        assertTrue(formerSave.isEnabled)
+
+        state().walletAddress.onValueChange(address)
+        formerSave.onClick()
+        runCurrent()
+        assertFalse(state().positiveButton.isEnabled)
+        coVerify(exactly = 0) { update(any(), any(), any(), any()) }
+
+        classification.complete(ContactAddressValidationResult.Invalid)
+        runCurrent()
+        assertTrue(state().chain?.isEnabled == true)
+        assertFalse(state().positiveButton.isEnabled)
+    }
+
+    @Test
     fun addingAContactWaitsForStorageAndCanRetryTheSameFormAfterFailure() =
         runTest {
             val allowWrite = CompletableDeferred<Unit>()

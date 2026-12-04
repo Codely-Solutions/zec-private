@@ -713,6 +713,24 @@ class MigrationDriveOnceForegroundTest {
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationBroadcastJournalTest {
     @Test
+    fun explicitReplanWaitsForTheJournalToBeCleared() = runTest {
+        val owner = "synthetic-retired-migration"
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        val pending = mockk<PendingMigrationTorFailureStorageProvider> {
+            coEvery { writeRecovery(owner, null) } throws IOException("Synthetic journal write failure")
+        }
+        val drive = torDrive(mockk(), mockk(), pending, notifier)
+
+        assertFailsWith<IOException> { drive.recordRetiredPlan(owner, requireDurableClear = true) }
+        verify(exactly = 0) { notifier.cancelTorFailure(owner) }
+
+        coEvery { pending.writeRecovery(owner, null) } returns Unit
+        drive.recordRetiredPlan(owner, requireDurableClear = true)
+        coVerify(exactly = 2) { pending.writeRecovery(owner, null) }
+        verify(exactly = 1) { notifier.cancelTorFailure(owner) }
+    }
+
+    @Test
     fun aTerminalTorFailureHoldsTheScheduledBroadcastAndAnAdmittedCrossingKeepsItsRoute() = runTest {
         val txId = TransactionId.new(ByteArray(32))
         val sync = mockk<Synchronizer>(relaxed = true) {
