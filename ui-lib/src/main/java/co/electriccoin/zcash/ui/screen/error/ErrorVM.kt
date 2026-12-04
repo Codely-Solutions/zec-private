@@ -59,6 +59,7 @@ class ErrorVM(
     }
 
     private fun onBack() {
+        if (reportDismissed) return
         reportDismissed = true
         navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
     }
@@ -152,7 +153,8 @@ class ErrorVM(
     ): (() -> Boolean)? {
         val ownsWallet = walletOwner ?: return null
         return {
-            access.permits(grant) && ownsWallet() && route?.let(navigateToErrorBottom::argsFor) === args &&
+            if (reportDismissed) false
+            else access.permits(grant) && ownsWallet() && route?.let(navigateToErrorBottom::argsFor) === args &&
                 navigationRouter.isForegroundAtEntry(entryId)
         }
     }
@@ -358,7 +360,9 @@ class ErrorVM(
     private fun sendReportClick(exception: Exception) = shareReport { sendEmailUseCase(exception, it) }
 
     private fun openActivity() {
-        navigationRouter.stageResultFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
+        navigationRouter.stageResultFrom(sourceEntryId, {
+            !reportDismissed && navigationRouter.isForegroundAtEntry(sourceEntryId)
+        }) {
             NavigationCommand.ReplaceAll(listOf(ActivityHistoryArgs))
         }
     }

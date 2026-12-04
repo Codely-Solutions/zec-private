@@ -82,6 +82,7 @@ class SyncErrorVM(
             )
 
     private fun onBack() {
+        if (reportDismissed) return
         reportDismissed = true
         navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
     }
@@ -141,7 +142,7 @@ class SyncErrorVM(
         val engine = recoveryEngine ?: return
         val origin = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed } ?: return
         val ownsVisit = {
-            mayRecover() && route?.let(errorOwner::argsFor) === args &&
+            !reportDismissed && mayRecover() && route?.let(errorOwner::argsFor) === args &&
                 navigationRouter.isAtActivation(origin, continuousForeground = true)
         }
         if (ownsVisit() && matchesRecovery(engine, synchronizerProvider.currentEngineFailure) &&
@@ -192,7 +193,9 @@ class SyncErrorVM(
             errorOwner.isSyncError(failure.failure)
 
     private fun openTrafficSettings(destination: Any) =
-        navigationRouter.forwardFrom(sourceEntryId, { navigationRouter.isForegroundAtEntry(sourceEntryId) }) {
+        navigationRouter.forwardFrom(sourceEntryId, {
+            !reportDismissed && navigationRouter.isForegroundAtEntry(sourceEntryId)
+        }) {
             destination
         }
 

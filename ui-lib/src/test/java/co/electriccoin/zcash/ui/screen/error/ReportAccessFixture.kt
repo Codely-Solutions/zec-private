@@ -6,4 +6,5 @@ import io.mockk.mockk
 
 internal fun noReportAccess() = mockk<WalletReportAccess> {
     every { bind(any(), any()) } returns { { false } }
+    every { captureWalletOwner() } returns { false }
 }

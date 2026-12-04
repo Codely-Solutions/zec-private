@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.exception.TransactionEncoderException
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtEntry
+import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
 import co.electriccoin.zcash.ui.common.datasource.ExactOutputSwapTransactionProposal
@@ -145,7 +147,15 @@ class TransactionProgressVM(
         )
     }
 
-    private fun onOpenActivity() = navigationRouter.replaceAll(ActivityHistoryArgs)
+    private fun onOpenActivity() {
+        if (reportDismissed) return
+        reportDismissed = true
+        stageActivity()
+    }
+
+    private fun stageActivity() {
+        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.ReplaceAll(listOf(ActivityHistoryArgs)) }
+    }
 
     private fun createFundsStuckState(result: SubmitResult.Partial): TransactionProgressState =
         TransactionProgressState(
@@ -478,12 +488,14 @@ class TransactionProgressVM(
     }
 
     private fun canUseOutcome(): Boolean =
-        navigationRouter.isAtEntry(sourceEntryId) &&
+        !reportDismissed && navigationRouter.isAtEntry(sourceEntryId) &&
             (progressArgs == null || submissionProgress?.canShow(progressArgs.submissionId) == true)
 
     private fun onCloseClick() {
+        if (reportDismissed) return
+        val ownsOutcome = canUseOutcome()
         reportDismissed = true
-        if (canUseOutcome()) viewTransactionsAfterSuccessfulProposal(sourceEntryId) else onOpenActivity()
+        if (ownsOutcome) viewTransactionsAfterSuccessfulProposal(sourceEntryId) else stageActivity()
     }
 
     private fun onViewTransactionDetailClick(txId: String) {

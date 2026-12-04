@@ -8,6 +8,7 @@ import co.electriccoin.lightwallet.client.model.ResponseException
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
@@ -40,7 +41,6 @@ import io.mockk.coVerify
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -219,6 +219,40 @@ class ErrorReportHandoffTest {
     }
 
     @Test
+    fun queuedBackOwnsTheErrorVisitBeforeAnotherActionCanReplaceIt() {
+        val entryId = "error-visit"
+        val pending = PendingNavigation()
+        val router = mockk<NavigationRouter> {
+            every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry(entryId, null))
+            every { pendingNavigation } returns pending
+        }
+        val uncertain = SubmitResult.GrpcFailure(
+            emptyList(), reason = SubmitResult.GrpcFailure.Reason.SDK_STATE_UNCERTAIN,
+        )
+        val error = ErrorVM(
+            ErrorArgs.ShieldingError(uncertain),
+            mockk(), router, mockk(), mockk(), noReportAccess(), sourceEntryId = entryId,
+        )
+        val sync = SyncErrorVM(
+            ErrorArgs.SyncError(SynchronizerError.Setup(null)), router, mockk(), mockk(),
+            mockk<IsTorEnabledUseCase> { every { observe() } returns flowOf(false) },
+            mockk(), noReportAccess(), WalletTransportAccess(), sourceEntryId = entryId,
+        )
+        try {
+            error.state.value.onBack()
+            error.state.value.positive.onClick()
+            assertEquals(NavigationCommand.Back, pending.commands.value[entryId]?.buildCommand?.invoke())
+            pending.removeFor(entryId)
+            sync.state.value.onBack()
+            sync.state.value.switchServer.onClick()
+            assertEquals(NavigationCommand.Back, pending.commands.value[entryId]?.buildCommand?.invoke())
+        } finally {
+            sync.viewModelScope.cancel()
+            error.viewModelScope.cancel()
+        }
+    }
+
+    @Test
     fun shieldingTimeoutKeepsItsSpecificExplanationAndReport() {
         val pending = SubmitResult.GrpcFailure(emptyList(), reason = SubmitResult.GrpcFailure.Reason.TIMEOUT)
         val state = ErrorVM(
@@ -288,11 +322,10 @@ class ErrorReportHandoffTest {
         val application = RuntimeEnvironment.getApplication()
         val session = AppAccessSession().apply { unlock() }
         val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("error", null))
-        val resetNavigation = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        val pending = PendingNavigation()
         val router = mockk<NavigationRouter> {
             every { activeEntry } returns entry
-            every { pendingNavigation } returns null
-            every { custom(capture(resetNavigation)) } returns Unit
+            every { pendingNavigation } returns pending
         }
         val accounts = mockk<AccountDataSource> { every { selectedAccount } returns MutableStateFlow(null) }
         val writeAccess = WalletWriteAccess()
@@ -305,6 +338,7 @@ class ErrorReportHandoffTest {
         val route = owner.stage(args)
         val vm = ErrorVM(
             args, owner, router, SendEmailUseCase(application, diagnostics, mockk()), mockk(), reportAccess, route,
+            sourceEntryId = "error",
         )
         try {
             fun bind() = requireNotNull(
@@ -329,11 +363,11 @@ class ErrorReportHandoffTest {
             entry.value = ActiveNavigationEntry("other", null)
             fresh.onClick()
             freshReset()
-            assertFalse(resetNavigation.isCaptured)
+            assertTrue(pending.commands.value.isEmpty())
             assertNull(shadowOf(application).nextStartedActivity)
             entry.value = ActiveNavigationEntry("error", null)
             freshReset()
-            val resetReview = assertIs<NavigationCommand.ForEntry>(resetNavigation.captured(null))
+            val resetReview = requireNotNull(pending.commands.value["error"])
             assertEquals("error", resetReview.sourceEntryId)
             assertTrue(resetReview.isStillAllowed())
             val replacement = assertIs<NavigationCommand.Replace>(resetReview.buildCommand())
@@ -344,10 +378,15 @@ class ErrorReportHandoffTest {
             assertEquals(Intent.ACTION_CHOOSER, chooser.action)
             val draft = requireNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
             assertEquals("", draft.getStringExtra(Intent.EXTRA_TEXT))
+            vm.state.value.onBack()
+            val close = requireNotNull(pending.commands.value["error"])
+            freshReset()
             writeAccess.beginReset()
             assertFalse(resetReview.isStillAllowed())
             freshReset()
-            verify(exactly = 1) { router.custom(any()) }
+            assertTrue(close.isStillAllowed())
+            assertTrue(close === pending.commands.value["error"])
+            assertEquals(NavigationCommand.Back, close.buildCommand())
             fresh.onClick()
             assertNull(shadowOf(application).nextStartedActivity)
             coVerify(exactly = 0) { diagnostics() }

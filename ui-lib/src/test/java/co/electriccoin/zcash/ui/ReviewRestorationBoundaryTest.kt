@@ -97,12 +97,17 @@ class ReviewRestorationBoundaryTest {
                 zashiSpendingKeyDataSource = mockk(),
                 processSwapTransaction = mockk()
             )
-            val router = mockk<NavigationRouter>(relaxed = true)
+            val progressEntry = assertNotNull(restored.currentBackStackEntry).id
+            val pending = PendingNavigation()
+            val router = mockk<NavigationRouter>(relaxed = true) {
+                every { pendingNavigation } returns pending
+            }
             val vm = TransactionProgressVM(
                 ObserveProposalUseCase(mockk(), mockk(), repository, accounts),
                 ObserveTransactionSubmitStateUseCase(mockk(), mockk(), repository, accounts),
                 mockk(), mockk(), mockk(), mockk(), mockk(), router,
                 co.electriccoin.zcash.ui.screen.error.noReportAccess(),
+                sourceEntryId = progressEntry,
             )
             store.put("progress", vm)
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect {} }
@@ -110,8 +115,11 @@ class ReviewRestorationBoundaryTest {
             assertNull(repository.transactionProposal.value)
             val recovery = assertNotNull(vm.state.value)
             assertNotNull(recovery.primaryButton).onClick()
+            val queued = assertNotNull(pending.commands.value[progressEntry])
             recovery.onBack()
-            verify(exactly = 2) { router.replaceAll(ActivityHistoryArgs) }
+            assertSame(queued, pending.commands.value[progressEntry])
+            assertEquals(NavigationCommand.ReplaceAll(listOf(ActivityHistoryArgs)), queued.buildCommand())
+            verify(exactly = 0) { router.replaceAll(ActivityHistoryArgs) }
         } finally {
             store.clear()
             Dispatchers.resetMain()
