@@ -15,10 +15,8 @@ import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
-import co.electriccoin.zcash.ui.design.util.Ellipsize
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.screen.qrcode.ext.fromReceiveAddressType
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
@@ -47,11 +45,6 @@ class QrCodeVM(
                 } else {
                     QrCodeState.Prepared(
                         walletAddress = walletAddress,
-                        formatterAddress =
-                            stringResByAddress(
-                                walletAddress.address,
-                                if (walletAddress is WalletAddress.Transparent) Ellipsize.NONE else Ellipsize.MIDDLE
-                            ),
                         onAddressCopy = { address -> onAddressCopyClick(address) },
                         onQrCodeShare = {
                             viewModelScope.launch {

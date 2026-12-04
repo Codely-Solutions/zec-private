@@ -38,7 +38,7 @@ class ReceiveViewTestSetup(
                                             title = stringRes("Zodl"),
                                             subtitle =
                                                 styledStringResource(
-                                                    "${WalletAddressFixture.UNIFIED_ADDRESS_STRING.take(20)}...",
+                                                    WalletAddressFixture.UNIFIED_ADDRESS_STRING,
                                                 ),
                                             isShielded = true,
                                             onCopyClicked = {},

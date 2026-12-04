@@ -2376,7 +2376,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..b084d7fed 100644
+index ec56161b5..30fe70e24 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -2413,14 +2413,15 @@ index ec56161b5..b084d7fed 100644
 -ANDROIDX_CAMERA_VERSION=1.5.3
 -ANDROIDX_COMPOSE_COMPILER_VERSION=1.5.15
 +ANDROIDX_CAMERA_VERSION=1.6.2
-@@ -157 +154,2 @@ ANDROIDX_COMPOSE_MATERIAL_ICONS_VERSION=1.7.8
+@@ -157 +154,3 @@ ANDROIDX_COMPOSE_MATERIAL_ICONS_VERSION=1.7.8
 -ANDROIDX_COMPOSE_VERSION=1.10.4
 +# Preserve revision 4's resolved Compose version after removing Flexa's constraints.
 +ANDROIDX_COMPOSE_VERSION=1.12.1
-@@ -159 +157 @@ ANDROIDX_CONSTRAINTLAYOUT_VERSION=1.1.1
++COMPOSE_MULTIPLATFORM_VERSION=1.12.2
+@@ -159 +158 @@ ANDROIDX_CONSTRAINTLAYOUT_VERSION=1.1.1
 -ANDROIDX_CORE_VERSION=1.17.0
 +ANDROIDX_CORE_VERSION=1.19.1
-@@ -161,4 +159,5 @@ ANDROIDX_ESPRESSO_VERSION=3.7.0
+@@ -161,4 +160,5 @@ ANDROIDX_ESPRESSO_VERSION=3.7.0
 -ANDROIDX_LIFECYCLE_VERSION=2.10.0
 -ANDROIDX_FRAGMENT_VERSION=1.8.9
 -# WARNING: Higher version of this dependency causes crash in Flexa Login screen
@@ -2430,24 +2431,24 @@ index ec56161b5..b084d7fed 100644
 +ANDROIDX_TRANSITION_VERSION=1.7.2
 +ANDROIDX_ROOM_VERSION=2.8.5
 +ANDROIDX_NAVIGATION_COMPOSE_VERSION=2.10.2
-@@ -171 +170 @@ ANDROIDX_TEST_CORE_VERSION=1.7.0
+@@ -171 +171 @@ ANDROIDX_TEST_CORE_VERSION=1.7.0
 -ANDROIDX_TEST_MACROBENCHMARK_VERSION=1.4.1
 +ANDROIDX_TEST_MACROBENCHMARK_VERSION=1.5.0
-@@ -175,3 +174,3 @@ ANDROIDX_TEST_SERVICE_VERSION=1.6.0
+@@ -175,3 +175,3 @@ ANDROIDX_TEST_SERVICE_VERSION=1.6.0
 -ANDROIDX_UI_AUTOMATOR_VERSION=2.4.0-alpha01
 -ANDROIDX_WORK_MANAGER_VERSION=2.11.1
 -ANDROIDX_BROWSER_VERSION=1.9.0
 +ANDROIDX_UI_AUTOMATOR_VERSION=2.4.1
 +ANDROIDX_WORK_MANAGER_VERSION=2.12.0
 +ANDROIDX_BROWSER_VERSION=1.10.0
-@@ -180,4 +179,2 @@ FIREBASE_BOM_VERSION_MATCHER=34.10.0
+@@ -180,4 +180,2 @@ FIREBASE_BOM_VERSION_MATCHER=34.10.0
 -FLEXA_VERSION=1.1.3
 -## Warn: The latest version 1.33.1 suffers with: Unable to load class 'io.grpc.InternalGlobalInterceptors'
 -GOOGLE_AUTH_LIB_JAVA_VERSION=1.24.1
 -HAZE_VERSION=1.7.2
 +GOOGLE_AUTH_LIB_JAVA_VERSION=1.57.0
 +HAZE_VERSION=2.1.0
-@@ -185,8 +182,8 @@ JACOCO_VERSION=0.8.14
+@@ -185,8 +183,8 @@ JACOCO_VERSION=0.8.14
 -KEYSTONE_VERSION=0.8.3
 -KOTLIN_VERSION=2.3.10
 -KOTLINX_COROUTINES_VERSION=1.10.2
@@ -2464,7 +2465,7 @@ index ec56161b5..b084d7fed 100644
 +KOTLINX_SERIALIZABLE_JSON_VERSION=1.12.0
 +KOVER_VERSION=0.9.11
 +LOTTIE_VERSION=6.7.1
-@@ -195,5 +192,5 @@ MLKIT_SCANNING_VERSION=17.3.0
+@@ -195,5 +193,5 @@ MLKIT_SCANNING_VERSION=17.3.0
 -MOCKK_VERSION=1.14.2
 -PLAY_PUBLISHER_API_VERSION=v3-rev20260204-2.0.0
 -ROBOLECTRIC_VERSION=4.16
@@ -2475,17 +2476,17 @@ index ec56161b5..b084d7fed 100644
 +ROBOLECTRIC_VERSION=4.17
 +SHIMMER_VERSION=1.5.0
 +TINK_VERSION=1.24.0
-@@ -202 +199 @@ ZXING_VERSION=3.5.4
+@@ -202 +200 @@ ZXING_VERSION=3.5.4
 -ZXING_CPP_VERSION=3.0.2
 +ZXING_CPP_VERSION=3.1.1
-@@ -204 +201,2 @@ ZIP_321_VERSION=1.0.2
+@@ -204 +202,2 @@ ZIP_321_VERSION=1.0.2
 -KTOR_VERSION=3.4.0
 +GUAVA_VERSION=33.8.0-android
 +KTOR_VERSION=3.6.1
-@@ -208 +206 @@ ZCASH_BIP39_VERSION=1.0.9
+@@ -208 +207 @@ ZCASH_BIP39_VERSION=1.0.9
 -ZCASH_SDK_VERSION=6.0.0-SNAPSHOT
 +ZCASH_SDK_VERSION=6.0.0
-@@ -214,4 +212,7 @@ ZCASH_SDK_VERSION=6.0.0-SNAPSHOT
+@@ -214,4 +213,7 @@ ZCASH_SDK_VERSION=6.0.0-SNAPSHOT
 -JVM_TOOLCHAIN=21
 -# This shouldn't be changed, as Android doesn't support targets beyond Java 8
 -KOTLIN_JVM_TARGET=8
@@ -2497,7 +2498,7 @@ index ec56161b5..b084d7fed 100644
 +# by minSdk and core-library desugaring, independently of this class-file target.
 +KOTLIN_JVM_TARGET=17
 +ANDROID_JVM_TARGET=17
-@@ -223,0 +225,5 @@ org.gradle.tooling.parallel=true
+@@ -223,0 +226,5 @@ org.gradle.tooling.parallel=true
 +
 +# Align fixed upstream OkHttp across transitive clients.
 +OKHTTP_VERSION=5.5.1
@@ -2505,10 +2506,10 @@ index ec56161b5..b084d7fed 100644
 +android.onlyEnableUnitTestForTheTestedBuildType=false
 diff --git a/gradle/verification-metadata.xml b/gradle/verification-metadata.xml
 new file mode 100644
-index 000000000..b679fb4b2
+index 000000000..9c68f0d19
 --- /dev/null
 +++ b/gradle/verification-metadata.xml
-@@ -0,0 +1,10509 @@
+@@ -0,0 +1,10759 @@
 +<?xml version="1.0" encoding="UTF-8"?>
 +<verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.4.xsd">
 +   <configuration>
@@ -2535,6 +2536,14 @@ index 000000000..b679fb4b2
 +      <component group="androidx.activity" name="activity" version="1.2.1">
 +         <artifact name="activity-1.2.1.module">
 +            <sha256 value="7e8cd74c2fa8166d82663f75a65c8375d4fdec6f1ba880b526dae4192a29a2c9" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.activity" name="activity" version="1.7.0">
++         <artifact name="activity-1.7.0.aar">
++            <sha256 value="e44b2032273387156982912c591ef7e2dd485ba0b2e689b528b5a42f271a4f27" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="activity-1.7.0.module">
++            <sha256 value="2a746b0126a8ab2f576e7167f1a785b452ef7ee997abd979ee0c5a29c36f6ea6" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="androidx.activity" name="activity" version="1.8.0">
@@ -2572,6 +2581,14 @@ index 000000000..b679fb4b2
 +         </artifact>
 +         <artifact name="activity-ktx-1.13.0.module">
 +            <sha256 value="f34b5f8747deb0a2a5bdb1359666d914cf32708596249659ee168e8ca6102f13" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.activity" name="activity-ktx" version="1.7.0">
++         <artifact name="activity-ktx-1.7.0.aar">
++            <sha256 value="fce317d61a22f12967b475bfcb80c89dda66e418975e890ea703cb74e12b5b11" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="activity-ktx-1.7.0.module">
++            <sha256 value="f4001a709b6f7132b22a5e17c24f8b8a9b3c462a598de3b0f16cc57a4344bab6" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="androidx.annotation" name="annotation" version="1.10.0">
@@ -3054,6 +3071,11 @@ index 000000000..b679fb4b2
 +            <sha256 value="4a41ba613950ae9ab2d00ff153676fcfa5f0c8f9dec2962f3777896e9a6bfa4e" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.compose.animation" name="animation-core" version="1.2.1">
++         <artifact name="animation-core-1.2.1.module">
++            <sha256 value="9083ac53ad162f4167ecfb895469943504f4cd6a624e612936a5209144c5b6bf" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.compose.animation" name="animation-core" version="1.8.1">
 +         <artifact name="animation-core-1.8.1.module">
 +            <sha256 value="209bfe0d6bc8a700597762c6944eba401f1ae920dd7f6f959738bbce3f4dd1d2" origin="Generated by Gradle"/>
@@ -3519,6 +3541,11 @@ index 000000000..b679fb4b2
 +            <sha256 value="57031a6ac9b60e5b56792ebf5cde6e16812ff566ed9190cbd188b00b46c13779" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.compose.ui" name="ui" version="1.10.0">
++         <artifact name="ui-1.10.0.module">
++            <sha256 value="48600c0d2ff9eaaf6d7888124496fa2dd4830a1cc328591054cafed5f6a657e3" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.compose.ui" name="ui" version="1.10.4">
 +         <artifact name="ui-1.10.4.module">
 +            <sha256 value="127dff913a1a701ca3e7a0e30635bdb683f816f72c82583bc46d32622f14856f" origin="Generated by Gradle"/>
@@ -3602,6 +3629,11 @@ index 000000000..b679fb4b2
 +         </artifact>
 +         <artifact name="ui-geometry-jvmstubs-1.12.1.module">
 +            <sha256 value="b71262d085e3b98267af0e7165989061cdf66fd9c5ae31c290cb1f413c1e4bc2" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.compose.ui" name="ui-graphics" version="1.10.0">
++         <artifact name="ui-graphics-1.10.0.module">
++            <sha256 value="b29b99982c91b69dbd50ff989f6e33ed4d31548b3609492189dba634d0c589d9" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="androidx.compose.ui" name="ui-graphics" version="1.10.4">
@@ -3807,6 +3839,16 @@ index 000000000..b679fb4b2
 +            <sha256 value="267062968994952ec47587a4001e7d95393c1c088d951753fbec2419df391491" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.compose.ui" name="ui-unit" version="1.0.0">
++         <artifact name="ui-unit-1.0.0.module">
++            <sha256 value="f3939264eec23987508fb20fd4874f3fe2fbf9f26e806e9ea434547e6eec36e6" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.compose.ui" name="ui-unit" version="1.10.0">
++         <artifact name="ui-unit-1.10.0.module">
++            <sha256 value="c10ac08770b2a090703664d21030e316cfddc4407c1b014b8ad3250f8bed51d5" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.compose.ui" name="ui-unit" version="1.10.4">
 +         <artifact name="ui-unit-1.10.4.module">
 +            <sha256 value="2606d2988542e207157e92ab718324d769e73aa8212d0c69f4d54d941adc1c1a" origin="Generated by Gradle"/>
@@ -4000,6 +4042,11 @@ index 000000000..b679fb4b2
 +      <component group="androidx.core" name="core" version="1.13.0">
 +         <artifact name="core-1.13.0.module">
 +            <sha256 value="2e0e6e5c1205b7462a0c5c3e32b58c2e525435812ed89946c7be6737493b51e3" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.core" name="core" version="1.13.1">
++         <artifact name="core-1.13.1.module">
++            <sha256 value="2a10979bbb3bcd7b25b7f664ab4e9b016fabf2174a26768b677e12e4bea4c7c4" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="androidx.core" name="core" version="1.15.0">
@@ -4506,6 +4553,11 @@ index 000000000..b679fb4b2
 +            <sha256 value="93747a9145cb36bc71005f598ede32e2b1149ade5a16e62b0e4969345bc62d85" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.lifecycle" name="lifecycle-common" version="2.6.2">
++         <artifact name="lifecycle-common-2.6.2.module">
++            <sha256 value="0fa7f28f5cff8a406a4f7870b243cb0d6d7a7c20faa7a2becaff5907ae12f9cc" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-common" version="2.9.4">
 +         <artifact name="lifecycle-common-2.9.4.module">
 +            <sha256 value="c578bd755ea46d7a77811309a3539538e2d7fb86a05fc2ad81c655ecf7dff7a4" origin="Generated by Gradle"/>
@@ -4543,6 +4595,14 @@ index 000000000..b679fb4b2
 +            <sha256 value="c9477d6784c8dcb992f1a1774dd95df31f3e101e5d1e9cb7b01aaff3924a1942" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.lifecycle" name="lifecycle-common-jvm" version="2.9.4">
++         <artifact name="lifecycle-common-jvm-2.9.4.jar">
++            <sha256 value="37d89b2101f074ac6c260917dabb185607645ee200aa3018c7c5bde70edcf184" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="lifecycle-common-jvm-2.9.4.module">
++            <sha256 value="1d1837f3942b33ea30aa2301fdcea2639408a0fd6fd4368c22478fa8153aebbf" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-livedata" version="2.10.0">
 +         <artifact name="lifecycle-livedata-2.10.0.aar">
 +            <sha256 value="3e8c009fc88da1c52e4ed05a81269d5ac9bd405046f300307f5e3a17e201a6df" origin="Generated by Gradle"/>
@@ -4578,6 +4638,19 @@ index 000000000..b679fb4b2
 +         </artifact>
 +         <artifact name="lifecycle-livedata-core-2.11.0.module">
 +            <sha256 value="d1c1410c8ce9cf1463616c19ca7d8afca63bcbbac9dabd29da3121d61bd41343" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-livedata-core" version="2.9.2">
++         <artifact name="lifecycle-livedata-core-2.9.2.module">
++            <sha256 value="d945acad1c04d31a8461b20f8a9ba04a1ad4607c3414d3af2ab477a9d481dd00" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-livedata-core" version="2.9.4">
++         <artifact name="lifecycle-livedata-core-2.9.4.aar">
++            <sha256 value="ea866f0c379d1f92837994010ab5ac0a5d5499dbab521efc71b3bc2b497d6ba4" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="lifecycle-livedata-core-2.9.4.module">
++            <sha256 value="dee60656abb194da028d93b9bd652b4b164cdab35a000b475d63303c5d00994b" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-livedata-core-ktx" version="2.10.0">
@@ -4625,9 +4698,32 @@ index 000000000..b679fb4b2
 +            <sha256 value="7d9d7ad473370a6147d9fc9b1d1c6af14b55a474849483e5974940bdf8b52fdd" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.lifecycle" name="lifecycle-process" version="2.4.1">
++         <artifact name="lifecycle-process-2.4.1.module">
++            <sha256 value="e3aae3ed04b4744ff31452e98fd299e3adfd28d3b5723661d9678b92fa09ceb4" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-process" version="2.6.2">
++         <artifact name="lifecycle-process-2.6.2.module">
++            <sha256 value="d927d41903a2ff02ba1b9fefa4c25cb58187b1ce3a054945f43ce6a29918a3f3" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-process" version="2.8.7">
 +         <artifact name="lifecycle-process-2.8.7.module">
 +            <sha256 value="98a1c08c10cfd4bdaa89e9c256a9b96c09cdd5bcfbb03a9260817a6d89cc2378" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-process" version="2.9.2">
++         <artifact name="lifecycle-process-2.9.2.module">
++            <sha256 value="b0b493ecdc35e2f99ef5fde534060c3d0a9eef4606a1cc4c78c63ea793637b45" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-process" version="2.9.4">
++         <artifact name="lifecycle-process-2.9.4.aar">
++            <sha256 value="4784b8d083c211e076d9115bfa1737f7e0f62b553e801cf50caa4400e34a95d6" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="lifecycle-process-2.9.4.module">
++            <sha256 value="f7cd5051bacb3f4b8ec7dc40ac6342a61eea1147592dda9f364a24cf882c7ddb" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-runtime" version="2.10.0">
@@ -4658,6 +4754,16 @@ index 000000000..b679fb4b2
 +            <sha256 value="a4cbb01a42d07047bd8d870017c96a1b0b7b4673320e86b66317a13be2ec10c7" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.lifecycle" name="lifecycle-runtime" version="2.6.2">
++         <artifact name="lifecycle-runtime-2.6.2.module">
++            <sha256 value="ea0131846abe1fe9dea59ac6dfe1f0fb9d8b6d600c9eff9a1fd4ad5ee5e7cbc7" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-runtime" version="2.9.2">
++         <artifact name="lifecycle-runtime-2.9.2.module">
++            <sha256 value="4edd85fb1a176ca7e83b15b4765b5cee1a934aa317e41710fa0ac13341d7383a" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-runtime" version="2.9.4">
 +         <artifact name="lifecycle-runtime-2.9.4.module">
 +            <sha256 value="dcbc5b5b50666e84258a74bfd8e514918c593a4ffcef0c0358562a02fbd80c58" origin="Generated by Gradle"/>
@@ -4679,6 +4785,19 @@ index 000000000..b679fb4b2
 +            <sha256 value="8711865f8d3603bc05decc03bb42aab2faa8d8bc55b3b12a0a8e516b562b60ca" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.lifecycle" name="lifecycle-runtime-android" version="2.9.2">
++         <artifact name="lifecycle-runtime-android-2.9.2.module">
++            <sha256 value="43a5859db25f12e20a4456b7491042545355fe238d7c36c7a9fbec40b2ba15d9" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-runtime-android" version="2.9.4">
++         <artifact name="lifecycle-runtime-android-2.9.4.module">
++            <sha256 value="c7888e850c40fd059fb2c1ec5bf46e88313e9b5d5152133c385a1aafb8433f47" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="lifecycle-runtime-release.aar">
++            <sha256 value="86f16a1330eb23600ba90d0334b3e1db38d3a30c8b1efcd92ca21aa85afa8173" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-runtime-compose" version="2.10.0">
 +         <artifact name="lifecycle-runtime-compose-2.10.0.module">
 +            <sha256 value="632ba85b243a0404f6f33ad6e7c996f7ba9a42f377db084734ae7a318eaa6ec8" origin="Generated by Gradle"/>
@@ -4692,6 +4811,11 @@ index 000000000..b679fb4b2
 +      <component group="androidx.lifecycle" name="lifecycle-runtime-compose" version="2.8.7">
 +         <artifact name="lifecycle-runtime-compose-2.8.7.module">
 +            <sha256 value="cc98a8849d81dab3064bc9ff871e43e91b48e0ba7d521f7c99ba26afec25657c" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-runtime-compose" version="2.9.4">
++         <artifact name="lifecycle-runtime-compose-2.9.4.module">
++            <sha256 value="27d864f40ca30b967b85daac6b917bbdaea637d63e123948c95045c21be58483" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-runtime-compose-android" version="2.10.0">
@@ -4708,6 +4832,14 @@ index 000000000..b679fb4b2
 +         </artifact>
 +         <artifact name="lifecycle-runtime-compose.aar">
 +            <sha256 value="7b31489e6e162143c481f14e1ae5a4dc089f8ec58e65976a0502b910c641987f" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-runtime-compose-android" version="2.9.4">
++         <artifact name="lifecycle-runtime-compose-android-2.9.4.module">
++            <sha256 value="e087a2c2bdfe360497339335ba51dbcdd1503c0a7c9f4f8285db7023e0429439" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="lifecycle-runtime-compose-release.aar">
++            <sha256 value="b6803f906a89fd85c77df343dd4aeeb349125ca79e12d55d68d4cf42f42231f6" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-runtime-compose-desktop" version="2.11.0">
@@ -4741,6 +4873,16 @@ index 000000000..b679fb4b2
 +            <sha256 value="39854f32c9b010f652f4e5041ca4ce06981dcb6954128c1e8e1cc02e63ab185f" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.lifecycle" name="lifecycle-runtime-ktx" version="2.9.2">
++         <artifact name="lifecycle-runtime-ktx-2.9.2.module">
++            <sha256 value="fde76a7ceca66db49b1300faad7d2220760624059226909eabbfed1ef4cd78a4" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-runtime-ktx" version="2.9.4">
++         <artifact name="lifecycle-runtime-ktx-2.9.4.module">
++            <sha256 value="05e5788e0005d3aa33e2d65a5dcb51bdab06094a254c135b820316d64931abc7" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-runtime-ktx-android" version="2.10.0">
 +         <artifact name="lifecycle-runtime-ktx-android-2.10.0.module">
 +            <sha256 value="980a1be146cafa16ab3b1680991dde14b2077a4b13d5b31427cb98dc8930f24b" origin="Generated by Gradle"/>
@@ -4755,6 +4897,19 @@ index 000000000..b679fb4b2
 +         </artifact>
 +         <artifact name="lifecycle-runtime-ktx.aar">
 +            <sha256 value="1fead96607f8b4ebd2bc5840c6fcf08b09fc47ceb1665e4b381dce80b19f32a0" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-runtime-ktx-android" version="2.9.2">
++         <artifact name="lifecycle-runtime-ktx-android-2.9.2.module">
++            <sha256 value="28f729748616381d49e909bda028561fa2d151131352e5d0e9864cf3cfb385f5" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-runtime-ktx-android" version="2.9.4">
++         <artifact name="lifecycle-runtime-ktx-android-2.9.4.module">
++            <sha256 value="6a2070e9d9243bd3b5d5a108b9db5583bcc4c742b32efb45fe33f49429eb7193" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="lifecycle-runtime-ktx.aar">
++            <sha256 value="970199c9ed1ac13d620aa8de7f8abbc28ce80653c3ce328d0ac2f15272b56e1b" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-service" version="2.11.0">
@@ -4796,6 +4951,11 @@ index 000000000..b679fb4b2
 +            <sha256 value="2b406faea5c12f2b8df4b7a60931f846648f2e1f4d78361e198d1184f19a4797" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.lifecycle" name="lifecycle-viewmodel" version="2.9.2">
++         <artifact name="lifecycle-viewmodel-2.9.2.module">
++            <sha256 value="b814fc0293df1ea37e19f206ad183703ff9bb254dd6daaef5e5e7d1f857fe18c" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-viewmodel" version="2.9.4">
 +         <artifact name="lifecycle-viewmodel-2.9.4.module">
 +            <sha256 value="964d69d6b877296e8b79a77bb826ef5fb186aecaa7a1a7ff776fb2250c993006" origin="Generated by Gradle"/>
@@ -4817,9 +4977,17 @@ index 000000000..b679fb4b2
 +            <sha256 value="509aa5c0711e61a1571024b4f8431dc9aa20960d23cbadb01f21a33fd864352a" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.lifecycle" name="lifecycle-viewmodel-android" version="2.9.2">
++         <artifact name="lifecycle-viewmodel-android-2.9.2.module">
++            <sha256 value="d3b679a7f26a485561ed58573ff7ae0810fc616ee956f89ee48e49a50ccd8ddc" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-viewmodel-android" version="2.9.4">
 +         <artifact name="lifecycle-viewmodel-android-2.9.4.module">
 +            <sha256 value="b637acdd8aab5348974661830874a7456bac341f43a0b281827cc6b0fcfc73c1" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="lifecycle-viewmodel-release.aar">
++            <sha256 value="4b236b2e504db5ca5d09334fef05aa8cdc31ee35a433c3aa4d0420efa9613332" origin="Google Maven"/>
 +         </artifact>
 +      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-viewmodel-compose" version="2.10.0">
@@ -4885,6 +5053,19 @@ index 000000000..b679fb4b2
 +            <sha256 value="a5110f85788bc167df9fe8fbe08004ddc5c5dd9b15cb7376ceeaef025fccaaf8" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.lifecycle" name="lifecycle-viewmodel-ktx" version="2.9.2">
++         <artifact name="lifecycle-viewmodel-ktx-2.9.2.module">
++            <sha256 value="cb848bb672570563929a86ba6c836181f4a8a8842b138fa6768ebe012f5825e6" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-viewmodel-ktx" version="2.9.4">
++         <artifact name="lifecycle-viewmodel-ktx-2.9.4.aar">
++            <sha256 value="b7d58bb86bb8e2ccc607d1f8570e714810f7cfb3feba37d375ff1646383435a1" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="lifecycle-viewmodel-ktx-2.9.4.module">
++            <sha256 value="5631efeab797f79a1adba5df64b2f0cca54e08b428756df7630cb23b90098a67" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-viewmodel-savedstate" version="2.10.0">
 +         <artifact name="lifecycle-viewmodel-savedstate-2.10.0.module">
 +            <sha256 value="50857781e3ddf8e39905e4e4a57a30496c245f9901d1b7d3f17382382188347d" origin="Generated by Gradle"/>
@@ -4905,6 +5086,16 @@ index 000000000..b679fb4b2
 +            <sha256 value="dafb8649763d29c29cda27bc22fcdab9a9efc53c0fff9ae3de90882eabaa8944" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="androidx.lifecycle" name="lifecycle-viewmodel-savedstate" version="2.9.2">
++         <artifact name="lifecycle-viewmodel-savedstate-2.9.2.module">
++            <sha256 value="c1785d7133fcfe1169cf4b4f6f1804477c1da6ffd79ad560f4cedbadf16c1e8e" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-viewmodel-savedstate" version="2.9.4">
++         <artifact name="lifecycle-viewmodel-savedstate-2.9.4.module">
++            <sha256 value="4389cca0a9a801a71effaeb88f89f0a03d99c22be093c539a9c0f9c396295416" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-viewmodel-savedstate-android" version="2.10.0">
 +         <artifact name="lifecycle-viewmodel-savedstate-android-2.10.0.module">
 +            <sha256 value="949d2a862b6b584cee91af70a9e017bdb117d225bb46096da9424a1728ca79e9" origin="Generated by Gradle"/>
@@ -4919,6 +5110,19 @@ index 000000000..b679fb4b2
 +         </artifact>
 +         <artifact name="lifecycle-viewmodel-savedstate.aar">
 +            <sha256 value="1761707c1ddee002bd97e1a0889a5016f7cd6bd8e0b6b069bcba8b2523d63723" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-viewmodel-savedstate-android" version="2.9.2">
++         <artifact name="lifecycle-viewmodel-savedstate-android-2.9.2.module">
++            <sha256 value="3dd7fbbbb8db1aec86ea92f31c36d4ebfe51d8788ca6b66a6fda4419369dd0fe" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.lifecycle" name="lifecycle-viewmodel-savedstate-android" version="2.9.4">
++         <artifact name="lifecycle-viewmodel-savedstate-android-2.9.4.module">
++            <sha256 value="bf64c4c3cf5ad5fe5d6fd0e07787ec68054cc226f9f670e05af5ef9da67c2593" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="lifecycle-viewmodel-savedstate-release.aar">
++            <sha256 value="079441c43fa3ff8ea7a02df3b12eec483c3e57583f832cfaff663750527c1421" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="androidx.lifecycle" name="lifecycle-viewmodel-savedstate-desktop" version="2.11.0">
@@ -5137,6 +5341,11 @@ index 000000000..b679fb4b2
 +         </artifact>
 +         <artifact name="print-1.0.0.pom">
 +            <sha256 value="62482c0594841bee24bb996abb6cb7b320a6a3b77dca9f0a0ba4fe3be5530aa7" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="androidx.profileinstaller" name="profileinstaller" version="1.3.0">
++         <artifact name="profileinstaller-1.3.0.module">
++            <sha256 value="a16fe511e599c2042da122be09569aecd3f4f90cad37ef08bd0bbc39118c92c8" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="androidx.profileinstaller" name="profileinstaller" version="1.3.1">
@@ -10577,6 +10786,19 @@ index 000000000..b679fb4b2
 +            <sha256 value="92b8dc079901866c1b520c750c31e0851b504995247dadf2bb51cf70b80ef698" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="org.jetbrains.compose" name="compose-gradle-plugin" version="1.12.2">
++         <artifact name="compose-gradle-plugin-1.12.2.jar">
++            <sha256 value="676e47ac7664ddd9ca5be8c80de2a7f66b36e05a3f8087f7e950ab32b1d6c54a" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="compose-gradle-plugin-1.12.2.module">
++            <sha256 value="f51bb802cbd9e877708041e8e80abbde99844212bc4e3e496c7faa7b34cb13a9" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="org.jetbrains.compose" name="org.jetbrains.compose.gradle.plugin" version="1.12.2">
++         <artifact name="org.jetbrains.compose.gradle.plugin-1.12.2.pom">
++            <sha256 value="2ba6cd69bdeeee4f1364720fd242e5b3d19e35247c6e9a3ca32c3c3ea4aefcbf" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="org.jetbrains.compose.animation" name="animation" version="1.10.2">
 +         <artifact name="animation-1.10.2.module">
 +            <sha256 value="fa228a23c4f943ba1f185eb14e8008d21580fe7ae3f56a02d95cf9f90b7649c3" origin="Generated by Gradle"/>
@@ -10649,6 +10871,22 @@ index 000000000..b679fb4b2
 +            <sha256 value="1b987eb7b24f58e0c249081e5897dc3c0a6d05cf10a434cb33544e2c51c949c5" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
++      <component group="org.jetbrains.compose.components" name="components-resources" version="1.12.2">
++         <artifact name="components-resources-1.12.2.module">
++            <sha256 value="df35b966f6b5fe8225f1c50156988d985f9531b79da79c3dc2831365f3a7cfb7" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="library-metadata-1.12.2.jar">
++            <sha256 value="fa8ea0bf4dc142596c3a65875d610b12fed6f8996d3f1863cdf39d3fbbd0cb08" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="org.jetbrains.compose.components" name="components-resources-android" version="1.12.2">
++         <artifact name="components-resources-android-1.12.2.module">
++            <sha256 value="345c4f9f6975b8b263b230281efd983a2a227bdf2e727695296cffe925751aad" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="library-release.aar">
++            <sha256 value="04812fff18c192cd6415cbb155894de06093e9f4299595139cece32e3c932f20" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
 +      <component group="org.jetbrains.compose.foundation" name="foundation" version="1.10.2">
 +         <artifact name="foundation-1.10.2.module">
 +            <sha256 value="4a6af98d42f35c200b7eeba6333d58048ad2fd8ead996b7a94f45ef58f7dad98" origin="Generated by Gradle"/>
@@ -10719,6 +10957,14 @@ index 000000000..b679fb4b2
 +         </artifact>
 +         <artifact name="foundation-layout-desktop-1.12.2.module">
 +            <sha256 value="b2813bf08c0747a908cce1289a95765ffc0392416617a0abe660dbdea102dd72" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="org.jetbrains.compose.hot-reload" name="hot-reload-gradle-plugin" version="1.2.0">
++         <artifact name="hot-reload-gradle-plugin-1.2.0.jar">
++            <sha256 value="8f57ecbd0ebd15137e0ce10a9a092e01c90cbe38152afd23bd0e60335fd5fda6" origin="Generated by Gradle"/>
++         </artifact>
++         <artifact name="hot-reload-gradle-plugin-1.2.0.module">
++            <sha256 value="5aba1d74b5c40d4a9f34607597f2b3454f26fb9977442e6c48b619f20ceae506" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="org.jetbrains.compose.runtime" name="runtime" version="1.10.2">
@@ -12069,6 +12315,11 @@ index 000000000..b679fb4b2
 +      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-core" version="1.7.3">
 +         <artifact name="kotlinx-coroutines-core-1.7.3.module">
 +            <sha256 value="7fb162396594ec28e1b6a4411b457949a7670f5e12019176774e1fd6b9471bbf" origin="Generated by Gradle"/>
++         </artifact>
++      </component>
++      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-core" version="1.8.0">
++         <artifact name="kotlinx-coroutines-core-1.8.0.module">
++            <sha256 value="144eecd5365de3e30d7b46226c058051e39955b5c189e31fa4c7cffb99d620ba" origin="Generated by Gradle"/>
 +         </artifact>
 +      </component>
 +      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-core" version="1.8.1">
@@ -14765,6 +15016,499 @@ index 000000000..6a9a8d30d
 +        assertEquals(writes.size * 2, commits)
 +    }
 +}
+diff --git a/receive-ui-lib/build.gradle.kts b/receive-ui-lib/build.gradle.kts
+new file mode 100644
+index 000000000..f784c603d
+--- /dev/null
++++ b/receive-ui-lib/build.gradle.kts
+@@ -0,0 +1,34 @@
++import org.jetbrains.kotlin.gradle.dsl.JvmTarget
++
++plugins {
++    kotlin("multiplatform")
++    id("com.android.kotlin.multiplatform.library")
++    id("org.jetbrains.kotlin.plugin.compose")
++    id("org.jetbrains.compose")
++    id("secant.dependency-conventions")
++}
++
++kotlin {
++    android {
++        namespace = "co.electriccoin.zcash.receive"
++        compileSdk = project.property("ANDROID_COMPILE_SDK_VERSION").toString().toInt()
++        minSdk = project.property("ANDROID_MIN_SDK_VERSION").toString().toInt()
++        compilerOptions.jvmTarget.set(JvmTarget.fromTarget(project.property("KOTLIN_JVM_TARGET").toString()))
++        androidResources.enable = true
++        withHostTestBuilder {}.configure {}
++    }
++
++    sourceSets {
++        commonMain.dependencies {
++            implementation(compose.foundation)
++            implementation(compose.components.resources)
++        }
++        commonTest.dependencies {
++            implementation(kotlin("test"))
++        }
++    }
++}
++
++compose.resources {
++    packageOfResClass = "co.electriccoin.zcash.receive.resources"
++}
+diff --git a/ui-lib/src/main/res/ui/receive/drawable-night/ic_copy_shielded.xml b/receive-ui-lib/src/commonMain/composeResources/drawable-dark/ic_copy_shielded.xml
+similarity index 100%
+rename from ui-lib/src/main/res/ui/receive/drawable-night/ic_copy_shielded.xml
+rename to receive-ui-lib/src/commonMain/composeResources/drawable-dark/ic_copy_shielded.xml
+diff --git a/ui-lib/src/main/res/ui/receive/drawable-night/ic_qr_code_shielded.xml b/receive-ui-lib/src/commonMain/composeResources/drawable-dark/ic_qr_code_shielded.xml
+similarity index 100%
+rename from ui-lib/src/main/res/ui/receive/drawable-night/ic_qr_code_shielded.xml
+rename to receive-ui-lib/src/commonMain/composeResources/drawable-dark/ic_qr_code_shielded.xml
+diff --git a/ui-lib/src/main/res/ui/receive/drawable-night/ic_receive_info.xml b/receive-ui-lib/src/commonMain/composeResources/drawable-dark/ic_receive_info.xml
+similarity index 100%
+rename from ui-lib/src/main/res/ui/receive/drawable-night/ic_receive_info.xml
+rename to receive-ui-lib/src/commonMain/composeResources/drawable-dark/ic_receive_info.xml
+diff --git a/ui-lib/src/main/res/ui/receive/drawable-night/ic_request_shielded.xml b/receive-ui-lib/src/commonMain/composeResources/drawable-dark/ic_request_shielded.xml
+similarity index 100%
+rename from ui-lib/src/main/res/ui/receive/drawable-night/ic_request_shielded.xml
+rename to receive-ui-lib/src/commonMain/composeResources/drawable-dark/ic_request_shielded.xml
+diff --git a/ui-lib/src/main/res/ui/receive/drawable/ic_copy_shielded.xml b/receive-ui-lib/src/commonMain/composeResources/drawable/ic_copy_shielded.xml
+similarity index 100%
+rename from ui-lib/src/main/res/ui/receive/drawable/ic_copy_shielded.xml
+rename to receive-ui-lib/src/commonMain/composeResources/drawable/ic_copy_shielded.xml
+diff --git a/ui-lib/src/main/res/ui/receive/drawable/ic_qr_code_shielded.xml b/receive-ui-lib/src/commonMain/composeResources/drawable/ic_qr_code_shielded.xml
+similarity index 100%
+rename from ui-lib/src/main/res/ui/receive/drawable/ic_qr_code_shielded.xml
+rename to receive-ui-lib/src/commonMain/composeResources/drawable/ic_qr_code_shielded.xml
+diff --git a/ui-lib/src/main/res/ui/receive/drawable/ic_receive_info.xml b/receive-ui-lib/src/commonMain/composeResources/drawable/ic_receive_info.xml
+similarity index 100%
+rename from ui-lib/src/main/res/ui/receive/drawable/ic_receive_info.xml
+rename to receive-ui-lib/src/commonMain/composeResources/drawable/ic_receive_info.xml
+diff --git a/ui-lib/src/main/res/ui/receive/drawable/ic_request_shielded.xml b/receive-ui-lib/src/commonMain/composeResources/drawable/ic_request_shielded.xml
+similarity index 100%
+rename from ui-lib/src/main/res/ui/receive/drawable/ic_request_shielded.xml
+rename to receive-ui-lib/src/commonMain/composeResources/drawable/ic_request_shielded.xml
+diff --git a/receive-ui-lib/src/commonMain/composeResources/values-es/strings.xml b/receive-ui-lib/src/commonMain/composeResources/values-es/strings.xml
+new file mode 100644
+index 000000000..d03f303ef
+--- /dev/null
++++ b/receive-ui-lib/src/commonMain/composeResources/values-es/strings.xml
+@@ -0,0 +1,4 @@
++<resources>
++    <string name="receive_warning">Para mayor privacidad, usa siempre una dirección protegida.</string>
++    <string name="receive_qr">Código QR</string>
++</resources>
+diff --git a/receive-ui-lib/src/commonMain/composeResources/values/strings.xml b/receive-ui-lib/src/commonMain/composeResources/values/strings.xml
+new file mode 100644
+index 000000000..31277568b
+--- /dev/null
++++ b/receive-ui-lib/src/commonMain/composeResources/values/strings.xml
+@@ -0,0 +1,4 @@
++<resources>
++    <string name="receive_warning">For privacy, always use shielded address.</string>
++    <string name="receive_qr">QR Code</string>
++</resources>
+diff --git a/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt
+new file mode 100644
+index 000000000..43e5d37c8
+--- /dev/null
++++ b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/AddressQrText.kt
+@@ -0,0 +1,41 @@
++package co.electriccoin.zcash.receive
++
++import androidx.compose.animation.animateContentSize
++import androidx.compose.foundation.combinedClickable
++import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.text.BasicText
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.saveable.rememberSaveable
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.text.font.FontFamily
++import androidx.compose.ui.text.style.TextAlign
++
++@Composable
++fun AddressQrText(
++    address: String,
++    abbreviate: Boolean,
++    style: TextStyle,
++    onCopy: (String) -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    var expanded by rememberSaveable { mutableStateOf(false) }
++    BasicText(
++        text = if (expanded || !abbreviate) address else compactAddress(address),
++        style = style.copy(fontFamily = FontFamily.Monospace, textAlign = TextAlign.Center),
++        maxLines = if (expanded) Int.MAX_VALUE else 2,
++        modifier =
++            modifier
++                .animateContentSize()
++                .combinedClickable(
++                    indication = null,
++                    interactionSource = remember { MutableInteractionSource() },
++                    onClick = { expanded = !expanded },
++                    onLongClick = { onCopy(address) },
++                ),
++    )
++}
+diff --git a/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/ReceiveAddresses.kt b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/ReceiveAddresses.kt
+new file mode 100644
+index 000000000..98c110f8c
+--- /dev/null
++++ b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/ReceiveAddresses.kt
+@@ -0,0 +1,45 @@
++package co.electriccoin.zcash.receive
++
++enum class ReceiveReceiver {
++    SHIELDED,
++    TRANSPARENT
++}
++
++enum class ReceiveAction {
++    EXPAND,
++    HELP,
++    COPY,
++    QR,
++    REQUEST
++}
++
++data class ReceiveAddressRow(
++    val receiver: ReceiveReceiver,
++    val address: String,
++    val isExpanded: Boolean,
++) {
++    val isShielded: Boolean get() = receiver == ReceiveReceiver.SHIELDED
++}
++
++data class ReceiveAddresses(
++    val shielded: String,
++    val transparent: String?,
++    val selection: ReceiveReceiver = ReceiveReceiver.SHIELDED,
++) {
++    fun rows(): List<ReceiveAddressRow> = buildList {
++        val shieldedExpanded = selection == ReceiveReceiver.SHIELDED || transparent == null
++        add(ReceiveAddressRow(ReceiveReceiver.SHIELDED, shielded, shieldedExpanded))
++        transparent?.let {
++            add(ReceiveAddressRow(ReceiveReceiver.TRANSPARENT, it, selection == ReceiveReceiver.TRANSPARENT))
++        }
++    }
++}
++
++internal fun compactAddress(address: String): String =
++    if (address.length <= ADDRESS_EDGE_LENGTH * 2) {
++        address
++    } else {
++        "${address.take(ADDRESS_EDGE_LENGTH)}...${address.takeLast(ADDRESS_EDGE_LENGTH)}"
++    }
++
++private const val ADDRESS_EDGE_LENGTH = 10
+diff --git a/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/ReceiveContent.kt b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/ReceiveContent.kt
+new file mode 100644
+index 000000000..53e99f80a
+--- /dev/null
++++ b/receive-ui-lib/src/commonMain/kotlin/co/electriccoin/zcash/receive/ReceiveContent.kt
+@@ -0,0 +1,257 @@
++package co.electriccoin.zcash.receive
++
++import androidx.compose.animation.AnimatedVisibility
++import androidx.compose.foundation.Image
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.BoxWithConstraints
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.FlowRow
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.Spacer
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.offset
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.layout.wrapContentHeight
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.text.BasicText
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.ColorFilter
++import androidx.compose.ui.graphics.painter.Painter
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.text.font.FontFamily
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.rememberTextMeasurer
++import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.dp
++import co.electriccoin.zcash.receive.resources.Res
++import co.electriccoin.zcash.receive.resources.ic_copy_shielded
++import co.electriccoin.zcash.receive.resources.ic_qr_code_shielded
++import co.electriccoin.zcash.receive.resources.ic_receive_info
++import co.electriccoin.zcash.receive.resources.ic_request_shielded
++import co.electriccoin.zcash.receive.resources.receive_qr
++import co.electriccoin.zcash.receive.resources.receive_warning
++import org.jetbrains.compose.resources.DrawableResource
++import org.jetbrains.compose.resources.painterResource
++import org.jetbrains.compose.resources.stringResource
++
++data class ReceivePanelColors(val container: Color, val button: Color, val buttonText: Color)
++
++data class ReceiveStyle(
++    val shieldedPanel: ReceivePanelColors,
++    val transparentPanel: ReceivePanelColors,
++    val primaryText: Color,
++    val secondaryText: Color,
++    val title: TextStyle,
++    val body: TextStyle,
++    val smallSpacing: Dp,
++    val regularSpacing: Dp,
++)
++
++data class ReceiveLabels(
++    val shieldedTitle: String,
++    val transparentTitle: String,
++    val copy: String,
++    val request: String,
++)
++
++@Suppress("LongParameterList")
++@Composable
++fun ReceiveContent(
++    addresses: ReceiveAddresses,
++    labels: ReceiveLabels,
++    style: ReceiveStyle,
++    shieldedBadge: Painter,
++    accountIcon: @Composable (Modifier) -> Unit,
++    helpButton: @Composable (ReceiveReceiver, Modifier, () -> Unit) -> Unit,
++    onAction: (ReceiveAddressRow, ReceiveAction) -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    Column(
++        modifier =
++            Modifier
++                .fillMaxSize()
++                .verticalScroll(rememberScrollState())
++                .then(modifier)
++                .padding(style.smallSpacing),
++    ) {
++        addresses.rows().forEachIndexed { index, row ->
++            if (index != 0) Spacer(Modifier.height(8.dp))
++            AddressPanel(
++                row = row,
++                labels = labels,
++                style = style,
++                shieldedBadge = shieldedBadge,
++                accountIcon = accountIcon,
++                helpButton = helpButton,
++                onAction = { onAction(row, it) },
++                modifier = Modifier.fillMaxWidth(),
++            )
++        }
++        Spacer(Modifier.height(24.dp))
++        Spacer(Modifier.weight(1f))
++        Image(
++            modifier = Modifier.align(Alignment.CenterHorizontally),
++            painter = painterResource(Res.drawable.ic_receive_info),
++            contentDescription = null,
++        )
++        Spacer(Modifier.height(8.dp))
++        BasicText(
++            text = stringResource(Res.string.receive_warning),
++            style = style.body.copy(color = style.secondaryText, textAlign = TextAlign.Center),
++            modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
++        )
++        Spacer(Modifier.height(8.dp))
++    }
++}
++
++@Suppress("LongParameterList")
++@Composable
++private fun AddressPanel(
++    row: ReceiveAddressRow,
++    labels: ReceiveLabels,
++    style: ReceiveStyle,
++    shieldedBadge: Painter,
++    accountIcon: @Composable (Modifier) -> Unit,
++    helpButton: @Composable (ReceiveReceiver, Modifier, () -> Unit) -> Unit,
++    onAction: (ReceiveAction) -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    val colors = if (row.isShielded) style.shieldedPanel else style.transparentPanel
++    val shape = RoundedCornerShape(20.dp)
++    Column(
++        horizontalAlignment = Alignment.CenterHorizontally,
++        modifier =
++            modifier
++                .wrapContentHeight()
++                .background(colors.container, shape)
++                .clip(shape)
++                .clickable { onAction(ReceiveAction.EXPAND) }
++                .padding(16.dp),
++    ) {
++        AddressHeading(row, labels, style, shieldedBadge, accountIcon, helpButton, onAction)
++        AnimatedVisibility(visible = row.isExpanded) {
++            AddressActions(row, labels, style, colors, onAction, Modifier.padding(top = style.regularSpacing))
++        }
++    }
++}
++
++@Suppress("LongParameterList")
++@Composable
++private fun AddressHeading(
++    row: ReceiveAddressRow,
++    labels: ReceiveLabels,
++    style: ReceiveStyle,
++    shieldedBadge: Painter,
++    accountIcon: @Composable (Modifier) -> Unit,
++    helpButton: @Composable (ReceiveReceiver, Modifier, () -> Unit) -> Unit,
++    onAction: (ReceiveAction) -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    Row(modifier = modifier.fillMaxWidth()) {
++        Box {
++            accountIcon(Modifier.size(40.dp))
++            if (row.isShielded) {
++                Image(
++                    painter = shieldedBadge,
++                    contentDescription = null,
++                    modifier = Modifier.size(14.dp).align(Alignment.BottomEnd).offset(1.5.dp, 0.5.dp),
++                )
++            }
++        }
++        Spacer(Modifier.width(style.regularSpacing))
++        Column(Modifier.weight(1f)) {
++            BasicText(
++                text = if (row.isShielded) labels.shieldedTitle else labels.transparentTitle,
++                style = style.title.copy(color = style.primaryText, fontWeight = FontWeight.SemiBold),
++            )
++            Spacer(Modifier.height(4.dp))
++            BasicText(
++                text = compactAddress(row.address),
++                style = style.body.copy(color = style.secondaryText, fontFamily = FontFamily.Monospace),
++            )
++        }
++        Spacer(Modifier.width(style.smallSpacing))
++        helpButton(row.receiver, Modifier.size(32.dp)) { onAction(ReceiveAction.HELP) }
++    }
++}
++
++@Composable
++private fun AddressActions(
++    row: ReceiveAddressRow,
++    labels: ReceiveLabels,
++    style: ReceiveStyle,
++    colors: ReceivePanelColors,
++    onAction: (ReceiveAction) -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    val qrLabel = stringResource(Res.string.receive_qr)
++    val actions =
++        buildList {
++            if (row.isShielded) add(AddressButton(ReceiveAction.COPY, labels.copy, Res.drawable.ic_copy_shielded))
++            add(AddressButton(ReceiveAction.QR, qrLabel, Res.drawable.ic_qr_code_shielded))
++            add(AddressButton(ReceiveAction.REQUEST, labels.request, Res.drawable.ic_request_shielded))
++        }
++    val textStyle =
++        style.body.copy(color = colors.buttonText, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
++    val textMeasurer = rememberTextMeasurer()
++    BoxWithConstraints(modifier.fillMaxWidth()) {
++        val longestLabel = actions.maxOf { textMeasurer.measure(it.label, textStyle, softWrap = false).size.width }
++        val minButtonWidth = with(LocalDensity.current) { longestLabel.toDp() } + 24.dp
++        val buttonsPerRow =
++            ((maxWidth + style.smallSpacing) / (minButtonWidth + style.smallSpacing)).toInt().coerceIn(1, actions.size)
++        FlowRow(
++            horizontalArrangement = Arrangement.spacedBy(style.smallSpacing),
++            verticalArrangement = Arrangement.spacedBy(style.smallSpacing),
++            maxItemsInEachRow = buttonsPerRow,
++            modifier = Modifier.fillMaxWidth(),
++        ) {
++            actions.forEach { button ->
++                ReceiveActionButton(
++                    colors = colors,
++                    textStyle = textStyle,
++                    icon = painterResource(button.icon),
++                    text = button.label,
++                    onClick = { onAction(button.action) },
++                    modifier = Modifier.weight(1f),
++                )
++            }
++        }
++    }
++}
++
++private data class AddressButton(val action: ReceiveAction, val label: String, val icon: DrawableResource)
++
++@Composable
++private fun ReceiveActionButton(
++    colors: ReceivePanelColors,
++    textStyle: TextStyle,
++    icon: Painter,
++    text: String,
++    onClick: () -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    val shape = RoundedCornerShape(12.dp)
++    Column(
++        horizontalAlignment = Alignment.CenterHorizontally,
++        modifier = modifier.background(colors.button, shape).clip(shape).clickable(onClick = onClick).padding(12.dp),
++    ) {
++        Image(painter = icon, contentDescription = text, colorFilter = ColorFilter.tint(colors.buttonText))
++        Spacer(Modifier.height(4.dp))
++        BasicText(text = text, style = textStyle)
++    }
++}
+diff --git a/receive-ui-lib/src/commonTest/kotlin/co/electriccoin/zcash/receive/ReceiveAddressesTest.kt b/receive-ui-lib/src/commonTest/kotlin/co/electriccoin/zcash/receive/ReceiveAddressesTest.kt
+new file mode 100644
+index 000000000..ed930d56b
+--- /dev/null
++++ b/receive-ui-lib/src/commonTest/kotlin/co/electriccoin/zcash/receive/ReceiveAddressesTest.kt
+@@ -0,0 +1,34 @@
++package co.electriccoin.zcash.receive
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++class ReceiveAddressesTest {
++    @Test
++    fun preservesPayloadsAndExpandsOnlyTheSelectedReceiver() {
++        val addresses = ReceiveAddresses("test-shielded-address", "test-transparent-address")
++
++        assertEquals(
++            listOf(ReceiveAddressRow(ReceiveReceiver.SHIELDED, addresses.shielded, true),
++                ReceiveAddressRow(ReceiveReceiver.TRANSPARENT, addresses.transparent.orEmpty(), false)),
++            addresses.rows(),
++        )
++        assertEquals(
++            listOf(false, true),
++            addresses.copy(selection = ReceiveReceiver.TRANSPARENT).rows().map { it.isExpanded },
++        )
++    }
++
++    @Test
++    fun expandsShieldedWhenThereIsNoTransparentReceiver() {
++        val addresses = ReceiveAddresses("test-shielded-address", null, ReceiveReceiver.TRANSPARENT)
++
++        assertEquals(ReceiveAddressRow(ReceiveReceiver.SHIELDED, addresses.shielded, true), addresses.rows().single())
++    }
++
++    @Test
++    fun onlyShortensAddressesLongerThanTwentyCharactersForPresentation() {
++        assertEquals("0123456789abcdefghij", compactAddress("0123456789abcdefghij"))
++        assertEquals("0123456789...abcdefghij", compactAddress("0123456789xabcdefghij"))
++    }
++}
 diff --git a/scripts/check-swap-price-catalog.py b/scripts/check-swap-price-catalog.py
 new file mode 100644
 index 000000000..e81b2132a
@@ -14853,7 +15597,7 @@ index d94c54a63..cc03febb0 100644
 +    api(platform(libs.okhttp.bom))
 +    api(libs.okhttp)
 diff --git a/settings.gradle.kts b/settings.gradle.kts
-index 5831568a4..e8cea8d0a 100644
+index 5831568a4..74dc247b8 100644
 --- a/settings.gradle.kts
 +++ b/settings.gradle.kts
 @@ -28,0 +29,6 @@ pluginManagement {
@@ -14867,40 +15611,45 @@ index 5831568a4..e8cea8d0a 100644
 +            content {
 +                excludeGroup("org.jetbrains.kotlin")
 +            }
-@@ -50 +59 @@ pluginManagement {
+@@ -48,0 +58 @@ pluginManagement {
++        id("com.android.kotlin.multiplatform.library") version (androidGradlePluginVersion) apply false
+@@ -50 +60 @@ pluginManagement {
 -        id("com.github.ben-manes.versions") version (extra["GRADLE_VERSIONS_PLUGIN_VERSION"].toString()) apply false
 +        id("io.github.ben-manes.versions") version (extra["GRADLE_VERSIONS_PLUGIN_VERSION"].toString()) apply false
-@@ -54 +62,0 @@ pluginManagement {
+@@ -54 +64 @@ pluginManagement {
 -        kotlin("android") version (kotlinVersion) apply false
-@@ -145 +152,0 @@ dependencyResolutionManagement {
++        id("org.jetbrains.compose") version (extra["COMPOSE_MULTIPLATFORM_VERSION"].toString()) apply false
+@@ -145 +154,0 @@ dependencyResolutionManagement {
 -            val androidxComposeCompilerVersion = extra["ANDROIDX_COMPOSE_COMPILER_VERSION"].toString()
-@@ -189 +195,0 @@ dependencyResolutionManagement {
+@@ -189 +197,0 @@ dependencyResolutionManagement {
 -            val flexaVersion = extra["FLEXA_VERSION"].toString()
-@@ -206 +211,0 @@ dependencyResolutionManagement {
+@@ -206 +213,0 @@ dependencyResolutionManagement {
 -            library("androidx-biometric-ktx", "androidx.biometric:biometric-ktx:1.4.0-alpha02")
-@@ -216,2 +220,0 @@ dependencyResolutionManagement {
+@@ -216,2 +222,0 @@ dependencyResolutionManagement {
 -            library("androidx-compose-ui-fonts", "androidx.compose.ui:ui-text-google-fonts:$androidxComposeVersion")
 -            library("androidx-compose-compiler", "androidx.compose.compiler:compiler:$androidxComposeCompilerVersion")
-@@ -260,2 +262,0 @@ dependencyResolutionManagement {
+@@ -260,2 +264,0 @@ dependencyResolutionManagement {
 -            library("flexa-core", "co.flexa:core:$flexaVersion")
 -            library("flexa-spend", "co.flexa:spend:$flexaVersion")
-@@ -264 +265 @@ dependencyResolutionManagement {
+@@ -264 +267 @@ dependencyResolutionManagement {
 -            library("haze", "dev.chrisbanes.haze:haze:$hazeVersion")
 +            library("haze", "dev.chrisbanes.haze:haze-blur:$hazeVersion")
-@@ -266,0 +268,4 @@ dependencyResolutionManagement {
+@@ -266,0 +270,4 @@ dependencyResolutionManagement {
 +            library("okhttp-bom", "com.squareup.okhttp3:okhttp-bom:${extra["OKHTTP_VERSION"]}")
 +            library("okhttp", "com.squareup.okhttp3", "okhttp").withoutVersion()
 +            library("okhttp-tls", "com.squareup.okhttp3", "okhttp-tls").withoutVersion()
 +            library("okhttp-mockwebserver", "com.squareup.okhttp3", "mockwebserver3").withoutVersion()
-@@ -294 +298,0 @@ dependencyResolutionManagement {
+@@ -294 +300,0 @@ dependencyResolutionManagement {
 -                    "androidx-biometric-ktx",
-@@ -311,2 +315 @@ dependencyResolutionManagement {
+@@ -311,2 +317 @@ dependencyResolutionManagement {
 -                    "androidx-compose-ui",
 -                    "androidx-compose-ui-fonts"
 +                    "androidx-compose-ui"
-@@ -361 +363,0 @@ include("feature-viewing-key")
+@@ -361 +365,0 @@ include("feature-viewing-key")
 -include("feature-voting")
-@@ -371,0 +374 @@ include("ui-lib")
+@@ -363,0 +368 @@ include("preference-impl-android-lib")
++include("receive-ui-lib")
+@@ -371,0 +377 @@ include("ui-lib")
 +include("wallet-foundation-lib")
 diff --git a/spackle-android-lib/build.gradle.kts b/spackle-android-lib/build.gradle.kts
 index 3cba9ca4e..31645e4b6 100644
@@ -19990,7 +20739,7 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..802f01a94 100644
+index 7b9af8bf7..c9986acd4 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -73 +73 @@
@@ -20182,156 +20931,160 @@ index 7b9af8bf7..802f01a94 100644
 @@ -508 +490 @@
 -        https://play.google.com/store/apps/details?id=co.electriccoin.zcash</string>
 +        https://github.com/Sammy-Lastre/zec-private/releases</string>
-@@ -531 +513 @@
+@@ -515 +496,0 @@
+-    <string name="receive_warning">Para mayor privacidad, usa siempre una dirección protegida.</string>
+@@ -517 +497,0 @@
+-    <string name="receive_qrCode">Código QR</string>
+@@ -531 +511 @@
 -    <string name="receive_help_transparent_desc3">Para proteger tu privacidad, Zodl te guiará para proteger cualquier %s transparente que recibas con un solo clic.</string>
 +    <string name="receive_help_transparent_desc3">Para proteger tu privacidad, ZEC Private te guiará para proteger cualquier %s transparente que recibas con un solo clic.</string>
-@@ -537 +519 @@
+@@ -537 +517 @@
 -    <string name="redeemGift_scan_externalLink">Parece que abriste una tarjeta de regalo desde otra aplicación. Para mayor seguridad y protección, escanea el código QR de la tarjeta de regalo con Zodl.</string>
 +    <string name="redeemGift_scan_externalLink">Parece que abriste una tarjeta de regalo desde otra aplicación. Para mayor seguridad y protección, escanea el código QR de la tarjeta de regalo con ZEC Private.</string>
-@@ -550 +532 @@
+@@ -550 +530 @@
 -    <string name="redeemGift_ready_disclaimer">Los fondos se enviarán a tu billetera <xliff:g id="wallet" example="Zodl">%1$s</xliff:g>. La comisión de red ya está descontada del monto mostrado.</string>
 +    <string name="redeemGift_ready_disclaimer">Los fondos se enviarán a tu billetera <xliff:g id="wallet" example="ZEC Private">%1$s</xliff:g>. La comisión de red ya está descontada del monto mostrado.</string>
-@@ -603 +585 @@
+@@ -603 +583 @@
 -        https://play.google.com/store/apps/details?id=co.electriccoin.zcash</string>
 +        https://github.com/Sammy-Lastre/zec-private/releases</string>
-@@ -607 +589,3 @@
+@@ -607 +587,3 @@
 -    <string name="restoreWallet_info">Por favor, ingresa tu frase secreta de recuperación de 24 palabras en el orden correcto.</string>
 +    <string name="restoreWallet_info">Ingresa tu frase secreta de recuperación de 24 palabras en orden o pega la frase completa.</string>
 +    <string name="restore_seed_paste">Pegar frase de recuperación</string>
 +    <string name="restore_seed_paste_error">Ingresa o pega una frase de recuperación válida de 24 palabras.</string>
-@@ -609 +593 @@
+@@ -609 +591 @@
 -    <string name="restore_dialog_message_1">es un conjunto único de 24 palabras que aparecen en un orden preciso. Puede usarse para obtener control total de tus fondos desde cualquier dispositivo a través de cualquier app de billetera Zcash. Piénsala como la llave maestra de tu billetera. Está guardada en la Configuración Avanzada de Zodl.</string>
 +    <string name="restore_dialog_message_1">es un conjunto único de 24 palabras que aparecen en un orden preciso. Puede usarse para obtener control total de tus fondos desde cualquier dispositivo a través de cualquier app de billetera Zcash. Piénsala como la llave maestra de tu billetera. Está guardada en la Configuración Avanzada de ZEC Private.</string>
-@@ -611 +595 @@
+@@ -611 +593 @@
 -    <string name="restore_dialog_message_2">es la altura de bloque (número de bloque en la cadena de bloques) en la que se creó tu billetera. Si alguna vez pierdes acceso a tu app de Zodl y necesitas recuperar tus fondos, proporcionar esta altura junto con tu frase de recuperación puede acelerar significativamente el proceso.</string>
 +    <string name="restore_dialog_message_2">es la altura de bloque (número de bloque en la cadena de bloques) en la que se creó tu billetera. Si alguna vez pierdes acceso a tu app de ZEC Private y necesitas recuperar tus fondos, proporcionar esta altura junto con tu frase de recuperación puede acelerar significativamente el proceso.</string>
-@@ -613 +597 @@
+@@ -613 +595 @@
 -    <string name="firstWalletTransactionSubtitleRestore">Decide hasta dónde debe escanear Zodl. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
 +    <string name="firstWalletTransactionSubtitleRestore">Decide hasta dónde debe escanear ZEC Private. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
-@@ -618,2 +602,2 @@
+@@ -618,2 +600,2 @@
 -    <string name="firstWalletTransactionSubtitleResync">Decide hasta dónde debe resincronizarse Zodl. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
 -    <string name="resync_bd_estimation_message">Tu billetera se resincronizará desde %1$s (%2$s bloques). Zodl escaneará y recuperará todas las transacciones realizadas después del siguiente número de bloque.</string>
 +    <string name="firstWalletTransactionSubtitleResync">Decide hasta dónde debe resincronizarse ZEC Private. Ingresa una fecha anterior a tu primera transacción recibida. Si no estás seguro/a, elige una fecha anterior.</string>
 +    <string name="resync_bd_estimation_message">Tu billetera se resincronizará desde %1$s (%2$s bloques). ZEC Private escaneará y recuperará todas las transacciones realizadas después del siguiente número de bloque.</string>
-@@ -622 +606 @@
+@@ -622 +604 @@
 -    <string name="resyncWallet_dateInfo">A menos que especifiques lo contrario a continuación, Zodl se resincronizará desde la fecha mostrada.</string>
 +    <string name="resyncWallet_dateInfo">A menos que especifiques lo contrario a continuación, ZEC Private se resincronizará desde la fecha mostrada.</string>
-@@ -635 +619 @@
+@@ -635 +617 @@
 -    <string name="scan_cameraSettings">La cámara no está autorizada. Por favor, ve a la configuración del sistema de Zodl y actívala.</string>
 +    <string name="scan_cameraSettings">La cámara no está autorizada. Por favor, ve a la configuración del sistema de ZEC Private y actívala.</string>
-@@ -645,2 +629,2 @@
+@@ -645,2 +627,2 @@
 -    <string name="deeplinkWarning_desc">Para mayor seguridad y protección, vuelve a escanear el código QR con Zodl.</string>
 -    <string name="deeplinkWarning_cta">Reescanear en Zodl</string>
 +    <string name="deeplinkWarning_desc">Para mayor seguridad y protección, vuelve a escanear el código QR con ZEC Private.</string>
 +    <string name="deeplinkWarning_cta">Reescanear en ZEC Private</string>
-@@ -654 +638 @@
+@@ -654 +636 @@
 -        Zodl y actívala.</string>
 +        ZEC Private y actívala.</string>
-@@ -736 +720 @@
+@@ -736 +718 @@
 -    <string name="send_confirmation_failure_grpc_subtitle">Zodl encontró problemas de conexión al enviar la transacción. Reintentará en los próximos minutos.</string>
 +    <string name="send_confirmation_failure_grpc_subtitle">ZEC Private encontró problemas de conexión al enviar la transacción. Reintentará en los próximos minutos.</string>
-@@ -742 +726 @@
+@@ -742 +724 @@
 -    <string name="send_confirmation_multiple_report_text">Hola, equipo de Zodl.\n\nAl enviar una transacción a una dirección TEX, encontré un error. Me comunico para recibir orientación sobre cómo recuperar mis fondos.\n\nGracias.</string>
 +    <string name="send_confirmation_multiple_report_text">Hola, equipo de ZEC Private.\n\nAl enviar una transacción a una dirección TEX, encontré un error. Me comunico para recibir orientación sobre cómo recuperar mis fondos.\n\nGracias.</string>
-@@ -810 +794 @@
+@@ -810 +792 @@
 -    <string name="swapAndPay_slippageDesc">Esta configuración determina la diferencia máxima permitida entre el precio esperado de un swap y el precio real que pagas, lo cual está fuera del control de Zodl.</string>
 +    <string name="swapAndPay_slippageDesc">Esta configuración determina la diferencia máxima permitida entre el precio esperado de un swap y el precio real que pagas, lo cual está fuera del control de ZEC Private.</string>
-@@ -816 +800 @@
+@@ -816 +798 @@
 -    <string name="pay_slippage_info">Podrías pagar hasta %s más, además de las comisiones de transacción.</string>
 +    <string name="pay_slippage_info">Podrías pagar hasta %s más si cambia el precio. Las comisiones de red de Zcash son adicionales.</string>
-@@ -846 +830 @@
+@@ -846 +828 @@
 -    <string name="swapAndPay_swapQuoteSlippageWarn">Podrías recibir hasta %s menos según el deslizamiento %s que configuraste.</string>
 +    <string name="swapAndPay_swapQuoteSlippageWarn">Podrías recibir hasta %1$s menos según el deslizamiento %2$s que configuraste.</string>
-@@ -853,2 +837,2 @@
+@@ -853,2 +835,2 @@
 -    <string name="swapToZec_info2">%s en %s</string>
 -    <string name="swap_to_zec_share_text">Dirección de depósito para %1$s %2$s en %3$s swap a %4$s en Zodl</string>
 +    <string name="swapToZec_info2">%1$s en %2$s</string>
 +    <string name="swap_to_zec_share_text">Dirección de depósito para %1$s %2$s en %3$s swap a %4$s en ZEC Private</string>
-@@ -884 +868 @@
+@@ -884 +866 @@
 -    <string name="taxExport_desc">Descarga el historial de transacciones de <xliff:g example="Zodl" id="account_name">%s</xliff:g> del año calendario anterior en formato .csv.</string>
 +    <string name="taxExport_desc">Descarga el historial de transacciones de <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> del año calendario anterior en formato .csv.</string>
-@@ -894,2 +878,2 @@
+@@ -894,2 +876,2 @@
 -    <string name="texKeystone_step1_title">Envía primero a Zodl</string>
 -    <string name="texKeystone_step1_desc">Transfiere ZEC a tu dirección protegida de Zodl</string>
 +    <string name="texKeystone_step1_title">Envía primero a ZEC Private</string>
 +    <string name="texKeystone_step1_desc">Transfiere ZEC a tu dirección protegida de ZEC Private</string>
-@@ -897,2 +881,2 @@
+@@ -897,2 +879,2 @@
 -    <string name="texKeystone_step2_title">Envía desde Zodl a la dirección TEX</string>
 -    <string name="texKeystone_step2_desc">Una vez recibido en Zodl, envía los tokens a tu dirección TEX de destino final</string>
 +    <string name="texKeystone_step2_title">Envía desde ZEC Private a la dirección TEX</string>
 +    <string name="texKeystone_step2_desc">Una vez recibido en ZEC Private, envía los tokens a tu dirección TEX de destino final</string>
-@@ -948 +932 @@
+@@ -948 +930 @@
 -    <string name="swapAndPay_refundInfo">Tu depósito fue detectado pero el swap no pudo completarse. Tus fondos han sido devueltos, descontando las comisiones de transacción. Si aún no los recibiste, contacta al equipo de soporte de Zodl.</string>
 +    <string name="swapAndPay_refundInfo">Se detectó tu depósito, pero el swap no pudo completarse. El proveedor indica un reembolso, menos las comisiones. Si no llegó, conserva los detalles y consulta su estado con el proveedor.</string>
-@@ -951 +935 @@
+@@ -951 +933 @@
 -    <string name="swapAndPay_failedMsg">Este swap no pudo completarse. Si depositaste fondos y no recibiste tu swap, contacta a soporte para que podamos resolverlo.</string>
 +    <string name="swapAndPay_failedMsg">Este swap no pudo completarse. Si depositaste fondos, conserva los detalles y revisa su estado o reembolso con el proveedor antes de enviar de nuevo.</string>
-@@ -953 +937 @@
+@@ -953 +935 @@
 -    <string name="swapAndPay_expiredMsg">Este swap venció tras su ventana de validez de 24 horas. Si no enviaste fondos, no es necesario hacer nada. Si enviaste fondos, contacta a soporte para que podamos ayudarte.</string>
 +    <string name="swapAndPay_expiredMsg">Este swap caducó. Si no enviaste fondos, no debes hacer nada. Si enviaste, conserva los detalles y revisa su estado o reembolso con el proveedor.</string>
-@@ -957 +941 @@
+@@ -957 +939 @@
 -    <string name="reportSwap_msg">Al tocar el botón de abajo, se enviarán detalles de este swap (como la dirección de depósito y el activo destino) al equipo de soporte de Zodl para que puedan ayudarte a resolver tu problema. La información de la transacción se incluye automáticamente.</string>
 +    <string name="reportSwap_msg">Exporta detalles de este swap, como la dirección de depósito y el activo destino. Elige el destinatario y revisa el contenido antes de compartirlo. No se envía ningún informe automáticamente.</string>
-@@ -962 +946 @@
+@@ -962 +944 @@
 -    <string name="swap_mismatch_msg_2">Te agradeceríamos que nos lo reportaras para que podamos investigarlo con el proveedor de swap.</string>
 +    <string name="swap_mismatch_msg_2">Puedes exportar detalles de diagnóstico para investigar el problema. Revísalos antes de elegir un destinatario.</string>
-@@ -965,2 +949,2 @@
+@@ -965,2 +947,2 @@
 -    <string name="swap_mismatch_support_email_subject">Zodl Swap: discrepancia en la API</string>
 -    <string name="swap_mismatch_support_email_body">Zodl detectó el siguiente error en la respuesta de la API del proveedor de swap. Proporcionar estos detalles nos permite plantearlo con ellos para investigarlo. No compartiremos tus datos personales con el proveedor de swap. Puedes enviarlo tal cual o incluir una nota para nosotros. Gracias de antemano.\n\nProveedor de swap: %1$s\nTipo de swap: %2$s\nTipo de discrepancia: %3$s\nID de cotización: %4$s</string>
 +    <string name="swap_mismatch_support_email_subject">ZEC Private Swap: discrepancia en la API</string>
 +    <string name="swap_mismatch_support_email_body">ZEC Private rechazó una respuesta del proveedor que no coincidía con la solicitud. Revisa estos detalles antes de compartirlos.\n\nProveedor: %1$s\nTipo de swap: %2$s\nDiscrepancia: %3$s\nID de cotización: %4$s</string>
-@@ -1051 +1035 @@
+@@ -1051 +1033 @@
 -    <string name="update_title_available">Zodl aquí.</string>
 +    <string name="update_title_available">ZEC Private aquí.</string>
-@@ -1054 +1038 @@
+@@ -1054 +1036 @@
 -        Hay una actualización requerida para Zodl que realiza importantes mejoras en el rendimiento y/o la seguridad.
 +        Hay una actualización requerida para ZEC Private que realiza importantes mejoras en el rendimiento y/o la seguridad.
-@@ -1057 +1041 @@
+@@ -1057 +1039 @@
 -        Hay una nueva versión de Zodl que realiza actualizaciones menores para mejorar el rendimiento y/o la seguridad.\n\nPor favor, toma un momento para actualizar a la última versión.
 +        Hay una nueva versión de ZEC Private que realiza actualizaciones menores para mejorar el rendimiento y/o la seguridad.\n\nPor favor, toma un momento para actualizar a la última versión.
-@@ -1069 +1053 @@
+@@ -1069 +1051 @@
 -    <string name="notEnoughFreeSpace_messagePre">Zodl requiere <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB de espacio para sincronizar la blockchain de Zcash, pero solo hay</string>
 +    <string name="notEnoughFreeSpace_messagePre">ZEC Private requiere <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB de espacio para sincronizar la blockchain de Zcash, pero solo hay</string>
-@@ -1091 +1075 @@
+@@ -1091 +1073 @@
 -    <string name="migration_notification_torFailureText">Una transferencia programada no se pudo enviar por Tor. Abre Zodl para resolverlo.</string>
 +    <string name="migration_notification_torFailureText">Una transferencia programada no se pudo enviar por Tor. Abre ZEC Private para resolverlo.</string>
-@@ -1093,2 +1077,2 @@
+@@ -1093,2 +1075,2 @@
 -    <string name="migration_notification_planInvalidText">El plan de migración necesita actualizarse. Abre Zodl para revisar los detalles.</string>
 -    <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre Zodl para continuar tu migración.</string>
 +    <string name="migration_notification_planInvalidText">El plan de migración necesita actualizarse. Abre ZEC Private para revisar los detalles.</string>
 +    <string name="migration_notification_transferExpiredText">Una transferencia expiró. Abre ZEC Private para continuar tu migración.</string>
-@@ -1106 +1090 @@
+@@ -1106 +1088 @@
 -    <string name="restartMigration_support">Si reiniciar no resuelve el problema, contacta al soporte de Zodl a través de Enviar comentarios.</string>
 +    <string name="restartMigration_support">Si reiniciar no resuelve el problema, conserva tus datos de recuperación y exporta el diagnóstico desde la pantalla de error. Nunca compartas tu frase de recuperación.</string>
-@@ -1179 +1163 @@
+@@ -1179 +1161 @@
 -    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras Zodl. Recibe avisos sobre:</string>
 +    <string name="migrationNotifPermission_subtitle">Si se pierde una transferencia programada o falla un envío en segundo plano, podemos enviarte una notificación local para que abras ZEC Private. Recibe avisos sobre:</string>
-@@ -1186 +1170 @@
+@@ -1186 +1168 @@
 -    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir Zodl para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
 +    <string name="migrationNotifPermission_warningHint">Sin notificaciones, tendrás que abrir ZEC Private para revisar el progreso de la migración y aprobar tú mismo cualquier transferencia manual.</string>
-@@ -1215 +1199 @@
+@@ -1215 +1197 @@
 -    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de Zodl/Keystone.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">El bloqueo existe solo en esta instancia de ZEC Private/Keystone.</string>
-@@ -1248 +1232 @@
+@@ -1248 +1230 @@
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
 +    <string name="migrationHowItWorks_approveOnceDescription">ZEC Private se encarga del resto, enviando cada transferencia automáticamente en su ventana programada mientras la app se ejecuta en segundo plano.</string>
-@@ -1262 +1246 @@
+@@ -1262 +1244 @@
 -    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, Zodl te avisará la próxima vez que abras la app.</string>
 +    <string name="migrationReview_privacyBody">Tu saldo se divide en %1$d transferencias a lo largo de %2$s. Apruébalo una vez y nosotros nos encargamos del resto: solo mantén la app ejecutándose en segundo plano. Los montos se aleatorizan por privacidad. Si se pierde una ventana de envío, ZEC Private te avisará la próxima vez que abras la app.</string>
-@@ -1277 +1261 @@
+@@ -1277 +1259 @@
 -    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, Zodl necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para Zodl en la configuración de tu dispositivo.</string>
 +    <string name="migrationBattery_body">Para enviar las transferencias de migración en sus horarios programados, ZEC Private necesita seguir ejecutándose en segundo plano. Permite la actividad en segundo plano para ZEC Private en la configuración de tu dispositivo.</string>
-@@ -1279 +1263 @@
+@@ -1279 +1261 @@
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private se activa y envía cada transferencia en el horario programado, sin que tengas que hacer nada.</string>
-@@ -1283,2 +1267,2 @@
+@@ -1283,2 +1265,2 @@
 -    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir Zodl manualmente en cada horario programado para enviar.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Las transferencias se envían en horarios fijos de la red, por lo que no están vinculadas a cuándo abres ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Sin este permiso, tendrás que abrir ZEC Private manualmente en cada horario programado para enviar.</string>
-@@ -1306 +1289,0 @@
+@@ -1306 +1287,0 @@
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluido de esta votación</string>
-@@ -1312,2 +1295,2 @@
+@@ -1312,2 +1293,2 @@
 -    <string name="migrationTipUnavailable_title">Zodl sigue sincronizando</string>
 -    <string name="migrationTipUnavailable_message">Zodl debe terminar de sincronizar antes de planificar una migración. Inténtalo de nuevo en un momento.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private sigue sincronizando</string>
@@ -20376,7 +21129,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..c73bd7113 100644
+index f41234151..8927ef3ab 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -20577,133 +21330,136 @@ index f41234151..c73bd7113 100644
 @@ -545 +526 @@
 -        https://play.google.com/store/apps/details?id=co.electriccoin.zcash</string>
 +        https://github.com/Sammy-Lastre/zec-private/releases</string>
-@@ -559 +540 @@
+@@ -552,2 +532,0 @@
+-    <string name="receive_warning">For privacy, always use shielded address.</string>
+-    <string name="receive_qrCode">QR Code</string>
+@@ -559 +538 @@
 -    <string name="receive_info_shielded_bullet_1">Use this address to receive and store your %s privately. Transparent and shielded %s sent to this address will be received and stored as shielded %s.</string>
 +    <string name="receive_info_shielded_bullet_1">Use this address to receive and store your %1$s privately. Transparent and shielded %2$s sent to this address will be received and stored as shielded %3$s.</string>
-@@ -566 +547 @@
+@@ -566 +545 @@
 -    <string name="receive_help_transparent_desc3">To protect your privacy, Zodl will guide you to shield any transparent %s you receive with just one click.</string>
 +    <string name="receive_help_transparent_desc3">To protect your privacy, ZEC Private will guide you to shield any transparent %s you receive with just one click.</string>
-@@ -572 +553 @@
+@@ -572 +551 @@
 -    <string name="redeemGift_scan_externalLink">Looks like you opened a gift card from another app. For better safety and security, scan the gift card\'s QR code with Zodl.</string>
 +    <string name="redeemGift_scan_externalLink">Looks like you opened a gift card from another app. For better safety and security, scan the gift card\'s QR code with ZEC Private.</string>
-@@ -585 +566 @@
+@@ -585 +564 @@
 -    <string name="redeemGift_ready_disclaimer">The funds will be sent to your <xliff:g id="wallet" example="Zodl">%1$s</xliff:g> wallet. The network fee is already deducted from the amount shown.</string>
 +    <string name="redeemGift_ready_disclaimer">The funds will be sent to your <xliff:g id="wallet" example="ZEC Private">%1$s</xliff:g> wallet. The network fee is already deducted from the amount shown.</string>
-@@ -638 +619 @@
+@@ -638 +617 @@
 -        https://play.google.com/store/apps/details?id=co.electriccoin.zcash</string>
 +        https://github.com/Sammy-Lastre/zec-private/releases</string>
-@@ -643 +624,3 @@
+@@ -643 +622,3 @@
 -    <string name="restoreWallet_info">Please type in your 24-word secret recovery phrase in the correct order.</string>
 +    <string name="restoreWallet_info">Enter your 24-word secret recovery phrase in order, or paste the complete phrase.</string>
 +    <string name="restore_seed_paste">Paste recovery phrase</string>
 +    <string name="restore_seed_paste_error">Enter or paste a valid 24-word recovery phrase.</string>
-@@ -647 +630 @@
+@@ -647 +628 @@
 -        Think of it as the master key to your wallet. It is stored in Zodl’s Advanced Settings.</string>
 +        Think of it as the master key to your wallet. It is stored in ZEC Private’s Advanced Settings.</string>
-@@ -650 +633 @@
+@@ -650 +631 @@
 -        blockchain) at which your wallet was created. If you ever lose access to your Zodl app and need to recover
 +        blockchain) at which your wallet was created. If you ever lose access to your ZEC Private app and need to recover
-@@ -654 +637 @@
+@@ -654 +635 @@
 -    <string name="firstWalletTransactionSubtitleRestore">Decide how far Zodl should scan. Enter a date before your first received transaction. If you\’re not sure, choose an earlier date.</string>
 +    <string name="firstWalletTransactionSubtitleRestore">Decide how far ZEC Private should scan. Enter a date before your first received transaction. If you\’re not sure, choose an earlier date.</string>
-@@ -658,2 +641,2 @@
+@@ -658,2 +639,2 @@
 -    <string name="firstWalletTransactionSubtitleResync">Decide how far Zodl should resync. Enter a date before your first received transaction. If you\'re not sure, choose an earlier date.</string>
 -    <string name="resync_bd_estimation_message">Your wallet will be resynced from %1$s (%2$s blocks). Zodl will scan and recover all transactions made after the following block number.</string>
 +    <string name="firstWalletTransactionSubtitleResync">Decide how far ZEC Private should resync. Enter a date before your first received transaction. If you\'re not sure, choose an earlier date.</string>
 +    <string name="resync_bd_estimation_message">Your wallet will be resynced from %1$s (%2$s blocks). ZEC Private will scan and recover all transactions made after the following block number.</string>
-@@ -663,2 +646,2 @@
+@@ -663,2 +644,2 @@
 -        balance.\n\nUnless you specify otherwise below, Zodl will resync from the date displayed.</string>
 -    <string name="resyncWallet_dateInfo">Unless you specify otherwise below, Zodl will resync from the date displayed.</string>
 +        balance.\n\nUnless you specify otherwise below, ZEC Private will resync from the date displayed.</string>
 +    <string name="resyncWallet_dateInfo">Unless you specify otherwise below, ZEC Private will resync from the date displayed.</string>
-@@ -676 +659 @@
+@@ -676 +657 @@
 -    <string name="scan_cameraSettings">The camera is not authorized. Please go to the system settings of Zodl and turn in on.</string>
 +    <string name="scan_cameraSettings">The camera is not authorized. Please go to the system settings of ZEC Private and turn in on.</string>
-@@ -686,2 +669,2 @@
+@@ -686,2 +667,2 @@
 -    <string name="deeplinkWarning_desc">For better safety and security, rescan the QR code with Zodl.</string>
 -    <string name="deeplinkWarning_cta">Rescan in Zodl</string>
 +    <string name="deeplinkWarning_desc">For better safety and security, rescan the QR code with ZEC Private.</string>
 +    <string name="deeplinkWarning_cta">Rescan in ZEC Private</string>
-@@ -694 +677 @@
+@@ -694 +675 @@
 -        Zodl and turn in on.</string>
 +        ZEC Private and turn in on.</string>
-@@ -778 +761 @@
+@@ -778 +759 @@
 -    <string name="send_confirmation_failure_grpc_subtitle">Zodl encountered connection issues when submitting the
 +    <string name="send_confirmation_failure_grpc_subtitle">ZEC Private encountered connection issues when submitting the
-@@ -786 +769 @@
+@@ -786 +767 @@
 -    <string name="send_confirmation_multiple_report_text">Hi, Zodl Team.\n\nWhile sending a transaction to a TEX
 +    <string name="send_confirmation_multiple_report_text">Hi, ZEC Private Team.\n\nWhile sending a transaction to a TEX
-@@ -849,3 +831,0 @@
+@@ -849,3 +829,0 @@
 -    <string name="coinVote_common_confirmation" tools:ignore="MissingTranslation">Confirmation</string>
 -    <string name="coinVote_delegationSigning_instruction" tools:ignore="MissingTranslation" translatable="false">After you have signed with Keystone, tap on the Scan Signature button below.</string>
 -    <string name="coinVote_delegationSigning_scanSignature" tools:ignore="MissingTranslation" translatable="false">Scan Signature</string>
-@@ -857,2 +836,0 @@
+@@ -857,2 +834,0 @@
 -    <string name="coinVote_delegationSigning_duplicateSignature" tools:ignore="MissingTranslation" translatable="false">That Keystone signature was already scanned for bundle %1$d of %2$d. Sign the current bundle on Keystone, then scan the new QR.</string>
 -    <string name="coinVote_delegationSigning_wrongSignature" tools:ignore="MissingTranslation" translatable="false">That signature is for a different bundle. Sign bundle %1$d of %2$d on Keystone, then scan the new QR.</string>
-@@ -864,2 +841,0 @@
+@@ -864,2 +839,0 @@
 -    <string name="coinVote_delegationSigning_title" tools:ignore="MissingTranslation" translatable="false">Authorize Vote</string>
 -    <string name="coinVote_delegationSigning_currentBundleProgress" tools:ignore="MissingTranslation" translatable="false">Signature %1$d of %2$d</string>
-@@ -869 +844,0 @@
+@@ -869 +842,0 @@
 -    <string name="coinVote_delegationSigning_useSignedBundlesOnly" tools:ignore="MissingTranslation" translatable="false">Use signed bundles only</string>
-@@ -871 +845,0 @@
+@@ -871 +843,0 @@
 -    <string name="coinVote_delegationSigning_memo" tools:ignore="MissingTranslation" translatable="false">Memo</string>
-@@ -880 +854 @@
+@@ -880 +852 @@
 -    <string name="swapAndPay_slippageDesc">This setting determines the maximum allowable difference between the expected price of a swap and the actual price you pay, which is outside of Zodl\'s control.</string>
 +    <string name="swapAndPay_slippageDesc">This setting determines the maximum allowable difference between the expected price of a swap and the actual price you pay, which is outside of ZEC Private\'s control.</string>
-@@ -886 +860 @@
+@@ -886 +858 @@
 -    <string name="pay_slippage_info">You may pay up to %s more, in addition to transaction fees.</string>
 +    <string name="pay_slippage_info">You may pay up to %s more if the price changes. Zcash network fees are additional.</string>
-@@ -916 +890 @@
+@@ -916 +888 @@
 -    <string name="swapAndPay_swapQuoteSlippageWarn">You could receive up to %s less based on the %s slippage you set.</string>
 +    <string name="swapAndPay_swapQuoteSlippageWarn">You could receive up to %1$s less based on the %2$s slippage you set.</string>
-@@ -923,2 +897,2 @@
+@@ -923,2 +895,2 @@
 -    <string name="swapToZec_info2">%s on %s</string>
 -    <string name="swap_to_zec_share_text">Deposit address for %1$s %2$s on %3$s swap to %4$s in Zodl</string>
 +    <string name="swapToZec_info2">%1$s on %2$s</string>
 +    <string name="swap_to_zec_share_text">Deposit address for %1$s %2$s on %3$s swap to %4$s in ZEC Private</string>
-@@ -954 +928 @@
+@@ -954 +926 @@
 -    <string name="taxExport_desc">Download your <xliff:g example="Zodl" id="account_name">%s</xliff:g> transaction history from the previous calendar year in a .csv format.</string>
 +    <string name="taxExport_desc">Download your <xliff:g example="ZEC Private" id="account_name">%s</xliff:g> transaction history from the previous calendar year in a .csv format.</string>
-@@ -964,2 +938,2 @@
+@@ -964,2 +936,2 @@
 -    <string name="texKeystone_step1_title">Send to Zodl first</string>
 -    <string name="texKeystone_step1_desc">Transfer ZEC to your Zodl shielded address</string>
 +    <string name="texKeystone_step1_title">Send to ZEC Private first</string>
 +    <string name="texKeystone_step1_desc">Transfer ZEC to your ZEC Private shielded address</string>
-@@ -967,2 +941,2 @@
+@@ -967,2 +939,2 @@
 -    <string name="texKeystone_step2_title">Send from Zodl to TEX address</string>
 -    <string name="texKeystone_step2_desc">Once received in Zodl, send the tokens to your final TEX destination address</string>
 +    <string name="texKeystone_step2_title">Send from ZEC Private to TEX address</string>
 +    <string name="texKeystone_step2_desc">Once received in ZEC Private, send the tokens to your final TEX destination address</string>
-@@ -1019 +993 @@
+@@ -1019 +991 @@
 -    <string name="swapAndPay_refundInfo">Your deposit was detected but the swap could not be completed. Your funds have been returned, minus transaction fees. If you haven\'t received them, contact the Zodl support team.</string>
 +    <string name="swapAndPay_refundInfo">Your deposit was detected but the swap could not be completed. The provider reports a refund, minus transaction fees. If it has not arrived, preserve the swap details and check its status with the provider.</string>
-@@ -1022 +996 @@
+@@ -1022 +994 @@
 -    <string name="swapAndPay_failedMsg">This swap could not be completed. If you deposited funds and didn\'t receive your swap, contact support so we can help resolve it.</string>
 +    <string name="swapAndPay_failedMsg">This swap could not be completed. If you deposited funds, preserve the swap details and inspect its status or refund with the provider before sending again.</string>
-@@ -1024 +998 @@
+@@ -1024 +996 @@
 -    <string name="swapAndPay_expiredMsg">This swap expired after its 24-hour validity window. If you didn\'t send funds, no action is needed. If you did send funds, contact support so we can help.</string>
 +    <string name="swapAndPay_expiredMsg">This swap expired. If you did not send funds, no action is needed. If you did, preserve the swap details and inspect its status or refund with the provider.</string>
-@@ -1028 +1002 @@
+@@ -1028 +1000 @@
 -    <string name="reportSwap_msg">Tapping the button below will send details about this swap (like the deposit address and target asset) to the Zodl support team so they can help resolve your issue. The transaction info is included automatically.</string>
 +    <string name="reportSwap_msg">Export details of this swap, including its deposit address and target asset. Choose the recipient yourself and review the contents before sharing. No report is sent automatically.</string>
-@@ -1033 +1007 @@
+@@ -1033 +1005 @@
 -    <string name="swap_mismatch_msg_2">We\’d appreciate you reporting this to us so we can investigate it with the swap provider.</string>
 +    <string name="swap_mismatch_msg_2">You can export diagnostic details for investigation. Review them before choosing a recipient.</string>
-@@ -1036,2 +1010,2 @@
+@@ -1036,2 +1008,2 @@
 -    <string name="swap_mismatch_support_email_subject">Zodl Swap: API mismatch</string>
 -    <string name="swap_mismatch_support_email_body">Zodl detected the following error in the API response from the swap provider. Providing these details allows us to raise it with them to investigate. We won\’t relay your personal details to the swap provider. You can send this as-is, or include a note to us. Thanks in advance.\n\nSwap provider: %1$s\nSwap type: %2$s\nMismatch type: %3$s\nQuote ID: %4$s</string>
 +    <string name="swap_mismatch_support_email_subject">ZEC Private Swap: API mismatch</string>
 +    <string name="swap_mismatch_support_email_body">ZEC Private rejected a swap-provider response that did not match the request. Review these diagnostic details before sharing.\n\nSwap provider: %1$s\nSwap type: %2$s\nMismatch type: %3$s\nQuote ID: %4$s</string>
-@@ -1122 +1096 @@
+@@ -1122 +1094 @@
 -    <string name="update_title_available">Zodl here.</string>
 +    <string name="update_title_available">ZEC Private here.</string>
-@@ -1125 +1099 @@
+@@ -1125 +1097 @@
 -        There is a required update\nfor Zodl that makes major improvements to\nperformance and/or security.
 +        There is a required update\nfor ZEC Private that makes major improvements to\nperformance and/or security.
-@@ -1128 +1102 @@
+@@ -1128 +1100 @@
 -        There is a new version of Zodl that makes minor updates to
 +        There is a new version of ZEC Private that makes minor updates to
-@@ -1140,7 +1113,0 @@
+@@ -1140,7 +1111,0 @@
 -    <string name="coinVote_common_continue" tools:ignore="MissingTranslation">Continue</string>
 -    <string name="coinVote_pollsList_chainConfigAccessibility" tools:ignore="MissingTranslation">Voting chain config</string>
 -    <string name="coinVote_configSettings_screenTitle" tools:ignore="MissingTranslation">Select Data Source</string>
@@ -20711,7 +21467,7 @@ index f41234151..c73bd7113 100644
 -    <string name="coinVote_configSettings_sectionSubtitle" tools:ignore="MissingTranslation">Pick a poll source, or add your own.</string>
 -    <string name="coinVote_configSettings_bundledName" tools:ignore="MissingTranslation">Coinholder Poll</string>
 -    <string name="coinVote_configSettings_defaultBadge" tools:ignore="MissingTranslation">Default</string>
-@@ -1149,15 +1115,0 @@
+@@ -1149,15 +1113,0 @@
 -    <string name="coinVote_configSettings_addCustomSource" tools:ignore="MissingTranslation">Add custom source</string>
 -    <string name="coinVote_configSettings_edit" tools:ignore="MissingTranslation">Edit</string>
 -    <string name="coinVote_configSettings_delete" tools:ignore="MissingTranslation">Delete</string>
@@ -20727,13 +21483,13 @@ index f41234151..c73bd7113 100644
 -    <string name="coinVote_configSettings_titleField" tools:ignore="MissingTranslation">Title</string>
 -    <string name="coinVote_configSettings_urlField" tools:ignore="MissingTranslation">URL</string>
 -    <string name="coinVote_configSettings_urlPlaceholder" tools:ignore="MissingTranslation">Enter...</string>
-@@ -1166 +1117,0 @@
+@@ -1166 +1115,0 @@
 -    <string name="coinVote_configSettings_errorTitleTooLong" tools:ignore="MissingTranslation">Title must be 15 characters or less, including spaces.</string>
-@@ -1168 +1118,0 @@
+@@ -1168 +1116,0 @@
 -    <string name="coinVote_configSettings_errorInvalidUrl" tools:ignore="MissingTranslation">Please enter a valid URL (e.g. https://zodl.com/polls)</string>
-@@ -1170 +1119,0 @@
+@@ -1170 +1117,0 @@
 -    <string name="coinVote_configSettings_errorDuplicateUrl" tools:ignore="MissingTranslation">This source URL is already added.</string>
-@@ -1172,24 +1120,0 @@
+@@ -1172,24 +1118,0 @@
 -    <string name="coinVote_howToVote_titleZodl" tools:ignore="MissingTranslation">How to vote with %1$s</string>
 -    <string name="coinVote_howToVote_subtitle" tools:ignore="MissingTranslation">Your ZEC gives you a voice. Shape the future of the Zcash network by voting on active proposals.</string>
 -    <string name="coinVote_howToVote_stepVotingTitle" tools:ignore="MissingTranslation">Voting on Proposals</string>
@@ -20758,11 +21514,11 @@ index f41234151..c73bd7113 100644
 -    <string name="coinVote_common_viewResults" tools:ignore="MissingTranslation">View Results</string>
 -    <string name="coinVote_delegationSigning_signedProgress" tools:ignore="MissingTranslation">%1$d of %2$d voted</string>
 -    <string name="coinVote_pollsList_loadErrorTitle" tools:ignore="MissingTranslation">Couldn\'t load polls</string>
-@@ -1201 +1125,0 @@
+@@ -1201 +1123,0 @@
 -    <string name="coinVote_error_configUnavailableTitle" tools:ignore="MissingTranslation">Voting unavailable</string>
-@@ -1203 +1126,0 @@
+@@ -1203 +1124,0 @@
 -    <string name="coinVote_results_loadErrorTitle" tools:ignore="MissingTranslation">Couldn\'t load results</string>
-@@ -1210,15 +1132,0 @@
+@@ -1210,15 +1130,0 @@
 -    <string name="coinVote_common_goBack" tools:ignore="MissingTranslation">Go Back</string>
 -    <string name="coinVote_confirmSubmission_authorizationFailedTitle" tools:ignore="MissingTranslation">Authorization Failed</string>
 -    <string name="coinVote_confirmSubmission_authorizationFailedMessage" tools:ignore="MissingTranslation">We couldn\'t authorize your vote. Check your connection and try again.</string>
@@ -20778,11 +21534,11 @@ index f41234151..c73bd7113 100644
 -    <string name="coinVote_common_close" tools:ignore="MissingTranslation">Close</string>
 -    <string name="coinVote_confirmSubmission_confirmWithKeystone" tools:ignore="MissingTranslation">Confirm with Keystone</string>
 -    <string name="coinVote_common_confirm" tools:ignore="MissingTranslation">Confirm</string>
-@@ -1228,3 +1135,0 @@ Your vote can no longer be submitted.</string>
+@@ -1228,3 +1133,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_delegationSigning_bundleProgress" tools:ignore="MissingTranslation">Sign bundle %1$d/%2$d</string>
 -    <string name="coinVote_submission_continuedProcessingTitle" tools:ignore="MissingTranslation">Submitting votes</string>
 -    <string name="coinVote_confirmSubmission_progressAuthorizing" tools:ignore="MissingTranslation">Authorizing...</string>
-@@ -1232,14 +1136,0 @@ Your vote can no longer be submitted.</string>
+@@ -1232,14 +1134,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_store_submissionAuthorizingVote" tools:ignore="MissingTranslation">Authorizing vote...</string>
 -    <string name="coinVote_confirmSubmission_progressSubmittingVoteCount" tools:ignore="MissingTranslation">Submitting vote %1$d of %2$d...</string>
 -    <string name="coinVote_confirmSubmission_progressRetrying" tools:ignore="MissingTranslation">Reconnecting...</string>
@@ -20797,29 +21553,29 @@ index f41234151..c73bd7113 100644
 -    <string name="coinVote_confirmSubmission_headerSubtitleSubmitting" tools:ignore="MissingTranslation">Vote submission is in progress, please don\'t leave this screen until it is finished.</string>
 -    <string name="coinVote_confirmSubmission_headerSubtitleCompleted" tools:ignore="MissingTranslation">Your vote was successfully published and cannot be changed.</string>
 -    <string name="coinVote_confirmSubmission_submissionFailedMessage" tools:ignore="MissingTranslation">Your vote couldn\'t be submitted. Check your connection and try again.</string>
-@@ -1252 +1142,0 @@ Your vote can no longer be submitted.</string>
+@@ -1252 +1140,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_delegationSigning_memoMessage" tools:ignore="MissingTranslation">I am authorizing this hotkey managed by my wallet to vote on %1$s with %2$s.</string>
-@@ -1254,5 +1143,0 @@ Your vote can no longer be submitted.</string>
+@@ -1254,5 +1141,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_confirmSubmission_detailPoll" tools:ignore="MissingTranslation">Poll</string>
 -    <string name="coinVote_confirmSubmission_detailVotingPower" tools:ignore="MissingTranslation">Voting power</string>
 -    <string name="coinVote_confirmSubmission_detailExcludedWeight">Excluded from this vote</string>
 -    <string name="coinVote_confirmSubmission_detailVotingHotkey" tools:ignore="MissingTranslation">Voting hotkey</string>
 -    <string name="coinVote_confirmSubmission_detailMemo" tools:ignore="MissingTranslation">Memo</string>
-@@ -1266,2 +1150,0 @@ Your vote can no longer be submitted.</string>
+@@ -1266,2 +1148,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_ineligible_titleNoVote" tools:ignore="MissingTranslation">Not Eligible for This Round</string>
 -    <string name="coinVote_ineligible_noNotesMessage" tools:ignore="MissingTranslation">Your wallet has no shielded notes from before the snapshot block. Only funds that existed at block #%@ are eligible for this voting round.</string>
-@@ -1271,5 +1153,0 @@ Your vote can no longer be submitted.</string>
+@@ -1271,5 +1151,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_proposalDetail_position" tools:ignore="MissingTranslation">%1$d OF %2$d</string>
 -    <string name="coinVote_proposalList_ctaConfirmSubmit" tools:ignore="MissingTranslation">Confirm &amp; Submit</string>
 -    <string name="coinVote_proposalList_ctaStartVoting" tools:ignore="MissingTranslation">Start Voting</string>
 -    <string name="coinVote_proposalList_ctaContinueVoting" tools:ignore="MissingTranslation">Continue Voting</string>
 -    <string name="coinVote_proposalList_reviewTitle" tools:ignore="MissingTranslation">Review and submit vote</string>
-@@ -1277,4 +1154,0 @@ Your vote can no longer be submitted.</string>
+@@ -1277,4 +1152,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_proposalList_headerEndsAt" tools:ignore="MissingTranslation">Ends %1$s</string>
 -    <string name="coinVote_common_votedDate" tools:ignore="MissingTranslation">Voted %1$s</string>
 -    <string name="coinVote_proposalList_votingPower" tools:ignore="MissingTranslation">Voting Power %1$s</string>
 -    <string name="coinVote_tallying_detailEnded" tools:ignore="MissingTranslation">Ended</string>
-@@ -1285,13 +1158,0 @@ Your vote can no longer be submitted.</string>
+@@ -1285,13 +1156,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_common_viewMore" tools:ignore="MissingTranslation">View more</string>
 -    <string name="coinVote_common_viewLess" tools:ignore="MissingTranslation">View less</string>
 -    <string name="coinVote_proposalList_viewForumDiscussions" tools:ignore="MissingTranslation">View Forum Discussions</string>
@@ -20833,13 +21589,13 @@ index f41234151..c73bd7113 100644
 -    <string name="coinVote_proposalDetail_unansweredTitle" tools:ignore="MissingTranslation">Unanswered Questions</string>
 -    <string name="coinVote_proposalDetail_skippedMessageSingle" tools:ignore="MissingTranslation">You have not responded to 1 question. Confirm to skip this question or go back to respond.</string>
 -    <string name="coinVote_proposalDetail_skippedMessageMultiple" tools:ignore="MissingTranslation">You have not responded to %1$d questions. Confirm to skip these questions or go back to respond.</string>
-@@ -1299,5 +1159,0 @@ Your vote can no longer be submitted.</string>
+@@ -1299,5 +1157,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_proposalList_reviewSubtitle" tools:ignore="MissingTranslation">Tap on the question to edit any of your answers. After you review your answers, tap on Confirm &amp; Submit.</string>
 -    <string name="coinVote_proposalList_yourVote" tools:ignore="MissingTranslation">Your vote:</string>
 -    <string name="coinVote_results_title" tools:ignore="MissingTranslation">Results</string>
 -    <string name="coinVote_common_zecValue" tools:ignore="MissingTranslation">%1$.3f ZEC</string>
 -    <string name="coinVote_results_total" tools:ignore="MissingTranslation">Total: %1$.3f ZEC</string>
-@@ -1306,30 +1161,0 @@ Your vote can no longer be submitted.</string>
+@@ -1306,30 +1159,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_common_votingPower" tools:ignore="MissingTranslation">Voting Power %1$.3f ZEC</string>
 -    <string name="coinVote_results_metaLine" tools:ignore="MissingTranslation">%1$s  &#8226;  %2$s</string>
 -    <string name="coinVote_results_votedLine" tools:ignore="MissingTranslation">Voted: %1$s</string>
@@ -20870,64 +21626,64 @@ index f41234151..c73bd7113 100644
 -    <string name="coinVote_store_userError_recoveredVoteMismatch" tools:ignore="MissingTranslation">The network reported an existing vote for this wallet that does not match this submission. If you voted from another device, check that device\'s voting status.</string>
 -    <string name="coinVote_store_userError_recoveredVoteUnverified" tools:ignore="MissingTranslation">An earlier vote transaction may already be on the network, but it could not be verified with the vote servers. Please try again in a moment.</string>
 -    <string name="coinVote_store_userError_roundNotPrepared" tools:ignore="MissingTranslation">This voting round\'s prepared data is missing on this device. Reopen the round to prepare it again.</string>
-@@ -1338 +1163,0 @@ Your vote can no longer be submitted.</string>
+@@ -1338 +1161,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_delegation_insufficientSnapshotBalance" tools:ignore="MissingTranslation">Your shielded balance at the snapshot (%1$s ZEC) is below the minimum required to vote (%2$s ZEC).</string>
-@@ -1343,2 +1167,0 @@ Your vote can no longer be submitted.</string>
+@@ -1343,2 +1165,0 @@ Your vote can no longer be submitted.</string>
 -    <string name="coinVote_walletSyncing_title" tools:ignore="MissingTranslation">Wallet Syncing</string>
 -    <string name="coinVote_walletSyncing_subtitle" tools:ignore="MissingTranslation">Your wallet needs to sync to the snapshot block height before you can participate in voting.</string>
-@@ -1355 +1178 @@ Your vote can no longer be submitted.</string>
+@@ -1355 +1176 @@ Your vote can no longer be submitted.</string>
 -    <string name="notEnoughFreeSpace_messagePre">Zodl requires <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB of space to synchronize the Zcash blockchain but there is only</string>
 +    <string name="notEnoughFreeSpace_messagePre">ZEC Private requires <xliff:g example="1" id="required_gigabytes">%1$d</xliff:g> GB of space to synchronize the Zcash blockchain but there is only</string>
-@@ -1377 +1200 @@ Your vote can no longer be submitted.</string>
+@@ -1377 +1198 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_torFailureText">A scheduled transfer couldn\'t send over Tor. Open Zodl to resolve.</string>
 +    <string name="migration_notification_torFailureText">A scheduled transfer couldn\'t send over Tor. Open ZEC Private to resolve.</string>
-@@ -1379,2 +1202,2 @@ Your vote can no longer be submitted.</string>
+@@ -1379,2 +1200,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migration_notification_planInvalidText">Migration plan needs update. Open Zodl to review the details.</string>
 -    <string name="migration_notification_transferExpiredText">A transfer expired. Open Zodl to continue your migration.</string>
 +    <string name="migration_notification_planInvalidText">Migration plan needs update. Open ZEC Private to review the details.</string>
 +    <string name="migration_notification_transferExpiredText">A transfer expired. Open ZEC Private to continue your migration.</string>
-@@ -1392 +1215 @@ Your vote can no longer be submitted.</string>
+@@ -1392 +1213 @@ Your vote can no longer be submitted.</string>
 -    <string name="restartMigration_support">If restarting doesn\'t resolve the issue, please reach out to Zodl Support via Send Feedback.</string>
 +    <string name="restartMigration_support">If restarting does not resolve the issue, preserve your recovery information and export diagnostics from the error screen. Never share your recovery phrase.</string>
-@@ -1462,3 +1285,3 @@ Your vote can no longer be submitted.</string>
+@@ -1462,3 +1283,3 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationComplete_migrateAnywayFailureRejected">The network rejected this transaction. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailureError">Something went wrong while sending. Please contact support.</string>
 -    <string name="migrationComplete_migrateAnywayFailurePartial">Some but not all of this transaction\'s parts were sent. Please contact support.</string>
 +    <string name="migrationComplete_migrateAnywayFailureRejected">The network rejected this transaction. Preserve the transaction details and export diagnostics.</string>
 +    <string name="migrationComplete_migrateAnywayFailureError">Something went wrong while sending. Preserve the transaction details and export diagnostics.</string>
 +    <string name="migrationComplete_migrateAnywayFailurePartial">Some but not all of this transaction\'s parts were sent. Preserve the transaction details and export diagnostics.</string>
-@@ -1472 +1295 @@ Your vote can no longer be submitted.</string>
+@@ -1472 +1293 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open Zodl. Get notified about:</string>
 +    <string name="migrationNotifPermission_subtitle">If a scheduled transfer is missed or a background submission fails, we can send you a local notification and prompt you to open ZEC Private. Get notified about:</string>
-@@ -1479 +1302 @@ Your vote can no longer be submitted.</string>
+@@ -1479 +1300 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening Zodl at every step to send each transfer.</string>
 +    <string name="migrationNotifPermission_warningHint">Without notifications, the migration can\'t continue on its own. You\'ll be responsible for opening ZEC Private at every step to send each transfer.</string>
-@@ -1507,2 +1330,2 @@ Your vote can no longer be submitted.</string>
+@@ -1507,2 +1328,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationTipUnavailable_title">Zodl is still syncing</string>
 -    <string name="migrationTipUnavailable_message">Zodl needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
 +    <string name="migrationTipUnavailable_title">ZEC Private is still syncing</string>
 +    <string name="migrationTipUnavailable_message">ZEC Private needs to finish syncing before it can plan a migration. Please try again in a moment.</string>
-@@ -1514 +1337 @@ Your vote can no longer be submitted.</string>
+@@ -1514 +1335 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this Zodl/Keystone instance only.</string>
 +    <string name="migrationLockExplainer_bullet2Bold">The lock lives on this ZEC Private/Keystone instance only.</string>
-@@ -1547 +1370 @@ Your vote can no longer be submitted.</string>
+@@ -1547 +1368 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationHowItWorks_approveOnceDescription">Zodl handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
 +    <string name="migrationHowItWorks_approveOnceDescription">ZEC Private handles the rest, sending each transfer automatically in its scheduled window while the app runs in the background.</string>
-@@ -1561 +1384 @@ Your vote can no longer be submitted.</string>
+@@ -1561 +1382 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, Zodl will prompt you on next open.</string>
 +    <string name="migrationReview_privacyBody">Your balance splits into %1$d transfers over %2$s. Approve once and we\'ll handle the rest — just keep the app running in the background. Amounts are randomized for privacy. If we miss a window, ZEC Private will prompt you on next open.</string>
-@@ -1576 +1399 @@ Your vote can no longer be submitted.</string>
+@@ -1576 +1397 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_body">To send migration transfers at their scheduled times, Zodl needs to keep running in the background. Allow background activity for Zodl in your device settings.</string>
 +    <string name="migrationBattery_body">To send migration transfers at their scheduled times, ZEC Private needs to keep running in the background. Allow background activity for ZEC Private in your device settings.</string>
-@@ -1578 +1401 @@ Your vote can no longer be submitted.</string>
+@@ -1578 +1399 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_scheduledWindowsBody">Zodl wakes up and sends each transfer at its scheduled time — no action needed.</string>
 +    <string name="migrationBattery_scheduledWindowsBody">ZEC Private wakes up and sends each transfer at its scheduled time — no action needed.</string>
-@@ -1582,2 +1405,2 @@ Your vote can no longer be submitted.</string>
+@@ -1582,2 +1403,2 @@ Your vote can no longer be submitted.</string>
 -    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open Zodl.</string>
 -    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open Zodl manually at each scheduled time to send.</string>
 +    <string name="migrationBattery_fixedScheduleBody">Transfers go out at set network-wide times, so they\'re not linked to when you open ZEC Private.</string>
 +    <string name="migrationBattery_withoutPermissionHint">Without this permission, you\'ll need to open ZEC Private manually at each scheduled time to send.</string>
-@@ -1629,0 +1453,5 @@ Your vote can no longer be submitted.</string>
+@@ -1629,0 +1451,5 @@ Your vote can no longer be submitted.</string>
 +    <string name="private_swap_saved_status">Saved status</string>
 +    <string name="private_swap_saved_update">Last saved update</string>
 +    <string name="private_swap_saved_output">Saved output</string>
@@ -21071,7 +21827,7 @@ index 896a30f10..bf9c596f8 100644
 \ No newline at end of file
 +}
 diff --git a/ui-lib/build.gradle.kts b/ui-lib/build.gradle.kts
-index 717b3f997..a8b66ad60 100644
+index 717b3f997..97f194197 100644
 --- a/ui-lib/build.gradle.kts
 +++ b/ui-lib/build.gradle.kts
 @@ -7 +6,0 @@ plugins {
@@ -21121,6 +21877,13 @@ index 717b3f997..a8b66ad60 100644
 -    api(libs.flexa.spend)
 @@ -216,0 +220 @@ dependencies {
 +    api(projects.walletFoundationLib)
+@@ -225,0 +230 @@ dependencies {
++    implementation(projects.receiveUiLib)
+@@ -263,0 +269,4 @@ dependencies {
++
++tasks.matching { it.name == "testZcashmainnetFossReleaseUnitTest" }.configureEach {
++    dependsOn(":receive-ui-lib:testAndroidHostTest")
++}
 diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/common/ScreenBrightnessTest.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/common/ScreenBrightnessTest.kt
 index 36b219db6..f45a36bd6 100644
 --- a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/common/ScreenBrightnessTest.kt
@@ -21283,12 +22046,26 @@ index 436bfa35c..598dc82ba 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/receive/view/ReceiveArgsViewTest.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/receive/view/ReceiveArgsViewTest.kt
-index 3eafbd664..90ac1118c 100644
+index 3eafbd664..d677f6771 100644
 --- a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/receive/view/ReceiveArgsViewTest.kt
 +++ b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/receive/view/ReceiveArgsViewTest.kt
 @@ -3 +3 @@ package co.electriccoin.zcash.ui.screen.receive.view
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
+@@ -34 +34 @@ class ReceiveArgsViewTest {
+-            // Enable substring for ellipsizing
++            val address = WalletAddressFixture.UNIFIED_ADDRESS_STRING
+@@ -37,2 +37 @@ class ReceiveArgsViewTest {
+-                    text = "${WalletAddressFixture.UNIFIED_ADDRESS_STRING.take(20)}...",
+-                    substring = true,
++                    text = "${address.take(10)}...${address.takeLast(10)}",
+diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/receive/view/ReceiveViewTestSetup.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/receive/view/ReceiveViewTestSetup.kt
+index 7f897238c..f8a2c5145 100644
+--- a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/receive/view/ReceiveViewTestSetup.kt
++++ b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/receive/view/ReceiveViewTestSetup.kt
+@@ -41 +41 @@ class ReceiveViewTestSetup(
+-                                                    "${WalletAddressFixture.UNIFIED_ADDRESS_STRING.take(20)}...",
++                                                    WalletAddressFixture.UNIFIED_ADDRESS_STRING,
 diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/scan/view/ScanViewBasicTest.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/scan/view/ScanViewBasicTest.kt
 index c8cfacaf0..59a30300f 100644
 --- a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/scan/view/ScanViewBasicTest.kt
@@ -28856,6 +29633,84 @@ index 330d59e33..2de22f527 100644
 -private const val LEARN_MORE_URL = "https://support.zodl.com/article/24-using-crosspay-to-spend-zec"
 +private const val LEARN_MORE_URL =
 +    "https://github.com/Codely-Solutions/zec-private/blob/main/" + "docs/WALLET-GUIDE.md#crosspay"
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeState.kt
+index 55f3c15dd..e0c060827 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeState.kt
+@@ -7 +6,0 @@ import co.electriccoin.zcash.ui.design.util.StringResource
+-import co.electriccoin.zcash.ui.design.util.StyledStringResource
+@@ -14 +12,0 @@ sealed class QrCodeState {
+-        val formatterAddress: StyledStringResource,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVM.kt
+index 43d1fbbc0..1df02e5fb 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVM.kt
+@@ -18 +17,0 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
+-import co.electriccoin.zcash.ui.design.util.Ellipsize
+@@ -21 +19,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.design.util.stringResByAddress
+@@ -50,5 +47,0 @@ class QrCodeVM(
+-                        formatterAddress =
+-                            stringResByAddress(
+-                                walletAddress.address,
+-                                if (walletAddress is WalletAddress.Transparent) Ellipsize.NONE else Ellipsize.MIDDLE
+-                            ),
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
+index cc8d96654..eddd3b12d 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeView.kt
+@@ -5,2 +4,0 @@ package co.electriccoin.zcash.ui.screen.qrcode
+-import androidx.compose.animation.animateContentSize
+-import androidx.compose.foundation.ExperimentalFoundationApi
+@@ -8,2 +5,0 @@ import androidx.compose.foundation.Image
+-import androidx.compose.foundation.combinedClickable
+-import androidx.compose.foundation.interaction.MutableInteractionSource
+@@ -40,0 +37 @@ import cash.z.ecc.android.sdk.model.WalletAddress
++import co.electriccoin.zcash.receive.AddressQrText
+@@ -60 +56,0 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
+-import co.electriccoin.zcash.ui.design.util.StringResource
+@@ -63,2 +58,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.design.util.stringResByAddress
+-import co.electriccoin.zcash.ui.design.util.styleAsAddress
+@@ -87 +80,0 @@ private fun ZashiPreview() =
+-                    formatterAddress = stringResByAddress(address.address),
+@@ -106 +98,0 @@ private fun KeystonePreview() =
+-                    formatterAddress = stringResByAddress(address.address),
+@@ -262,2 +253,0 @@ private fun QrCodePanel(
+-    var expandedAddress by rememberSaveable { mutableStateOf(false) }
+-
+@@ -299,26 +289,5 @@ private fun QrCodePanel(
+-        @OptIn(ExperimentalFoundationApi::class)
+-        Text(
+-            text =
+-                if (expandedAddress) {
+-                    StringResource.ByString(state.walletAddress.address).styleAsAddress()
+-                } else {
+-                    state.formatterAddress
+-                }.getValue(),
+-            color = ZashiColors.Text.textTertiary,
+-            style = ZashiTypography.textSm,
+-            textAlign = TextAlign.Center,
+-            maxLines =
+-                if (expandedAddress) {
+-                    Int.MAX_VALUE
+-                } else {
+-                    2
+-                },
+-            modifier =
+-                Modifier
+-                    .animateContentSize()
+-                    .combinedClickable(
+-                        indication = null,
+-                        interactionSource = remember { MutableInteractionSource() },
+-                        onClick = { expandedAddress = !expandedAddress },
+-                        onLongClick = { state.onAddressCopy(state.walletAddress.address) }
+-                    )
++        AddressQrText(
++            address = state.walletAddress.address,
++            abbreviate = addressType != AddressType.TRANSPARENT,
++            style = ZashiTypography.textSm.copy(color = ZashiColors.Text.textTertiary),
++            onCopy = state.onAddressCopy,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/WalletAddressesExt.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/WalletAddressesExt.kt
 index 2c7516b25..9def2222a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/qrcode/ext/WalletAddressesExt.kt
@@ -28864,37 +29719,595 @@ index 2c7516b25..9def2222a 100644
 -        ReceiveAddressType.Transparent -> WalletAddress.Transparent.new(transparentAddress)
 +        ReceiveAddressType.Transparent -> transparentAddress?.let { WalletAddress.Transparent.new(it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVM.kt
-index 329b3718c..e0b94c0c7 100644
+index 329b3718c..67ea02c89 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVM.kt
-@@ -69 +69 @@ class ReceiveVM(
+@@ -19,0 +20 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
++import co.electriccoin.zcash.ui.design.util.Ellipsize
+@@ -47,0 +49,3 @@ class ReceiveVM(
++    private val selectedAccount =
++        observeSelectedWalletAccount().stateIn(viewModelScope, SharingStarted.Eagerly, null)
++    private val loading = ReceiveState(items = null, isLoading = true, onBack = ::onBack)
+@@ -52 +56 @@ class ReceiveVM(
+-            observeSelectedWalletAccount.require(),
++            selectedAccount,
+@@ -54,0 +59 @@ class ReceiveVM(
++            if (account == null) return@combine loading
+@@ -69 +74 @@ class ReceiveVM(
 -                            isExpanded = expandedIndex == 0,
 +                            isExpanded = expandedIndex == 0 || account.transparentAddress == null,
-@@ -72 +72 @@ class ReceiveVM(
+@@ -72 +77 @@ class ReceiveVM(
 -                        createAddressState(
 +                        account.transparentAddress?.let { address -> createAddressState(
-@@ -75 +75 @@ class ReceiveVM(
+@@ -75 +80 @@ class ReceiveVM(
 -                            address = account.transparentAddress,
 +                            address = address,
-@@ -79 +79 @@ class ReceiveVM(
+@@ -79 +84 @@ class ReceiveVM(
 -                        ),
 +                        ) },
+@@ -87,6 +92 @@ class ReceiveVM(
+-            initialValue =
+-                ReceiveState(
+-                    items = null,
+-                    isLoading = true,
+-                    onBack = ::onBack
+-                )
++            initialValue = loading
+@@ -141 +141 @@ class ReceiveVM(
+-        subtitle = stringResByAddress(value = address),
++        subtitle = stringResByAddress(value = address, ellipsize = Ellipsize.NONE),
+@@ -143,8 +143,4 @@ class ReceiveVM(
+-        onCopyClicked = {
+-            copyToClipboard(
+-                value = address
+-            )
+-        },
+-        onQrClicked = { onQrCodeClick(type) },
+-        onRequestClicked = { onRequestClick(type) },
+-        onClick = onClick,
++        onCopyClicked = whenCurrentAddress(account, address, type) { copyToClipboard(value = address) },
++        onQrClicked = whenCurrentAddress(account, address, type) { onQrCodeClick(type) },
++        onRequestClicked = whenCurrentAddress(account, address, type) { onRequestClick(type) },
++        onClick = whenCurrentAddress(account, address, type, onClick),
+@@ -177 +173 @@ class ReceiveVM(
+-                onClick = { onAddressInfoClick(type) }
++                onClick = whenCurrentAddress(account, address, type) { onAddressInfoClick(type) }
+@@ -180,0 +177,16 @@ class ReceiveVM(
++    private fun whenCurrentAddress(
++        account: WalletAccount,
++        address: String,
++        type: ReceiveAddressType,
++        action: () -> Unit,
++    ): () -> Unit = checkAddress@{
++        val current = selectedAccount.value ?: return@checkAddress
++        if (current.sdkAccount.accountUuid != account.sdkAccount.accountUuid) return@checkAddress
++        val currentAddress = when (type) {
++            Unified -> current.unifiedAddress
++            Transparent -> current.transparentAddress
++            Sapling -> current.saplingAddress
++        }
++        if (currentAddress == address) action()
++    }
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveView.kt
-index 31b503b72..975cc45ea 100644
+index 31b503b72..84d146470 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveView.kt
-@@ -348 +348 @@ private fun ZashiPreview() =
+@@ -3,5 +2,0 @@ package co.electriccoin.zcash.ui.screen.receive
+-import androidx.compose.animation.AnimatedVisibility
+-import androidx.compose.foundation.Image
+-import androidx.compose.foundation.background
+-import androidx.compose.foundation.clickable
+-import androidx.compose.foundation.layout.Arrangement
+@@ -9,3 +3,0 @@ import androidx.compose.foundation.layout.Box
+-import androidx.compose.foundation.layout.Column
+-import androidx.compose.foundation.layout.Row
+-import androidx.compose.foundation.layout.Spacer
+@@ -14,11 +5,0 @@ import androidx.compose.foundation.layout.fillMaxWidth
+-import androidx.compose.foundation.layout.height
+-import androidx.compose.foundation.layout.offset
+-import androidx.compose.foundation.layout.padding
+-import androidx.compose.foundation.layout.size
+-import androidx.compose.foundation.layout.width
+-import androidx.compose.foundation.layout.wrapContentHeight
+-import androidx.compose.foundation.rememberScrollState
+-import androidx.compose.foundation.shape.RoundedCornerShape
+-import androidx.compose.foundation.verticalScroll
+-import androidx.compose.material3.Icon
+-import androidx.compose.material3.Text
+@@ -26 +6,0 @@ import androidx.compose.runtime.Composable
+-import androidx.compose.ui.Alignment
+@@ -28 +7,0 @@ import androidx.compose.ui.Modifier
+-import androidx.compose.ui.draw.clip
+@@ -30 +8,0 @@ import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.graphics.painter.Painter
+@@ -33,3 +11,7 @@ import androidx.compose.ui.res.stringResource
+-import androidx.compose.ui.text.font.FontWeight
+-import androidx.compose.ui.text.style.TextAlign
+-import androidx.compose.ui.unit.dp
++import co.electriccoin.zcash.receive.ReceiveAction
++import co.electriccoin.zcash.receive.ReceiveAddresses
++import co.electriccoin.zcash.receive.ReceiveContent
++import co.electriccoin.zcash.receive.ReceiveLabels
++import co.electriccoin.zcash.receive.ReceivePanelColors
++import co.electriccoin.zcash.receive.ReceiveReceiver
++import co.electriccoin.zcash.receive.ReceiveStyle
+@@ -42 +23,0 @@ import co.electriccoin.zcash.ui.design.component.IconButtonState
+-import co.electriccoin.zcash.ui.design.component.Spacer
+@@ -47,2 +27,0 @@ import co.electriccoin.zcash.ui.design.component.zashiFrostedHeader
+-import co.electriccoin.zcash.ui.design.newcomponent.PreviewScreens
+-import co.electriccoin.zcash.ui.design.theme.AppearanceMode
+@@ -51 +29,0 @@ import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
+-import co.electriccoin.zcash.ui.design.theme.dimensions.ZashiDimensions
+@@ -55 +32,0 @@ import co.electriccoin.zcash.ui.design.util.getValue
+-import co.electriccoin.zcash.ui.design.util.imageRes
+@@ -58,5 +34,0 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+-import co.electriccoin.zcash.ui.design.util.styledStringResource
+-import co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture
+-import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressState.ColorMode.DEFAULT
+-import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressState.ColorMode.HW_WALLET
+-import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressState.ColorMode.ZASHI
+@@ -63,0 +36 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
++import co.electriccoin.zcash.ui.design.R as DesignR
+@@ -70,45 +43,4 @@ internal fun ReceiveView(
+-    when {
+-        state.items.isNullOrEmpty() && state.isLoading -> {
+-            CircularScreenProgressIndicator()
+-        }
+-
+-        else -> {
+-            val hazeState = rememberZashiFrostState()
+-            BlankBgScaffold(
+-                topBar = {
+-                    Box(
+-                        modifier =
+-                            Modifier
+-                                .fillMaxWidth()
+-                                .zashiFrostedHeader(hazeState)
+-                    ) {
+-                        ZashiTopAppbar(
+-                            title = stringRes(R.string.receive_title, CURRENCY_TICKER),
+-                            state = appBarState,
+-                            showHideBalances = false,
+-                            colors =
+-                                ZcashTheme.colors.topAppBarColors.copyColors(
+-                                    containerColor = Color.Transparent
+-                                ),
+-                            onBack = state.onBack
+-                        )
+-                    }
+-                },
+-            ) { paddingValues ->
+-                Box(
+-                    modifier =
+-                        Modifier
+-                            .fillMaxSize()
+-                            .zashiFrostSource(hazeState)
+-                ) {
+-                    ReceiveContents(
+-                        items = state.items.orEmpty(),
+-                        modifier =
+-                            Modifier.scaffoldScrollPadding(
+-                                paddingValues = paddingValues,
+-                                top = paddingValues.calculateTopPadding()
+-                            ),
+-                    )
+-                }
+-            }
+-        }
++    val shielded = state.items?.firstOrNull { it.isShielded }
++    if (shielded == null) {
++        CircularScreenProgressIndicator()
++        return
+@@ -115,0 +48 @@ internal fun ReceiveView(
++    ReceiveScaffold(state, shielded, state.items.firstOrNull { !it.isShielded }, appBarState)
+@@ -118 +50,0 @@ internal fun ReceiveView(
+-@Suppress("UnstableCollections")
+@@ -120,3 +52,5 @@ internal fun ReceiveView(
+-private fun ReceiveContents(
+-    items: List<ReceiveAddressState>,
+-    modifier: Modifier = Modifier,
++private fun ReceiveScaffold(
++    state: ReceiveState,
++    shielded: ReceiveAddressState,
++    transparent: ReceiveAddressState?,
++    appBarState: ZashiMainTopAppBarState?,
+@@ -124,11 +58,11 @@ private fun ReceiveContents(
+-    Column(
+-        modifier =
+-            Modifier
+-                .fillMaxSize()
+-                .verticalScroll(rememberScrollState())
+-                .then(modifier)
+-                .padding(all = ZcashTheme.dimens.spacingSmall),
+-    ) {
+-        items.forEachIndexed { index, state ->
+-            if (index != 0) {
+-                Spacer(Modifier.height(8.dp))
++    val hazeState = rememberZashiFrostState()
++    BlankBgScaffold(
++        topBar = {
++            Box(Modifier.fillMaxWidth().zashiFrostedHeader(hazeState)) {
++                ZashiTopAppbar(
++                    title = stringRes(R.string.receive_title, CURRENCY_TICKER),
++                    state = appBarState,
++                    showHideBalances = false,
++                    colors = ZcashTheme.colors.topAppBarColors.copyColors(containerColor = Color.Transparent),
++                    onBack = state.onBack,
++                )
+@@ -136,4 +70,27 @@ private fun ReceiveContents(
+-
+-            AddressPanel(
+-                state = state,
+-                modifier = Modifier.fillMaxWidth()
++        },
++    ) { paddingValues ->
++        Box(Modifier.fillMaxSize().zashiFrostSource(hazeState)) {
++            ReceiveContent(
++                addresses = ReceiveAddresses(
++                    shielded = shielded.subtitle.getValue().text,
++                    transparent = transparent?.subtitle?.getValue()?.text,
++                    selection = if (shielded.isExpanded) ReceiveReceiver.SHIELDED else ReceiveReceiver.TRANSPARENT,
++                ),
++                labels = ReceiveLabels(
++                    shieldedTitle = shielded.title.getValue(),
++                    transparentTitle = transparent?.title?.getValue().orEmpty(),
++                    copy = stringResource(R.string.receive_copy),
++                    request = stringResource(R.string.receive_request),
++                ),
++                style = receiveStyle(shielded.colorMode == ReceiveAddressState.ColorMode.ZASHI),
++                shieldedBadge = painterResource(DesignR.drawable.ic_zec_shielded),
++                accountIcon = { shielded.icon.Compose(it) },
++                helpButton = { receiver, modifier, onClick ->
++                    val address = if (receiver == ReceiveReceiver.SHIELDED) shielded else checkNotNull(transparent)
++                    ReceiveHelpButton(receiver, address.infoIconButton, onClick, modifier)
++                },
++                onAction = { row, action ->
++                    val address = if (row.isShielded) shielded else checkNotNull(transparent)
++                    address.handle(action)
++                },
++                modifier = Modifier.scaffoldScrollPadding(paddingValues, top = paddingValues.calculateTopPadding()),
+@@ -142,19 +98,0 @@ private fun ReceiveContents(
+-        Spacer(24.dp)
+-        Spacer(1f)
+-        Image(
+-            modifier = Modifier.align(Alignment.CenterHorizontally),
+-            painter = painterResource(R.drawable.ic_receive_info),
+-            contentDescription = null
+-        )
+-        Spacer(8.dp)
+-        Text(
+-            text = stringResource(id = R.string.receive_warning),
+-            color = ZashiColors.Text.textTertiary,
+-            style = ZashiTypography.textSm,
+-            modifier =
+-                Modifier
+-                    .padding(horizontal = 16.dp)
+-                    .fillMaxWidth(),
+-            textAlign = TextAlign.Center
+-        )
+-        Spacer(8.dp)
+@@ -164,99 +102,9 @@ private fun ReceiveContents(
+-@Composable
+-private fun AddressPanel(
+-    state: ReceiveAddressState,
+-    modifier: Modifier = Modifier,
+-) {
+-    val containerColor =
+-        when (state.colorMode) {
+-            ZASHI -> ZashiColors.Utility.Purple.utilityPurple50
+-            HW_WALLET -> ZashiColors.Utility.Indigo.utilityIndigo50
+-            DEFAULT -> ZashiColors.Surfaces.bgSecondary
+-        }
+-
+-    val buttonColor =
+-        when (state.colorMode) {
+-            ZASHI -> ZashiColors.Utility.Purple.utilityPurple100
+-            HW_WALLET -> ZashiColors.Utility.Indigo.utilityIndigo100
+-            DEFAULT -> ZashiColors.Surfaces.bgTertiary
+-        }
+-
+-    val buttonTextColor =
+-        when (state.colorMode) {
+-            ZASHI -> ZashiColors.Utility.Purple.utilityPurple800
+-            HW_WALLET -> ZashiColors.Utility.Indigo.utilityIndigo800
+-            DEFAULT -> ZashiColors.Text.textPrimary
+-        }
+-
+-    Column(
+-        horizontalAlignment = Alignment.CenterHorizontally,
+-        modifier =
+-            modifier
+-                .wrapContentHeight()
+-                .background(containerColor, RoundedCornerShape(ZashiDimensions.Radius.radius3xl))
+-                .clip(RoundedCornerShape(ZashiDimensions.Radius.radius3xl))
+-                .clickable(onClick = state.onClick)
+-                .padding(16.dp)
+-    ) {
+-        Row(modifier = Modifier.fillMaxWidth()) {
+-            Box {
+-                state.icon.Compose(modifier = Modifier.size(40.dp))
+-                if (state.isShielded) {
+-                    Image(
+-                        modifier =
+-                            Modifier
+-                                .size(14.dp)
+-                                .align(Alignment.BottomEnd)
+-                                .offset(1.5.dp, .5.dp),
+-                        painter = painterResource(co.electriccoin.zcash.ui.design.R.drawable.ic_zec_shielded),
+-                        contentDescription = null,
+-                    )
+-                }
+-            }
+-
+-            Spacer(Modifier.width(ZcashTheme.dimens.spacingDefault))
+-
+-            Column {
+-                Text(
+-                    text = state.title.getValue(),
+-                    color = ZashiColors.Text.textPrimary,
+-                    style = ZashiTypography.textMd,
+-                    fontWeight = FontWeight.SemiBold
+-                )
+-                Spacer(4.dp)
+-                Text(
+-                    text = state.subtitle.getValue(),
+-                    color = ZashiColors.Text.textTertiary,
+-                    style = ZashiTypography.textSm
+-                )
+-            }
+-
+-            Spacer(Modifier.width(ZcashTheme.dimens.spacingSmall))
+-
+-            Spacer(modifier = Modifier.weight(1f))
+-
+-            ZashiImageButton(
+-                modifier = Modifier.size(32.dp),
+-                state = state.infoIconButton,
+-            )
+-        }
+-
+-        AnimatedVisibility(visible = state.isExpanded) {
+-            Row(
+-                horizontalArrangement = Arrangement.SpaceBetween,
+-                modifier =
+-                    Modifier
+-                        .fillMaxWidth()
+-                        .padding(top = ZcashTheme.dimens.spacingDefault)
+-            ) {
+-                if (state.isShielded) {
+-                    ReceiveIconButton(
+-                        containerColor = buttonColor,
+-                        contentColor = buttonTextColor,
+-                        iconPainter = painterResource(id = R.drawable.ic_copy_shielded),
+-                        onClick = state.onCopyClicked,
+-                        text = stringResource(id = R.string.receive_copy),
+-                        modifier = Modifier.weight(1f)
+-                    )
+-
+-                    Spacer(modifier = Modifier.width(ZcashTheme.dimens.spacingSmall))
+-                }
++private fun ReceiveAddressState.handle(action: ReceiveAction) {
++    when (action) {
++        ReceiveAction.EXPAND -> onClick()
++        ReceiveAction.HELP -> infoIconButton.onClick()
++        ReceiveAction.COPY -> onCopyClicked()
++        ReceiveAction.QR -> onQrClicked()
++        ReceiveAction.REQUEST -> onRequestClicked()
++    }
++}
+@@ -264,7 +112,9 @@ private fun AddressPanel(
+-                ReceiveIconButton(
+-                    containerColor = buttonColor,
+-                    contentColor = buttonTextColor,
+-                    iconPainter = painterResource(id = R.drawable.ic_qr_code_shielded),
+-                    onClick = state.onQrClicked,
+-                    text = stringResource(id = R.string.receive_qrCode),
+-                    modifier = Modifier.weight(1f)
++@Composable
++private fun receiveStyle(isSoftwareAccount: Boolean): ReceiveStyle =
++    ReceiveStyle(
++        shieldedPanel =
++            if (isSoftwareAccount) {
++                ReceivePanelColors(
++                    ZashiColors.Utility.Purple.utilityPurple50,
++                    ZashiColors.Utility.Purple.utilityPurple100,
++                    ZashiColors.Utility.Purple.utilityPurple800,
+@@ -272,10 +122,5 @@ private fun AddressPanel(
+-
+-                Spacer(modifier = Modifier.width(ZcashTheme.dimens.spacingSmall))
+-
+-                ReceiveIconButton(
+-                    containerColor = buttonColor,
+-                    contentColor = buttonTextColor,
+-                    iconPainter = painterResource(id = R.drawable.ic_request_shielded),
+-                    onClick = state.onRequestClicked,
+-                    text = stringResource(id = R.string.receive_request),
+-                    modifier = Modifier.weight(1f)
++            } else {
++                ReceivePanelColors(
++                    ZashiColors.Utility.Indigo.utilityIndigo50,
++                    ZashiColors.Utility.Indigo.utilityIndigo100,
++                    ZashiColors.Utility.Indigo.utilityIndigo800,
+@@ -283,4 +128,13 @@ private fun AddressPanel(
+-            }
+-        }
+-    }
+-}
++            },
++        transparentPanel = ReceivePanelColors(
++            ZashiColors.Surfaces.bgSecondary,
++            ZashiColors.Surfaces.bgTertiary,
++            ZashiColors.Text.textPrimary,
++        ),
++        primaryText = ZashiColors.Text.textPrimary,
++        secondaryText = ZashiColors.Text.textTertiary,
++        title = ZashiTypography.textMd,
++        body = ZashiTypography.textSm,
++        smallSpacing = ZcashTheme.dimens.spacingSmall,
++        regularSpacing = ZcashTheme.dimens.spacingDefault,
++    )
+@@ -289,6 +143,3 @@ private fun AddressPanel(
+-@Suppress("LongParameterList")
+-private fun ReceiveIconButton(
+-    containerColor: Color,
+-    contentColor: Color,
+-    iconPainter: Painter,
+-    text: String,
++private fun ReceiveHelpButton(
++    receiver: ReceiveReceiver,
++    button: IconButtonState,
+@@ -298,21 +149,3 @@ private fun ReceiveIconButton(
+-    Column(
+-        horizontalAlignment = Alignment.CenterHorizontally,
+-        modifier =
+-            modifier
+-                .background(containerColor, RoundedCornerShape(ZashiDimensions.Radius.radiusXl))
+-                .clip(RoundedCornerShape(ZashiDimensions.Radius.radiusXl))
+-                .clickable { onClick() }
+-                .padding(12.dp)
+-    ) {
+-        Icon(
+-            painter = iconPainter,
+-            contentDescription = text,
+-            tint = contentColor
+-        )
+-        Spacer(4.dp)
+-        Text(
+-            text = text,
+-            color = contentColor,
+-            style = ZashiTypography.textSm,
+-            fontWeight = FontWeight.Medium
+-        )
++    val description = when (receiver) {
++        ReceiveReceiver.SHIELDED -> DesignR.string.receive_help_shielded_title
++        ReceiveReceiver.TRANSPARENT -> DesignR.string.receive_help_transparent_title
+@@ -319,0 +153,7 @@ private fun ReceiveIconButton(
++    ZashiImageButton(
++        state = button.copy(
++            contentDescription = button.contentDescription ?: stringRes(description),
++            onClick = onClick,
++        ),
++        modifier = modifier,
++    )
+@@ -321,117 +160,0 @@ private fun ReceiveIconButton(
+-
+-@Composable
+-@PreviewScreens
+-private fun LoadingPreview() =
+-    ZcashTheme(appearanceMode = AppearanceMode.DARK) {
+-        ReceiveView(
+-            state =
+-                ReceiveState(
+-                    items = null,
+-                    isLoading = true,
+-                    onBack = {}
+-                ),
+-            appBarState = ZashiMainTopAppBarStateFixture.new()
+-        )
+-    }
+-
+-@PreviewScreens
+-@Composable
+-private fun ZashiPreview() =
+-    ZcashTheme {
+-        ReceiveView(
+-            state =
+-                ReceiveState(
+-                    items =
+-                        listOf(
+-                            ReceiveAddressState(
+-                                icon = imageRes(R.drawable.ic_zec_round_full),
 -                                title = stringRes("Zodl"),
-+                                title = stringRes("ZEC Private"),
-@@ -365 +365 @@ private fun ZashiPreview() =
+-                                subtitle = styledStringResource("subtitle"),
+-                                isShielded = true,
+-                                onCopyClicked = {},
+-                                onQrClicked = { },
+-                                onRequestClicked = {},
+-                                isExpanded = true,
+-                                onClick = {},
+-                                colorMode = ZASHI,
+-                                infoIconButton =
+-                                    IconButtonState(
+-                                        R.drawable.ic_receive_zashi_shielded_info,
+-                                        onClick = {}
+-                                    )
+-                            ),
+-                            ReceiveAddressState(
+-                                icon = imageRes(R.drawable.ic_zec_round_full),
 -                                title = stringRes("Zodl"),
-+                                title = stringRes("ZEC Private"),
-@@ -399 +399 @@ private fun KeystonePreview() =
+-                                subtitle = styledStringResource("subtitle"),
+-                                isShielded = false,
+-                                onCopyClicked = {},
+-                                onQrClicked = { },
+-                                onRequestClicked = { },
+-                                isExpanded = true,
+-                                onClick = {},
+-                                colorMode = DEFAULT,
+-                                infoIconButton =
+-                                    IconButtonState(
+-                                        R.drawable.ic_receive_zashi_shielded_info,
+-                                        onClick = {}
+-                                    )
+-                            )
+-                        ),
+-                    isLoading = false,
+-                    onBack = {}
+-                ),
+-            appBarState = ZashiMainTopAppBarStateFixture.new()
+-        )
+-    }
+-
+-@PreviewScreens
+-@Composable
+-private fun KeystonePreview() =
+-    ZcashTheme {
+-        ReceiveView(
+-            state =
+-                ReceiveState(
+-                    items =
+-                        listOf(
+-                            ReceiveAddressState(
+-                                icon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_item_keystone),
 -                                title = stringRes("Zodl"),
-+                                title = stringRes("ZEC Private"),
-@@ -416 +416 @@ private fun KeystonePreview() =
+-                                subtitle = styledStringResource("subtitle"),
+-                                isShielded = true,
+-                                onCopyClicked = {},
+-                                onQrClicked = { },
+-                                onRequestClicked = {},
+-                                isExpanded = true,
+-                                onClick = {},
+-                                colorMode = HW_WALLET,
+-                                infoIconButton =
+-                                    IconButtonState(
+-                                        R.drawable.ic_receive_zashi_shielded_info,
+-                                        onClick = {}
+-                                    )
+-                            ),
+-                            ReceiveAddressState(
+-                                icon = imageRes(co.electriccoin.zcash.ui.design.R.drawable.ic_item_keystone),
 -                                title = stringRes("Zodl"),
-+                                title = stringRes("ZEC Private"),
+-                                subtitle = styledStringResource("subtitle"),
+-                                isShielded = false,
+-                                onCopyClicked = {},
+-                                onQrClicked = { },
+-                                onRequestClicked = { },
+-                                isExpanded = true,
+-                                onClick = {},
+-                                colorMode = DEFAULT,
+-                                infoIconButton =
+-                                    IconButtonState(
+-                                        R.drawable.ic_receive_zashi_shielded_info,
+-                                        onClick = {}
+-                                    )
+-                            )
+-                        ),
+-                    isLoading = false,
+-                    onBack = {}
+-                ),
+-            appBarState = ZashiMainTopAppBarStateFixture.new()
+-        )
+-    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt
 index 3a2e4768c..ef94b82dc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt
@@ -36542,10 +37955,10 @@ index 70b1a725c..23aa98f43 100644
 \ No newline at end of file
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
 new file mode 100644
-index 000000000..e8b63d191
+index 000000000..220d4aa13
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/QrCodeFullscreenLayoutTest.kt
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,95 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.runtime.mutableStateOf
@@ -36558,8 +37971,11 @@ index 000000000..e8b63d191
 +import androidx.compose.ui.test.isDialog
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performSemanticsAction
++import androidx.compose.ui.text.TextStyle
 +import androidx.compose.ui.unit.dp
++import co.electriccoin.zcash.receive.AddressQrText
 +import co.electriccoin.zcash.ui.design.component.QrCodeDefaults
 +import co.electriccoin.zcash.ui.design.component.QrState
 +import co.electriccoin.zcash.ui.design.component.ZashiQr
@@ -36583,6 +37999,21 @@ index 000000000..e8b63d191
 +class QrCodeFullscreenLayoutTest {
 +    @get:Rule
 +    val compose = createComposeRule()
++
++    @Test
++    fun compactAddressTextExpandsAndCopiesTheOriginalPayload() {
++        val address = "0123456789xabcdefghij"
++        val copied = mutableListOf<String>()
++        compose.setContent {
++            AddressQrText(address, abbreviate = true, style = TextStyle.Default, onCopy = copied::add)
++        }
++
++        val compact = compose.onNodeWithText("0123456789...abcdefghij")
++        compact.performSemanticsAction(SemanticsActions.OnLongClick) { it() }
++        compact.performSemanticsAction(SemanticsActions.OnClick) { it() }
++        compose.onNodeWithText(address).assertExists()
++        compose.runOnIdle { assertEquals(listOf(address), copied) }
++    }
 +
 +    @Test
 +    @Suppress("DEPRECATION")
@@ -44294,10 +45725,23 @@ index 73415ae6a..6419d3d6d 100644
 -                requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any())
 +                requestSwapQuote.requestExactOutput(any(), any(), any(), any(), any(), any())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt
-index 39f9284c9..f2c95284d 100644
+index 39f9284c9..4a9cf81f8 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt
-@@ -52,0 +53,8 @@ class ReceiveVMTest {
+@@ -4,0 +5,2 @@ import cash.z.ecc.android.sdk.model.AccountUuid
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.NavigationTargets
+@@ -9,0 +12 @@ import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures.PICKED
++import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
+@@ -10,0 +14 @@ import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
++import co.electriccoin.zcash.ui.common.usecase.NavigateToRequestZecUseCase
+@@ -17,0 +22 @@ import io.mockk.mockk
++import io.mockk.verify
+@@ -21 +25,0 @@ import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.flowOf
+@@ -32,0 +37 @@ import kotlin.test.assertNotNull
++import kotlin.test.assertTrue
+@@ -52,0 +58,8 @@ class ReceiveVMTest {
 +    @Test
 +    fun anOrchardOnlyViewingAccountHasNoTransparentReceiveAction() = runTest {
 +        val items = items(EditAccountFixtures.viewOnly().copy(transparentAddress = null))
@@ -44306,6 +45750,59 @@ index 39f9284c9..f2c95284d 100644
 +        assertEquals(VIEW_ONLY_SHIELDED, items.single().title)
 +    }
 +
+@@ -86 +99,38 @@ class ReceiveVMTest {
+-    private fun TestScope.items(account: WalletAccount): List<ReceiveAddressState> {
++    @Test
++    fun receiveActionsStayWithTheDisplayedAccountAndAddress() = runTest {
++        val account = EditAccountFixtures.zodl().copy(unifiedAddress = "original")
++        val selected = MutableStateFlow<WalletAccount?>(account)
++        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
++        val nav = mockk<NavigationRouter>(relaxed = true)
++        val request = mockk<NavigateToRequestZecUseCase>(relaxed = true)
++        val vm = receive(selected, clipboard, nav, request)
++        val (original, transparent) = assertNotNull(vm.state.value.items)
++        original.onCopyClicked()
++        original.onQrClicked()
++        transparent.onRequestClicked()
++        verify(exactly = 1) { clipboard("original") }
++        verify(exactly = 1) { nav.forward("${NavigationTargets.QR_CODE}/${ReceiveAddressType.Unified.ordinal}") }
++        verify(exactly = 1) { request(ReceiveAddressType.Transparent.ordinal) }
++
++        selected.value = account.copy(unifiedAddress = "rotated")
++        original.onCopyClicked()
++        val rotated = assertNotNull(vm.state.value.items).first()
++        rotated.onCopyClicked()
++        selected.value = EditAccountFixtures.viewOnly().copy(unifiedAddress = "rotated")
++        rotated.onCopyClicked()
++        selected.value = null
++        assertTrue(vm.state.value.isLoading)
++        rotated.onCopyClicked()
++        verify(exactly = 1) { clipboard("original") }
++        verify(exactly = 1) { clipboard("rotated") }
++    }
++
++    private fun TestScope.items(account: WalletAccount): List<ReceiveAddressState> =
++        assertNotNull(receive(MutableStateFlow(account)).state.value.items)
++
++    private fun TestScope.receive(
++        selected: MutableStateFlow<WalletAccount?>,
++        clipboard: CopyToClipboardUseCase = mockk(relaxed = true),
++        nav: NavigationRouter = mockk(relaxed = true),
++        request: NavigateToRequestZecUseCase = mockk(relaxed = true),
++    ): ReceiveVM {
+@@ -91 +141 @@ class ReceiveVMTest {
+-                        every { require() } returns flowOf(account)
++                        every { this@mockk.invoke() } returns selected
+@@ -93,3 +143,3 @@ class ReceiveVMTest {
+-                copyToClipboard = mockk(relaxed = true),
+-                navigationRouter = mockk(relaxed = true),
+-                navigateToRequestZec = mockk(relaxed = true),
++                copyToClipboard = clipboard,
++                navigationRouter = nav,
++                navigateToRequestZec = request,
+@@ -104 +154 @@ class ReceiveVMTest {
+-        return assertNotNull(vm.state.value.items)
++        return vm
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
 new file mode 100644
 index 000000000..d8d487645
