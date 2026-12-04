@@ -6,7 +6,9 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.forwardFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SensitiveReveal
@@ -207,10 +209,15 @@ class WalletBackupViewModel(
         }
 
     private fun onInfoClick() {
-        navigationRouter.forward(SeedInfo)
+        val canOpen = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return
+        navigationRouter.forwardFrom(sourceEntryId, isStillAllowed = canOpen) { SeedInfo }
     }
 
-    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
+    internal fun onBack() {
+        reveal.hide()
+        navigationRouter.discardResultFrom(sourceEntryId)
+        navigationRouter.backFrom(sourceEntryId)
+    }
 }
 
 internal fun copyRecoveryIfRevealed(isRevealed: Boolean, value: () -> String, copy: (String) -> Unit) {

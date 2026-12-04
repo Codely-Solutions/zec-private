@@ -1,19 +1,24 @@
 package co.electriccoin.zcash.ui
 
 import android.app.Activity
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.BalancePools
 import co.electriccoin.zcash.ui.common.usecase.GetBalancePoolsUseCase
@@ -32,9 +37,13 @@ import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.home.backup.AndroidWalletBackupInfo
 import co.electriccoin.zcash.ui.screen.home.backup.SeedBackupInfo
 import co.electriccoin.zcash.ui.screen.home.backup.WalletBackupInfoViewModel
+import co.electriccoin.zcash.ui.screen.walletbackup.AndroidWalletBackup
+import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackup
+import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackupViewModel
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Rule
 import org.junit.Test
@@ -56,6 +65,7 @@ import co.electriccoin.zcash.ui.design.R as DesignR
 class WalletInfoLoadingRoutesTest {
     private val pools = MutableStateFlow<BalancePools?>(null)
     private lateinit var controller: NavHostController
+    private lateinit var backDispatcher: OnBackPressedDispatcher
     private var testContext: KoinApplication? = null
 
     @get:Rule(order = 0)
@@ -83,6 +93,21 @@ class WalletInfoLoadingRoutesTest {
             compose.runOnIdle { requireNotNull(ShadowDialog.getLatestDialog()).onBackPressed() }
             compose.onNodeWithText("Wallet home").assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun restoredRecoveryPhraseCanCloseBeforeTheWalletLoads() {
+        install()
+        val back = RuntimeEnvironment.getApplication().getString(DesignR.string.general_back)
+        val route = WalletBackup(isOpenedFromSeedBackupInfo = false)
+        compose.runOnIdle { controller.navigate(route) }
+        compose.onNodeWithContentDescription(back).assertIsDisplayed().performClick()
+        compose.onNodeWithText("Wallet home").assertIsDisplayed()
+
+        compose.runOnIdle { controller.navigate(route) }
+        compose.onNodeWithContentDescription(back).assertIsDisplayed()
+        compose.runOnIdle { backDispatcher.onBackPressed() }
+        compose.onNodeWithText("Wallet home").assertIsDisplayed()
     }
 
     @Test
@@ -124,11 +149,26 @@ class WalletInfoLoadingRoutesTest {
                     backup, mockk { every { observe() } returns flowOf(false) }, router, mockk(), params.get(),
                 )
             }
+            viewModel { params ->
+                WalletBackupViewModel(
+                    backup,
+                    mockk { every { observe() } returns emptyFlow() },
+                    params.get(),
+                    router,
+                    mockk(),
+                    mockk(),
+                    mockk(),
+                    mockk(),
+                    AppAccessSession(),
+                    params.get(),
+                )
+            }
         }
         val context = koinApplication { modules(dependencies) }.also { testContext = it }
         compose.setContent {
             KoinIsolatedContext(context) {
                 ZcashTheme {
+                    backDispatcher = requireNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
                     val nav = rememberNavController()
                     controller = nav
                     val navigator = remember(nav) {
@@ -147,6 +187,7 @@ class WalletInfoLoadingRoutesTest {
                         dialogComposable<SpendableBalanceArgs> { SpendableBalanceScreen(it.id) }
                         dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen(it.id) }
                         dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo(it.id) }
+                        composable<WalletBackup> { AndroidWalletBackup(it.toRoute(), it.id) }
                     }
                 }
             }

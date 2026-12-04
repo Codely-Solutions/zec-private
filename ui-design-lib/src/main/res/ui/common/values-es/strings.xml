@@ -64,7 +64,7 @@
     <string name="general_remind_me_in">Recordármelo en %s</string>
     <string name="general_remind_me_in_two_days">dos días</string>
     <string name="general_remind_me_in_two_weeks">dos semanas</string>
-    <string name="general_remind_me_in_two_months">dos meses</string>
+    <string name="general_remind_me_in_thirty_days">30 días</string>
     <string name="restoreWallet_birthday_title">Altura de Bloque</string>
     <string name="restoreWallet_birthday_placeholder">Ingresa un número</string>
     <string name="restoreWallet_birthday_fieldInfo">La Altura de Cumpleaños de la Billetera es el momento en que se creó tu billetera.</string>

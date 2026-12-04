@@ -69,7 +69,7 @@
     <string name="general_remind_me_in">Remind me in %s</string>
     <string name="general_remind_me_in_two_days">two days</string>
     <string name="general_remind_me_in_two_weeks">two weeks</string>
-    <string name="general_remind_me_in_two_months">two months</string>
+    <string name="general_remind_me_in_thirty_days">30 days</string>
     <string name="restoreWallet_birthday_title">Block Height</string>
     <string name="restoreWallet_birthday_placeholder">Enter number</string>
     <string name="restoreWallet_birthday_fieldInfo">Wallet Birthday Height is the point in time when your wallet was created.</string>

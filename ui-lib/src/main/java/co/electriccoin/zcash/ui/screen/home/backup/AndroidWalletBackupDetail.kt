@@ -9,8 +9,8 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-fun AndroidWalletBackupDetail(args: WalletBackupDetail) {
-    val viewModel = koinViewModel<WalletBackupDetailViewModel> { parametersOf(args) }
+fun AndroidWalletBackupDetail(args: WalletBackupDetail, sourceEntryId: String) {
+    val viewModel = koinViewModel<WalletBackupDetailViewModel> { parametersOf(args, sourceEntryId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler { state.onBack() }
     WalletBackupDetailView(state = state)

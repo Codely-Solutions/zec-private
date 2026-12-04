@@ -77,7 +77,7 @@ internal class RemoveVKAccountVM(
 
     private fun onRemoveClick() {
         val canRemove = accountPresent.value == true && getViewOnlyAccount.current(accountKeyId) != null
-        if (dismissed || dismissPending || isRemoving.value || !canRemove) return
+        if (isLeavingOrRemoving() || !canRemove) return
         val entry = sourceEntryId?.let {
             navigationRouter.activeEntry.value?.takeIf { current -> current.id == it && current.hostResumed } ?: return
         }
@@ -116,7 +116,7 @@ internal class RemoveVKAccountVM(
     }
 
     private fun closeMissingAccount() {
-        if (dismissed || dismissPending || isRemoving.value) return
+        if (isLeavingOrRemoving()) return
         dismissed = true
         isHidden.value = true
         navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
@@ -132,7 +132,7 @@ internal class RemoveVKAccountVM(
      * can neither interrupt a deletion halfway nor pop a second screen after the removal.
      */
     private fun onBack() {
-        if (dismissed || dismissPending || isRemoving.value) return
+        if (isLeavingOrRemoving()) return
         val entry = sourceEntryId?.let {
             navigationRouter.activeEntry.value?.takeIf { current -> current.id == it && current.hostResumed } ?: return
         }
@@ -149,4 +149,6 @@ internal class RemoveVKAccountVM(
             if (accountPresent.value == false) closeMissingAccount()
         }
     }
+
+    private fun isLeavingOrRemoving() = dismissed || dismissPending || isRemoving.value
 }

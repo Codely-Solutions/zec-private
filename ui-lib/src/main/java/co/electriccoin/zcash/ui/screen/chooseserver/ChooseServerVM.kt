@@ -9,10 +9,13 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.common.component.EndpointTextFieldInnerState
 import co.electriccoin.zcash.ui.common.component.EndpointTextFieldState
 import co.electriccoin.zcash.ui.common.datasource.resolveIsEndpointCustom
 import co.electriccoin.zcash.ui.common.datasource.resolveIsServerSelectionAutomatic
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.FastestServersState
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.WalletServerSelectionProvider
@@ -48,7 +51,9 @@ class ChooseServerVM(
     private val refreshFastestServersUseCase: RefreshFastestServersUseCase,
     private val persistServerSelection: PersistServerSelectionUseCase,
     private val navigationRouter: NavigationRouter,
-    private val getAutomaticEndpoint: GetAutomaticEndpointUseCase
+    private val getAutomaticEndpoint: GetAutomaticEndpointUseCase,
+    private val appAccessSession: AppAccessSession,
+    private val sourceEntryId: String? = null,
 ) : AndroidViewModel(application) {
     private val innerState =
         MutableStateFlow(InnerState(availableServers = lightWalletEndpointProvider.getEndpoints()))
@@ -190,7 +195,7 @@ class ChooseServerVM(
                 },
             isEnabled = !isSaveInProgress && hasUnsavedChanges(local, persisted),
             isLoading = isSaveInProgress,
-            onClick = ::onSaveButtonClicked,
+            onClick = { onSaveButtonClicked(local, persisted) },
             hapticFeedbackType = HapticFeedbackType.Confirm
         )
     }
@@ -251,7 +256,7 @@ class ChooseServerVM(
 
     private fun onBack() {
         if (canUpdateSelection()) {
-            navigationRouter.back()
+            navigationRouter.backFrom(sourceEntryId)
         }
     }
 
@@ -393,32 +398,28 @@ class ChooseServerVM(
         return !local.isSaveInProgress
     }
 
-    private fun onSaveButtonClicked() =
+    private fun onSaveButtonClicked(local: InnerState.Local, persisted: InnerState.Persisted) {
+        val current = innerState.value
+        val ready = !local.isSaveInProgress && hasUnsavedChanges(local, persisted)
+        if (!ready || current.local != local || current.persisted != persisted) return
+        val canSave = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return
+        innerState.update { it.copy(local = local.copy(isSaveInProgress = true)) }
         viewModelScope.launch {
-            val local = innerState.value.requireLocal()
-            if (local.isSaveInProgress) return@launch
-            innerState.update { it.copy(local = it.requireLocal().copy(isSaveInProgress = true)) }
             var isSaveRetryPending = local.isSaveRetryPending
             try {
-                if (local.isAutomatic) {
-                    persistServerSelection.persistAutomatic()
-                } else {
-                    val ep = if (local.isCustomSelected) local.customEndpoint.endpoint else local.selectedEndpoint
-                    if (ep == null) {
-                        showValidationErrorDialog()
-                        return@launch
-                    }
-                    persistServerSelection.persistManual(ep)
-                }
-                isSaveRetryPending = false
+                if (canSave() && persist(local, canSave)) isSaveRetryPending = false
             } catch (e: PersistEndpointException) {
-                showValidationErrorDialog(e.message)
+                if (canSave()) showValidationErrorDialog(e.message)
             } catch (_: ServerSelectionWalletBusyException) {
-                isSaveRetryPending = true
-                showSaveFailureDialog(R.string.server_selection_wallet_busy)
+                if (canSave()) {
+                    isSaveRetryPending = true
+                    showSaveFailureDialog(R.string.server_selection_wallet_busy)
+                }
             } catch (_: IOException) {
-                isSaveRetryPending = true
-                showSaveFailureDialog(R.string.choose_server_save_error_text)
+                if (canSave()) {
+                    isSaveRetryPending = true
+                    showSaveFailureDialog(R.string.choose_server_save_error_text)
+                }
             } finally {
                 innerState.update {
                     it.copy(
@@ -430,6 +431,13 @@ class ChooseServerVM(
                 }
             }
         }
+    }
+
+    private suspend fun persist(local: InnerState.Local, canSave: () -> Boolean): Boolean {
+        if (local.isAutomatic) return persistServerSelection.persistAutomatic(canSave)
+        val endpoint = if (local.isCustomSelected) local.customEndpoint.endpoint else local.selectedEndpoint
+        return persistServerSelection.persistManual(endpoint ?: throw PersistEndpointException(null), canSave)
+    }
 
     private fun onConfirmDialogButtonClicked() = innerState.update { it.copy(dialogState = null) }
 

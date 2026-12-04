@@ -17,6 +17,7 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.component.EndpointTextFieldInnerState
 import co.electriccoin.zcash.ui.common.component.ZashiEndpointTextFieldParser
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.FastestServersState
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
@@ -229,7 +230,8 @@ private fun createViewModel(
                 lightWalletEndpointProvider = lightWalletEndpointProvider,
             ),
         navigationRouter = FakeNavigationRouter,
-        getAutomaticEndpoint = getAutomaticEndpoint
+        getAutomaticEndpoint = getAutomaticEndpoint,
+        appAccessSession = AppAccessSession().apply { unlock() },
     )
 }
 

@@ -27861,7 +27861,7 @@ index a32173b42..29e898ed0 100644
 -                    isEnabled = !isRemoving,
 +                    isEnabled = accountReady && !isRemoving,
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
-index 75b1e6866..8b04773a0 100644
+index 75b1e6866..8c16111b0 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -27906,7 +27906,7 @@ index 75b1e6866..8b04773a0 100644
 -            if (getViewOnlyAccount(accountKeyId) == null) navigationRouter.back()
 +    private fun onRemoveClick() {
 +        val canRemove = accountPresent.value == true && getViewOnlyAccount.current(accountKeyId) != null
-+        if (dismissed || dismissPending || isRemoving.value || !canRemove) return
++        if (isLeavingOrRemoving() || !canRemove) return
 +        val entry = sourceEntryId?.let {
 +            navigationRouter.activeEntry.value?.takeIf { current -> current.id == it && current.hostResumed } ?: return
 @@ -66,0 +84,7 @@ internal class RemoveVKAccountVM(
@@ -27967,7 +27967,7 @@ index 75b1e6866..8b04773a0 100644
 +    }
 +
 +    private fun closeMissingAccount() {
-+        if (dismissed || dismissPending || isRemoving.value) return
++        if (isLeavingOrRemoving()) return
 +        dismissed = true
 +        isHidden.value = true
 +        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
@@ -27979,7 +27979,7 @@ index 75b1e6866..8b04773a0 100644
 @@ -101,2 +135,16 @@ internal class RemoveVKAccountVM(
 -        if (removeJob?.isActive == true) return
 -        navigationRouter.back()
-+        if (dismissed || dismissPending || isRemoving.value) return
++        if (isLeavingOrRemoving()) return
 +        val entry = sourceEntryId?.let {
 +            navigationRouter.activeEntry.value?.takeIf { current -> current.id == it && current.hostResumed } ?: return
 +        }
@@ -27995,6 +27995,9 @@ index 75b1e6866..8b04773a0 100644
 +            }
 +            if (accountPresent.value == false) closeMissingAccount()
 +        }
+@@ -103,0 +152,2 @@ internal class RemoveVKAccountVM(
++
++    private fun isLeavingOrRemoving() = dismissed || dismissPending || isRemoving.value
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt
 index 51193fc1e..d972d4a04 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt
@@ -49519,13 +49522,16 @@ index 000000000..43d6ffd95
 +<resources xmlns:tools="http://schemas.android.com/tools"
 +    tools:keep="@drawable/ic_token_*,@drawable/ic_chain_*" />
 diff --git a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
-index 7b9af8bf7..39230172e 100644
+index 7b9af8bf7..e197a01a5 100644
 --- a/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values-es/strings.xml
 @@ -52,0 +53 @@
 +    <string name="show_balances_content_description">Mostrar saldos</string>
 @@ -59,0 +61 @@
 +    <string name="general_could_not_open_link">No se pudo abrir el enlace.</string>
+@@ -65 +67 @@
+-    <string name="general_remind_me_in_two_months">dos meses</string>
++    <string name="general_remind_me_in_thirty_days">30 días</string>
 @@ -73 +75 @@
 -    <string name="restoreWallet_birthday_estimated_info">ZODL escaneará y recuperará todas las transacciones realizadas después del siguiente número de bloque.</string>
 +    <string name="restoreWallet_birthday_estimated_info">ZEC Private escaneará y recuperará todas las transacciones realizadas después del siguiente número de bloque.</string>
@@ -50027,7 +50033,7 @@ index 5ece3f5f9..000000000
 -</resources>
 \ No newline at end of file
 diff --git a/ui-design-lib/src/main/res/ui/common/values/strings.xml b/ui-design-lib/src/main/res/ui/common/values/strings.xml
-index f41234151..b82dbf849 100644
+index f41234151..90b44f696 100644
 --- a/ui-design-lib/src/main/res/ui/common/values/strings.xml
 +++ b/ui-design-lib/src/main/res/ui/common/values/strings.xml
 @@ -17 +17 @@
@@ -50039,6 +50045,9 @@ index f41234151..b82dbf849 100644
 +    <string name="show_balances_content_description">Show balances</string>
 @@ -63,0 +66 @@
 +    <string name="general_could_not_open_link">Could not open the link.</string>
+@@ -69 +72 @@
+-    <string name="general_remind_me_in_two_months">two months</string>
++    <string name="general_remind_me_in_thirty_days">30 days</string>
 @@ -79 +82 @@
 -    <string name="restoreWallet_birthday_estimated_info">Zodl will scan and recover all transactions made after the following block number.</string>
 +    <string name="restoreWallet_birthday_estimated_info">ZEC Private will scan and recover all transactions made after the following block number.</string>
@@ -51102,50 +51111,52 @@ index 1d0d5d9fc..10ba80306 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerSelectionTest.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerSelectionTest.kt
-index d6a43b29c..5a559ff60 100644
+index d6a43b29c..b9da24384 100644
 --- a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerSelectionTest.kt
 +++ b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerSelectionTest.kt
-@@ -23,2 +22,0 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
+@@ -19,0 +20 @@ import co.electriccoin.zcash.ui.common.component.ZashiEndpointTextFieldParser
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -23,2 +23,0 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 -import co.electriccoin.zcash.ui.common.provider.ApplicationStateProviderImpl
 -import co.electriccoin.zcash.ui.common.provider.IsServerSelectionAutomaticProvider
-@@ -28 +26,3 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -28 +27,3 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 -import co.electriccoin.zcash.ui.common.repository.AutomaticServerRepository
 +import co.electriccoin.zcash.ui.common.provider.WalletServerSelection
 +import co.electriccoin.zcash.ui.common.provider.WalletServerSelectionProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
-@@ -32 +31,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedEndpointUseCase
+@@ -32 +32,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedEndpointUseCase
 -import co.electriccoin.zcash.ui.common.usecase.IsServerAutomaticUseCase
-@@ -66 +64,0 @@ class ChooseServerSelectionTest {
+@@ -66 +65,0 @@ class ChooseServerSelectionTest {
 -            val isServerSelectionAutomaticProvider = FakeIsServerSelectionAutomaticProvider(initial = null)
-@@ -73 +70,0 @@ class ChooseServerSelectionTest {
+@@ -73 +71,0 @@ class ChooseServerSelectionTest {
 -                    isServerSelectionAutomaticProvider,
-@@ -100 +97 @@ class ChooseServerSelectionTest {
+@@ -100 +98 @@ class ChooseServerSelectionTest {
 -                isServerSelectionAutomaticProvider.observe().first { it == false }
 +                persistableWalletProvider.serverSelection.first { it.isAutomatic == false }
-@@ -102,2 +99,2 @@ class ChooseServerSelectionTest {
+@@ -102,2 +100,2 @@ class ChooseServerSelectionTest {
 -            assertEquals(false, isServerSelectionAutomaticProvider.get())
 -            assertEquals(currentEndpoint, walletRepository.updatedEndpoint)
 +            assertEquals(false, persistableWalletProvider.getServerSelection().isAutomatic)
 +            assertEquals(currentEndpoint, persistableWalletProvider.getServerSelection().endpoint)
-@@ -114 +110,0 @@ class ChooseServerSelectionTest {
+@@ -114 +111,0 @@ class ChooseServerSelectionTest {
 -            val isServerSelectionAutomaticProvider = FakeIsServerSelectionAutomaticProvider(initial = null)
-@@ -116 +112,2 @@ class ChooseServerSelectionTest {
+@@ -116 +113,2 @@ class ChooseServerSelectionTest {
 -            val walletRepository = FakeWalletRepository(currentEndpoint, continueEndpointUpdate)
 +            persistableWalletProvider.continueEndpointUpdate = continueEndpointUpdate
 +            val walletRepository = FakeWalletRepository(currentEndpoint)
-@@ -122 +118,0 @@ class ChooseServerSelectionTest {
+@@ -122 +119,0 @@ class ChooseServerSelectionTest {
 -                    isServerSelectionAutomaticProvider,
-@@ -144 +140 @@ class ChooseServerSelectionTest {
+@@ -144 +141 @@ class ChooseServerSelectionTest {
 -                    walletRepository.endpointUpdateStarted.await()
 +                    persistableWalletProvider.endpointUpdateStarted.await()
-@@ -199 +195 @@ class ChooseServerSelectionTest {
+@@ -199 +196 @@ class ChooseServerSelectionTest {
 -            assertEquals(currentEndpoint, walletRepository.updatedEndpoint)
 +            assertEquals(currentEndpoint, persistableWalletProvider.getServerSelection().endpoint)
-@@ -210,2 +206 @@ private fun createViewModel(
+@@ -210,2 +207 @@ private fun createViewModel(
 -    persistableWalletProvider: PersistableWalletProvider,
 -    isServerSelectionAutomaticProvider: IsServerSelectionAutomaticProvider,
 +    persistableWalletProvider: FakePersistableWalletProvider,
-@@ -221,10 +215,0 @@ private fun createViewModel(
+@@ -221,10 +216,0 @@ private fun createViewModel(
 -    val automaticServerRepository =
 -        object : AutomaticServerRepository {
 -            override val isServerAutomatic = emptyFlow<Boolean>()
@@ -51156,19 +51167,23 @@ index d6a43b29c..5a559ff60 100644
 -
 -            override fun init() = Unit
 -        }
-@@ -234,2 +219 @@ private fun createViewModel(
+@@ -234,2 +220 @@ private fun createViewModel(
 -        getSelectedEndpoint = getSelectedEndpoint,
 -        isServerAutomatic = IsServerAutomaticUseCase(automaticServerRepository),
 +        walletServerSelectionProvider = persistableWalletProvider,
-@@ -241 +225 @@ private fun createViewModel(
+@@ -241 +226 @@ private fun createViewModel(
 -                walletRepository = walletRepository,
 +                walletServerSelectionProvider = persistableWalletProvider,
-@@ -243 +226,0 @@ private fun createViewModel(
+@@ -243 +227,0 @@ private fun createViewModel(
 -                isServerSelectionAutomaticProvider = isServerSelectionAutomaticProvider,
-@@ -244,0 +228,2 @@ private fun createViewModel(
+@@ -244,0 +229,2 @@ private fun createViewModel(
 +                walletTransport = WalletTransportAccess(),
 +                lightWalletEndpointProvider = lightWalletEndpointProvider,
-@@ -257 +242,23 @@ private class FakePersistableWalletProvider(
+@@ -247 +233,2 @@ private fun createViewModel(
+-        getAutomaticEndpoint = getAutomaticEndpoint
++        getAutomaticEndpoint = getAutomaticEndpoint,
++        appAccessSession = AppAccessSession().apply { unlock() },
+@@ -257 +244,23 @@ private class FakePersistableWalletProvider(
 -) : PersistableWalletProvider {
 +) : PersistableWalletProvider, WalletServerSelectionProvider {
 +    override val writeVersion = 0L
@@ -51193,7 +51208,7 @@ index d6a43b29c..5a559ff60 100644
 +        return true
 +    }
 +
-@@ -275,9 +282,5 @@ private class FakePersistableWalletProvider(
+@@ -275,9 +284,5 @@ private class FakePersistableWalletProvider(
 -    override suspend fun getPersistableWallet() = mutablePersistableWallet.value
 -
 -    override suspend fun requirePersistableWallet() = checkNotNull(mutablePersistableWallet.value)
@@ -51208,10 +51223,10 @@ index d6a43b29c..5a559ff60 100644
 +        replacement: PersistableWallet,
 +        version: Long,
 +    ): Boolean = error("This server selection fixture does not run seed-mismatch recovery")
-@@ -285 +288 @@ private class FakeIsServerSelectionAutomaticProvider(
+@@ -285 +290 @@ private class FakeIsServerSelectionAutomaticProvider(
 -    override suspend fun get(): Boolean? = state.value
 +    override suspend fun getPersistableWallet(requireSdkAdmission: Boolean) = mutablePersistableWallet.value
-@@ -287,9 +290 @@ private class FakeIsServerSelectionAutomaticProvider(
+@@ -287,9 +292 @@ private class FakeIsServerSelectionAutomaticProvider(
 -    override suspend fun store(amount: Boolean) {
 -        state.value = amount
 -    }
@@ -51222,27 +51237,27 @@ index d6a43b29c..5a559ff60 100644
 -        state.value = null
 -    }
 +    override suspend fun requirePersistableWallet() = checkNotNull(mutablePersistableWallet.value)
-@@ -300 +294,0 @@ private class FakeWalletRepository(
+@@ -300 +296,0 @@ private class FakeWalletRepository(
 -    private val continueEndpointUpdate: CompletableDeferred<Unit>? = null,
-@@ -301,0 +296,2 @@ private class FakeWalletRepository(
+@@ -301,0 +298,2 @@ private class FakeWalletRepository(
 +    override val walletInitialization =
 +        MutableStateFlow(co.electriccoin.zcash.ui.common.repository.WalletInitializationState.IDLE)
-@@ -307,5 +302,0 @@ private class FakeWalletRepository(
+@@ -307,5 +304,0 @@ private class FakeWalletRepository(
 -    val endpointUpdateStarted = CompletableDeferred<Unit>()
 -
 -    var updatedEndpoint: LightWalletEndpoint? = null
 -        private set
 -
-@@ -314,0 +306 @@ private class FakeWalletRepository(
+@@ -314,0 +308 @@ private class FakeWalletRepository(
 +    override suspend fun retryWalletRead(canRetry: () -> Boolean) = Unit
-@@ -317 +309,5 @@ private class FakeWalletRepository(
+@@ -317 +311,5 @@ private class FakeWalletRepository(
 -    override fun createNewWallet() = Unit
 +    override fun createNewWallet(canStart: () -> Boolean) = Unit
 +
 +    override fun continueWalletSetup(canStart: () -> Boolean) = Unit
 +
 +    override fun retryWalletInitialization() = Unit
-@@ -322,8 +318,4 @@ private class FakeWalletRepository(
+@@ -322,8 +320,4 @@ private class FakeWalletRepository(
 -        birthday: BlockHeight
 -    ) = Unit
 -
@@ -53947,7 +53962,7 @@ index a93926c57..b4341525b 100644
 +)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..48c6f8079 100644
+index 4b540bea1..c9c384f7e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -47,9 +46,0 @@ import co.electriccoin.zcash.ui.screen.colorpicker.ColorPickerScreen
@@ -53978,13 +53993,14 @@ index 4b540bea1..48c6f8079 100644
 @@ -249 +235 @@ fun NavGraphBuilder.walletNavGraph(
 -            AndroidHome()
 +            AndroidHome(it.id)
-@@ -266 +252 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -266,5 +252,5 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<AdvancedSettingsArgs> { AdvancedSettingsScreen() }
-+        composable<AdvancedSettingsArgs> { AdvancedSettingsScreen(it.id) }
-@@ -268,3 +254,3 @@ fun NavGraphBuilder.walletNavGraph(
+-        composable<ChooseServerArgs> { ChooseServerScreen() }
 -        composable<WalletBackup> { AndroidWalletBackup(it.toRoute()) }
 -        composable<FeedbackArgs> { FeedbackScreen() }
 -        composable<ResetZashiArgs> { ResetZashiScreen() }
++        composable<AdvancedSettingsArgs> { AdvancedSettingsScreen(it.id) }
++        composable<ChooseServerArgs> { ChooseServerScreen(it.id) }
 +        composable<WalletBackup> { AndroidWalletBackup(it.toRoute(), it.id) }
 +        composable<ResetZashiArgs> { ResetZashiScreen(it.id) }
 +        composable<SeedRecoveryResetArgs> { ResetZashiScreen(it.id, it.toRoute()) }
@@ -54062,9 +54078,11 @@ index 4b540bea1..48c6f8079 100644
 @@ -332 +308 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<Send> { WrapSend(it.toRoute()) }
 +        composable<Send> { WrapSend(it.toRoute(), it.id) }
-@@ -337,2 +313,2 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -336,3 +312,3 @@ fun NavGraphBuilder.walletNavGraph(
+-        composable<WalletBackupDetail> { AndroidWalletBackupDetail(it.toRoute()) }
 -        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo() }
 -        dialogComposable<ShieldFundsInfo> { AndroidShieldFundsInfo() }
++        composable<WalletBackupDetail> { AndroidWalletBackupDetail(it.toRoute(), it.id) }
 +        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo(it.id) }
 +        dialogComposable<ShieldFundsInfo> { AndroidShieldFundsInfo(it.id) }
 @@ -344,6 +320,6 @@ fun NavGraphBuilder.walletNavGraph(
@@ -69982,6 +70000,23 @@ index d98dbf0ae..000000000
 -        }
 -    }
 -}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToWalletBackupUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToWalletBackupUseCase.kt
+index 49888d173..7d5ccc076 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToWalletBackupUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToWalletBackupUseCase.kt
+@@ -3,0 +4 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.forwardFrom
+@@ -9,2 +10,8 @@ class NavigateToWalletBackupUseCase(
+-    operator fun invoke(isOpenedFromSeedBackupInfo: Boolean) {
+-        navigationRouter.forward(WalletBackup(isOpenedFromSeedBackupInfo = isOpenedFromSeedBackupInfo))
++    operator fun invoke(
++        isOpenedFromSeedBackupInfo: Boolean,
++        sourceEntryId: String? = null,
++        isStillAllowed: () -> Boolean = { true },
++    ) {
++        navigationRouter.forwardFrom(sourceEntryId, isStillAllowed) {
++            WalletBackup(isOpenedFromSeedBackupInfo = isOpenedFromSeedBackupInfo)
++        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveABContactPickedUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ObserveABContactPickedUseCase.kt
 deleted file mode 100644
 index 790d84620..000000000
@@ -70757,7 +70792,7 @@ index 0fb36e850..000000000
 -        }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt
-index 9c8b54fdb..405d00d32 100644
+index 9c8b54fdb..29801d201 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PersistServerSelectionUseCase.kt
 @@ -3,0 +4 @@ import android.app.Application
@@ -70765,7 +70800,7 @@ index 9c8b54fdb..405d00d32 100644
 @@ -6 +7 @@ import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 -import co.electriccoin.zcash.ui.common.provider.IsServerSelectionAutomaticProvider
 +import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
-@@ -8 +9,9 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -8 +9,10 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 -import co.electriccoin.zcash.ui.common.repository.WalletRepository
 +import co.electriccoin.zcash.ui.common.provider.WalletServerSelection
 +import co.electriccoin.zcash.ui.common.provider.WalletServerSelectionProvider
@@ -70775,32 +70810,49 @@ index 9c8b54fdb..405d00d32 100644
 +import co.electriccoin.zcash.ui.design.R as DesignR
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
++import kotlinx.coroutines.isActive
 +import java.io.IOException
-@@ -12 +21 @@ class PersistServerSelectionUseCase(
+@@ -12 +22 @@ class PersistServerSelectionUseCase(
 -    private val walletRepository: WalletRepository,
 +    private val walletServerSelectionProvider: WalletServerSelectionProvider,
-@@ -14 +22,0 @@ class PersistServerSelectionUseCase(
+@@ -14 +23,0 @@ class PersistServerSelectionUseCase(
 -    private val isServerSelectionAutomaticProvider: IsServerSelectionAutomaticProvider,
-@@ -15,0 +24,2 @@ class PersistServerSelectionUseCase(
+@@ -15,0 +25,2 @@ class PersistServerSelectionUseCase(
 +    private val walletTransport: WalletTransportAccess,
 +    private val lightWalletEndpointProvider: LightWalletEndpointProvider,
-@@ -17,0 +28 @@ class PersistServerSelectionUseCase(
+@@ -17 +28,2 @@ class PersistServerSelectionUseCase(
+-    suspend fun persistAutomatic() {
++    suspend fun persistAutomatic(isStillAllowed: () -> Boolean = { true }): Boolean {
 +        val version = walletServerSelectionProvider.writeVersion
-@@ -19 +30,2 @@ class PersistServerSelectionUseCase(
+@@ -19 +31,2 @@ class PersistServerSelectionUseCase(
 -        persistFlagAndEndpoint(isAutomatic = true, endpoint = endpoint)
 +        val effective = lightWalletEndpointProvider.effectiveEndpoint(endpoint)
-+        persistSelection(WalletServerSelection(effective, isAutomatic = true), version)
-@@ -23,0 +36 @@ class PersistServerSelectionUseCase(
-+        val version = walletServerSelectionProvider.writeVersion
-@@ -25 +38 @@ class PersistServerSelectionUseCase(
++        return persistSelection(WalletServerSelection(effective, isAutomatic = true), version, isStillAllowed)
+@@ -23,3 +36,7 @@ class PersistServerSelectionUseCase(
+-    suspend fun persistManual(endpoint: LightWalletEndpoint) {
+-        when (val result = validateServerEndpoint(endpoint)) {
 -            ServerValidation.Valid -> persistFlagAndEndpoint(isAutomatic = false, endpoint = endpoint)
-+            ServerValidation.Valid -> persistSelection(WalletServerSelection(endpoint, isAutomatic = false), version)
-@@ -31,3 +44,30 @@ class PersistServerSelectionUseCase(
++    suspend fun persistManual(endpoint: LightWalletEndpoint, isStillAllowed: () -> Boolean = { true }): Boolean {
++        val version = walletServerSelectionProvider.writeVersion
++        val result = validateServerEndpoint(endpoint, isStillAllowed)
++        if (!isStillAllowed() || result == null) return false
++        return when (result) {
++            ServerValidation.Valid ->
++                persistSelection(WalletServerSelection(endpoint, isAutomatic = false), version, isStillAllowed)
+@@ -31,3 +48,44 @@ class PersistServerSelectionUseCase(
 -    private suspend fun persistFlagAndEndpoint(isAutomatic: Boolean, endpoint: LightWalletEndpoint) {
 -        isServerSelectionAutomaticProvider.store(isAutomatic)
 -        walletRepository.updateWalletEndpoint(endpoint)
-+    private suspend fun persistSelection(selection: WalletServerSelection, version: Long) {
++    private suspend fun persistSelection(
++        selection: WalletServerSelection,
++        version: Long,
++        isStillAllowed: () -> Boolean,
++    ): Boolean {
++        val caller = currentCoroutineContext()
++        val permitsWrite = { caller.isActive && isStillAllowed() }
++        if (!permitsWrite()) return false
 +        val saved = walletTransport.ifIdleSwitch {
++            if (!permitsWrite()) return@ifIdleSwitch false
 +            val previous = walletServerSelectionProvider.getServerSelection() ?: return@ifIdleSwitch false
 +            val currentEndpoint = lightWalletEndpointProvider.effectiveEndpoint(previous.endpoint)
 +            val changingEndpoint = currentEndpoint != selection.endpoint
@@ -70812,11 +70864,12 @@ index 9c8b54fdb..405d00d32 100644
 +            var replaced: Synchronizer? = null
 +            var awaitingReplacement = false
 +            val canCommit = {
-+                if (changingEndpoint) {
++                val allowed = permitsWrite()
++                if (allowed && changingEndpoint) {
 +                    replaced = synchronizerProvider.coordinatorEngine
 +                    awaitingReplacement = walletTransport.awaitingEndpointReplacement(replaced)
 +                }
-+                !awaitingReplacement
++                allowed && !awaitingReplacement
 +            }
 +            currentCoroutineContext().ensureActive()
 +            val committed = walletServerSelectionProvider.storeServerSelection(
@@ -70825,27 +70878,36 @@ index 9c8b54fdb..405d00d32 100644
 +                if (replaced != null) walletTransport.retire(replaced)
 +            }
 +            committed.takeUnless { awaitingReplacement }
-+        } ?: throw ServerSelectionWalletBusyException()
-+        if (!saved) {
-+            throw IOException("The wallet changed before saving the server selection")
 +        }
-@@ -36,4 +76,11 @@ class PersistServerSelectionUseCase(
++        if (saved != true) {
++            caller.ensureActive()
++            if (isStillAllowed()) {
++                if (saved == null) throw ServerSelectionWalletBusyException()
++                throw IOException("The wallet changed before saving the server selection")
++            }
++        }
++        return saved == true
+@@ -36,4 +94,15 @@ class PersistServerSelectionUseCase(
 -    private suspend fun validateServerEndpoint(endpoint: LightWalletEndpoint) =
 -        synchronizerProvider
 -            .getSynchronizer()
 -            .validateServerEndpoint(application, endpoint)
-+    private suspend fun validateServerEndpoint(endpoint: LightWalletEndpoint): ServerValidation {
++    private suspend fun validateServerEndpoint(
++        endpoint: LightWalletEndpoint,
++        isStillAllowed: () -> Boolean,
++    ): ServerValidation? {
 +        if (lightWalletEndpointProvider.replacementForRetiredEndpoint(endpoint) != null) {
 +            val message = application.getString(DesignR.string.choose_server_retired)
 +            return ServerValidation.InValid(IllegalArgumentException(message))
 +        }
 +        return walletTransport.whileOperating {
++            if (!isStillAllowed()) return@whileOperating null
 +            val synchronizer =
 +                walletTransport.current(synchronizerProvider) ?: throw ServerSelectionWalletBusyException()
-+            synchronizer.validateServerEndpoint(application, endpoint)
++            if (isStillAllowed()) synchronizer.validateServerEndpoint(application, endpoint) else null
 +        }
 +    }
-@@ -40,0 +88,2 @@ class PersistServerSelectionUseCase(
+@@ -40,0 +110,2 @@ class PersistServerSelectionUseCase(
 +
 +internal class ServerSelectionWalletBusyException : IOException("A wallet operation is still running")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/PrefillSendUseCase.kt
@@ -73788,7 +73850,7 @@ index 1c58bedbc..588438927 100644
 -        navigationRouter.backToRoot()
 +        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCase.kt
-index bd3f4dc9a..ff7ac6e0b 100644
+index bd3f4dc9a..0f87922dc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCase.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.ui.common.repository.TransactionRepository
@@ -73847,6 +73909,9 @@ index bd3f4dc9a..ff7ac6e0b 100644
 +    private companion object {
 +        val BACKUP_READ_RETRY = 30.seconds
 +    }
+@@ -124 +142 @@ enum class WalletBackupLockoutDuration(
+-    ONE_MONTH(30.days, R.string.general_remind_me_in_two_months),
++    ONE_MONTH(30.days, R.string.general_remind_me_in_thirty_days),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletReportAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletReportAccess.kt
 new file mode 100644
 index 000000000..a91e1f144
@@ -75551,6 +75616,17 @@ index 627756aa8..f544d9bc4 100644
 +                if (state.isLoading) {
 +                    CircularProgressIndicator(modifier = Modifier.align(Alignment.CenterHorizontally))
 +                }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerScreen.kt
+index 2d8bc2cec..e51c6d127 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerScreen.kt
+@@ -10,0 +11 @@ import org.koin.androidx.compose.koinViewModel
++import org.koin.core.parameter.parametersOf
+@@ -13,2 +14,2 @@ import org.koin.androidx.compose.koinViewModel
+-internal fun ChooseServerScreen() {
+-    val vm = koinViewModel<ChooseServerVM>()
++internal fun ChooseServerScreen(sourceEntryId: String) {
++    val vm = koinViewModel<ChooseServerVM> { parametersOf(sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerState.kt
 index 68f4d521d..cd2d7112a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerState.kt
@@ -75566,27 +75642,39 @@ index 68f4d521d..cd2d7112a 100644
 +        override val reason: StringResource? = null
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
-index 4b4eb7ebf..611182789 100644
+index 4b4eb7ebf..b1e3784e8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVM.kt
 @@ -3,0 +4 @@ import android.app.Application
 +import androidx.annotation.StringRes
-@@ -13,0 +15 @@ import co.electriccoin.zcash.ui.common.datasource.resolveIsEndpointCustom
+@@ -10,0 +12,2 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.backFrom
++import co.electriccoin.zcash.ui.captureWalletScreenAction
+@@ -13,0 +17,2 @@ import co.electriccoin.zcash.ui.common.datasource.resolveIsEndpointCustom
 +import co.electriccoin.zcash.ui.common.datasource.resolveIsServerSelectionAutomatic
-@@ -15,0 +18 @@ import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -15,0 +21 @@ import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletServerSelectionProvider
-@@ -17,2 +19,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetAutomaticEndpointUseCase
+@@ -17,2 +22,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetAutomaticEndpointUseCase
 -import co.electriccoin.zcash.ui.common.usecase.GetSelectedEndpointUseCase
 -import co.electriccoin.zcash.ui.common.usecase.IsServerAutomaticUseCase
-@@ -22,0 +24 @@ import co.electriccoin.zcash.ui.common.usecase.RefreshFastestServersUseCase
+@@ -22,0 +27 @@ import co.electriccoin.zcash.ui.common.usecase.RefreshFastestServersUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ServerSelectionWalletBusyException
-@@ -37,0 +40 @@ import kotlinx.coroutines.launch
+@@ -37,0 +43 @@ import kotlinx.coroutines.launch
 +import java.io.IOException
-@@ -43,2 +46 @@ class ChooseServerVM(
+@@ -43,2 +49 @@ class ChooseServerVM(
 -    getSelectedEndpoint: GetSelectedEndpointUseCase,
 -    isServerAutomatic: IsServerAutomaticUseCase,
 +    walletServerSelectionProvider: WalletServerSelectionProvider,
-@@ -197,5 +199,3 @@ class ChooseServerVM(
+@@ -49 +54,3 @@ class ChooseServerVM(
+-    private val getAutomaticEndpoint: GetAutomaticEndpointUseCase
++    private val getAutomaticEndpoint: GetAutomaticEndpointUseCase,
++    private val appAccessSession: AppAccessSession,
++    private val sourceEntryId: String? = null,
+@@ -191 +198 @@ class ChooseServerVM(
+-            onClick = ::onSaveButtonClicked,
++            onClick = { onSaveButtonClicked(local, persisted) },
+@@ -197,5 +204,3 @@ class ChooseServerVM(
 -        combine(
 -            isServerAutomatic.observe(),
 -            getSelectedEndpoint.observe().filterNotNull()
@@ -75595,33 +75683,63 @@ index 4b4eb7ebf..611182789 100644
 +        walletServerSelectionProvider.serverSelection
 +            .filterNotNull()
 +            .onEach { selection ->
-@@ -202,0 +203 @@ class ChooseServerVM(
+@@ -202,0 +208 @@ class ChooseServerVM(
 +                    val endpoint = selection.endpoint
-@@ -206 +207,5 @@ class ChooseServerVM(
+@@ -206 +212,5 @@ class ChooseServerVM(
 -                            isAutomatic = isAutomatic,
 +                            isAutomatic = resolveIsServerSelectionAutomatic(
 +                                selection.isAutomatic,
 +                                endpoint,
 +                                inner.availableServers
 +                            ),
-@@ -237 +242 @@ class ChooseServerVM(
+@@ -237 +247 @@ class ChooseServerVM(
 -                false
 +                local.isSaveRetryPending
-@@ -243 +248 @@ class ChooseServerVM(
+@@ -243 +253 @@ class ChooseServerVM(
 -                effectiveEndpoint != null && effectiveEndpoint != persisted.endpoint
 +                effectiveEndpoint != null && (local.isSaveRetryPending || effectiveEndpoint != persisted.endpoint)
-@@ -395,0 +401 @@ class ChooseServerVM(
+@@ -249 +259 @@ class ChooseServerVM(
+-            navigationRouter.back()
++            navigationRouter.backFrom(sourceEntryId)
+@@ -391 +401,6 @@ class ChooseServerVM(
+-    private fun onSaveButtonClicked() =
++    private fun onSaveButtonClicked(local: InnerState.Local, persisted: InnerState.Persisted) {
++        val current = innerState.value
++        val ready = !local.isSaveInProgress && hasUnsavedChanges(local, persisted)
++        if (!ready || current.local != local || current.persisted != persisted) return
++        val canSave = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return
++        innerState.update { it.copy(local = local.copy(isSaveInProgress = true)) }
+@@ -393,3 +408 @@ class ChooseServerVM(
+-            val local = innerState.value.requireLocal()
+-            if (local.isSaveInProgress) return@launch
+-            innerState.update { it.copy(local = it.requireLocal().copy(isSaveInProgress = true)) }
 +            var isSaveRetryPending = local.isSaveRetryPending
-@@ -406,0 +413 @@ class ChooseServerVM(
-+                isSaveRetryPending = false
-@@ -408,0 +416,6 @@ class ChooseServerVM(
+@@ -397,10 +410 @@ class ChooseServerVM(
+-                if (local.isAutomatic) {
+-                    persistServerSelection.persistAutomatic()
+-                } else {
+-                    val ep = if (local.isCustomSelected) local.customEndpoint.endpoint else local.selectedEndpoint
+-                    if (ep == null) {
+-                        showValidationErrorDialog()
+-                        return@launch
+-                    }
+-                    persistServerSelection.persistManual(ep)
+-                }
++                if (canSave() && persist(local, canSave)) isSaveRetryPending = false
+@@ -408 +412,11 @@ class ChooseServerVM(
+-                showValidationErrorDialog(e.message)
++                if (canSave()) showValidationErrorDialog(e.message)
 +            } catch (_: ServerSelectionWalletBusyException) {
-+                isSaveRetryPending = true
-+                showSaveFailureDialog(R.string.server_selection_wallet_busy)
++                if (canSave()) {
++                    isSaveRetryPending = true
++                    showSaveFailureDialog(R.string.server_selection_wallet_busy)
++                }
 +            } catch (_: IOException) {
-+                isSaveRetryPending = true
-+                showSaveFailureDialog(R.string.choose_server_save_error_text)
-@@ -410 +423,8 @@ class ChooseServerVM(
++                if (canSave()) {
++                    isSaveRetryPending = true
++                    showSaveFailureDialog(R.string.choose_server_save_error_text)
++                }
+@@ -410 +424,8 @@ class ChooseServerVM(
 -                innerState.update { it.copy(local = it.requireLocal().copy(isSaveInProgress = false)) }
 +                innerState.update {
 +                    it.copy(
@@ -75631,7 +75749,15 @@ index 4b4eb7ebf..611182789 100644
 +                        )
 +                    )
 +                }
-@@ -421,8 +441,3 @@ class ChooseServerVM(
+@@ -412,0 +434,7 @@ class ChooseServerVM(
++    }
++
++    private suspend fun persist(local: InnerState.Local, canSave: () -> Boolean): Boolean {
++        if (local.isAutomatic) return persistServerSelection.persistAutomatic(canSave)
++        val endpoint = if (local.isCustomSelected) local.customEndpoint.endpoint else local.selectedEndpoint
++        return persistServerSelection.persistManual(endpoint ?: throw PersistEndpointException(null), canSave)
++    }
+@@ -421,8 +449,3 @@ class ChooseServerVM(
 -                        AlertDialogState(
 -                            title = stringRes(R.string.choose_server_validation_dialog_error_title),
 -                            text = stringRes(R.string.choose_server_validation_dialog_error_text),
@@ -75643,7 +75769,7 @@ index 4b4eb7ebf..611182789 100644
 +                        createErrorDialog(
 +                            title = R.string.choose_server_validation_dialog_error_title,
 +                            text = R.string.choose_server_validation_dialog_error_text,
-@@ -434,0 +450,24 @@ class ChooseServerVM(
+@@ -434,0 +458,24 @@ class ChooseServerVM(
 +
 +    private fun showSaveFailureDialog(@StringRes reason: Int) {
 +        innerState.update {
@@ -75668,7 +75794,7 @@ index 4b4eb7ebf..611182789 100644
 +                    onClick = ::onConfirmDialogButtonClicked
 +                ),
 +        )
-@@ -452,0 +492 @@ private data class InnerState(
+@@ -452,0 +500 @@ private data class InnerState(
 +        val isSaveRetryPending: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerView.kt
 index cc829b5e8..aa0b297ef 100644
@@ -81081,6 +81207,15 @@ index 34fb7e33b..20e760331 100644
 @@ -130,0 +138,2 @@ private fun Content(
 +                    updateNotice?.let { notice -> item { notice() } }
 +                    if (updateNotice == null) supportInvitation?.let { invitation -> item { invitation() } }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupDetail.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupDetail.kt
+index 405b1d688..538928cd3 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupDetail.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupDetail.kt
+@@ -12,2 +12,2 @@ import org.koin.core.parameter.parametersOf
+-fun AndroidWalletBackupDetail(args: WalletBackupDetail) {
+-    val viewModel = koinViewModel<WalletBackupDetailViewModel> { parametersOf(args) }
++fun AndroidWalletBackupDetail(args: WalletBackupDetail, sourceEntryId: String) {
++    val viewModel = koinViewModel<WalletBackupDetailViewModel> { parametersOf(args, sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupInfo.kt
 index 49da61cb2..5709812c6 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupInfo.kt
@@ -81105,6 +81240,59 @@ index 8335ed919..211527521 100644
 +import co.electriccoin.zcash.ui.design.R as DesignR
 @@ -86,0 +88 @@ private fun AppBar(
 +                        contentDescription = stringRes(DesignR.string.accessibility_recovery_phrase_help),
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupDetailViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupDetailViewModel.kt
+index c951173d4..bd526bda1 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupDetailViewModel.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupDetailViewModel.kt
+@@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -5,0 +7,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureWalletScreenAction
++import co.electriccoin.zcash.ui.commitFrom
++import co.electriccoin.zcash.ui.discardResultFrom
++import co.electriccoin.zcash.ui.forwardFrom
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -15 +21,3 @@ class WalletBackupDetailViewModel(
+-    private val navigateToWalletBackup: NavigateToWalletBackupUseCase
++    private val navigateToWalletBackup: NavigateToWalletBackupUseCase,
++    private val appAccessSession: AppAccessSession,
++    private val sourceEntryId: String,
+@@ -16,0 +25,6 @@ class WalletBackupDetailViewModel(
++    private var backingOut = false
++
++    init {
++        addCloseable(AutoCloseable { navigationRouter.discardResultFrom(sourceEntryId) })
++    }
++
+@@ -26,4 +40,5 @@ class WalletBackupDetailViewModel(
+-    private fun onNextClick() =
+-        viewModelScope.launch {
+-            navigateToWalletBackup(true)
+-        }
++    private fun onNextClick() {
++        if (backingOut) return
++        val canOpen = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return
++        navigateToWalletBackup(true, sourceEntryId) { canOpen() && !backingOut }
++    }
+@@ -32 +47,3 @@ class WalletBackupDetailViewModel(
+-        navigationRouter.forward(SeedInfo)
++        if (backingOut) return
++        val canOpen = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return
++        navigationRouter.forwardFrom(sourceEntryId, { canOpen() && !backingOut }) { SeedInfo }
+@@ -36,4 +53,9 @@ class WalletBackupDetailViewModel(
+-        if (args.isOpenedFromSeedBackupInfo) {
+-            navigationRouter.replace(SeedBackupInfo)
+-        } else {
+-            navigationRouter.back()
++        if (backingOut) return
++        backingOut = true
++        navigationRouter.discardResultFrom(sourceEntryId)
++        viewModelScope.launch {
++            val committed = navigationRouter.commitFrom(sourceEntryId) {
++                if (args.isOpenedFromSeedBackupInfo) NavigationCommand.Replace(listOf(SeedBackupInfo))
++                else NavigationCommand.Back
++            }
++            if (!committed) backingOut = false
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
 index 366f002c6..b34d6bdbf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
@@ -92253,17 +92441,54 @@ index 000000000..70b932a08
 +    private const val MAX_METADATA_CHARACTERS = 1024 * 1024
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/AndroidWalletBackup.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/AndroidWalletBackup.kt
-index 7f4fed64a..300d30a63 100644
+index 7f4fed64a..0b5fab4bb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/AndroidWalletBackup.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/AndroidWalletBackup.kt
-@@ -12,2 +12,2 @@ import org.koin.core.parameter.parametersOf
+@@ -3,0 +4,4 @@ import androidx.activity.compose.BackHandler
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.padding
++import androidx.compose.material3.CircularProgressIndicator
+@@ -5,0 +10,3 @@ import androidx.compose.runtime.getValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.res.stringResource
+@@ -6,0 +14,4 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
++import co.electriccoin.zcash.ui.design.component.ZashiSmallTopAppBar
++import co.electriccoin.zcash.ui.design.component.ZashiTopAppBarBackNavigation
+@@ -12,2 +23,2 @@ import org.koin.core.parameter.parametersOf
 -internal fun AndroidWalletBackup(args: WalletBackup) {
 -    val viewModel = koinViewModel<WalletBackupViewModel> { parametersOf(args) }
 +internal fun AndroidWalletBackup(args: WalletBackup, sourceEntryId: String) {
 +    val viewModel = koinViewModel<WalletBackupViewModel> { parametersOf(args, sourceEntryId) }
-@@ -16 +16 @@ internal fun AndroidWalletBackup(args: WalletBackup) {
+@@ -15,2 +26,23 @@ internal fun AndroidWalletBackup(args: WalletBackup) {
+-    BackHandler { state?.onBack?.invoke() }
 -    state?.let { WalletBackupView(state = it) }
-+    state?.takeIf { !it.seed.isRevealed || viewModel.isRevealed }?.let { WalletBackupView(state = it) }
++    BackHandler(onBack = viewModel::onBack)
++    val visibleState = state?.takeIf { !it.seed.isRevealed || viewModel.isRevealed }
++    if (visibleState == null) {
++        WalletBackupLoading(viewModel::onBack)
++    } else {
++        WalletBackupView(state = visibleState)
++    }
++}
++
++@Composable
++private fun WalletBackupLoading(onBack: () -> Unit) {
++    BlankBgScaffold(
++        topBar = {
++            ZashiSmallTopAppBar(
++                title = stringResource(R.string.recoveryPhraseDisplay_screenTitle),
++                navigationAction = { ZashiTopAppBarBackNavigation(onBack = onBack) },
++            )
++        },
++    ) { padding ->
++        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
++            CircularProgressIndicator()
++        }
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupState.kt
 index 9dcdf7ae4..04e0a54cb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupState.kt
@@ -92303,38 +92528,40 @@ index 376f5f34f..e5310958c 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
-index 35d04d186..29a9eb7c7 100644
+index 35d04d186..67b28d574 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
-@@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +8,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.backFrom
++import co.electriccoin.zcash.ui.captureWalletScreenAction
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -8,0 +11,2 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.forwardFrom
+@@ -8,0 +13,2 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.SensitiveReveal
-@@ -12,0 +17 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
+@@ -12,0 +19 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 +import co.electriccoin.zcash.ui.common.usecase.CopyRecoveryToClipboardUseCase
-@@ -23 +27,0 @@ import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
+@@ -23 +29,0 @@ import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 -import kotlinx.coroutines.flow.MutableStateFlow
-@@ -31 +34,0 @@ import kotlinx.coroutines.flow.take
+@@ -31 +36,0 @@ import kotlinx.coroutines.flow.take
 -import kotlinx.coroutines.flow.update
-@@ -32,0 +36 @@ import kotlinx.coroutines.launch
+@@ -32,0 +38 @@ import kotlinx.coroutines.launch
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -41 +45,4 @@ class WalletBackupViewModel(
+@@ -41 +47,4 @@ class WalletBackupViewModel(
 -    private val biometricRepository: BiometricRepository
 +    private val biometricRepository: BiometricRepository,
 +    private val copyRecoveryToClipboard: CopyRecoveryToClipboardUseCase,
 +    private val appAccessSession: AppAccessSession,
 +    private val sourceEntryId: String? = null,
-@@ -42,0 +50,4 @@ class WalletBackupViewModel(
+@@ -42,0 +52,4 @@ class WalletBackupViewModel(
 +    init {
 +        addCloseable(AutoCloseable { navigationRouter.discardResultFrom(sourceEntryId) })
 +    }
 +
-@@ -55 +66 @@ class WalletBackupViewModel(
+@@ -55 +68 @@ class WalletBackupViewModel(
 -    private val isRevealed = MutableStateFlow(false)
 +    private val reveal = SensitiveReveal(appAccessSession)
-@@ -57,5 +68,2 @@ class WalletBackupViewModel(
+@@ -57,5 +70,2 @@ class WalletBackupViewModel(
 -    private val isRemindMeLaterButtonVisible =
 -        isRevealed
 -            .map { isRevealed ->
@@ -92342,30 +92569,30 @@ index 35d04d186..29a9eb7c7 100644
 -            }
 +    internal val isRevealed: Boolean
 +        get() = reveal.isRevealed
-@@ -65,2 +73 @@ class WalletBackupViewModel(
+@@ -65,2 +75 @@ class WalletBackupViewModel(
 -            isRevealed,
 -            isRemindMeLaterButtonVisible,
 +            reveal.changes,
-@@ -69 +76,2 @@ class WalletBackupViewModel(
+@@ -69 +78,2 @@ class WalletBackupViewModel(
 -        ) { isRevealed, isRemindMeLaterButtonVisible, wallet, lockoutDuration ->
 +        ) { permission, wallet, lockoutDuration ->
 +            val isRevealed = permission != null
-@@ -79,2 +87,2 @@ class WalletBackupViewModel(
+@@ -79,2 +89,2 @@ class WalletBackupViewModel(
 -                        onClick = ::onRemindMeLaterClick
 -                    ).takeIf { isRemindMeLaterButtonVisible },
 +                        onClick = { onRemindMeLaterClick(permission) }
 +                    ).takeIf { isRevealed && args.isOpenedFromSeedBackupInfo },
-@@ -99 +107 @@ class WalletBackupViewModel(
+@@ -99 +109 @@ class WalletBackupViewModel(
 -                                { onWalletBackupSavedClick() }
 +                                { onWalletBackupSavedClick(permission) }
-@@ -114,0 +123 @@ class WalletBackupViewModel(
+@@ -114,0 +125 @@ class WalletBackupViewModel(
 +                        contentDescription = stringRes(DesignR.string.accessibility_recovery_phrase_help),
-@@ -120 +129 @@ class WalletBackupViewModel(
+@@ -120 +131 @@ class WalletBackupViewModel(
 -                        seed = wallet?.seedPhrase?.joinToString().orEmpty(),
 +                        seed = wallet?.seedPhrase?.split?.joinToString(" ") { if (isRevealed) it else "*" }.orEmpty(),
-@@ -128,0 +138 @@ class WalletBackupViewModel(
+@@ -128,0 +140 @@ class WalletBackupViewModel(
 +                                    ?.takeIf { isRevealed }
-@@ -141,0 +152,20 @@ class WalletBackupViewModel(
+@@ -141,0 +154,20 @@ class WalletBackupViewModel(
 +                copyPhrase = wallet?.takeIf { isRevealed }?.let { wallet ->
 +                    ButtonState(text = stringRes(R.string.recovery_copy_phrase), onClick = {
 +                        copyRecoveryIfRevealed(
@@ -92386,29 +92613,37 @@ index 35d04d186..29a9eb7c7 100644
 +                        })
 +                    }
 +                },
-@@ -146 +176,2 @@ class WalletBackupViewModel(
+@@ -146 +178,2 @@ class WalletBackupViewModel(
 -    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = false) }
 +    private fun onRemindMeLaterClick(permission: SensitiveReveal.Permission?) =
 +        viewModelScope.launch { if (reveal.permits(permission)) remindWalletBackupLater(false, sourceEntryId) }
-@@ -148 +179 @@ class WalletBackupViewModel(
+@@ -148 +181 @@ class WalletBackupViewModel(
 -    private fun onWalletBackupSavedClick() =
 +    private fun onWalletBackupSavedClick(permission: SensitiveReveal.Permission?) =
-@@ -150 +181 @@ class WalletBackupViewModel(
+@@ -150 +183 @@ class WalletBackupViewModel(
 -            onUserSavedWalletBackup()
 +            if (reveal.permits(permission)) onUserSavedWalletBackup(sourceEntryId)
-@@ -155 +186,2 @@ class WalletBackupViewModel(
+@@ -155 +188,2 @@ class WalletBackupViewModel(
 -            if (!isRevealed.value) {
 +            val grant = appAccessSession.grant.value ?: return@launch
 +            if (!isRevealed) {
-@@ -166 +198 @@ class WalletBackupViewModel(
+@@ -166 +200 @@ class WalletBackupViewModel(
 -                    isRevealed.update { !it }
 +                    reveal.reveal(grant)
-@@ -173 +205 @@ class WalletBackupViewModel(
+@@ -173 +207 @@ class WalletBackupViewModel(
 -                isRevealed.update { !it }
 +                reveal.hide()
-@@ -181 +213,7 @@ class WalletBackupViewModel(
+@@ -178 +212,2 @@ class WalletBackupViewModel(
+-        navigationRouter.forward(SeedInfo)
++        val canOpen = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return
++        navigationRouter.forwardFrom(sourceEntryId, isStillAllowed = canOpen) { SeedInfo }
+@@ -181 +216,11 @@ class WalletBackupViewModel(
 -    private fun onBack() = navigationRouter.back()
-+    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
++    internal fun onBack() {
++        reveal.hide()
++        navigationRouter.discardResultFrom(sourceEntryId)
++        navigationRouter.backFrom(sourceEntryId)
++    }
 +}
 +
 +internal fun copyRecoveryIfRevealed(isRevealed: Boolean, value: () -> String, copy: (String) -> Unit) {
@@ -100766,26 +101001,31 @@ index 000000000..b5f578d0c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt
 new file mode 100644
-index 000000000..ad7bc87ba
+index 000000000..6bc1f4675
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,197 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
++import androidx.activity.OnBackPressedDispatcher
++import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 +import androidx.compose.material3.Text
 +import androidx.compose.runtime.LaunchedEffect
 +import androidx.compose.runtime.remember
 +import androidx.compose.ui.test.assertIsDisplayed
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithContentDescription
 +import androidx.compose.ui.test.onNodeWithText
 +import androidx.compose.ui.test.performClick
 +import androidx.navigation.NavHostController
 +import androidx.navigation.compose.NavHost
 +import androidx.navigation.compose.composable
 +import androidx.navigation.compose.rememberNavController
++import androidx.navigation.toRoute
 +import cash.z.ecc.android.sdk.model.Zatoshi
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 +import co.electriccoin.zcash.ui.common.usecase.BalancePools
 +import co.electriccoin.zcash.ui.common.usecase.GetBalancePoolsUseCase
@@ -100804,9 +101044,13 @@ index 000000000..ad7bc87ba
 +import co.electriccoin.zcash.ui.screen.home.backup.AndroidWalletBackupInfo
 +import co.electriccoin.zcash.ui.screen.home.backup.SeedBackupInfo
 +import co.electriccoin.zcash.ui.screen.home.backup.WalletBackupInfoViewModel
++import co.electriccoin.zcash.ui.screen.walletbackup.AndroidWalletBackup
++import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackup
++import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackupViewModel
 +import io.mockk.every
 +import io.mockk.mockk
 +import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.emptyFlow
 +import kotlinx.coroutines.flow.flowOf
 +import org.junit.Rule
 +import org.junit.Test
@@ -100828,6 +101072,7 @@ index 000000000..ad7bc87ba
 +class WalletInfoLoadingRoutesTest {
 +    private val pools = MutableStateFlow<BalancePools?>(null)
 +    private lateinit var controller: NavHostController
++    private lateinit var backDispatcher: OnBackPressedDispatcher
 +    private var testContext: KoinApplication? = null
 +
 +    @get:Rule(order = 0)
@@ -100855,6 +101100,21 @@ index 000000000..ad7bc87ba
 +            compose.runOnIdle { requireNotNull(ShadowDialog.getLatestDialog()).onBackPressed() }
 +            compose.onNodeWithText("Wallet home").assertIsDisplayed()
 +        }
++    }
++
++    @Test
++    fun restoredRecoveryPhraseCanCloseBeforeTheWalletLoads() {
++        install()
++        val back = RuntimeEnvironment.getApplication().getString(DesignR.string.general_back)
++        val route = WalletBackup(isOpenedFromSeedBackupInfo = false)
++        compose.runOnIdle { controller.navigate(route) }
++        compose.onNodeWithContentDescription(back).assertIsDisplayed().performClick()
++        compose.onNodeWithText("Wallet home").assertIsDisplayed()
++
++        compose.runOnIdle { controller.navigate(route) }
++        compose.onNodeWithContentDescription(back).assertIsDisplayed()
++        compose.runOnIdle { backDispatcher.onBackPressed() }
++        compose.onNodeWithText("Wallet home").assertIsDisplayed()
 +    }
 +
 +    @Test
@@ -100896,11 +101156,26 @@ index 000000000..ad7bc87ba
 +                    backup, mockk { every { observe() } returns flowOf(false) }, router, mockk(), params.get(),
 +                )
 +            }
++            viewModel { params ->
++                WalletBackupViewModel(
++                    backup,
++                    mockk { every { observe() } returns emptyFlow() },
++                    params.get(),
++                    router,
++                    mockk(),
++                    mockk(),
++                    mockk(),
++                    mockk(),
++                    AppAccessSession(),
++                    params.get(),
++                )
++            }
 +        }
 +        val context = koinApplication { modules(dependencies) }.also { testContext = it }
 +        compose.setContent {
 +            KoinIsolatedContext(context) {
 +                ZcashTheme {
++                    backDispatcher = requireNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
 +                    val nav = rememberNavController()
 +                    controller = nav
 +                    val navigator = remember(nav) {
@@ -100919,6 +101194,7 @@ index 000000000..ad7bc87ba
 +                        dialogComposable<SpendableBalanceArgs> { SpendableBalanceScreen(it.id) }
 +                        dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen(it.id) }
 +                        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo(it.id) }
++                        composable<WalletBackup> { AndroidWalletBackup(it.toRoute(), it.id) }
 +                    }
 +                }
 +            }
@@ -125849,10 +126125,10 @@ index 032535da4..5e3dc11c7 100644
 +            sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVMTest.kt
 new file mode 100644
-index 000000000..b81b57bee
+index 000000000..2911ad635
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/chooseserver/ChooseServerVMTest.kt
-@@ -0,0 +1,494 @@
+@@ -0,0 +1,555 @@
 +package co.electriccoin.zcash.ui.screen.chooseserver
 +
 +import android.content.SharedPreferences
@@ -125866,10 +126142,12 @@ index 000000000..b81b57bee
 +import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 +import co.electriccoin.zcash.preference.AndroidPreferenceProvider
 +import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.component.EndpointTextFieldInnerState
 +import co.electriccoin.zcash.ui.common.component.ZashiEndpointTextFieldParser
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.FastestServersState
 +import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProviderImpl
 +import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
@@ -125932,6 +126210,55 @@ index 000000000..b81b57bee
 +    @After
 +    fun tearDown() {
 +        Dispatchers.resetMain()
++    }
++
++    @Test
++    fun aValidEndpointFromAnEarlierUnlockedVisitCannotBeSaved() = runTest {
++        withScreen(PreferenceDisk(bundled, true), sourceEntryId = "server") { screen ->
++            val result = CompletableDeferred<ServerValidation>()
++            coEvery { screen.synchronizer.validateServerEndpoint(any(), corrected) } coAnswers { result.await() }
++            screen.enter(corrected)
++            runCurrent()
++            screen.state.saveButton.onClick()
++            runCurrent()
++            assertTrue(screen.state.saveButton.isLoading)
++            coVerify(exactly = 1) { screen.synchronizer.validateServerEndpoint(any(), corrected) }
++
++            screen.access.lock()
++            screen.access.unlock()
++            result.complete(ServerValidation.Valid)
++            runCurrent()
++
++            assertEquals(0, screen.disk.attempts)
++            assertEquals(WalletServerSelection(bundled, true), screen.walletProvider.getServerSelection())
++            assertNull(screen.state.dialogState)
++            assertTrue(screen.state.saveButton.isEnabled)
++            screen.state.saveButton.onClick()
++            runCurrent()
++            screen.assertSelected(WalletServerSelection(corrected, false))
++        }
++    }
++
++    @Test
++    fun aValidationFailureFromACoveredVisitDoesNotOpenADialogAfterReturning() = runTest {
++        withScreen(PreferenceDisk(bundled, true), sourceEntryId = "server") { screen ->
++            val result = CompletableDeferred<ServerValidation>()
++            coEvery { screen.synchronizer.validateServerEndpoint(any(), corrected) } coAnswers { result.await() }
++            screen.enter(corrected)
++            runCurrent()
++            screen.state.saveButton.onClick()
++            runCurrent()
++            assertTrue(screen.state.saveButton.isLoading)
++
++            screen.entry.value = ActiveNavigationEntry("other", null, foregroundActivation = 1)
++            screen.entry.value = ActiveNavigationEntry("server", null, foregroundActivation = 2)
++            result.complete(ServerValidation.InValid(IllegalArgumentException("Endpoint rejected")))
++            runCurrent()
++
++            assertEquals(0, screen.disk.attempts)
++            assertNull(screen.state.dialogState)
++            assertTrue(screen.state.saveButton.isEnabled)
++        }
 +    }
 +
 +    @Test
@@ -126206,8 +126533,12 @@ index 000000000..b81b57bee
 +    private fun initialSelection(isAutomatic: Boolean) =
 +        WalletServerSelection(if (isAutomatic) bundled else corrected, isAutomatic)
 +
-+    private suspend fun TestScope.withScreen(disk: PreferenceDisk, test: suspend (Screen) -> Unit) {
-+        val screen = Screen(disk)
++    private suspend fun TestScope.withScreen(
++        disk: PreferenceDisk,
++        sourceEntryId: String? = null,
++        test: suspend (Screen) -> Unit,
++    ) {
++        val screen = Screen(disk, sourceEntryId)
 +        val subscription = backgroundScope.launch { screen.vm.state.collect {} }
 +        try {
 +            runCurrent()
@@ -126218,10 +126549,14 @@ index 000000000..b81b57bee
 +        }
 +    }
 +
-+    private inner class Screen(val disk: PreferenceDisk) {
++    private inner class Screen(val disk: PreferenceDisk, sourceEntryId: String? = null) {
 +        val writeAccess = WalletWriteAccess()
 +        val transport = WalletTransportAccess()
-+        val navigation = mockk<NavigationRouter>(relaxed = true)
++        val access = AppAccessSession().apply { unlock() }
++        val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("server", null))
++        val navigation = mockk<NavigationRouter>(relaxed = true) {
++            every { activeEntry } returns entry
++        }
 +        val synchronizer = mockk<Synchronizer> {
 +            coEvery { validateServerEndpoint(any(), corrected) } returns ServerValidation.Valid
 +        }
@@ -126262,6 +126597,8 @@ index 000000000..b81b57bee
 +            persist,
 +            navigation,
 +            automaticEndpoint,
++            access,
++            sourceEntryId,
 +        )
 +        val state: ChooseServerState get() = assertNotNull(vm.state.value)
 +

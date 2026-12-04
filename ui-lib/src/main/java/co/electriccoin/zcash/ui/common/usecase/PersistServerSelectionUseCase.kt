@@ -14,6 +14,7 @@ import co.electriccoin.zcash.ui.common.provider.replacementForRetiredEndpoint
 import co.electriccoin.zcash.ui.design.R as DesignR
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import java.io.IOException
 
 class PersistServerSelectionUseCase(
@@ -24,25 +25,36 @@ class PersistServerSelectionUseCase(
     private val walletTransport: WalletTransportAccess,
     private val lightWalletEndpointProvider: LightWalletEndpointProvider,
 ) {
-    suspend fun persistAutomatic() {
+    suspend fun persistAutomatic(isStillAllowed: () -> Boolean = { true }): Boolean {
         val version = walletServerSelectionProvider.writeVersion
         val endpoint = getAutomaticEndpoint()
         val effective = lightWalletEndpointProvider.effectiveEndpoint(endpoint)
-        persistSelection(WalletServerSelection(effective, isAutomatic = true), version)
+        return persistSelection(WalletServerSelection(effective, isAutomatic = true), version, isStillAllowed)
     }
 
     @Throws(PersistEndpointException::class)
-    suspend fun persistManual(endpoint: LightWalletEndpoint) {
+    suspend fun persistManual(endpoint: LightWalletEndpoint, isStillAllowed: () -> Boolean = { true }): Boolean {
         val version = walletServerSelectionProvider.writeVersion
-        when (val result = validateServerEndpoint(endpoint)) {
-            ServerValidation.Valid -> persistSelection(WalletServerSelection(endpoint, isAutomatic = false), version)
+        val result = validateServerEndpoint(endpoint, isStillAllowed)
+        if (!isStillAllowed() || result == null) return false
+        return when (result) {
+            ServerValidation.Valid ->
+                persistSelection(WalletServerSelection(endpoint, isAutomatic = false), version, isStillAllowed)
             is ServerValidation.InValid -> throw PersistEndpointException(result.reason.message)
             ServerValidation.Running -> throw PersistEndpointException(null)
         }
     }
 
-    private suspend fun persistSelection(selection: WalletServerSelection, version: Long) {
+    private suspend fun persistSelection(
+        selection: WalletServerSelection,
+        version: Long,
+        isStillAllowed: () -> Boolean,
+    ): Boolean {
+        val caller = currentCoroutineContext()
+        val permitsWrite = { caller.isActive && isStillAllowed() }
+        if (!permitsWrite()) return false
         val saved = walletTransport.ifIdleSwitch {
+            if (!permitsWrite()) return@ifIdleSwitch false
             val previous = walletServerSelectionProvider.getServerSelection() ?: return@ifIdleSwitch false
             val currentEndpoint = lightWalletEndpointProvider.effectiveEndpoint(previous.endpoint)
             val changingEndpoint = currentEndpoint != selection.endpoint
@@ -54,11 +66,12 @@ class PersistServerSelectionUseCase(
             var replaced: Synchronizer? = null
             var awaitingReplacement = false
             val canCommit = {
-                if (changingEndpoint) {
+                val allowed = permitsWrite()
+                if (allowed && changingEndpoint) {
                     replaced = synchronizerProvider.coordinatorEngine
                     awaitingReplacement = walletTransport.awaitingEndpointReplacement(replaced)
                 }
-                !awaitingReplacement
+                allowed && !awaitingReplacement
             }
             currentCoroutineContext().ensureActive()
             val committed = walletServerSelectionProvider.storeServerSelection(
@@ -67,21 +80,30 @@ class PersistServerSelectionUseCase(
                 if (replaced != null) walletTransport.retire(replaced)
             }
             committed.takeUnless { awaitingReplacement }
-        } ?: throw ServerSelectionWalletBusyException()
-        if (!saved) {
-            throw IOException("The wallet changed before saving the server selection")
         }
+        if (saved != true) {
+            caller.ensureActive()
+            if (isStillAllowed()) {
+                if (saved == null) throw ServerSelectionWalletBusyException()
+                throw IOException("The wallet changed before saving the server selection")
+            }
+        }
+        return saved == true
     }
 
-    private suspend fun validateServerEndpoint(endpoint: LightWalletEndpoint): ServerValidation {
+    private suspend fun validateServerEndpoint(
+        endpoint: LightWalletEndpoint,
+        isStillAllowed: () -> Boolean,
+    ): ServerValidation? {
         if (lightWalletEndpointProvider.replacementForRetiredEndpoint(endpoint) != null) {
             val message = application.getString(DesignR.string.choose_server_retired)
             return ServerValidation.InValid(IllegalArgumentException(message))
         }
         return walletTransport.whileOperating {
+            if (!isStillAllowed()) return@whileOperating null
             val synchronizer =
                 walletTransport.current(synchronizerProvider) ?: throw ServerSelectionWalletBusyException()
-            synchronizer.validateServerEndpoint(application, endpoint)
+            if (isStillAllowed()) synchronizer.validateServerEndpoint(application, endpoint) else null
         }
     }
 }

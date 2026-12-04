@@ -11,10 +11,12 @@ import cash.z.ecc.android.sdk.type.ServerValidation
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.preference.AndroidPreferenceProvider
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.component.EndpointTextFieldInnerState
 import co.electriccoin.zcash.ui.common.component.ZashiEndpointTextFieldParser
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.FastestServersState
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProviderImpl
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
@@ -77,6 +79,55 @@ class ChooseServerVMTest {
     @After
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun aValidEndpointFromAnEarlierUnlockedVisitCannotBeSaved() = runTest {
+        withScreen(PreferenceDisk(bundled, true), sourceEntryId = "server") { screen ->
+            val result = CompletableDeferred<ServerValidation>()
+            coEvery { screen.synchronizer.validateServerEndpoint(any(), corrected) } coAnswers { result.await() }
+            screen.enter(corrected)
+            runCurrent()
+            screen.state.saveButton.onClick()
+            runCurrent()
+            assertTrue(screen.state.saveButton.isLoading)
+            coVerify(exactly = 1) { screen.synchronizer.validateServerEndpoint(any(), corrected) }
+
+            screen.access.lock()
+            screen.access.unlock()
+            result.complete(ServerValidation.Valid)
+            runCurrent()
+
+            assertEquals(0, screen.disk.attempts)
+            assertEquals(WalletServerSelection(bundled, true), screen.walletProvider.getServerSelection())
+            assertNull(screen.state.dialogState)
+            assertTrue(screen.state.saveButton.isEnabled)
+            screen.state.saveButton.onClick()
+            runCurrent()
+            screen.assertSelected(WalletServerSelection(corrected, false))
+        }
+    }
+
+    @Test
+    fun aValidationFailureFromACoveredVisitDoesNotOpenADialogAfterReturning() = runTest {
+        withScreen(PreferenceDisk(bundled, true), sourceEntryId = "server") { screen ->
+            val result = CompletableDeferred<ServerValidation>()
+            coEvery { screen.synchronizer.validateServerEndpoint(any(), corrected) } coAnswers { result.await() }
+            screen.enter(corrected)
+            runCurrent()
+            screen.state.saveButton.onClick()
+            runCurrent()
+            assertTrue(screen.state.saveButton.isLoading)
+
+            screen.entry.value = ActiveNavigationEntry("other", null, foregroundActivation = 1)
+            screen.entry.value = ActiveNavigationEntry("server", null, foregroundActivation = 2)
+            result.complete(ServerValidation.InValid(IllegalArgumentException("Endpoint rejected")))
+            runCurrent()
+
+            assertEquals(0, screen.disk.attempts)
+            assertNull(screen.state.dialogState)
+            assertTrue(screen.state.saveButton.isEnabled)
+        }
     }
 
     @Test
@@ -351,8 +402,12 @@ class ChooseServerVMTest {
     private fun initialSelection(isAutomatic: Boolean) =
         WalletServerSelection(if (isAutomatic) bundled else corrected, isAutomatic)
 
-    private suspend fun TestScope.withScreen(disk: PreferenceDisk, test: suspend (Screen) -> Unit) {
-        val screen = Screen(disk)
+    private suspend fun TestScope.withScreen(
+        disk: PreferenceDisk,
+        sourceEntryId: String? = null,
+        test: suspend (Screen) -> Unit,
+    ) {
+        val screen = Screen(disk, sourceEntryId)
         val subscription = backgroundScope.launch { screen.vm.state.collect {} }
         try {
             runCurrent()
@@ -363,10 +418,14 @@ class ChooseServerVMTest {
         }
     }
 
-    private inner class Screen(val disk: PreferenceDisk) {
+    private inner class Screen(val disk: PreferenceDisk, sourceEntryId: String? = null) {
         val writeAccess = WalletWriteAccess()
         val transport = WalletTransportAccess()
-        val navigation = mockk<NavigationRouter>(relaxed = true)
+        val access = AppAccessSession().apply { unlock() }
+        val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("server", null))
+        val navigation = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns entry
+        }
         val synchronizer = mockk<Synchronizer> {
             coEvery { validateServerEndpoint(any(), corrected) } returns ServerValidation.Valid
         }
@@ -407,6 +466,8 @@ class ChooseServerVMTest {
             persist,
             navigation,
             automaticEndpoint,
+            access,
+            sourceEntryId,
         )
         val state: ChooseServerState get() = assertNotNull(vm.state.value)
 

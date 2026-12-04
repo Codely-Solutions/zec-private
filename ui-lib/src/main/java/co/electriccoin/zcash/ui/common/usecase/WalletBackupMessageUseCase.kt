@@ -139,5 +139,5 @@ enum class WalletBackupLockoutDuration(
 ) {
     TWO_DAYS(2.days, R.string.general_remind_me_in_two_days),
     TWO_WEEKS(14.days, R.string.general_remind_me_in_two_weeks),
-    ONE_MONTH(30.days, R.string.general_remind_me_in_two_months),
+    ONE_MONTH(30.days, R.string.general_remind_me_in_thirty_days),
 }

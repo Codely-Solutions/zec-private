@@ -250,7 +250,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<IronwoodAnnouncementArgs> { IronwoodAnnouncementScreen() }
         composable<MoreArgs> { MoreScreen() }
         composable<AdvancedSettingsArgs> { AdvancedSettingsScreen(it.id) }
-        composable<ChooseServerArgs> { ChooseServerScreen() }
+        composable<ChooseServerArgs> { ChooseServerScreen(it.id) }
         composable<WalletBackup> { AndroidWalletBackup(it.toRoute(), it.id) }
         composable<ResetZashiArgs> { ResetZashiScreen(it.id) }
         composable<SeedRecoveryResetArgs> { ResetZashiScreen(it.id, it.toRoute()) }
@@ -309,7 +309,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<TEXUnsupportedArgs> { AndroidTEXUnsupported(it.toRoute()) }
         dialogComposable<InsufficientFundsArgs> { InsufficientFundsScreen() }
         dialogComposable<SeedInfo> { AndroidSeedInfo() }
-        composable<WalletBackupDetail> { AndroidWalletBackupDetail(it.toRoute()) }
+        composable<WalletBackupDetail> { AndroidWalletBackupDetail(it.toRoute(), it.id) }
         dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo(it.id) }
         dialogComposable<ShieldFundsInfo> { AndroidShieldFundsInfo(it.id) }
         dialogComposable<WalletDisconnectedInfo> { AndroidWalletDisconnectedInfo() }
