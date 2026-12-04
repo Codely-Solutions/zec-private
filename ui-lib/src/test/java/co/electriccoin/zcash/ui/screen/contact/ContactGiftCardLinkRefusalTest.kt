@@ -227,6 +227,7 @@ class ContactGiftCardLinkRefusalTest {
 
     @Test
     fun theEditorLeftOpenAfterSavingCannotDeleteTheOldRecord() = runTest {
+        coEvery { validateZashiAddress(existing.address, null) } returns ContactAddressValidationResult.NotUnique
         val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
         val update = mockk<UpdateABContactUseCase> {
             coEvery { this@mockk(any(), any(), any(), any()) } returns ABContactSaveResult.Saved
@@ -241,7 +242,9 @@ class ContactGiftCardLinkRefusalTest {
 
         assertEquals(stringRes(R.string.contact_saved), state().title)
         assertFalse(state().walletAddress.isEnabled)
+        assertEquals(null, state().walletAddress.error)
         assertEquals(null, state().negativeButton)
+        coVerify(exactly = 0) { validateZashiAddress(existing.address, null) }
         oldDelete.onClick()
         assertEquals(null, vm.dialogState.value)
     }

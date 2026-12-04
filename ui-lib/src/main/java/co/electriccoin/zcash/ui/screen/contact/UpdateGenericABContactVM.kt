@@ -80,7 +80,7 @@ class UpdateGenericABContactVM(
 
     private val addressZashiValidation =
         combine(contactAddress, originalContact) { address, contact ->
-            if (address.isEmpty()) null else validateZashiABContactAddress(address, contact)
+            if (address.isEmpty() || contact == null) null else validateZashiABContactAddress(address, contact)
         }
 
     private val addressSwapValidation =
@@ -89,7 +89,11 @@ class UpdateGenericABContactVM(
             selectedBlockchain,
             originalContact
         ) { address, blockchain, contact ->
-            if (address.isEmpty()) null else validateSwapABContactAddress(address, blockchain, contact)
+            if (address.isEmpty() || contact == null) {
+                null
+            } else {
+                validateSwapABContactAddress(address, blockchain, contact)
+            }
         }
 
     private val addressValidation =
@@ -241,8 +245,8 @@ class UpdateGenericABContactVM(
             ABContactState(
                 info = null,
                 title = completed ?: stringRes(R.string.update_contact_title),
-                walletAddress = address.copy(isEnabled = canEdit),
-                contactName = name.copy(isEnabled = canEdit),
+                walletAddress = if (canEdit) address else address.copy(isEnabled = false, error = null),
+                contactName = if (canEdit) name else name.copy(isEnabled = false, error = null),
                 chain = blockchainPicker.copy(isEnabled = canEdit && blockchainPicker.isEnabled),
                 negativeButton = deleteButton.takeIf { canEdit },
                 positiveButton = if (canEdit) saveButton else ButtonState(

@@ -11301,7 +11301,7 @@ index 6960f5624..a744e0d2e 100644
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidArgs.kt
-index 71e0a2bda..1bb7c0639 100644
+index 71e0a2bda..bcda70104 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidArgs.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidArgs.kt
 @@ -44,0 +45 @@ import co.electriccoin.zcash.ui.screen.common.LceRenderer
@@ -11334,9 +11334,15 @@ index 71e0a2bda..1bb7c0639 100644
 +        LceRenderer(
 +            state = state,
 +            loading = { isLoading -> if (isLoading && state.content == null) CircularScreenProgressIndicator() },
-+        ) { MigrationTransferInvalidView(it) }
++        ) { MigrationTransferInvalidView(it, state.isLoading) }
+@@ -66 +74 @@ fun MigrationTransferInvalidScreen() {
+-fun MigrationTransferInvalidView(state: MigrationTransferInvalidState) {
++fun MigrationTransferInvalidView(state: MigrationTransferInvalidState, isLoading: Boolean = false) {
+@@ -173,0 +182,2 @@ fun MigrationTransferInvalidView(state: MigrationTransferInvalidState) {
++                            isEnabled = !isLoading,
++                            isLoading = isLoading,
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
-index f2550b564..7d8fdf80e 100644
+index f2550b564..5c0d567db 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVM.kt
 @@ -6,0 +7 @@ import cash.z.ecc.android.sdk.MigrationState
@@ -11438,7 +11444,7 @@ index f2550b564..7d8fdf80e 100644
 @@ -99 +138 @@ class MigrationTransferInvalidVM(
 -            onContinue = ::onContinue,
 +            onContinue = { onContinue(info, affectedIndices) },
-@@ -104,12 +143,45 @@ class MigrationTransferInvalidVM(
+@@ -104,12 +143,46 @@ class MigrationTransferInvalidVM(
 -    private fun onContinue() =
 -        restartLce.execute {
 -            val sdk = getOrchardMigrationSdk()
@@ -11452,6 +11458,7 @@ index f2550b564..7d8fdf80e 100644
 -                    restartMigrationScheduleRepository.set(accountKeyId, outcome.schedule)
 -                    navigationRouter.replace(MigrationReviewArgs(MigrationMode.AUTOMATIC))
 +    private fun onContinue(info: RecoveryInfo, affectedIndices: List<Int>) {
++        if (restartLce.state.value.loading) return
 +        if (recoveryInfo.value !== info || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
 +        val owner = args.accountKeyId
 +        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
@@ -11496,11 +11503,11 @@ index f2550b564..7d8fdf80e 100644
 +            is MigrationRestartOutcome.CancelledUntilNetworkUpgrade -> {
 +                navigationRouter.stageResultFrom(sourceEntryId, canDeliver) {
 +                    NavigationCommand.Replace(listOf(MigrationSetupArgs()))
-@@ -116,0 +189,3 @@ class MigrationTransferInvalidVM(
+@@ -116,0 +190,3 @@ class MigrationTransferInvalidVM(
 +            }
 +        }
 +    }
-@@ -118,2 +193,33 @@ class MigrationTransferInvalidVM(
+@@ -118,2 +194,33 @@ class MigrationTransferInvalidVM(
 -                is MigrationRestartOutcome.CancelledUntilNetworkUpgrade -> {
 -                    navigationRouter.replace(MigrationSetupArgs)
 +    private suspend fun restartReviewedStep(
@@ -11536,7 +11543,7 @@ index f2550b564..7d8fdf80e 100644
 +                            owner, recoveryId, ReviewedMigrationSchedule(restarted.schedule)
 +                        )
 +                    }
-@@ -121,0 +228,18 @@ class MigrationTransferInvalidVM(
+@@ -121,0 +229,18 @@ class MigrationTransferInvalidVM(
 +            restarted
 +        }
 +    }
@@ -11555,9 +11562,9 @@ index f2550b564..7d8fdf80e 100644
 +    private fun requireCurrentOwner(owner: String) {
 +        check(currentOwner == owner && migrationDriveOnce.permitsForeground(owner)) {
 +            "The migration recovery is no longer current"
-@@ -122,0 +247 @@ class MigrationTransferInvalidVM(
+@@ -122,0 +248 @@ class MigrationTransferInvalidVM(
 +    }
-@@ -124 +249 @@ class MigrationTransferInvalidVM(
+@@ -124 +250 @@ class MigrationTransferInvalidVM(
 -    private fun onBack() = navigationRouter.back()
 +    fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanArgs.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/screen/migration/keystonescan/MigrationKeystoneScanArgs.kt
@@ -21273,7 +21280,7 @@ index 14369fe4c..d335c664e 100644
 +    private class FakeNavigationRouter(entryId: String? = null) : NavigationRouter {
 +        override val activeEntry = MutableStateFlow(entryId?.let { ActiveNavigationEntry(it, null) })
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
-index 60f75827b..a7cad9c11 100644
+index 60f75827b..109201319 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/invalid/MigrationTransferInvalidVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.invalid
@@ -21297,30 +21304,45 @@ index 60f75827b..a7cad9c11 100644
 @@ -29,0 +42,2 @@ import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.cancel
-@@ -44,0 +59 @@ import kotlin.test.assertEquals
+@@ -33,0 +48 @@ import kotlinx.coroutines.launch
++import kotlinx.coroutines.sync.Mutex
+@@ -44,0 +60 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertNull
-@@ -98 +113 @@ class MigrationTransferInvalidVMTest {
+@@ -98 +114 @@ class MigrationTransferInvalidVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = migrationSdk(sdk),
-@@ -134 +149 @@ class MigrationTransferInvalidVMTest {
+@@ -134 +150 @@ class MigrationTransferInvalidVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = migrationSdk(sdk),
-@@ -173 +188 @@ class MigrationTransferInvalidVMTest {
+@@ -148,0 +165,2 @@ class MigrationTransferInvalidVMTest {
++            val entered = CompletableDeferred<Unit>()
++            val finish = CompletableDeferred<Unit>()
+@@ -170 +188,3 @@ class MigrationTransferInvalidVMTest {
+-                    coEvery { restartCurrentMigrationStep() } returns
++                    coEvery { restartCurrentMigrationStep() } coAnswers {
++                        entered.complete(Unit)
++                        finish.await()
+@@ -171,0 +192 @@ class MigrationTransferInvalidVMTest {
++                    }
+@@ -173 +194 @@ class MigrationTransferInvalidVMTest {
 -            val restartRepo = mockk<RestartMigrationScheduleRepository>(relaxed = true)
 +            val restartRepo = RestartMigrationScheduleRepositoryImpl()
-@@ -174,0 +190 @@ class MigrationTransferInvalidVMTest {
+@@ -174,0 +196 @@ class MigrationTransferInvalidVMTest {
 +            var custom = true
-@@ -178 +194 @@ class MigrationTransferInvalidVMTest {
+@@ -178 +200 @@ class MigrationTransferInvalidVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = migrationSdk(sdk),
-@@ -180,0 +197 @@ class MigrationTransferInvalidVMTest {
+@@ -180,0 +203 @@ class MigrationTransferInvalidVMTest {
 +                    isCustomServer = { custom },
-@@ -185 +202 @@ class MigrationTransferInvalidVMTest {
+@@ -185 +208,14 @@ class MigrationTransferInvalidVMTest {
 -            invokeOnContinue(vm)
 +            requireNotNull(vm.state.value.content).onContinue()
-@@ -188,2 +205,14 @@ class MigrationTransferInvalidVMTest {
--            coVerify(exactly = 1) { restartRepo.set(any(), restartedSchedule) }
--            assertEquals(1, router.replacedRoutes.size)
++            entered.await()
++            requireNotNull(vm.state.value.content).onContinue()
++            advanceUntilIdle()
++            finish.complete(Unit)
++            advanceUntilIdle()
++
 +            val warning = router.forwardedRoutes.single() as MigrationCustomServerTorArgs
 +            val recoveryId = requireNotNull(warning.recoveryId)
 +            assertEquals(restartedSchedule, restartRepo.find(warning.accountKeyId, recoveryId)?.schedule)
@@ -21328,30 +21350,31 @@ index 60f75827b..a7cad9c11 100644
 +
 +            custom = false
 +            requireNotNull(vm.state.value.content).onContinue()
-+            advanceUntilIdle()
-+
+@@ -188,2 +224,5 @@ class MigrationTransferInvalidVMTest {
+-            coVerify(exactly = 1) { restartRepo.set(any(), restartedSchedule) }
+-            assertEquals(1, router.replacedRoutes.size)
 +            assertEquals(
 +                MigrationPrivacyArgs(MigrationMode.AUTOMATIC, warning.accountKeyId, recoveryId),
 +                router.forwardedRoutes.last(),
 +            )
 +            coVerify(exactly = 1) { sdk.restartCurrentMigrationStep() }
-@@ -205 +234,3 @@ class MigrationTransferInvalidVMTest {
+@@ -205 +244,3 @@ class MigrationTransferInvalidVMTest {
 -            val restartRepo = mockk<RestartMigrationScheduleRepository>(relaxed = true)
 +            val restartRepo = mockk<RestartMigrationScheduleRepository>(relaxed = true) {
 +                every { find(any(), any()) } returns null
 +            }
-@@ -210 +241 @@ class MigrationTransferInvalidVMTest {
+@@ -210 +251 @@ class MigrationTransferInvalidVMTest {
 -                    getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +                    getOrchardMigrationSdk = migrationSdk(sdk),
-@@ -217 +248 @@ class MigrationTransferInvalidVMTest {
+@@ -217 +258 @@ class MigrationTransferInvalidVMTest {
 -            invokeOnContinue(vm)
 +            requireNotNull(vm.state.value.content).onContinue()
-@@ -220,2 +251,2 @@ class MigrationTransferInvalidVMTest {
+@@ -220,2 +261,2 @@ class MigrationTransferInvalidVMTest {
 -            coVerify(exactly = 0) { restartRepo.set(any(), any()) }
 -            assertEquals(listOf<Any>(MigrationSetupArgs), router.replacedRoutes.toList())
 +            coVerify(exactly = 0) { restartRepo.set(any(), any(), any()) }
 +            assertEquals(listOf<Any>(MigrationSetupArgs()), router.replacedRoutes.toList())
-@@ -225,4 +256,129 @@ class MigrationTransferInvalidVMTest {
+@@ -225,4 +266,129 @@ class MigrationTransferInvalidVMTest {
 -    private fun invokeOnContinue(vm: MigrationTransferInvalidVM) {
 -        val method = MigrationTransferInvalidVM::class.java.getDeclaredMethod("onContinue")
 -        method.isAccessible = true
@@ -21485,48 +21508,58 @@ index 60f75827b..a7cad9c11 100644
 +        coVerify(exactly = 0) { repository.set(any(), any(), any()) }
 +        assertEquals(emptyList(), router.forwardedRoutes)
 +        collection.cancel()
-@@ -234 +390,2 @@ class MigrationTransferInvalidVMTest {
+@@ -234 +400,2 @@ class MigrationTransferInvalidVMTest {
 -        restartMigrationScheduleRepository: RestartMigrationScheduleRepository = mockk(relaxed = true),
 +        restartMigrationScheduleRepository: RestartMigrationScheduleRepository =
 +            RestartMigrationScheduleRepositoryImpl(),
-@@ -235,0 +393,4 @@ class MigrationTransferInvalidVMTest {
+@@ -235,0 +403,4 @@ class MigrationTransferInvalidVMTest {
 +        args: MigrationTransferInvalidArgs = MigrationTransferInvalidArgs("00000000000000000000000000000001"),
 +        isCustomServer: () -> Boolean = { false },
 +        readSnapshot: () -> LiveMigrationSnapshot? = { snapshot },
 +        walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -247,0 +409 @@ class MigrationTransferInvalidVMTest {
+@@ -247,0 +419 @@ class MigrationTransferInvalidVMTest {
 +                every { current() } returns walletAccount
-@@ -249,0 +412,8 @@ class MigrationTransferInvalidVMTest {
+@@ -248,0 +421 @@ class MigrationTransferInvalidVMTest {
++        val drive = Mutex()
+@@ -249,0 +423,16 @@ class MigrationTransferInvalidVMTest {
 +            args = args,
 +            migrationDriveOnce = mockk {
 +                every { permitsForeground(args.accountKeyId) } returns true
 +                coEvery { recordRetiredPlan(args.accountKeyId) } returns Unit
 +                coEvery { withExclusiveAccess<MigrationRestartOutcome?>(args.accountKeyId, any()) } coAnswers {
-+                    secondArg<suspend () -> MigrationRestartOutcome?>().invoke()
++                    if (drive.tryLock()) {
++                        try {
++                            secondArg<suspend () -> MigrationRestartOutcome?>().invoke()
++                        } finally {
++                            drive.unlock()
++                        }
++                    } else {
++                        null
++                    }
 +                }
 +            },
-@@ -254 +424,3 @@ class MigrationTransferInvalidVMTest {
+@@ -254 +443,3 @@ class MigrationTransferInvalidVMTest {
 -                    coEvery { this@mockk(null) } returns snapshot
 +                    coEvery { review(any<OrchardMigrationSdk>()) } answers {
 +                        readSnapshot()?.let { MigrationPlanReview(it, emptyList()) }
 +                    }
-@@ -256,0 +429,5 @@ class MigrationTransferInvalidVMTest {
+@@ -256,0 +448,5 @@ class MigrationTransferInvalidVMTest {
 +            chooseTransport = GetMigrationPrivacyOrReviewDestinationUseCase(
 +                getSelectedWalletAccount,
 +                mockk<IsTorEnabledStorageProvider> { coEvery { get() } returns false },
 +                mockk<AutomaticServerRepository> { coEvery { isServerCustom() } answers { isCustomServer() } }
 +            ),
-@@ -258,0 +436,2 @@ class MigrationTransferInvalidVMTest {
+@@ -258,0 +455,2 @@ class MigrationTransferInvalidVMTest {
 +            appAccess = mockk<AppAccessSession> { every { captureCurrentGrant() } returns { true } },
 +            walletWriteAccess = walletWriteAccess,
-@@ -263,0 +443 @@ class MigrationTransferInvalidVMTest {
+@@ -263,0 +462 @@ class MigrationTransferInvalidVMTest {
 +        val forwardedRoutes = mutableListOf<Any>()
-@@ -265 +445,3 @@ class MigrationTransferInvalidVMTest {
+@@ -265 +464,3 @@ class MigrationTransferInvalidVMTest {
 -        override fun forward(vararg routes: Any) = Unit
 +        override fun forward(vararg routes: Any) {
 +            forwardedRoutes.addAll(routes)
 +        }
-@@ -285,0 +468,5 @@ class MigrationTransferInvalidVMTest {
+@@ -285,0 +487,5 @@ class MigrationTransferInvalidVMTest {
 +
 +private fun migrationSdk(sdk: OrchardMigrationSdk): GetOrchardMigrationSdkUseCase = mockk {
 +    coEvery { this@mockk(any()) } returns sdk
@@ -79621,7 +79654,7 @@ index f4e6f63b7..abc8e79b7 100644
 +
 +sealed interface UpdateABContactTarget
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
-index cf8c8cf1c..395671543 100644
+index cf8c8cf1c..785619937 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -79664,40 +79697,50 @@ index cf8c8cf1c..395671543 100644
 +                onClick = ::onBlockchainClick
 +            )
 +        }
-@@ -96 +99,2 @@ class UpdateGenericABContactVM(
+@@ -80 +83 @@ class UpdateGenericABContactVM(
+-            if (address.isEmpty()) null else validateZashiABContactAddress(address, contact)
++            if (address.isEmpty() || contact == null) null else validateZashiABContactAddress(address, contact)
+@@ -89 +92,5 @@ class UpdateGenericABContactVM(
+-            if (address.isEmpty()) null else validateSwapABContactAddress(address, blockchain, contact)
++            if (address.isEmpty() || contact == null) {
++                null
++            } else {
++                validateSwapABContactAddress(address, blockchain, contact)
++            }
+@@ -96 +103,2 @@ class UpdateGenericABContactVM(
 -            selectedBlockchain
 +            selectedBlockchain,
 +            originalContact,
-@@ -100 +104,2 @@ class UpdateGenericABContactVM(
+@@ -100 +108,2 @@ class UpdateGenericABContactVM(
 -            blockchain
 +            blockchain,
 +            contact,
-@@ -101,0 +107 @@ class UpdateGenericABContactVM(
+@@ -101,0 +111 @@ class UpdateGenericABContactVM(
 +            val keepsStoredChain = contact?.contact?.chain.equals(blockchain?.chainTicker, ignoreCase = true)
-@@ -105 +111,2 @@ class UpdateGenericABContactVM(
+@@ -105 +115,2 @@ class UpdateGenericABContactVM(
 -                    blockchain == null || blockchain == zcashBlockchain -> zashiValidation
 +                    blockchain == null -> zashiValidation
 +                    blockchain == zcashBlockchain && !keepsStoredChain -> zashiValidation
-@@ -201 +208,2 @@ class UpdateGenericABContactVM(
+@@ -201 +212,2 @@ class UpdateGenericABContactVM(
 -                    address.error == null &&
 +                    contact != null && blockchain != null &&
 +                        address.error == null &&
-@@ -204 +212 @@ class UpdateGenericABContactVM(
+@@ -204 +216 @@ class UpdateGenericABContactVM(
 -                        contactName.value.isNotEmpty() &&
 +                        contactName.value.isNotBlank() &&
-@@ -213 +221 @@ class UpdateGenericABContactVM(
+@@ -213 +225 @@ class UpdateGenericABContactVM(
 -        isDeletingContact.map { isDeletingContact ->
 +        combine(isDeletingContact, originalContact) { isDeletingContact, contact ->
-@@ -215,0 +224 @@ class UpdateGenericABContactVM(
+@@ -215,0 +228 @@ class UpdateGenericABContactVM(
 +                isEnabled = contact != null,
-@@ -228 +237 @@ class UpdateGenericABContactVM(
+@@ -228 +241 @@ class UpdateGenericABContactVM(
 -            isLoadingContact,
 +            operationState,
-@@ -230 +239,2 @@ class UpdateGenericABContactVM(
+@@ -230 +243,2 @@ class UpdateGenericABContactVM(
 -        ) { address, name, saveButton, deleteButton, isLoadingContact, blockchainPicker ->
 +        ) { address, name, saveButton, deleteButton, (storageError, completed), blockchainPicker ->
 +            val canEdit = completed == null
-@@ -233,6 +243,10 @@ class UpdateGenericABContactVM(
+@@ -233,6 +247,10 @@ class UpdateGenericABContactVM(
 -                title = stringRes(R.string.update_contact_title),
 -                walletAddress = address,
 -                contactName = name,
@@ -79705,8 +79748,8 @@ index cf8c8cf1c..395671543 100644
 -                negativeButton = deleteButton,
 -                positiveButton = saveButton,
 +                title = completed ?: stringRes(R.string.update_contact_title),
-+                walletAddress = address.copy(isEnabled = canEdit),
-+                contactName = name.copy(isEnabled = canEdit),
++                walletAddress = if (canEdit) address else address.copy(isEnabled = false, error = null),
++                contactName = if (canEdit) name else name.copy(isEnabled = false, error = null),
 +                chain = blockchainPicker.copy(isEnabled = canEdit && blockchainPicker.isEnabled),
 +                negativeButton = deleteButton.takeIf { canEdit },
 +                positiveButton = if (canEdit) saveButton else ButtonState(
@@ -79714,7 +79757,7 @@ index cf8c8cf1c..395671543 100644
 +                    onClick = ::onBack,
 +                ),
 +                operationError = storageError.takeIf { canEdit },
-@@ -249,6 +263,21 @@ class UpdateGenericABContactVM(
+@@ -249,6 +267,21 @@ class UpdateGenericABContactVM(
 -            val contact = getContactByAddress(address = args.address, chain = args.chain)
 -            contactAddress.update { contact?.address.orEmpty() }
 -            contactName.update { contact?.name.orEmpty() }
@@ -79742,7 +79785,7 @@ index cf8c8cf1c..395671543 100644
 +            contactName.value = contact.name
 +            originalContact.value = contact
 +            selectedBlockchain.value = if (contact.contact.chain == null) zcashBlockchain else contact.blockchain
-@@ -260,3 +289,5 @@ class UpdateGenericABContactVM(
+@@ -260,3 +293,5 @@ class UpdateGenericABContactVM(
 -            contactAddress.update { newValue.trim() }
 -
 -            val validation = validateZashiABContactAddress(newValue, originalContact.value)
@@ -79751,26 +79794,26 @@ index cf8c8cf1c..395671543 100644
 +            contactAddress.update { address }
 +            val validation = validateZashiABContactAddress(address, contact)
 +            if (contactAddress.value != address || originalContact.value !== contact) return@launch
-@@ -272 +303,3 @@ class UpdateGenericABContactVM(
+@@ -272 +307,3 @@ class UpdateGenericABContactVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        if (!isUpdatingContact.value && !isDeletingContact.value) navigationRouter.backFrom(sourceEntryId)
 +    }
-@@ -280,0 +314,5 @@ class UpdateGenericABContactVM(
+@@ -280,0 +318,5 @@ class UpdateGenericABContactVM(
 +                val chain = if (original.contact.chain.equals(selectedBlockchain.chainTicker, ignoreCase = true)) {
 +                    original.contact.chain
 +                } else {
 +                    selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
 +                }
-@@ -286 +324,2 @@ class UpdateGenericABContactVM(
+@@ -286 +328,2 @@ class UpdateGenericABContactVM(
 -                        chain = selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
 +                        chain = chain,
 +                        sourceEntryId = sourceEntryId,
-@@ -288,0 +328 @@ class UpdateGenericABContactVM(
+@@ -288,0 +332 @@ class UpdateGenericABContactVM(
 +                if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_saved))
-@@ -293,0 +334 @@ class UpdateGenericABContactVM(
+@@ -293,0 +338 @@ class UpdateGenericABContactVM(
 +        if (originalContact.value == null || isUpdatingContact.value || isDeletingContact.value) return
-@@ -322 +363,8 @@ class UpdateGenericABContactVM(
+@@ -322 +367,8 @@ class UpdateGenericABContactVM(
 -                deleteContact(it)
 +                val result = deleteContact(it, sourceEntryId)
 +                if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_deleted))
@@ -79780,16 +79823,16 @@ index cf8c8cf1c..395671543 100644
 +                    } else {
 +                        null
 +                    }
-@@ -330,0 +379,6 @@ class UpdateGenericABContactVM(
+@@ -330,0 +383,6 @@ class UpdateGenericABContactVM(
 +    private fun finishMutation(title: StringResource) {
 +        originalContact.value = null
 +        _dialogState.value = null
 +        completionTitle.value = title
 +    }
 +
-@@ -332,0 +387 @@ class UpdateGenericABContactVM(
+@@ -332,0 +391 @@ class UpdateGenericABContactVM(
 +            if (originalContact.value == null || isUpdatingContact.value || isDeletingContact.value) return@launch
-@@ -334 +389 @@ class UpdateGenericABContactVM(
+@@ -334 +393 @@ class UpdateGenericABContactVM(
 -            if (result != null) {
 +            if (result != null && originalContact.value != null) {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetProgressStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetProgressStore.kt
@@ -133229,8 +133272,87 @@ index 34f86a64f..a019d841d 100644
 +        sourceEntryId = sourceEntryId,
 @@ -473,0 +725 @@ class HWEnrollmentVMTest {
 +            reportAccess = mockk(relaxed = true),
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactCompletionLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactCompletionLayoutTest.kt
+new file mode 100644
+index 000000000..0b92be6af
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactCompletionLayoutTest.kt
+@@ -0,0 +1,73 @@
++package co.electriccoin.zcash.ui.screen.contact
++
++import android.graphics.Bitmap
++import androidx.compose.ui.graphics.asAndroidBitmap
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.assertIsNotEnabled
++import androidx.compose.ui.test.captureToImage
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.onRoot
++import androidx.compose.ui.test.performClick
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.component.ButtonState
++import co.electriccoin.zcash.ui.design.component.PickerState
++import co.electriccoin.zcash.ui.design.component.TextFieldState
++import co.electriccoin.zcash.ui.design.theme.AppearanceMode
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++import java.io.File
++import kotlin.test.assertEquals
++import co.electriccoin.zcash.ui.design.R as DesignR
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [28], qualifiers = "en-rUS-w393dp-h760dp")
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class ContactCompletionLayoutTest {
++    @get:Rule
++    val compose = createComposeRule()
++
++    @Test
++    fun aSavedContactHasReadOnlyFieldsAndAVisibleBackAction() {
++        var exits = 0
++        val back = { exits += 1 }
++        val state = ABContactState(
++            info = null,
++            title = stringRes(R.string.contact_saved),
++            walletAddress = TextFieldState(
++                value = stringRes("test-contact-destination"),
++                isEnabled = false,
++                onValueChange = {},
++            ),
++            contactName = TextFieldState(stringRes("Example contact"), isEnabled = false, onValueChange = {}),
++            chain = PickerState(null, null, stringRes("Bitcoin"), stringRes("Select"), false, onClick = {}),
++            negativeButton = null,
++            positiveButton = ButtonState(text = stringRes(DesignR.string.general_back), onClick = back),
++            onBack = back,
++        )
++        compose.setContent { ZcashTheme(appearanceMode = AppearanceMode.DARK) { ABContactView(state) } }
++
++        compose.onNodeWithText("Contact saved").assertIsDisplayed()
++        compose.onNodeWithTag(ABContactTag.CONTACT_NAME_FIELD).assertIsNotEnabled()
++        compose.onNodeWithTag(ABContactTag.DELETE_BUTTON).assertDoesNotExist()
++        compose.onNodeWithText("Back").assertIsDisplayed()
++        capture()
++        compose.onNodeWithText("Back").performClick()
++        compose.runOnIdle { assertEquals(1, exits) }
++    }
++
++    private fun capture() {
++        val output = System.getProperty("private.review.captureDir")?.let(::File) ?: return
++        output.mkdirs()
++        File(output, "contact-saved.png").outputStream().use { stream ->
++            check(compose.onRoot().captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, stream))
++        }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
-index 514e2b2bc..4ee5c95e0 100644
+index 514e2b2bc..77d3e6999 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.contact
@@ -133298,7 +133420,7 @@ index 514e2b2bc..4ee5c95e0 100644
 +        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
 +    }
 +
-@@ -124 +170,87 @@ class ContactGiftCardLinkRefusalTest {
+@@ -124 +170,90 @@ class ContactGiftCardLinkRefusalTest {
 -                mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any(), any()) } returns existing }
 +                mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
 +            val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), getContact)
@@ -133360,6 +133482,7 @@ index 514e2b2bc..4ee5c95e0 100644
 +
 +    @Test
 +    fun theEditorLeftOpenAfterSavingCannotDeleteTheOldRecord() = runTest {
++        coEvery { validateZashiAddress(existing.address, null) } returns ContactAddressValidationResult.NotUnique
 +        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
 +        val update = mockk<UpdateABContactUseCase> {
 +            coEvery { this@mockk(any(), any(), any(), any()) } returns ABContactSaveResult.Saved
@@ -133374,7 +133497,9 @@ index 514e2b2bc..4ee5c95e0 100644
 +
 +        assertEquals(stringRes(R.string.contact_saved), state().title)
 +        assertFalse(state().walletAddress.isEnabled)
++        assertEquals(null, state().walletAddress.error)
 +        assertEquals(null, state().negativeButton)
++        coVerify(exactly = 0) { validateZashiAddress(existing.address, null) }
 +        oldDelete.onClick()
 +        assertEquals(null, vm.dialogState.value)
 +    }
@@ -133387,31 +133512,31 @@ index 514e2b2bc..4ee5c95e0 100644
 +                allowWrite.await()
 +                throw IOException("Synthetic contact write failure")
 +            }
-@@ -126 +258,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -126 +261,2 @@ class ContactGiftCardLinkRefusalTest {
 -                UpdateGenericABContactVM(
 +                AddGenericABContactVM(
 +                    args = AddGenericABContactArgs(address = null),
-@@ -128 +261,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -128 +264,2 @@ class ContactGiftCardLinkRefusalTest {
 -                    args = UpdateGenericABContactArgs(address = existing.address, chain = null),
 +                    validateZashiABContactAddress = validateZashiAddress,
 +                    validateSwapABContactAddress = validateSwapAddress,
-@@ -130,3 +264 @@ class ContactGiftCardLinkRefusalTest {
+@@ -130,3 +267 @@ class ContactGiftCardLinkRefusalTest {
 -                    updateContact = UpdateABContactUseCase(addressBookRepository, navigationRouter),
 -                    deleteContact = mockk<DeleteABContactUseCase>(relaxed = true),
 -                    getContactByAddress = getContact,
 +                    saveABContact = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider),
-@@ -134,3 +266 @@ class ContactGiftCardLinkRefusalTest {
+@@ -134,3 +269 @@ class ContactGiftCardLinkRefusalTest {
 -                    navigateToSelectSwapBlockchain = mockk<NavigateToSelectSwapBlockchainUseCase>(relaxed = true),
 -                    validateZashiABContactAddress = validateZashiAddress,
 -                    validateSwapABContactAddress = validateSwapAddress
 +                    navigateToSelectSwapBlockchain = mockk(relaxed = true)
-@@ -139 +269,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -139 +272,2 @@ class ContactGiftCardLinkRefusalTest {
 -            state().walletAddress.onValueChange(GiftCardSecretFixture.LINK)
 +            state().walletAddress.onValueChange("synthetic-destination")
 +            state().contactName.onValueChange("Synthetic")
-@@ -141 +271,0 @@ class ContactGiftCardLinkRefusalTest {
+@@ -141 +274,0 @@ class ContactGiftCardLinkRefusalTest {
 -
-@@ -145,2 +275,15 @@ class ContactGiftCardLinkRefusalTest {
+@@ -145,2 +278,15 @@ class ContactGiftCardLinkRefusalTest {
 -            assertRefused(state())
 -            verify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
 +            assertTrue(state().positiveButton.isLoading)
@@ -133429,7 +133554,7 @@ index 514e2b2bc..4ee5c95e0 100644
 +            state().positiveButton.onClick()
 +            runCurrent()
 +            verify(exactly = 1) { navigationRouter.back() }
-@@ -155,0 +299,21 @@ class ContactGiftCardLinkRefusalTest {
+@@ -155,0 +302,21 @@ class ContactGiftCardLinkRefusalTest {
 +    private fun editor(
 +        args: UpdateABContactTarget,
 +        lookup: GetABContactByIdUseCase,

@@ -141,6 +141,7 @@ class MigrationTransferInvalidVM(
     }
 
     private fun onContinue(info: RecoveryInfo, affectedIndices: List<Int>) {
+        if (restartLce.state.value.loading) return
         if (recoveryInfo.value !== info || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
         val owner = args.accountKeyId
         val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }

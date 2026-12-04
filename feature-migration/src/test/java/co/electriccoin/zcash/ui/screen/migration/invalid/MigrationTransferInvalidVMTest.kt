@@ -45,6 +45,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -161,6 +162,8 @@ class MigrationTransferInvalidVMTest {
     @Test
     fun onContinueStoresRestartedScheduleForReviewToReuseInsteadOfDiscardingIt() =
         runTest {
+            val entered = CompletableDeferred<Unit>()
+            val finish = CompletableDeferred<Unit>()
             val restartedSchedule =
                 MigrationSchedule(
                     transfers =
@@ -182,8 +185,11 @@ class MigrationTransferInvalidVMTest {
                         MigrationState.RequiresAttention(AttentionReason.TransferExpired)
                     coEvery { getMigrationStateUnreconciled() } returns
                         MigrationState.RequiresAttention(AttentionReason.TransferExpired)
-                    coEvery { restartCurrentMigrationStep() } returns
+                    coEvery { restartCurrentMigrationStep() } coAnswers {
+                        entered.complete(Unit)
+                        finish.await()
                         MigrationRestartOutcome.Replanned(restartedSchedule)
+                    }
                 }
             val restartRepo = RestartMigrationScheduleRepositoryImpl()
             val router = FakeNavigationRouter()
@@ -200,6 +206,10 @@ class MigrationTransferInvalidVMTest {
             advanceUntilIdle()
 
             requireNotNull(vm.state.value.content).onContinue()
+            entered.await()
+            requireNotNull(vm.state.value.content).onContinue()
+            advanceUntilIdle()
+            finish.complete(Unit)
             advanceUntilIdle()
 
             val warning = router.forwardedRoutes.single() as MigrationCustomServerTorArgs
@@ -408,13 +418,22 @@ class MigrationTransferInvalidVMTest {
                 coEvery { this@mockk() } returns walletAccount
                 every { current() } returns walletAccount
             }
+        val drive = Mutex()
         return MigrationTransferInvalidVM(
             args = args,
             migrationDriveOnce = mockk {
                 every { permitsForeground(args.accountKeyId) } returns true
                 coEvery { recordRetiredPlan(args.accountKeyId) } returns Unit
                 coEvery { withExclusiveAccess<MigrationRestartOutcome?>(args.accountKeyId, any()) } coAnswers {
-                    secondArg<suspend () -> MigrationRestartOutcome?>().invoke()
+                    if (drive.tryLock()) {
+                        try {
+                            secondArg<suspend () -> MigrationRestartOutcome?>().invoke()
+                        } finally {
+                            drive.unlock()
+                        }
+                    } else {
+                        null
+                    }
                 }
             },
             getOrchardMigrationSdk = getOrchardMigrationSdk,

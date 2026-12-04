@@ -66,12 +66,12 @@ fun MigrationTransferInvalidScreen(args: MigrationTransferInvalidArgs, sourceEnt
         LceRenderer(
             state = state,
             loading = { isLoading -> if (isLoading && state.content == null) CircularScreenProgressIndicator() },
-        ) { MigrationTransferInvalidView(it) }
+        ) { MigrationTransferInvalidView(it, state.isLoading) }
     }
 }
 
 @Composable
-fun MigrationTransferInvalidView(state: MigrationTransferInvalidState) {
+fun MigrationTransferInvalidView(state: MigrationTransferInvalidState, isLoading: Boolean = false) {
     val hazeState = rememberZashiFrostState()
     BlankBgScaffold(
         topBar = {
@@ -179,6 +179,8 @@ fun MigrationTransferInvalidView(state: MigrationTransferInvalidState) {
                     state =
                         ButtonState(
                             text = stringRes(DesignR.string.migration_common_continue),
+                            isEnabled = !isLoading,
+                            isLoading = isLoading,
                             onClick = state.onContinue
                         ),
                     modifier = Modifier.fillMaxWidth(),
