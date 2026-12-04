@@ -29,6 +29,16 @@ interface PreferenceProvider {
     suspend fun putStringsWithRollback(values: Map<PreferenceKey, String?>): Unit =
         throw UnsupportedOperationException("This preference provider does not support grouped writes")
 
+    /** Acknowledges all values together while the original owner still permits the commit. */
+    suspend fun putStringsWithRollbackIfAllowed(
+        values: Map<PreferenceKey, String?>,
+        canCommit: () -> Boolean,
+    ): Boolean {
+        if (!canCommit()) return false
+        putStringsWithRollback(values)
+        return true
+    }
+
     suspend fun putStringSet(
         key: PreferenceKey,
         value: Set<String>?

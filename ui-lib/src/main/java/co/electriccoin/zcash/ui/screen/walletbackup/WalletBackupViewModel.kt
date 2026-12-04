@@ -175,8 +175,10 @@ class WalletBackupViewModel(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), null)
 
-    private fun onRemindMeLaterClick(permission: SensitiveReveal.Permission?) =
-        viewModelScope.launch { if (reveal.permits(permission)) remindWalletBackupLater(false, sourceEntryId) }
+    private fun onRemindMeLaterClick(permission: SensitiveReveal.Permission?) {
+        val permits = remindWalletBackupLater.capture(sourceEntryId) { reveal.permits(permission) } ?: return
+        viewModelScope.launch { remindWalletBackupLater(false, sourceEntryId, permits) }
+    }
 
     private fun onWalletBackupSavedClick(permission: SensitiveReveal.Permission?) =
         viewModelScope.launch {

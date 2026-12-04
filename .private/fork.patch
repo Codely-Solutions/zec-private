@@ -43469,12 +43469,12 @@ index 1c946b382..d56790dbc 100644
 -org.jetbrains.kotlinx:kover-jvm-agent:0.9.7=koverJvmAgent,koverJvmReporter
 +org.jetbrains.kotlinx:kover-jvm-agent:0.9.11=koverJvmAgent,koverJvmReporter
 diff --git a/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt b/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt
-index 70f171d11..e973b0b3c 100644
+index 70f171d11..f5fa1c02a 100644
 --- a/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt
 +++ b/preference-api-lib/src/commonMain/kotlin/co/electriccoin/zcash/preference/api/PreferenceProvider.kt
 @@ -5,0 +6 @@ import kotlinx.coroutines.flow.Flow
 +@Suppress("TooManyFunctions") // Keep acknowledged string writes with the existing preference I/O contract.
-@@ -13,0 +15,17 @@ interface PreferenceProvider {
+@@ -13,0 +15,27 @@ interface PreferenceProvider {
 +    /**
 +     * Writes a string and retains the previous visible value on failure. The default delegates to
 +     * [putString], so providers whose cache can publish before acknowledgement must override this.
@@ -43492,7 +43492,17 @@ index 70f171d11..e973b0b3c 100644
 +    suspend fun putStringsWithRollback(values: Map<PreferenceKey, String?>): Unit =
 +        throw UnsupportedOperationException("This preference provider does not support grouped writes")
 +
-@@ -23,0 +42,7 @@ interface PreferenceProvider {
++    /** Acknowledges all values together while the original owner still permits the commit. */
++    suspend fun putStringsWithRollbackIfAllowed(
++        values: Map<PreferenceKey, String?>,
++        canCommit: () -> Boolean,
++    ): Boolean {
++        if (!canCommit()) return false
++        putStringsWithRollback(values)
++        return true
++    }
++
+@@ -23,0 +52,7 @@ interface PreferenceProvider {
 +    /** Checks write ownership when the provider is ready to commit. */
 +    suspend fun putLongIfAllowed(key: PreferenceKey, value: Long?, canCommit: () -> Boolean): Boolean {
 +        if (!canCommit()) return false
@@ -43500,7 +43510,7 @@ index 70f171d11..e973b0b3c 100644
 +        return true
 +    }
 +
-@@ -27,0 +53,4 @@ interface PreferenceProvider {
+@@ -27,0 +63,4 @@ interface PreferenceProvider {
 +    /** Reads all requested values from the same preference state. */
 +    suspend fun getStringSnapshot(keys: Set<PreferenceKey>): Map<PreferenceKey, String?> =
 +        throw UnsupportedOperationException("This preference provider does not support grouped reads")
@@ -43512,7 +43522,7 @@ index 245c01c78..24b627df4 100644
 @@ -3 +2,0 @@ plugins {
 -    kotlin("android")
 diff --git a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt b/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt
-index 482d6da57..05f56f4d8 100644
+index 482d6da57..13b73f8bb 100644
 --- a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt
 +++ b/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt
 @@ -18 +18 @@ import kotlinx.coroutines.flow.Flow
@@ -43531,7 +43541,7 @@ index 482d6da57..05f56f4d8 100644
 @@ -70 +74 @@ class AndroidPreferenceProvider(
 -            editor.commit()
 +            editor.commitOrThrow()
-@@ -75,0 +80,42 @@ class AndroidPreferenceProvider(
+@@ -75,0 +80,47 @@ class AndroidPreferenceProvider(
 +    override suspend fun putStringWithRollback(key: PreferenceKey, value: String?) =
 +        putStringsWithRollback(mapOf(key to value))
 +
@@ -43544,6 +43554,11 @@ index 482d6da57..05f56f4d8 100644
 +    override suspend fun putStringsWithRollback(values: Map<PreferenceKey, String?>) {
 +        commitWithRollback(values) { true }
 +    }
++
++    override suspend fun putStringsWithRollbackIfAllowed(
++        values: Map<PreferenceKey, String?>,
++        canCommit: () -> Boolean,
++    ): Boolean = commitWithRollback(values, canCommit)
 +
 +    @SuppressLint("ApplySharedPref")
 +    private suspend fun commitWithRollback(values: Map<PreferenceKey, String?>, canCommit: () -> Boolean) =
@@ -43574,30 +43589,30 @@ index 482d6da57..05f56f4d8 100644
 +        return true
 +    }
 +
-@@ -86 +132 @@ class AndroidPreferenceProvider(
+@@ -86 +137 @@ class AndroidPreferenceProvider(
 -            editor.commit()
 +            editor.commitOrThrow()
-@@ -91,0 +138,4 @@ class AndroidPreferenceProvider(
+@@ -91,0 +143,4 @@ class AndroidPreferenceProvider(
 +    override suspend fun putLong(key: PreferenceKey, value: Long?) {
 +        putLongIfAllowed(key, value) { true }
 +    }
 +
-@@ -93 +143 @@ class AndroidPreferenceProvider(
+@@ -93 +148 @@ class AndroidPreferenceProvider(
 -    override suspend fun putLong(
 +    override suspend fun putLongIfAllowed(
-@@ -95,2 +145,3 @@ class AndroidPreferenceProvider(
+@@ -95,2 +150,3 @@ class AndroidPreferenceProvider(
 -        value: Long?
 -    ) = withContext(dispatcher) {
 +        value: Long?,
 +        canCommit: () -> Boolean,
 +    ): Boolean = withContext(dispatcher) {
-@@ -105,2 +156,3 @@ class AndroidPreferenceProvider(
+@@ -105,2 +161,3 @@ class AndroidPreferenceProvider(
 -            editor.commit()
 -            Unit
 +            if (!canCommit()) return@withLock false
 +            editor.commitOrThrow()
 +            true
-@@ -121 +173,6 @@ class AndroidPreferenceProvider(
+@@ -121 +178,6 @@ class AndroidPreferenceProvider(
 -            sharedPreferences.getString(key.key, null)
 +            mutex.withLock { sharedPreferences.getString(key.key, null) }
 +        }
@@ -43605,7 +43620,7 @@ index 482d6da57..05f56f4d8 100644
 +    override suspend fun getStringSnapshot(keys: Set<PreferenceKey>): Map<PreferenceKey, String?> =
 +        withContext(dispatcher) {
 +            mutex.withLock { keys.associateWith { sharedPreferences.getString(it.key, null) } }
-@@ -132,7 +189,9 @@ class AndroidPreferenceProvider(
+@@ -132,7 +194,9 @@ class AndroidPreferenceProvider(
 -            val editor = sharedPreferences.edit()
 -
 -            editor.clear()
@@ -43622,14 +43637,14 @@ index 482d6da57..05f56f4d8 100644
 +                    clearRevision.update { it + 1 }
 +                }
 +            }
-@@ -151 +210 @@ class AndroidPreferenceProvider(
+@@ -151 +215 @@ class AndroidPreferenceProvider(
 -                clearPipeline.collect {
 +                clearRevision.collect {
-@@ -156,3 +214,0 @@ class AndroidPreferenceProvider(
+@@ -156,3 +219,0 @@ class AndroidPreferenceProvider(
 -            // Kickstart the emissions
 -            trySend(Unit)
 -
-@@ -168,5 +224,3 @@ class AndroidPreferenceProvider(
+@@ -168,5 +229,3 @@ class AndroidPreferenceProvider(
 -            val editor = sharedPreferences.edit()
 -
 -            editor.remove(key.key)
@@ -43638,7 +43653,7 @@ index 482d6da57..05f56f4d8 100644
 +            mutex.withLock {
 +                sharedPreferences.edit().remove(key.key).commitOrThrow()
 +            }
-@@ -176 +230,6 @@ class AndroidPreferenceProvider(
+@@ -176 +235,6 @@ class AndroidPreferenceProvider(
 -    companion object Factory : AndroidPreferenceFactory by AndroidPreferenceFactoryImpl()
 +    companion object Factory : AndroidPreferenceFactory by AndroidPreferenceFactoryImpl() {
 +        // A failed disk commit can already have changed Android's in-memory value.
@@ -43646,23 +43661,23 @@ index 482d6da57..05f56f4d8 100644
 +            if (!commit()) throw IOException("Preference write could not be persisted")
 +        }
 +    }
-@@ -193,4 +252 @@ interface AndroidPreferenceFactory {
+@@ -193,4 +257 @@ interface AndroidPreferenceFactory {
 -     * to keep: this must complete before anything else opens [filename]. The app's only caller,
 -     * the wallet-less self-heal in `WalletRepositoryImpl.init`, awaits it before
 -     * `Synchronizer.erase` and runs only on the path where no wallet is stored, so no synchronizer
 -     * exists yet to be holding the SDK store open.
 +     * to keep. Run it before SDK initialization or after withdrawing the wallet from the SDK.
-@@ -198 +254 @@ interface AndroidPreferenceFactory {
+@@ -198 +259 @@ interface AndroidPreferenceFactory {
 -    suspend fun ensureEncryptedReadable(context: Context, filename: String) = Unit
 +    suspend fun ensureEncryptedReadable(context: Context, filename: String)
-@@ -234 +290 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+@@ -234 +295 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 -        withContext(Dispatchers.IO) { openEncrypted(context, filename) }
 +        withContext(Dispatchers.IO) { openEncrypted(context, filename, checkContents = true) }
-@@ -251 +307,2 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+@@ -251 +312,2 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 -        filename: String
 +        filename: String,
 +        checkContents: Boolean = false,
-@@ -258 +315,5 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+@@ -258 +320,5 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 -            create = { createEncryptedSharedPreferences(context, filename) },
 +            create = {
 +                createEncryptedSharedPreferences(context, filename).also {
@@ -43683,10 +43698,10 @@ index cea420a26..2b2438bad 100644
 +    withContext(Dispatchers.IO) { quarantineDir.deleteRecursively() }
 diff --git a/preference-impl-android-lib/src/test/java/co/electriccoin/zcash/preference/AndroidPreferenceWriteTest.kt b/preference-impl-android-lib/src/test/java/co/electriccoin/zcash/preference/AndroidPreferenceWriteTest.kt
 new file mode 100644
-index 000000000..4c10c1b75
+index 000000000..a0c0616b4
 --- /dev/null
 +++ b/preference-impl-android-lib/src/test/java/co/electriccoin/zcash/preference/AndroidPreferenceWriteTest.kt
-@@ -0,0 +1,287 @@
+@@ -0,0 +1,298 @@
 +package co.electriccoin.zcash.preference
 +
 +import android.content.SharedPreferences
@@ -43792,7 +43807,18 @@ index 000000000..4c10c1b75
 +        val provider = AndroidPreferenceProvider(preferences, StandardTestDispatcher(testScheduler))
 +        val choice = mapOf(enabled to "true", currency to "EUR")
 +
-+        assertFailsWith<IOException> { provider.putStringsWithRollback(choice) }
++        var authorized = true
++        val postponed = async(start = CoroutineStart.UNDISPATCHED) {
++            provider.putStringsWithRollbackIfAllowed(choice) { authorized }
++        }
++        authorized = false
++        runCurrent()
++        assertFalse(postponed.await())
++        assertEquals(original, stored)
++        assertTrue(commits.isEmpty())
++
++        authorized = true
++        assertFailsWith<IOException> { provider.putStringsWithRollbackIfAllowed(choice) { authorized } }
 +        assertEquals(original, stored)
 +        assertEquals<Map<PreferenceKey, String?>>(
 +            mapOf(enabled to "false", currency to "USD"),
@@ -43800,7 +43826,7 @@ index 000000000..4c10c1b75
 +        )
 +        assertEquals(listOf(requested, original), commits)
 +
-+        provider.putStringsWithRollback(choice)
++        assertTrue(provider.putStringsWithRollbackIfAllowed(choice) { authorized })
 +        assertEquals(requested, stored)
 +        assertEquals<Map<PreferenceKey, String?>>(choice, provider.getStringSnapshot(choice.keys))
 +        assertEquals(listOf(requested, original, requested), commits)
@@ -51973,7 +51999,7 @@ index 1a21cd376..72fc1edf7 100644
 -        singleOf(::MetadataRepositoryImpl) bind MetadataRepository::class
 +        single { MetadataRepositoryImpl(get(), get(), get(), get(), get(), get()) } bind MetadataRepository::class
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/ProviderModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/ProviderModule.kt
-index 9c294ca9d..80dd5fc1d 100644
+index 9c294ca9d..78ff18d64 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/ProviderModule.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/di/ProviderModule.kt
 @@ -22,0 +23,2 @@ import co.electriccoin.zcash.ui.common.provider.HttpClientProvider
@@ -51984,15 +52010,17 @@ index 9c294ca9d..80dd5fc1d 100644
 -import co.electriccoin.zcash.ui.common.provider.IsServerSelectionAutomaticProviderImpl
 @@ -42,0 +43 @@ import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProviderImpl
 +import co.electriccoin.zcash.ui.common.provider.QuoteRequestDiagnostics
-@@ -81,0 +83,5 @@ import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProviderImpl
+@@ -75,0 +77 @@ import co.electriccoin.zcash.ui.common.provider.WalletBackupFlagStorageProviderI
++import co.electriccoin.zcash.ui.common.provider.WalletBackupReminderStore
+@@ -81,0 +84,5 @@ import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProviderImpl
 +import co.electriccoin.zcash.ui.common.provider.WalletProvisioning
 +import co.electriccoin.zcash.ui.common.provider.WalletServerSelectionProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -84,0 +91 @@ import org.koin.dsl.bind
+@@ -84,0 +92 @@ import org.koin.dsl.bind
 +import org.koin.dsl.binds
-@@ -94 +101,6 @@ val providerModule =
+@@ -94 +102,6 @@ val providerModule =
 -        singleOf(::PersistableWalletProviderImpl) bind PersistableWalletProvider::class
 +        singleOf(::PersistableWalletProviderImpl) binds
 +            arrayOf(PersistableWalletProvider::class, WalletServerSelectionProvider::class)
@@ -52000,20 +52028,22 @@ index 9c294ca9d..80dd5fc1d 100644
 +        single { WalletTransportAccess(get(), get()) }
 +        singleOf(::WalletEnrollmentAccess)
 +        singleOf(::WalletProvisioning)
-@@ -96 +107,0 @@ val providerModule =
+@@ -96 +108,0 @@ val providerModule =
 -        singleOf(::IsServerSelectionAutomaticProviderImpl) bind IsServerSelectionAutomaticProvider::class
-@@ -102,0 +114,5 @@ val providerModule =
+@@ -102,0 +115,5 @@ val providerModule =
 +                migrationSyncGate = get(),
 +                lastNetworkActivity = get(),
 +                walletWriteAccess = get(),
 +                transportAccess = get(),
 +                provisioning = get(),
-@@ -124 +140 @@ val providerModule =
+@@ -114,0 +132 @@ val providerModule =
++        singleOf(::WalletBackupReminderStore)
+@@ -124 +142 @@ val providerModule =
 -        singleOf(::IsTorEnabledStorageProviderImpl) bind IsTorEnabledStorageProvider::class
 +        single<IsTorEnabledStorageProvider> { IsTorEnabledStorageProviderImpl(get(), get()) }
-@@ -129,0 +146 @@ val providerModule =
+@@ -129,0 +148 @@ val providerModule =
 +        single { QuoteRequestDiagnostics() }
-@@ -136,0 +154,3 @@ val providerModule =
+@@ -136,0 +156,3 @@ val providerModule =
 +        single {
 +            KrakenPriceProvider(get(), elapsedTimeMillis = get<GetMonotonicTimeProvider>()::invoke)
 +        } bind IndependentPriceProvider::class
@@ -61716,6 +61746,69 @@ index 000000000..38e86940c
 +            val current = { appAccess.permits(grant) && walletAccess.permits(token) && selection.canOperate() }
 +            current.takeIf { it() }
 +        }
++    }
++}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletBackupConsentStorageProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletBackupConsentStorageProvider.kt
+index 0a5ba202d..cc0300767 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletBackupConsentStorageProvider.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletBackupConsentStorageProvider.kt
+@@ -10 +10 @@ class WalletBackupConsentStorageProviderImpl(
+-) : BaseBooleanStorageProvider(key = PreferenceKey("wallet_backup_consent")),
++) : BaseBooleanStorageProvider(key = WALLET_BACKUP_CONSENT_KEY),
+@@ -11,0 +12,2 @@ class WalletBackupConsentStorageProviderImpl(
++
++internal val WALLET_BACKUP_CONSENT_KEY = PreferenceKey("wallet_backup_consent")
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletBackupReminderStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletBackupReminderStore.kt
+new file mode 100644
+index 000000000..9b7211bbd
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletBackupReminderStore.kt
+@@ -0,0 +1,47 @@
++package co.electriccoin.zcash.ui.common.provider
++
++import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
++import co.electriccoin.zcash.preference.model.entry.PreferenceKey
++import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.emitAll
++import kotlinx.coroutines.flow.flow
++import kotlinx.coroutines.flow.map
++import java.time.Instant
++
++internal data class WalletBackupReminder(val count: Int, val timestamp: Instant?)
++
++class WalletBackupReminderStore(
++    private val preferences: EncryptedPreferenceProvider,
++    private val legacyCount: WalletBackupRemindMeCountStorageProvider,
++    private val legacyTimestamp: WalletBackupRemindMeTimestampStorageProvider,
++) {
++    internal fun observe(): Flow<WalletBackupReminder> = flow {
++        emitAll(preferences().observe(REMINDER_KEY).map(::read))
++    }
++
++    internal suspend fun postpone(saveConsent: Boolean, now: Instant, permits: () -> Boolean): Boolean {
++        val prefs = preferences()
++        val previous = read(prefs.getString(REMINDER_KEY))
++        val nextCount = previous.count.coerceIn(0, Int.MAX_VALUE - 1) + 1
++        val values = buildMap {
++            put(REMINDER_KEY, "$nextCount:${now.toEpochMilli()}")
++            if (saveConsent) put(WALLET_BACKUP_CONSENT_KEY, true.toString())
++        }
++        return prefs.putStringsWithRollbackIfAllowed(values, permits)
++    }
++
++    private suspend fun read(value: String?): WalletBackupReminder {
++        val stored = value?.let(::decode)
++        return stored ?: WalletBackupReminder(legacyCount.get(), legacyTimestamp.get())
++    }
++
++    private fun decode(value: String): WalletBackupReminder? {
++        val count = value.substringBefore(':').toIntOrNull()
++        val millis = value.substringAfter(':', missingDelimiterValue = "").toLongOrNull()
++        return if (count != null && millis != null) WalletBackupReminder(count, Instant.ofEpochMilli(millis)) else null
++    }
++
++    private companion object {
++        val REMINDER_KEY = PreferenceKey("wallet_backup_reminder")
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletEnrollmentAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletEnrollmentAccess.kt
@@ -71812,19 +71905,86 @@ index 4ed2d4b85..175477b94 100644
 -) : Exception("Seed-mismatch recovery failed after $failedAttempts attempt(s)")
 +internal class SeedMismatchRecoveryException : IllegalStateException("The stored wallet could not be reopened")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemindWalletBackupLaterUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemindWalletBackupLaterUseCase.kt
-index a3cd22c34..f3ae7d1b9 100644
+index a3cd22c34..1268123bc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemindWalletBackupLaterUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemindWalletBackupLaterUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -3,0 +5 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -4,3 +5,14 @@ import co.electriccoin.zcash.ui.NavigationRouter
+-import co.electriccoin.zcash.ui.common.provider.WalletBackupConsentStorageProvider
+-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeCountStorageProvider
+-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeTimestampStorageProvider
++import co.electriccoin.zcash.ui.captureWalletScreenAction
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -15 +17 @@ class RemindWalletBackupLaterUseCase(
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.provider.WalletBackupReminderStore
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.screen.error.ErrorArgs
++import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
++import co.electriccoin.zcash.ui.screen.error.showFrom
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.NonCancellable
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.isActive
++import kotlinx.coroutines.withContext
++import java.io.IOException
+@@ -7,0 +20 @@ import java.time.Instant
++import java.util.concurrent.atomic.AtomicBoolean
+@@ -11,3 +24,4 @@ class RemindWalletBackupLaterUseCase(
+-    private val walletBackupConsentStorageProvider: WalletBackupConsentStorageProvider,
+-    private val walletBackupRemindMeCountStorageProvider: WalletBackupRemindMeCountStorageProvider,
+-    private val walletBackupRemindMeTimestampStorageProvider: WalletBackupRemindMeTimestampStorageProvider
++    private val reminders: WalletBackupReminderStore,
++    private val walletWrites: WalletWriteAccess,
++    private val appAccess: AppAccessSession,
++    private val error: NavigateToErrorUseCase,
+@@ -15,3 +29,24 @@ class RemindWalletBackupLaterUseCase(
 -    suspend operator fun invoke(persistConsent: Boolean) {
-+    suspend operator fun invoke(persistConsent: Boolean, sourceEntryId: String? = null) {
-@@ -20 +22 @@ class RemindWalletBackupLaterUseCase(
+-        if (persistConsent) {
+-            walletBackupConsentStorageProvider.store(true)
++    private val saving = AtomicBoolean()
++
++    internal fun capture(sourceEntryId: String?, ownsAction: () -> Boolean = { true }): (() -> Boolean)? {
++        val ownsVisit = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: return null
++        val generation = walletWrites.token()
++        return { ownsVisit() && walletWrites.permits(generation) && ownsAction() }
++    }
++
++    @Suppress("TooGenericExceptionCaught") // Send only a generic error to the original backup screen.
++    suspend operator fun invoke(persistConsent: Boolean, sourceEntryId: String?, permits: () -> Boolean) {
++        if (!permits() || !saving.compareAndSet(false, true)) return
++        try {
++            val written = writeReminder(persistConsent, permits)
++            if (written) navigationRouter.stageResultFrom(sourceEntryId, permits) { NavigationCommand.BackToRoot }
++        } catch (cancelled: CancellationException) {
++            throw cancelled
++        } catch (_: Exception) {
++            error.showFrom(
++                sourceEntryId,
++                ErrorArgs.General(IOException("Could not save the backup reminder.")),
++                isStillAllowed = permits,
++            )
++        } finally {
++            saving.set(false)
+@@ -19,2 +53,0 @@ class RemindWalletBackupLaterUseCase(
+-        remindMeLater()
 -        navigationRouter.backToRoot()
-+        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
+@@ -23,5 +56,10 @@ class RemindWalletBackupLaterUseCase(
+-    private suspend fun remindMeLater() {
+-        val count = walletBackupRemindMeCountStorageProvider.get()
+-        val timestamp = Instant.now()
+-        walletBackupRemindMeCountStorageProvider.store(count + 1)
+-        walletBackupRemindMeTimestampStorageProvider.store(timestamp)
++    private suspend fun writeReminder(persistConsent: Boolean, permits: () -> Boolean): Boolean {
++        val caller = currentCoroutineContext()
++        val generation = walletWrites.token()
++        return walletWrites.write(generation) {
++            withContext(NonCancellable) {
++                reminders.postpone(persistConsent, Instant.now()) {
++                    caller.isActive && walletWrites.permits(generation) && permits()
++                }
++            }
++        } == true
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCase.kt
 index 76c590a49..3e7c3144d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RequestSwapQuoteUseCase.kt
@@ -74150,16 +74310,24 @@ index 1c58bedbc..588438927 100644
 -        navigationRouter.backToRoot()
 +        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCase.kt
-index bd3f4dc9a..0f87922dc 100644
+index bd3f4dc9a..e2b04a3a8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCase.kt
-@@ -11,0 +12 @@ import co.electriccoin.zcash.ui.common.repository.TransactionRepository
+@@ -8,2 +8 @@ import co.electriccoin.zcash.ui.common.provider.WalletBackupFlagStorageProvider
+-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeCountStorageProvider
+-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeTimestampStorageProvider
++import co.electriccoin.zcash.ui.common.provider.WalletBackupReminderStore
+@@ -11,0 +11 @@ import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 +import kotlinx.coroutines.CancellationException
-@@ -19,0 +21 @@ import kotlinx.coroutines.flow.flowOf
+@@ -19,0 +20 @@ import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.retryWhen
-@@ -22,0 +25 @@ import kotlin.time.Duration.Companion.days
+@@ -22,0 +24 @@ import kotlin.time.Duration.Companion.days
 +import kotlin.time.Duration.Companion.seconds
-@@ -37,7 +40 @@ class WalletBackupMessageUseCaseImpl(
+@@ -30,2 +32 @@ class WalletBackupMessageUseCaseImpl(
+-    private val walletBackupRemindMeCountStorageProvider: WalletBackupRemindMeCountStorageProvider,
+-    private val walletBackupRemindMeTimestampStorageProvider: WalletBackupRemindMeTimestampStorageProvider,
++    private val reminders: WalletBackupReminderStore,
+@@ -37,7 +38 @@ class WalletBackupMessageUseCaseImpl(
 -        combine(
 -            walletBackupFlagStorageProvider.observe(),
 -            walletBackupRemindMeCountStorageProvider.observe(),
@@ -74168,32 +74336,30 @@ index bd3f4dc9a..0f87922dc 100644
 -            Triple(isBackedUp, count, timestamp)
 -        }.flatMapLatest { (isBackedUp, count, timestamp) ->
 +        observePreferences().flatMapLatest { preferences ->
-@@ -45 +42 @@ class WalletBackupMessageUseCaseImpl(
+@@ -45 +40 @@ class WalletBackupMessageUseCaseImpl(
 -                isBackedUp -> {
 +                preferences == null || preferences.isBackedUp -> {
-@@ -49 +46 @@ class WalletBackupMessageUseCaseImpl(
+@@ -49 +44 @@ class WalletBackupMessageUseCaseImpl(
 -                timestamp == null -> {
 +                preferences.timestamp == null -> {
-@@ -53 +50 @@ class WalletBackupMessageUseCaseImpl(
+@@ -53 +48 @@ class WalletBackupMessageUseCaseImpl(
 -                count == 1 -> {
 +                preferences.count == 1 -> {
-@@ -55 +52 @@ class WalletBackupMessageUseCaseImpl(
+@@ -55 +50 @@ class WalletBackupMessageUseCaseImpl(
 -                        lastTimestamp = timestamp,
 +                        lastTimestamp = preferences.timestamp,
-@@ -63 +60 @@ class WalletBackupMessageUseCaseImpl(
+@@ -63 +58 @@ class WalletBackupMessageUseCaseImpl(
 -                        lastTimestamp = timestamp,
 +                        lastTimestamp = preferences.timestamp,
-@@ -65 +62 @@ class WalletBackupMessageUseCaseImpl(
+@@ -65 +60 @@ class WalletBackupMessageUseCaseImpl(
 -                            if (count == 2) {
 +                            if (preferences.count == 2) {
-@@ -89,0 +87,17 @@ class WalletBackupMessageUseCaseImpl(
+@@ -89,0 +85,15 @@ class WalletBackupMessageUseCaseImpl(
 +    private fun observePreferences(): Flow<BackupPreferences?> {
 +        val preferences: Flow<BackupPreferences?> = combine(
 +            walletBackupFlagStorageProvider.observe(),
-+            walletBackupRemindMeCountStorageProvider.observe(),
-+            walletBackupRemindMeTimestampStorageProvider.observe(),
-+            ::BackupPreferences,
-+        )
++            reminders.observe(),
++        ) { backedUp, reminder -> BackupPreferences(backedUp, reminder.count, reminder.timestamp) }
 +        return preferences.retryWhen { failure, _ ->
 +            if (failure !is Exception || failure is CancellationException) return@retryWhen false
 +            emit(null)
@@ -74204,12 +74370,12 @@ index bd3f4dc9a..0f87922dc 100644
 +
 +    private data class BackupPreferences(val isBackedUp: Boolean, val count: Int, val timestamp: Instant?)
 +
-@@ -107,0 +122,4 @@ class WalletBackupMessageUseCaseImpl(
+@@ -107,0 +118,4 @@ class WalletBackupMessageUseCaseImpl(
 +
 +    private companion object {
 +        val BACKUP_READ_RETRY = 30.seconds
 +    }
-@@ -124 +142 @@ enum class WalletBackupLockoutDuration(
+@@ -124 +138 @@ enum class WalletBackupLockoutDuration(
 -    ONE_MONTH(30.days, R.string.general_remind_me_in_two_months),
 +    ONE_MONTH(30.days, R.string.general_remind_me_in_thirty_days),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletReportAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/WalletReportAccess.kt
@@ -81655,7 +81821,7 @@ index c951173d4..bd526bda1 100644
 +            }
 +            if (!committed) backingOut = false
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
-index 366f002c6..96791194a 100644
+index 366f002c6..c39c86173 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
 @@ -5,0 +6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -81694,14 +81860,15 @@ index 366f002c6..96791194a 100644
 +            }
 +        }
 +    }
-@@ -84 +107,5 @@ class WalletBackupInfoViewModel(
+@@ -84 +107,6 @@ class WalletBackupInfoViewModel(
 -    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = true) }
-+    private fun onRemindMeLaterClick() = viewModelScope.launch {
-+        if (navigationRouter.isAtEntry(sourceEntryId)) {
-+            remindWalletBackupLater(persistConsent = true, sourceEntryId = sourceEntryId)
++    private fun onRemindMeLaterClick() {
++        val permits = remindWalletBackupLater.capture(sourceEntryId) ?: return
++        viewModelScope.launch {
++            remindWalletBackupLater(persistConsent = true, sourceEntryId = sourceEntryId, permits = permits)
 +        }
 +    }
-@@ -86 +113 @@ class WalletBackupInfoViewModel(
+@@ -86 +114 @@ class WalletBackupInfoViewModel(
 -    private fun onBack() = navigationRouter.back()
 +    internal fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt
@@ -93201,7 +93368,7 @@ index 376f5f34f..e5310958c 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
-index 35d04d186..67b28d574 100644
+index 35d04d186..fe69b8176 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
 @@ -7,0 +8,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -93286,31 +93453,33 @@ index 35d04d186..67b28d574 100644
 +                        })
 +                    }
 +                },
-@@ -146 +178,2 @@ class WalletBackupViewModel(
+@@ -146 +178,4 @@ class WalletBackupViewModel(
 -    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = false) }
-+    private fun onRemindMeLaterClick(permission: SensitiveReveal.Permission?) =
-+        viewModelScope.launch { if (reveal.permits(permission)) remindWalletBackupLater(false, sourceEntryId) }
-@@ -148 +181 @@ class WalletBackupViewModel(
++    private fun onRemindMeLaterClick(permission: SensitiveReveal.Permission?) {
++        val permits = remindWalletBackupLater.capture(sourceEntryId) { reveal.permits(permission) } ?: return
++        viewModelScope.launch { remindWalletBackupLater(false, sourceEntryId, permits) }
++    }
+@@ -148 +183 @@ class WalletBackupViewModel(
 -    private fun onWalletBackupSavedClick() =
 +    private fun onWalletBackupSavedClick(permission: SensitiveReveal.Permission?) =
-@@ -150 +183 @@ class WalletBackupViewModel(
+@@ -150 +185 @@ class WalletBackupViewModel(
 -            onUserSavedWalletBackup()
 +            if (reveal.permits(permission)) onUserSavedWalletBackup(sourceEntryId)
-@@ -155 +188,2 @@ class WalletBackupViewModel(
+@@ -155 +190,2 @@ class WalletBackupViewModel(
 -            if (!isRevealed.value) {
 +            val grant = appAccessSession.grant.value ?: return@launch
 +            if (!isRevealed) {
-@@ -166 +200 @@ class WalletBackupViewModel(
+@@ -166 +202 @@ class WalletBackupViewModel(
 -                    isRevealed.update { !it }
 +                    reveal.reveal(grant)
-@@ -173 +207 @@ class WalletBackupViewModel(
+@@ -173 +209 @@ class WalletBackupViewModel(
 -                isRevealed.update { !it }
 +                reveal.hide()
-@@ -178 +212,2 @@ class WalletBackupViewModel(
+@@ -178 +214,2 @@ class WalletBackupViewModel(
 -        navigationRouter.forward(SeedInfo)
 +        val canOpen = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return
 +        navigationRouter.forwardFrom(sourceEntryId, isStillAllowed = canOpen) { SeedInfo }
-@@ -181 +216,11 @@ class WalletBackupViewModel(
+@@ -181 +218,11 @@ class WalletBackupViewModel(
 -    private fun onBack() = navigationRouter.back()
 +    internal fun onBack() {
 +        reveal.hide()
@@ -112087,6 +112256,63 @@ index 000000000..31a063c1c
 +        assertFalse(second())
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletBackupReminderStoreTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletBackupReminderStoreTest.kt
+new file mode 100644
+index 000000000..62632e57d
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletBackupReminderStoreTest.kt
+@@ -0,0 +1,51 @@
++package co.electriccoin.zcash.ui.common.provider
++
++import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
++import co.electriccoin.zcash.preference.api.PreferenceProvider
++import co.electriccoin.zcash.preference.model.entry.PreferenceKey
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.test.runTest
++import java.time.Instant
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++class WalletBackupReminderStoreTest {
++    private val reminderKey = PreferenceKey("wallet_backup_reminder")
++    private val now = Instant.ofEpochMilli(500)
++    private val legacyTime = Instant.ofEpochMilli(10)
++    private val snapshot = MutableStateFlow<String?>(null)
++    private val preferences = mockk<PreferenceProvider>()
++    private val store = WalletBackupReminderStore(
++        mockk<EncryptedPreferenceProvider> { coEvery { this@mockk() } returns preferences },
++        mockk { coEvery { get() } returns 2 },
++        mockk { coEvery { get() } returns legacyTime },
++    )
++
++    init {
++        every { preferences.observe(reminderKey) } returns snapshot
++        coEvery { preferences.getString(reminderKey) } coAnswers { snapshot.value }
++    }
++
++    @Test
++    fun writesOneAcknowledgedReminderWithConsentAndKeepsLegacyLockout() = runTest {
++        assertEquals(WalletBackupReminder(2, legacyTime), store.observe().first())
++        val expected = mapOf(reminderKey to "3:500", WALLET_BACKUP_CONSENT_KEY to "true")
++        coEvery { preferences.putStringsWithRollbackIfAllowed(expected, any()) } coAnswers {
++            val permits = secondArg<() -> Boolean>()
++            permits().also { if (it) snapshot.value = expected.getValue(reminderKey) }
++        }
++
++        assertFalse(store.postpone(saveConsent = true, now) { false })
++        assertEquals(WalletBackupReminder(2, legacyTime), store.observe().first())
++        assertTrue(store.postpone(saveConsent = true, now) { true })
++        assertEquals(WalletBackupReminder(3, now), store.observe().first())
++        coVerify(exactly = 2) { preferences.putStringsWithRollbackIfAllowed(expected, any()) }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletDepositNotificationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/WalletDepositNotificationTest.kt
 new file mode 100644
 index 000000000..27cc3aab0
@@ -118916,7 +119142,7 @@ index 1e55b67e9..14d17a25c 100644
 +            assertTrue(destination.permitsSubmission())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageMigrationFailureTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageMigrationFailureTest.kt
 new file mode 100644
-index 000000000..5f2345433
+index 000000000..82ef9fb74
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GetHomeMessageMigrationFailureTest.kt
 @@ -0,0 +1,284 @@
@@ -118931,6 +119157,7 @@ index 000000000..5f2345433
 +import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 +import co.electriccoin.zcash.ui.common.model.WalletSnapshot
 +import co.electriccoin.zcash.ui.common.model.ZodlAccount
++import co.electriccoin.zcash.ui.common.provider.WalletBackupReminder
 +import co.electriccoin.zcash.ui.common.provider.EngineFailure
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.repository.HomeMessageCacheRepositoryImpl
@@ -119147,8 +119374,7 @@ index 000000000..5f2345433
 +                    emit(false)
 +                }
 +            },
-+            walletBackupRemindMeCountStorageProvider = mockk { every { observe() } returns flowOf(0) },
-+            walletBackupRemindMeTimestampStorageProvider = mockk { every { observe() } returns flowOf(null) },
++            reminders = mockk { every { observe() } returns flowOf(WalletBackupReminder(0, null)) },
 +            accountDataSource = mockk { every { selectedAccount } returns flowOf(mockk<ZodlAccount>()) },
 +            transactionRepository = mockk {
 +                every { transactions } returns flowOf(listOf(mockk<ReceiveTransaction.Success>()))
@@ -125318,6 +125544,27 @@ index 1d445dd11..127344b98 100644
 @@ -419 +432 @@ class ViewOnlySpendGuardTest {
 -        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any()) }
 +        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCaseImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCaseImplTest.kt
+index 0c153d3b3..c64989e1d 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCaseImplTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletBackupMessageUseCaseImplTest.kt
+@@ -8,2 +8,2 @@ import co.electriccoin.zcash.ui.common.provider.WalletBackupFlagStorageProvider
+-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeCountStorageProvider
+-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeTimestampStorageProvider
++import co.electriccoin.zcash.ui.common.provider.WalletBackupReminder
++import co.electriccoin.zcash.ui.common.provider.WalletBackupReminderStore
+@@ -134,8 +134,3 @@ class WalletBackupMessageUseCaseImplTest {
+-        walletBackupRemindMeCountStorageProvider =
+-            mockk<WalletBackupRemindMeCountStorageProvider> {
+-                every { observe() } returns MutableStateFlow(remindMeCount)
+-            },
+-        walletBackupRemindMeTimestampStorageProvider =
+-            mockk<WalletBackupRemindMeTimestampStorageProvider> {
+-                every { observe() } returns MutableStateFlow(remindMeTimestamp)
+-            },
++        reminders = mockk<WalletBackupReminderStore> {
++            every { observe() } returns MutableStateFlow(WalletBackupReminder(remindMeCount, remindMeTimestamp))
++        },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletEntryNavigationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletEntryNavigationTest.kt
 new file mode 100644
 index 000000000..c7645440d

@@ -103,7 +103,18 @@ class AndroidPreferenceWriteTest {
         val provider = AndroidPreferenceProvider(preferences, StandardTestDispatcher(testScheduler))
         val choice = mapOf(enabled to "true", currency to "EUR")
 
-        assertFailsWith<IOException> { provider.putStringsWithRollback(choice) }
+        var authorized = true
+        val postponed = async(start = CoroutineStart.UNDISPATCHED) {
+            provider.putStringsWithRollbackIfAllowed(choice) { authorized }
+        }
+        authorized = false
+        runCurrent()
+        assertFalse(postponed.await())
+        assertEquals(original, stored)
+        assertTrue(commits.isEmpty())
+
+        authorized = true
+        assertFailsWith<IOException> { provider.putStringsWithRollbackIfAllowed(choice) { authorized } }
         assertEquals(original, stored)
         assertEquals<Map<PreferenceKey, String?>>(
             mapOf(enabled to "false", currency to "USD"),
@@ -111,7 +122,7 @@ class AndroidPreferenceWriteTest {
         )
         assertEquals(listOf(requested, original), commits)
 
-        provider.putStringsWithRollback(choice)
+        assertTrue(provider.putStringsWithRollbackIfAllowed(choice) { authorized })
         assertEquals(requested, stored)
         assertEquals<Map<PreferenceKey, String?>>(choice, provider.getStringSnapshot(choice.keys))
         assertEquals(listOf(requested, original, requested), commits)

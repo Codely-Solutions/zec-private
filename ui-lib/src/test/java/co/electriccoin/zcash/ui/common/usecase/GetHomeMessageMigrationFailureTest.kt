@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.common.model.SynchronizerError
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 import co.electriccoin.zcash.ui.common.model.WalletSnapshot
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.provider.WalletBackupReminder
 import co.electriccoin.zcash.ui.common.provider.EngineFailure
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.HomeMessageCacheRepositoryImpl
@@ -225,8 +226,7 @@ class GetHomeMessageMigrationFailureTest {
                     emit(false)
                 }
             },
-            walletBackupRemindMeCountStorageProvider = mockk { every { observe() } returns flowOf(0) },
-            walletBackupRemindMeTimestampStorageProvider = mockk { every { observe() } returns flowOf(null) },
+            reminders = mockk { every { observe() } returns flowOf(WalletBackupReminder(0, null)) },
             accountDataSource = mockk { every { selectedAccount } returns flowOf(mockk<ZodlAccount>()) },
             transactionRepository = mockk {
                 every { transactions } returns flowOf(listOf(mockk<ReceiveTransaction.Success>()))

@@ -7,5 +7,7 @@ interface WalletBackupConsentStorageProvider : BooleanStorageProvider
 
 class WalletBackupConsentStorageProviderImpl(
     override val preferenceHolder: EncryptedPreferenceProvider
-) : BaseBooleanStorageProvider(key = PreferenceKey("wallet_backup_consent")),
+) : BaseBooleanStorageProvider(key = WALLET_BACKUP_CONSENT_KEY),
     WalletBackupConsentStorageProvider
+
+internal val WALLET_BACKUP_CONSENT_KEY = PreferenceKey("wallet_backup_consent")

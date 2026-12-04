@@ -104,9 +104,10 @@ class WalletBackupInfoViewModel(
         }
     }
 
-    private fun onRemindMeLaterClick() = viewModelScope.launch {
-        if (navigationRouter.isAtEntry(sourceEntryId)) {
-            remindWalletBackupLater(persistConsent = true, sourceEntryId = sourceEntryId)
+    private fun onRemindMeLaterClick() {
+        val permits = remindWalletBackupLater.capture(sourceEntryId) ?: return
+        viewModelScope.launch {
+            remindWalletBackupLater(persistConsent = true, sourceEntryId = sourceEntryId, permits = permits)
         }
     }
 

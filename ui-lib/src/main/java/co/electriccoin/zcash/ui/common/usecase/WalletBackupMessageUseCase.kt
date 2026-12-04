@@ -5,8 +5,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.WalletBackupFlagStorageProvider
-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeCountStorageProvider
-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeTimestampStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletBackupReminderStore
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import kotlinx.coroutines.CancellationException
@@ -30,8 +29,7 @@ interface WalletBackupMessageUseCase {
 
 class WalletBackupMessageUseCaseImpl(
     private val walletBackupFlagStorageProvider: WalletBackupFlagStorageProvider,
-    private val walletBackupRemindMeCountStorageProvider: WalletBackupRemindMeCountStorageProvider,
-    private val walletBackupRemindMeTimestampStorageProvider: WalletBackupRemindMeTimestampStorageProvider,
+    private val reminders: WalletBackupReminderStore,
     private val accountDataSource: AccountDataSource,
     private val transactionRepository: TransactionRepository,
 ) : WalletBackupMessageUseCase {
@@ -87,10 +85,8 @@ class WalletBackupMessageUseCaseImpl(
     private fun observePreferences(): Flow<BackupPreferences?> {
         val preferences: Flow<BackupPreferences?> = combine(
             walletBackupFlagStorageProvider.observe(),
-            walletBackupRemindMeCountStorageProvider.observe(),
-            walletBackupRemindMeTimestampStorageProvider.observe(),
-            ::BackupPreferences,
-        )
+            reminders.observe(),
+        ) { backedUp, reminder -> BackupPreferences(backedUp, reminder.count, reminder.timestamp) }
         return preferences.retryWhen { failure, _ ->
             if (failure !is Exception || failure is CancellationException) return@retryWhen false
             emit(null)

@@ -2,30 +2,66 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.stageResultFrom
-import co.electriccoin.zcash.ui.common.provider.WalletBackupConsentStorageProvider
-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeCountStorageProvider
-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeTimestampStorageProvider
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.WalletBackupReminderStore
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.screen.error.ErrorArgs
+import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
+import co.electriccoin.zcash.ui.screen.error.showFrom
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 
 class RemindWalletBackupLaterUseCase(
     private val navigationRouter: NavigationRouter,
-    private val walletBackupConsentStorageProvider: WalletBackupConsentStorageProvider,
-    private val walletBackupRemindMeCountStorageProvider: WalletBackupRemindMeCountStorageProvider,
-    private val walletBackupRemindMeTimestampStorageProvider: WalletBackupRemindMeTimestampStorageProvider
+    private val reminders: WalletBackupReminderStore,
+    private val walletWrites: WalletWriteAccess,
+    private val appAccess: AppAccessSession,
+    private val error: NavigateToErrorUseCase,
 ) {
-    suspend operator fun invoke(persistConsent: Boolean, sourceEntryId: String? = null) {
-        if (persistConsent) {
-            walletBackupConsentStorageProvider.store(true)
-        }
-        remindMeLater()
-        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
+    private val saving = AtomicBoolean()
+
+    internal fun capture(sourceEntryId: String?, ownsAction: () -> Boolean = { true }): (() -> Boolean)? {
+        val ownsVisit = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: return null
+        val generation = walletWrites.token()
+        return { ownsVisit() && walletWrites.permits(generation) && ownsAction() }
     }
 
-    private suspend fun remindMeLater() {
-        val count = walletBackupRemindMeCountStorageProvider.get()
-        val timestamp = Instant.now()
-        walletBackupRemindMeCountStorageProvider.store(count + 1)
-        walletBackupRemindMeTimestampStorageProvider.store(timestamp)
+    @Suppress("TooGenericExceptionCaught") // Send only a generic error to the original backup screen.
+    suspend operator fun invoke(persistConsent: Boolean, sourceEntryId: String?, permits: () -> Boolean) {
+        if (!permits() || !saving.compareAndSet(false, true)) return
+        try {
+            val written = writeReminder(persistConsent, permits)
+            if (written) navigationRouter.stageResultFrom(sourceEntryId, permits) { NavigationCommand.BackToRoot }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            error.showFrom(
+                sourceEntryId,
+                ErrorArgs.General(IOException("Could not save the backup reminder.")),
+                isStillAllowed = permits,
+            )
+        } finally {
+            saving.set(false)
+        }
+    }
+
+    private suspend fun writeReminder(persistConsent: Boolean, permits: () -> Boolean): Boolean {
+        val caller = currentCoroutineContext()
+        val generation = walletWrites.token()
+        return walletWrites.write(generation) {
+            withContext(NonCancellable) {
+                reminders.postpone(persistConsent, Instant.now()) {
+                    caller.isActive && walletWrites.permits(generation) && permits()
+                }
+            }
+        } == true
     }
 }
