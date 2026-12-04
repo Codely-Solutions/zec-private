@@ -84,6 +84,7 @@ def require_dispatch(source, controller, metadata, *, publish, recover_run='', q
             'Dispatch does not authorize this exact custom candidate and operation')
     require(metadata.api('/git/ref/heads/main')['object']['sha'] == controller,
             'Protected main advanced; prepare and review a new candidate')
+    return run
 
 
 if __name__ == '__main__':

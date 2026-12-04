@@ -374,7 +374,8 @@ class UnpublishedRun:
         # Missing/expired evidence can be repeated. Present metadata still needs strict validation.
         return any(row['name'] == name and row.get('expired') is not True for row in self.artifacts)
 
-    def retained(self, name, *roles, first_attempt=False, publication_delay_minutes=None):
+    def retained(self, name, *roles, first_attempt=False, publication_delay_minutes=None, valid_through=None,
+                 confirm_upload=False):
         from hosted_release import artifact_record
 
         rows = [row for row in self.artifacts if row['name'] == name]
@@ -394,6 +395,13 @@ class UnpublishedRun:
             attestation_retention_days(archive_expiry(value), now=earliest_signing)
         artifact_id = str(value['id'])
         self.artifact_upload_times[artifact_id] = job_timestamp(value.get('created_at'))
+        if confirm_upload:
+            self.require_successful_upload(artifact_id, producer)
+        if valid_through is not None:
+            from publication_attestation import archive_expiry
+
+            if archive_expiry(value) <= valid_through:
+                return None
         return artifact_id, producer
 
     def require_successful_upload(self, artifact_id, producer):
@@ -546,8 +554,8 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     from hosted_release import require_current_hosted_upgrade, verify_recovered_receipts
 
     require(re.fullmatch(r'[1-9][0-9]*', run_id), 'Exact original run required')
-    require_dispatch(source, controller, metadata, publish=True, recover_run=run_id, quote_run=quote_run,
-                     preclaim_run=preclaim_run, core_run=core_run)
+    dispatch = require_dispatch(source, controller, metadata, publish=True, recover_run=run_id, quote_run=quote_run,
+                                preclaim_run=preclaim_run, core_run=core_run)
     require(not (preclaim_run and core_run), 'Choose a passing wallet run or a failed pre-claim run')
     require_current_hosted_upgrade(root, metadata)
     run = metadata.api('/actions/runs/' + run_id)
@@ -709,18 +717,29 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
             outputs['same_controller_retry'] = 'true'
     elif same:
         require(original_quote, 'Same-controller quote retry requires a live receipt or the original transient failure')
+    wallet_pending = ('core_receipt_id' not in outputs and
+                      (outputs.get('run_missing_core') == 'true' or outputs.get('reuse_funded') == 'true'))
+    quote_valid_through = None
+    if wallet_pending and (original_quote or quote_run):
+        # Use the same dispatch creation time at admission and signing. The wallet
+        # runner checks actual remaining retention again before a reservation.
+        quote_valid_through = (job_timestamp(dispatch.get('created_at')) +
+                               timedelta(minutes=WALLET_JOB_MINUTES + PUBLISH_JOB_MINUTES))
+    quote_too_short = False
     if original_quote and quote_inputs_match(root, original, controller):
-        require(not quote_run, 'The original run already has a passing quote receipt')
-        quote_record = history.retained('hosted-quote-receipt', QUOTE_JOBS[0])
-        if after_build_rerun:
-            history.require_successful_upload(*quote_record)
-        outputs.update(quote_receipt_id=quote_record[0], quote_controller=original, quote_run=int(run_id))
+        quote_record = history.retained('hosted-quote-receipt', QUOTE_JOBS[0], valid_through=quote_valid_through,
+                                        confirm_upload=after_build_rerun)
+        quote_too_short = quote_record is None
+        if quote_record is not None:
+            require(not quote_run, 'The original run already has a passing quote receipt')
+            outputs.update(quote_receipt_id=quote_record[0], quote_controller=original, quote_run=int(run_id))
     if quote_run:
         outputs.update(resolve_quotes(root, source, controller, original, quote_run, metadata, original_run=run_id,
                                       retry_allowed=quote_result == 'failure' and not quote_succeeded, funded=funded,
                                       preclaim=bool(preclaim_run),
-                                      preclaim_stage=outputs.get('preclaim_diagnostic')))
-    if fresh_build_rerun and 'quote_receipt_id' not in outputs:
+                                      preclaim_stage=outputs.get('preclaim_diagnostic'), valid_through=quote_valid_through))
+    if (fresh_build_rerun or (quote_too_short and outputs.get('run_missing_core') == 'true')) and \
+            'quote_receipt_id' not in outputs:
         outputs['quote_before_claim'] = 'true'
     if own_quote_retry:
         outputs.update(resolve_quotes(root, source, controller, original, os.environ['GITHUB_RUN_ID'], metadata,
@@ -1198,12 +1217,14 @@ def resolve_core(root, source, controller, original, core_run, metadata, *, orig
 
 
 def resolve_quotes(root, source, controller, original, quote_run, metadata, *, original_run='', retry_allowed=False,
-                   funded=False, historical=False, preclaim=False, preclaim_stage=None):
+                   funded=False, historical=False, preclaim=False, preclaim_stage=None, valid_through=None):
     require(re.fullmatch(r'[1-9][0-9]*', quote_run) and quote_run != original_run, 'Exact quote recovery run required')
     history = stopped_recovery(quote_run, metadata, historical=historical)
     quote_controller = history.run['head_sha']
-    receipt, producer = history.retained('hosted-quote-receipt', *QUOTE_JOBS,
-                                         first_attempt=historical or quote_controller == original)
+    selected = history.retained('hosted-quote-receipt', *QUOTE_JOBS,
+                                first_attempt=historical or quote_controller == original, valid_through=valid_through)
+    require(selected is not None, 'Selected quote recovery receipt expires before wallet and signing can finish')
+    receipt, producer = selected
     linked = producer['name'] in hosted_release_job_names(history.run['path'], QUOTE_JOBS[1])
     if quote_controller == original:
         require(retry_allowed and original_run and not linked,

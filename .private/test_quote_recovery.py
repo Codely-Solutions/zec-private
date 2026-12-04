@@ -42,6 +42,10 @@ SOURCE, OLD, MAIN = 'a' * 40, 'b' * 40, 'c' * 40
 VERIFY_RECOVERED_RECEIPTS = hosted_release.verify_recovered_receipts
 
 
+def authorized_dispatch(created_at="2026-11-22T08:30:00Z"):
+    return patch('quote_recovery.require_dispatch', return_value={'created_at': created_at})
+
+
 class QuoteRecoveryTests(unittest.TestCase):
     def setUp(self):
         # These fixtures exercise run/job decisions. Archive and receipt validation uses separate fixtures.
@@ -309,7 +313,7 @@ class QuoteRecoveryTests(unittest.TestCase):
     def test_superseded_public_baseline_stops_recovery_before_original_artifact_lookup(self):
         metadata = Mock()
         metadata.api.return_value = {'tag_name': 'v3.19.0-private.999'}
-        with patch('quote_recovery.require_dispatch'):
+        with authorized_dispatch():
             for signing in (False, True):
                 with self.subTest(signing=signing):
                     with self.assertRaisesRegex(ValueError, 'verified hosted baseline'):
@@ -321,7 +325,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         states = dict(BUILD_JOBS, publish='skipped', **{WALLET: 'success', QUOTE: 'failure'})
         metadata = self.recovery_metadata(self.recovery_run(7, MAIN, states, ARTIFACTS.values()))
         with patch_environment({'GITHUB_RUN_ATTEMPT': '1'}), \
-                patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_build_candidate'), \
+                authorized_dispatch(), patch('quote_recovery.verify_build_candidate'), \
                 patch('quote_recovery.require_transient_quote_failure') as failure:
             result = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
             self.assertEqual(result, dict(original_controller=MAIN, same_controller_retry='true',
@@ -440,7 +444,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         ):
             run = self.recovery_run(7, OLD, outcomes, names, conclusion='success')
             metadata = self.recovery_metadata(run, refs=[])
-            with self.subTest(error=error), patch('quote_recovery.require_dispatch'), \
+            with self.subTest(error=error), authorized_dispatch(), \
                 patch('quote_recovery.verify_delta'), patch('release_inputs.version_code', return_value=42):
                 if error:
                     with self.assertRaisesRegex(ValueError, error):
@@ -540,7 +544,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         })
         run = self.recovery_run(7, OLD, states, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'), conclusion='failure')
         metadata = self.recovery_metadata(run, refs=[])
-        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+        with authorized_dispatch(), patch('quote_recovery.verify_delta'), \
                 patch('release_inputs.version_code', return_value=42), patch('funded_reuse.select', return_value=None):
             result = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
         self.assertEqual(result['run_missing_core'], 'true')
@@ -620,7 +624,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         run = self.recovery_run(7, OLD, states, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
         run[2][0]['expires_at'] = (datetime.now(timezone.utc) + timedelta(hours=12)).isoformat().replace('+00:00', 'Z')
         metadata = self.recovery_metadata(run, refs=[])
-        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+        with authorized_dispatch(), patch('quote_recovery.verify_delta'), \
                 self.assertRaisesRegex(ValueError, 'minimum attestation retention'):
             resolve(Path('.'), SOURCE, MAIN, '7', metadata)
         self.verify_receipts.assert_not_called()
@@ -697,6 +701,39 @@ class QuoteRecoveryTests(unittest.TestCase):
                 if position == 3:
                     require_wallet_recovery_inputs(metadata, '7', OLD, core_id='72', emulator_id='73')
 
+    def test_recovery_quote_lifetime_uses_the_same_dispatch_time_at_admission_and_signing(self):
+        started = datetime.now(timezone.utc).replace(microsecond=0)
+
+        def expiry(minutes):
+            return (started + timedelta(minutes=minutes)).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+        states = dict(BUILD_JOBS, publish='skipped', hosted_core='skipped', **{QUOTE: 'success'})
+        original = self.recovery_run(7, OLD, states, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
+        explicit = self.recovery_run(8, MAIN, dict(admit_hosted='success', publish='failure', **{QUOTE: 'success'}),
+                                     ('hosted-quote-receipt',))
+        with authorized_dispatch(started.isoformat()), patch('quote_recovery.verify_delta'), \
+                patch('release_inputs.version_code', return_value=42), patch('quote_recovery.datetime') as clock:
+            clock.now.return_value = started
+            original[2][-1]['expires_at'] = expiry(60)
+            admitted = resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, refs=[]))
+            self.assertEqual(admitted['quote_receipt_id'], '74')
+            clock.now.return_value = started + timedelta(minutes=2)
+            signer = resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, refs=[]), signing=True)
+            self.assertEqual(signer, admitted)
+
+            original[2][-1]['expires_at'] = expiry(59)
+            fresh = resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, refs=[]))
+            self.assertEqual(fresh['quote_before_claim'], 'true')
+            self.assertNotIn('quote_receipt_id', fresh)
+            metadata = self.recovery_metadata(original, explicit, refs=[])
+            selected = resolve(Path('.'), SOURCE, MAIN, '7', metadata, quote_run='8')
+            self.assertEqual(selected['quote_receipt_id'], '81')
+            self.assertNotIn('quote_before_claim', selected)
+
+            explicit[2][0]['expires_at'] = expiry(59)
+            with self.assertRaisesRegex(ValueError, 'Selected quote recovery receipt expires'):
+                resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, explicit, refs=[]), quote_run='8')
+
     def test_funded_recovery_binds_original_jobs_artifacts_and_reservation(self):
         states = dict(BUILD_JOBS, publish='skipped',
                       **{RESERVE: 'success', WALLET: 'failure', PREPARE: 'success', QUOTE: 'success'})
@@ -708,7 +745,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             metadata = self.recovery_metadata((dict(run, **changes), jobs, artifacts), refs=reservations)
             return resolve(Path('.'), SOURCE, MAIN, '7', metadata, quote_run, signing=signing)
 
-        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta') as delta, \
+        with authorized_dispatch(), patch('quote_recovery.verify_delta') as delta, \
                 patch('funded_reuse.select', return_value={'core': {}, 'origin': {}, 'fixture': {}}) as select, \
                 patch('release_inputs.version_code', return_value=42), patch('hosted_claim.verify') as verify:
             expected = dict(original_controller=OLD, reuse_funded='true', production_id='71',
@@ -774,7 +811,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             'hosted-upgrade-receipt', 'core-direct-candidate',
         ))
         with (
-            patch('quote_recovery.require_dispatch'),
+            authorized_dispatch(),
             patch('quote_recovery.verify_delta', return_value=None),
             patch('quote_recovery.verify_receipt_delta'),
             patch('release_inputs.version_code', return_value=42),
@@ -937,7 +974,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             names = (receipt,) if keep_prepared else (receipt, 'core-direct-candidate')
             later = self.recovery_run(8, repair, recovery_jobs, names)
             with self.subTest(funded=funded, keep_prepared=keep_prepared), \
-                    patch('quote_recovery.require_dispatch') as dispatch, patch('quote_recovery.verify_delta'), \
+                    authorized_dispatch() as dispatch, patch('quote_recovery.verify_delta'), \
                     patch('quote_recovery.verify_receipt_delta'), patch('quote_recovery.unused_reservation') as reserve, \
                     patch('funded_reuse.select') as select:
                 meta = self.recovery_metadata(original, later)
@@ -1004,7 +1041,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         for signer, attempt, selector in ((OLD, '1', '8'), (MAIN, '1', '8'), (OLD, '2', '')):
             with self.subTest(signer=signer, attempt=attempt), \
                     patch_environment({'GITHUB_RUN_ATTEMPT': attempt, 'GITHUB_RUN_ID': '8' if not selector else '9'}), \
-                    patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_build_candidate'), \
+                    authorized_dispatch(), patch('quote_recovery.verify_build_candidate'), \
                     patch('quote_recovery.verify_delta'), patch('quote_recovery.verify_receipt_delta') as delta, \
                     patch('quote_recovery.require_transient_quote_failure') as transient, \
                     patch('quote_recovery.verify_quote_reservation') as reservation:
@@ -1047,7 +1084,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             (states, (*names, 'release-attestation-1'), 'retained publication attestation'),
         ):
             original = self.recovery_run(7, OLD, outcome, artifact_names, conclusion='cancelled')
-            with self.subTest(error=error), patch('quote_recovery.require_dispatch'), \
+            with self.subTest(error=error), authorized_dispatch(), \
                     patch('quote_recovery.verify_delta'), patch('funded_reuse.select', return_value=None) as select:
                 meta = self.recovery_metadata(original)
                 if error:
@@ -1071,7 +1108,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             ('hosted-quote-receipt',),
         )
         for outcome in ('cancelled', 'failure'):
-            with self.subTest(outcome=outcome), patch('quote_recovery.require_dispatch'), \
+            with self.subTest(outcome=outcome), authorized_dispatch(), \
                     patch('quote_recovery.verify_delta'), patch('funded_reuse.select') as select:
                 original = self.recovery_run(7, OLD, dict(states, **{QUOTE: outcome}), names, conclusion=outcome)
                 metadata = self.recovery_metadata(original, fresh)
@@ -1093,7 +1130,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         names = (*ARTIFACTS.values(), 'hosted-quote-receipt', 'core-direct-candidate')
         original = self.recovery_run(7, OLD, states, names, conclusion='cancelled')
         later = self.rerun(original, dict(admit_hosted='success', publish='skipped', **{QUOTE: 'success'}))
-        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'):
+        with authorized_dispatch(), patch('quote_recovery.verify_delta'):
             with self.assertRaisesRegex(ValueError, 'successful hosted-quote-receipt'):
                 resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, later))
             original[2][4]['created_at'] = '2026-11-22T08:10:00Z'
@@ -1118,7 +1155,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             original = self.recovery_run(
                 7, OLD, states, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'), conclusion=conclusion,
             )
-            with self.subTest(stage=stage), patch('quote_recovery.require_dispatch'), \
+            with self.subTest(stage=stage), authorized_dispatch(), \
                     patch('quote_recovery.verify_delta'), patch('funded_reuse.select', return_value=None), \
                     patch('release_inputs.version_code', return_value=42):
                 metadata = self.recovery_metadata(original, fresh, refs=[])
@@ -1148,7 +1185,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                                         workflow_run=dict(id=7, head_sha=OLD)))
             with (
                 self.subTest(expired=expired),
-                patch('quote_recovery.require_dispatch'),
+                authorized_dispatch(),
                 patch('quote_recovery.verify_delta'),
             ):
                 metadata = self.recovery_metadata(original, fresh)
@@ -1164,7 +1201,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         names = (*ARTIFACTS.values(), 'hosted-quote-receipt', 'core-direct-candidate')
         original = self.recovery_run(7, OLD, states, names)
         original[2][4]['digest'] = 'missing'
-        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'):
+        with authorized_dispatch(), patch('quote_recovery.verify_delta'):
             with self.assertRaisesRegex(ValueError, 'exact trusted run and role'):
                 resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original))
 
@@ -1174,7 +1211,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         }), (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
         reservation = 'f' * 40
         metadata = self.recovery_metadata(original, reservation=reservation, refs=[])
-        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+        with authorized_dispatch(), patch('quote_recovery.verify_delta'), \
                 patch('release_inputs.version_code', return_value=42), patch('hosted_claim.verify'), \
                 patch('quote_recovery.git', return_value=OLD.encode()), \
                 patch('quote_recovery.subprocess.check_output',
@@ -1202,7 +1239,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         }), ('hosted-core-receipt', 'core-direct-candidate'))
         metadata = self.recovery_metadata(original, failed_rerun, quote, wallet, reservation=reservation, refs=[])
         preparation_fix = b'.private/prepare_direct_core.py\0'
-        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+        with authorized_dispatch(), patch('quote_recovery.verify_delta'), \
                 patch('release_inputs.version_code', return_value=42), \
                 patch('hosted_claim.verify') as verify, \
                 patch('quote_recovery.subprocess.check_output',
@@ -1238,7 +1275,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         }), ('hosted-core-receipt', 'core-direct-candidate'))
         reservation = {'ref': 'refs/heads/testnet-claims/release-42'}
         metadata = self.recovery_metadata(original, wallet, refs=[reservation])
-        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+        with authorized_dispatch(), patch('quote_recovery.verify_delta'), \
                 patch('funded_reuse.select', return_value=None), patch('release_inputs.version_code', return_value=42), \
                 patch('quote_recovery.git', side_effect=[wallet_controller.encode(), b'.private/hosted_quote_probe.py\0']):
             result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, core_run='8')
@@ -1294,7 +1331,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             QUOTE: 'success', WALLET: 'failure', PREPARE: 'skipped', RESERVE: 'skipped',
         }), ('hosted-quote-receipt',))
         metadata = self.recovery_metadata(original, quote, refs=[])
-        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+        with authorized_dispatch(), patch('quote_recovery.verify_delta'), \
                 patch('funded_reuse.select', return_value={'core': {}}), \
                 patch('release_inputs.version_code', return_value=42), \
                 patch('quote_recovery.git', side_effect=[quote_controller.encode(), b'.private/publish.py\0']):
@@ -1311,7 +1348,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         }), (*ARTIFACTS.values(), 'hosted-quote-receipt', 'core-direct-candidate'))
         case = self.rerun(original, dict(BUILD_JOBS, unsigned='failure', publish='skipped'))
         metadata = self.recovery_metadata(original, case)
-        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_build_candidate'), \
+        with authorized_dispatch(), patch('quote_recovery.verify_build_candidate'), \
                 patch('quote_recovery.verify_delta'), patch('funded_reuse.select') as funded:
             for controller in (OLD, MAIN):
                 result = resolve(Path('.'), SOURCE, controller, '7', metadata)
@@ -1341,7 +1378,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                 job['steps'] = []
         self.prove_rerun_uploads(later)
         with patch_environment(GITHUB_RUN_ATTEMPT='1'), patch('funded_reuse.select', return_value=None), \
-                patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+                authorized_dispatch(), patch('quote_recovery.verify_delta'), \
                 patch('release_inputs.version_code', return_value=42):
             result = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
         self.assertEqual(result, dict(original_controller=OLD, production_id='71', core_id='72', quote_id='73',
@@ -1409,7 +1446,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             attempt = '2' if signing or case == 'admission rerun' else '1'
             self.verify_receipts.reset_mock()
             with self.subTest(case=case), patch_environment(GITHUB_RUN_ATTEMPT=attempt), \
-                    patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta') as delta, \
+                    authorized_dispatch(), patch('quote_recovery.verify_delta') as delta, \
                     patch('funded_reuse.select', side_effect=[evidence, selected]), \
                     patch('release_inputs.version_code', return_value=42):
                 if error:
@@ -1493,7 +1530,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             funded = evidence if case in ('matching funded reuse', 'different funded fixture') else None
             latest_funded = None if case == 'different funded fixture' else funded
             with self.subTest(case=case), patch_environment({'GITHUB_RUN_ATTEMPT': attempt}), \
-                    patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+                    authorized_dispatch(), patch('quote_recovery.verify_delta'), \
                     patch('release_inputs.version_code', return_value=42), \
                     patch('funded_reuse.select', side_effect=[funded, latest_funded]), \
                     patch('quote_recovery.unused_reservation',
@@ -1559,7 +1596,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                 artifact['created_at'] = '2026-11-22T08:10:00Z'
             metadata = self.recovery_metadata(original, (*later[:2], artifacts), refs=[])
             with self.subTest(label=label), patch_environment(GITHUB_RUN_ATTEMPT='1'), \
-                    patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+                    authorized_dispatch(), patch('quote_recovery.verify_delta'), \
                     patch('release_inputs.version_code', return_value=42), \
                     patch('funded_reuse.select', side_effect=[funded, current]) as select:
                 if error:
@@ -1749,7 +1786,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                 (b'.private/tor_resident_ui_driver.py\0', None, False),
                 (b'.private/hosted_core.py\0', 'Wallet execution inputs changed', True),
         ):
-            with self.subTest(path=path), patch('quote_recovery.require_dispatch'), \
+            with self.subTest(path=path), authorized_dispatch(), \
                     patch('quote_recovery.verify_delta', return_value=None), \
                     patch('quote_recovery.verify_receipt_delta', wraps=verify_receipt_delta), \
                     patch('quote_recovery.git', side_effect=lambda _root, verb, *_: OLD.encode()
@@ -2095,7 +2132,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         original = self.recovery_run(7, OLD, states, names)
         path = b'.private/hosted_quote_probe.py\0'
         for signing in (False, True):
-            with self.subTest(signing=signing), patch('quote_recovery.require_dispatch'), \
+            with self.subTest(signing=signing), authorized_dispatch(), \
                     patch('quote_recovery.verify_build_candidate'), \
                     patch('quote_recovery.verify_receipt_delta', wraps=verify_receipt_delta), \
                     patch('quote_recovery.git', side_effect=lambda _root, verb, *_: OLD.encode()
@@ -2124,7 +2161,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             original = self.recovery_run(7, OLD, states, names)
             for signing in (False, True):
                 with self.subTest(preparation=prepared, signing=signing), \
-                        patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_build_candidate'), \
+                        authorized_dispatch(), patch('quote_recovery.verify_build_candidate'), \
                         patch('quote_recovery.verify_receipt_delta', wraps=verify_receipt_delta), \
                         patch('release_inputs.version_code', return_value=42), \
                         patch('funded_reuse.select', return_value={'core': {}} if funded else None), \
@@ -2163,7 +2200,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                 names = [*BUILD_ARTIFACTS, 'hosted-quote-receipt', 'core-direct-candidate', receipt]
                 original = self.recovery_run(7, OLD, states, filter(None, names))
                 metadata = self.recovery_metadata(original, refs=[])
-                with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+                with authorized_dispatch(), patch('quote_recovery.verify_delta'), \
                         patch('quote_recovery.unused_reservation',
                               return_value=PreclaimReservation('e' * 40, 'networkTargets')), \
                         patch('release_inputs.version_code', return_value=42), \
@@ -2192,7 +2229,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                     *BUILD_ARTIFACTS, 'hosted-quote-receipt', 'core-direct-candidate', receipt,
                 ])
                 metadata = self.recovery_metadata(original, refs=refs)
-                with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_build_candidate'), \
+                with authorized_dispatch(), patch('quote_recovery.verify_build_candidate'), \
                         patch('quote_recovery.verify_receipt_delta', wraps=verify_receipt_delta), \
                         patch('release_inputs.version_code', return_value=42), \
                         patch('acceptance_policy.needs_live_tor_probe', return_value=False), \
@@ -2226,7 +2263,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         })
         stale = self.recovery_run(8, MAIN, jobs, ['hosted-upgrade-receipt', 'hosted-quote-receipt'])
         delta = b'.private/prepare_direct_core.py\0'
-        with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_build_candidate'), \
+        with authorized_dispatch(), patch('quote_recovery.verify_build_candidate'), \
                 patch('quote_recovery.verify_receipt_delta', wraps=verify_receipt_delta), \
                 patch('quote_recovery.direct_preparation_matches', wraps=direct_preparation_matches), \
                 patch('release_inputs.version_code', return_value=42), \
@@ -2308,7 +2345,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                     receipt, 'core-direct-candidate', 'hosted-quote-receipt',
                 ])
                 metadata = self.recovery_metadata(original, replacement, refs=[])
-                with patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_build_candidate'), \
+                with authorized_dispatch(), patch('quote_recovery.verify_build_candidate'), \
                         patch('quote_recovery.verify_receipt_delta', wraps=verify_receipt_delta), \
                         patch('release_inputs.version_code', return_value=42), \
                         patch('acceptance_policy.needs_live_tor_probe', return_value=False), \
@@ -2352,7 +2389,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                     refs.append(dict(ref=primary + '-preclaim-recovery'))
                 metadata = self.recovery_metadata(producer, refs=refs, reservation=reservation)
                 with self.subTest(stage=stage, path=path, linked=linked), \
-                        patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_build_candidate'), \
+                        authorized_dispatch(), patch('quote_recovery.verify_build_candidate'), \
                         patch('quote_recovery.git', side_effect=lambda _root, verb, *_:
                               OLD.encode() if verb == 'merge-base' else path), \
                         patch('quote_recovery.quote_inputs_match', return_value=True), \
@@ -2382,7 +2419,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             ([primary, linked], True, False),
         ):
             with self.subTest(refs=refs, signing=signing), \
-                    patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
+                    authorized_dispatch(), patch('quote_recovery.verify_delta'), \
                     patch('quote_recovery.unused_reservation',
                           return_value=PreclaimReservation('e' * 40, 'networkTargets')), \
                     patch('release_inputs.version_code', return_value=42):
@@ -2414,7 +2451,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                 if admitted:
                     jobs = [dict(job, name='discover / ' + job['name']) for job in jobs]
                 metadata = self.recovery_metadata((run, jobs, artifacts))
-                with patch('quote_recovery.require_dispatch') as dispatch, patch('quote_recovery.verify_delta'), \
+                with authorized_dispatch() as dispatch, patch('quote_recovery.verify_delta'), \
                         patch('quote_recovery.changed_marker', side_effect=({}, marker)), \
                         patch('maintenance_cadence.admit_cadence') as cadence:
                     if error:
