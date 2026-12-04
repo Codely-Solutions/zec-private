@@ -5,8 +5,10 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.mapper.savedSwapSupportButton
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapStatus
@@ -48,6 +50,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -60,17 +63,22 @@ class SwapDetailVM(
     private val mapper: CommonTransactionDetailMapper,
     private val getSwapMessage: SwapSupportMapper,
     transactionDetails: GetTransactionDetailByIdUseCase,
+    private val appAccess: AppAccessSession,
+    private val sourceEntryId: String,
 ) : ViewModel() {
-    val fundingInWallet = if (args.fundingTxId != null && args.accountKeyId != null) {
-        transactionDetails.observeSwapFunding(args.fundingTxId, args.accountKeyId, args.depositAddress)
-    } else {
-        flowOf(false)
-    }
+    val fundingInWallet = (
+        if (args.fundingTxId != null && args.accountKeyId != null) {
+            transactionDetails.observeSwapFunding(args.fundingTxId, args.accountKeyId, args.depositAddress)
+        } else {
+            flowOf(false)
+        }
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), false)
 
     val state: StateFlow<SwapDetailState?> =
         getReloadableSwapQuote
             .observe(args.depositAddress, args.accountKeyId)
-            .map { swapData ->
+            .combine(appAccess.grant, ::Pair)
+            .map { (swapData, grant) ->
                 val displayed = swapData.displayedMetadata
                 val hasDetails = swapData.status != null || displayed != null
                 val recheck = swapData.data.settlementCheckButton(swapData.handle).takeIf { swapData.error == null }
@@ -94,7 +102,7 @@ class SwapDetailVM(
                         } else {
                             null
                         },
-                    recipient = createRecipientState(swapData),
+                    recipient = createRecipientState(swapData, grant),
                     quotedOutput = createQuotedOutputState(swapData),
                     maxSlippage = createSlippageState(swapData),
                     timestamp =
@@ -206,7 +214,10 @@ class SwapDetailVM(
                 }
         )
 
-    private fun createRecipientState(swapData: SwapData): TransactionDetailInfoRowState {
+    private fun createRecipientState(
+        swapData: SwapData,
+        grant: AppAccessSession.Grant?,
+    ): TransactionDetailInfoRowState {
         val destinationAddress =
             swapData.status
                 ?.destinationAddress
@@ -217,7 +228,13 @@ class SwapDetailVM(
             trailingIcon = R.drawable.ic_transaction_detail_info_copy,
             onClick =
                 if (destinationAddress != null) {
-                    { onCopyRecipientAddressClick(destinationAddress) }
+                    {
+                        if (!fundingInWallet.value && appAccess.permits(grant) &&
+                            navigationRouter.isForegroundAtEntry(sourceEntryId)
+                        ) {
+                            copyToClipboard(destinationAddress)
+                        }
+                    }
                 } else {
                     null
                 }
@@ -331,8 +348,6 @@ class SwapDetailVM(
         )
 
     private fun onBack() = navigationRouter.back()
-
-    private fun onCopyRecipientAddressClick(recipient: String) = copyToClipboard(recipient)
 }
 
 private val SwapData.headlineOutput

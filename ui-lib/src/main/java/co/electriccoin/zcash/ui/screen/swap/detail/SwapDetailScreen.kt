@@ -14,8 +14,8 @@ import org.koin.core.parameter.parametersOf
 
 @Composable
 fun SwapDetailScreen(args: SwapDetailArgs, entryId: String) {
-    val vm = koinViewModel<SwapDetailVM> { parametersOf(args) }
-    val fundingInWallet by vm.fundingInWallet.collectAsStateWithLifecycle(initialValue = false)
+    val vm = koinViewModel<SwapDetailVM> { parametersOf(args, entryId) }
+    val fundingInWallet by vm.fundingInWallet.collectAsStateWithLifecycle()
     if (fundingInWallet && args.fundingTxId != null) {
         TransactionDetailScreen(TransactionDetailArgs(args.fundingTxId, args.accountKeyId), entryId)
     } else {

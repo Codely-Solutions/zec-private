@@ -4,9 +4,11 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -22,6 +24,7 @@ import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.usecase.ActivityDetailUnavailableException
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetReloadableSwapQuoteUseCase
+import co.electriccoin.zcash.ui.common.usecase.GetTransactionDetailByIdUseCase
 import co.electriccoin.zcash.ui.common.usecase.ReloadHandle
 import co.electriccoin.zcash.ui.common.usecase.SwapData
 import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
@@ -85,6 +88,39 @@ class SwapDetailVMTest {
         harnesses.clear()
         unmockkObject(FiatCurrency.USD)
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun recipientCopyRequiresTheDisplayedGrantAndForegroundDetail() = runTest {
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val access = AppAccessSession().apply { unlock() }
+        val entry = ActiveNavigationEntry("swap-detail", null)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val projection = MutableStateFlow(false)
+        val h = harness(
+            SwapQuoteStatusData(isLoading = false, status = status(SwapStatus.SUCCESS)),
+            clipboard = clipboard, access = access, active = active, projection = projection,
+        )
+        backgroundScope.launch { h.vm.fundingInWallet.collect {} }
+        runCurrent()
+        val original = assertNotNull(h.state().recipient.onClick)
+
+        active.value = entry.copy(hostResumed = false)
+        original()
+        active.value = ActiveNavigationEntry("another-detail", null)
+        original()
+        active.value = entry
+        access.lock()
+        access.unlock()
+        original()
+        verify(exactly = 0) { clipboard(any<String>()) }
+
+        val unlocked = assertNotNull(h.state().recipient.onClick)
+        unlocked()
+        projection.value = true
+        runCurrent()
+        unlocked()
+        verify(exactly = 1) { clipboard("test-zec-recipient") }
     }
 
     @Test
@@ -619,6 +655,9 @@ class SwapDetailVMTest {
         clipboard: CopyToClipboardUseCase = mockk(relaxed = true),
         accountKeyId: String? = OWNER_KEY,
         presentation: TransactionSwapMetadata? = null,
+        access: AppAccessSession = AppAccessSession().apply { unlock() },
+        active: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(ActiveNavigationEntry("swap-detail", null)),
+        projection: MutableStateFlow<Boolean>? = null,
     ): Harness {
         var requests = 0
         val reload = mockk<ReloadHandle> {
@@ -628,10 +667,17 @@ class SwapDetailVMTest {
         val source = mockk<GetReloadableSwapQuoteUseCase> {
             every { observe(DEPOSIT, accountKeyId) } returns upstream
         }
-        val router = mockk<NavigationRouter>(relaxed = true)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns active }
+        val fundingTxId = "test-funding".takeIf { projection != null }
+        val transactionDetails = mockk<GetTransactionDetailByIdUseCase> {
+            if (projection != null) {
+                every { observeSwapFunding(requireNotNull(fundingTxId), requireNotNull(accountKeyId), DEPOSIT) }
+                    .returns(projection)
+            }
+        }
         val vm = SwapDetailVM(
-            source, SwapDetailArgs(DEPOSIT, accountKeyId), router, clipboard,
-            CommonTransactionDetailMapper(), SwapSupportMapper(), mockk()
+            source, SwapDetailArgs(DEPOSIT, accountKeyId, fundingTxId), router, clipboard,
+            CommonTransactionDetailMapper(), SwapSupportMapper(), transactionDetails, access, "swap-detail"
         )
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
         return Harness(vm, upstream, reload, router, collector) { requests }.also(harnesses::add)

@@ -204,7 +204,7 @@ class MetadataDataSourceFileTest {
         val vm = SwapDetailVM(
             GetReloadableSwapQuoteUseCase(useCase),
             SwapDetailArgs("deposit"), mockk(), mockk(),
-            CommonTransactionDetailMapper(), SwapSupportMapper(), mockk(),
+            CommonTransactionDetailMapper(), SwapSupportMapper(), mockk(), AppAccessSession(), "swap-detail",
         )
         val firstJob = backgroundScope.launch { vm.state.collect {} }
         fun pump(condition: () -> Boolean) {

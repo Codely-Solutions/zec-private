@@ -10,8 +10,10 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
 import co.electriccoin.zcash.ui.common.mapper.savedSwapSupportButton
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
@@ -66,6 +68,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapLatest
@@ -86,6 +89,7 @@ class TransactionDetailVM(
     private val mapper: CommonTransactionDetailMapper,
     private val getSwapMessage: SwapSupportMapper,
     private val sourceEntryId: String,
+    private val appAccess: AppAccessSession,
 ) : ViewModel() {
     private var bookmarkJob: Job? = null
     private val transaction =
@@ -100,7 +104,8 @@ class TransactionDetailVM(
     @OptIn(ExperimentalCoroutinesApi::class)
     val state =
         transaction
-            .mapLatest { read ->
+            .combine(appAccess.grant, ::Pair)
+            .mapLatest { (read, grant) ->
                 val snapshot = when (read) {
                     TransactionDetailRead.Loading -> return@mapLatest createEmptyState()
                     TransactionDetailRead.Unavailable -> return@mapLatest createEmptyState().copy(
@@ -115,7 +120,13 @@ class TransactionDetailVM(
                 } else {
                     snapshot
                 }
-                val info = createTransactionInfoState(transaction)
+                val info = createTransactionInfoState(transaction) { text ->
+                    if (appAccess.permits(grant) && navigationRouter.isForegroundAtEntry(sourceEntryId) &&
+                        this.transaction.replayCache.lastOrNull() === read
+                    ) {
+                        copyToClipboard(text)
+                    }
+                }
                 val hasSavedDetails = transaction.swap?.savedMetadata != null || recorded != null
                 val refreshFailed = hasSavedDetails && transaction.swap?.error != null
                 val retry = transaction.swap?.error?.let {
@@ -226,7 +237,10 @@ class TransactionDetailVM(
     }
 
     @Suppress("CyclomaticComplexMethod")
-    private fun createTransactionInfoState(transaction: DetailedTransactionData): TransactionDetailInfoState {
+    private fun createTransactionInfoState(
+        transaction: DetailedTransactionData,
+        copyDetail: (String) -> Unit,
+    ): TransactionDetailInfoState {
         return when (transaction.transaction) {
             is SendTransaction -> {
                 when {
@@ -278,13 +292,13 @@ class TransactionDetailVM(
                             refundedAmount = (saved?.observedRefundAmount ?: transaction.swap.status?.positiveRefund)
                                 ?.let { stringResByCurrencyNumber(amount = it, ticker = CURRENCY_TICKER) },
                             onTransactionIdClick = {
-                                onCopyToClipboard(transaction.transaction.id.txIdString())
+                                copyDetail(transaction.transaction.id.txIdString())
                             },
                             onRecipientAddressClick =
                                 if (recipient == null) {
                                     null
                                 } else {
-                                    { onCopyToClipboard(recipient) }
+                                    { copyDetail(recipient) }
                                 },
                             maxSlippage =
                                 transaction.swap.status?.maxSlippage?.let {
@@ -318,9 +332,9 @@ class TransactionDetailVM(
                                     abbreviated = true
                                 ),
                             onTransactionIdClick = {
-                                onCopyToClipboard(transaction.transaction.id.txIdString())
+                                copyDetail(transaction.transaction.id.txIdString())
                             },
-                            onTransactionAddressClick = { onCopyToClipboard(transaction.recipient.address) },
+                            onTransactionAddressClick = { copyDetail(transaction.recipient.address) },
                             fee = createFeeStringRes(transaction),
                             completedTimestamp = createTimestampStringRes(transaction),
                             isPending = isPending(transaction),
@@ -341,10 +355,10 @@ class TransactionDetailVM(
                                     abbreviated = true
                                 ),
                             onTransactionIdClick = {
-                                onCopyToClipboard(transaction.transaction.id.txIdString())
+                                copyDetail(transaction.transaction.id.txIdString())
                             },
                             onTransactionAddressClick = {
-                                onCopyToClipboard(transaction.recipient?.address.orEmpty())
+                                copyDetail(transaction.recipient?.address.orEmpty())
                             },
                             fee = createFeeStringRes(transaction),
                             completedTimestamp = createTimestampStringRes(transaction),
@@ -353,7 +367,7 @@ class TransactionDetailVM(
                                     transaction.memos.orEmpty().map { memo ->
                                         TransactionDetailMemoState(
                                             content = stringRes(memo),
-                                            onClick = { onCopyToClipboard(memo) }
+                                            onClick = { copyDetail(memo) }
                                         )
                                     }
                                 ),
@@ -373,7 +387,7 @@ class TransactionDetailVM(
                                 abbreviated = true
                             ),
                         onTransactionIdClick = {
-                            onCopyToClipboard(transaction.transaction.id.txIdString())
+                            copyDetail(transaction.transaction.id.txIdString())
                         },
                         completedTimestamp = createTimestampStringRes(transaction),
                         note = transaction.metadata.note?.let { stringRes(it) },
@@ -387,7 +401,7 @@ class TransactionDetailVM(
                                 abbreviated = true
                             ),
                         onTransactionIdClick = {
-                            onCopyToClipboard(transaction.transaction.id.txIdString())
+                            copyDetail(transaction.transaction.id.txIdString())
                         },
                         completedTimestamp = createTimestampStringRes(transaction),
                         memo =
@@ -395,7 +409,7 @@ class TransactionDetailVM(
                                 transaction.memos?.map { memo ->
                                     TransactionDetailMemoState(
                                         content = stringRes(memo),
-                                        onClick = { onCopyToClipboard(memo) }
+                                        onClick = { copyDetail(memo) }
                                     )
                                 }
                             ),
@@ -413,7 +427,7 @@ class TransactionDetailVM(
                             abbreviated = true
                         ),
                     onTransactionIdClick = {
-                        onCopyToClipboard(transaction.transaction.id.txIdString())
+                        copyDetail(transaction.transaction.id.txIdString())
                     },
                     completedTimestamp = createTimestampStringRes(transaction),
                     fee = createFeeStringRes(transaction),
@@ -436,12 +450,6 @@ class TransactionDetailVM(
         mapper.createTransactionDetailTimestamp(data.transaction.timestamp)
 
     private fun isPending(data: DetailedTransactionData) = data.transaction.timestamp == null
-
-    private fun onCopyToClipboard(text: String) {
-        copyToClipboard(
-            value = text
-        )
-    }
 
     private fun createErrorFooter(data: DetailedTransactionData): ErrorFooter? =
         mapper.createTransactionDetailErrorFooter(data.swap?.error)

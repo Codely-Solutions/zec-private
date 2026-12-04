@@ -7,9 +7,11 @@ import cash.z.ecc.android.sdk.model.TransactionOverview
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip318Kind
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import co.electriccoin.zcash.ui.common.model.DynamicSwapAddress
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
@@ -60,8 +62,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
@@ -82,7 +86,12 @@ import kotlin.test.assertTrue
 class TransactionDetailVMTest {
     private val dispatcher = StandardTestDispatcher()
     private val store = ViewModelStore()
-    private val router = mockk<NavigationRouter>(relaxed = true)
+    private val entry = ActiveNavigationEntry("transaction-detail", null)
+    private val route = MutableStateFlow<ActiveNavigationEntry?>(entry)
+    private val access = AppAccessSession().apply { unlock() }
+    private val router = mockk<NavigationRouter>(relaxed = true) {
+        every { activeEntry } returns route
+    }
     private val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
     private val reload = mockk<ReloadHandle>(relaxed = true)
     private val overview = mockk<TransactionOverview> {
@@ -107,6 +116,34 @@ class TransactionDetailVMTest {
         store.clear()
         unmockkObject(FiatCurrency.USD)
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun transactionCopyRequiresTheDisplayedGrantAndForegroundDetail() = runTest(dispatcher) {
+        val snapshot = data(sent)
+        val upstream = MutableStateFlow<TransactionDetailRead>(TransactionDetailRead.Ready(snapshot))
+        val vm = viewModelForRead(snapshot, upstream)
+        backgroundScope.launch { vm.state.collect {} }
+        runCurrent()
+        val original = assertIs<SendShieldedState>(vm.state.value.info).onTransactionIdClick
+
+        route.value = entry.copy(hostResumed = false)
+        original()
+        route.value = ActiveNavigationEntry("another-detail", null)
+        original()
+        route.value = entry
+        access.lock()
+        access.unlock()
+        original()
+        verify(exactly = 0) { clipboard(any<String>()) }
+
+        runCurrent()
+        val unlocked = assertIs<SendShieldedState>(vm.state.value.info).onTransactionIdClick
+        unlocked()
+        upstream.value = TransactionDetailRead.Loading
+        runCurrent()
+        unlocked()
+        verify(exactly = 1) { clipboard(sent.id.txIdString()) }
     }
 
     @Test
@@ -689,6 +726,7 @@ class TransactionDetailVMTest {
             mapper = CommonTransactionDetailMapper(),
             getSwapMessage = SwapSupportMapper(),
             sourceEntryId = "transaction-detail",
+            appAccess = access,
         )
         store.put("detail", vm)
         return vm
