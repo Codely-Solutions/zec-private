@@ -17,7 +17,11 @@ fun SwapDetailScreen(args: SwapDetailArgs, entryId: String) {
     val vm = koinViewModel<SwapDetailVM> { parametersOf(args, entryId) }
     val fundingInWallet by vm.fundingInWallet.collectAsStateWithLifecycle()
     if (fundingInWallet && args.fundingTxId != null) {
-        TransactionDetailScreen(TransactionDetailArgs(args.fundingTxId, args.accountKeyId), entryId)
+        TransactionDetailScreen(
+            TransactionDetailArgs(args.fundingTxId, args.accountKeyId),
+            entryId,
+            ownsProjection = { vm.fundingInWallet.value },
+        )
     } else {
         TrackedSwapDetailScreen(vm)
     }

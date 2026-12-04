@@ -8,6 +8,7 @@ import co.electriccoin.zcash.receive.ReceiveReceiver
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationTargets
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -39,6 +40,7 @@ class ReceiveVM(
     private val observeAccountIcon: ObserveAccountIconUseCase,
     private val appAccessSession: AppAccessSession,
     private val walletWriteAccess: WalletWriteAccess,
+    private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val expandedReceiver = MutableStateFlow(ReceiveReceiver.SHIELDED)
     private val selectedAccount = observeSelectedWalletAccount().stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -81,7 +83,11 @@ class ReceiveVM(
                     when (action) {
                         ReceiveAction.EXPAND -> expandedReceiver.value = row.receiver
                         ReceiveAction.HELP -> onAddressInfoClick(row.receiver)
-                        ReceiveAction.COPY -> if (row.isShielded) copyToClipboard(value = row.address)
+                        ReceiveAction.COPY -> {
+                            if (row.isShielded && navigationRouter.isForegroundAtEntry(sourceEntryId)) {
+                                copyToClipboard(value = row.address)
+                            }
+                        }
                         ReceiveAction.QR -> navigationRouter.forward("${NavigationTargets.QR_CODE}/${receiver.ordinal}")
                         ReceiveAction.REQUEST -> navigateToRequestZec(receiver.ordinal)
                     }

@@ -117,9 +117,14 @@ class SwapDetailVMTest {
 
         val unlocked = assertNotNull(h.state().recipient.onClick)
         unlocked()
+        h.emit(SwapQuoteStatusData(isLoading = true))
+        unlocked()
+        assertNull(h.state().recipient.onClick)
+        h.emit(SwapQuoteStatusData(isLoading = false, status = status(SwapStatus.SUCCESS)))
+        val current = assertNotNull(h.state().recipient.onClick)
         projection.value = true
         runCurrent()
-        unlocked()
+        current()
         verify(exactly = 1) { clipboard("test-zec-recipient") }
     }
 

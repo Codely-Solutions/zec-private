@@ -122,7 +122,8 @@ class TransactionDetailVMTest {
     fun transactionCopyRequiresTheDisplayedGrantAndForegroundDetail() = runTest(dispatcher) {
         val snapshot = data(sent)
         val upstream = MutableStateFlow<TransactionDetailRead>(TransactionDetailRead.Ready(snapshot))
-        val vm = viewModelForRead(snapshot, upstream)
+        var ownsProjection = true
+        val vm = viewModelForRead(snapshot, upstream, ownsProjection = { ownsProjection })
         backgroundScope.launch { vm.state.collect {} }
         runCurrent()
         val original = assertIs<SendShieldedState>(vm.state.value.info).onTransactionIdClick
@@ -140,6 +141,9 @@ class TransactionDetailVMTest {
         runCurrent()
         val unlocked = assertIs<SendShieldedState>(vm.state.value.info).onTransactionIdClick
         unlocked()
+        ownsProjection = false
+        unlocked()
+        ownsProjection = true
         upstream.value = TransactionDetailRead.Loading
         runCurrent()
         unlocked()
@@ -711,6 +715,7 @@ class TransactionDetailVMTest {
     private fun viewModelForRead(
         data: DetailedTransactionData,
         upstream: Flow<TransactionDetailRead>,
+        ownsProjection: () -> Boolean = { true },
     ): TransactionDetailVM {
         val details = mockk<GetTransactionDetailByIdUseCase> {
             every { observe(data.transaction.id.txIdString()) } returns upstream
@@ -727,6 +732,7 @@ class TransactionDetailVMTest {
             getSwapMessage = SwapSupportMapper(),
             sourceEntryId = "transaction-detail",
             appAccess = access,
+            ownsProjection = ownsProjection,
         )
         store.put("detail", vm)
         return vm

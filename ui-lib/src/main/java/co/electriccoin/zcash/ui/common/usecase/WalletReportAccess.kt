@@ -18,6 +18,8 @@ class WalletReportAccess(
     private val observeAccount: ObserveSelectedWalletAccountUseCase,
     private val navigationRouter: NavigationRouter,
 ) {
+    internal fun grantChanges() = appAccessSession.grantChanges()
+
     internal fun captureWallet(): () -> Boolean {
         val ownsWallet = captureWalletOwner()
         val grant = appAccessSession.grant.value

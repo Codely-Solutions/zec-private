@@ -157,6 +157,24 @@ class QrCodeVMTest {
         }
 
     @Test
+    fun addressCopyRequiresTheForegroundQrEntry() = runTest(dispatcher) {
+        val entry = ActiveNavigationEntry("receive-qr", null)
+        val route = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns route }
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val vm = startedVm(copyToClipboard = clipboard, router = router, sourceEntryId = entry.id)
+        val screen = assertIs<QrCodeState.Prepared>(vm.state.value)
+
+        screen.onAddressCopy(UNIFIED)
+        route.value = entry.copy(hostResumed = false)
+        screen.onAddressCopy(UNIFIED)
+        route.value = ActiveNavigationEntry("receive", null)
+        screen.onAddressCopy(UNIFIED)
+
+        verify(exactly = 1) { clipboard(UNIFIED) }
+    }
+
+    @Test
     fun retainedCopyRefusesChangedPayloadAndRevokedOwnership() = runTest(dispatcher) {
         val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
         val access = AppAccessSession().apply { unlock() }

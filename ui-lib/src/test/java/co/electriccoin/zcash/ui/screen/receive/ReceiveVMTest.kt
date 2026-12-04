@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.receive
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.receive.ReceiveAction
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationTargets
 import co.electriccoin.zcash.ui.R
@@ -154,6 +155,25 @@ class ReceiveVMTest {
     }
 
     @Test
+    fun addressCopyRequiresTheForegroundReceiveEntry() = runTest {
+        val entry = ActiveNavigationEntry("receive", null)
+        val route = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns route }
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val account = EditAccountFixtures.zodl()
+        val screen = ready(receiveVm(flowOf(account), clipboard = clipboard, navigation = router, entryId = entry.id))
+        val row = screen.addresses.rows().first()
+
+        screen.onAction(row, ReceiveAction.COPY)
+        route.value = entry.copy(hostResumed = false)
+        screen.onAction(row, ReceiveAction.COPY)
+        route.value = ActiveNavigationEntry("qr", null)
+        screen.onAction(row, ReceiveAction.COPY)
+
+        verify(exactly = 1) { clipboard(row.address) }
+    }
+
+    @Test
     fun aResetCannotReplayOrCopyThePreviousWalletAddress() = runTest {
         val prior = EditAccountFixtures.zodl().copy(unifiedAddress = "original-address")
         val next = prior.copy(unifiedAddress = "new-address")
@@ -190,6 +210,7 @@ class ReceiveVMTest {
         navigation: NavigationRouter = mockk(relaxed = true),
         request: NavigateToRequestZecUseCase = mockk(relaxed = true),
         access: AppAccessSession = AppAccessSession().apply { unlock() },
+        entryId: String? = null,
     ): ReceiveVM {
         val vm =
             ReceiveVM(
@@ -208,6 +229,7 @@ class ReceiveVMTest {
                 observeAccountIcon = AccountIconFixtures.useCase(allMetadata),
                 appAccessSession = access,
                 walletWriteAccess = ownership,
+                sourceEntryId = entryId,
             )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
         return vm

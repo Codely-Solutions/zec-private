@@ -10,10 +10,11 @@ import co.electriccoin.zcash.di.koinActivityViewModel
 import co.electriccoin.zcash.ui.common.appbar.ZashiTopAppBarVM
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun ReceiveScreen() {
-    val receiveVM = koinViewModel<ReceiveVM>()
+internal fun ReceiveScreen(entryId: String) {
+    val receiveVM = koinViewModel<ReceiveVM> { parametersOf(entryId) }
     val state by receiveVM.state.collectAsStateWithLifecycle()
     val topAppBarViewModel = koinActivityViewModel<ZashiTopAppBarVM>()
     val appBarState by topAppBarViewModel.state.collectAsStateWithLifecycle()

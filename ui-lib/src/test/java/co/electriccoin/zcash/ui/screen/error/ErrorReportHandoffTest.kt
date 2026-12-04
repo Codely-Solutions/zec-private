@@ -32,6 +32,7 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveTransactionSubmitStateUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 import co.electriccoin.zcash.ui.common.usecase.WalletReportAccess
+import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.support.model.SupportInfo
@@ -429,16 +430,31 @@ class ErrorReportHandoffTest {
             WalletTransportAccess(), sourceEntryId = "error",
         )
         val partial = SubmitProposalState.Result(SubmitResult.Partial(listOf("synthetic-tx"), listOf("synthetic")))
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
         val progress = TransactionProgressVM(
             mockk<ObserveProposalUseCase> { every { observeNullable() } returns flowOf(mockk<TransactionProposal>()) },
             mockk<ObserveTransactionSubmitStateUseCase> { every { this@mockk() } returns flowOf(partial) },
-            mockk(), mockk(relaxed = true), mockk(), send, mockk(), router, permission, sourceEntryId = "error",
+            mockk(), mockk(relaxed = true), mockk(), send, clipboard, router, permission, sourceEntryId = "error",
         )
         val progressState = backgroundScope.launch { progress.state.collect {} }
         try {
             runCurrent()
             selected.value = EditAccountFixtures.zodl()
             runCurrent()
+            if (route == Route.PARTIAL && change == Change.LOCK) {
+                val currentEntry = requireNotNull(active.value)
+                val copy = requireNotNull(progress.state.value?.secondaryButton).onClick
+                copy()
+                active.value = currentEntry.copy(hostResumed = false)
+                copy()
+                active.value = currentEntry
+                session.lock()
+                session.unlock()
+                copy()
+                runCurrent()
+                requireNotNull(progress.state.value?.secondaryButton).onClick()
+                verify(exactly = 2) { clipboard("synthetic-tx") }
+            }
             val actions = reportActions(route, general, syncVm, progress) {
                 val mapper = ErrorMapperUseCase(send, mockk(), permission)
                 val state = mapper.mapToState(LceContent.Error(failure, {}, {})).state

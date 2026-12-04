@@ -90,6 +90,7 @@ class TransactionDetailVM(
     private val getSwapMessage: SwapSupportMapper,
     private val sourceEntryId: String,
     private val appAccess: AppAccessSession,
+    private val ownsProjection: () -> Boolean = { true },
 ) : ViewModel() {
     private var bookmarkJob: Job? = null
     private val transaction =
@@ -121,7 +122,8 @@ class TransactionDetailVM(
                     snapshot
                 }
                 val info = createTransactionInfoState(transaction) { text ->
-                    if (appAccess.permits(grant) && navigationRouter.isForegroundAtEntry(sourceEntryId) &&
+                    if (ownsProjection() && appAccess.permits(grant) &&
+                        navigationRouter.isForegroundAtEntry(sourceEntryId) &&
                         this.transaction.replayCache.lastOrNull() === read
                     ) {
                         copyToClipboard(text)

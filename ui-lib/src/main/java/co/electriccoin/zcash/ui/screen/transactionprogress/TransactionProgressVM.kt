@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtEntry
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ExactInputSwapTransactionProposal
@@ -50,7 +51,6 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 
 @Suppress("TooManyFunctions")
@@ -63,7 +63,7 @@ class TransactionProgressVM(
     private val sendEmail: SendEmailUseCase,
     private val copyToClipboard: CopyToClipboardUseCase,
     private val navigationRouter: NavigationRouter,
-    reportAccess: WalletReportAccess,
+    private val reportAccess: WalletReportAccess,
     private val submissionProgress: SubmissionProgressStore? = null,
     private val progressArgs: BoundTransactionProgressArgs? = null,
     private val sourceEntryId: String? = null,
@@ -84,38 +84,19 @@ class TransactionProgressVM(
     }
 
     val state: StateFlow<TransactionProgressState?> =
-        submission.transform { (proposal, submitState) ->
+        submission.combine(reportAccess.grantChanges()) { (proposal, submitState), _ ->
             if (proposal == null) {
-                emit(createUnavailableState(submitState))
-                return@transform
+                return@combine createUnavailableState(submitState)
             }
-            emit(
-                when (submitState) {
-                    null, SubmitProposalState.Submitting -> {
-                        createSendingState(proposal)
-                    }
-
-                    is SubmitProposalState.Result -> {
-                        when (submitState.submitResult) {
-                            is SubmitResult.Success -> {
-                                createSuccessState(proposal, submitState.submitResult)
-                            }
-
-                            is SubmitResult.NonResubmittableError -> {
-                                createNonResubmittableErrorState(proposal, submitState.submitResult)
-                            }
-
-                            is SubmitResult.GrpcFailure -> {
-                                createPendingState(proposal, submitState.submitResult)
-                            }
-
-                            is SubmitResult.Partial -> {
-                                createFundsStuckState(submitState.submitResult)
-                            }
-                        }
-                    }
+            when (submitState) {
+                null, SubmitProposalState.Submitting -> createSendingState(proposal)
+                is SubmitProposalState.Result -> when (val result = submitState.submitResult) {
+                    is SubmitResult.Success -> createSuccessState(proposal, result)
+                    is SubmitResult.NonResubmittableError -> createNonResubmittableErrorState(proposal, result)
+                    is SubmitResult.GrpcFailure -> createPendingState(proposal, result)
+                    is SubmitResult.Partial -> createFundsStuckState(result)
                 }
-            )
+            }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -157,8 +138,9 @@ class TransactionProgressVM(
         navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.ReplaceAll(listOf(ActivityHistoryArgs)) }
     }
 
-    private fun createFundsStuckState(result: SubmitResult.Partial): TransactionProgressState =
-        TransactionProgressState(
+    private fun createFundsStuckState(result: SubmitResult.Partial): TransactionProgressState {
+        val ownsDisplayedWallet = reportAccess.captureWallet()
+        return TransactionProgressState(
             onBack = ::onCloseClick,
             background = ERROR,
             title = stringRes(R.string.transaction_failedSend),
@@ -168,7 +150,11 @@ class TransactionProgressVM(
                 ButtonState(
                     text = stringRes(R.string.send_confirmation_multiple_trx_failure_copy_button),
                     onClick = {
-                        if (canUseOutcome()) copyToClipboard(value = result.txIds.joinToString())
+                        if (ownsDisplayedWallet() && canUseOutcome() &&
+                            navigationRouter.isForegroundAtEntry(sourceEntryId)
+                        ) {
+                            copyToClipboard(value = result.txIds.joinToString())
+                        }
                     },
                     style = ButtonStyle.TERTIARY,
                     icon = R.drawable.ic_copy
@@ -183,6 +169,7 @@ class TransactionProgressVM(
             transactionIds = result.txIds.map { stringRes(it) },
             showAppBar = true
         )
+    }
 
     private suspend fun createSendingState(proposal: TransactionProposal?) =
         TransactionProgressState(

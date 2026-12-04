@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 
 class SwapDetailVM(
@@ -74,9 +75,12 @@ class SwapDetailVM(
         }
     ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), false)
 
+    private val swapRead = getReloadableSwapQuote
+        .observe(args.depositAddress, args.accountKeyId)
+        .shareIn(viewModelScope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
+
     val state: StateFlow<SwapDetailState?> =
-        getReloadableSwapQuote
-            .observe(args.depositAddress, args.accountKeyId)
+        swapRead
             .combine(appAccess.grant, ::Pair)
             .map { (swapData, grant) ->
                 val displayed = swapData.displayedMetadata
@@ -230,7 +234,8 @@ class SwapDetailVM(
                 if (destinationAddress != null) {
                     {
                         if (!fundingInWallet.value && appAccess.permits(grant) &&
-                            navigationRouter.isForegroundAtEntry(sourceEntryId)
+                            navigationRouter.isForegroundAtEntry(sourceEntryId) &&
+                            swapRead.replayCache.lastOrNull() === swapData
                         ) {
                             copyToClipboard(destinationAddress)
                         }
