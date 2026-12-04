@@ -40,6 +40,7 @@ FUNDED_RECOVERY_PATHS = {
     '.private/test_hosted_fixture.py', '.private/test_core_instrumentation_pairing.py',
     '.private/quote_recovery.py', '.private/test_quote_recovery.py', '.private/test_packaging.py',
     '.private/RELEASE-WORKFLOW.md', '.private/core-coverage.md',
+    '.private/size_workflow_ui_scenario.py', '.private/hosted_quote_probe.py',
 }
 
 ARTIFACTS = {
@@ -175,7 +176,7 @@ def rerun_before_wallet(root, source, controller, run, latest_jobs, metadata, *,
     require(not any(row['name'] in ('hosted-core-receipt', 'hosted-upgrade-receipt')
                     or row['name'].startswith('release-attestation-') for row in artifacts),
             'Original attempt already has wallet or publication evidence')
-    outputs = dict(original_controller=original, quote_controller=original, quote_run=run['id'])
+    outputs = dict(original_controller=original)
     outputs['reuse_funded' if original_funded is not None else 'run_missing_core'] = 'true'
     if preclaim_run:
         outputs['previous_reservation'] = unused_reservation(root, source, controller, run_id, original,
@@ -190,9 +191,15 @@ def rerun_before_wallet(root, source, controller, run, latest_jobs, metadata, *,
     archives = {}
     for key, (name, job_name) in RERUN_PRODUCERS.items():
         match = [row for row in artifacts if row['name'] == name]
+        producers = [jobs.get(job_name) for jobs in jobs_by_attempt.values()]
+        if key == 'quote_receipt_id':
+            require(len(match) <= 1, 'Ambiguous retained quote receipt')
+            if not match or match[0]['expired'] is True or not any(
+                    job is not None and job['conclusion'] == 'success' for job in producers):
+                continue
         require(len(match) == 1, 'Expected one original artifact: ' + name)
         row = match[0]
-        verify_rerun_upload(row, (jobs.get(job_name) for jobs in jobs_by_attempt.values()))
+        verify_rerun_upload(row, producers)
         archives[key] = artifact(metadata, row['id'], name, run_id, original)
         outputs[key] = str(archives[key]['id'])
     if original_funded is not None:
@@ -203,8 +210,10 @@ def rerun_before_wallet(root, source, controller, run, latest_jobs, metadata, *,
             verify_rerun_upload(row, (jobs.get('build / hosted_core / prepare-direct')
                                       for jobs in jobs_by_attempt.values()))
             outputs['prepared_id'] = str(artifact(metadata, row['id'], row['name'], run_id, original)['id'])
-    if not signing:
-        validate_original_quotes(root, source, run, archives, metadata)
+    if 'quote_receipt_id' in archives:
+        outputs.update(quote_controller=original, quote_run=run['id'])
+        if not signing:
+            validate_original_quotes(root, source, run, archives, metadata)
     return outputs
 
 

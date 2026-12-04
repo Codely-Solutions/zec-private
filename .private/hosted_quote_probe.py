@@ -109,6 +109,15 @@ def stage_quote_apk(root, tag):
     path.unlink()
 
 
+def report_market_failures(session):
+    logs = session.adb('logcat', '-d', '-v', 'raw', '-t', '3000', timeout=15, check=False)
+    categories = re.findall(r'Independent market check: (timeout|rate limited|HTTP \d{3}|rejected response|'
+                            r'request failed \([A-Za-z0-9_$]+\)|market data failed comparison checks)',
+                            logs.stdout.decode(errors='replace'))
+    print('Market failure categories: ' + json.dumps(categories[-8:]), flush=True)
+    return categories
+
+
 def run(session, root, fixture):
     from emulator_session import SDK
     from quote_recovery import TRANSIENT_FAILURE
@@ -130,6 +139,10 @@ def run(session, root, fixture):
         diagnostics = root/'quote-stages.json'
         if diagnostics.is_file():
             print('Quote request stages: ' + diagnostics.read_text().strip(), flush=True)
+        try:
+            report_market_failures(session)
+        except (OSError, subprocess.SubprocessError) as error:
+            print('Market diagnostics unavailable: ' + type(error).__name__, flush=True)
         raise
     receipt = json.loads((root/'tor-ui-result.json').read_text())
     scenario = receipt['phase1Scenario']
@@ -142,11 +155,7 @@ def run(session, root, fixture):
                           tor_http_retries=scenario['torHttpRetries'],
                           tor_enabled=use_tor, funded=False)), flush=True)
     if scenario['independentComparisons'] == 0:
-        logs = session.adb('logcat', '-d', '-v', 'raw', '-t', '3000', timeout=15, check=False)
-        safe = re.findall(r'Independent market check: (timeout|rate limited|HTTP \d{3}|rejected response|'
-                          r'request failed \([A-Za-z0-9_$]+\)|market data failed comparison checks)',
-                          logs.stdout.decode(errors='replace'))
-        print('Market failure categories: ' + json.dumps(safe[-8:]), flush=True)
+        safe = report_market_failures(session)
     require(receipt['passed'] is True and min(receipt['quoteRequests'], receipt['quoteReviewsVerified'],
                                              receipt['dismissals']) >= 3
             and scenario['recipientNetworkMismatchBlocked'] is True and scenario['correctedWithoutLeavingForm'] is True,

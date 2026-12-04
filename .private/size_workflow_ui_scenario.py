@@ -34,6 +34,45 @@ def market_reference_state(labels):
     return None
 
 
+def inspect_market_reference(state, action, *, clock=time.monotonic):
+    deadline = clock() + 22
+    expansion_seconds = None
+    scrolls = 0
+    safe_labels = {'review quote', 'quote details', 'checking market price…', 'confirm', 'swap anyway',
+                   'market reference', 'reference difference', 'market comparison',
+                   'price check unavailable', 'no market reference for this asset'}
+    seen = set()
+    while True:
+        current = {node['text'].casefold() for node in state.get('nodes', []) if node.get('text')}
+        seen.update(current & safe_labels)
+        result = market_reference_state(current)
+        if result is not None:
+            return result
+        if clock() >= deadline:
+            break
+        on_review = 'review quote' in current or (
+            'quote details' in current and bool(current & {'confirm', 'swap anyway'})
+        )
+        if on_review and 'quote details' in current and expansion_seconds is None:
+            started = clock()
+            state = action('click_text', text='Quote details')
+            acknowledged = clock()
+            expansion_seconds = round(acknowledged - started, 1)
+            deadline = acknowledged + 22
+        elif on_review and scrolls < 3 and 'checking market price…' not in current:
+            scrolls += 1
+            try:
+                state = action('scroll')
+            except RuntimeError as error:
+                if str(error) != 'UI command failed: scroll IllegalStateException':
+                    raise
+                state = action('snapshot')
+        else:
+            state = action('snapshot')
+    raise RuntimeError(f'Quote market result unavailable to the UI test (expansion_seconds={expansion_seconds}, '
+                       f'scrolls={scrolls}, controls={sorted(seen)}, last_controls={sorted(current & safe_labels)})')
+
+
 def set_quote_tor_mode(use_tor, action, click, wait, back):
     def open_tor():
         # Advanced Settings is a scrollable list. The Tor button may be below the fold.
@@ -167,39 +206,6 @@ def run(root, stop, quote_stage_records, *, use_tor=True):
         action('back')
         return wait(next_text)
 
-    def inspect_market_reference(state):
-        deadline = time.monotonic() + 22
-        expanded = False
-        scrolls = 0
-        safe_labels = {'review quote', 'quote details', 'checking market price…', 'confirm', 'swap anyway',
-                       'market reference', 'reference difference', 'market comparison',
-                       'no market reference for this asset'}
-        seen = set()
-        while time.monotonic() < deadline:
-            current = labels(state)
-            seen.update(current & safe_labels)
-            result = market_reference_state(current)
-            if result is not None:
-                return result
-            if 'checking market price…' in current:
-                state = action('snapshot')
-            elif 'quote details' in current and not expanded:
-                state = action('click_text', text='Quote details')
-                expanded = True
-            elif scrolls < 2 and 'review quote' in current:
-                # Expansion can place the source and result below the current viewport.
-                scrolls += 1
-                try:
-                    state = action('scroll')
-                except RuntimeError as error:
-                    if str(error) != 'UI command failed: scroll IllegalStateException':
-                        raise
-                    state = action('snapshot')
-            else:
-                state = action('snapshot')
-        raise RuntimeError(f'Quote market result unavailable to the UI test (expanded={expanded}, '
-                           f'scrolls={scrolls}, controls={sorted(seen)})')
-
     try:
         wait('Create New Wallet')
         click('Restore Existing Wallet','Seed Recovery Phrase')
@@ -288,7 +294,7 @@ def run(root, stop, quote_stage_records, *, use_tor=True):
                 state=action('snapshot')
             if not (labels(state) & {'confirm', 'swap anyway'}):
                 raise RuntimeError('Quote review action did not become available')
-            reference = inspect_market_reference(state)
+            reference = inspect_market_reference(state, action)
             independent_comparisons += reference in ('compared', 'warning')
             reference_states.append(reference)
             action('back')

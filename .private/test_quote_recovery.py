@@ -17,7 +17,8 @@ from quote_recovery import (
     same_controller_retry, unused_reservation, verify_delta,
 )
 from size_workflow_ui_scenario import (
-    market_reference_state, quote_footer, quote_footer_needs_scroll, set_quote_tor_mode, tor_http_failure,
+    inspect_market_reference, market_reference_state, quote_footer, quote_footer_needs_scroll, set_quote_tor_mode,
+    tor_http_failure,
 )
 from tor_resident_ui_driver import quote_stage_records
 
@@ -137,7 +138,9 @@ class QuoteRecoveryTests(unittest.TestCase):
             'funded-success': None, 'funded-failure': None, 'funded-signing': None, 'funded-prepared': None,
             'success-after-build-failure': None,
             'success-without-build-failure': 'did not recover a failed original APK producer',
-            'success-without-quote': 'Expected one original artifact: hosted-quote-receipt',
+            'success-without-quote': None, 'funded-failed-quote': None, 'expired-quote': None,
+            'ambiguous-quote': 'Ambiguous retained quote receipt',
+            'wrong-quote-upload': 'one successful producer upload',
             'success-with-reservation': 'protected funding reservation',
             'funded-downgrade': 'retain the original funded evidence and fixture',
             'funded-other-fixture': 'retain the original funded evidence and fixture',
@@ -158,6 +161,17 @@ class QuoteRecoveryTests(unittest.TestCase):
                 first.append(job('testnet_apk / testnet', 1, 'failure'))
             if scenario == 'success-without-quote':
                 artifacts.pop()
+            if scenario == 'expired-quote':
+                artifacts[-1]['expired'] = True
+            if scenario == 'funded-failed-quote':
+                name = RERUN_PRODUCERS['quote_receipt_id'][1]
+                for row in first + second:
+                    if row['name'] == name:
+                        row['conclusion'] = 'failure'
+            if scenario == 'ambiguous-quote':
+                artifacts.append(dict(artifacts[-1], id=15))
+            if scenario == 'wrong-quote-upload':
+                artifacts[-1]['created_at'] = '2026-11-27T19:00:04Z'
             if scenario == 'success-with-reservation':
                 claims = [dict(ref='refs/heads/testnet-claims/release-42')]
             if scenario in ('claim', 'repeated-link', 'funded-signing-reservation'):
@@ -222,6 +236,10 @@ class QuoteRecoveryTests(unittest.TestCase):
                     result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run=preclaim, signing=signing)
                     expected = dict(original_controller=OLD, quote_controller=OLD,
                                     quote_run=7, production_id='10', core_id='11', quote_id='12', quote_receipt_id='13')
+                    refresh_quote = scenario in ('success-without-quote', 'funded-failed-quote', 'expired-quote')
+                    if refresh_quote:
+                        for key in ('quote_controller', 'quote_run', 'quote_receipt_id'):
+                            expected.pop(key)
                     expected['reuse_funded' if funded else 'run_missing_core'] = 'true'
                     if scenario == 'funded-prepared':
                         expected['prepared_id'] = '14'
@@ -230,10 +248,41 @@ class QuoteRecoveryTests(unittest.TestCase):
                         reservation.assert_called_once_with(Path('.'), SOURCE, MAIN, '7', OLD, '8', metadata)
                     self.assertEqual(result, expected)
                     check.assert_called_once_with(Path('.'), SOURCE, OLD, MAIN, **({'funded': True} if funded else {}))
-                    if signing:
+                    if signing or refresh_quote:
                         validate.assert_not_called()
                     else:
                         validate.assert_called_once_with(quote, 'fixture-fingerprint', use_tor=False)
+
+    def test_market_row_is_checked_after_slow_expansion_and_title_leaves_snapshot(self):
+        def screen(*controls):
+            return {'nodes': [{'text': text} for text in controls]}
+
+        for result, expected in (('2.15% less value', 'compared'), ('Price check unavailable', 'unavailable')):
+            with self.subTest(result=result):
+                now = 0
+                commands = []
+
+                def action(kind, *, text=None):
+                    nonlocal now
+                    commands.append((kind, text))
+                    if kind == 'click_text':
+                        now += 23
+                        return screen('Quote details', 'Confirm')
+                    self.assertEqual(kind, 'scroll')
+                    now += 1
+                    return screen('Market comparison', result, 'Confirm')
+
+                self.assertEqual(inspect_market_reference(screen('Review Quote', 'Quote details', 'Confirm'),
+                                                          action, clock=lambda: now), expected)
+                self.assertEqual(commands, [('click_text', 'Quote details'), ('scroll', None)])
+
+    def test_market_row_must_be_observed_on_the_quote_review(self):
+        start = {'nodes': [{'text': 'Review Quote'}, {'text': 'Quote details'}, {'text': 'Confirm'}]}
+        action = Mock(return_value={'nodes': [{'text': 'Get a quote'}, {'text': 'irrelevant data'}]})
+        with self.assertRaisesRegex(RuntimeError, r'\blast_controls=\[\]') as failure:
+            inspect_market_reference(start, action, clock=iter((0, 0, 0, 1, 2, 24)).__next__)
+        self.assertNotIn('irrelevant data', str(failure.exception))
+        self.assertEqual([call.args for call in action.call_args_list], [('click_text',), ('snapshot',)])
 
     def test_market_result_requires_visible_reference_or_warning(self):
         self.assertIsNone(market_reference_state({'quote details', 'market reference'}))
