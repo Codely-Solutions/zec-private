@@ -13,6 +13,7 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.MissingKeystoneSigningPreparation
 import co.electriccoin.zcash.ui.common.repository.ParsePCZTException
 import co.electriccoin.zcash.ui.common.usecase.InvalidKeystonePCZTQRException
+import co.electriccoin.zcash.ui.common.usecase.KeystoneScanAdmission
 import co.electriccoin.zcash.ui.common.usecase.ParseKeystonePCZTUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.error.ErrorArgs
@@ -21,7 +22,10 @@ import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 import co.electriccoin.zcash.ui.screen.scankeystone.ScanKeystonePCZTRequest
 import co.electriccoin.zcash.ui.screen.scankeystone.model.ScanKeystoneState
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -35,6 +39,10 @@ internal class ScanKeystonePCZTViewModel(
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val lostPreparation = MutableStateFlow(false)
+    private val acceptedSignature = MutableStateFlow(false)
+    val isSubmitting = acceptedSignature.asStateFlow()
+
+    fun canLeave() = !acceptedSignature.value
 
     fun canScan(args: ScanKeystonePCZTRequest) = !lostPreparation.value &&
         repository.signingPreparationId() == args.preparationId
@@ -52,46 +60,74 @@ internal class ScanKeystonePCZTViewModel(
             )
         )
 
-    fun onScanned(result: String, args: ScanKeystonePCZTRequest): Job {
-        val permits = captureScan(args)
-        return viewModelScope.launch {
-            if (!permits()) return@launch
-            try {
-                val scanResult = if (sourceEntryId == null) {
-                    parseKeystonePCZT(result, args.preparationId)
-                } else {
-                    parseKeystonePCZT.scanFrom(result, args.preparationId, sourceEntryId, permits)
-                }
-                state.update { it.copy(progress = scanResult.progress) }
-            } catch (e: KeystoneFirmwareBelowMinimumException) {
-                // MOB-1510: the QR decoded fine but the device firmware is too old — replace the
-                // scan screen with the firmware-update sheet so closing it lands back on the sign
-                // screen instead of the camera instantly re-scanning the same rejected QR.
-                navigateToError(ErrorArgs.KeystoneFirmwareUpdateRequired(e)) { route ->
-                    stageResultFrom(sourceEntryId, permits) {
-                        NavigationCommand.Replace(listOf(route))
+    init {
+        if (sourceEntryId != null) {
+            viewModelScope.launch {
+                navigationRouter?.activeEntry
+                    ?.map { entry -> entry?.takeIf { it.id == sourceEntryId && it.hostResumed }?.foregroundActivation }
+                    ?.distinctUntilChanged()
+                    ?.collect {
+                        if (canLeave()) {
+                            state.update { it.copy(progress = null) }
+                            validationState.value = ScanValidationState.NONE
+                        }
                     }
-                }
-            } catch (_: InvalidKeystonePCZTQRException) {
-                validationState.update { ScanValidationState.INVALID }
-            } catch (_: ParsePCZTException) {
-                validationState.update { ScanValidationState.INVALID }
-            } catch (_: MissingKeystoneSigningPreparation) {
-                lostPreparation.value = true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // do nothing
             }
         }
     }
 
-    private fun captureScan(args: ScanKeystonePCZTRequest): () -> Boolean {
-        if (sourceEntryId == null) return { canScan(args) }
-        val entry = navigationRouter?.activeEntry?.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
-        return {
-            entry != null && canScan(args) &&
-                navigationRouter.isAtActivation(entry, continuousForeground = true)
+    fun onScanned(result: String, args: ScanKeystonePCZTRequest): Job {
+        val origin = navigationRouter?.activeEntry?.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
+        val ownsVisit = {
+            sourceEntryId == null ||
+                (origin != null && navigationRouter.isAtActivation(origin, continuousForeground = true))
+        }
+        val permits = { ownsVisit() && canLeave() && canScan(args) }
+        return viewModelScope.launch {
+            if (permits()) scan(result, args, origin?.foregroundActivation, ownsVisit, permits)
+        }
+    }
+
+    private suspend fun scan(
+        result: String,
+        args: ScanKeystonePCZTRequest,
+        foregroundActivation: Long?,
+        ownsVisit: () -> Boolean,
+        permits: () -> Boolean,
+    ) {
+        try {
+            val scanResult = if (sourceEntryId == null) {
+                parseKeystonePCZT(result, args.preparationId)
+            } else {
+                val admission = KeystoneScanAdmission(
+                    sourceEntryId = sourceEntryId,
+                    decoderSessionId = "${args.preparationId}:$sourceEntryId:$foregroundActivation",
+                    permits = permits,
+                    afterSubmission = { acceptedSignature.value = true },
+                )
+                parseKeystonePCZT.scanFrom(result, args.preparationId, admission)
+            }
+            if (ownsVisit()) state.update { it.copy(progress = scanResult.progress) }
+        } catch (e: KeystoneFirmwareBelowMinimumException) {
+            if (!permits()) return
+            // MOB-1510: the QR decoded fine but the device firmware is too old — replace the
+            // scan screen with the firmware-update sheet so closing it lands back on the sign
+            // screen instead of the camera instantly re-scanning the same rejected QR.
+            navigateToError(ErrorArgs.KeystoneFirmwareUpdateRequired(e)) { route ->
+                stageResultFrom(sourceEntryId, permits) {
+                    NavigationCommand.Replace(listOf(route))
+                }
+            }
+        } catch (_: InvalidKeystonePCZTQRException) {
+            if (permits()) validationState.value = ScanValidationState.INVALID
+        } catch (_: ParsePCZTException) {
+            if (permits()) validationState.value = ScanValidationState.INVALID
+        } catch (_: MissingKeystoneSigningPreparation) {
+            if (ownsVisit()) lostPreparation.value = true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // do nothing
         }
     }
 

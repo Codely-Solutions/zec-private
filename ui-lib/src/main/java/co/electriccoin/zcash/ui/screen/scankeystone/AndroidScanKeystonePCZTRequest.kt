@@ -34,7 +34,7 @@ internal fun WrapScanKeystonePCZTRequest(args: ScanKeystonePCZTRequest, sourceEn
     val scope = rememberCoroutineScope()
     val viewModel = koinViewModel<ScanKeystonePCZTViewModel> { parametersOf(sourceEntryId) }
     KeystoneSignatureScanner(args, viewModel, synchronizer != null) {
-        scope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
+        scope.launch { navigationRouter.commitFrom(sourceEntryId, viewModel::canLeave) { NavigationCommand.Back } }
     }
 }
 
@@ -53,9 +53,12 @@ internal fun KeystoneSignatureScanner(
     val canScan by remember(viewModel, args) { viewModel.observeCanScan(args) }
         .collectAsStateWithLifecycle(initialValue = viewModel.canScan(args))
 
+    val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
     BackHandler(onBack = goBack)
 
-    if (!canScan) {
+    if (isSubmitting) {
+        CircularScreenProgressIndicator()
+    } else if (!canScan) {
         UnavailableWalletAction(
             screenTitle = stringRes(R.string.keystone_signWith_signTransaction),
             title = stringRes(R.string.private_keystone_unavailable_title),

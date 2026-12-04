@@ -311,7 +311,8 @@ class ViewOnlySpendGuardTest {
             NavigateToSendUseCase(
                 navigationRouter,
                 mockk(relaxed = true),
-                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError)
+                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError),
+                accountDataSource,
             )()
             NavigateToNearPayUseCase(
                 swapRepository,

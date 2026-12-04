@@ -48,6 +48,7 @@ import co.electriccoin.zcash.ui.screen.scan.thirdparty.AndroidThirdPartyScan
 import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 import kotlinx.coroutines.flow.first
 import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
 import org.koin.compose.koinInject
 
 fun NavGraphBuilder.onboardingNavGraph(
@@ -110,7 +111,7 @@ fun NavGraphBuilder.onboardingNavGraph(
 }
 
 private fun NavGraphBuilder.restoreScreens(appAccess: State<() -> Boolean>) {
-    composable<RestoreSeedArgs> { RestoreSeedScreen() }
+    composable<RestoreSeedArgs> { RestoreSeedScreen(it.id) }
     composable<RestoreHeight> { entry ->
         val args = entry.toRoute<RestoreHeight>()
         WithRestoreSession(entry, args.sessionId) { seedEntry ->
@@ -125,7 +126,7 @@ private fun NavGraphBuilder.restoreScreens(appAccess: State<() -> Boolean>) {
         val args = entry.toRoute<RestoreEstimationArgs>()
         WithRestoreSession(entry, args.sessionId) { RestoreEstimationScreen(args, entry.id) }
     }
-    dialogComposable<SeedInfo> { AndroidSeedInfo() }
+    dialogComposable<SeedInfo> { AndroidSeedInfo(it.id) }
     dialogComposable<RestoreTorArgs> { entry ->
         val args = entry.toRoute<RestoreTorArgs>()
         WithRestoreSession(entry, args.sessionId) { seedEntry ->
@@ -155,7 +156,9 @@ private fun WithRestoreSession(
 ) {
     val navController = LocalNavController.current
     val owner = navController.previousRestoreSeedEntry()
-    val seedEntry = owner?.let { koinViewModel<RestoreSeedVM>(viewModelStoreOwner = it) }
+    val seedEntry = owner?.let {
+        koinViewModel<RestoreSeedVM>(viewModelStoreOwner = it) { parametersOf(it.id) }
+    }
     if (seedEntry?.restoreSession?.resolve(sessionId) != null) {
         content(seedEntry)
     } else {

@@ -83,6 +83,7 @@ private fun useCase(
 ) = NavigateToSendUseCase(
     navigationRouter = router,
     exchangeRateRepository = repo,
+    accounts = mockk(),
     rejectIfSelectedAccountCannotSpend =
         RejectIfSelectedAccountCannotSpendUseCase(
             accountDataSource =

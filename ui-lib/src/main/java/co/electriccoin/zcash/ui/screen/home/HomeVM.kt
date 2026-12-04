@@ -7,6 +7,8 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureWalletScreenAction
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtActivation
@@ -91,6 +93,7 @@ class HomeVM(
     walletSnapshotDataSource: WalletSnapshotDataSource,
     getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
     private val sourceEntryId: String? = null,
+    private val appAccess: AppAccessSession = AppAccessSession(),
 ) : ViewModel() {
     override fun onCleared() {
         navigationRouter.discardResultFrom(sourceEntryId)
@@ -386,9 +389,15 @@ class HomeVM(
         onSwapButtonClick = viewModelScope.launch { navigateToSwap() }
     }
 
-    private fun onSendButtonClick() = viewModelScope.launch { navigateToSend() }
+    private fun onSendButtonClick() = openFundingEntry(navigateToSend::invoke)
 
-    private fun onReceiveButtonClick() = viewModelScope.launch { navigateToReceive() }
+    private fun onReceiveButtonClick() = openFundingEntry(navigateToReceive::invoke)
+
+    private fun openFundingEntry(open: suspend (String?, () -> Boolean) -> Unit) {
+        val permits = if (sourceEntryId == null) ({ true }) else
+            navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: return
+        viewModelScope.launch { open(sourceEntryId, permits) }
+    }
 
     private fun onPayButtonClick() {
         if (onPayButtonClickJob?.isActive == true) return

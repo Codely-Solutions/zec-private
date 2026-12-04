@@ -38,7 +38,7 @@ internal fun AndroidHome(sourceEntryId: String) {
             )
         }
     val homeVM = koinViewModel<HomeVM> { parametersOf(sourceEntryId) }
-    val activityWidgetVM = koinViewModel<ActivityWidgetVM>()
+    val activityWidgetVM = koinViewModel<ActivityWidgetVM> { parametersOf(sourceEntryId) }
     val appBarState by topAppBarVM.state.collectAsStateWithLifecycle()
     val balanceState by balanceWidgetVM.state.collectAsStateWithLifecycle()
     val state by homeVM.state.collectAsStateWithLifecycle()

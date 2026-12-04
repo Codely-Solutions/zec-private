@@ -5,7 +5,9 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.bip39.Mnemonics
 import cash.z.ecc.android.sdk.model.SeedPhrase
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
@@ -44,6 +46,7 @@ class RestoreSeedVM(
     private val readClipboardText: ReadClipboardTextUseCase,
     private val clearClipboard: ClearClipboardUseCase,
     private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
+    private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val pasteError = MutableStateFlow(false)
     private val setupGeneration = walletWriteAccess.setupVersion.value
@@ -148,8 +151,9 @@ class RestoreSeedVM(
                         }
             ),
         onBack = {
-            clearSeed()
-            navigationRouter.back()
+            viewModelScope.launch {
+                if (navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) clearSeed()
+            }
         },
         pasteButton =
             ButtonState(
@@ -161,7 +165,11 @@ class RestoreSeedVM(
             IconButtonState(
                 icon = R.drawable.ic_help,
                 contentDescription = stringRes(DesignR.string.accessibility_recovery_phrase_help),
-                onClick = { navigationRouter.forward(SeedInfo) }
+                onClick = {
+                    viewModelScope.launch {
+                        navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(SeedInfo)) }
+                    }
+                }
             ),
         nextButton =
             ButtonState(
@@ -188,11 +196,18 @@ class RestoreSeedVM(
     private fun onNextClicked() {
         viewModelScope.launch {
             if (pasteError.value || !ownsWalletSetup) return@launch
-            val seed = validSeed.first() ?: return@launch
-            if (!ownsWalletSetup) return@launch
-            navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
+            val input = enteredWords
+            val seed = validateSeed(input) ?: return@launch
+            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
+                ownsWalletSetup && !pasteError.value && enteredWords == input
+            }) {
+                NavigationCommand.Forward(listOf(RestoreHeight(restoreSession.start(seed))))
+            }
         }
     }
+
+    private val enteredWords: List<String>
+        get() = seedWords.value.map { it.innerState.value.trim() }
 
     private fun onValueChange(
         index: Int,

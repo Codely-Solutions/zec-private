@@ -7,10 +7,16 @@ class NavigateToRequestShieldedUseCase(
     private val accountDataSource: AccountDataSource,
     private val navigateToRequestZec: NavigateToRequestZecUseCase,
 ) {
-    suspend operator fun invoke(requestNewAddress: Boolean = true) {
-        if (requestNewAddress) {
-            accountDataSource.requestNextShieldedAddress()
+    suspend operator fun invoke(
+        requestNewAddress: Boolean = true,
+        sourceEntryId: String? = null,
+        canNavigate: () -> Boolean = { true },
+    ) {
+        if (!canNavigate()) return
+        val canUseAccount = accountDataSource.captureFundingAccount(sourceEntryId)
+        if (requestNewAddress) accountDataSource.requestNextShieldedAddress()
+        navigateToRequestZec.openFrom(sourceEntryId, ReceiveAddressType.Unified.ordinal) {
+            canNavigate() && canUseAccount()
         }
-        navigateToRequestZec(ReceiveAddressType.Unified.ordinal)
     }
 }

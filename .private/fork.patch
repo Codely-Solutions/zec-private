@@ -53542,7 +53542,7 @@ index 11ab4c65f..ff8df4c9b 100644
 -            .open(activity)
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt
-index 36840dcc5..da455a6b8 100644
+index 36840dcc5..d2a958358 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt
 @@ -3,0 +4,9 @@ import androidx.activity.ComponentActivity
@@ -53567,22 +53567,23 @@ index 36840dcc5..da455a6b8 100644
 +import co.electriccoin.zcash.ui.design.util.LocalNavController
 @@ -30,0 +44 @@ import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedScreen
 +import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
-@@ -34,0 +49,3 @@ import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
+@@ -34,0 +49,4 @@ import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 +import kotlinx.coroutines.flow.first
 +import org.koin.androidx.compose.koinViewModel
++import org.koin.core.parameter.parametersOf
 +import org.koin.compose.koinInject
-@@ -39 +56,2 @@ fun NavGraphBuilder.onboardingNavGraph(
+@@ -39 +57,2 @@ fun NavGraphBuilder.onboardingNavGraph(
 -    walletViewModel: WalletViewModel
 +    walletViewModel: WalletViewModel,
 +    appAccess: State<() -> Boolean>,
-@@ -44 +62,5 @@ fun NavGraphBuilder.onboardingNavGraph(
+@@ -44 +63,5 @@ fun NavGraphBuilder.onboardingNavGraph(
 -        composable<Onboarding> {
 +        composable<Onboarding> { entry ->
 +            val initialization by walletViewModel.walletInitialization.collectAsStateWithLifecycle()
 +            val currentEntry by LocalNavController.current.currentBackStackEntryAsState()
 +            val lifecycleState by entry.lifecycle.currentStateFlow.collectAsState()
 +            val canStart = setupActionAdmission(entry, appAccess.value)
-@@ -46,2 +68,7 @@ fun NavGraphBuilder.onboardingNavGraph(
+@@ -46,2 +69,7 @@ fun NavGraphBuilder.onboardingNavGraph(
 -                onImportWallet = {
 -                    if (FirebaseTestLabUtil.isFirebaseTestLab(activity.applicationContext)) {
 +                initialization = initialization,
@@ -53592,16 +53593,16 @@ index 36840dcc5..da455a6b8 100644
 +                onImportWallet = importWallet@{
 +                    if (!canStart()) return@importWallet
 +                    if (VersionInfo.testLabFixturesEnabled(activity)) {
-@@ -59,2 +86,3 @@ fun NavGraphBuilder.onboardingNavGraph(
+@@ -59,2 +87,3 @@ fun NavGraphBuilder.onboardingNavGraph(
 -                onCreateWallet = {
 -                    if (FirebaseTestLabUtil.isFirebaseTestLab(activity.applicationContext)) {
 +                onCreateWallet = createWallet@{
 +                    if (!canStart()) return@createWallet
 +                    if (VersionInfo.testLabFixturesEnabled(activity)) {
-@@ -72 +100 @@ fun NavGraphBuilder.onboardingNavGraph(
+@@ -72 +101 @@ fun NavGraphBuilder.onboardingNavGraph(
 -                        walletViewModel.createNewWallet()
 +                        walletViewModel.createNewWallet(canStart)
-@@ -77,9 +105,77 @@ fun NavGraphBuilder.onboardingNavGraph(
+@@ -77,9 +106,79 @@ fun NavGraphBuilder.onboardingNavGraph(
 -        composable<RestoreSeedArgs> { RestoreSeedScreen() }
 -        composable<RestoreHeight> { AndroidRestoreHeight(it.toRoute()) }
 -        composable<RestoreDateArgs> { RestoreDateScreen(it.toRoute()) }
@@ -53619,7 +53620,7 @@ index 36840dcc5..da455a6b8 100644
 +}
 +
 +private fun NavGraphBuilder.restoreScreens(appAccess: State<() -> Boolean>) {
-+    composable<RestoreSeedArgs> { RestoreSeedScreen() }
++    composable<RestoreSeedArgs> { RestoreSeedScreen(it.id) }
 +    composable<RestoreHeight> { entry ->
 +        val args = entry.toRoute<RestoreHeight>()
 +        WithRestoreSession(entry, args.sessionId) { seedEntry ->
@@ -53634,7 +53635,7 @@ index 36840dcc5..da455a6b8 100644
 +        val args = entry.toRoute<RestoreEstimationArgs>()
 +        WithRestoreSession(entry, args.sessionId) { RestoreEstimationScreen(args, entry.id) }
 +    }
-+    dialogComposable<SeedInfo> { AndroidSeedInfo() }
++    dialogComposable<SeedInfo> { AndroidSeedInfo(it.id) }
 +    dialogComposable<RestoreTorArgs> { entry ->
 +        val args = entry.toRoute<RestoreTorArgs>()
 +        WithRestoreSession(entry, args.sessionId) { seedEntry ->
@@ -53664,7 +53665,9 @@ index 36840dcc5..da455a6b8 100644
 +) {
 +    val navController = LocalNavController.current
 +    val owner = navController.previousRestoreSeedEntry()
-+    val seedEntry = owner?.let { koinViewModel<RestoreSeedVM>(viewModelStoreOwner = it) }
++    val seedEntry = owner?.let {
++        koinViewModel<RestoreSeedVM>(viewModelStoreOwner = it) { parametersOf(it.id) }
++    }
 +    if (seedEntry?.restoreSession?.resolve(sessionId) != null) {
 +        content(seedEntry)
 +    } else {
@@ -54044,7 +54047,7 @@ index a93926c57..b4341525b 100644
 +)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..c9c384f7e 100644
+index 4b540bea1..d4559d8c4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -47,9 +46,0 @@ import co.electriccoin.zcash.ui.screen.colorpicker.ColorPickerScreen
@@ -54160,10 +54163,12 @@ index 4b540bea1..c9c384f7e 100644
 @@ -332 +308 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<Send> { WrapSend(it.toRoute()) }
 +        composable<Send> { WrapSend(it.toRoute(), it.id) }
-@@ -336,3 +312,3 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -335,4 +311,4 @@ fun NavGraphBuilder.walletNavGraph(
+-        dialogComposable<SeedInfo> { AndroidSeedInfo() }
 -        composable<WalletBackupDetail> { AndroidWalletBackupDetail(it.toRoute()) }
 -        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo() }
 -        dialogComposable<ShieldFundsInfo> { AndroidShieldFundsInfo() }
++        dialogComposable<SeedInfo> { AndroidSeedInfo(it.id) }
 +        composable<WalletBackupDetail> { AndroidWalletBackupDetail(it.toRoute(), it.id) }
 +        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo(it.id) }
 +        dialogComposable<ShieldFundsInfo> { AndroidShieldFundsInfo(it.id) }
@@ -69689,6 +69694,31 @@ index f70fd5535..000000000
 -        }
 -    }
 -}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt
+index 4ba3d6781..e9437fc75 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToReceiveUseCase.kt
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -3,0 +5 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.commitFrom
+@@ -11 +13,3 @@ class NavigateToReceiveUseCase(
+-    suspend operator fun invoke() {
++    suspend operator fun invoke(sourceEntryId: String? = null, canNavigate: () -> Boolean = { true }) {
++        if (!canNavigate()) return
++        val canUseAccount = accountDataSource.captureFundingAccount(sourceEntryId)
+@@ -13 +17,3 @@ class NavigateToReceiveUseCase(
+-        navigationRouter.forward(ReceiveArgs)
++        navigationRouter.commitFrom(sourceEntryId, { canNavigate() && canUseAccount() }) {
++            NavigationCommand.Forward(listOf(ReceiveArgs))
++        }
+@@ -15,0 +22,6 @@ class NavigateToReceiveUseCase(
++
++internal fun AccountDataSource.captureFundingAccount(sourceEntryId: String?): () -> Boolean {
++    if (sourceEntryId == null) return { true }
++    val origin = allAccounts.value?.firstOrNull { it.isSelected }?.sdkAccount?.accountUuid
++    return { origin == null || allAccounts.value?.firstOrNull { it.isSelected }?.sdkAccount?.accountUuid == origin }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRedeemGiftCardUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRedeemGiftCardUseCase.kt
 index 337602656..d5c7beba7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRedeemGiftCardUseCase.kt
@@ -69737,6 +69767,44 @@ index 337602656..d5c7beba7 100644
 -            navigationRouter.forward(ScanGiftCardArgs(isFromExternalLink = true))
 -        }
 -    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestShieldedUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestShieldedUseCase.kt
+index 215fbe03c..b674e35a6 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestShieldedUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestShieldedUseCase.kt
+@@ -10,3 +10,10 @@ class NavigateToRequestShieldedUseCase(
+-    suspend operator fun invoke(requestNewAddress: Boolean = true) {
+-        if (requestNewAddress) {
+-            accountDataSource.requestNextShieldedAddress()
++    suspend operator fun invoke(
++        requestNewAddress: Boolean = true,
++        sourceEntryId: String? = null,
++        canNavigate: () -> Boolean = { true },
++    ) {
++        if (!canNavigate()) return
++        val canUseAccount = accountDataSource.captureFundingAccount(sourceEntryId)
++        if (requestNewAddress) accountDataSource.requestNextShieldedAddress()
++        navigateToRequestZec.openFrom(sourceEntryId, ReceiveAddressType.Unified.ordinal) {
++            canNavigate() && canUseAccount()
+@@ -14 +20,0 @@ class NavigateToRequestShieldedUseCase(
+-        navigateToRequestZec(ReceiveAddressType.Unified.ordinal)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt
+index db2346d13..e8b124fa5 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToRequestZecUseCase.kt
+@@ -3,0 +4 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -4,0 +6 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.commitFrom
+@@ -23,0 +26,9 @@ class NavigateToRequestZecUseCase(
++    internal suspend fun openFrom(sourceEntryId: String?, addressTypeOrdinal: Int, permits: () -> Boolean) {
++        navigationRouter.commitFrom(sourceEntryId, permits) { NavigationCommand.Forward(routes(addressTypeOrdinal)) }
++    }
++
++    private fun routes(addressTypeOrdinal: Int): List<Any> {
++        val args = RequestArgs(addressTypeOrdinal)
++        return if (hasExchangeRateError()) listOf(args, ExchangeRateUnavailableArgs) else listOf(args)
++    }
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToScanGenericAddressUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToScanGenericAddressUseCase.kt
 index 3a33ec79d..51a008aba 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToScanGenericAddressUseCase.kt
@@ -69948,6 +70016,33 @@ index e18b24ada..04235bb77 100644
 +            NavigationCommand.Forward(listOf(SelectABRecipientArgs(sendEntryId)))
 @@ -33 +14,0 @@ class NavigateToSelectRecipientUseCase(
 -    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCase.kt
+index 8a2daaeb1..1741a7584 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCase.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCase.kt
+@@ -3,0 +4 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -4,0 +6,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.commitFrom
++import co.electriccoin.zcash.ui.forwardFrom
++import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+@@ -13,0 +18 @@ class NavigateToSendUseCase(
++    private val accounts: AccountDataSource,
+@@ -19,6 +24,8 @@ class NavigateToSendUseCase(
+-    suspend operator fun invoke() {
+-        if (rejectIfSelectedAccountCannotSpend()) return
+-        if (hasExchangeRateError()) {
+-            navigationRouter.forward(Send(), ExchangeRateUnavailableArgs)
+-        } else {
+-            navigationRouter.forward(Send())
++    suspend operator fun invoke(sourceEntryId: String? = null, canNavigate: () -> Boolean = { true }) {
++        if (!canNavigate()) return
++        val canUseAccount = accounts.captureFundingAccount(sourceEntryId)
++        val permits = { canNavigate() && canUseAccount() }
++        if (rejectIfSelectedAccountCannotSpend { route -> forwardFrom(sourceEntryId, permits) { route } }) return
++        navigationRouter.commitFrom(sourceEntryId, permits) {
++            val routes = if (hasExchangeRateError()) listOf(Send(), ExchangeRateUnavailableArgs) else listOf(Send())
++            NavigationCommand.Forward(routes)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCase.kt
 index 80a163cdc..c45553fa7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapAssetPickerUseCase.kt
@@ -70838,35 +70933,50 @@ index 069fb5728..f4f4b066f 100644
 +        isExchangeRateEnabledStorageProvider.store(optIn, fiatCurrency)
 +        navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystonePCZTUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystonePCZTUseCase.kt
-index 6600cf554..749b3d69c 100644
+index 6600cf554..27f6c1212 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystonePCZTUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystonePCZTUseCase.kt
-@@ -19,3 +19,14 @@ class ParseKeystonePCZTUseCase(
+@@ -8,0 +9 @@ import com.sparrowwallet.hummingbird.UR
++import kotlinx.coroutines.CancellationException
+@@ -19,3 +20,14 @@ class ParseKeystonePCZTUseCase(
 -    override suspend fun onSuccess(ur: UR) {
 -        keystoneProposalRepository.parsePCZT(ur)
 -        submitKSProposal()
 +    override suspend fun onSuccess(ur: UR, scanSessionId: String?) =
-+        submit(ur, checkNotNull(scanSessionId), sourceEntryId = null) { true }
++        submit(ur, checkNotNull(scanSessionId), admission = null)
 +
-+    internal suspend fun scanFrom(
-+        result: String,
-+        preparationId: String,
-+        sourceEntryId: String,
-+        permits: () -> Boolean,
-+    ) = invoke(result, preparationId) { ur -> submit(ur, preparationId, sourceEntryId, permits) }
-+
-+    private suspend fun submit(ur: UR, preparationId: String, sourceEntryId: String?, permits: () -> Boolean) {
-+        keystoneProposalRepository.acceptPCZT(ur, preparationId, permits) { proposal, reviewedQuote ->
-+            submitKSProposal(proposal, preparationId, sourceEntryId, reviewedQuote)
++    internal suspend fun scanFrom(result: String, preparationId: String, admission: KeystoneScanAdmission) =
++        invoke(result, admission.decoderSessionId, permitsFrame = admission.permits) { ur ->
++            submit(ur, preparationId, admission)
 +        }
-@@ -36 +47,2 @@ abstract class BaseKeystoneScanner(
++
++    private suspend fun submit(ur: UR, preparationId: String, admission: KeystoneScanAdmission?) {
++        val permits = admission?.permits ?: { true }
++        keystoneProposalRepository.acceptPCZT(ur, preparationId, permits) { proposal, reviewedQuote ->
++            submitKSProposal(proposal, preparationId, admission?.sourceEntryId, reviewedQuote)
++            admission?.afterSubmission?.invoke()
++        }
+@@ -24,0 +37,7 @@ class ParseKeystonePCZTUseCase(
++internal class KeystoneScanAdmission(
++    val sourceEntryId: String,
++    val decoderSessionId: String,
++    val permits: () -> Boolean,
++    val afterSubmission: () -> Unit,
++)
++
+@@ -36 +55,3 @@ abstract class BaseKeystoneScanner(
 -        scanSessionId: String? = null
 +        scanSessionId: String? = null,
++        permitsFrame: () -> Boolean = { true },
 +        handleComplete: (suspend (UR) -> Unit)? = null,
-@@ -52 +64 @@ abstract class BaseKeystoneScanner(
+@@ -38,0 +60 @@ abstract class BaseKeystoneScanner(
++            if (!permitsFrame()) throw CancellationException("The scanner visit ended before decoding.")
+@@ -44,0 +67 @@ abstract class BaseKeystoneScanner(
++                if (!permitsFrame()) throw CancellationException("The scanner visit ended during decoding.")
+@@ -52 +75 @@ abstract class BaseKeystoneScanner(
 -                            onSuccess(ur)
 +                            handleComplete?.invoke(ur) ?: onSuccess(ur, scanSessionId)
-@@ -83 +95 @@ abstract class BaseKeystoneScanner(
+@@ -83 +106 @@ abstract class BaseKeystoneScanner(
 -    abstract suspend fun onSuccess(ur: UR)
 +    protected abstract suspend fun onSuccess(ur: UR, scanSessionId: String?)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneSignInRequestUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ParseKeystoneSignInRequestUseCase.kt
@@ -81189,7 +81299,7 @@ index c7a9b6193..000000000
 -        }
 -}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/AndroidHome.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/AndroidHome.kt
-index 627591300..df18298ff 100644
+index 627591300..277c1916e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/AndroidHome.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/AndroidHome.kt
 @@ -4,0 +5,6 @@ package co.electriccoin.zcash.ui.screen.home
@@ -81206,9 +81316,11 @@ index 627591300..df18298ff 100644
 -internal fun AndroidHome() {
 +internal fun AndroidHome(sourceEntryId: String) {
 +    val donationRouter = koinInject<NavigationRouter>()
-@@ -31 +40 @@ internal fun AndroidHome() {
+@@ -31,2 +40,2 @@ internal fun AndroidHome() {
 -    val homeVM = koinViewModel<HomeVM>()
+-    val activityWidgetVM = koinViewModel<ActivityWidgetVM>()
 +    val homeVM = koinViewModel<HomeVM> { parametersOf(sourceEntryId) }
++    val activityWidgetVM = koinViewModel<ActivityWidgetVM> { parametersOf(sourceEntryId) }
 @@ -39,0 +49,5 @@ internal fun AndroidHome() {
 +        val update = rememberAppUpdateNotice(blocked = it.message != null || !it.isSyncComplete)
 +        val support = rememberHomeDonationSupport(
@@ -81251,32 +81363,35 @@ index 965e55926..61e4d1950 100644
 +                        containerColor = MaterialTheme.colorScheme.tertiary,
 +                        contentColor = MaterialTheme.colorScheme.onTertiary
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
-index ad829ccb0..d9b916378 100644
+index ad829ccb0..32ba95184 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
 @@ -6,0 +7,2 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -7,0 +10,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +10,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureWalletScreenAction
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.isAtActivation
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
-@@ -8,0 +15 @@ import co.electriccoin.zcash.ui.R
+@@ -8,0 +17 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.SynchronizerError
-@@ -11,0 +19 @@ import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
+@@ -11,0 +21 @@ import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
 +import co.electriccoin.zcash.ui.common.provider.recoverableReads
-@@ -50,0 +59 @@ import co.electriccoin.zcash.ui.screen.tor.optin.TorOptInArgs
+@@ -50,0 +61 @@ import co.electriccoin.zcash.ui.screen.tor.optin.TorOptInArgs
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
-@@ -57,0 +67,2 @@ import kotlinx.coroutines.flow.distinctUntilChanged
+@@ -57,0 +69,2 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.flatMapLatest
 +import kotlinx.coroutines.flow.flowOf
-@@ -66 +77 @@ class HomeVM(
+@@ -66 +79 @@ class HomeVM(
 -    getHomeMessage: GetHomeMessageUseCase,
 +    private val getHomeMessage: GetHomeMessageUseCase,
-@@ -81,0 +93 @@ class HomeVM(
+@@ -81,0 +95,2 @@ class HomeVM(
 +    private val sourceEntryId: String? = null,
-@@ -83 +95,6 @@ class HomeVM(
++    private val appAccess: AppAccessSession = AppAccessSession(),
+@@ -83 +98,6 @@ class HomeVM(
 -    private var hasSyncErrorBeenShown = false
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
@@ -81284,7 +81399,7 @@ index ad829ccb0..d9b916378 100644
 +    }
 +
 +    private var shownSyncFailureEpisode: Any? = null
-@@ -103,0 +121,14 @@ class HomeVM(
+@@ -103,0 +124,14 @@ class HomeVM(
 +    @OptIn(ExperimentalCoroutinesApi::class)
 +    private val shieldExplainerEnabled =
 +        messageData.map { it is HomeMessageData.ShieldFunds }.distinctUntilChanged().flatMapLatest { shielding ->
@@ -81299,7 +81414,7 @@ index ad829ccb0..d9b916378 100644
 +            initialValue = true
 +        )
 +
-@@ -105,5 +136,2 @@ class HomeVM(
+@@ -105,5 +139,2 @@ class HomeVM(
 -        combine(
 -            messageData,
 -            shieldFundsInfoProvider.observe(),
@@ -81307,19 +81422,19 @@ index ad829ccb0..d9b916378 100644
 -            createMessageState(message, isShieldFundsInfoEnabled)
 +        combine(messageData, shieldExplainerEnabled) { message, explainer ->
 +            createMessageState(message, explainer)
-@@ -116 +144 @@ class HomeVM(
+@@ -116 +147 @@ class HomeVM(
 -    private val isRestoreDialogVisible: Flow<Boolean?> =
 +    private val isRestoreDialogVisible =
-@@ -121 +149 @@ class HomeVM(
+@@ -121 +152 @@ class HomeVM(
 -                started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +                started = SharingStarted.Eagerly,
-@@ -159,2 +187,3 @@ class HomeVM(
+@@ -159,2 +190,3 @@ class HomeVM(
 -            isRestoreDialogVisible
 -        ) { message, isRestoreVisible ->
 +            isRestoreDialogVisible,
 +            if (sourceEntryId == null) flowOf(null) else navigationRouter.activeEntry,
 +        ) { message, isRestoreVisible, activeEntry ->
-@@ -171,6 +200 @@ class HomeVM(
+@@ -171,6 +203 @@ class HomeVM(
 -            hasSyncErrorBeenShown =
 -                if (message is HomeMessageData.Error) {
 -                    if (!hasSyncErrorBeenShown) navigateToError.navigateToSyncError(message) else false
@@ -81327,14 +81442,14 @@ index ad829ccb0..d9b916378 100644
 -                    false
 -                }
 +            showSyncErrorOnce(message, activeEntry)
-@@ -178,4 +202,2 @@ class HomeVM(
+@@ -178,4 +205,2 @@ class HomeVM(
 -            if (!hasRecoveredPendingVotingRoute && isRestoreVisible == true && !hasRestoreSuccessBeenShown) {
 -                hasRestoreSuccessBeenShown = true
 -                navigationRouter.forward(KeepOpenArgs(KeepOpenFlow.RESTORE))
 -            }
 +            val ownsHome = sourceEntryId == null || activeEntry?.id == sourceEntryId
 +            if (ownsHome && isRestoreVisible == true) showRestoreSuccess(activeEntry)
-@@ -188,0 +211,32 @@ class HomeVM(
+@@ -188,0 +214,32 @@ class HomeVM(
 +    private suspend fun showSyncErrorOnce(message: HomeMessageData?, activeEntry: ActiveNavigationEntry?) {
 +        val error = (message as? HomeMessageData.Error)?.synchronizerError
 +        val observed = getHomeMessage.currentEngineFailure
@@ -81367,15 +81482,27 @@ index ad829ccb0..d9b916378 100644
 +        }
 +    }
 +
-@@ -295,0 +350,2 @@ class HomeVM(
+@@ -295,0 +353,2 @@ class HomeVM(
 +                val shield = shieldFundsFromMessage.action(data.account, sourceEntryId)
 +                val explainShielding = shieldFundsFromMessage.action(data.account, sourceEntryId, explainerOnly = true)
-@@ -299,2 +355,2 @@ class HomeVM(
+@@ -299,2 +358,2 @@ class HomeVM(
 -                    onClick = ::onShieldFundsMessageClick,
 -                    onButtonClick = ::onShieldFundsMessageButtonClick,
 +                    onClick = { viewModelScope.launch { explainShielding() } },
 +                    onButtonClick = { viewModelScope.launch { shield() } },
-@@ -364,4 +420,25 @@ class HomeVM(
+@@ -333 +392,3 @@ class HomeVM(
+-    private fun onSendButtonClick() = viewModelScope.launch { navigateToSend() }
++    private fun onSendButtonClick() = openFundingEntry(navigateToSend::invoke)
++
++    private fun onReceiveButtonClick() = openFundingEntry(navigateToReceive::invoke)
+@@ -335 +396,5 @@ class HomeVM(
+-    private fun onReceiveButtonClick() = viewModelScope.launch { navigateToReceive() }
++    private fun openFundingEntry(open: suspend (String?, () -> Boolean) -> Unit) {
++        val permits = if (sourceEntryId == null) ({ true }) else
++            navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: return
++        viewModelScope.launch { open(sourceEntryId, permits) }
++    }
+@@ -364,4 +429,25 @@ class HomeVM(
 -    private fun onShieldFundsMessageClick() = viewModelScope.launch { shieldFundsFromMessage() }
 -
 -    private fun onShieldFundsMessageButtonClick() =
@@ -81405,7 +81532,7 @@ index ad829ccb0..d9b916378 100644
 +            if (shown && isSyncError) shownSyncFailureEpisode = episode
 +        }
 +    }
-@@ -369,2 +446,9 @@ class HomeVM(
+@@ -369,2 +455,9 @@ class HomeVM(
 -    private fun onWalletErrorMessageClick(homeMessageData: HomeMessageData.Error) =
 -        navigateToError(ErrorArgs.SyncError(homeMessageData.synchronizerError))
 +    private fun currentBannerError(
@@ -84319,6 +84446,31 @@ index f257cb81f..10fcb7ce9 100644
 +            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(route)) }
 +        }
 +    }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/info/AndroidSeedInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/info/AndroidSeedInfo.kt
+index 1f8583a87..3acce0609 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/info/AndroidSeedInfo.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/info/AndroidSeedInfo.kt
+@@ -6,0 +7 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
+@@ -12 +13 @@ import org.koin.compose.koinInject
+-fun AndroidSeedInfo() {
++fun AndroidSeedInfo(sourceEntryId: String) {
+@@ -15 +16,3 @@ fun AndroidSeedInfo() {
+-        state = remember { SeedInfoState(onBack = { navigationRouter.back() }) },
++        state = remember(sourceEntryId, navigationRouter) {
++            SeedInfoState(onBack = { navigationRouter.backFrom(sourceEntryId) })
++        },
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt
+index c19f96635..9398a3440 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt
+@@ -9,0 +10 @@ import org.koin.androidx.compose.koinViewModel
++import org.koin.core.parameter.parametersOf
+@@ -12,2 +13,2 @@ import org.koin.androidx.compose.koinViewModel
+-fun RestoreSeedScreen() {
+-    val vm = koinViewModel<RestoreSeedVM>()
++fun RestoreSeedScreen(sourceEntryId: String) {
++    val vm = koinViewModel<RestoreSeedVM> { parametersOf(sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt
 index 72904e9d0..aaddc5960 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt
@@ -84335,32 +84487,36 @@ index 3dd8a88f2..6723c04f1 100644
 @@ -6,0 +7 @@ object RestoreSeedTag {
 +    const val PASTE = "restore_seed_paste"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
-index b9cced4ff..420c705e2 100644
+index b9cced4ff..ab033d365 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
-@@ -8 +7,0 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+@@ -8 +8 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 -import co.electriccoin.zcash.ui.BuildConfig
-@@ -10,0 +10,3 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -9,0 +10 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.commitFrom
+@@ -10,0 +12,3 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
-@@ -12,0 +15 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
+@@ -12,0 +17 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 +import co.electriccoin.zcash.ui.design.component.ButtonStyle
-@@ -35,0 +39 @@ import java.util.Locale
+@@ -35,0 +41 @@ import java.util.Locale
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -39 +43,4 @@ class RestoreSeedVM(
+@@ -39 +45,5 @@ class RestoreSeedVM(
 -    private val validateSeed: ValidateSeedUseCase
 +    private val validateSeed: ValidateSeedUseCase,
 +    private val readClipboardText: ReadClipboardTextUseCase,
 +    private val clearClipboard: ClearClipboardUseCase,
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -40,0 +48,5 @@ class RestoreSeedVM(
++    private val sourceEntryId: String? = null,
+@@ -40,0 +51,5 @@ class RestoreSeedVM(
 +    private val pasteError = MutableStateFlow(false)
 +    private val setupGeneration = walletWriteAccess.setupVersion.value
 +    private val ownsWalletSetup get() = walletWriteAccess.setupAdmissionVersion == setupGeneration
 +    internal val restoreSession = RestoreSession { ownsWalletSetup }
 +
-@@ -51,14 +63,17 @@ class RestoreSeedVM(
+@@ -51,14 +66,17 @@ class RestoreSeedVM(
 -    @Suppress("MagicNumber")
 -    private val seedWords =
 -        MutableStateFlow(
@@ -84392,16 +84548,17 @@ index b9cced4ff..420c705e2 100644
 +            clearSeed()
 +        }
 +    }
-@@ -96,2 +111,2 @@ class RestoreSeedVM(
+@@ -96,2 +114,2 @@ class RestoreSeedVM(
 -        combine(seedWords, seedValidations, validSeed) { words, seedValidations, validation ->
 -            createState(words, seedValidations, validation)
 +        combine(seedWords, seedValidations, validSeed, pasteError) { words, seedValidations, validation, pasteError ->
 +            createState(words, seedValidations, validation.takeUnless { pasteError }).copy(isPasteError = pasteError)
-@@ -135 +150,10 @@ class RestoreSeedVM(
+@@ -135 +153,11 @@ class RestoreSeedVM(
 -        onBack = ::onBack,
 +        onBack = {
-+            clearSeed()
-+            navigationRouter.back()
++            viewModelScope.launch {
++                if (navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) clearSeed()
++            }
 +        },
 +        pasteButton =
 +            ButtonState(
@@ -84409,11 +84566,15 @@ index b9cced4ff..420c705e2 100644
 +                style = ButtonStyle.SECONDARY,
 +                onClick = ::onPasteClicked
 +            ),
-@@ -139 +163,2 @@ class RestoreSeedVM(
+@@ -139 +167,6 @@ class RestoreSeedVM(
 -                onClick = ::onInfoButtonClick
 +                contentDescription = stringRes(DesignR.string.accessibility_recovery_phrase_help),
-+                onClick = { navigationRouter.forward(SeedInfo) }
-@@ -148,2 +173,7 @@ class RestoreSeedVM(
++                onClick = {
++                    viewModelScope.launch {
++                        navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(SeedInfo)) }
++                    }
++                }
+@@ -148,2 +181,7 @@ class RestoreSeedVM(
 -    private fun onBack() {
 -        navigationRouter.back()
 +    internal fun completeRestore(id: String) {
@@ -84423,20 +84584,29 @@ index b9cced4ff..420c705e2 100644
 +    override fun onCleared() {
 +        clearSeed()
 +        super.onCleared()
-@@ -152,2 +182,4 @@ class RestoreSeedVM(
+@@ -152,2 +190,4 @@ class RestoreSeedVM(
 -    private fun onInfoButtonClick() {
 -        navigationRouter.forward(SeedInfo)
 +    private fun clearSeed() {
 +        restoreSession.clear()
 +        pasteError.value = false
 +        seedWords.value = emptySeedWords
-@@ -157,0 +190 @@ class RestoreSeedVM(
-+            if (pasteError.value || !ownsWalletSetup) return@launch
-@@ -159 +192,2 @@ class RestoreSeedVM(
+@@ -158,2 +198,8 @@ class RestoreSeedVM(
+-            val seed = validSeed.first() ?: return@launch
 -            navigationRouter.forward(RestoreHeight(seed.joinToString()))
-+            if (!ownsWalletSetup) return@launch
-+            navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
-@@ -167,7 +201,4 @@ class RestoreSeedVM(
++            if (pasteError.value || !ownsWalletSetup) return@launch
++            val input = enteredWords
++            val seed = validateSeed(input) ?: return@launch
++            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = {
++                ownsWalletSetup && !pasteError.value && enteredWords == input
++            }) {
++                NavigationCommand.Forward(listOf(RestoreHeight(restoreSession.start(seed))))
++            }
+@@ -162,0 +209,3 @@ class RestoreSeedVM(
++    private val enteredWords: List<String>
++        get() = seedWords.value.map { it.innerState.value.trim() }
++
+@@ -167,7 +216,4 @@ class RestoreSeedVM(
 -        if (BuildConfig.DEBUG) {
 -            val seed = validateSeed(state.value.trim().split(" "))
 -            if (seed != null) {
@@ -84448,7 +84618,7 @@ index b9cced4ff..420c705e2 100644
 +        pasteError.value = false
 +        if (state.value.trim().any { it.isWhitespace() }) {
 +            pasteSeed(state.value)
-@@ -178,0 +210,18 @@ class RestoreSeedVM(
+@@ -178,0 +225,18 @@ class RestoreSeedVM(
 +    private fun onPasteClicked() {
 +        if (!ownsWalletSetup) return
 +        val sample = readClipboardText()
@@ -84467,7 +84637,7 @@ index b9cced4ff..420c705e2 100644
 +        return seed != null
 +    }
 +
-@@ -199,0 +249,4 @@ class RestoreSeedVM(
+@@ -199,0 +264,4 @@ class RestoreSeedVM(
 +
 +    private companion object {
 +        const val SEED_WORD_COUNT = 24
@@ -85472,7 +85642,7 @@ index 163e29c1e..d9b91c196 100644
 +        viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt
-index 4eda11997..4c2a0afda 100644
+index 4eda11997..04828e189 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.di.koinActivityViewModel
@@ -85494,7 +85664,7 @@ index 4eda11997..4c2a0afda 100644
 +    val scope = rememberCoroutineScope()
 +    val viewModel = koinViewModel<ScanKeystonePCZTViewModel> { parametersOf(sourceEntryId) }
 +    KeystoneSignatureScanner(args, viewModel, synchronizer != null) {
-+        scope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
++        scope.launch { navigationRouter.commitFrom(sourceEntryId, viewModel::canLeave) { NavigationCommand.Back } }
 +    }
 +}
 +
@@ -85512,17 +85682,20 @@ index 4eda11997..4c2a0afda 100644
 @@ -33,0 +53,2 @@ internal fun WrapScanKeystonePCZTRequest() {
 +    val canScan by remember(viewModel, args) { viewModel.observeCanScan(args) }
 +        .collectAsStateWithLifecycle(initialValue = viewModel.canScan(args))
-@@ -35,3 +56 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -35,3 +56,2 @@ internal fun WrapScanKeystonePCZTRequest() {
 -    BackHandler {
 -        navigationRouter.back()
 -    }
++    val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
 +    BackHandler(onBack = goBack)
-@@ -39,4 +58,8 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -39,4 +59,10 @@ internal fun WrapScanKeystonePCZTRequest() {
 -    if (synchronizer == null) {
 -        // TODO [#1146]: Consider moving CircularScreenProgressIndicator from Android layer to View layer
 -        // TODO [#1146]: Improve this by allowing screen composition and updating it after the data is available
 -        // TODO [#1146]: https://github.com/Electric-Coin-Company/zashi-android/issues/1146
-+    if (!canScan) {
++    if (isSubmitting) {
++        CircularScreenProgressIndicator()
++    } else if (!canScan) {
 +        UnavailableWalletAction(
 +            screenTitle = stringRes(R.string.keystone_signWith_signTransaction),
 +            title = stringRes(R.string.private_keystone_unavailable_title),
@@ -85530,10 +85703,10 @@ index 4eda11997..4c2a0afda 100644
 +            action = ButtonState(text = stringRes(R.string.general_back), onClick = goBack),
 +        )
 +    } else if (!synchronizerReady) {
-@@ -47 +70 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -47 +73 @@ internal fun WrapScanKeystonePCZTRequest() {
 -            onBack = { navigationRouter.back() },
 +            onBack = goBack,
-@@ -49 +72 @@ internal fun WrapScanKeystonePCZTRequest() {
+@@ -49 +75 @@ internal fun WrapScanKeystonePCZTRequest() {
 -                viewModel.onScanned(it)
 +                viewModel.onScanned(it, args)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystoneSignInRequest.kt
@@ -85622,7 +85795,7 @@ index 0c8321986..90dab79c6 100644
 @@ -118,0 +120 @@ fun ScanKeystoneView(
 +    SecureScreen()
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
-index 02557c26e..52f73f52e 100644
+index 02557c26e..fea0979be 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModel.kt
 @@ -4,0 +5,5 @@ import androidx.lifecycle.viewModelScope
@@ -85634,19 +85807,28 @@ index 02557c26e..52f73f52e 100644
 @@ -6,0 +12,2 @@ import co.electriccoin.zcash.ui.common.repository.KeystoneFirmwareBelowMinimumEx
 +import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 +import co.electriccoin.zcash.ui.common.repository.MissingKeystoneSigningPreparation
-@@ -13,0 +21 @@ import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
+@@ -8,0 +16 @@ import co.electriccoin.zcash.ui.common.usecase.InvalidKeystonePCZTQRException
++import co.electriccoin.zcash.ui.common.usecase.KeystoneScanAdmission
+@@ -13,0 +22 @@ import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 +import co.electriccoin.zcash.ui.screen.scankeystone.ScanKeystonePCZTRequest
-@@ -15,0 +24 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -15,0 +25,4 @@ import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
 +import kotlinx.coroutines.flow.combine
-@@ -16,0 +26,2 @@ import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.map
+@@ -16,0 +30,2 @@ import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.Job
-@@ -21,0 +33,3 @@ internal class ScanKeystonePCZTViewModel(
+@@ -21,0 +37,3 @@ internal class ScanKeystonePCZTViewModel(
 +    private val repository: KeystoneProposalRepository,
 +    private val navigationRouter: NavigationRouter? = null,
 +    private val sourceEntryId: String? = null,
-@@ -22,0 +37,8 @@ internal class ScanKeystonePCZTViewModel(
+@@ -22,0 +41,12 @@ internal class ScanKeystonePCZTViewModel(
 +    private val lostPreparation = MutableStateFlow(false)
++    private val acceptedSignature = MutableStateFlow(false)
++    val isSubmitting = acceptedSignature.asStateFlow()
++
++    fun canLeave() = !acceptedSignature.value
 +
 +    fun canScan(args: ScanKeystonePCZTRequest) = !lostPreparation.value &&
 +        repository.signingPreparationId() == args.preparationId
@@ -85654,42 +85836,92 @@ index 02557c26e..52f73f52e 100644
 +    fun observeCanScan(args: ScanKeystonePCZTRequest) =
 +        combine(repository.signingPreparationIds, lostPreparation) { _, _ -> canScan(args) }
 +
-@@ -33,2 +55,4 @@ internal class ScanKeystonePCZTViewModel(
+@@ -33,16 +63,57 @@ internal class ScanKeystonePCZTViewModel(
 -    fun onScanned(result: String) =
 -        viewModelScope.launch {
-+    fun onScanned(result: String, args: ScanKeystonePCZTRequest): Job {
-+        val permits = captureScan(args)
-+        return viewModelScope.launch {
-+            if (!permits()) return@launch
-@@ -36 +60,5 @@ internal class ScanKeystonePCZTViewModel(
+-            try {
 -                val scanResult = parseKeystonePCZT(result)
-+                val scanResult = if (sourceEntryId == null) {
-+                    parseKeystonePCZT(result, args.preparationId)
-+                } else {
-+                    parseKeystonePCZT.scanFrom(result, args.preparationId, sourceEntryId, permits)
-+                }
-@@ -42 +70,5 @@ internal class ScanKeystonePCZTViewModel(
+-                state.update { it.copy(progress = scanResult.progress) }
+-            } catch (e: KeystoneFirmwareBelowMinimumException) {
+-                // MOB-1510: the QR decoded fine but the device firmware is too old — replace the
+-                // scan screen with the firmware-update sheet so closing it lands back on the sign
+-                // screen instead of the camera instantly re-scanning the same rejected QR.
 -                navigateToError(ErrorArgs.KeystoneFirmwareUpdateRequired(e)) { replace(it) }
-+                navigateToError(ErrorArgs.KeystoneFirmwareUpdateRequired(e)) { route ->
-+                    stageResultFrom(sourceEntryId, permits) {
-+                        NavigationCommand.Replace(listOf(route))
+-            } catch (_: InvalidKeystonePCZTQRException) {
+-                validationState.update { ScanValidationState.INVALID }
+-            } catch (_: ParsePCZTException) {
+-                validationState.update { ScanValidationState.INVALID }
+-            } catch (_: Exception) {
+-                // do nothing
++    init {
++        if (sourceEntryId != null) {
++            viewModelScope.launch {
++                navigationRouter?.activeEntry
++                    ?.map { entry -> entry?.takeIf { it.id == sourceEntryId && it.hostResumed }?.foregroundActivation }
++                    ?.distinctUntilChanged()
++                    ?.collect {
++                        if (canLeave()) {
++                            state.update { it.copy(progress = null) }
++                            validationState.value = ScanValidationState.NONE
++                        }
 +                    }
-+                }
-@@ -46,0 +79,4 @@ internal class ScanKeystonePCZTViewModel(
-+            } catch (_: MissingKeystoneSigningPreparation) {
-+                lostPreparation.value = true
-+            } catch (e: CancellationException) {
-+                throw e
-@@ -50,0 +87,15 @@ internal class ScanKeystonePCZTViewModel(
++            }
++        }
 +    }
 +
-+    private fun captureScan(args: ScanKeystonePCZTRequest): () -> Boolean {
-+        if (sourceEntryId == null) return { canScan(args) }
-+        val entry = navigationRouter?.activeEntry?.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
-+        return {
-+            entry != null && canScan(args) &&
-+                navigationRouter.isAtActivation(entry, continuousForeground = true)
++    fun onScanned(result: String, args: ScanKeystonePCZTRequest): Job {
++        val origin = navigationRouter?.activeEntry?.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
++        val ownsVisit = {
++            sourceEntryId == null ||
++                (origin != null && navigationRouter.isAtActivation(origin, continuousForeground = true))
 +        }
++        val permits = { ownsVisit() && canLeave() && canScan(args) }
++        return viewModelScope.launch {
++            if (permits()) scan(result, args, origin?.foregroundActivation, ownsVisit, permits)
++        }
++    }
++
++    private suspend fun scan(
++        result: String,
++        args: ScanKeystonePCZTRequest,
++        foregroundActivation: Long?,
++        ownsVisit: () -> Boolean,
++        permits: () -> Boolean,
++    ) {
++        try {
++            val scanResult = if (sourceEntryId == null) {
++                parseKeystonePCZT(result, args.preparationId)
++            } else {
++                val admission = KeystoneScanAdmission(
++                    sourceEntryId = sourceEntryId,
++                    decoderSessionId = "${args.preparationId}:$sourceEntryId:$foregroundActivation",
++                    permits = permits,
++                    afterSubmission = { acceptedSignature.value = true },
++                )
++                parseKeystonePCZT.scanFrom(result, args.preparationId, admission)
++            }
++            if (ownsVisit()) state.update { it.copy(progress = scanResult.progress) }
++        } catch (e: KeystoneFirmwareBelowMinimumException) {
++            if (!permits()) return
++            // MOB-1510: the QR decoded fine but the device firmware is too old — replace the
++            // scan screen with the firmware-update sheet so closing it lands back on the sign
++            // screen instead of the camera instantly re-scanning the same rejected QR.
++            navigateToError(ErrorArgs.KeystoneFirmwareUpdateRequired(e)) { route ->
++                stageResultFrom(sourceEntryId, permits) {
++                    NavigationCommand.Replace(listOf(route))
++                }
+@@ -49,0 +121,10 @@ internal class ScanKeystonePCZTViewModel(
++        } catch (_: InvalidKeystonePCZTQRException) {
++            if (permits()) validationState.value = ScanValidationState.INVALID
++        } catch (_: ParsePCZTException) {
++            if (permits()) validationState.value = ScanValidationState.INVALID
++        } catch (_: MissingKeystoneSigningPreparation) {
++            if (ownsVisit()) lostPreparation.value = true
++        } catch (e: CancellationException) {
++            throw e
++        } catch (_: Exception) {
++            // do nothing
+@@ -50,0 +132,6 @@ internal class ScanKeystonePCZTViewModel(
 +    }
 +
 +    override fun onCleared() {
@@ -91845,35 +92077,49 @@ index b1f6403cd..30ee1cd5d 100644
 +                    stringRes("ZEC"),
 +                )
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt
-index 8e7c2ff5c..55495ad16 100644
+index 8e7c2ff5c..cb0c0961e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionhistory/widget/ActivityWidgetVM.kt
-@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
+@@ -6,0 +7,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureWalletScreenAction
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -8,0 +11 @@ import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 +import co.electriccoin.zcash.ui.common.datasource.getForActivity
-@@ -10,0 +12 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
+@@ -10,0 +14 @@ import co.electriccoin.zcash.ui.common.model.WalletRestoringState
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
-@@ -11,0 +14 @@ import co.electriccoin.zcash.ui.common.repository.Transaction
+@@ -11,0 +16 @@ import co.electriccoin.zcash.ui.common.repository.Transaction
 +import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
-@@ -26,0 +30 @@ import kotlinx.coroutines.launch
+@@ -26,0 +32 @@ import kotlinx.coroutines.launch
 +import kotlin.time.Duration
-@@ -62,0 +67 @@ class ActivityWidgetVM(
+@@ -35 +41,3 @@ class ActivityWidgetVM(
+-    private val updateSwapActivityMetadata: UpdateSwapActivityMetadataUseCase
++    private val updateSwapActivityMetadata: UpdateSwapActivityMetadataUseCase,
++    private val appAccess: AppAccessSession,
++    private val sourceEntryId: String,
+@@ -62,0 +71 @@ class ActivityWidgetVM(
 +                    val restoreTimestamp = restoreTimestampDataSource.getForActivity()
-@@ -81 +86 @@ class ActivityWidgetVM(
+@@ -81 +90 @@ class ActivityWidgetVM(
 -                                        restoreTimestamp = restoreTimestampDataSource.getOrCreate(),
 +                                        restoreTimestamp = restoreTimestamp,
-@@ -92 +97 @@ class ActivityWidgetVM(
+@@ -92 +101 @@ class ActivityWidgetVM(
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, replayExpiration = Duration.ZERO),
-@@ -98 +103,4 @@ class ActivityWidgetVM(
+@@ -98 +107,4 @@ class ActivityWidgetVM(
 -    private fun onSwapClick(depositAddress: String) = navigationRouter.forward(SwapDetailArgs(depositAddress))
 +    private fun onSwapClick(swap: TransactionSwapMetadata) {
 +        val accountKeyId = swap.ownerAccount?.sdkAccount?.accountUuid?.toStorageKeyId() ?: return
 +        navigationRouter.forward(SwapDetailArgs(swap.depositAddress, accountKeyId))
 +    }
-@@ -101 +109,2 @@ class ActivityWidgetVM(
+@@ -101 +113,2 @@ class ActivityWidgetVM(
 -        navigationRouter.forward(TransactionDetailArgs(transaction.id.txIdString()))
 +        val accountKeyId = transaction.accountUuid?.toStorageKeyId() ?: return
 +        navigationRouter.forward(TransactionDetailArgs(transaction.id.txIdString(), accountKeyId))
+@@ -108 +121,4 @@ class ActivityWidgetVM(
+-    private fun onRequestZecClick() = viewModelScope.launch { navigateToRequestShielded() }
++    private fun onRequestZecClick() {
++        val permits = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: return
++        viewModelScope.launch { navigateToRequestShielded(sourceEntryId = sourceEntryId, canNavigate = permits) }
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNote.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNote.kt
 index 02930eaf7..91dfd26e4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNote.kt
@@ -119915,6 +120161,12 @@ index 639d7ef33..bd1619a52 100644
 -            verify(exactly = 0) { router.forward(*anyVararg()) }
 +            assertNull(result.await())
 +            verify(exactly = 1) { router.back() }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCaseTest.kt
+index b3f0bef51..a84cd8f38 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCaseTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSendUseCaseTest.kt
+@@ -85,0 +86 @@ private fun useCase(
++    accounts = mockk(),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapQuoteIfAvailableUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapQuoteIfAvailableUseCaseTest.kt
 index c83f01bb7..90c498ae4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToSwapQuoteIfAvailableUseCaseTest.kt
@@ -124893,7 +125145,7 @@ index 9e55e6f64..8d0846800 100644
 +        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
-index 1d445dd11..c88e87876 100644
+index 1d445dd11..127344b98 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
 @@ -6 +6 @@ import cash.z.ecc.android.sdk.type.AddressType
@@ -125026,11 +125278,15 @@ index 1d445dd11..c88e87876 100644
 @@ -263 +267 @@ class ViewOnlySpendGuardTest {
 -            coVerify(exactly = 0) { zashiProposalRepository.getTransactionProposal() }
 +            verify(exactly = 0) { zashiProposalRepository.transactionProposal }
-@@ -342 +346,2 @@ class ViewOnlySpendGuardTest {
+@@ -310 +314,2 @@ class ViewOnlySpendGuardTest {
+-                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError)
++                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError),
++                accountDataSource,
+@@ -342 +347,2 @@ class ViewOnlySpendGuardTest {
 -                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError)
 +                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError),
 +                review = mockk(),
-@@ -351,2 +356,8 @@ class ViewOnlySpendGuardTest {
+@@ -351,2 +357,8 @@ class ViewOnlySpendGuardTest {
 -                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError)
 -            )(mockk())
 +                RejectIfSelectedAccountCannotSpendUseCase(accountDataSource, navigateToError),
@@ -125041,27 +125297,131 @@ index 1d445dd11..c88e87876 100644
 +                every { canSendAgain } returns true
 +                every { transaction } returns mockk { every { accountUuid } returns null }
 +            }, "fixture-send")
-@@ -357 +368 @@ class ViewOnlySpendGuardTest {
+@@ -357 +369 @@ class ViewOnlySpendGuardTest {
 -            verify(exactly = 0) { prefillSend.requestFromTransactionDetail(any()) }
 +            verify(exactly = 0) { prefillSend.requestFromTransactionDetail(any(), any()) }
-@@ -368,2 +379 @@ class ViewOnlySpendGuardTest {
+@@ -368,2 +380 @@ class ViewOnlySpendGuardTest {
 -                    isServerSelectionAutomaticProvider = mockk(),
 -                    persistableWalletProvider = mockk(),
 +                    walletServerSelectionProvider = mockk(),
-@@ -373 +383 @@ class ViewOnlySpendGuardTest {
+@@ -373 +384 @@ class ViewOnlySpendGuardTest {
 -            assertViewOnly(assertFailsWith { dataSource.createShieldProposal(viewOnly) })
 +            assertViewOnly(assertFailsWith { dataSource.createShieldProposal(ShieldingApproval(viewOnly) { true }) })
-@@ -387,2 +397 @@ class ViewOnlySpendGuardTest {
+@@ -387,2 +398 @@ class ViewOnlySpendGuardTest {
 -                    isServerSelectionAutomaticProvider = mockk(),
 -                    persistableWalletProvider = mockk(),
 +                    walletServerSelectionProvider = mockk(),
-@@ -416,0 +426,3 @@ class ViewOnlySpendGuardTest {
+@@ -416,0 +427,3 @@ class ViewOnlySpendGuardTest {
 +        coVerify(exactly = 0) { zashiProposalRepository.preparePayment(any(), any()) }
 +        coVerify(exactly = 0) { keystoneProposalRepository.preparePayment(any(), any()) }
 +        coVerify(exactly = 0) { ledgerProposalPipeline.preparePayment(any(), any()) }
-@@ -419 +431 @@ class ViewOnlySpendGuardTest {
+@@ -419 +432 @@ class ViewOnlySpendGuardTest {
 -        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any()) }
 +        coVerify(exactly = 0) { zashiProposalRepository.createExactInputSwapProposal(any(), any(), any()) }
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletEntryNavigationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletEntryNavigationTest.kt
+new file mode 100644
+index 000000000..c7645440d
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/WalletEntryNavigationTest.kt
+@@ -0,0 +1,98 @@
++package co.electriccoin.zcash.ui.common.usecase
++
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
++import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
++import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
++import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
++import co.electriccoin.zcash.ui.screen.receive.ReceiveArgs
++import co.electriccoin.zcash.ui.screen.request.RequestArgs
++import co.electriccoin.zcash.ui.screen.send.Send
++import io.mockk.coEvery
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class WalletEntryNavigationTest {
++    private val entry = "home"
++    private val current = mockk<NavBackStackEntry> { every { id } returns entry }
++    private val selected = MutableStateFlow<List<WalletAccount>?>(null)
++    private val commands = mutableListOf<NavigationCommand>()
++    private val router = mockk<NavigationRouter> {
++        every { custom(any()) } answers {
++            val command = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(current) as? NavigationCommand.ForEntry
++            if (command != null) {
++                command.buildCommand()?.let { commands += it }
++                command.acknowledge(true)
++            }
++        }
++    }
++    private val accounts = mockk<AccountDataSource> {
++        every { allAccounts } returns selected
++    }
++    private val rates = mockk<ExchangeRateRepository> {
++        every { state } returns MutableStateFlow(ExchangeRateState.OptedOut)
++    }
++
++    @Test
++    fun delayedReceiveAndRequestKeepTheirOriginalVisit() = runTest {
++        val receive = NavigateToReceiveUseCase(router, accounts)
++        val request = NavigateToRequestShieldedUseCase(accounts, NavigateToRequestZecUseCase(router, rates))
++        val address = CompletableDeferred<String>()
++        coEvery { accounts.requestNextShieldedAddress() } coAnswers { address.await() }
++        var allowed = true
++        val pendingReceive = async { receive(entry) { allowed } }
++        val pendingRequest = async { request(sourceEntryId = entry) { allowed } }
++        runCurrent()
++        assertTrue(commands.isEmpty())
++        allowed = false
++        address.complete("synthetic")
++        pendingReceive.await()
++        pendingRequest.await()
++        assertTrue(commands.isEmpty())
++
++        allowed = true
++        receive(entry) { allowed }
++        request(sourceEntryId = entry) { allowed }
++        val expected = listOf<NavigationCommand>(
++            NavigationCommand.Forward(listOf(ReceiveArgs)),
++            NavigationCommand.Forward(listOf(RequestArgs(ReceiveAddressType.Unified.ordinal))),
++        )
++        assertEquals(expected, commands)
++    }
++
++    @Test
++    fun delayedSendEligibilityCannotOpenOnAChangedAccount() = runTest {
++        val original = EditAccountFixtures.zodl()
++        val other = EditAccountFixtures.keystone(isSelected = true)
++        selected.value = listOf(original)
++        val result = CompletableDeferred<WalletAccount>()
++        coEvery { accounts.getSelectedAccount() } coAnswers { result.await() }
++        val send = NavigateToSendUseCase(router, rates, RejectIfSelectedAccountCannotSpendUseCase(
++            accounts, NavigateToErrorUseCase(router),
++        ), accounts)
++        val pending = async { send(entry) }
++        runCurrent()
++        selected.value = listOf(other)
++        result.complete(original)
++        pending.await()
++        assertTrue(commands.isEmpty())
++
++        coEvery { accounts.getSelectedAccount() } returns other
++        send(entry)
++        assertEquals(listOf<NavigationCommand>(NavigationCommand.Forward(listOf(Send()))), commands)
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt
 new file mode 100644
 index 000000000..360f88d1c
@@ -137750,16 +138110,20 @@ index 000000000..ca1b272a3
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
 new file mode 100644
-index 000000000..f96e90d79
+index 000000000..80adcf7e7
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,260 @@
 +package co.electriccoin.zcash.ui.screen.restore.seed
 +
 +import androidx.lifecycle.viewModelScope
++import androidx.navigation.NavBackStackEntry
 +import cash.z.ecc.android.bip39.Mnemonics
 +import cash.z.ecc.android.sdk.model.SeedPhrase
++import co.electriccoin.zcash.ui.CustomNavigationCommand
++import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.NavigationRouterImpl
 +import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ClipboardTextIdentity
 +import co.electriccoin.zcash.ui.common.usecase.ClipboardTextSample
@@ -137772,6 +138136,9 @@ index 000000000..f96e90d79
 +import io.mockk.slot
 +import io.mockk.verify
 +import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.UnconfinedTestDispatcher
++import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.joinAll
 +import kotlinx.coroutines.test.TestScope
@@ -137787,6 +138154,8 @@ index 000000000..f96e90d79
 +import kotlin.test.Test
 +import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
++import kotlin.test.assertIs
++import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
 +import kotlin.test.assertTrue
 +
@@ -137945,6 +138314,44 @@ index 000000000..f96e90d79
 +        val rejected = vm.state.first { it?.isPasteError == true }!!
 +        assertTrue(rejected.seed.values.map { it.innerState.value } == generated)
 +        assertNull(rejected.nextButton)
++    }
++
++    @Test
++    fun staleSeedEntryCannotNavigateOrClearAStillUsableDraft() = runVmTest {
++        val origin = mockk<NavBackStackEntry> { every { id } returns "seed-form" }
++        val replacement = mockk<NavBackStackEntry> { every { id } returns "other-entry" }
++        val router = NavigationRouterImpl()
++        val vm = RestoreSeedVM(router, validate, readClipboard, clearClipboard, sourceEntryId = origin.id)
++            .also { viewModels += it }
++        var active = replacement
++        val received = mutableListOf<NavigationCommand>()
++        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
++            router.observePipeline().collect { queued ->
++                val owned = assertIs<CustomNavigationCommand>(queued).block(active) as? NavigationCommand.ForEntry
++                if (owned != null) {
++                    received.add(assertNotNull(owned.buildCommand()))
++                    owned.acknowledge(true)
++                }
++            }
++        }
++        every { readClipboard() } returns sample(words.joinToString(" "))
++        vm.state.first { it != null }!!.pasteButton!!.onClick()
++        val state = assertNotNull(vm.state.first { it?.nextButton != null })
++        state.onBack()
++        assertNotNull(state.dialogButton).onClick()
++        assertNotNull(state.nextButton).onClick()
++        runCurrent()
++        assertTrue(received.isEmpty())
++        assertEquals(words, assertNotNull(vm.state.value).seed.values.map { it.innerState.value })
++
++        active = origin
++        assertNotNull(state.nextButton).onClick()
++        runCurrent()
++        val height = assertIs<RestoreHeight>(assertIs<NavigationCommand.Forward>(received.single()).routes.single())
++        assertTrue(vm.restoreSession.resolve(height.sessionId) === phrase)
++        state.onBack()
++        runCurrent()
++        assertNull(vm.restoreSession.resolve(height.sessionId))
 +    }
 +
 +    private fun sample(text: String) = ClipboardTextSample(text, ClipboardTextIdentity(1, "fixture", text))
@@ -139073,12 +139480,13 @@ index f2c1fe099..788056a4a 100644
 +                    navigationRouter = router,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModelTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModelTest.kt
 new file mode 100644
-index 000000000..edbc7d7c6
+index 000000000..4483a5630
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/viewmodel/ScanKeystonePCZTViewModelTest.kt
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,355 @@
 +package co.electriccoin.zcash.ui.screen.scankeystone.viewmodel
 +
++import androidx.navigation.NavBackStackEntry
 +import cash.z.ecc.android.sdk.model.Memo
 +import cash.z.ecc.android.sdk.model.Pczt
 +import cash.z.ecc.android.sdk.model.Proposal
@@ -139088,6 +139496,7 @@ index 000000000..edbc7d7c6
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.PendingNavigation
 +import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -139125,13 +139534,16 @@ index 000000000..edbc7d7c6
 +import io.mockk.every
 +import io.mockk.mockk
 +import io.mockk.verify
++import io.mockk.verifyOrder
 +import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.async
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.joinAll
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
 +import kotlin.test.AfterTest
@@ -139304,11 +139716,48 @@ index 000000000..edbc7d7c6
 +        coVerify(exactly = 0) { proposals.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
 +        assertTrue(pending.commands.value.isEmpty())
 +
++        val source = mockk<NavBackStackEntry> { every { id } returns entry }
++        val backCommand = CompletableDeferred<(NavBackStackEntry?) -> NavigationCommand?>()
++        every { router.custom(any()) } answers { backCommand.complete(firstArg()) }
++        val close = async { router.commitFrom(entry, vm::canLeave) { NavigationCommand.Back } }
++        runCurrent()
++        assertTrue(vm.canLeave())
++
 +        every { native.parsePczt(decoded) } returns signed
 +        List(2) { vm.onScanned("fixture", route) }.joinAll()
++        assertFalse(vm.canLeave())
++        assertNull(backCommand.await().invoke(source))
++        assertFalse(close.await())
 +        assertNotNull(pending.commands.value[entry])
 +        submitted.await()
 +        coVerify(exactly = 1) { proposals.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
++    }
++
++    @Test
++    fun aNewScannerVisitRetiresPartialFrameState() = runTest {
++        val entry = "scanner"
++        val original = ActiveNavigationEntry(entry, route = null, foregroundActivation = 1)
++        val active = MutableStateFlow<ActiveNavigationEntry?>(original)
++        every { router.activeEntry } returns active
++        val native = mockk<KeystoneSDKProvider>()
++        every { native.decodeQR("first") } returns DecodeResult(50, null)
++        every { native.decodeQR("new") } returns DecodeResult(25, null)
++        every { native.resetQRDecoder() } returns Unit
++        val parser = ParseKeystonePCZTUseCase(mockk(), ready, native)
++        val vm = ScanKeystonePCZTViewModel(parser, navigateToError, ready, router, entry)
++
++        vm.onScanned("first", route).join()
++        assertEquals(50, vm.state.value.progress)
++        active.value = original.copy(foregroundActivation = 2)
++        runCurrent()
++        assertNull(vm.state.value.progress)
++        vm.onScanned("new", route).join()
++        assertEquals(25, vm.state.value.progress)
++        verifyOrder {
++            native.decodeQR("first")
++            native.resetQRDecoder()
++            native.decodeQR("new")
++        }
 +    }
 +
 +    @Test
@@ -139365,7 +139814,7 @@ index 000000000..edbc7d7c6
 +        every { router.pendingNavigation } returns pending
 +        every { router.activeEntry } returns MutableStateFlow(ActiveNavigationEntry(entry, route = null))
 +        val obsolete = KeystoneFirmwareBelowMinimumException(detected = null)
-+        coEvery { parse.scanFrom("legacy-signer-qr", route.preparationId, entry, any()) } throws obsolete
++        coEvery { parse.scanFrom("legacy-signer-qr", route.preparationId, any()) } throws obsolete
 +        val vm = ScanKeystonePCZTViewModel(parse, navigateToError, ready, router, entry)
 +
 +        vm.onScanned("legacy-signer-qr", route).join()

@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.scankeystone.viewmodel
 
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.Memo
 import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.android.sdk.model.Proposal
@@ -9,6 +10,7 @@ import cash.z.ecc.android.sdk.model.ZecSend
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -46,13 +48,16 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import io.mockk.verifyOrder
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
@@ -225,11 +230,48 @@ class ScanKeystonePCZTViewModelTest {
         coVerify(exactly = 0) { proposals.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
         assertTrue(pending.commands.value.isEmpty())
 
+        val source = mockk<NavBackStackEntry> { every { id } returns entry }
+        val backCommand = CompletableDeferred<(NavBackStackEntry?) -> NavigationCommand?>()
+        every { router.custom(any()) } answers { backCommand.complete(firstArg()) }
+        val close = async { router.commitFrom(entry, vm::canLeave) { NavigationCommand.Back } }
+        runCurrent()
+        assertTrue(vm.canLeave())
+
         every { native.parsePczt(decoded) } returns signed
         List(2) { vm.onScanned("fixture", route) }.joinAll()
+        assertFalse(vm.canLeave())
+        assertNull(backCommand.await().invoke(source))
+        assertFalse(close.await())
         assertNotNull(pending.commands.value[entry])
         submitted.await()
         coVerify(exactly = 1) { proposals.submitTransaction(any<Pczt>(), any<Pczt>(), any(), any()) }
+    }
+
+    @Test
+    fun aNewScannerVisitRetiresPartialFrameState() = runTest {
+        val entry = "scanner"
+        val original = ActiveNavigationEntry(entry, route = null, foregroundActivation = 1)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(original)
+        every { router.activeEntry } returns active
+        val native = mockk<KeystoneSDKProvider>()
+        every { native.decodeQR("first") } returns DecodeResult(50, null)
+        every { native.decodeQR("new") } returns DecodeResult(25, null)
+        every { native.resetQRDecoder() } returns Unit
+        val parser = ParseKeystonePCZTUseCase(mockk(), ready, native)
+        val vm = ScanKeystonePCZTViewModel(parser, navigateToError, ready, router, entry)
+
+        vm.onScanned("first", route).join()
+        assertEquals(50, vm.state.value.progress)
+        active.value = original.copy(foregroundActivation = 2)
+        runCurrent()
+        assertNull(vm.state.value.progress)
+        vm.onScanned("new", route).join()
+        assertEquals(25, vm.state.value.progress)
+        verifyOrder {
+            native.decodeQR("first")
+            native.resetQRDecoder()
+            native.decodeQR("new")
+        }
     }
 
     @Test
@@ -286,7 +328,7 @@ class ScanKeystonePCZTViewModelTest {
         every { router.pendingNavigation } returns pending
         every { router.activeEntry } returns MutableStateFlow(ActiveNavigationEntry(entry, route = null))
         val obsolete = KeystoneFirmwareBelowMinimumException(detected = null)
-        coEvery { parse.scanFrom("legacy-signer-qr", route.preparationId, entry, any()) } throws obsolete
+        coEvery { parse.scanFrom("legacy-signer-qr", route.preparationId, any()) } throws obsolete
         val vm = ScanKeystonePCZTViewModel(parse, navigateToError, ready, router, entry)
 
         vm.onScanned("legacy-signer-qr", route).join()

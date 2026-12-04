@@ -308,7 +308,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<Send> { WrapSend(it.toRoute(), it.id) }
         dialogComposable<TEXUnsupportedArgs> { AndroidTEXUnsupported(it.toRoute()) }
         dialogComposable<InsufficientFundsArgs> { InsufficientFundsScreen() }
-        dialogComposable<SeedInfo> { AndroidSeedInfo() }
+        dialogComposable<SeedInfo> { AndroidSeedInfo(it.id) }
         composable<WalletBackupDetail> { AndroidWalletBackupDetail(it.toRoute(), it.id) }
         dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo(it.id) }
         dialogComposable<ShieldFundsInfo> { AndroidShieldFundsInfo(it.id) }

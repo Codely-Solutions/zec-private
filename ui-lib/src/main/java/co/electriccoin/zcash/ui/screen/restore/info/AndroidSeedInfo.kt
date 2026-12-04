@@ -4,15 +4,18 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import kotlinx.serialization.Serializable
 import org.koin.compose.koinInject
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AndroidSeedInfo() {
+fun AndroidSeedInfo(sourceEntryId: String) {
     val navigationRouter = koinInject<NavigationRouter>()
     SeedInfoView(
-        state = remember { SeedInfoState(onBack = { navigationRouter.back() }) },
+        state = remember(sourceEntryId, navigationRouter) {
+            SeedInfoState(onBack = { navigationRouter.backFrom(sourceEntryId) })
+        },
     )
 }
 

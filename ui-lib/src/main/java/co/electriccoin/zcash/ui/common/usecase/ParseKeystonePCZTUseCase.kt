@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import com.keystone.module.DecodeResult
 import com.sparrowwallet.hummingbird.UR
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -17,21 +18,28 @@ class ParseKeystonePCZTUseCase(
     keystoneSDKProvider: KeystoneSDKProvider,
 ) : BaseKeystoneScanner(keystoneSDKProvider) {
     override suspend fun onSuccess(ur: UR, scanSessionId: String?) =
-        submit(ur, checkNotNull(scanSessionId), sourceEntryId = null) { true }
+        submit(ur, checkNotNull(scanSessionId), admission = null)
 
-    internal suspend fun scanFrom(
-        result: String,
-        preparationId: String,
-        sourceEntryId: String,
-        permits: () -> Boolean,
-    ) = invoke(result, preparationId) { ur -> submit(ur, preparationId, sourceEntryId, permits) }
+    internal suspend fun scanFrom(result: String, preparationId: String, admission: KeystoneScanAdmission) =
+        invoke(result, admission.decoderSessionId, permitsFrame = admission.permits) { ur ->
+            submit(ur, preparationId, admission)
+        }
 
-    private suspend fun submit(ur: UR, preparationId: String, sourceEntryId: String?, permits: () -> Boolean) {
+    private suspend fun submit(ur: UR, preparationId: String, admission: KeystoneScanAdmission?) {
+        val permits = admission?.permits ?: { true }
         keystoneProposalRepository.acceptPCZT(ur, preparationId, permits) { proposal, reviewedQuote ->
-            submitKSProposal(proposal, preparationId, sourceEntryId, reviewedQuote)
+            submitKSProposal(proposal, preparationId, admission?.sourceEntryId, reviewedQuote)
+            admission?.afterSubmission?.invoke()
         }
     }
 }
+
+internal class KeystoneScanAdmission(
+    val sourceEntryId: String,
+    val decoderSessionId: String,
+    val permits: () -> Boolean,
+    val afterSubmission: () -> Unit,
+)
 
 abstract class BaseKeystoneScanner(
     protected val keystoneSDKProvider: KeystoneSDKProvider,
@@ -45,15 +53,18 @@ abstract class BaseKeystoneScanner(
     suspend operator fun invoke(
         result: String,
         scanSessionId: String? = null,
+        permitsFrame: () -> Boolean = { true },
         handleComplete: (suspend (UR) -> Unit)? = null,
     ): ParseKeystoneQrResult =
         withSemaphore {
+            if (!permitsFrame()) throw CancellationException("The scanner visit ended before decoding.")
             resetDecoderForNewSession(scanSessionId)
             val latest = latestResult
             if (latest != null && latest.isFinished) {
                 latest
             } else {
                 val decodedResult = decodeResult(result)
+                if (!permitsFrame()) throw CancellationException("The scanner visit ended during decoding.")
                 val ur = decodedResult.ur
 
                 Twig.info { "=========> progress ur: ${decodedResult.progress}" }

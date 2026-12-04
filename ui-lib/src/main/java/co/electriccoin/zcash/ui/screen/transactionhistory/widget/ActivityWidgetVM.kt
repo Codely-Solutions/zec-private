@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureWalletScreenAction
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 import co.electriccoin.zcash.ui.common.datasource.getForActivity
@@ -36,7 +38,9 @@ class ActivityWidgetVM(
     private val navigationRouter: NavigationRouter,
     private val restoreTimestampDataSource: RestoreTimestampDataSource,
     private val navigateToRequestShielded: NavigateToRequestShieldedUseCase,
-    private val updateSwapActivityMetadata: UpdateSwapActivityMetadataUseCase
+    private val updateSwapActivityMetadata: UpdateSwapActivityMetadataUseCase,
+    private val appAccess: AppAccessSession,
+    private val sourceEntryId: String,
 ) : ViewModel() {
     val state =
         combine(
@@ -114,7 +118,10 @@ class ActivityWidgetVM(
         navigationRouter.forward(ActivityHistoryArgs)
     }
 
-    private fun onRequestZecClick() = viewModelScope.launch { navigateToRequestShielded() }
+    private fun onRequestZecClick() {
+        val permits = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: return
+        viewModelScope.launch { navigateToRequestShielded(sourceEntryId = sourceEntryId, canNavigate = permits) }
+    }
 }
 
 private const val MAX_TRANSACTION_COUNT = 5
