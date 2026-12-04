@@ -652,6 +652,19 @@ class NearSwapDataSourceTest {
         }
     }
 
+    @Test
+    fun checkSwapStatusRejectsAReplyForAnotherDeposit() {
+        runBlocking {
+            coEvery { nearApiProvider.checkSwapStatus("requested-deposit") } returns
+                statusResponse(originAssetId = origin.assetId, destinationAssetId = origin.assetId)
+
+            val exception = assertFailsWith<IllegalArgumentException> {
+                dataSource.checkSwapStatus("requested-deposit", listOf(origin))
+            }
+            assertEquals("Swap status reference mismatch", exception.message)
+        }
+    }
+
     private fun statusResponse(
         originAssetId: String,
         destinationAssetId: String

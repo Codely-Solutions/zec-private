@@ -267,3 +267,7 @@ dependencies {
         }
     }
 }
+
+tasks.matching { it.name == "testZcashmainnetFossReleaseUnitTest" }.configureEach {
+    dependsOn(":receive-ui-lib:testAndroidHostTest")
+}

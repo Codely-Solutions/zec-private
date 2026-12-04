@@ -85,5 +85,45 @@
     "Prefer exact asset IDs in incoming swap details. This fixes BTC details when the provider lists multiple BTC assets.",
     "Keep saved swap amounts and status visible when refreshing is unavailable, with an option to retry.",
     "Display long swap timestamps without truncation."
+  ],
+  "v3.19.0-private.31": [
+    "Retry automatic update checks after an interruption.",
+    "Refresh the inline QR code after fullscreen closes so it shows the current address or request."
+  ],
+  "v3.19.0-private.32": [
+    "Keep swap status tied to the original deposit address when refreshing.",
+    "Correct sent amounts and fees in tax CSV exports. Report wallet-internal pool transfers as fees only.",
+    "Export exact ZEC decimals, escape CSV fields, and use UTC consistently to select the tax year."
+  ],
+  "v3.19.0-private.33": [
+    "Use each asset's precision when converting fiat amounts for Swap and CrossPay quotes.",
+    "Keep the swap amount when switching between fiat and token units.",
+    "Keep normal wallet setup, app lock, and screen protection active in production builds. Limit test shortcuts to debug testnet builds."
+  ],
+  "v3.19.0-private.34": [
+    "Restore live Appearance updates after a temporary settings read failure."
+  ],
+  "v3.19.0-private.35": [
+    "Keep Refresh available after an empty manual server benchmark and restart interrupted tests when wallet sync restarts."
+  ],
+  "v3.19.0-private.36": [
+    "Use the month and year shown on the date picker when restoring a wallet or setting up a hardware or view-only wallet.",
+    "Keep the last month selectable and discard an estimate that no longer matches the date picker."
+  ],
+  "v3.19.0-private.37": [
+    "Keep Retry and Close tied to the error shown, so an older action cannot interrupt or dismiss a newer wallet operation."
+  ],
+  "v3.19.0-private.38": [
+    "Keep swap details and reported refunds current when the provider reports a zero settlement.",
+    "Calculate the remaining deposit from the quote and the amount received.",
+    "Show fiat values for settled amounts when the provider supplies them."
+  ],
+  "v3.19.0-private.39": [
+    "Open the shielding explanation when you tap the Home banner. Use the Shield button to start shielding."
+  ],
+  "v3.19.0-private.40": [
+    "Keep Receive help buttons visible at large text sizes and wrap the Copy, QR Code, and Request buttons onto another row when needed.",
+    "Ignore a Receive action if its account or address changed while the screen was open.",
+    "Share the Receive and address QR presentation code. Android remains the supported platform."
   ]
 }

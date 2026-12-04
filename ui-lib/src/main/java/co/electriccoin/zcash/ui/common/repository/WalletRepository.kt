@@ -292,32 +292,22 @@ class WalletRepositoryImpl(
                     .synchronizer
                     .mapLatest { synchronizer ->
                         val previousState = previousFastestEndpoints
-                        val result =
-                            if (synchronizer == null || (
-                                    synchronizerEmitted &&
-                                        !previousState?.servers.isNullOrEmpty() &&
-                                        !previousState.isLoading
-                                )
-                            ) {
-                                null
-                            } else {
-                                synchronizer
-                            }
+                        val reuse = synchronizerEmitted && previousState?.hasCompletedResult == true &&
+                            !previousState.servers.isNullOrEmpty()
 
                         if (synchronizer != null) {
                             synchronizerEmitted = true
                         }
 
-                        result
+                        synchronizer.takeUnless { reuse } to (synchronizer != null)
                     }
-            }.flatMapLatest { synchronizer ->
+            }.flatMapLatest { (synchronizer, isAvailable) ->
                 synchronizer
                     ?.getFastestServers(lightWalletEndpointProvider.getEndpoints())
                     ?.map {
                         when (it) {
                             FastestServersResult.Measuring -> {
-                                previousFastestEndpoints?.copy(isLoading = true)
-                                    ?: FastestServersState(servers = null, isLoading = true)
+                                FastestServersState(servers = previousFastestEndpoints?.servers, isLoading = true)
                             }
 
                             is FastestServersResult.Validating -> {
@@ -329,17 +319,15 @@ class WalletRepositoryImpl(
                             }
                         }
                     } ?: flowOf(
-                    previousFastestEndpoints ?: FastestServersState(
-                        servers = emptyList(),
-                        isLoading = false
-                    )
+                    previousFastestEndpoints?.copy(isLoading = false, isAvailable = isAvailable)
+                        ?: FastestServersState(servers = null, isLoading = false, isAvailable = isAvailable)
                 )
             }.onEach {
                 previousFastestEndpoints = it
             }.stateIn(
                 scope = sharingScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                initialValue = FastestServersState(servers = emptyList(), isLoading = true)
+                initialValue = FastestServersState(servers = null, isLoading = true, isAvailable = false)
             )
 
     override val walletRestoringState: StateFlow<WalletRestoringState> =
@@ -495,7 +483,7 @@ class WalletRepositoryImpl(
 
     override fun refreshFastestServers() {
         scope.launch {
-            if (!fastestEndpoints.value.isLoading) {
+            if (fastestEndpoints.value.canRefresh) {
                 refreshFastestServersRequest.emit(Unit)
             }
         }

@@ -37,9 +37,14 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import co.electriccoin.zcash.ui.common.model.SwapStatus as ModelSwapStatus
 
 /** Provider settlement state remains authoritative after the funding cutoff. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class NearSwapQuoteStatusTest {
     @Test
     fun providerExpiryRemainsTerminal() {
@@ -357,6 +362,72 @@ class NearSwapQuoteStatusTest {
         )))
         assertEquals(listOf("deposit-a", "deposit-b"), swap.originTransactionIds)
         assertEquals(listOf("payment-a"), swap.destinationTransactionIds)
+    }
+
+    @Test
+    fun zeroSettlementKeptSeparateFromTheQuoteAndPositiveRefund() {
+        val zero = BigDecimal.ZERO
+        val reportedZeros = listOf(
+            SwapDetails(amountIn = zero, amountOut = zero),
+            SwapDetails(amountInFormatted = zero, amountOutFormatted = zero),
+            SwapDetails(amountIn = zero, amountInFormatted = zero, amountOut = zero, amountOutFormatted = zero),
+        )
+        for (details in reportedZeros) {
+            val original = nearSwapQuoteStatus(SwapStatus.REFUNDED, EPOCH + 1.hours)
+            val swap = original.copy(response = original.response.copy(
+                swapDetails = details.copy(
+                    depositedAmount = BigDecimal("100000000"),
+                    refundedAmount = BigDecimal("123456"),
+                )
+            ))
+            assertEquals(ModelSwapStatus.REFUNDED, swap.status)
+            assertEquals(0, swap.executedAmountIn?.signum())
+            assertEquals(0, swap.executedAmountOut?.signum())
+            assertEquals(BigDecimal("1"), swap.quotedAmountIn)
+            assertEquals(BigDecimal("0.00123456"), swap.positiveRefund)
+            val header = CommonTransactionDetailMapper().createTransactionDetailQuoteHeaderState(
+                swap, swap.originAsset, swap.destinationAsset,
+            )
+            val from = assertNotNull(header.from)
+            val to = assertNotNull(header.to)
+            assertEquals(stringResByNumber(assertNotNull(swap.executedAmountIn)), from.amount)
+            assertEquals(stringResByNumber(assertNotNull(swap.executedAmountOut)), to.amount)
+            assertNull(swap.amountInUsd)
+            assertNull(swap.amountOutUsd)
+            assertEquals(stringRes(""), from.fiatAmount)
+            assertEquals(stringRes(""), to.fiatAmount)
+        }
+    }
+
+    @Test
+    fun observedInputAndOutputRequireTheirOwnFiatValues() {
+        val original = nearSwapQuoteStatus(SwapStatus.SUCCESS, EPOCH + 1.hours)
+        val observed = original.copy(response = original.response.copy(
+            swapDetails = SwapDetails(amountIn = BigDecimal("50000000"), amountOut = BigDecimal("1500000"))
+        ))
+        val mapper = CommonTransactionDetailMapper()
+        val header = mapper.createTransactionDetailQuoteHeaderState(
+            observed, observed.originAsset, observed.destinationAsset,
+        )
+        assertEquals(BigDecimal("0.50000000"), observed.amountInFormatted)
+        assertEquals(BigDecimal("1.500000"), observed.amountOutFormatted)
+        assertNull(observed.amountInUsd)
+        assertNull(observed.amountOutUsd)
+        assertEquals(stringRes(""), assertNotNull(header.from).fiatAmount)
+        assertEquals(stringRes(""), assertNotNull(header.to).fiatAmount)
+        assertEquals(BigDecimal("10"), original.amountInUsd)
+        assertEquals(BigDecimal("10"), original.amountOutUsd)
+    }
+
+    @Test
+    fun negativeObservedInputStillFailsValidation() {
+        val original = nearSwapQuoteStatus(SwapStatus.PROCESSING, EPOCH + 1.hours)
+        val negative = BigDecimal("-1")
+        listOf(SwapDetails(amountIn = negative), SwapDetails(amountInFormatted = negative)).forEach { details ->
+            assertFailsWith<IllegalArgumentException> {
+                original.copy(response = original.response.copy(swapDetails = details))
+            }
+        }
     }
 
     private fun nearSwapQuoteStatus(serverStatus: SwapStatus, deadline: Instant) =

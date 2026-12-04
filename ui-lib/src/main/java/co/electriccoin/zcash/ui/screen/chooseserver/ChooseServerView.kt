@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -404,8 +405,12 @@ private fun FastestServersHeader(state: ServerListState.Fastest) {
             ServerHeader(text = state.title)
             Spacer(modifier = Modifier.weight(1f))
             TextButton(
-                enabled = state.retryButton.isEnabled,
-                onClick = state.retryButton.onClick
+                enabled = state.retryButton.isEnabled && !state.isLoading,
+                onClick = state.retryButton.onClick,
+                colors = ButtonDefaults.textButtonColors(
+                    contentColor = ZashiColors.Text.textPrimary,
+                    disabledContentColor = ZashiColors.Text.textDisabled,
+                ),
             ) {
                 if (state.isLoading) {
                     LottieProgress()
@@ -421,7 +426,6 @@ private fun FastestServersHeader(state: ServerListState.Fastest) {
                     text = state.retryButton.text.getValue(),
                     style = ZashiTypography.textSm,
                     fontWeight = FontWeight.SemiBold,
-                    color = ZashiColors.Text.textPrimary
                 )
             }
         }
