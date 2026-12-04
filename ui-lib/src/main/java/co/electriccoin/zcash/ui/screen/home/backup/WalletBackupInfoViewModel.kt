@@ -16,6 +16,8 @@ import co.electriccoin.zcash.ui.common.usecase.WalletBackupMessageUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.CheckboxState
 import co.electriccoin.zcash.ui.design.util.stringRes
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,10 +26,12 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
 class WalletBackupInfoViewModel(
     walletBackupMessageUseCase: WalletBackupMessageUseCase,
@@ -50,11 +54,19 @@ class WalletBackupInfoViewModel(
                 initialValue = null
             )
 
+    private val savedConsent =
+        walletBackupConsentStorageProvider.observe()
+            .retryWhen { failure, _ ->
+                if (failure !is Exception || failure is CancellationException) return@retryWhen false
+                delay(1.seconds)
+                true
+            }.take(1)
+
     val state: StateFlow<WalletBackupInfoState?> =
         combine(
             lockoutDuration.filterNotNull(),
             isConsentChecked,
-            walletBackupConsentStorageProvider.observe().take(1)
+            savedConsent
         ) { lockout, isConsentChecked, isConsentSaved ->
             WalletBackupInfoState(
                 onBack = ::onBack,

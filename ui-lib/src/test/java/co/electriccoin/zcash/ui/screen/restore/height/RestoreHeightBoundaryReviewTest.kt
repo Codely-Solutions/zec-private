@@ -55,6 +55,7 @@ import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
 import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
 import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateVM
 import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
+import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationVM
 import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 import com.keystone.module.ZcashAccounts
 import io.mockk.coEvery
@@ -387,6 +388,54 @@ class RestoreHeightBoundaryReviewTest {
             runCurrent()
             val expected: NavigationCommand = NavigationCommand.Forward(listOf(SeedInfo))
             assertEquals(listOf(expected), routes)
+        }
+    }
+
+    @Test
+    fun restoreHeightClearsItsSessionOnlyAfterItsOwnBackIsAccepted() = runTest {
+        val origin = mockk<NavBackStackEntry> { every { id } returns "restore-height" }
+        val replacement = mockk<NavBackStackEntry> { every { id } returns "other-entry" }
+        val current = MutableStateFlow(replacement)
+        val router = NavigationRouterImpl()
+        val manual = RestoreHeightVM(RestoreHeight("session"), router, origin.id)
+        val estimated = RestoreEstimationVM(RestoreEstimationArgs("session", target), router, mockk(), origin.id)
+        val routes = mutableListOf<NavigationCommand>()
+        var cancellations = 0
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            router.observePipeline().collect { queued ->
+                val scoped = (queued as? CustomNavigationCommand)?.block?.invoke(current.value)
+                    as? NavigationCommand.ForEntry
+                if (scoped != null) {
+                    if (scoped.isStillAllowed()) routes.add(assertNotNull(scoped.buildCommand()))
+                    scoped.acknowledge(true)
+                } else {
+                    assertFalse(queued is NavigationCommand)
+                }
+            }
+        }
+        try {
+            assertNotNull(manual.state.value.secondaryButton).onClick()
+            estimated.state.value.primaryButton.onClick()
+            manual.close { cancellations++ }
+            runCurrent()
+            assertTrue(routes.isEmpty())
+            assertEquals(0, cancellations)
+
+            current.value = origin
+            assertNotNull(manual.state.value.secondaryButton).onClick()
+            estimated.state.value.primaryButton.onClick()
+            manual.close { cancellations++ }
+            runCurrent()
+            val expected = listOf<NavigationCommand>(
+                NavigationCommand.Forward(listOf(RestoreDateArgs("session"))),
+                NavigationCommand.Forward(listOf(RestoreTorArgs("session", target))),
+                NavigationCommand.Back,
+            )
+            assertEquals(expected, routes)
+            assertEquals(1, cancellations)
+        } finally {
+            manual.viewModelScope.cancel()
+            estimated.viewModelScope.cancel()
         }
     }
 

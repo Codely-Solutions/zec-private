@@ -324,6 +324,7 @@ class RestoreTorVMTest {
         val phrase = assertNotNull(seed.restoreSession.resolve(seedRoute.sessionId))
         val height = RestoreHeightVM(seedRoute, navigation).also { viewModels += it }
         assertNotNull(height.state.value.secondaryButton).onClick()
+        runCurrent()
         val dateRoute = assertIs<RestoreDateArgs>(forwarded.last())
         assertEquals(seedRoute.sessionId, dateRoute.sessionId)
 
@@ -358,6 +359,7 @@ class RestoreTorVMTest {
             val estimate = RestoreEstimationVM(estimateRoute, navigation, mockk()).also { viewModels += it }
             assertEquals(stringResByNumber(birthday, 0), estimate.state.value.blockHeightText)
             estimate.state.value.primaryButton.onClick()
+            runCurrent()
             val torRoute = assertIs<RestoreTorArgs>(forwarded.last())
             assertEquals(RestoreTorArgs(seedRoute.sessionId, birthday), torRoute)
 
@@ -437,6 +439,7 @@ class RestoreTorVMTest {
         val height = RestoreHeightVM(seedRoute, navigation).also { viewModels += it }
         height.state.value.blockHeight.onValueChange(NumberTextFieldInnerState.fromAmount(birthday.toBigDecimal()))
         height.state.first { it.primaryButton.isEnabled }.primaryButton.onClick()
+        runCurrent()
         assertEquals(2, forwarded.size)
         val torRoute = assertIs<RestoreTorArgs>(forwarded.last())
         assertEquals(seedRoute.sessionId, torRoute.sessionId)

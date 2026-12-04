@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -23,6 +24,7 @@ import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.BalancePools
 import co.electriccoin.zcash.ui.common.usecase.GetBalancePoolsUseCase
 import co.electriccoin.zcash.ui.common.usecase.WalletBackupData
+import co.electriccoin.zcash.ui.common.usecase.WalletBackupLockoutDuration
 import co.electriccoin.zcash.ui.common.usecase.WalletBackupMessageUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.KeyboardManager
@@ -42,9 +44,12 @@ import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackup
 import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackupViewModel
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import java.io.IOException
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -128,7 +133,32 @@ class WalletInfoLoadingRoutesTest {
         compose.onNodeWithText(close, ignoreCase = true).assertIsDisplayed()
     }
 
-    private fun install() {
+    @Test
+    fun backupInfoRecoversAfterTheFirstConsentReadFails() {
+        var reads = 0
+        install(
+            backupMessages = flowOf(WalletBackupData.Available(WalletBackupLockoutDuration.TWO_DAYS)),
+            consent = flow {
+                if (reads++ == 0) throw IOException("Synthetic preference read failure")
+                emit(true)
+            },
+        )
+        val app = RuntimeEnvironment.getApplication()
+        val title = app.getString(R.string.smartBanner_help_backup_title)
+        val acknowledge = app.getString(R.string.smartBanner_help_backup_acknowledge)
+
+        compose.runOnIdle { controller.navigate(SeedBackupInfo) }
+        compose.waitUntil(timeoutMillis = 4_000) {
+            compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(title).assertIsDisplayed()
+        compose.onNodeWithText(acknowledge).assertDoesNotExist()
+    }
+
+    private fun install(
+        backupMessages: Flow<WalletBackupData> = flowOf(WalletBackupData.Unavailable),
+        consent: Flow<Boolean> = flowOf(false),
+    ) {
         val router = NavigationRouterImpl()
         val accounts = mockk<AccountDataSource> {
             every { selectedAccount } returns flowOf(null)
@@ -139,14 +169,14 @@ class WalletInfoLoadingRoutesTest {
             every { state } returns MutableStateFlow(ExchangeRateState.OptedOut)
         }
         val backup = mockk<WalletBackupMessageUseCase> {
-            every { observe() } returns flowOf(WalletBackupData.Unavailable)
+            every { observe() } returns backupMessages
         }
         val dependencies = module {
             viewModel { params -> BalanceBreakdownVM(getPools, rates, router, params.get()) }
             viewModel { params -> SpendableBalanceVM(accounts, router, mockk(), params.get()) }
             viewModel { params ->
                 WalletBackupInfoViewModel(
-                    backup, mockk { every { observe() } returns flowOf(false) }, router, mockk(), params.get(),
+                    backup, mockk { every { observe() } returns consent }, router, mockk(), params.get(),
                 )
             }
             viewModel { params ->

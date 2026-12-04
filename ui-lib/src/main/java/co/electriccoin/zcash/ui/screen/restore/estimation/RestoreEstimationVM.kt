@@ -2,7 +2,11 @@ package co.electriccoin.zcash.ui.screen.restore.estimation
 
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -15,12 +19,14 @@ import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 class RestoreEstimationVM(
     private val args: RestoreEstimationArgs,
     private val navigationRouter: NavigationRouter,
-    private val copyToClipboard: CopyToClipboardUseCase
+    private val copyToClipboard: CopyToClipboardUseCase,
+    private val sourceEntryId: String? = null,
 ) : ViewModel() {
     val state: StateFlow<EstimatedBlockHeightState> = MutableStateFlow(createState()).asStateFlow()
 
@@ -57,10 +63,16 @@ class RestoreEstimationVM(
     }
 
     private fun onRestoreClick() {
-        navigationRouter.forward(RestoreTorArgs(sessionId = args.sessionId, blockHeight = args.blockHeight))
+        forward(RestoreTorArgs(sessionId = args.sessionId, blockHeight = args.blockHeight))
     }
 
-    private fun onBack() = navigationRouter.back()
+    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
 
-    private fun onInfoButtonClick() = navigationRouter.forward(SeedInfo)
+    private fun onInfoButtonClick() = forward(SeedInfo)
+
+    private fun forward(route: Any) {
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(route)) }
+        }
+    }
 }

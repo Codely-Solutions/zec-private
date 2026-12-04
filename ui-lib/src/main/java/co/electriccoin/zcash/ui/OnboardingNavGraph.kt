@@ -114,7 +114,7 @@ private fun NavGraphBuilder.restoreScreens(appAccess: State<() -> Boolean>) {
     composable<RestoreHeight> { entry ->
         val args = entry.toRoute<RestoreHeight>()
         WithRestoreSession(entry, args.sessionId) { seedEntry ->
-            AndroidRestoreHeight(args) { seedEntry.restoreSession.clear(args.sessionId) }
+            AndroidRestoreHeight(args, entry.id) { seedEntry.restoreSession.clear(args.sessionId) }
         }
     }
     composable<RestoreDateArgs> { entry ->
@@ -123,7 +123,7 @@ private fun NavGraphBuilder.restoreScreens(appAccess: State<() -> Boolean>) {
     }
     composable<RestoreEstimationArgs> { entry ->
         val args = entry.toRoute<RestoreEstimationArgs>()
-        WithRestoreSession(entry, args.sessionId) { RestoreEstimationScreen(args) }
+        WithRestoreSession(entry, args.sessionId) { RestoreEstimationScreen(args, entry.id) }
     }
     dialogComposable<SeedInfo> { AndroidSeedInfo() }
     dialogComposable<RestoreTorArgs> { entry ->

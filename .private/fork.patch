@@ -53542,7 +53542,7 @@ index 11ab4c65f..ff8df4c9b 100644
 -            .open(activity)
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt
-index 36840dcc5..d2a15c31a 100644
+index 36840dcc5..da455a6b8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt
 @@ -3,0 +4,9 @@ import androidx.activity.ComponentActivity
@@ -53623,7 +53623,7 @@ index 36840dcc5..d2a15c31a 100644
 +    composable<RestoreHeight> { entry ->
 +        val args = entry.toRoute<RestoreHeight>()
 +        WithRestoreSession(entry, args.sessionId) { seedEntry ->
-+            AndroidRestoreHeight(args) { seedEntry.restoreSession.clear(args.sessionId) }
++            AndroidRestoreHeight(args, entry.id) { seedEntry.restoreSession.clear(args.sessionId) }
 +        }
 +    }
 +    composable<RestoreDateArgs> { entry ->
@@ -53632,7 +53632,7 @@ index 36840dcc5..d2a15c31a 100644
 +    }
 +    composable<RestoreEstimationArgs> { entry ->
 +        val args = entry.toRoute<RestoreEstimationArgs>()
-+        WithRestoreSession(entry, args.sessionId) { RestoreEstimationScreen(args) }
++        WithRestoreSession(entry, args.sessionId) { RestoreEstimationScreen(args, entry.id) }
 +    }
 +    dialogComposable<SeedInfo> { AndroidSeedInfo() }
 +    dialogComposable<RestoreTorArgs> { entry ->
@@ -81434,7 +81434,7 @@ index c951173d4..bd526bda1 100644
 +            }
 +            if (!committed) backingOut = false
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
-index 366f002c6..b34d6bdbf 100644
+index 366f002c6..96791194a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
 @@ -5,0 +6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -81443,9 +81443,28 @@ index 366f002c6..b34d6bdbf 100644
 +import co.electriccoin.zcash.ui.backFrom
 +import co.electriccoin.zcash.ui.isAtEntry
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -32,0 +37 @@ class WalletBackupInfoViewModel(
+@@ -14,0 +19,2 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.delay
+@@ -22,0 +29 @@ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.retryWhen
+@@ -26,0 +34 @@ import kotlinx.coroutines.launch
++import kotlin.time.Duration.Companion.seconds
+@@ -32,0 +41 @@ class WalletBackupInfoViewModel(
 +    private val sourceEntryId: String,
-@@ -82 +87,7 @@ class WalletBackupInfoViewModel(
+@@ -47,0 +57,8 @@ class WalletBackupInfoViewModel(
++    private val savedConsent =
++        walletBackupConsentStorageProvider.observe()
++            .retryWhen { failure, _ ->
++                if (failure !is Exception || failure is CancellationException) return@retryWhen false
++                delay(1.seconds)
++                true
++            }.take(1)
++
+@@ -52 +69 @@ class WalletBackupInfoViewModel(
+-            walletBackupConsentStorageProvider.observe().take(1)
++            savedConsent
+@@ -82 +99,7 @@ class WalletBackupInfoViewModel(
 -    private fun onPrimaryClick() = navigationRouter.replace(WalletBackupDetail(true))
 +    private fun onPrimaryClick() {
 +        if (navigationRouter.isAtEntry(sourceEntryId)) {
@@ -81454,14 +81473,14 @@ index 366f002c6..b34d6bdbf 100644
 +            }
 +        }
 +    }
-@@ -84 +95,5 @@ class WalletBackupInfoViewModel(
+@@ -84 +107,5 @@ class WalletBackupInfoViewModel(
 -    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = true) }
 +    private fun onRemindMeLaterClick() = viewModelScope.launch {
 +        if (navigationRouter.isAtEntry(sourceEntryId)) {
 +            remindWalletBackupLater(persistConsent = true, sourceEntryId = sourceEntryId)
 +        }
 +    }
-@@ -86 +101 @@ class WalletBackupInfoViewModel(
+@@ -86 +113 @@ class WalletBackupInfoViewModel(
 -    private fun onBack() = navigationRouter.back()
 +    internal fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt
@@ -84074,54 +84093,89 @@ index a6d2baca8..6de6cf399 100644
 +        selection.value = yearMonth
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationScreen.kt
-index 6bb6a1918..8c397c224 100644
+index 6bb6a1918..3dd52ee32 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationScreen.kt
+@@ -13,2 +13,2 @@ import org.koin.core.parameter.parametersOf
+-fun RestoreEstimationScreen(args: RestoreEstimationArgs) {
+-    val vm = koinViewModel<RestoreEstimationVM> { parametersOf(args) }
++fun RestoreEstimationScreen(args: RestoreEstimationArgs, sourceEntryId: String) {
++    val vm = koinViewModel<RestoreEstimationVM> { parametersOf(args, sourceEntryId) }
 @@ -24 +24 @@ data class RestoreEstimationArgs(
 -    val seed: String,
 +    val sessionId: String,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
-index d974d3788..076e3a656 100644
+index d974d3788..b312840ff 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
-@@ -17,0 +18 @@ import kotlinx.coroutines.flow.asStateFlow
+@@ -4,0 +5,2 @@ import androidx.lifecycle.ViewModel
++import androidx.lifecycle.viewModelScope
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -5,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
++import co.electriccoin.zcash.ui.commitFrom
+@@ -17,0 +22,2 @@ import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.launch
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -32,0 +34 @@ class RestoreEstimationVM(
+@@ -22 +28,2 @@ class RestoreEstimationVM(
+-    private val copyToClipboard: CopyToClipboardUseCase
++    private val copyToClipboard: CopyToClipboardUseCase,
++    private val sourceEntryId: String? = null,
+@@ -32,0 +40 @@ class RestoreEstimationVM(
 +                    contentDescription = stringRes(DesignR.string.accessibility_wallet_birthday_help),
-@@ -58 +60 @@ class RestoreEstimationVM(
+@@ -58 +66 @@ class RestoreEstimationVM(
 -        navigationRouter.forward(RestoreTorArgs(seed = args.seed.trim(), blockHeight = args.blockHeight))
-+        navigationRouter.forward(RestoreTorArgs(sessionId = args.sessionId, blockHeight = args.blockHeight))
++        forward(RestoreTorArgs(sessionId = args.sessionId, blockHeight = args.blockHeight))
+@@ -61 +69 @@ class RestoreEstimationVM(
+-    private fun onBack() = navigationRouter.back()
++    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
+@@ -63 +71,7 @@ class RestoreEstimationVM(
+-    private fun onInfoButtonClick() = navigationRouter.forward(SeedInfo)
++    private fun onInfoButtonClick() = forward(SeedInfo)
++
++    private fun forward(route: Any) {
++        viewModelScope.launch {
++            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(route)) }
++        }
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/AndroidRestoreHeight.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/AndroidRestoreHeight.kt
-index a2030581f..6f087cafd 100644
+index a2030581f..4335dece1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/AndroidRestoreHeight.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/AndroidRestoreHeight.kt
-@@ -13 +13 @@ import org.koin.core.parameter.parametersOf
+@@ -13,2 +13,2 @@ import org.koin.core.parameter.parametersOf
 -fun AndroidRestoreHeight(args: RestoreHeight) {
-+fun AndroidRestoreHeight(args: RestoreHeight, cancelSession: () -> Unit) {
-@@ -17 +17,5 @@ fun AndroidRestoreHeight(args: RestoreHeight) {
+-    val vm = koinViewModel<RestoreHeightVM> { parametersOf(args) }
++fun AndroidRestoreHeight(args: RestoreHeight, sourceEntryId: String, cancelSession: () -> Unit) {
++    val vm = koinViewModel<RestoreHeightVM> { parametersOf(args, sourceEntryId) }
+@@ -17 +17,2 @@ fun AndroidRestoreHeight(args: RestoreHeight) {
 -    BackHandler { state.onBack() }
-+    val onBack = {
-+        cancelSession()
-+        state.onBack()
-+    }
++    val onBack = { vm.close(cancelSession) }
 +    BackHandler(onBack = onBack)
-@@ -19 +23 @@ fun AndroidRestoreHeight(args: RestoreHeight) {
+@@ -19 +20 @@ fun AndroidRestoreHeight(args: RestoreHeight) {
 -        .BlockHeightView(state)
 +        .BlockHeightView(state.copy(onBack = onBack))
-@@ -24 +28 @@ data class RestoreHeight(
+@@ -24 +25 @@ data class RestoreHeight(
 -    val seed: String
 +    val sessionId: String
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
-index f257cb81f..969c2fb6b 100644
+index f257cb81f..10fcb7ce9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
-@@ -9 +8,0 @@ import co.electriccoin.zcash.ui.R
+@@ -6,0 +7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -7,0 +9,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
++import co.electriccoin.zcash.ui.commitFrom
+@@ -9 +11,0 @@ import co.electriccoin.zcash.ui.R
 -import co.electriccoin.zcash.ui.common.model.VersionInfo
-@@ -15,0 +15 @@ import co.electriccoin.zcash.ui.screen.common.BlockHeightState
+@@ -15,0 +18 @@ import co.electriccoin.zcash.ui.screen.common.BlockHeightState
 +import co.electriccoin.zcash.ui.screen.common.birthdayHeightOrNull
-@@ -25,0 +26 @@ import kotlinx.coroutines.flow.update
+@@ -25,0 +29,2 @@ import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.launch
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -43,11 +44,2 @@ class RestoreHeightVM(
+@@ -29,0 +35 @@ class RestoreHeightVM(
++    private val sourceEntryId: String? = null,
+@@ -43,11 +49,2 @@ class RestoreHeightVM(
 -    private fun createState(blockHeight: NumberTextFieldInnerState): BlockHeightState {
 -        val isHigherThanSaplingActivationHeight =
 -            blockHeight
@@ -84135,21 +84189,42 @@ index f257cb81f..969c2fb6b 100644
 -        return BlockHeightState(
 +    private fun createState(blockHeight: NumberTextFieldInnerState) =
 +        BlockHeightState(
-@@ -59,0 +52 @@ class RestoreHeightVM(
+@@ -59,0 +57 @@ class RestoreHeightVM(
 +                    contentDescription = stringRes(DesignR.string.accessibility_wallet_birthday_help),
-@@ -66 +59 @@ class RestoreHeightVM(
+@@ -66 +64 @@ class RestoreHeightVM(
 -                    isEnabled = isValid,
 +                    isEnabled = blockHeight.birthdayHeightOrNull() != null,
-@@ -78 +70,0 @@ class RestoreHeightVM(
+@@ -78 +75,0 @@ class RestoreHeightVM(
 -    }
-@@ -80 +72 @@ class RestoreHeightVM(
+@@ -80 +77 @@ class RestoreHeightVM(
 -    private fun onEstimateClick() = navigationRouter.forward(RestoreDateArgs(seed = restoreHeight.seed))
-+    private fun onEstimateClick() = navigationRouter.forward(RestoreDateArgs(sessionId = restoreHeight.sessionId))
-@@ -85,2 +77,2 @@ class RestoreHeightVM(
++    private fun onEstimateClick() = forward(RestoreDateArgs(sessionId = restoreHeight.sessionId))
+@@ -83 +80 @@ class RestoreHeightVM(
+-        navigationRouter.forward(
++        forward(
+@@ -85,2 +82,2 @@ class RestoreHeightVM(
 -                seed = restoreHeight.seed.trim(),
 -                blockHeight = blockHeightText.value.amount?.toLong() ?: return
 +                sessionId = restoreHeight.sessionId,
 +                blockHeight = blockHeightText.value.birthdayHeightOrNull()?.value ?: return
+@@ -91 +88,9 @@ class RestoreHeightVM(
+-    private fun onBack() = navigationRouter.back()
++    internal fun close(cancelSession: () -> Unit) {
++        viewModelScope.launch {
++            if (navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) cancelSession()
++        }
++    }
++
++    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
++
++    private fun onInfoButtonClick() = forward(SeedInfo)
+@@ -93 +98,5 @@ class RestoreHeightVM(
+-    private fun onInfoButtonClick() = navigationRouter.forward(SeedInfo)
++    private fun forward(route: Any) {
++        viewModelScope.launch {
++            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(route)) }
++        }
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt
 index 72904e9d0..aaddc5960 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt
@@ -101241,10 +101316,10 @@ index 000000000..b5f578d0c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt
 new file mode 100644
-index 000000000..6bc1f4675
+index 000000000..495368183
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt
-@@ -0,0 +1,197 @@
+@@ -0,0 +1,227 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.app.Activity
@@ -101254,6 +101329,7 @@ index 000000000..6bc1f4675
 +import androidx.compose.runtime.LaunchedEffect
 +import androidx.compose.runtime.remember
 +import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.onAllNodesWithText
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 +import androidx.compose.ui.test.onNodeWithContentDescription
 +import androidx.compose.ui.test.onNodeWithText
@@ -101270,6 +101346,7 @@ index 000000000..6bc1f4675
 +import co.electriccoin.zcash.ui.common.usecase.BalancePools
 +import co.electriccoin.zcash.ui.common.usecase.GetBalancePoolsUseCase
 +import co.electriccoin.zcash.ui.common.usecase.WalletBackupData
++import co.electriccoin.zcash.ui.common.usecase.WalletBackupLockoutDuration
 +import co.electriccoin.zcash.ui.common.usecase.WalletBackupMessageUseCase
 +import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 +import co.electriccoin.zcash.ui.design.KeyboardManager
@@ -101289,9 +101366,12 @@ index 000000000..6bc1f4675
 +import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackupViewModel
 +import io.mockk.every
 +import io.mockk.mockk
++import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.emptyFlow
++import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
++import java.io.IOException
 +import org.junit.Rule
 +import org.junit.Test
 +import org.junit.rules.ExternalResource
@@ -101375,7 +101455,32 @@ index 000000000..6bc1f4675
 +        compose.onNodeWithText(close, ignoreCase = true).assertIsDisplayed()
 +    }
 +
-+    private fun install() {
++    @Test
++    fun backupInfoRecoversAfterTheFirstConsentReadFails() {
++        var reads = 0
++        install(
++            backupMessages = flowOf(WalletBackupData.Available(WalletBackupLockoutDuration.TWO_DAYS)),
++            consent = flow {
++                if (reads++ == 0) throw IOException("Synthetic preference read failure")
++                emit(true)
++            },
++        )
++        val app = RuntimeEnvironment.getApplication()
++        val title = app.getString(R.string.smartBanner_help_backup_title)
++        val acknowledge = app.getString(R.string.smartBanner_help_backup_acknowledge)
++
++        compose.runOnIdle { controller.navigate(SeedBackupInfo) }
++        compose.waitUntil(timeoutMillis = 4_000) {
++            compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty()
++        }
++        compose.onNodeWithText(title).assertIsDisplayed()
++        compose.onNodeWithText(acknowledge).assertDoesNotExist()
++    }
++
++    private fun install(
++        backupMessages: Flow<WalletBackupData> = flowOf(WalletBackupData.Unavailable),
++        consent: Flow<Boolean> = flowOf(false),
++    ) {
 +        val router = NavigationRouterImpl()
 +        val accounts = mockk<AccountDataSource> {
 +            every { selectedAccount } returns flowOf(null)
@@ -101386,14 +101491,14 @@ index 000000000..6bc1f4675
 +            every { state } returns MutableStateFlow(ExchangeRateState.OptedOut)
 +        }
 +        val backup = mockk<WalletBackupMessageUseCase> {
-+            every { observe() } returns flowOf(WalletBackupData.Unavailable)
++            every { observe() } returns backupMessages
 +        }
 +        val dependencies = module {
 +            viewModel { params -> BalanceBreakdownVM(getPools, rates, router, params.get()) }
 +            viewModel { params -> SpendableBalanceVM(accounts, router, mockk(), params.get()) }
 +            viewModel { params ->
 +                WalletBackupInfoViewModel(
-+                    backup, mockk { every { observe() } returns flowOf(false) }, router, mockk(), params.get(),
++                    backup, mockk { every { observe() } returns consent }, router, mockk(), params.get(),
 +                )
 +            }
 +            viewModel { params ->
@@ -136912,10 +137017,10 @@ index 8a8f44aa3..a9696976f 100644
 +        return vm
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
 new file mode 100644
-index 000000000..2b22f5d7e
+index 000000000..ca1b272a3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt
-@@ -0,0 +1,549 @@
+@@ -0,0 +1,598 @@
 +package co.electriccoin.zcash.ui.screen.restore.height
 +
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -136973,6 +137078,7 @@ index 000000000..2b22f5d7e
 +import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
 +import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateVM
 +import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
++import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationVM
 +import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 +import com.keystone.module.ZcashAccounts
 +import io.mockk.coEvery
@@ -137305,6 +137411,54 @@ index 000000000..2b22f5d7e
 +            runCurrent()
 +            val expected: NavigationCommand = NavigationCommand.Forward(listOf(SeedInfo))
 +            assertEquals(listOf(expected), routes)
++        }
++    }
++
++    @Test
++    fun restoreHeightClearsItsSessionOnlyAfterItsOwnBackIsAccepted() = runTest {
++        val origin = mockk<NavBackStackEntry> { every { id } returns "restore-height" }
++        val replacement = mockk<NavBackStackEntry> { every { id } returns "other-entry" }
++        val current = MutableStateFlow(replacement)
++        val router = NavigationRouterImpl()
++        val manual = RestoreHeightVM(RestoreHeight("session"), router, origin.id)
++        val estimated = RestoreEstimationVM(RestoreEstimationArgs("session", target), router, mockk(), origin.id)
++        val routes = mutableListOf<NavigationCommand>()
++        var cancellations = 0
++        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
++            router.observePipeline().collect { queued ->
++                val scoped = (queued as? CustomNavigationCommand)?.block?.invoke(current.value)
++                    as? NavigationCommand.ForEntry
++                if (scoped != null) {
++                    if (scoped.isStillAllowed()) routes.add(assertNotNull(scoped.buildCommand()))
++                    scoped.acknowledge(true)
++                } else {
++                    assertFalse(queued is NavigationCommand)
++                }
++            }
++        }
++        try {
++            assertNotNull(manual.state.value.secondaryButton).onClick()
++            estimated.state.value.primaryButton.onClick()
++            manual.close { cancellations++ }
++            runCurrent()
++            assertTrue(routes.isEmpty())
++            assertEquals(0, cancellations)
++
++            current.value = origin
++            assertNotNull(manual.state.value.secondaryButton).onClick()
++            estimated.state.value.primaryButton.onClick()
++            manual.close { cancellations++ }
++            runCurrent()
++            val expected = listOf<NavigationCommand>(
++                NavigationCommand.Forward(listOf(RestoreDateArgs("session"))),
++                NavigationCommand.Forward(listOf(RestoreTorArgs("session", target))),
++                NavigationCommand.Back,
++            )
++            assertEquals(expected, routes)
++            assertEquals(1, cancellations)
++        } finally {
++            manual.viewModelScope.cancel()
++            estimated.viewModelScope.cancel()
 +        }
 +    }
 +
@@ -137819,10 +137973,10 @@ index 000000000..e336efa93
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVMTest.kt
 new file mode 100644
-index 000000000..be26bf9b6
+index 000000000..1be4c9857
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVMTest.kt
-@@ -0,0 +1,471 @@
+@@ -0,0 +1,474 @@
 +package co.electriccoin.zcash.ui.screen.restore.tor
 +
 +import androidx.lifecycle.ViewModel
@@ -138149,6 +138303,7 @@ index 000000000..be26bf9b6
 +        val phrase = assertNotNull(seed.restoreSession.resolve(seedRoute.sessionId))
 +        val height = RestoreHeightVM(seedRoute, navigation).also { viewModels += it }
 +        assertNotNull(height.state.value.secondaryButton).onClick()
++        runCurrent()
 +        val dateRoute = assertIs<RestoreDateArgs>(forwarded.last())
 +        assertEquals(seedRoute.sessionId, dateRoute.sessionId)
 +
@@ -138183,6 +138338,7 @@ index 000000000..be26bf9b6
 +            val estimate = RestoreEstimationVM(estimateRoute, navigation, mockk()).also { viewModels += it }
 +            assertEquals(stringResByNumber(birthday, 0), estimate.state.value.blockHeightText)
 +            estimate.state.value.primaryButton.onClick()
++            runCurrent()
 +            val torRoute = assertIs<RestoreTorArgs>(forwarded.last())
 +            assertEquals(RestoreTorArgs(seedRoute.sessionId, birthday), torRoute)
 +
@@ -138262,6 +138418,7 @@ index 000000000..be26bf9b6
 +        val height = RestoreHeightVM(seedRoute, navigation).also { viewModels += it }
 +        height.state.value.blockHeight.onValueChange(NumberTextFieldInnerState.fromAmount(birthday.toBigDecimal()))
 +        height.state.first { it.primaryButton.isEnabled }.primaryButton.onClick()
++        runCurrent()
 +        assertEquals(2, forwarded.size)
 +        val torRoute = assertIs<RestoreTorArgs>(forwarded.last())
 +        assertEquals(seedRoute.sessionId, torRoute.sessionId)

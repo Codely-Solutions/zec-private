@@ -4,7 +4,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.IconButtonState
@@ -23,11 +26,13 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 class RestoreHeightVM(
     private val restoreHeight: RestoreHeight,
     private val navigationRouter: NavigationRouter,
+    private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val blockHeightText = MutableStateFlow(NumberTextFieldInnerState())
 
@@ -69,10 +74,10 @@ class RestoreHeightVM(
             blockHeight = NumberTextFieldState(innerState = blockHeight, onValueChange = ::onValueChanged)
         )
 
-    private fun onEstimateClick() = navigationRouter.forward(RestoreDateArgs(sessionId = restoreHeight.sessionId))
+    private fun onEstimateClick() = forward(RestoreDateArgs(sessionId = restoreHeight.sessionId))
 
     private fun onRestoreClick() {
-        navigationRouter.forward(
+        forward(
             RestoreTorArgs(
                 sessionId = restoreHeight.sessionId,
                 blockHeight = blockHeightText.value.birthdayHeightOrNull()?.value ?: return
@@ -80,9 +85,21 @@ class RestoreHeightVM(
         )
     }
 
-    private fun onBack() = navigationRouter.back()
+    internal fun close(cancelSession: () -> Unit) {
+        viewModelScope.launch {
+            if (navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) cancelSession()
+        }
+    }
 
-    private fun onInfoButtonClick() = navigationRouter.forward(SeedInfo)
+    private fun onBack() = navigationRouter.backFrom(sourceEntryId)
+
+    private fun onInfoButtonClick() = forward(SeedInfo)
+
+    private fun forward(route: Any) {
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Forward(listOf(route)) }
+        }
+    }
 
     private fun onValueChanged(state: NumberTextFieldInnerState) = blockHeightText.update { state }
 }

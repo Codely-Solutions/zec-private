@@ -10,14 +10,11 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-fun AndroidRestoreHeight(args: RestoreHeight, cancelSession: () -> Unit) {
-    val vm = koinViewModel<RestoreHeightVM> { parametersOf(args) }
+fun AndroidRestoreHeight(args: RestoreHeight, sourceEntryId: String, cancelSession: () -> Unit) {
+    val vm = koinViewModel<RestoreHeightVM> { parametersOf(args, sourceEntryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     SecureScreen()
-    val onBack = {
-        cancelSession()
-        state.onBack()
-    }
+    val onBack = { vm.close(cancelSession) }
     BackHandler(onBack = onBack)
     co.electriccoin.zcash.ui.screen.common
         .BlockHeightView(state.copy(onBack = onBack))

@@ -10,8 +10,8 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-fun RestoreEstimationScreen(args: RestoreEstimationArgs) {
-    val vm = koinViewModel<RestoreEstimationVM> { parametersOf(args) }
+fun RestoreEstimationScreen(args: RestoreEstimationArgs, sourceEntryId: String) {
+    val vm = koinViewModel<RestoreEstimationVM> { parametersOf(args, sourceEntryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     SecureScreen()
     BackHandler { state.onBack() }
