@@ -83,7 +83,7 @@ class MainActivity : FragmentActivity() {
     private val handleExternalLink: HandleExternalLinkUseCase by inject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        super.onCreate(restorableNavigationState(savedInstanceState))
         Twig.debug { "Activity state: Create" }
 
         setAllowedScreenOrientation()
@@ -96,6 +96,11 @@ class MainActivity : FragmentActivity() {
 
         handleViewIntent(intent, isRecreated = savedInstanceState != null)
         handleMigrationIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        stampNavigationState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -333,6 +338,16 @@ class MainActivity : FragmentActivity() {
     }
 
     companion object {
+        private const val NAVIGATION_STATE_VERSION_KEY = "wallet_navigation_state_version"
+        private const val NAVIGATION_STATE_VERSION = 1
+
+        internal fun stampNavigationState(state: Bundle) {
+            state.putInt(NAVIGATION_STATE_VERSION_KEY, NAVIGATION_STATE_VERSION)
+        }
+
+        internal fun restorableNavigationState(state: Bundle?): Bundle? =
+            state?.takeIf { it.getInt(NAVIGATION_STATE_VERSION_KEY) == NAVIGATION_STATE_VERSION }
+
         @VisibleForTesting
         internal val SPLASH_SCREEN_DELAY = 0.seconds
     }

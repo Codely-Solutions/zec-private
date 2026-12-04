@@ -42,6 +42,12 @@ class RestoreSeedVM(
     private val readClipboardText: ReadClipboardTextUseCase,
     private val clearClipboard: ClearClipboardUseCase
 ) : ViewModel() {
+    internal val restoreSession = RestoreSession()
+
+    init {
+        addCloseable(AutoCloseable { restoreSession.clear() })
+    }
+
     private val pasteError = MutableStateFlow(false)
 
     private val suggestions =
@@ -158,6 +164,7 @@ class RestoreSeedVM(
     )
 
     private fun onBack() {
+        restoreSession.clear()
         navigationRouter.back()
     }
 
@@ -169,7 +176,7 @@ class RestoreSeedVM(
         viewModelScope.launch {
             if (pasteError.value) return@launch
             val seed = validSeed.first() ?: return@launch
-            navigationRouter.forward(RestoreHeight(seed.joinToString()))
+            navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
         }
     }
 
@@ -217,6 +224,7 @@ class RestoreSeedVM(
         index: Int,
         newState: SeedWordInnerTextFieldState
     ) {
+        if (seedWords.value[index].innerState.value != newState.value.trim()) restoreSession.clear()
         seedWords.update {
             val newSeedWords = it.toMutableList()
             newSeedWords[index] = newSeedWords[index].copy(innerState = newState.copy(value = newState.value.trim()))
@@ -225,6 +233,7 @@ class RestoreSeedVM(
     }
 
     private fun prefillSeed(seed: SeedPhrase) {
+        if (seedWords.value.map { it.innerState.value } != seed.split) restoreSession.clear()
         seedWords.update {
             val newSeedWords = it.toMutableList()
             seed.split.forEachIndexed { index, word ->

@@ -98,7 +98,7 @@ class RestoreDateVM(
                     if (current?.destination?.hasRoute<RestoreDateArgs>() == true &&
                         current.toRoute<RestoreDateArgs>() == args && canEstimate()
                     ) {
-                        val next = RestoreEstimationArgs(seed = args.seed, blockHeight = bday.value)
+                        val next = RestoreEstimationArgs(sessionId = args.sessionId, blockHeight = bday.value)
                         NavigationCommand.Forward(listOf(next))
                     } else {
                         null

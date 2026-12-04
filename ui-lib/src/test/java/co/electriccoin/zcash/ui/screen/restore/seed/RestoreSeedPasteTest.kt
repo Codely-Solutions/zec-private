@@ -8,8 +8,11 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 import co.electriccoin.zcash.ui.common.usecase.ValidateSeedUseCase
 import co.electriccoin.zcash.ui.design.component.SeedWordInnerTextFieldState
+import co.electriccoin.zcash.ui.design.component.TextSelection
+import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeight
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +31,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -128,6 +132,26 @@ class RestoreSeedPasteTest {
         advanceUntilIdle()
 
         verify(exactly = 0) { navigation.forward(any()) }
+    }
+
+    @Test
+    fun selectionOnlyChangesPreserveTheAcceptedRestoreSession() = runVmTest {
+        val route = slot<RestoreHeight>()
+        every { navigation.forward(capture(route)) } returns Unit
+        every { readClipboard() } returns words.joinToString(" ")
+        val vm = vm()
+        vm.state.first { it != null }!!.pasteButton!!.onClick()
+        val ready = vm.state.first { it?.nextButton != null }!!
+        ready.nextButton!!.onClick()
+        advanceUntilIdle()
+        val session = route.captured.sessionId
+
+        val word = ready.seed.values.first()
+        word.onValueChange(word.innerState.copy(selection = TextSelection.End))
+        assertSame(phrase, vm.restoreSession.resolve(session))
+
+        word.onValueChange(word.innerState.copy(value = "different"))
+        assertNull(vm.restoreSession.resolve(session))
     }
 
     @Test
