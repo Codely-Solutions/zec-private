@@ -21,7 +21,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.milliseconds
@@ -51,14 +54,24 @@ internal class RemoveVKAccountVM(
     private val isHidden = MutableStateFlow(false)
 
     private var removeJob: Job? = null
+    private var dismissed = false
+    private val accountPresent = getViewOnlyAccount.observePresence(accountKeyId)
+        .onEach { present ->
+            if (present == false && !dismissed && removeJob?.isActive != true) {
+                isHidden.value = true
+                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val state: StateFlow<RemoveVKAccountState?> =
-        combine(isRemoving, isHidden) { isRemoving, isHidden ->
+        combine(isRemoving, isHidden, accountPresent) { isRemoving, isHidden, present ->
             if (isHidden) {
                 null
             } else {
                 RemoveVKAccountState.create(
                     isRemoving = isRemoving,
+                    accountReady = present == true,
                     onRemoveClick = ::onRemoveClick,
                     onCancelClick = ::onBack,
                     onBack = ::onBack,
@@ -66,52 +79,42 @@ internal class RemoveVKAccountVM(
             }
         }.stateIn(this)
 
-    init {
-        viewModelScope.launch {
-            if (getViewOnlyAccount(accountKeyId) == null) {
-                isHidden.value = true
-                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
-            }
-        }
-    }
-
-    @Suppress("TooGenericExceptionCaught")
     private fun onRemoveClick() {
-        if (removeJob?.isActive == true) return
+        val canRemove = accountPresent.value == true && getViewOnlyAccount.current(accountKeyId) != null
+        if (dismissed || removeJob?.isActive == true || !canRemove) return
         val entry = sourceEntryId?.let {
-            navigationRouter.activeEntry.value?.takeIf { current -> current.id == it } ?: return
+            navigationRouter.activeEntry.value?.takeIf { current -> current.id == it && current.hostResumed } ?: return
         }
         val ownsEntry = {
             entry == null || navigationRouter.activeEntry.value?.let {
                 it.id == entry.id && it.routeActivation == entry.routeActivation
             } == true
         }
-        removeJob =
-            viewModelScope.launch {
-                isRemoving.update { true }
-                val removed = try {
-                    removeViewOnlyAccount(accountKeyId, ownsEntry)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: BiometricsCancelledException) {
-                    isRemoving.update { false }
-                    return@launch
-                } catch (_: BiometricsFailureException) {
-                    isRemoving.update { false }
-                    return@launch
-                } catch (e: Exception) {
-                    isRemoving.update { false }
-                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = ownsEntry)
-                    return@launch
-                }
-                if (!removed) {
-                    isRemoving.update { false }
-                    return@launch
-                }
-                isHidden.update { true }
-                delay(350.milliseconds)
-                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackTo(AccountListArgs::class) }
-            }
+        removeJob = viewModelScope.launch { removeAndClose(ownsEntry) }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun removeAndClose(ownsEntry: () -> Boolean) {
+        isRemoving.update { true }
+        val removed = try {
+            removeViewOnlyAccount(accountKeyId, ownsEntry)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: BiometricsCancelledException) {
+            false
+        } catch (_: BiometricsFailureException) {
+            false
+        } catch (e: Exception) {
+            navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = ownsEntry)
+            false
+        }
+        if (removed) {
+            isHidden.update { true }
+            delay(350.milliseconds)
+            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackTo(AccountListArgs::class) }
+        } else {
+            isRemoving.update { false }
+        }
     }
 
     override fun onCleared() {
@@ -125,6 +128,7 @@ internal class RemoveVKAccountVM(
      */
     private fun onBack() {
         if (removeJob?.isActive == true) return
+        dismissed = true
         navigationRouter.backFrom(sourceEntryId)
     }
 }

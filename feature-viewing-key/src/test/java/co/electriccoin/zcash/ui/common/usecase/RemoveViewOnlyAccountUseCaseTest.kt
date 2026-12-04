@@ -150,7 +150,15 @@ class RemoveViewOnlyAccountUseCaseTest {
         assertTrue(useCase(listOf(ViewOnlyAccountFixtures.viewOnly()))(ViewOnlyAccountFixtures.viewOnlyKeyId) { true })
     }
 
-    private fun useCase(accounts: List<WalletAccount>) =
+    @Test
+    fun anUnavailableAccountListReturnsWithoutStartingAuthentication() = runTest {
+        assertFalse(useCase(null)(ViewOnlyAccountFixtures.viewOnlyKeyId) { true })
+
+        coVerify(exactly = 0) { biometricRepository.requestBiometrics(any()) }
+        coVerify(exactly = 0) { accountDataSource.deleteAccountIfAuthorized(any(), any()) }
+    }
+
+    private fun useCase(accounts: List<WalletAccount>?) =
         RemoveViewOnlyAccountUseCase(
             getViewOnlyAccount =
                 GetViewOnlyAccountUseCase(ViewOnlyAccountFixtures.getWalletAccounts(MutableStateFlow(accounts))),

@@ -47,17 +47,18 @@ internal class RemoveViewOnlyAccountUseCase(
         val caller = currentCoroutineContext()
         val canRemove = { caller.isActive && grant() && ownsEntry() && walletWriteAccess.permits(generation) }
         return withContext(Dispatchers.IO) {
-            val account = if (canRemove()) getViewOnlyAccount(accountKeyId) else null
+            val account = if (canRemove()) getViewOnlyAccount.current(accountKeyId) else null
             if (account == null || !canRemove()) return@withContext false
 
             biometricRepository.requestBiometrics(
                 BiometricRequest(message = stringRes(R.string.view_only_remove_biometric_message))
             )
 
+            val canDelete = { canRemove() && getViewOnlyAccount.current(accountKeyId) != null }
             walletWriteAccess.write(generation) {
-                if (!canRemove()) return@write false
+                if (!canDelete()) return@write false
                 withContext(NonCancellable) {
-                    val removed = accountDataSource.deleteAccountIfAuthorized(account, canRemove)
+                    val removed = accountDataSource.deleteAccountIfAuthorized(account, canDelete)
                     if (removed) cancelRemovedAccountWork(accountKeyId)
                     removed
                 }

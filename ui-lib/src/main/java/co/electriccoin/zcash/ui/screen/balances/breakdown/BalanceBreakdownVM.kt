@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.BalancePools
@@ -21,7 +22,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import java.math.BigDecimal
 import java.math.MathContext
@@ -31,13 +31,14 @@ class BalanceBreakdownVM(
     getBalancePools: GetBalancePoolsUseCase,
     exchangeRateRepository: ExchangeRateRepository,
     private val navigationRouter: NavigationRouter,
+    private val sourceEntryId: String? = null,
 ) : ViewModel() {
     val state: StateFlow<BalanceBreakdownState?> =
         combine(
-            getBalancePools.observe().filterNotNull(),
+            getBalancePools.observe(),
             exchangeRateRepository.state,
         ) { pools, exchangeRate ->
-            createState(pools, exchangeRate)
+            pools?.let { createState(it, exchangeRate) }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, replayExpiration = Duration.ZERO),
@@ -96,5 +97,5 @@ class BalanceBreakdownVM(
         )
     }
 
-    private fun onBack() = navigationRouter.back()
+    internal fun onBack() = navigationRouter.backFrom(sourceEntryId)
 }

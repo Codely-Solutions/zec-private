@@ -4,7 +4,6 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 /**
@@ -15,16 +14,13 @@ import kotlinx.coroutines.flow.map
 internal class GetViewOnlyAccountUseCase(
     private val getWalletAccounts: GetWalletAccountsUseCase,
 ) {
-    /** The account once the accounts are loaded, or null when it is missing or not view-only. */
-    suspend operator fun invoke(accountKeyId: String): ViewOnlyAccount? =
-        getWalletAccounts.require().first().findViewOnly(accountKeyId)
+    /** Use only an already loaded account when starting a removal. */
+    fun current(accountKeyId: String): ViewOnlyAccount? =
+        getWalletAccounts.observe().value?.findViewOnly(accountKeyId)
 
-    /**
-     * The account as it changes, a rename included. Emits nothing until the accounts are loaded,
-     * then null whenever the account is missing or not view-only.
-     */
-    fun observe(accountKeyId: String): Flow<ViewOnlyAccount?> =
-        getWalletAccounts.require().map { it.findViewOnly(accountKeyId) }
+    /** Null means the account list is unavailable. False means the loaded list lacks this account. */
+    fun observePresence(accountKeyId: String): Flow<Boolean?> =
+        getWalletAccounts.observe().map { accounts -> accounts?.let { it.findViewOnly(accountKeyId) != null } }
 
     private fun List<WalletAccount>.findViewOnly(accountKeyId: String): ViewOnlyAccount? =
         firstOrNull { it.sdkAccount.accountUuid.toStorageKeyId() == accountKeyId } as? ViewOnlyAccount

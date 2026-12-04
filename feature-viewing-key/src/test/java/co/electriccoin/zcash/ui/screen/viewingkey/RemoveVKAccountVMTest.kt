@@ -94,6 +94,28 @@ class RemoveVKAccountVMTest {
         }
 
     @Test
+    fun retainedRemovalStaysDismissableUntilAccountsAreKnown() = runTest {
+        val ready = accounts.value
+        accounts.value = null
+        val vm = vm()
+        collect(vm)
+
+        val waiting = assertNotNull(vm.state.value)
+        assertFalse(waiting.removeButton.isEnabled)
+        assertTrue(waiting.isDismissable)
+        waiting.removeButton.onClick()
+        runCurrent()
+        waiting.onBack()
+        verify(exactly = 1) { navigationRouter.back() }
+
+        accounts.value = ready
+        runCurrent()
+        waiting.removeButton.onClick()
+        runCurrent()
+        coVerify(exactly = 0) { removeViewOnlyAccount(any(), any()) }
+    }
+
+    @Test
     fun removingHidesTheSheetBeforeItReturnsToTheAccountList() =
         runTest {
             val vm = vm()

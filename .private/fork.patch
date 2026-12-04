@@ -27037,6 +27037,29 @@ index 725b23d17..e1f3d9b8c 100644
 +    val committedBirthday: CommittedEnrollmentBirthday?
 +        get() = importedAccount?.let { CommittedEnrollmentBirthday(birthday, it) }
 +
+diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetViewOnlyAccountUseCase.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetViewOnlyAccountUseCase.kt
+index 791f5fb3d..7ed803aa4 100644
+--- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetViewOnlyAccountUseCase.kt
++++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetViewOnlyAccountUseCase.kt
+@@ -7 +6,0 @@ import kotlinx.coroutines.flow.Flow
+-import kotlinx.coroutines.flow.first
+@@ -18,3 +17,3 @@ internal class GetViewOnlyAccountUseCase(
+-    /** The account once the accounts are loaded, or null when it is missing or not view-only. */
+-    suspend operator fun invoke(accountKeyId: String): ViewOnlyAccount? =
+-        getWalletAccounts.require().first().findViewOnly(accountKeyId)
++    /** Use only an already loaded account when starting a removal. */
++    fun current(accountKeyId: String): ViewOnlyAccount? =
++        getWalletAccounts.observe().value?.findViewOnly(accountKeyId)
+@@ -22,6 +21,3 @@ internal class GetViewOnlyAccountUseCase(
+-    /**
+-     * The account as it changes, a rename included. Emits nothing until the accounts are loaded,
+-     * then null whenever the account is missing or not view-only.
+-     */
+-    fun observe(accountKeyId: String): Flow<ViewOnlyAccount?> =
+-        getWalletAccounts.require().map { it.findViewOnly(accountKeyId) }
++    /** Null means the account list is unavailable. False means the loaded list lacks this account. */
++    fun observePresence(accountKeyId: String): Flow<Boolean?> =
++        getWalletAccounts.observe().map { accounts -> accounts?.let { it.findViewOnly(accountKeyId) != null } }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt
 index 373ecf3ca..0d2668a4b 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/ImportViewOnlyAccountUseCase.kt
@@ -27173,7 +27196,7 @@ index 373ecf3ca..0d2668a4b 100644
 -            metadataRepository.setAccountColor(account, color)
 +            metadataRepository.setAccountColor(account, color, enrollment)
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt
-index e73b23b21..45eca50b1 100644
+index e73b23b21..9ce5a8f5a 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCase.kt
 @@ -4,0 +5,2 @@ import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
@@ -27221,9 +27244,9 @@ index e73b23b21..45eca50b1 100644
 +        val caller = currentCoroutineContext()
 +        val canRemove = { caller.isActive && grant() && ownsEntry() && walletWriteAccess.permits(generation) }
 +        return withContext(Dispatchers.IO) {
-+            val account = if (canRemove()) getViewOnlyAccount(accountKeyId) else null
++            val account = if (canRemove()) getViewOnlyAccount.current(accountKeyId) else null
 +            if (account == null || !canRemove()) return@withContext false
-@@ -46,10 +57,10 @@ internal class RemoveViewOnlyAccountUseCase(
+@@ -46,10 +57,11 @@ internal class RemoveViewOnlyAccountUseCase(
 -            migrationAppHooks.cancelMigrationWork(accountKeyId)
 -
 -            val wasSelected =
@@ -27234,17 +27257,18 @@ index e73b23b21..45eca50b1 100644
 -                    ?: account.isSelected
 -
 -            accountDataSource.deleteAccount(account)
++            val canDelete = { canRemove() && getViewOnlyAccount.current(accountKeyId) != null }
 +            walletWriteAccess.write(generation) {
-+                if (!canRemove()) return@write false
++                if (!canDelete()) return@write false
 +                withContext(NonCancellable) {
-+                    val removed = accountDataSource.deleteAccountIfAuthorized(account, canRemove)
++                    val removed = accountDataSource.deleteAccountIfAuthorized(account, canDelete)
 +                    if (removed) cancelRemovedAccountWork(accountKeyId)
 +                    removed
 +                }
 +            } ?: false
 +        }
 +    }
-@@ -57,4 +68,8 @@ internal class RemoveViewOnlyAccountUseCase(
+@@ -57,4 +69,8 @@ internal class RemoveViewOnlyAccountUseCase(
 -            if (wasSelected) {
 -                accountDataSource.selectAccount(accountDataSource.getZashiAccount())
 -            }
@@ -27257,7 +27281,7 @@ index e73b23b21..45eca50b1 100644
 +            throw e
 +        } catch (e: Exception) {
 +            logger("Could not cancel removed account work (${e.javaClass.simpleName})")
-@@ -61,0 +77 @@ internal class RemoveViewOnlyAccountUseCase(
+@@ -61,0 +78 @@ internal class RemoveViewOnlyAccountUseCase(
 +    }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCase.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCase.kt
 index 4aa55bb58..54c69d72d 100644
@@ -27827,8 +27851,17 @@ index 609089817..62fcb79bb 100644
 -    val vm = koinViewModel<RemoveVKAccountVM> { parametersOf(args) }
 +internal fun RemoveVKAccountScreen(args: RemoveVKAccountArgs, sourceEntryId: String) {
 +    val vm = koinViewModel<RemoveVKAccountVM> { parametersOf(args, sourceEntryId) }
+diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountState.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountState.kt
+index a32173b42..29e898ed0 100644
+--- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountState.kt
++++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountState.kt
+@@ -37,0 +38 @@ internal data class RemoveVKAccountState(
++            accountReady: Boolean = true,
+@@ -49 +50 @@ internal data class RemoveVKAccountState(
+-                    isEnabled = !isRemoving,
++                    isEnabled = accountReady && !isRemoving,
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
-index 75b1e6866..1a851e574 100644
+index 75b1e6866..68b522d34 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/remove/RemoveVKAccountVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -27839,46 +27872,98 @@ index 75b1e6866..1a851e574 100644
 +import co.electriccoin.zcash.ui.stageResultFrom
 @@ -13,0 +18 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.showFrom
-@@ -39,0 +45 @@ internal class RemoveVKAccountVM(
+@@ -18,0 +24 @@ import kotlinx.coroutines.flow.StateFlow
++import kotlinx.coroutines.flow.SharingStarted
+@@ -19,0 +26,2 @@ import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.onEach
++import kotlinx.coroutines.flow.stateIn
+@@ -39,0 +48 @@ internal class RemoveVKAccountVM(
 +    private val sourceEntryId: String?,
-@@ -65 +71,4 @@ internal class RemoveVKAccountVM(
--            if (getViewOnlyAccount(accountKeyId) == null) navigationRouter.back()
-+            if (getViewOnlyAccount(accountKeyId) == null) {
+@@ -47,0 +57,9 @@ internal class RemoveVKAccountVM(
++    private var dismissed = false
++    private val accountPresent = getViewOnlyAccount.observePresence(accountKeyId)
++        .onEach { present ->
++            if (present == false && !dismissed && removeJob?.isActive != true) {
 +                isHidden.value = true
 +                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
 +            }
-@@ -71,0 +81,8 @@ internal class RemoveVKAccountVM(
-+        val entry = sourceEntryId?.let {
-+            navigationRouter.activeEntry.value?.takeIf { current -> current.id == it } ?: return
 +        }
++        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+@@ -50 +68 @@ internal class RemoveVKAccountVM(
+-        combine(isRemoving, isHidden) { isRemoving, isHidden ->
++        combine(isRemoving, isHidden, accountPresent) { isRemoving, isHidden, present ->
+@@ -55,0 +74 @@ internal class RemoveVKAccountVM(
++                    accountReady = present == true,
+@@ -63,3 +82,5 @@ internal class RemoveVKAccountVM(
+-    init {
+-        viewModelScope.launch {
+-            if (getViewOnlyAccount(accountKeyId) == null) navigationRouter.back()
++    private fun onRemoveClick() {
++        val canRemove = accountPresent.value == true && getViewOnlyAccount.current(accountKeyId) != null
++        if (dismissed || removeJob?.isActive == true || !canRemove) return
++        val entry = sourceEntryId?.let {
++            navigationRouter.activeEntry.value?.takeIf { current -> current.id == it && current.hostResumed } ?: return
+@@ -66,0 +88,6 @@ internal class RemoveVKAccountVM(
 +        val ownsEntry = {
 +            entry == null || navigationRouter.activeEntry.value?.let {
 +                it.id == entry.id && it.routeActivation == entry.routeActivation
 +            } == true
 +        }
-@@ -75,2 +92,2 @@ internal class RemoveVKAccountVM(
++        removeJob = viewModelScope.launch { removeAndClose(ownsEntry) }
+@@ -70,24 +97,26 @@ internal class RemoveVKAccountVM(
+-    private fun onRemoveClick() {
+-        if (removeJob?.isActive == true) return
+-        removeJob =
+-            viewModelScope.launch {
+-                isRemoving.update { true }
 -                try {
 -                    removeViewOnlyAccount(accountKeyId)
-+                val removed = try {
-+                    removeViewOnlyAccount(accountKeyId, ownsEntry)
-@@ -87 +104,5 @@ internal class RemoveVKAccountVM(
+-                } catch (e: CancellationException) {
+-                    throw e
+-                } catch (_: BiometricsCancelledException) {
+-                    isRemoving.update { false }
+-                    return@launch
+-                } catch (_: BiometricsFailureException) {
+-                    isRemoving.update { false }
+-                    return@launch
+-                } catch (e: Exception) {
+-                    isRemoving.update { false }
 -                    navigateToError(ErrorArgs.General(e))
-+                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = ownsEntry)
-+                    return@launch
-+                }
-+                if (!removed) {
-+                    isRemoving.update { false }
-@@ -92 +113 @@ internal class RemoveVKAccountVM(
+-                    return@launch
+-                }
+-                isHidden.update { true }
+-                delay(350.milliseconds)
 -                navigationRouter.backTo(AccountListArgs::class)
-+                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackTo(AccountListArgs::class) }
-@@ -95,0 +117,5 @@ internal class RemoveVKAccountVM(
+-            }
++    private suspend fun removeAndClose(ownsEntry: () -> Boolean) {
++        isRemoving.update { true }
++        val removed = try {
++            removeViewOnlyAccount(accountKeyId, ownsEntry)
++        } catch (e: CancellationException) {
++            throw e
++        } catch (_: BiometricsCancelledException) {
++            false
++        } catch (_: BiometricsFailureException) {
++            false
++        } catch (e: Exception) {
++            navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = ownsEntry)
++            false
++        }
++        if (removed) {
++            isHidden.update { true }
++            delay(350.milliseconds)
++            navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackTo(AccountListArgs::class) }
++        } else {
++            isRemoving.update { false }
++        }
++    }
++
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
-+    }
-+
-@@ -102 +128 @@ internal class RemoveVKAccountVM(
+@@ -102 +131,2 @@ internal class RemoveVKAccountVM(
 -        navigationRouter.back()
++        dismissed = true
 +        navigationRouter.backFrom(sourceEntryId)
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt
 index 51193fc1e..d972d4a04 100644
@@ -28424,7 +28509,7 @@ index e528212fd..939bc79bd 100644
 -        val printed = PendingViewOnlyImport(ufvk = UFVK, name = "Savings", birthday = birthday).toString()
 +        val printed = pending(name = "Savings", birthday = birthday).toString()
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt
-index d2223e148..052367d57 100644
+index d2223e148..2273dc60c 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/RemoveViewOnlyAccountUseCaseTest.kt
 @@ -4,0 +5 @@ import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
@@ -28467,7 +28552,7 @@ index d2223e148..052367d57 100644
 -                accountDataSource.selectAccount(zodl)
 @@ -51,0 +56 @@ class RemoveViewOnlyAccountUseCaseTest {
 +            coVerify(exactly = 0) { accountDataSource.selectAccount(any<WalletAccount>()) }
-@@ -61,27 +66 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -61,10 +66 @@ class RemoveViewOnlyAccountUseCaseTest {
 -            )
 -
 -            coVerify(exactly = 1) { accountDataSource.deleteAccount(viewOnly) }
@@ -28478,7 +28563,8 @@ index d2223e148..052367d57 100644
 -    fun anAccountSelectedWhileAuthenticatingIsReplacedByTheZodlAccount() =
 -        runTest {
 -            val snapshot = ViewOnlyAccountFixtures.viewOnly(isSelected = false)
--
++            ) { true }
+@@ -72,23 +68 @@ class RemoveViewOnlyAccountUseCaseTest {
 -            useCase(
 -                accounts = listOf(ViewOnlyAccountFixtures.zodl(isSelected = true), snapshot),
 -                current = listOf(zodl, ViewOnlyAccountFixtures.viewOnly(isSelected = true)),
@@ -28495,8 +28581,7 @@ index d2223e148..052367d57 100644
 -    fun anAccountDeselectedWhileAuthenticatingLeavesTheSelectionAlone() =
 -        runTest {
 -            val snapshot = ViewOnlyAccountFixtures.viewOnly(isSelected = true)
-+            ) { true }
-@@ -89,6 +68 @@ class RemoveViewOnlyAccountUseCaseTest {
+-
 -            useCase(
 -                accounts = listOf(zodl, snapshot),
 -                current = listOf(ViewOnlyAccountFixtures.zodl(isSelected = true), ViewOnlyAccountFixtures.viewOnly()),
@@ -28553,7 +28638,7 @@ index d2223e148..052367d57 100644
 +    fun replacementWalletDuringAuthenticationRejectsRemoval() = runTest {
 +        coEvery { biometricRepository.requestBiometrics(any()) } coAnswers {
 +            walletWriteAccess.replaceWallet {}
-@@ -143,10 +140,15 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -143,10 +140,23 @@ class RemoveViewOnlyAccountUseCaseTest {
 -    /**
 -     * [accounts] is what the account is resolved from before the authentication, [current] what
 -     * the data source holds after it.
@@ -28577,12 +28662,20 @@ index d2223e148..052367d57 100644
 +        assertTrue(useCase(listOf(ViewOnlyAccountFixtures.viewOnly()))(ViewOnlyAccountFixtures.viewOnlyKeyId) { true })
 +    }
 +
-+    private fun useCase(accounts: List<WalletAccount>) =
++    @Test
++    fun anUnavailableAccountListReturnsWithoutStartingAuthentication() = runTest {
++        assertFalse(useCase(null)(ViewOnlyAccountFixtures.viewOnlyKeyId) { true })
++
++        coVerify(exactly = 0) { biometricRepository.requestBiometrics(any()) }
++        coVerify(exactly = 0) { accountDataSource.deleteAccountIfAuthorized(any(), any()) }
++    }
++
++    private fun useCase(accounts: List<WalletAccount>?) =
 +        RemoveViewOnlyAccountUseCase(
-@@ -157,0 +160,2 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -157,0 +168,2 @@ class RemoveViewOnlyAccountUseCaseTest {
 +            appAccessSession = appAccessSession,
 +            walletWriteAccess = walletWriteAccess,
-@@ -159 +162,0 @@ class RemoveViewOnlyAccountUseCaseTest {
+@@ -159 +170,0 @@ class RemoveViewOnlyAccountUseCaseTest {
 -    }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt
 index 9ab95b999..a4f2b5c78 100644
@@ -30094,7 +30187,7 @@ index 5faf35c95..9f7976292 100644
 +        }
 +        every { preferences.edit() } returns editor
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
-index bef983ac4..aa6beb7fd 100644
+index bef983ac4..08b37bddc 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/RemoveVKAccountVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.viewingkey
@@ -30119,28 +30212,51 @@ index bef983ac4..aa6beb7fd 100644
 @@ -54 +65 @@ class RemoveVKAccountVMTest {
 -            coEvery { this@mockk.invoke(any()) } returns true
 +            coEvery { this@mockk.invoke(any(), any()) } returns true
-@@ -94 +105 @@ class RemoveVKAccountVMTest {
+@@ -84,0 +96,22 @@ class RemoveVKAccountVMTest {
++    @Test
++    fun retainedRemovalStaysDismissableUntilAccountsAreKnown() = runTest {
++        val ready = accounts.value
++        accounts.value = null
++        val vm = vm()
++        collect(vm)
++
++        val waiting = assertNotNull(vm.state.value)
++        assertFalse(waiting.removeButton.isEnabled)
++        assertTrue(waiting.isDismissable)
++        waiting.removeButton.onClick()
++        runCurrent()
++        waiting.onBack()
++        verify(exactly = 1) { navigationRouter.back() }
++
++        accounts.value = ready
++        runCurrent()
++        waiting.removeButton.onClick()
++        runCurrent()
++        coVerify(exactly = 0) { removeViewOnlyAccount(any(), any()) }
++    }
++
+@@ -94 +127 @@ class RemoveVKAccountVMTest {
 -            coVerify(exactly = 1) { removeViewOnlyAccount(ViewOnlyAccountFixtures.viewOnlyKeyId) }
 +            coVerify(exactly = 1) { removeViewOnlyAccount(ViewOnlyAccountFixtures.viewOnlyKeyId, any()) }
-@@ -107 +118 @@ class RemoveVKAccountVMTest {
+@@ -107 +140 @@ class RemoveVKAccountVMTest {
 -            coEvery { removeViewOnlyAccount(any()) } coAnswers { removed.await() }
 +            coEvery { removeViewOnlyAccount(any(), any()) } coAnswers { removed.await() }
-@@ -130 +141 @@ class RemoveVKAccountVMTest {
+@@ -130 +163 @@ class RemoveVKAccountVMTest {
 -            coVerify(exactly = 1) { removeViewOnlyAccount(any()) }
 +            coVerify(exactly = 1) { removeViewOnlyAccount(any(), any()) }
-@@ -138 +149 @@ class RemoveVKAccountVMTest {
+@@ -138 +171 @@ class RemoveVKAccountVMTest {
 -            coEvery { removeViewOnlyAccount(any()) } throws BiometricsCancelledException()
 +            coEvery { removeViewOnlyAccount(any(), any()) } throws BiometricsCancelledException()
-@@ -155 +166 @@ class RemoveVKAccountVMTest {
+@@ -155 +188 @@ class RemoveVKAccountVMTest {
 -            coEvery { removeViewOnlyAccount(any()) } throws BiometricsFailureException()
 +            coEvery { removeViewOnlyAccount(any(), any()) } throws BiometricsFailureException()
-@@ -171 +182 @@ class RemoveVKAccountVMTest {
+@@ -171 +204 @@ class RemoveVKAccountVMTest {
 -            coEvery { removeViewOnlyAccount(any()) } throws failure
 +            coEvery { removeViewOnlyAccount(any(), any()) } throws failure
-@@ -192 +203 @@ class RemoveVKAccountVMTest {
+@@ -192 +225 @@ class RemoveVKAccountVMTest {
 -            coVerify(exactly = 0) { removeViewOnlyAccount(any()) }
 +            coVerify(exactly = 0) { removeViewOnlyAccount(any(), any()) }
-@@ -213 +224,92 @@ class RemoveVKAccountVMTest {
+@@ -213 +246,92 @@ class RemoveVKAccountVMTest {
 -    private fun vm(accountKeyId: String = ViewOnlyAccountFixtures.viewOnlyKeyId) =
 +    @Test
 +    fun aCoveredRemovalVisitCannotResumeOnTheSameEntryAfterCredentials() = runTest {
@@ -30234,10 +30350,10 @@ index bef983ac4..aa6beb7fd 100644
 +        sourceEntryId: String? = null,
 +        errorNavigation: NavigateToErrorUseCase = navigateToError,
 +    ) =
-@@ -218 +320 @@ class RemoveVKAccountVMTest {
+@@ -218 +342 @@ class RemoveVKAccountVMTest {
 -            navigateToError = navigateToError,
 +            navigateToError = errorNavigation,
-@@ -219,0 +322 @@ class RemoveVKAccountVMTest {
+@@ -219,0 +344 @@ class RemoveVKAccountVMTest {
 +            sourceEntryId = sourceEntryId,
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
 index a559fccaa..63dabc47e 100644
@@ -53714,7 +53830,7 @@ index a93926c57..b4341525b 100644
 +)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..e00b5ac41 100644
+index 4b540bea1..48c6f8079 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -47,9 +46,0 @@ import co.electriccoin.zcash.ui.screen.colorpicker.ColorPickerScreen
@@ -53829,20 +53945,24 @@ index 4b540bea1..e00b5ac41 100644
 @@ -332 +308 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<Send> { WrapSend(it.toRoute()) }
 +        composable<Send> { WrapSend(it.toRoute(), it.id) }
-@@ -338 +314 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -337,2 +313,2 @@ fun NavGraphBuilder.walletNavGraph(
+-        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo() }
 -        dialogComposable<ShieldFundsInfo> { AndroidShieldFundsInfo() }
++        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo(it.id) }
 +        dialogComposable<ShieldFundsInfo> { AndroidShieldFundsInfo(it.id) }
-@@ -344,5 +320,5 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -344,6 +320,6 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<ErrorDialog> { AndroidErrorDialog() }
 -        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet() }
 -        dialogComposable<ExchangeRateUnavailableArgs> { ExchangeRateUnavailableScreen() }
 -        dialogComposable<SyncErrorArgs> { SyncErrorScreen() }
 -        dialogComposable<SpendableBalanceArgs> { SpendableBalanceScreen() }
+-        dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen() }
 +        dialogComposable<ErrorDialog> { AndroidErrorDialog(it.toRoute(), it.id) }
 +        dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet(it.toRoute(), it.id) }
 +        dialogComposable<ExchangeRateUnavailableArgs> { ExchangeRateUnavailableScreen(it.id) }
 +        dialogComposable<SyncErrorArgs> { SyncErrorScreen(it.toRoute(), it.id) }
 +        dialogComposable<SpendableBalanceArgs> { SpendableBalanceScreen(it.id) }
++        dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen(it.id) }
 @@ -351,3 +327,3 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<ThirdPartyScan> { AndroidThirdPartyScan() }
 -        composable<ScanGiftCardArgs> { ScanGiftCardScreen(it.toRoute()) }
@@ -74899,38 +75019,74 @@ index ead94ba5d..f85fb254b 100644
 -    val onClick: () -> Unit
 +    val onClick: () -> Unit,
 +    val isEnabled: Boolean = true,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownScreen.kt
+index 23e55be89..013924e58 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownScreen.kt
+@@ -6,0 +7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import co.electriccoin.zcash.ui.screen.common.WalletInfoWhileLoading
+@@ -8,0 +10 @@ import org.koin.androidx.compose.koinViewModel
++import org.koin.core.parameter.parametersOf
+@@ -12,2 +14,2 @@ import org.koin.androidx.compose.koinViewModel
+-fun BalanceBreakdownScreen() {
+-    val vm = koinViewModel<BalanceBreakdownVM>()
++fun BalanceBreakdownScreen(sourceEntryId: String) {
++    val vm = koinViewModel<BalanceBreakdownVM> { parametersOf(sourceEntryId) }
+@@ -15 +17 @@ fun BalanceBreakdownScreen() {
+-    BalanceBreakdownView(state)
++    WalletInfoWhileLoading(state, vm::onBack) { BalanceBreakdownView(it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt
-index d9d2b9f3d..6d78d2103 100644
+index d9d2b9f3d..3c4f60cf0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/breakdown/BalanceBreakdownVM.kt
-@@ -13,0 +14 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
+@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
+@@ -13,0 +15 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 +import co.electriccoin.zcash.ui.common.wallet.eligibleConversion
+@@ -23 +24,0 @@ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.filterNotNull
 @@ -26,0 +28 @@ import java.math.MathContext
 +import kotlin.time.Duration
-@@ -41 +43 @@ class BalanceBreakdownVM(
+@@ -31,0 +34 @@ class BalanceBreakdownVM(
++    private val sourceEntryId: String? = null,
+@@ -35 +38 @@ class BalanceBreakdownVM(
+-            getBalancePools.observe().filterNotNull(),
++            getBalancePools.observe(),
+@@ -38 +41 @@ class BalanceBreakdownVM(
+-            createState(pools, exchangeRate)
++            pools?.let { createState(it, exchangeRate) }
+@@ -41 +44 @@ class BalanceBreakdownVM(
 -            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
 +            started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT, replayExpiration = Duration.ZERO),
-@@ -45,2 +47 @@ class BalanceBreakdownVM(
+@@ -45,2 +48 @@ class BalanceBreakdownVM(
 -    private fun createState(pools: BalancePools?, exchangeRate: ExchangeRateState): BalanceBreakdownState? {
 -        if (pools == null) return null
 +    private fun createState(pools: BalancePools, exchangeRate: ExchangeRateState): BalanceBreakdownState {
-@@ -84 +85 @@ class BalanceBreakdownVM(
+@@ -84 +86 @@ class BalanceBreakdownVM(
 -        val conversion = data?.currencyConversion ?: return null
 +        val conversion = data?.eligibleConversion() ?: return null
-@@ -93 +94 @@ class BalanceBreakdownVM(
+@@ -93 +95 @@ class BalanceBreakdownVM(
 -            ticker = data.expectedCurrency.symbol,
 +            ticker = conversion.fiatCurrency.symbol,
+@@ -98 +100 @@ class BalanceBreakdownVM(
+-    private fun onBack() = navigationRouter.back()
++    internal fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceScreen.kt
-index ac3108ba9..1bcf54bed 100644
+index ac3108ba9..e0a643031 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceScreen.kt
-@@ -8,0 +9 @@ import org.koin.androidx.compose.koinViewModel
+@@ -6,0 +7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import co.electriccoin.zcash.ui.screen.common.WalletInfoWhileLoading
+@@ -8,0 +10 @@ import org.koin.androidx.compose.koinViewModel
 +import org.koin.core.parameter.parametersOf
-@@ -12,2 +13,2 @@ import org.koin.androidx.compose.koinViewModel
+@@ -12,2 +14,2 @@ import org.koin.androidx.compose.koinViewModel
 -fun SpendableBalanceScreen() {
 -    val vm = koinViewModel<SpendableBalanceVM>()
 +fun SpendableBalanceScreen(sourceEntryId: String) {
 +    val vm = koinViewModel<SpendableBalanceVM> { parametersOf(sourceEntryId) }
+@@ -15 +17 @@ fun SpendableBalanceScreen() {
+-    SpendableBalanceView(state)
++    WalletInfoWhileLoading(state, vm::onBack) { SpendableBalanceView(it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceState.kt
 index 6cd19d8e3..3e71a62f9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceState.kt
@@ -74940,20 +75096,21 @@ index 6cd19d8e3..3e71a62f9 100644
 +    val value: StringResource,
 +    val info: StringResource? = null
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt
-index 78177f057..74e410ce5 100644
+index 78177f057..a47245984 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceVM.kt
-@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -11,0 +13 @@ import co.electriccoin.zcash.ui.common.model.LoadedAccountBalances
+@@ -11,0 +14 @@ import co.electriccoin.zcash.ui.common.model.LoadedAccountBalances
 +import co.electriccoin.zcash.ui.common.model.SHIELDING_THRESHOLD_ZATOSHI
-@@ -13,3 +14,0 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
+@@ -13,3 +15,0 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 -import co.electriccoin.zcash.ui.common.repository.isPending
 -import co.electriccoin.zcash.ui.common.usecase.GetTransactionsUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ListTransactionData
-@@ -26 +24,0 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -26,2 +26 @@ import kotlinx.coroutines.flow.WhileSubscribed
 -import kotlinx.coroutines.flow.combine
-@@ -27,0 +26 @@ import kotlinx.coroutines.flow.filterNotNull
+-import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.map
 @@ -32 +30,0 @@ class SpendableBalanceVM(
 -    getTransactions: GetTransactionsUseCase,
@@ -74965,14 +75122,16 @@ index 78177f057..74e410ce5 100644
 +        super.onCleared()
 +    }
 +
-@@ -37,5 +41,2 @@ class SpendableBalanceVM(
+@@ -37,6 +41,3 @@ class SpendableBalanceVM(
 -        combine(
 -            accountDataSource.selectedAccount,
 -            getTransactions.observe()
 -        ) { account, transactions ->
 -            createState(account, transactions)
+-        }.filterNotNull()
 +        accountDataSource.selectedAccount.map { account ->
 +            createState(account)
++        }
 @@ -51,2 +52 @@ class SpendableBalanceVM(
 -                                .firstOrNull { it.isSelected },
 -                        transactions = null
@@ -74990,19 +75149,19 @@ index 78177f057..74e410ce5 100644
 +            shieldButton = createShieldButtonState(account, balances, canShield)
 @@ -73 +72,0 @@ class SpendableBalanceVM(
 -        transactions: List<ListTransactionData>?,
-@@ -78,2 +77,2 @@ class SpendableBalanceVM(
+@@ -78,2 +77,6 @@ class SpendableBalanceVM(
 -                balances.isAllShielded -> {
 -                    stringRes(R.string.balances_everythingDone)
 +                balances.pendingShieldedBalance > Zatoshi(0) -> {
 +                    stringRes(R.string.private_balance_pending_confirmations)
-@@ -82,3 +81,6 @@ class SpendableBalanceVM(
++                }
++
++                balances.isAllShielded && balances.totalTransparentBalance > Zatoshi(0) -> {
++                    stringRes(R.string.private_balance_transparent_remainder)
+@@ -82,3 +85,2 @@ class SpendableBalanceVM(
 -                balances.totalBalance > balances.spendableShieldedBalance &&
 -                    transactions.orEmpty().any { it.transaction.isPending } -> {
 -                    stringRes(R.string.balances_infoPending)
-+                balances.isAllShielded && balances.totalTransparentBalance > Zatoshi(0) -> {
-+                    stringRes(R.string.private_balance_transparent_remainder)
-+                }
-+
 +                balances.isAllShielded -> {
 +                    stringRes(R.string.balances_everythingDone)
 @@ -88 +90 @@ class SpendableBalanceVM(
@@ -75037,11 +75196,13 @@ index 78177f057..74e410ce5 100644
 +                        title = stringRes(R.string.private_balance_unavailable_row),
 @@ -161,0 +169 @@ class SpendableBalanceVM(
 +        account: WalletAccount,
-@@ -165,4 +173,8 @@ class SpendableBalanceVM(
+@@ -165,6 +173,8 @@ class SpendableBalanceVM(
 -        SpendableBalanceShieldButtonState(
 -            amount = balances.transparentBalance,
 -            onShieldClick = ::onShieldClick
 -        ).takeIf { canShield }
+-
+-    private fun onBack() = navigationRouter.back()
 +        if (canShield) {
 +            SpendableBalanceShieldButtonState(
 +                amount = balances.transparentBalance,
@@ -75050,9 +75211,9 @@ index 78177f057..74e410ce5 100644
 +        } else {
 +            null
 +        }
-@@ -171,2 +182,0 @@ class SpendableBalanceVM(
--
+@@ -172 +182 @@ class SpendableBalanceVM(
 -    private fun onShieldClick() = shieldFunds(closeCurrentScreen = true)
++    internal fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceView.kt
 index aca66bfef..a29e2ec18 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/balances/spendable/SpendableBalanceView.kt
@@ -75684,6 +75845,43 @@ index 000000000..22983379d
 +            onBack = action.onClick,
 +        )
 +    )
++}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/WalletInfoWhileLoading.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/WalletInfoWhileLoading.kt
+new file mode 100644
+index 000000000..a34f8dfa1
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/common/WalletInfoWhileLoading.kt
+@@ -0,0 +1,31 @@
++package co.electriccoin.zcash.ui.screen.common
++
++import androidx.compose.foundation.layout.size
++import androidx.compose.material3.CircularProgressIndicator
++import androidx.compose.material3.ExperimentalMaterial3Api
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.unit.dp
++import co.electriccoin.zcash.ui.design.R
++import co.electriccoin.zcash.ui.design.component.ButtonState
++import co.electriccoin.zcash.ui.design.util.stringRes
++
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable
++internal fun <T : Any> WalletInfoWhileLoading(
++    state: T?,
++    onBack: () -> Unit,
++    content: @Composable (T) -> Unit,
++) {
++    if (state == null) {
++        ZodlInfoBottomSheetView(
++            onBack = onBack,
++            primaryButton = ButtonState(text = stringRes(R.string.general_close), onClick = onBack),
++        ) {
++            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).size(24.dp))
++        }
++    } else {
++        content(state)
++    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/EnrollmentFinalization.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/connecthw/EnrollmentFinalization.kt
 new file mode 100644
@@ -80759,6 +80957,22 @@ index 34fb7e33b..20e760331 100644
 @@ -130,0 +138,2 @@ private fun Content(
 +                    updateNotice?.let { notice -> item { notice() } }
 +                    if (updateNotice == null) supportInvitation?.let { invitation -> item { invitation() } }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupInfo.kt
+index 49da61cb2..5709812c6 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupInfo.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupInfo.kt
+@@ -6,0 +7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import co.electriccoin.zcash.ui.screen.common.WalletInfoWhileLoading
+@@ -8,0 +10 @@ import org.koin.androidx.compose.koinViewModel
++import org.koin.core.parameter.parametersOf
+@@ -12,2 +14,2 @@ import org.koin.androidx.compose.koinViewModel
+-fun AndroidWalletBackupInfo() {
+-    val viewModel = koinViewModel<WalletBackupInfoViewModel>()
++fun AndroidWalletBackupInfo(sourceEntryId: String) {
++    val viewModel = koinViewModel<WalletBackupInfoViewModel> { parametersOf(sourceEntryId) }
+@@ -15 +17 @@ fun AndroidWalletBackupInfo() {
+-    WalletBackupInfoView(state = state)
++    WalletInfoWhileLoading(state, viewModel::onBack) { WalletBackupInfoView(it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupDetailView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupDetailView.kt
 index 8335ed919..211527521 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupDetailView.kt
@@ -80767,6 +80981,37 @@ index 8335ed919..211527521 100644
 +import co.electriccoin.zcash.ui.design.R as DesignR
 @@ -86,0 +88 @@ private fun AppBar(
 +                        contentDescription = stringRes(DesignR.string.accessibility_recovery_phrase_help),
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
+index 366f002c6..b34d6bdbf 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
+@@ -5,0 +6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -7,0 +9,3 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.backFrom
++import co.electriccoin.zcash.ui.isAtEntry
++import co.electriccoin.zcash.ui.stageResultFrom
+@@ -32,0 +37 @@ class WalletBackupInfoViewModel(
++    private val sourceEntryId: String,
+@@ -82 +87,7 @@ class WalletBackupInfoViewModel(
+-    private fun onPrimaryClick() = navigationRouter.replace(WalletBackupDetail(true))
++    private fun onPrimaryClick() {
++        if (navigationRouter.isAtEntry(sourceEntryId)) {
++            navigationRouter.stageResultFrom(sourceEntryId) {
++                NavigationCommand.Replace(listOf(WalletBackupDetail(true)))
++            }
++        }
++    }
+@@ -84 +95,5 @@ class WalletBackupInfoViewModel(
+-    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = true) }
++    private fun onRemindMeLaterClick() = viewModelScope.launch {
++        if (navigationRouter.isAtEntry(sourceEntryId)) {
++            remindWalletBackupLater(persistConsent = true, sourceEntryId = sourceEntryId)
++        }
++    }
+@@ -86 +101 @@ class WalletBackupInfoViewModel(
+-    private fun onBack() = navigationRouter.back()
++    internal fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt
 index 16af7fd62..0d78fbd4c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt
@@ -100373,6 +100618,168 @@ index 000000000..b5f578d0c
 +            destination.value = null
 +        }
 +        compose.runOnIdle { assertEquals(0, security.referenceCount.value) }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt
+new file mode 100644
+index 000000000..ad7bc87ba
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt
+@@ -0,0 +1,156 @@
++package co.electriccoin.zcash.ui
++
++import android.app.Activity
++import androidx.compose.material3.Text
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.remember
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.navigation.NavHostController
++import androidx.navigation.compose.NavHost
++import androidx.navigation.compose.composable
++import androidx.navigation.compose.rememberNavController
++import cash.z.ecc.android.sdk.model.Zatoshi
++import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
++import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
++import co.electriccoin.zcash.ui.common.usecase.BalancePools
++import co.electriccoin.zcash.ui.common.usecase.GetBalancePoolsUseCase
++import co.electriccoin.zcash.ui.common.usecase.WalletBackupData
++import co.electriccoin.zcash.ui.common.usecase.WalletBackupMessageUseCase
++import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
++import co.electriccoin.zcash.ui.design.KeyboardManager
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.balances.breakdown.BalanceBreakdownArgs
++import co.electriccoin.zcash.ui.screen.balances.breakdown.BalanceBreakdownScreen
++import co.electriccoin.zcash.ui.screen.balances.breakdown.BalanceBreakdownVM
++import co.electriccoin.zcash.ui.screen.balances.spendable.SpendableBalanceArgs
++import co.electriccoin.zcash.ui.screen.balances.spendable.SpendableBalanceScreen
++import co.electriccoin.zcash.ui.screen.balances.spendable.SpendableBalanceVM
++import co.electriccoin.zcash.ui.screen.home.HomeArgs
++import co.electriccoin.zcash.ui.screen.home.backup.AndroidWalletBackupInfo
++import co.electriccoin.zcash.ui.screen.home.backup.SeedBackupInfo
++import co.electriccoin.zcash.ui.screen.home.backup.WalletBackupInfoViewModel
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.flowOf
++import org.junit.Rule
++import org.junit.Test
++import org.junit.rules.ExternalResource
++import org.junit.runner.RunWith
++import org.koin.compose.KoinIsolatedContext
++import org.koin.core.KoinApplication
++import org.koin.core.module.dsl.viewModel
++import org.koin.dsl.koinApplication
++import org.koin.dsl.module
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.shadows.ShadowDialog
++import co.electriccoin.zcash.ui.design.R as DesignR
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "w360dp-h780dp")
++class WalletInfoLoadingRoutesTest {
++    private val pools = MutableStateFlow<BalancePools?>(null)
++    private lateinit var controller: NavHostController
++    private var testContext: KoinApplication? = null
++
++    @get:Rule(order = 0)
++    val closeContext = object : ExternalResource() {
++        override fun after() {
++            testContext?.close()
++        }
++    }
++
++    @get:Rule(order = 1)
++    val compose = createComposeRule()
++
++    @Suppress("DEPRECATION")
++    @Test
++    fun restoredWalletInfoRoutesHaveCloseAndSystemBackWhileDataIsUnavailable() {
++        install()
++        val close = RuntimeEnvironment.getApplication().getString(DesignR.string.general_close)
++        for (route in listOf(SpendableBalanceArgs, BalanceBreakdownArgs, SeedBackupInfo)) {
++            compose.runOnIdle { controller.navigate(route) }
++            compose.onNodeWithText(close, ignoreCase = true).assertIsDisplayed().performClick()
++            compose.onNodeWithText("Wallet home").assertIsDisplayed()
++
++            compose.runOnIdle { controller.navigate(route) }
++            compose.onNodeWithText(close, ignoreCase = true).assertIsDisplayed()
++            compose.runOnIdle { requireNotNull(ShadowDialog.getLatestDialog()).onBackPressed() }
++            compose.onNodeWithText("Wallet home").assertIsDisplayed()
++        }
++    }
++
++    @Test
++    fun breakdownDropsPreviousBalancesWhenTheCurrentSnapshotBecomesUnavailable() {
++        install()
++        val app = RuntimeEnvironment.getApplication()
++        val close = app.getString(DesignR.string.general_close)
++        val title = app.getString(R.string.balance_breakdown_title)
++
++        compose.runOnIdle { controller.navigate(BalanceBreakdownArgs) }
++        compose.onNodeWithText(close, ignoreCase = true).assertIsDisplayed()
++        compose.runOnIdle {
++            pools.value = BalancePools(Zatoshi(100), Zatoshi(10), Zatoshi(20), Zatoshi(30), Zatoshi(40))
++        }
++        compose.onNodeWithText(title).assertIsDisplayed()
++        compose.runOnIdle { pools.value = null }
++        compose.onNodeWithText(title).assertDoesNotExist()
++        compose.onNodeWithText(close, ignoreCase = true).assertIsDisplayed()
++    }
++
++    private fun install() {
++        val router = NavigationRouterImpl()
++        val accounts = mockk<AccountDataSource> {
++            every { selectedAccount } returns flowOf(null)
++            every { allAccounts } returns MutableStateFlow(null)
++        }
++        val getPools = mockk<GetBalancePoolsUseCase> { every { observe() } returns pools }
++        val rates = mockk<ExchangeRateRepository> {
++            every { state } returns MutableStateFlow(ExchangeRateState.OptedOut)
++        }
++        val backup = mockk<WalletBackupMessageUseCase> {
++            every { observe() } returns flowOf(WalletBackupData.Unavailable)
++        }
++        val dependencies = module {
++            viewModel { params -> BalanceBreakdownVM(getPools, rates, router, params.get()) }
++            viewModel { params -> SpendableBalanceVM(accounts, router, mockk(), params.get()) }
++            viewModel { params ->
++                WalletBackupInfoViewModel(
++                    backup, mockk { every { observe() } returns flowOf(false) }, router, mockk(), params.get(),
++                )
++            }
++        }
++        val context = koinApplication { modules(dependencies) }.also { testContext = it }
++        compose.setContent {
++            KoinIsolatedContext(context) {
++                ZcashTheme {
++                    val nav = rememberNavController()
++                    controller = nav
++                    val navigator = remember(nav) {
++                        NavigatorImpl(mockk<Activity>(), nav, KeyboardManager(false, null))
++                    }
++                    LaunchedEffect(navigator) {
++                        router.observePipeline().collect { command ->
++                            when (command) {
++                                is NavigationCommand -> navigator.executeCommand(command)
++                                is CustomNavigationCommand -> navigator.executeCommand(command)
++                            }
++                        }
++                    }
++                    NavHost(nav, startDestination = HomeArgs) {
++                        composable<HomeArgs> { Text("Wallet home") }
++                        dialogComposable<SpendableBalanceArgs> { SpendableBalanceScreen(it.id) }
++                        dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen(it.id) }
++                        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo(it.id) }
++                    }
++                }
++            }
++        }
++        compose.onNodeWithText("Wallet home").assertIsDisplayed()
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletRootSurfaceTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletRootSurfaceTest.kt

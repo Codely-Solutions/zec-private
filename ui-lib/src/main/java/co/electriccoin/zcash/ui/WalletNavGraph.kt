@@ -310,7 +310,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<InsufficientFundsArgs> { InsufficientFundsScreen() }
         dialogComposable<SeedInfo> { AndroidSeedInfo() }
         composable<WalletBackupDetail> { AndroidWalletBackupDetail(it.toRoute()) }
-        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo() }
+        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo(it.id) }
         dialogComposable<ShieldFundsInfo> { AndroidShieldFundsInfo(it.id) }
         dialogComposable<WalletDisconnectedInfo> { AndroidWalletDisconnectedInfo() }
         dialogComposable<WalletRestoringInfo> { AndroidWalletRestoringInfo() }
@@ -322,7 +322,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<ExchangeRateUnavailableArgs> { ExchangeRateUnavailableScreen(it.id) }
         dialogComposable<SyncErrorArgs> { SyncErrorScreen(it.toRoute(), it.id) }
         dialogComposable<SpendableBalanceArgs> { SpendableBalanceScreen(it.id) }
-        dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen() }
+        dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen(it.id) }
         composable<CrashReportOptIn> { AndroidCrashReportOptIn() }
         composable<ThirdPartyScan> { AndroidThirdPartyScan(it.id, walletRoutesAllowed = true) }
         composable<ScanGiftCardArgs> { ScanGiftCardScreen(it.toRoute(), it.id) }

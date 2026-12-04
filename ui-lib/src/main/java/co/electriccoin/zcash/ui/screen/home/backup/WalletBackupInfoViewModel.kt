@@ -3,8 +3,12 @@ package co.electriccoin.zcash.ui.screen.home.backup
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.isAtEntry
+import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.provider.WalletBackupConsentStorageProvider
 import co.electriccoin.zcash.ui.common.usecase.RemindWalletBackupLaterUseCase
 import co.electriccoin.zcash.ui.common.usecase.WalletBackupData
@@ -30,6 +34,7 @@ class WalletBackupInfoViewModel(
     walletBackupConsentStorageProvider: WalletBackupConsentStorageProvider,
     private val navigationRouter: NavigationRouter,
     private val remindWalletBackupLater: RemindWalletBackupLaterUseCase,
+    private val sourceEntryId: String,
 ) : ViewModel() {
     private val isConsentChecked = MutableStateFlow(false)
 
@@ -79,9 +84,19 @@ class WalletBackupInfoViewModel(
 
     private fun onConsentClick() = isConsentChecked.update { !it }
 
-    private fun onPrimaryClick() = navigationRouter.replace(WalletBackupDetail(true))
+    private fun onPrimaryClick() {
+        if (navigationRouter.isAtEntry(sourceEntryId)) {
+            navigationRouter.stageResultFrom(sourceEntryId) {
+                NavigationCommand.Replace(listOf(WalletBackupDetail(true)))
+            }
+        }
+    }
 
-    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = true) }
+    private fun onRemindMeLaterClick() = viewModelScope.launch {
+        if (navigationRouter.isAtEntry(sourceEntryId)) {
+            remindWalletBackupLater(persistConsent = true, sourceEntryId = sourceEntryId)
+        }
+    }
 
-    private fun onBack() = navigationRouter.back()
+    internal fun onBack() = navigationRouter.backFrom(sourceEntryId)
 }

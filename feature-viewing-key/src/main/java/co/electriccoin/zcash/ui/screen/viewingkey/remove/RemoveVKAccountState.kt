@@ -35,6 +35,7 @@ internal data class RemoveVKAccountState(
          */
         fun create(
             isRemoving: Boolean,
+            accountReady: Boolean = true,
             onRemoveClick: () -> Unit,
             onCancelClick: () -> Unit,
             onBack: () -> Unit,
@@ -46,7 +47,7 @@ internal data class RemoveVKAccountState(
                 ButtonState(
                     text = stringRes(R.string.view_only_remove_account),
                     style = ButtonStyle.DESTRUCTIVE1,
-                    isEnabled = !isRemoving,
+                    isEnabled = accountReady && !isRemoving,
                     isLoading = isRemoving,
                     onClick = onRemoveClick,
                 ),
