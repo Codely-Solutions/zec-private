@@ -2376,7 +2376,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..354977caf 100644
+index ec56161b5..b084d7fed 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -28416,6 +28416,15 @@ index 965e55926..61e4d1950 100644
 -                        if (isSystemInDarkTheme()) ZashiLightColors else ZashiDarkColors
 +                        containerColor = MaterialTheme.colorScheme.tertiary,
 +                        contentColor = MaterialTheme.colorScheme.onTertiary
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
+index ad829ccb0..d73907b7c 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeVM.kt
+@@ -42,0 +43 @@ import co.electriccoin.zcash.ui.screen.home.resyncing.WalletResyncingMessageStat
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
+@@ -364 +365 @@ class HomeVM(
+-    private fun onShieldFundsMessageClick() = viewModelScope.launch { shieldFundsFromMessage() }
++    private fun onShieldFundsMessageClick() = navigationRouter.forward(ShieldFundsInfo)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeView.kt
 index 34fb7e33b..20e760331 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/HomeView.kt
@@ -43608,6 +43617,141 @@ index dec0b8db0..1f2fb5248 100644
 @@ -11 +11 @@ import androidx.compose.ui.test.assertTextEquals
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
+index 60fb65a67..431618032 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt
+@@ -4,0 +5 @@ import cash.z.ecc.android.sdk.model.AccountUuid
++import cash.z.ecc.android.sdk.model.Zatoshi
+@@ -5,0 +7 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
++import co.electriccoin.zcash.ui.NavigationRouter
+@@ -13,0 +16 @@ import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
++import co.electriccoin.zcash.ui.common.repository.HomeMessageData
+@@ -18,0 +22,2 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
++import co.electriccoin.zcash.ui.common.usecase.ShieldFundsFromMessageUseCase
++import co.electriccoin.zcash.ui.common.usecase.ShieldFundsUseCase
+@@ -21,0 +27,4 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessageState
++import io.mockk.coEvery
++import io.mockk.coVerify
+@@ -39,0 +49 @@ import kotlin.test.assertEquals
++import kotlin.test.assertIs
+@@ -129,0 +140,31 @@ class HomeVMButtonsTest {
++    @Test
++    fun staleShieldBannerBodyOpensHelpAndOnlyTheButtonCanShield() = runTest {
++        val navigation = mockk<NavigationRouter>(relaxed = true)
++        val shield = mockk<ShieldFundsUseCase>(relaxed = true)
++        val preferences = mockk<ShieldFundsInfoProvider> {
++            every { observe() } returns flowOf(true)
++            coEvery { get() } returns false
++        }
++        val vm = vm(
++            selectedAccount = MutableStateFlow(zodl()),
++            homeMessage = HomeMessageData.ShieldFunds(Zatoshi(20_000)),
++            shieldFundsInfo = preferences,
++            navigation = navigation,
++            shieldFundsFromMessage = ShieldFundsFromMessageUseCase(shield, navigation, preferences),
++        )
++        collect(vm)
++        runCurrent()
++
++        val banner = assertIs<ShieldFundsMessageState>(assertNotNull(vm.state.value).message)
++        assertNotNull(banner.onClick).invoke()
++        runCurrent()
++        verify(exactly = 1) { navigation.forward(ShieldFundsInfo) }
++        coVerify(exactly = 0) { preferences.get() }
++        verify(exactly = 0) { shield(any()) }
++
++        banner.onButtonClick()
++        runCurrent()
++        coVerify(exactly = 1) { preferences.get() }
++        verify(exactly = 1) { shield(closeCurrentScreen = false) }
++    }
++
+@@ -137,0 +179,4 @@ class HomeVMButtonsTest {
++        homeMessage: HomeMessageData? = null,
++        shieldFundsInfo: ShieldFundsInfoProvider = mockk { every { observe() } returns flowOf(false) },
++        navigation: NavigationRouter = mockk(relaxed = true),
++        shieldFundsFromMessage: ShieldFundsFromMessageUseCase = mockk(relaxed = true),
+@@ -141,5 +186 @@ class HomeVMButtonsTest {
+-                every { observe() } returns flowOf(null)
+-            },
+-        shieldFundsInfoProvider =
+-            mockk<ShieldFundsInfoProvider> {
+-                every { observe() } returns flowOf(false)
++                every { observe() } returns flowOf(homeMessage)
+@@ -146,0 +188 @@ class HomeVMButtonsTest {
++        shieldFundsInfoProvider = shieldFundsInfo,
+@@ -148,2 +190,2 @@ class HomeVMButtonsTest {
+-        navigationRouter = mockk(relaxed = true),
+-        shieldFundsFromMessage = mockk(relaxed = true),
++        navigationRouter = navigation,
++        shieldFundsFromMessage = shieldFundsFromMessage,
+@@ -158 +200 @@ class HomeVMButtonsTest {
+-        homeMessageMapper = mockk(relaxed = true),
++        homeMessageMapper = HomeMessageMapper(),
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/ShieldFundsMessageViewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/ShieldFundsMessageViewTest.kt
+new file mode 100644
+index 000000000..29f9ccda9
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/ShieldFundsMessageViewTest.kt
+@@ -0,0 +1,55 @@
++package co.electriccoin.zcash.ui.screen.home
++
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.click
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performTouchInput
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.design.component.BlankSurface
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessage
++import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsMessageState
++import org.junit.Rule
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "w400dp-h850dp")
++class ShieldFundsMessageViewTest {
++    @get:Rule val compose = createComposeRule()
++
++    @Test
++    fun bannerBodyAndShieldButtonHaveSeparateTouchTargets() {
++        val actions = mutableListOf<String>()
++        compose.setContent {
++            ZcashTheme {
++                BlankSurface {
++                    ShieldFundsMessage(
++                        contentPadding = PaddingValues(),
++                        state = ShieldFundsMessageState(
++                            subtitle = stringRes("Fixture balance"),
++                            onClick = { actions += "help" },
++                            onButtonClick = { actions += "shield" },
++                        ),
++                    )
++                }
++            }
++        }
++        fun node(id: Int) = compose.onNodeWithText(
++            RuntimeEnvironment.getApplication().getString(id),
++            useUnmergedTree = true,
++        )
++
++        node(R.string.smartBanner_content_shield_title).assertIsDisplayed().performTouchInput { click() }
++        node(R.string.smartBanner_content_shield_button).assertIsDisplayed().performTouchInput { click() }
++
++        compose.runOnIdle { assertEquals(listOf("help", "shield"), actions) }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVMTest.kt
 index acc8741c2..430fc754d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVMTest.kt

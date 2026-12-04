@@ -40,6 +40,7 @@ import co.electriccoin.zcash.ui.screen.home.restoring.WalletRestoringInfo
 import co.electriccoin.zcash.ui.screen.home.restoring.WalletRestoringMessageState
 import co.electriccoin.zcash.ui.screen.home.resyncing.WalletResyncingInfo
 import co.electriccoin.zcash.ui.screen.home.resyncing.WalletResyncingMessageState
+import co.electriccoin.zcash.ui.screen.home.shieldfunds.ShieldFundsInfo
 import co.electriccoin.zcash.ui.screen.home.syncing.WalletSyncingInfo
 import co.electriccoin.zcash.ui.screen.home.syncing.WalletSyncingMessageState
 import co.electriccoin.zcash.ui.screen.home.tor.EnableTorMessageState
@@ -361,7 +362,7 @@ class HomeVM(
     private fun onWalletBackupMessageButtonClick() =
         navigationRouter.forward(WalletBackupDetail(false))
 
-    private fun onShieldFundsMessageClick() = viewModelScope.launch { shieldFundsFromMessage() }
+    private fun onShieldFundsMessageClick() = navigationRouter.forward(ShieldFundsInfo)
 
     private fun onShieldFundsMessageButtonClick() =
         viewModelScope.launch { shieldFundsFromMessage() }

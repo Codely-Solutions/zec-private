@@ -117,5 +117,8 @@
     "Keep swap details and reported refunds current when the provider reports a zero settlement.",
     "Calculate the remaining deposit from the quote and the amount received.",
     "Show fiat values for settled amounts when the provider supplies them."
+  ],
+  "v3.19.0-private.39": [
+    "Open the shielding explanation when you tap the Home banner. Use the Shield button to start shielding."
   ]
 }
