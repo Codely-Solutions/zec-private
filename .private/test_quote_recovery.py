@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sys
 import tempfile
+from textwrap import dedent
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -733,6 +734,55 @@ class QuoteRecoveryTests(unittest.TestCase):
             explicit[2][0]['expires_at'] = expiry(59)
             with self.assertRaisesRegex(ValueError, 'Selected quote recovery receipt expires'):
                 resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, explicit, refs=[]), quote_run='8')
+
+    def test_signing_recovery_can_select_the_quote_that_preceded_a_recovered_wallet(self):
+        begun = datetime.now(timezone.utc).replace(microsecond=0)
+        states = dict(BUILD_JOBS, publish='skipped', hosted_core='skipped', **{QUOTE: 'success'})
+        original = self.recovery_run(7, OLD, states, (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
+        original[2][-1]['expires_at'] = (begun + timedelta(minutes=58)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        wallet_states = dict(admit_hosted='success', publish='failure', **{
+            WALLET: 'success', RESERVE: 'success', PREPARE: 'success', 'recovery_quotes / quote-cycles': 'success',
+        })
+        replacement = self.recovery_run(8, MAIN, wallet_states, (
+            'hosted-core-receipt', 'core-direct-candidate', 'hosted-quote-receipt',
+        ))
+        replacement[0]['created_at'] = begun.isoformat()
+        with patch('quote_recovery.verify_delta'), patch('release_inputs.version_code', return_value=42):
+            with authorized_dispatch(begun.isoformat()):
+                wallet = resolve(Path('.'), SOURCE, MAIN, '7', self.recovery_metadata(original, refs=[]))
+                self.assertEqual(wallet['quote_before_claim'], 'true')
+
+            with authorized_dispatch((begun + timedelta(minutes=30)).isoformat()):
+                recovered = resolve(Path('.'), SOURCE, MAIN, '7',
+                                    self.recovery_metadata(original, replacement, refs=[]),
+                                    quote_run='8', core_run='8', signing=True)
+                self.assertEqual((recovered['core_receipt_id'], recovered['quote_receipt_id']), ('81', '83'))
+                self.assertEqual((recovered['core_run'], recovered['quote_run']), (8, 8))
+                self.assertNotIn('run_missing_core', recovered)
+                self.assertNotIn('quote_before_claim', recovered)
+
+    def test_queued_zero_claim_upgrade_checks_the_original_quote_before_staging(self):
+        workflow = Path('.github/workflows/hosted-core.yml').read_text(encoding='utf-8')
+        step = workflow.split('      - name: Fetch exact original app and direct test harness\n', 1)[1]
+        step = step.split('\n      - name:', 1)[0]
+        script = dedent(step.split("          PYTHONPATH=.private python3 -B - <<'PY'\n", 1)[1]
+                        .removesuffix('          PY\n').removesuffix('          PY'))
+        now = datetime.now(timezone.utc)
+        original = self.recovery_run(7, OLD, dict(BUILD_JOBS, publish='skipped', **{QUOTE: 'success'}),
+                                     (*BUILD_ARTIFACTS, 'hosted-quote-receipt'))
+        original[2][-1]['expires_at'] = (now + timedelta(minutes=60)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        inputs = dict(UPGRADE_RECOVERY_RUN='7', ORIGINAL_RUN='7', ORIGINAL_CONTROLLER=OLD, ORIGINAL_CORE_ID='72',
+                      UPGRADE_EMULATOR_ID='73', UPGRADE_QUOTE_RECEIPT=f'74:7:{OLD}', ZEC_CORE_SOURCE=SOURCE,
+                      CORE_ID='75', PRODUCTION_ID='71', HARNESS_RUN='7', HARNESS_CONTROLLER=OLD)
+        with patch_environment(inputs), patch('release_metadata.Metadata', return_value=self.recovery_metadata(original)), \
+                patch('hosted_core.stage_upgrade') as stage, patch('quote_recovery.datetime') as clock:
+            clock.now.return_value = now + timedelta(minutes=2)
+            with self.assertRaisesRegex(ValueError, 'hosted-quote-receipt expires before recovery wallet'):
+                exec(compile(script, '<upgrade intake>', 'exec'), {})
+            stage.assert_not_called()
+            clock.now.return_value = now
+            exec(compile(script, '<upgrade intake>', 'exec'), {})
+            stage.assert_called_once()
 
     def test_funded_recovery_binds_original_jobs_artifacts_and_reservation(self):
         states = dict(BUILD_JOBS, publish='skipped',
@@ -1973,6 +2023,15 @@ class QuoteRecoveryTests(unittest.TestCase):
             (b"              require_wallet_recovery_inputs(Metadata(), run, controller, core_id=os.environ['RECOVERY_TESTNET_ID'],\n"
              b"                                             emulator_id=os.environ['RECOVERY_EMULATOR_ID'],\n"
              b"                                             quote_receipt=os.environ['RECOVERY_QUOTE_RECEIPT'])\n"),
+            b'          UPGRADE_RECOVERY_RUN: ${{ inputs.original_run }}\n',
+            b'          UPGRADE_EMULATOR_ID: ${{ inputs.original_quote_id }}\n',
+            b'          UPGRADE_QUOTE_RECEIPT: ${{ inputs.original_quote_receipt }}\n',
+            (b'          from quote_recovery import require_wallet_recovery_inputs as check_upgrade_inputs\n'
+             b'          from release_metadata import Metadata\n'),
+            (b"          if os.environ['UPGRADE_RECOVERY_RUN']:\n"
+             b"              check_upgrade_inputs(Metadata(), os.environ['ORIGINAL_RUN'], os.environ['ORIGINAL_CONTROLLER'],\n"
+             b"                                   core_id=os.environ['ORIGINAL_CORE_ID'], emulator_id=os.environ['UPGRADE_EMULATOR_ID'],\n"
+             b"                                   quote_receipt=os.environ['UPGRADE_QUOTE_RECEIPT'])\n"),
         ):
             self.assertEqual(original.count(line), 1)
             original = original.replace(line, b'')
@@ -1989,11 +2048,15 @@ class QuoteRecoveryTests(unittest.TestCase):
                 OLD.encode(), b'.github/workflows/hosted-core.yml\0', original, workflow,
             ]):
                 verify_receipt_delta(root, OLD, MAIN, 'Wallet', linked_wallet=linked)
-            changed = workflow.replace(entry, entry.replace(b'inputs.production_id', b'inputs.artifact_id'))
-            with patch('quote_recovery.git', side_effect=[
-                OLD.encode(), b'.github/workflows/hosted-core.yml\0', original, changed,
-            ]), self.assertRaisesRegex(ValueError, 'Wallet execution inputs changed'):
-                verify_receipt_delta(root, OLD, MAIN, 'Wallet', linked_wallet=linked)
+            for changed in (
+                workflow.replace(entry, entry.replace(b'inputs.production_id', b'inputs.artifact_id')),
+                workflow.replace(b"quote_receipt=os.environ['UPGRADE_QUOTE_RECEIPT']",
+                                 b"quote_receipt=os.environ['PRODUCTION_ID']"),
+            ):
+                with patch('quote_recovery.git', side_effect=[
+                    OLD.encode(), b'.github/workflows/hosted-core.yml\0', original, changed,
+                ]), self.assertRaisesRegex(ValueError, 'Wallet execution inputs changed'):
+                    verify_receipt_delta(root, OLD, MAIN, 'Wallet', linked_wallet=linked)
 
     def test_lifted_wallet_preparation_preserves_the_exact_existing_receipt(self):
         root = Path(__file__).resolve().parent.parent

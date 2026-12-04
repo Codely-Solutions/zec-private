@@ -626,6 +626,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
             if prepared == 'success':
                 outputs['prepared_id'] = history.retained('core-direct-candidate', first_attempt=True)[0]
     funded = False
+    selected_wallet_started = None
     if funded_build_rerun:
         require(not preclaim_run and not quote_run,
                 'Build rerun recovery uses the original evidence without overrides')
@@ -637,8 +638,11 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
                 'The original run already has wallet acceptance evidence')
         if orphaned_upgrade:
             require_original_unfunded_inputs(root, source, original, controller, metadata)
-        outputs.update(resolve_core(root, source, controller, original, core_run, metadata,
-                                    original_history=history, require_unfunded=refresh_upgrade or orphaned_upgrade))
+        wallet_outputs, selected_wallet_started = resolve_core(
+            root, source, controller, original, core_run, metadata,
+            original_history=history, require_unfunded=refresh_upgrade or orphaned_upgrade,
+        )
+        outputs.update(wallet_outputs)
         funded = outputs.get('reuse_funded') == 'true'
     elif approved_upgrade:
         require(not preclaim_run, 'Passing installed upgrade cannot start a linked claim')
@@ -727,7 +731,12 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
                                timedelta(minutes=WALLET_JOB_MINUTES + PUBLISH_JOB_MINUTES))
     quote_too_short = False
     if original_quote and quote_inputs_match(root, original, controller):
-        quote_record = history.retained('hosted-quote-receipt', QUOTE_JOBS[0], valid_through=quote_valid_through,
+        original_valid_through = quote_valid_through
+        if core_run and quote_run:
+            # Retain the wallet dispatch's quote-selection window in a later signing recovery.
+            original_valid_through = (job_timestamp(selected_wallet_started) +
+                                      timedelta(minutes=WALLET_JOB_MINUTES + PUBLISH_JOB_MINUTES))
+        quote_record = history.retained('hosted-quote-receipt', QUOTE_JOBS[0], valid_through=original_valid_through,
                                         confirm_upload=after_build_rerun)
         quote_too_short = quote_record is None
         if quote_record is not None:
@@ -1091,6 +1100,21 @@ def wallet_claim_wiring(root, revision):
     if all(source.count(part) == 1 for part in expiry_guard):
         for part in expiry_guard:
             source = source.replace(part, b'', 1)
+    # The no-claim upgrade adds the same intake check without changing a passing Wallet receipt.
+    upgrade_expiry_guard = (
+        (b'          UPGRADE_RECOVERY_RUN: ${{ inputs.original_run }}\n'
+         b'          UPGRADE_EMULATOR_ID: ${{ inputs.original_quote_id }}\n'
+         b'          UPGRADE_QUOTE_RECEIPT: ${{ inputs.original_quote_receipt }}\n'),
+        (b'          from quote_recovery import require_wallet_recovery_inputs as check_upgrade_inputs\n'
+         b'          from release_metadata import Metadata\n'),
+        (b"          if os.environ['UPGRADE_RECOVERY_RUN']:\n"
+         b"              check_upgrade_inputs(Metadata(), os.environ['ORIGINAL_RUN'], os.environ['ORIGINAL_CONTROLLER'],\n"
+         b"                                   core_id=os.environ['ORIGINAL_CORE_ID'], emulator_id=os.environ['UPGRADE_EMULATOR_ID'],\n"
+         b"                                   quote_receipt=os.environ['UPGRADE_QUOTE_RECEIPT'])\n"),
+    )
+    if all(source.count(part) == 1 for part in upgrade_expiry_guard):
+        for part in upgrade_expiry_guard:
+            source = source.replace(part, b'', 1)
     existing = (b'          ORIGINAL_ARTIFACT_RUN: ${{ inputs.original_run }}\n'
                 b'          PREVIOUS_RESERVATION:')
     guarded = existing.replace(b'          PREVIOUS_RESERVATION:',
@@ -1213,7 +1237,7 @@ def resolve_core(root, source, controller, original, core_run, metadata, *, orig
                   prepared_run=prepared_history.run['id'], prepared_controller=prepared_history.run['head_sha'])
     if funded:
         result['reuse_funded'] = 'true'
-    return result
+    return result, history.run.get('created_at')
 
 
 def resolve_quotes(root, source, controller, original, quote_run, metadata, *, original_run='', retry_allowed=False,

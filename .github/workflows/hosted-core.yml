@@ -286,12 +286,21 @@ jobs:
           ORIGINAL_CONTROLLER: ${{ inputs.original_controller || github.sha }}
           HARNESS_RUN: ${{ inputs.prepared_id != '' && inputs.original_run || github.run_id }}
           HARNESS_CONTROLLER: ${{ inputs.prepared_id != '' && inputs.original_controller || github.sha }}
+          UPGRADE_RECOVERY_RUN: ${{ inputs.original_run }}
+          UPGRADE_EMULATOR_ID: ${{ inputs.original_quote_id }}
+          UPGRADE_QUOTE_RECEIPT: ${{ inputs.original_quote_receipt }}
         run: |
           PYTHONPATH=.private python3 -B - <<'PY'
           import os
           from pathlib import Path
           from hosted_core import stage_upgrade
+          from quote_recovery import require_wallet_recovery_inputs as check_upgrade_inputs
+          from release_metadata import Metadata
 
+          if os.environ['UPGRADE_RECOVERY_RUN']:
+              check_upgrade_inputs(Metadata(), os.environ['ORIGINAL_RUN'], os.environ['ORIGINAL_CONTROLLER'],
+                                   core_id=os.environ['ORIGINAL_CORE_ID'], emulator_id=os.environ['UPGRADE_EMULATOR_ID'],
+                                   quote_receipt=os.environ['UPGRADE_QUOTE_RECEIPT'])
           stage_upgrade(Path('core-artifact'), source=os.environ['ZEC_CORE_SOURCE'],
                         core_id=os.environ['CORE_ID'], original_core_id=os.environ['ORIGINAL_CORE_ID'],
                         production_id=os.environ['PRODUCTION_ID'], original_run=os.environ['ORIGINAL_RUN'],
