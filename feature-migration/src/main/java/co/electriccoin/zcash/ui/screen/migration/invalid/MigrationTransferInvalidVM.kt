@@ -22,6 +22,7 @@ import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.withLce
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.ReviewedMigrationSchedule
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
@@ -54,6 +55,7 @@ class MigrationTransferInvalidVM(
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
     private val appAccess: AppAccessSession,
+    private val walletWriteAccess: WalletWriteAccess,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val recoveryId = UUID.randomUUID().toString()
@@ -143,7 +145,11 @@ class MigrationTransferInvalidVM(
         val owner = args.accountKeyId
         val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
         val grant = appAccess.captureCurrentGrant()
-        val canDeliver = { grant() && navigationRouter.isAtActivation(origin) && currentOwner == owner }
+        val wallet = walletWriteAccess.token()
+        val canDeliver = {
+            grant() && walletWriteAccess.permits(wallet) && migrationDriveOnce.permitsForeground(owner) &&
+                navigationRouter.isAtActivation(origin) && currentOwner == owner
+        }
         val canEnter = {
             synchronized(handoff) { !disposed } && canDeliver() &&
                 navigationRouter.isAtActivation(origin, continuousForeground = true)
@@ -191,6 +197,7 @@ class MigrationTransferInvalidVM(
         canEnter: () -> Boolean,
         canDeliver: () -> Boolean,
     ): MigrationRestartOutcome? = migrationDriveOnce.withExclusiveAccess(owner) {
+        if (!canEnter()) return@withExclusiveAccess null
         requireCurrentOwner(owner)
         val sdk = getOrchardMigrationSdk.fromHydratedAccounts(owner) ?: return@withExclusiveAccess null
         val state = sdk.getMigrationStateUnreconciled()

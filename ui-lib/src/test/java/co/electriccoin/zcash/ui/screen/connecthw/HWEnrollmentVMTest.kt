@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.SdkSynchronizer
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -13,6 +14,7 @@ import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.CreateHWWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
@@ -44,6 +46,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -315,6 +318,23 @@ class HWEnrollmentVMTest {
                 assertEquals(expected, assertNotNull(height.state.value.content).logo, "$enrollment height")
             }
         }
+
+    @Test
+    fun theEstimateCopiesTheDisplayedHeightForEveryEnrollmentWhileItsEntryIsActive() {
+        enrollments.forEach { enrollment ->
+            val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("estimate", null))
+            val router = mockk<NavigationRouter> { every { activeEntry } returns entry }
+            val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
+            val vm = estimationVM(enrollment, readyUseCase(), router, copy, "estimate")
+            val button = assertNotNull(vm.state.value.content).copyButton
+
+            button.onClick()
+            entry.value = ActiveNavigationEntry("other", null)
+            button.onClick()
+
+            verify(exactly = 1) { copy(ESTIMATED_HEIGHT.toString()) }
+        }
+    }
 
     @Test
     fun theDateScreenTakesItsHeadingFromTheBrandingWhenItSetsOne() {
@@ -676,12 +696,16 @@ class HWEnrollmentVMTest {
         enrollment: HWWalletEnrollment,
         createAccount: CreateHWWalletAccountUseCase,
         navigationRouter: NavigationRouter = mockk(relaxed = true),
+        copyToClipboard: CopyToClipboardUseCase = mockk(),
+        sourceEntryId: String? = null,
     ) = HWEstimationVM(
         args = HWEstimationArgs(enrollment, ESTIMATED_HEIGHT),
         createHWWalletAccount = createAccount,
         navigationRouter = navigationRouter,
         errorStateMapper = errorStateMapper(),
+        copyToClipboard = copyToClipboard,
         viewOnlyContent = viewOnlyContent,
+        sourceEntryId = sourceEntryId,
     )
 
     private fun heightVM(

@@ -75,6 +75,27 @@ class ContactMutationOwnershipTest {
     }
 
     @Test
+    fun rejectedStorageAdmissionAfterWalletReplacementEndsTheOldAction() = runTest {
+        val fixture = Fixture()
+        val rejected = CompletableDeferred<Unit>()
+        coEvery { fixture.repository.saveContact(any(), any(), any(), any()) } coAnswers {
+            rejected.await()
+            error("Synthetic wallet write rejection")
+        }
+        val mutation = async {
+            fixture.save("Alias", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc", fixture.origin.id)
+        }
+        runCurrent()
+        coVerify(exactly = 1) { fixture.repository.saveContact(any(), any(), any(), any()) }
+
+        fixture.walletWriteAccess.replaceWallet {}
+        rejected.complete(Unit)
+
+        assertEquals(ABContactSaveResult.ActionEnded, mutation.await())
+        verify(exactly = 0) { fixture.navigation.back() }
+    }
+
+    @Test
     fun successClosesOnlyTheOriginalVisitAndRechecksTheGrantAtDelivery() = runTest {
         val fixture = Fixture()
         val command = slot<(NavBackStackEntry?) -> NavigationCommand?>()

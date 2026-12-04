@@ -18,6 +18,7 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationTransfer
 import co.electriccoin.zcash.ui.common.model.migration.MigrationAttentionKind
 import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.AutomaticServerRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepositoryImpl
@@ -349,6 +350,40 @@ class MigrationTransferInvalidVMTest {
         collection.cancel()
     }
 
+    @Test
+    fun aReplanCannotBeHandedToANewWalletGenerationWithTheSameAccountId() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val result = CompletableDeferred<MigrationRestartOutcome>()
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } returns
+                MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+            coEvery { restartCurrentMigrationStep() } coAnswers {
+                entered.complete(Unit)
+                result.await()
+            }
+        }
+        val repository = mockk<RestartMigrationScheduleRepository>(relaxUnitFun = true) {
+            every { find(any(), any()) } returns null
+        }
+        val walletWriteAccess = WalletWriteAccess()
+        val router = FakeNavigationRouter()
+        val vm = vm(
+            snapshot(emptyList()), migrationSdk(sdk), repository, router, walletWriteAccess = walletWriteAccess,
+        )
+        val collection = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        requireNotNull(vm.state.value.content).onContinue()
+        entered.await()
+
+        walletWriteAccess.replaceWallet {}
+        result.complete(MigrationRestartOutcome.Replanned(MigrationSchedule(emptyList(), 0, 1L)))
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { repository.set(any(), any(), any()) }
+        assertEquals(emptyList(), router.forwardedRoutes)
+        collection.cancel()
+    }
+
     private fun vm(
         snapshot: LiveMigrationSnapshot?,
         getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
@@ -358,6 +393,7 @@ class MigrationTransferInvalidVMTest {
         args: MigrationTransferInvalidArgs = MigrationTransferInvalidArgs("00000000000000000000000000000001"),
         isCustomServer: () -> Boolean = { false },
         readSnapshot: () -> LiveMigrationSnapshot? = { snapshot },
+        walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
     ): MigrationTransferInvalidVM {
         val fakeAccount =
             AccountFixture.new(
@@ -398,6 +434,7 @@ class MigrationTransferInvalidVMTest {
             navigationRouter = router,
             errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
             appAccess = mockk<AppAccessSession> { every { captureCurrentGrant() } returns { true } },
+            walletWriteAccess = walletWriteAccess,
         )
     }
 

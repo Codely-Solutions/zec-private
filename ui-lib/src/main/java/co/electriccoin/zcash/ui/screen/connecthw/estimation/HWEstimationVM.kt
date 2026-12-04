@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import cash.z.ecc.android.sdk.model.BlockHeight
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.guardLoading
@@ -12,6 +13,7 @@ import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.usecase.CreateHWWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -36,6 +38,7 @@ class HWEstimationVM(
     private val createHWWalletAccount: CreateHWWalletAccountUseCase,
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
+    private val copyToClipboard: CopyToClipboardUseCase,
     viewOnlyContent: ViewOnlyContent,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
@@ -78,7 +81,7 @@ class HWEstimationVM(
             ButtonState(
                 text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
                 icon = R.drawable.ic_copy,
-                onClick = {},
+                onClick = ::onCopyClick,
             ),
         primaryButton =
             ButtonState(
@@ -106,6 +109,10 @@ class HWEstimationVM(
 
     private fun onInfoClick() {
         if (createHWWalletAccount.committedBirthday(args.enrollment) == null) navigationRouter.forward(HeightInfoArgs)
+    }
+
+    private fun onCopyClick() {
+        if (navigationRouter.isForegroundAtEntry(sourceEntryId)) copyToClipboard(args.blockHeight.toString())
     }
 
     private fun onBack() = createAccountLce.guardLoading { navigationRouter.back() }

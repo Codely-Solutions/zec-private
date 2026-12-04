@@ -102,13 +102,14 @@ internal suspend fun submitContact(
 
 internal inline fun persistABContact(mutation: ContactMutation, persist: () -> Unit): ABContactSaveResult {
     if (!mutation.permits()) return ABContactSaveResult.ActionEnded
-    return when (val failure = runCatchingRecoverable(persist).exceptionOrNull()) {
-        null -> {
+    val failure = runCatchingRecoverable(persist).exceptionOrNull()
+    return when {
+        failure == null -> {
             mutation.closeSource()
             ABContactSaveResult.Saved
         }
-        is ContactMutationExpired -> ABContactSaveResult.ActionEnded
-        is ConflictingContactException -> when (failure.field) {
+        failure is ContactMutationExpired || !mutation.permits() -> ABContactSaveResult.ActionEnded
+        failure is ConflictingContactException -> when (failure.field) {
             ConflictingContactField.NAME -> ABContactSaveResult.DuplicateName
             ConflictingContactField.ADDRESS -> ABContactSaveResult.DuplicateAddress
         }

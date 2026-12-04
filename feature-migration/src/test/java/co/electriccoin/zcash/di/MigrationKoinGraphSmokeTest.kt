@@ -183,7 +183,8 @@ class MigrationKoinGraphSmokeTest {
 
                 // Providers
                 single<SynchronizerProvider> { mockk(relaxed = true) }
-                single { WalletActionAccess(AppAccessSession(), WalletWriteAccess(), get()) }
+                single { WalletWriteAccess() }
+                single { WalletActionAccess(get(), get(), get()) }
                 single { WalletTransportAccess() }
                 single<LastNetworkActivityStorageProvider> { mockk(relaxed = true) }
                 single<IsMigrationTorEnabledStorageProvider> { mockk(relaxed = true) }

@@ -203,7 +203,8 @@ class ContactGiftCardLinkRefusalTest {
         )
         val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns original }
         val update = mockk<UpdateABContactUseCase> {
-            coEvery { this@mockk(any(), any(), any(), any()) } returns ABContactSaveResult.Saved
+            coEvery { this@mockk(any(), any(), any(), any()) } returnsMany
+                listOf(ABContactSaveResult.StorageFailure, ABContactSaveResult.Saved)
         }
         val vm = editor(UpdateABContactByIdentityArgs(original.contact.navigationIdentity), lookup, update)
         val state = observe(vm.state)
@@ -222,6 +223,27 @@ class ContactGiftCardLinkRefusalTest {
         runCurrent()
 
         coVerify(exactly = 1) { update(original, "Renamed", "u1changed", "ZEC") }
+    }
+
+    @Test
+    fun theEditorLeftOpenAfterSavingCannotDeleteTheOldRecord() = runTest {
+        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
+        val update = mockk<UpdateABContactUseCase> {
+            coEvery { this@mockk(any(), any(), any(), any()) } returns ABContactSaveResult.Saved
+        }
+        val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), lookup, update)
+        val state = observe(vm.state)
+        val oldDelete = requireNotNull(state().negativeButton)
+        state().contactName.onValueChange("Renamed")
+        runCurrent()
+        state().positiveButton.onClick()
+        runCurrent()
+
+        assertEquals(stringRes(R.string.contact_saved), state().title)
+        assertFalse(state().walletAddress.isEnabled)
+        assertEquals(null, state().negativeButton)
+        oldDelete.onClick()
+        assertEquals(null, vm.dialogState.value)
     }
 
     @Test

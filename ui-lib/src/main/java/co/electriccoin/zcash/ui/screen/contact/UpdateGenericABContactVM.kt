@@ -23,6 +23,7 @@ import co.electriccoin.zcash.ui.common.usecase.ValidateZashiABContactAddressUseC
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.PickerState
 import co.electriccoin.zcash.ui.design.component.TextFieldState
+import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.combine
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.error.ErrorState
@@ -59,6 +60,8 @@ class UpdateGenericABContactVM(
     private val isDeletingContact = MutableStateFlow(false)
 
     private val refusedGiftCardLink = RefusedGiftCardLinkAddress()
+    private val completionTitle = MutableStateFlow<StringResource?>(null)
+    private val operationState = combine(refusedGiftCardLink.storageError, completionTitle, ::Pair)
 
     private val _dialogState = MutableStateFlow<ErrorState?>(null)
     val dialogState = _dialogState.asStateFlow()
@@ -231,18 +234,22 @@ class UpdateGenericABContactVM(
             nameState,
             updateButtonState,
             deleteButtonState,
-            refusedGiftCardLink.storageError,
+            operationState,
             blockChainPickerState,
-        ) { address, name, saveButton, deleteButton, storageError, blockchainPicker ->
+        ) { address, name, saveButton, deleteButton, (storageError, completed), blockchainPicker ->
+            val canEdit = completed == null
             ABContactState(
                 info = null,
-                title = stringRes(R.string.update_contact_title),
-                walletAddress = address,
-                contactName = name,
-                chain = blockchainPicker,
-                negativeButton = deleteButton,
-                positiveButton = saveButton,
-                operationError = storageError,
+                title = completed ?: stringRes(R.string.update_contact_title),
+                walletAddress = address.copy(isEnabled = canEdit),
+                contactName = name.copy(isEnabled = canEdit),
+                chain = blockchainPicker.copy(isEnabled = canEdit && blockchainPicker.isEnabled),
+                negativeButton = deleteButton.takeIf { canEdit },
+                positiveButton = if (canEdit) saveButton else ButtonState(
+                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_back),
+                    onClick = ::onBack,
+                ),
+                operationError = storageError.takeIf { canEdit },
                 onBack = ::onBack
             )
         }.stateIn(
@@ -280,7 +287,7 @@ class UpdateGenericABContactVM(
     private fun onAddressChange(newValue: String) =
         viewModelScope.launch {
             val address = newValue.trim()
-            val contact = originalContact.value
+            val contact = originalContact.value ?: return@launch
             contactAddress.update { address }
             val validation = validateZashiABContactAddress(address, contact)
             if (contactAddress.value != address || originalContact.value !== contact) return@launch
@@ -318,12 +325,13 @@ class UpdateGenericABContactVM(
                         sourceEntryId = sourceEntryId,
                     )
                 refusedGiftCardLink.onSaveResult(address, result)
+                if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_saved))
                 isUpdatingContact.update { false }
             }
         }
 
     private fun onDeleteButtonClick() {
-        if (originalContact.value == null) return
+        if (originalContact.value == null || isUpdatingContact.value || isDeletingContact.value) return
         if (_dialogState.value != null) {
             _dialogState.value = null
         } else {
@@ -353,6 +361,7 @@ class UpdateGenericABContactVM(
             originalContact.value?.let {
                 isDeletingContact.update { true }
                 val result = deleteContact(it, sourceEntryId)
+                if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_deleted))
                 refusedGiftCardLink.storageError.value =
                     if (result == ABContactSaveResult.StorageFailure) {
                         stringRes(R.string.contact_error_deleteFailed)
@@ -367,11 +376,17 @@ class UpdateGenericABContactVM(
         _dialogState.value = null
     }
 
+    private fun finishMutation(title: StringResource) {
+        originalContact.value = null
+        _dialogState.value = null
+        completionTitle.value = title
+    }
+
     private fun onBlockchainClick() =
         viewModelScope.launch {
-            if (isUpdatingContact.value || isDeletingContact.value) return@launch
+            if (originalContact.value == null || isUpdatingContact.value || isDeletingContact.value) return@launch
             val result = navigateToSelectSwapBlockchain()
-            if (result != null) {
+            if (result != null && originalContact.value != null) {
                 selectedBlockchain.update { result }
             }
         }
