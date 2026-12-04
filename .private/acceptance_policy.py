@@ -14,6 +14,7 @@ from published_history import source_revision
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_VERSION = 1
 CORE_TEST_SOURCE = '.private/core-wallet/src/co/electriccoin/zcash/app/CoreWalletAcceptance.kt'
+DETERMINISTIC_TEST_SOURCE_SETS = ('/src/test/', '/src/androidTest/', '/src/commonTest/')
 PROFILES = {'core-testnet', 'core-build', 'production-quotes', 'core-runtime'}
 CORE_BINDING = 'core-runtime-v1'
 CORE_STAGES = {'fund', 'upgrade', 'send', 'restart', 'restore', 'interruption'}
@@ -163,7 +164,7 @@ def relevant(path):
             '.private/core_faucet.py', '.private/faucet_pow.cjs', '.private/upgrade-baseline.json',
             '.private/tor-ui-abi.gradle', '.github/workflows/core-validation.yml',
             '.private/prepared_apks.py', '.private/ui_capture.py', '.private/ui_step.py'}
-    if path.startswith(('.idea/','docs/')) or '/src/test/' in path or '/src/androidTest/' in path:
+    if path.startswith(('.idea/','docs/')) or any(part in path for part in DETERMINISTIC_TEST_SOURCE_SETS):
         return False
     if any(part in path for part in ('/screen/theme/','/design/theme/','/screen/about/','/screen/whatsnew/',
                                      '/res/ui/about/','/res/ui/whatsnew/','/res/ui/theme/')):
@@ -250,7 +251,7 @@ def requirements(paths):
     for path in paths:
         selected = [profile for profile in ('core-testnet', 'production-quotes')
                     if profile_input(path, profile)]
-        if '/src/test/' in path or '/src/androidTest/' in path:
+        if any(part in path for part in DETERMINISTIC_TEST_SOURCE_SETS):
             selected.append('deterministic-regressions')
         # Preserve the explicit signing-controller review gate.
         if path in {'.private/proof.py', '.private/publish.py', '.private/promotion.py'}:

@@ -359,4 +359,23 @@ for clear in (False, True):
             source.write_text('import com.flexa.core.Flexa\n')
             self.assertTrue(check(root))
 
+    def test_shared_receive_sources_keep_product_exclusions(self):
+        from check_exclusions import check
+        with fixture_directory() as temp:
+            root = Path(temp)
+            (root / '.private').mkdir()
+            for name in ('excluded-features.json', 'branding-policy.json'):
+                shutil.copy2(checks.ROOT / '.private' / name, root / '.private' / name)
+            (root / 'settings.gradle.kts').touch()
+            shared = root / 'receive-ui-lib/src/commonMain'
+            source = shared / 'kotlin/Receive.kt'
+            source.parent.mkdir(parents=True)
+            source.write_text('import com.flexa.core.Flexa\n')
+            strings = shared / 'composeResources/values/strings.xml'
+            strings.parent.mkdir(parents=True)
+            strings.write_text('<resources><string name="receive">Zodl Receive</string></resources>')
+            failures = check(root)
+            self.assertTrue(any('Receive.kt: excluded package' in failure for failure in failures))
+            self.assertTrue(any('strings.xml: unapproved branding text' in failure for failure in failures))
+
 if __name__=='__main__': unittest.main()

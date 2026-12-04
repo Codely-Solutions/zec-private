@@ -2,6 +2,9 @@ package co.electriccoin.zcash.ui.screen.receive
 
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.receive.ReceiveAction
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationTargets
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -11,11 +14,11 @@ import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures.PICKED
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
+import co.electriccoin.zcash.ui.common.usecase.NavigateToRequestZecUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.imageRes
-import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressState.ColorMode
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -34,8 +37,8 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -59,10 +62,10 @@ class ReceiveVMTest {
 
     @Test
     fun anOrchardOnlyViewingAccountHasNoTransparentReceiveAction() = runTest {
-        val items = items(EditAccountFixtures.viewOnly().copy(transparentAddress = null))
+        val state = ready(receiveVm(flowOf(EditAccountFixtures.viewOnly().copy(transparentAddress = null))))
 
-        assertEquals(1, items.size)
-        assertEquals(VIEW_ONLY_SHIELDED, items.single().title)
+        assertTrue(state.addresses.rows().single().isShielded)
+        assertEquals(VIEW_ONLY_SHIELDED, state.shieldedTitle)
     }
 
     @Test
@@ -70,21 +73,12 @@ class ReceiveVMTest {
         runTest {
             allMetadata.value = mapOf(EditAccountFixtures.viewOnlyUuid to AccountIconFixtures.metadata(Color(PICKED)))
 
-            val items = items(EditAccountFixtures.viewOnly())
+            val state = ready(receiveVm(flowOf(EditAccountFixtures.viewOnly())))
 
-            assertEquals(List(2) { AccountIconFixtures.viewOnlyIcon(Color(PICKED)) }, items.map { it.icon })
-            assertEquals(listOf(VIEW_ONLY_SHIELDED, VIEW_ONLY_TRANSPARENT), items.map { it.title })
-        }
-
-    @Test
-    fun theViewOnlyShieldedAddressUsesTheHardwareWalletStyleAndInfoIcon() =
-        runTest {
-            val (shielded, transparent) = items(EditAccountFixtures.viewOnly())
-
-            assertEquals(ColorMode.HW_WALLET, shielded.colorMode)
-            assertEquals(R.drawable.ic_receive_ks_shielded_info, shielded.infoIconButton.icon)
-            assertEquals(ColorMode.DEFAULT, transparent.colorMode)
-            assertEquals(R.drawable.ic_receive_zcash_info, transparent.infoIconButton.icon)
+            assertEquals(AccountIconFixtures.viewOnlyIcon(Color(PICKED)), state.icon)
+            assertEquals(VIEW_ONLY_SHIELDED, state.shieldedTitle)
+            assertEquals(VIEW_ONLY_TRANSPARENT, state.transparentTitle)
+            assertFalse(state.isSoftwareAccount)
         }
 
     @Test
@@ -92,11 +86,72 @@ class ReceiveVMTest {
         runTest {
             allMetadata.value = mapOf(EditAccountFixtures.zodlUuid to AccountIconFixtures.metadata(Color(PICKED)))
 
-            val items = items(EditAccountFixtures.zodl())
+            val state = ready(receiveVm(flowOf(EditAccountFixtures.zodl())))
 
-            assertEquals(List(2) { imageRes(R.drawable.ic_zec_round_full) }, items.map { it.icon })
-            assertEquals(ColorMode.ZASHI, items.first().colorMode)
+            assertEquals(imageRes(R.drawable.ic_zec_round_full), state.icon)
+            assertTrue(state.isSoftwareAccount)
         }
+
+    @Test
+    fun rowActionsUseTheFullAddressAndExistingReceiverRoutes() = runTest {
+        val account = EditAccountFixtures.zodl().copy(
+            unifiedAddress = "original-shielded-address",
+            transparentAddress = "original-transparent-address",
+        )
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val navigation = mockk<NavigationRouter>(relaxed = true)
+        val request = mockk<NavigateToRequestZecUseCase>(relaxed = true)
+        val vm = receiveVm(flowOf(account), clipboard = clipboard, navigation = navigation, request = request)
+        val state = ready(vm)
+        val (shielded, transparent) = state.addresses.rows()
+
+        state.onAction(shielded, ReceiveAction.COPY)
+        state.onAction(transparent, ReceiveAction.COPY)
+        state.onAction(shielded, ReceiveAction.QR)
+        state.onAction(transparent, ReceiveAction.EXPAND)
+        val expanded = ready(vm)
+        expanded.onAction(expanded.addresses.rows().last(), ReceiveAction.REQUEST)
+
+        verify(exactly = 1) { clipboard(account.unifiedAddress) }
+        verify(exactly = 0) { clipboard(transparent.address) }
+        verify(exactly = 1) { navigation.forward("${NavigationTargets.QR_CODE}/${ReceiveAddressType.Unified.ordinal}") }
+        verify(exactly = 1) { request(ReceiveAddressType.Transparent.ordinal) }
+        assertTrue(expanded.addresses.rows().last().isExpanded)
+    }
+
+    @Test
+    fun rotatedRowsAndReplacedAccessCannotNavigateOrCopy() = runTest {
+        val original = EditAccountFixtures.zodl().copy(unifiedAddress = "original-address")
+        val selected = MutableStateFlow<WalletAccount?>(original)
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val navigation = mockk<NavigationRouter>(relaxed = true)
+        val request = mockk<NavigateToRequestZecUseCase>(relaxed = true)
+        val access = AppAccessSession().apply { unlock() }
+        val vm = receiveVm(selected, clipboard = clipboard, navigation = navigation, request = request, access = access)
+        val originalState = ready(vm)
+        val originalRow = originalState.addresses.rows().first()
+
+        selected.value = original.copy(unifiedAddress = "rotated-address")
+        val rotatedState = ready(vm)
+        val rotatedRow = rotatedState.addresses.rows().first()
+        originalState.onAction(originalRow, ReceiveAction.QR)
+        originalState.onAction(rotatedRow, ReceiveAction.COPY)
+
+        selected.value = EditAccountFixtures.viewOnly().copy(unifiedAddress = rotatedRow.address)
+        assertEquals(rotatedRow.address, ready(vm).addresses.rows().first().address)
+        rotatedState.onAction(rotatedRow, ReceiveAction.QR)
+
+        selected.value = original.copy(unifiedAddress = rotatedRow.address)
+        access.lock()
+        assertIs<ReceiveState.Loading>(vm.state.value)
+        rotatedState.onAction(rotatedRow, ReceiveAction.COPY)
+        access.unlock()
+        rotatedState.onAction(rotatedRow, ReceiveAction.REQUEST)
+
+        verify(exactly = 0) { clipboard(any()) }
+        verify(exactly = 0) { navigation.forward(any<String>()) }
+        verify(exactly = 0) { request(any()) }
+    }
 
     @Test
     fun aResetCannotReplayOrCopyThePreviousWalletAddress() = runTest {
@@ -106,32 +161,35 @@ class ReceiveVMTest {
         val ownership = WalletWriteAccess()
         val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
         val vm = receiveVm(selected, ownership, clipboard)
-        val previousRow = assertNotNull(vm.state.value.items).first()
-        previousRow.onCopyClicked()
+        val previous = ready(vm)
+        val previousRow = previous.addresses.rows().first()
+        previous.onAction(previousRow, ReceiveAction.COPY)
 
         ownership.beginReset()
         selected.value = null
-        assertTrue(vm.state.value.isLoading)
-        assertNull(vm.state.value.items)
-        previousRow.onCopyClicked()
+        assertIs<ReceiveState.Loading>(vm.state.value)
+        previous.onAction(previousRow, ReceiveAction.COPY)
 
         ownership.finishReset()
         ownership.replaceWallet {}
-        assertTrue(vm.state.value.isLoading)
+        assertIs<ReceiveState.Loading>(vm.state.value)
         selected.value = next
-        previousRow.onCopyClicked()
-        assertNotNull(vm.state.value.items).first().onCopyClicked()
+        previous.onAction(previousRow, ReceiveAction.COPY)
+        val current = ready(vm)
+        current.onAction(current.addresses.rows().first(), ReceiveAction.COPY)
         verify(exactly = 1) { clipboard("original-address") }
         verify(exactly = 1) { clipboard("new-address") }
     }
 
-    private fun TestScope.items(account: WalletAccount): List<ReceiveAddressState> =
-        assertNotNull(receiveVm(flowOf(account)).state.value.items)
+    private fun ready(vm: ReceiveVM): ReceiveState.Ready = assertIs<ReceiveState.Ready>(vm.state.value)
 
     private fun TestScope.receiveVm(
         selected: Flow<WalletAccount?>,
         ownership: WalletWriteAccess = WalletWriteAccess(),
         clipboard: CopyToClipboardUseCase = mockk(relaxed = true),
+        navigation: NavigationRouter = mockk(relaxed = true),
+        request: NavigateToRequestZecUseCase = mockk(relaxed = true),
+        access: AppAccessSession = AppAccessSession().apply { unlock() },
     ): ReceiveVM {
         val vm =
             ReceiveVM(
@@ -140,15 +198,15 @@ class ReceiveVMTest {
                         every { this@mockk() } returns selected
                     },
                 copyToClipboard = clipboard,
-                navigationRouter = mockk(relaxed = true),
-                navigateToRequestZec = mockk(relaxed = true),
+                navigationRouter = navigation,
+                navigateToRequestZec = request,
                 viewOnlyContent =
                     mockk<ViewOnlyContent> {
                         every { receiveShieldedTitle } returns VIEW_ONLY_SHIELDED
                         every { receiveTransparentTitle } returns VIEW_ONLY_TRANSPARENT
                     },
                 observeAccountIcon = AccountIconFixtures.useCase(allMetadata),
-                appAccessSession = AppAccessSession().apply { unlock() },
+                appAccessSession = access,
                 walletWriteAccess = ownership,
             )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }

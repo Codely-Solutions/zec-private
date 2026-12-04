@@ -10,17 +10,15 @@ ROOT = Path(__file__).resolve().parents[1]
 def check(root=ROOT):
     policy = json.loads((root / '.private/excluded-features.json').read_text())
     failures = []
-    for folder in ['app/src/main', 'ui-lib/src/main']:
-        for path in (root / folder).rglob('*.kt'):
+    shared_sources = sorted(root.glob('*/src/commonMain'))
+    for folder in [root / 'app/src/main', root / 'ui-lib/src/main', *shared_sources]:
+        for path in folder.rglob('*.kt'):
             text = path.read_text()
             for package in policy['forbidden_source_packages']:
                 if any(line.startswith(('import ' + package, 'package ' + package)) for line in text.splitlines()):
                     failures.append(str(path.relative_to(root)) + ': excluded package ' + package)
     # Check product markers across all retained production modules and resources.
-    for module in root.iterdir():
-        production = module / 'src/main'
-        if not production.is_dir():
-            continue
+    for production in [*sorted(root.glob('*/src/main')), *shared_sources]:
         for path in production.rglob('*'):
             if path.is_file() and path.stem in policy.get('forbidden_asset_stems', []):
                 failures.append(str(path.relative_to(root)) + ': excluded product artwork')

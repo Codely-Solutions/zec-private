@@ -1,10 +1,15 @@
 package co.electriccoin.zcash.ui.screen.donation
 
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import cash.z.ecc.android.sdk.fixture.WalletAddressFixture
+import co.electriccoin.zcash.receive.ReceiveAction
+import co.electriccoin.zcash.receive.ReceiveAddresses
+import co.electriccoin.zcash.receive.ReceiveReceiver
 import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 import co.electriccoin.zcash.ui.screen.theme.settings.*
 import co.electriccoin.zcash.ui.screen.theme.darklook.*
@@ -15,11 +20,14 @@ import co.electriccoin.zcash.ui.design.component.*
 import co.electriccoin.zcash.ui.design.component.listitem.ListItemState
 import co.electriccoin.zcash.ui.design.util.*
 import co.electriccoin.zcash.ui.screen.receive.*
+import co.electriccoin.zcash.ui.screen.qrcode.QrCodeState
+import co.electriccoin.zcash.ui.screen.qrcode.QrCodeView
 import co.electriccoin.zcash.ui.screen.advancedsettings.*
 import co.electriccoin.zcash.ui.screen.walletbackup.*
 import co.electriccoin.zcash.ui.screen.transactiondetail.*
 import co.electriccoin.zcash.ui.screen.swap.quote.*
 import java.math.BigDecimal
+import kotlinx.coroutines.runBlocking
 
 /** Synthetic display-only state. Every payment, clipboard and destructive action is inert. */
 @Composable
@@ -140,19 +148,27 @@ internal fun AdditionalReviewScene(screen: String, onBack: () -> Unit, appBar: Z
                 onBack = onBack,
             )
         )
-        "receive" -> ReceiveView(
-            state = ReceiveState(
-                items = listOf(true, false).map { shielded ->
-                    ReceiveAddressState(
-                        icon = imageRes(R.drawable.ic_zec_round_full), title = stringRes("ZEC Private"),
-                        subtitle = styledStringResource(if (shielded) "Shielded address" else "Transparent address"),
-                        isExpanded = true,
-                        colorMode = if (shielded) ReceiveAddressState.ColorMode.ZASHI else ReceiveAddressState.ColorMode.DEFAULT,
-                        infoIconButton = IconButtonState(R.drawable.ic_receive_zashi_shielded_info, onClick = {}),
-                        onClick = {}, isShielded = shielded, onCopyClicked = {}, onQrClicked = {}, onRequestClicked = {},
-                    )
-                }, isLoading = false, onBack = onBack,
-            ), appBarState = appBar,
+        "receive" -> {
+            var selected by remember { mutableStateOf(ReceiveReceiver.SHIELDED) }
+            ReceiveView(
+                state = ReceiveState.Ready(
+                addresses = ReceiveAddresses("synthetic-shielded-address", "synthetic-transparent-address", selected),
+                icon = imageRes(R.drawable.ic_zec_round_full),
+                shieldedTitle = stringRes(R.string.accounts_zashi_shieldedAddress),
+                transparentTitle = stringRes(R.string.accounts_zashi_transparentAddress),
+                isSoftwareAccount = true, onAction = { row, action ->
+                    if (action == ReceiveAction.EXPAND) selected = row.receiver
+                }, onBack = onBack,
+                ), appBarState = appBar,
+            )
+        }
+        "receive-qr" -> QrCodeView(
+            state = QrCodeState.Prepared(
+                title = stringRes(R.string.accounts_zashi_shieldedAddress),
+                walletAddress = remember { runBlocking { WalletAddressFixture.unified() } },
+                onAddressCopy = {}, onQrCodeShare = {}, onBack = onBack,
+            ),
+            snackbarHostState = remember { SnackbarHostState() },
         )
         "settings" -> AdvancedSettings(
             AdvancedSettingsState(

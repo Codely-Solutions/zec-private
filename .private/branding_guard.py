@@ -36,7 +36,7 @@ def check_branding(root, policy):
         except (KeyError, TypeError, ValueError) as error:
             errors.append("Invalid branding exception: " + str(error))
     try:
-        resource_roots = sorted(root.glob("*/src/main/res"))
+        resource_roots = sorted((*root.glob("*/src/main/res"), *root.glob("*/src/commonMain/composeResources")))
         if not resource_roots:
             return errors
         for resources in resource_roots:

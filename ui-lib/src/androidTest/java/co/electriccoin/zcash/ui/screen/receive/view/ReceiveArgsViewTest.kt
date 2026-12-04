@@ -31,11 +31,10 @@ class ReceiveArgsViewTest {
         runTest {
             newTestSetup()
 
-            // Enable substring for ellipsizing
+            val address = WalletAddressFixture.UNIFIED_ADDRESS_STRING
             composeTestRule
                 .onNodeWithText(
-                    text = "${WalletAddressFixture.UNIFIED_ADDRESS_STRING.take(20)}...",
-                    substring = true,
+                    text = "${address.take(10)}...${address.takeLast(10)}",
                     useUnmergedTree = true
                 ).assertExists()
         }

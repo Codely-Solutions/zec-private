@@ -2,11 +2,7 @@
 
 package co.electriccoin.zcash.ui.screen.qrcode
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -38,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cash.z.ecc.android.sdk.fixture.WalletAddressFixture
 import cash.z.ecc.android.sdk.model.WalletAddress
+import co.electriccoin.zcash.receive.AddressQrText
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.CircularScreenProgressIndicator
@@ -57,11 +54,8 @@ import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.design.theme.colors.ZashiColors
 import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
-import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.design.util.stringResByAddress
-import co.electriccoin.zcash.ui.design.util.styleAsAddress
 import kotlinx.coroutines.runBlocking
 
 @Composable
@@ -84,7 +78,6 @@ private fun ZashiPreview() =
                 QrCodeState.Prepared(
                     title = stringRes(R.string.accounts_zashi_shieldedAddress),
                     walletAddress = address,
-                    formatterAddress = stringResByAddress(address.address),
                     onAddressCopy = {},
                     onQrCodeShare = {},
                     onBack = {},
@@ -103,7 +96,6 @@ private fun KeystonePreview() =
                 QrCodeState.Prepared(
                     title = stringRes(R.string.qr_code_wallet_address_shielded_keystone),
                     walletAddress = address,
-                    formatterAddress = stringResByAddress(address.address),
                     onAddressCopy = {},
                     onQrCodeShare = {},
                     onBack = {},
@@ -261,8 +253,6 @@ private fun QrCodePanel(
     state: QrCodeState.Prepared,
     modifier: Modifier = Modifier
 ) {
-    var expandedAddress by rememberSaveable { mutableStateOf(false) }
-
     Column(
         modifier =
             modifier
@@ -298,32 +288,11 @@ private fun QrCodePanel(
 
         Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
 
-        @OptIn(ExperimentalFoundationApi::class)
-        Text(
-            text =
-                if (expandedAddress) {
-                    StringResource.ByString(state.walletAddress.address).styleAsAddress()
-                } else {
-                    state.formatterAddress
-                }.getValue(),
-            color = ZashiColors.Text.textTertiary,
-            style = ZashiTypography.textSm,
-            textAlign = TextAlign.Center,
-            maxLines =
-                if (expandedAddress) {
-                    Int.MAX_VALUE
-                } else {
-                    2
-                },
-            modifier =
-                Modifier
-                    .animateContentSize()
-                    .combinedClickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                        onClick = { expandedAddress = !expandedAddress },
-                        onLongClick = { state.onAddressCopy(state.walletAddress.address) }
-                    )
+        AddressQrText(
+            address = state.walletAddress.address,
+            abbreviate = addressType != AddressType.TRANSPARENT,
+            style = ZashiTypography.textSm.copy(color = ZashiColors.Text.textTertiary),
+            onCopy = state.onAddressCopy,
         )
     }
 }

@@ -547,8 +547,6 @@
 
     <!-- ===== receive ===== -->
     <string name="receive_title">Receive %s</string>
-    <string name="receive_warning">For privacy, always use shielded address.</string>
-    <string name="receive_qrCode">QR Code</string>
     <string name="receive_clipboard_tag">Zcash Wallet Address</string>
     <string name="accounts_keystone_shieldedAddress">Zcash Shielded Address</string>
     <string name="accounts_keystone_transparentAddress">Zcash Transparent Address</string>

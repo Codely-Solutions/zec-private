@@ -55,11 +55,13 @@ pluginManagement {
 
         id("com.android.application") version (androidGradlePluginVersion) apply false
         id("com.android.library") version (androidGradlePluginVersion) apply false
+        id("com.android.kotlin.multiplatform.library") version (androidGradlePluginVersion) apply false
         id("com.android.test") version (androidGradlePluginVersion) apply false
         id("io.github.ben-manes.versions") version (extra["GRADLE_VERSIONS_PLUGIN_VERSION"].toString()) apply false
         id("com.osacky.fulladle") version (extra["FULLADLE_VERSION"].toString()) apply false
         id("org.jetbrains.kotlinx.kover") version (extra["KOVER_VERSION"].toString()) apply false
         id("org.jetbrains.kotlin.plugin.compose") version (kotlinVersion) apply (false)
+        id("org.jetbrains.compose") version (extra["COMPOSE_MULTIPLATFORM_VERSION"].toString()) apply false
         kotlin("jvm") version (kotlinVersion) apply false
         kotlin("multiplatform") version (kotlinVersion) apply false
         kotlin("plugin.serialization") version (kotlinVersion) apply false
@@ -370,6 +372,7 @@ include("feature-migration")
 include("feature-viewing-key")
 include("preference-api-lib")
 include("preference-impl-android-lib")
+include("receive-ui-lib")
 include("sdk-ext-lib")
 include("spackle-lib")
 include("spackle-android-lib")

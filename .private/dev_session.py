@@ -48,7 +48,7 @@ def pin(source, commit):
 
 def is_jvm_test_task(task):
     return (isinstance(task, str) and bool(re.fullmatch(r':[\w:-]+', task)) and
-            (task.endswith('UnitTest') or task == ':wallet-foundation-lib:test'))
+            (task.endswith('UnitTest') or task in {':wallet-foundation-lib:test', ':receive-ui-lib:testAndroidHostTest'}))
 
 
 def gradle(root, config, jdk):
@@ -58,7 +58,7 @@ def gradle(root, config, jdk):
         raise ValueError('Dependency verification generation accepts only [sha256]')
     tasks = config.get('tasks', [])
     if not tasks or any(not re.fullmatch(r':[\w:-]+', task) or not (
-            'Debug' in task or task.endswith('UnitTest') or task in {':wallet-foundation-lib:test', ':detektAll'}
+            'Debug' in task or is_jvm_test_task(task) or task == ':detektAll'
     ) for task in tasks):
         raise ValueError('Explicit debug, unit-test or Detekt analysis tasks required')
     scripts = config.get('init_scripts', [])

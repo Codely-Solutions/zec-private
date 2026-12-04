@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.donation
 
+import co.electriccoin.zcash.receive.ReceiveAddresses
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
@@ -112,16 +113,12 @@ internal fun ReliabilityReviewScene(screen: String, originalAccount: ZodlAccount
                 state = WalletRestoringMessageState(isSpendable = true, progress = 53.1f, onClick = {})
             )
         }
-        "reliability-receive-unified-only" -> ReceiveView(ReceiveState(
-            items = listOf(ReceiveAddressState(
-                icon = imageRes(R.drawable.ic_zec_round_full),
-                title = stringRes(R.string.accounts_zashi_shieldedAddress),
-                subtitle = styledStringResource("synthetic-shielded-address"),
-                isExpanded = true, colorMode = ReceiveAddressState.ColorMode.ZASHI,
-                infoIconButton = IconButtonState(R.drawable.ic_receive_zashi_shielded_info) {},
-                onClick = {}, isShielded = true, onCopyClicked = {}, onQrClicked = {}, onRequestClicked = {}
-            )),
-            isLoading = false, onBack = {}
+        "reliability-receive-unified-only" -> ReceiveView(ReceiveState.Ready(
+            addresses = ReceiveAddresses("synthetic-shielded-address", transparent = null),
+            icon = imageRes(R.drawable.ic_zec_round_full),
+            shieldedTitle = stringRes(R.string.accounts_zashi_shieldedAddress),
+            transparentTitle = stringRes(R.string.accounts_zashi_transparentAddress),
+            isSoftwareAccount = true, onAction = { _, _ -> }, onBack = {},
         ), appBarState = co.electriccoin.zcash.ui.fixture.ZashiMainTopAppBarStateFixture.new())
         else -> return false
     }

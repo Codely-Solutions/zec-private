@@ -2,6 +2,9 @@ package co.electriccoin.zcash.ui.screen.receive
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.receive.ReceiveAction
+import co.electriccoin.zcash.receive.ReceiveAddresses
+import co.electriccoin.zcash.receive.ReceiveReceiver
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationTargets
 import co.electriccoin.zcash.ui.R
@@ -17,25 +20,15 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToRequestZecUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
-import co.electriccoin.zcash.ui.design.component.IconButtonState
-import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
-import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.screen.qrcode.ext.receiveAddress
-import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressState.ColorMode.DEFAULT
-import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressState.ColorMode.HW_WALLET
-import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressState.ColorMode.ZASHI
-import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType.Sapling
-import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType.Transparent
-import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType.Unified
 import co.electriccoin.zcash.ui.screen.receive.info.ShieldedAddressInfoArgs
 import co.electriccoin.zcash.ui.screen.receive.info.TransparentAddressInfoArgs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 
 class ReceiveVM(
     observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
@@ -47,57 +40,52 @@ class ReceiveVM(
     private val appAccessSession: AppAccessSession,
     private val walletWriteAccess: WalletWriteAccess,
 ) : ViewModel() {
-    private val expandedIndex = MutableStateFlow(0)
+    private val expandedReceiver = MutableStateFlow(ReceiveReceiver.SHIELDED)
     private val selectedAccount = observeSelectedWalletAccount().stateIn(viewModelScope, SharingStarted.Eagerly, null)
-    private val loading = ReceiveState(items = null, isLoading = true, onBack = ::onBack)
+    private val loading = ReceiveState.Loading(::onBack)
 
     internal val state =
         combine(
-            expandedIndex,
+            expandedReceiver,
             selectedAccount,
             observeAccountIcon.observeAll(),
             walletWriteAccess.version,
             appAccessSession.grant,
-        ) { expandedIndex, account, colors, token, grant ->
+        ) { expanded, account, colors, token, grant ->
             if (account == null || !appAccessSession.permits(grant) || !walletWriteAccess.permits(token)) {
                 return@combine loading
             }
-            val canAct = { type: ReceiveAddressType, address: String ->
-                val current = selectedAccount.value
-                appAccessSession.permits(grant) && walletWriteAccess.permits(token) &&
-                    current?.sdkAccount?.accountUuid == account.sdkAccount.accountUuid &&
-                    current.receiveAddress(type) == address
-            }
-            val icon =
-                if (account is ZodlAccount) {
+            val isSoftware = account is ZodlAccount
+            val (shieldedTitle, transparentTitle) = addressTitles(account)
+            ReceiveState.Ready(
+                addresses = ReceiveAddresses(account.unifiedAddress, account.transparentAddress, expanded),
+                icon = if (isSoftware) {
                     imageRes(R.drawable.ic_zec_round_full)
                 } else {
                     observeAccountIcon.iconOf(colors, account)
-                }
-            ReceiveState(
-                items =
-                    listOfNotNull(
-                        createAddressState(
-                            account = account,
-                            icon = icon,
-                            address = account.unifiedAddress,
-                            type = Unified,
-                            isExpanded = expandedIndex == 0 || account.transparentAddress == null,
-                            onClick = { onAddressClick(0) },
-                            canAct = canAct,
-                        ),
-                        account.transparentAddress?.let { address -> createAddressState(
-                            account = account,
-                            icon = icon,
-                            address = address,
-                            type = Transparent,
-                            isExpanded = expandedIndex == 1,
-                            onClick = { onAddressClick(1) },
-                            canAct = canAct,
-                        ) },
-                    ),
-                isLoading = false,
-                onBack = ::onBack
+                },
+                shieldedTitle = shieldedTitle,
+                transparentTitle = transparentTitle,
+                isSoftwareAccount = isSoftware,
+                onBack = ::onBack,
+                onAction = action@{ row, action ->
+                    val current = selectedAccount.value ?: return@action
+                    val receiver = row.receiver.toAndroidType()
+                    if (!appAccessSession.permits(grant) || !walletWriteAccess.permits(token)) return@action
+                    if (current.sdkAccount.accountUuid != account.sdkAccount.accountUuid ||
+                        account.receiveAddress(receiver) != row.address ||
+                        current.receiveAddress(receiver) != row.address
+                    ) {
+                        return@action
+                    }
+                    when (action) {
+                        ReceiveAction.EXPAND -> expandedReceiver.value = row.receiver
+                        ReceiveAction.HELP -> onAddressInfoClick(row.receiver)
+                        ReceiveAction.COPY -> if (row.isShielded) copyToClipboard(value = row.address)
+                        ReceiveAction.QR -> navigationRouter.forward("${NavigationTargets.QR_CODE}/${receiver.ordinal}")
+                        ReceiveAction.REQUEST -> navigateToRequestZec(receiver.ordinal)
+                    }
+                },
             )
         }.stateIn(
             scope = viewModelScope,
@@ -107,110 +95,30 @@ class ReceiveVM(
 
     private fun onBack() = navigationRouter.back()
 
-    @Suppress("CyclomaticComplexMethod", "LongParameterList")
-    private fun createAddressState(
-        account: WalletAccount,
-        icon: ImageResource,
-        address: String,
-        type: ReceiveAddressType,
-        isExpanded: Boolean,
-        onClick: () -> Unit,
-        canAct: (ReceiveAddressType, String) -> Boolean,
-    ) = ReceiveAddressState(
-        icon = icon,
-        title =
-            when (account) {
-                is KeystoneAccount -> {
-                    if (type == Unified) {
-                        stringRes(R.string.accounts_keystone_shieldedAddress)
-                    } else {
-                        stringRes(R.string.accounts_keystone_transparentAddress)
-                    }
-                }
+    private fun addressTitles(account: WalletAccount) =
+        when (account) {
+            is KeystoneAccount ->
+                stringRes(R.string.accounts_keystone_shieldedAddress) to
+                    stringRes(R.string.accounts_keystone_transparentAddress)
+            is LedgerAccount ->
+                stringRes(R.string.accounts_ledger_shieldedAddress) to
+                    stringRes(R.string.accounts_ledger_transparentAddress)
+            is ViewOnlyAccount -> viewOnlyContent.receiveShieldedTitle to viewOnlyContent.receiveTransparentTitle
+            is ZodlAccount ->
+                stringRes(R.string.accounts_zashi_shieldedAddress) to
+                    stringRes(R.string.accounts_zashi_transparentAddress)
+        }
 
-                is LedgerAccount -> {
-                    if (type == Unified) {
-                        stringRes(R.string.accounts_ledger_shieldedAddress)
-                    } else {
-                        stringRes(R.string.accounts_ledger_transparentAddress)
-                    }
-                }
-
-                is ViewOnlyAccount -> {
-                    if (type == Unified) {
-                        viewOnlyContent.receiveShieldedTitle
-                    } else {
-                        viewOnlyContent.receiveTransparentTitle
-                    }
-                }
-
-                is ZodlAccount -> {
-                    if (type == Unified) {
-                        stringRes(R.string.accounts_zashi_shieldedAddress)
-                    } else {
-                        stringRes(R.string.accounts_zashi_transparentAddress)
-                    }
-                }
-            },
-        subtitle = stringResByAddress(value = address),
-        isShielded = type == Unified,
-        onCopyClicked = {
-            if (canAct(type, address)) copyToClipboard(value = address)
-        },
-        onQrClicked = { if (canAct(type, address)) onQrCodeClick(type) },
-        onRequestClicked = { if (canAct(type, address)) onRequestClick(type) },
-        onClick = onClick,
-        isExpanded = isExpanded,
-        colorMode =
-            when (account) {
-                is KeystoneAccount,
-                is LedgerAccount,
-                is ViewOnlyAccount -> if (type == Unified) HW_WALLET else DEFAULT
-
-                is ZodlAccount -> if (type == Unified) ZASHI else DEFAULT
-            },
-        infoIconButton =
-            IconButtonState(
-                when (type) {
-                    Sapling,
-                    Unified -> {
-                        when (account) {
-                            is KeystoneAccount -> R.drawable.ic_receive_ks_shielded_info
-                            is LedgerAccount -> R.drawable.ic_receive_ks_shielded_info
-                            is ViewOnlyAccount -> R.drawable.ic_receive_ks_shielded_info
-                            is ZodlAccount -> R.drawable.ic_receive_zashi_shielded_info
-                        }
-                    }
-
-                    Transparent -> {
-                        R.drawable.ic_receive_zcash_info
-                    }
-                },
-                contentDescription = stringRes(
-                    when (type) {
-                        Sapling, Unified -> co.electriccoin.zcash.ui.design.R.string.receive_help_shielded_title
-                        Transparent -> co.electriccoin.zcash.ui.design.R.string.receive_help_transparent_title
-                    },
-                ),
-                onClick = { if (canAct(type, address)) onAddressInfoClick(type) }
-            )
-    )
-
-    private fun onRequestClick(addressType: ReceiveAddressType) = navigateToRequestZec(addressType.ordinal)
-
-    private fun onQrCodeClick(addressType: ReceiveAddressType) =
-        navigationRouter.forward("${NavigationTargets.QR_CODE}/${addressType.ordinal}")
-
-    private fun onAddressClick(index: Int) {
-        expandedIndex.update { index }
-    }
-
-    private fun onAddressInfoClick(type: ReceiveAddressType) {
-        when (type) {
-            Sapling,
-            Unified -> navigationRouter.forward(ShieldedAddressInfoArgs)
-
-            Transparent -> navigationRouter.forward(TransparentAddressInfoArgs)
+    private fun onAddressInfoClick(receiver: ReceiveReceiver) {
+        when (receiver) {
+            ReceiveReceiver.SHIELDED -> navigationRouter.forward(ShieldedAddressInfoArgs)
+            ReceiveReceiver.TRANSPARENT -> navigationRouter.forward(TransparentAddressInfoArgs)
         }
     }
 }
+
+private fun ReceiveReceiver.toAndroidType(): ReceiveAddressType =
+    when (this) {
+        ReceiveReceiver.SHIELDED -> ReceiveAddressType.Unified
+        ReceiveReceiver.TRANSPARENT -> ReceiveAddressType.Transparent
+    }

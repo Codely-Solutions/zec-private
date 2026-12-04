@@ -256,6 +256,8 @@ class AcceptancePolicyTest(unittest.TestCase):
         cases = {
             'ui-lib/src/main/java/SwapRepository.kt': {'core-testnet', 'production-quotes'},
             'wallet-foundation-lib/src/main/kotlin/Storage.kt': {'core-testnet', 'production-quotes'},
+            'receive-ui-lib/src/commonMain/kotlin/ReceiveContent.kt': {'core-testnet', 'production-quotes'},
+            'receive-ui-lib/src/commonMain/composeResources/values/strings.xml': {'core-testnet', 'production-quotes'},
             'app/src/main/res/xml/network.xml': {'core-testnet', 'production-quotes'},
             'build.gradle.kts': {'core-testnet', 'production-quotes'},
             'unknown/runtime.bin': {'core-testnet', 'production-quotes'},
@@ -266,6 +268,7 @@ class AcceptancePolicyTest(unittest.TestCase):
             'docs/release.md': set(),
             'ui-lib/src/androidTest/java/WalletTest.kt': {'deterministic-regressions'},
             'ui-lib/src/test/java/WalletTest.kt': {'deterministic-regressions'},
+            'receive-ui-lib/src/commonTest/kotlin/ReceiveAddressesTest.kt': {'deterministic-regressions'},
         }
         for path, expected in cases.items():
             with self.subTest(path=path):

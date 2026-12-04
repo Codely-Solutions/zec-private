@@ -513,9 +513,7 @@
 
     <!-- ===== receive ===== -->
     <string name="receive_title">Recibir %s</string>
-    <string name="receive_warning">Para mayor privacidad, usa siempre una dirección protegida.</string>
     <string name="receive_copy">Copiar</string>
-    <string name="receive_qrCode">Código QR</string>
     <string name="receive_request">Solicitar</string>
     <string name="receive_clipboard_tag">Dirección de billetera Zcash</string>
     <string name="accounts_keystone_shieldedAddress">Dirección protegida de Zcash</string>
