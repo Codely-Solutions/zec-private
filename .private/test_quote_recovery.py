@@ -869,6 +869,32 @@ class QuoteRecoveryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'Quote execution inputs changed'):
                     verify_receipt_delta(root, OLD, MAIN, 'Quote')
 
+    def test_funded_recovery_admits_the_prior_deployed_quote_runner_blobs(self):
+        paths = {
+            '.private/size_workflow_ui_scenario.py': (
+                'a9d8117abbd61dcb6fbd09c1f448e6f6945fbceb', '6eadd31a57fcc90b7ed141afbe2ac165f6ce36ff',
+            ),
+            '.private/tor_resident_ui_driver.py': (
+                '46da6cd91f9ccb320d4ef976df81eaaa5b8375e2', '0bbcd78ab97712a4cb546098cceaa57f649fdc01',
+            ),
+        }
+        delta = '\0'.join(paths).encode() + b'\0'
+
+        def git_response(_root, command, *args):
+            if command == 'merge-base':
+                return OLD.encode()
+            if command == 'diff':
+                return delta
+            revision, _separator, path = args
+            blob = paths[path][revision == MAIN]
+            return f'100644 blob {blob}\t{path}\n'.encode()
+
+        with patch('quote_recovery.verify_build_candidate'), patch('quote_recovery.git', side_effect=git_response):
+            verify_delta(Path('.'), SOURCE, OLD, MAIN, funded=True)
+            verify_receipt_delta(Path('.'), OLD, MAIN, 'Wallet')
+            with self.assertRaisesRegex(ValueError, 'Quote execution inputs changed'):
+                verify_receipt_delta(Path('.'), OLD, MAIN, 'Quote')
+
 
     def test_passing_quotes_reuse_requires_unchanged_runner_and_no_prior_attestation(self):
         quote_head = 'd' * 40

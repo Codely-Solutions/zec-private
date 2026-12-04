@@ -124,6 +124,12 @@ REVIEWED_QUOTE_RUNNER_TRANSITIONS = {
         '09432586947af7f3cd842b816aee0cfeff18160f', '322fa0e7fdcf4e74a458a58ae03c4dc3b94e4d95',
     ),
 }
+# The deployed controller and the review branch reached the quote inspection fix
+# from different prior blobs. The protected resident driver lacked the review assertion guard.
+DEPLOYED_QUOTE_RUNNER_BASES = {
+    '.private/size_workflow_ui_scenario.py': 'a9d8117abbd61dcb6fbd09c1f448e6f6945fbceb',
+    '.private/tor_resident_ui_driver.py': '46da6cd91f9ccb320d4ef976df81eaaa5b8375e2',
+}
 TRANSIENT_FAILURE = 'HOSTED_QUOTE_FAILURE transient'
 WALLET_JOB_MINUTES = 44
 PUBLISH_JOB_MINUTES = 15
@@ -265,9 +271,11 @@ def preserve_cadence_recovery(root, producer, controller, paths):
 
 
 def reviewed_quote_runner_transition(root, producer, controller, path):
-    expected = REVIEWED_QUOTE_RUNNER_TRANSITIONS[path]
-    return all(git(root, 'ls-tree', revision, '--', path).decode().rstrip('\n') == f'100644 blob {blob}\t{path}'
-               for revision, blob in zip((producer, controller), expected, strict=True))
+    original, patched = REVIEWED_QUOTE_RUNNER_TRANSITIONS[path]
+    previous = git(root, 'ls-tree', producer, '--', path).decode().rstrip('\n')
+    known_origins = {original, DEPLOYED_QUOTE_RUNNER_BASES.get(path, original)}
+    return (previous in {f'100644 blob {blob}\t{path}' for blob in known_origins}
+            and git(root, 'ls-tree', controller, '--', path).decode().rstrip('\n') == f'100644 blob {patched}\t{path}')
 
 
 def verify_delta(root, source, original, controller, *, funded=False, preclaim_stage=None, find_linked_preclaim=None):
