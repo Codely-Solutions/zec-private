@@ -10,8 +10,11 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import co.electriccoin.zcash.receive.AddressQrText
 import co.electriccoin.zcash.ui.design.component.QrCodeDefaults
 import co.electriccoin.zcash.ui.design.component.QrState
 import co.electriccoin.zcash.ui.design.component.ZashiQr
@@ -35,6 +38,21 @@ import kotlin.test.assertEquals
 class QrCodeFullscreenLayoutTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun compactAddressTextExpandsAndCopiesTheOriginalPayload() {
+        val address = "0123456789xabcdefghij"
+        val copied = mutableListOf<String>()
+        compose.setContent {
+            AddressQrText(address, abbreviate = true, style = TextStyle.Default, onCopy = copied::add)
+        }
+
+        val compact = compose.onNodeWithText("0123456789...abcdefghij")
+        compact.performSemanticsAction(SemanticsActions.OnLongClick) { it() }
+        compact.performSemanticsAction(SemanticsActions.OnClick) { it() }
+        compose.onNodeWithText(address).assertExists()
+        compose.runOnIdle { assertEquals(listOf(address), copied) }
+    }
 
     @Test
     @Suppress("DEPRECATION")

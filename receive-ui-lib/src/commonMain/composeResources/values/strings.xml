@@ -1,0 +1,4 @@
+<resources>
+    <string name="receive_warning">For privacy, always use shielded address.</string>
+    <string name="receive_qr">QR Code</string>
+</resources>

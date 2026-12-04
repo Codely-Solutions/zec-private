@@ -120,5 +120,10 @@
   ],
   "v3.19.0-private.39": [
     "Open the shielding explanation when you tap the Home banner. Use the Shield button to start shielding."
+  ],
+  "v3.19.0-private.40": [
+    "Keep Receive help buttons visible at large text sizes and wrap the Copy, QR Code, and Request buttons onto another row when needed.",
+    "Ignore a Receive action if its account or address changed while the screen was open.",
+    "Share the Receive and address QR presentation code. Android remains the supported platform."
   ]
 }

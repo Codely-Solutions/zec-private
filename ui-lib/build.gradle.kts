@@ -227,6 +227,7 @@ dependencies {
     api(projects.configurationImplAndroidLib)
     api(projects.sdkExtLib)
     api(projects.uiDesignLib)
+    implementation(projects.receiveUiLib)
     api(libs.androidx.fragment)
     api(libs.androidx.fragment.compose)
     api(libs.androidx.activity)
@@ -264,4 +265,8 @@ dependencies {
             }
         }
     }
+}
+
+tasks.matching { it.name == "testZcashmainnetFossReleaseUnitTest" }.configureEach {
+    dependsOn(":receive-ui-lib:testAndroidHostTest")
 }

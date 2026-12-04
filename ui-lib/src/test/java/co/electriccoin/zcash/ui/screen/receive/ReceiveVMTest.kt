@@ -2,12 +2,16 @@ package co.electriccoin.zcash.ui.screen.receive
 
 import androidx.compose.ui.graphics.Color
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationTargets
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures.PICKED
+import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
+import co.electriccoin.zcash.ui.common.usecase.NavigateToRequestZecUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.util.StringResource
@@ -15,10 +19,10 @@ import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressState.ColorMode
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -30,6 +34,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 /**
  * The receive screen's address rows: a view-only account shows its coloured icon, the view-only
@@ -91,16 +96,53 @@ class ReceiveVMTest {
             assertEquals(ColorMode.ZASHI, items.first().colorMode)
         }
 
-    private fun TestScope.items(account: WalletAccount): List<ReceiveAddressState> {
+    @Test
+    fun receiveActionsStayWithTheDisplayedAccountAndAddress() = runTest {
+        val account = EditAccountFixtures.zodl().copy(unifiedAddress = "original")
+        val selected = MutableStateFlow<WalletAccount?>(account)
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val nav = mockk<NavigationRouter>(relaxed = true)
+        val request = mockk<NavigateToRequestZecUseCase>(relaxed = true)
+        val vm = receive(selected, clipboard, nav, request)
+        val (original, transparent) = assertNotNull(vm.state.value.items)
+        original.onCopyClicked()
+        original.onQrClicked()
+        transparent.onRequestClicked()
+        verify(exactly = 1) { clipboard("original") }
+        verify(exactly = 1) { nav.forward("${NavigationTargets.QR_CODE}/${ReceiveAddressType.Unified.ordinal}") }
+        verify(exactly = 1) { request(ReceiveAddressType.Transparent.ordinal) }
+
+        selected.value = account.copy(unifiedAddress = "rotated")
+        original.onCopyClicked()
+        val rotated = assertNotNull(vm.state.value.items).first()
+        rotated.onCopyClicked()
+        selected.value = EditAccountFixtures.viewOnly().copy(unifiedAddress = "rotated")
+        rotated.onCopyClicked()
+        selected.value = null
+        assertTrue(vm.state.value.isLoading)
+        rotated.onCopyClicked()
+        verify(exactly = 1) { clipboard("original") }
+        verify(exactly = 1) { clipboard("rotated") }
+    }
+
+    private fun TestScope.items(account: WalletAccount): List<ReceiveAddressState> =
+        assertNotNull(receive(MutableStateFlow(account)).state.value.items)
+
+    private fun TestScope.receive(
+        selected: MutableStateFlow<WalletAccount?>,
+        clipboard: CopyToClipboardUseCase = mockk(relaxed = true),
+        nav: NavigationRouter = mockk(relaxed = true),
+        request: NavigateToRequestZecUseCase = mockk(relaxed = true),
+    ): ReceiveVM {
         val vm =
             ReceiveVM(
                 observeSelectedWalletAccount =
                     mockk<ObserveSelectedWalletAccountUseCase> {
-                        every { require() } returns flowOf(account)
+                        every { this@mockk.invoke() } returns selected
                     },
-                copyToClipboard = mockk(relaxed = true),
-                navigationRouter = mockk(relaxed = true),
-                navigateToRequestZec = mockk(relaxed = true),
+                copyToClipboard = clipboard,
+                navigationRouter = nav,
+                navigateToRequestZec = request,
                 viewOnlyContent =
                     mockk<ViewOnlyContent> {
                         every { receiveShieldedTitle } returns VIEW_ONLY_SHIELDED
@@ -109,7 +151,7 @@ class ReceiveVMTest {
                 observeAccountIcon = AccountIconFixtures.useCase(allMetadata),
             )
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
-        return assertNotNull(vm.state.value.items)
+        return vm
     }
 }
 

@@ -17,6 +17,7 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.component.IconButtonState
+import co.electriccoin.zcash.ui.design.util.Ellipsize
 import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -45,13 +46,17 @@ class ReceiveVM(
     private val observeAccountIcon: ObserveAccountIconUseCase,
 ) : ViewModel() {
     private val expandedIndex = MutableStateFlow(0)
+    private val selectedAccount =
+        observeSelectedWalletAccount().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val loading = ReceiveState(items = null, isLoading = true, onBack = ::onBack)
 
     internal val state =
         combine(
             expandedIndex,
-            observeSelectedWalletAccount.require(),
+            selectedAccount,
             observeAccountIcon.observeAll()
         ) { expandedIndex, account, colors ->
+            if (account == null) return@combine loading
             val icon =
                 if (account is ZodlAccount) {
                     imageRes(R.drawable.ic_zec_round_full)
@@ -84,12 +89,7 @@ class ReceiveVM(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            initialValue =
-                ReceiveState(
-                    items = null,
-                    isLoading = true,
-                    onBack = ::onBack
-                )
+            initialValue = loading
         )
 
     private fun onBack() = navigationRouter.back()
@@ -138,16 +138,12 @@ class ReceiveVM(
                     }
                 }
             },
-        subtitle = stringResByAddress(value = address),
+        subtitle = stringResByAddress(value = address, ellipsize = Ellipsize.NONE),
         isShielded = type == Unified,
-        onCopyClicked = {
-            copyToClipboard(
-                value = address
-            )
-        },
-        onQrClicked = { onQrCodeClick(type) },
-        onRequestClicked = { onRequestClick(type) },
-        onClick = onClick,
+        onCopyClicked = whenCurrentAddress(account, address, type) { copyToClipboard(value = address) },
+        onQrClicked = whenCurrentAddress(account, address, type) { onQrCodeClick(type) },
+        onRequestClicked = whenCurrentAddress(account, address, type) { onRequestClick(type) },
+        onClick = whenCurrentAddress(account, address, type, onClick),
         isExpanded = isExpanded,
         colorMode =
             when (account) {
@@ -174,9 +170,25 @@ class ReceiveVM(
                         R.drawable.ic_receive_zcash_info
                     }
                 },
-                onClick = { onAddressInfoClick(type) }
+                onClick = whenCurrentAddress(account, address, type) { onAddressInfoClick(type) }
             )
     )
+
+    private fun whenCurrentAddress(
+        account: WalletAccount,
+        address: String,
+        type: ReceiveAddressType,
+        action: () -> Unit,
+    ): () -> Unit = checkAddress@{
+        val current = selectedAccount.value ?: return@checkAddress
+        if (current.sdkAccount.accountUuid != account.sdkAccount.accountUuid) return@checkAddress
+        val currentAddress = when (type) {
+            Unified -> current.unifiedAddress
+            Transparent -> current.transparentAddress
+            Sapling -> current.saplingAddress
+        }
+        if (currentAddress == address) action()
+    }
 
     private fun onRequestClick(addressType: ReceiveAddressType) = navigateToRequestZec(addressType.ordinal)
 
