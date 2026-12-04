@@ -157,7 +157,7 @@ val featureMigrationModule =
         factoryOf(::DebugStartMigrationE2EUseCase)
         factoryOf(::ScheduleNextMigrationWindowUseCase)
         factoryOf(::OnMigrationSyncCompletedUseCase)
-        factoryOf(::RestartMigrationUseCase)
+        singleOf(::RestartMigrationUseCase)
 
         // View models
         viewModelOf(::MigrationSetupVM)

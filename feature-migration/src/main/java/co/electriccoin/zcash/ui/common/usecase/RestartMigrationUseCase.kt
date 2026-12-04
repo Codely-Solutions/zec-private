@@ -1,12 +1,15 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import cash.z.ecc.android.sdk.AttentionReason
+import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
-import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
@@ -18,7 +21,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.IOException
 
 /**
  * Resets the selected account's stuck migration for the user-facing "Restart Migration" flow.
@@ -40,7 +42,17 @@ class RestartMigrationUseCase(
     private val migrationTransferStateRepository: MigrationTransferStateRepository,
     private val drive: MigrationDriveOnce,
     private val pendingSchedule: PendingMigrationScheduleRepository,
+    private val walletWriteAccess: WalletWriteAccess,
 ) {
+    private data class PendingCleanup(
+        val wallet: Long,
+        val recovery: MigrationBroadcastRecovery,
+        val rows: List<MigrationTransferState>?,
+        val sameRetirement: () -> Boolean,
+    )
+
+    private val pendingCleanup = mutableMapOf<String, PendingCleanup>()
+
     suspend operator fun invoke() {
         val accountKeyId =
             accountDataSource
@@ -57,12 +69,12 @@ class RestartMigrationUseCase(
         owner: String,
         rows: List<MigrationTransferState>?,
         permits: () -> Boolean,
-    ): Boolean = restart(owner, permits) { sdk -> sdk.getMigrationTransferStates()?.reviewedRows() == rows }
+    ): Boolean = restart(owner, permits) { it == rows }
 
     private suspend fun restart(
         owner: String,
         permits: () -> Boolean,
-        matchesPlan: suspend (OrchardMigrationSdk) -> Boolean,
+        matchesPlan: (List<MigrationTransferState>?) -> Boolean,
     ): Boolean {
         if (!permits()) return false
         return checkNotNull(drive.withExclusiveAccess(owner) { clearAndStop(owner, permits, matchesPlan) }) {
@@ -73,23 +85,73 @@ class RestartMigrationUseCase(
     private suspend fun clearAndStop(
         accountKeyId: String,
         permits: () -> Boolean,
-        matchesPlan: suspend (OrchardMigrationSdk) -> Boolean,
+        matchesPlan: (List<MigrationTransferState>?) -> Boolean,
     ): Boolean {
+        val wallet = walletWriteAccess.token()
+        val canProceed = { permits() && walletWriteAccess.permits(wallet) && drive.permitsForeground(accountKeyId) }
         val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)
         currentCoroutineContext().ensureActive()
-        if (!permits()) return false
+        if (!canProceed()) return false
         checkNotNull(sdk) { "Migration account is unavailable" }
-        check(drive.permitsForeground(accountKeyId)) { "The migration is no longer current" }
-        val reviewedPlanMatches = matchesPlan(sdk)
+        val pending = pendingCleanup[accountKeyId]
+        return if (pending == null) {
+            clearReviewedPlan(accountKeyId, sdk, wallet, canProceed, matchesPlan)
+        } else {
+            retryCleanup(accountKeyId, sdk, pending, canProceed)
+        }
+    }
+
+    private suspend fun clearReviewedPlan(
+        owner: String,
+        sdk: OrchardMigrationSdk,
+        wallet: Long,
+        canProceed: () -> Boolean,
+        matchesPlan: (List<MigrationTransferState>?) -> Boolean,
+    ): Boolean {
+        val rows = sdk.getMigrationTransferStates()?.reviewedRows()
+        if (!matchesPlan(rows)) return false
+        val recovery = pendingMigrationTorFailureStorageProvider.readRecovery(owner)
         currentCoroutineContext().ensureActive()
         // Once native erasure starts, finish the app cleanup even if the screen closes.
         return withContext(NonCancellable) {
-            if (reviewedPlanMatches && permits() && drive.permitsForeground(accountKeyId)) {
-                clearCommittedPlan(accountKeyId, sdk)
-                true
-            } else {
-                false
+            if (!canProceed()) return@withContext false
+            clearCommittedPlan(owner, sdk)
+            if (recovery != null) {
+                val sameRetirement = MigrationDriveOnce.captureRecoveryPlan(owner)
+                pendingCleanup[owner] = PendingCleanup(wallet, recovery, rows, sameRetirement)
+                pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
+                pendingCleanup.remove(owner)
             }
+            true
+        }
+    }
+
+    private suspend fun retryCleanup(
+        owner: String,
+        sdk: OrchardMigrationSdk,
+        cleanup: PendingCleanup,
+        canProceed: () -> Boolean,
+    ): Boolean {
+        val recovery = pendingMigrationTorFailureStorageProvider.readRecovery(owner)
+        val sameJournal = recovery == null || recovery == cleanup.recovery
+        val state = sdk.getMigrationStateUnreconciled()
+        val sameRetiredPlan = when (state) {
+            MigrationState.NotStarted -> true
+            is MigrationState.RequiresAttention -> state.reason == AttentionReason.TransferExpired &&
+                sdk.getMigrationTransferStates()?.reviewedRows() == cleanup.rows
+            else -> false
+        }
+        currentCoroutineContext().ensureActive()
+        return withContext(NonCancellable) {
+            if (!canProceed()) return@withContext false
+            val ownsRetirement = walletWriteAccess.permits(cleanup.wallet) && cleanup.sameRetirement()
+            if (!ownsRetirement || !sameRetiredPlan || !sameJournal) {
+                pendingCleanup.remove(owner)
+                return@withContext false
+            }
+            if (recovery != null) pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
+            pendingCleanup.remove(owner)
+            true
         }
     }
 
@@ -115,10 +177,5 @@ class RestartMigrationUseCase(
         // Dismiss any migration notification whose tap routes into the deleted run.
         migrationNotifier.cancel(accountKeyId)
         migrationNotifier.cancelStepDue(accountKeyId)
-        try {
-            pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
-        } catch (e: IOException) {
-            migrationLog("Migration restart Tor reminder write failed (${e.javaClass.simpleName}).")
-        }
     }
 }

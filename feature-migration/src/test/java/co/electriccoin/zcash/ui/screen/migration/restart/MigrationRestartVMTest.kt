@@ -8,9 +8,11 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import io.mockk.every
 import java.util.UUID
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationTransfer
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
@@ -87,6 +89,7 @@ class MigrationRestartVMTest {
                     navigationRouter = router,
                     errorStateMapper = fakeErrorMapper(),
                     appAccess = appAccess,
+                    walletWriteAccess = WalletWriteAccess(),
                 )
 
             // Load completes -> content present, no dialog.
@@ -161,6 +164,7 @@ class MigrationRestartVMTest {
             navigationRouter = router,
             errorStateMapper = fakeErrorMapper(),
             appAccess = appAccess,
+            walletWriteAccess = WalletWriteAccess(),
         )
         requireNotNull(vm.state.first { it.content != null }.content).nextButton.onClick()
         val dialog = checkNotNull(
@@ -172,6 +176,45 @@ class MigrationRestartVMTest {
 
         coVerify(exactly = 0) { restart.restartReviewed(any(), any(), any()) }
         verify(exactly = 0) { router.back() }
+    }
+
+    @Test
+    fun finishedRestartDoesNotNavigateAfterItsGrantIsReplaced() = runTest {
+        val owner = account("00000000-0000-0000-0000-000000000001")
+        val release = CompletableDeferred<Boolean>()
+        val restart = mockk<RestartMigrationUseCase> {
+            coEvery { restartReviewed(any(), any(), any()) } coAnswers { release.await() }
+        }
+        val active = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("restart", null))
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns active
+        }
+        val vm = MigrationRestartVM(
+            args = MigrationRestartArgs(),
+            restartMigration = restart,
+            getMigrationSnapshot = fakeSnapshot(completed = 1, total = 3),
+            getOrchardBalance = fakeBalance(Zatoshi(307_000_000)),
+            getSelectedWalletAccount = mockk {
+                coEvery { this@mockk() } returns owner
+                every { current() } returns owner
+            },
+            navigationRouter = router,
+            errorStateMapper = fakeErrorMapper(),
+            appAccess = appAccess,
+            walletWriteAccess = WalletWriteAccess(),
+            sourceEntryId = "restart",
+        )
+        requireNotNull(vm.state.first { it.content != null }.content).nextButton.onClick()
+        val dialog = requireNotNull(
+            vm.state.first { it.content?.confirmationDialog != null }.content?.confirmationDialog
+        )
+        dialog.primaryAction.onClick()
+        vm.state.first { it.content?.nextButton?.isLoading == true }
+        grant.value += 1
+        release.complete(true)
+        advanceUntilIdle()
+        verify(exactly = 0) { router.pendingNavigation }
+        coVerify(exactly = 1) { restart.restartReviewed(any(), any(), any()) }
     }
 
     private fun fakeSnapshot(

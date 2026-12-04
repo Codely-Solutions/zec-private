@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.migration.restart
 import androidx.lifecycle.ViewModel
 import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.model.Zatoshi
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
@@ -19,6 +20,7 @@ import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.withLce
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
@@ -48,6 +50,7 @@ class MigrationRestartVM(
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
     appAccess: AppAccessSession,
+    private val walletWriteAccess: WalletWriteAccess,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     override fun onCleared() {
@@ -126,11 +129,10 @@ class MigrationRestartVM(
             !navigationRouter.isForegroundAtEntry(sourceEntryId)
         ) return
         val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
+        val wallet = walletWriteAccess.token()
         confirmation.show(
             onConfirmed = { permits ->
-                onConfirmRestart(summary) {
-                    permits() && navigationRouter.isAtActivation(origin, continuousForeground = true)
-                }
+                onConfirmRestart(summary, origin, wallet, permits)
             },
         ) { confirm, dismiss ->
             ZashiConfirmationState.destructive(
@@ -148,18 +150,27 @@ class MigrationRestartVM(
         }
     }
 
-    private fun onConfirmRestart(summary: Summary, permits: () -> Boolean) {
+    private fun onConfirmRestart(
+        summary: Summary,
+        origin: ActiveNavigationEntry?,
+        wallet: Long,
+        permits: () -> Boolean,
+    ) {
         val owner = summary.owner
         val stillAuthorized = {
-            permits() && summaryFlow.value === summary &&
+            permits() && walletWriteAccess.permits(wallet) && summaryFlow.value === summary &&
                 getSelectedWalletAccount.current()?.sdkAccount?.accountUuid?.toStorageKeyId() == owner
         }
+        val canEnter = {
+            stillAuthorized() && navigationRouter.isAtActivation(origin, continuousForeground = true)
+        }
+        val canDeliver = { stillAuthorized() && navigationRouter.isAtActivation(origin) }
         if (restartLce.state.value.loading) return
-        restartLce.execute(permitsRetry = stillAuthorized) {
-            if (!stillAuthorized()) return@execute
-            if (restartMigration.restartReviewed(owner, summary.reviewedRows, stillAuthorized)) {
-                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
-            } else if (stillAuthorized()) {
+        restartLce.execute(permitsRetry = canEnter) {
+            if (!canEnter()) return@execute
+            if (restartMigration.restartReviewed(owner, summary.reviewedRows, canEnter)) {
+                navigationRouter.stageResultFrom(sourceEntryId, canDeliver) { NavigationCommand.Back }
+            } else if (canEnter()) {
                 loadSummary()
             }
         }

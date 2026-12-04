@@ -4,10 +4,12 @@ import java.io.IOException
 import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
 import co.electriccoin.zcash.ui.common.model.migration.sim.FakeOrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
@@ -18,6 +20,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.spyk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -26,6 +29,9 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import java.util.UUID
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class RestartMigrationUseCaseTest {
@@ -37,14 +43,14 @@ class RestartMigrationUseCaseTest {
         }
 
     @Test
-    fun `invoke retires the run and scheduled work when the Tor reminder write fails`() =
-        runTest {
+    fun `journal retry finishes the original retirement without a second native clear`() = runTest {
+        for (retry in CleanupRetry.entries) {
             val selected = account(UUID.fromString("00000000-0000-0000-0000-0000000000a1"))
             val accountKeyId = selected.sdkAccount.accountUuid.toStorageKeyId()
 
             // Seed the fake with an in-progress run so clearMigration has something to clear.
             val fakeSdk =
-                FakeOrchardMigrationSdk().apply {
+                spyk(FakeOrchardMigrationSdk().apply {
                     addTx(
                         FakeOrchardMigrationSdk.SimTx(
                             id = 1L,
@@ -54,7 +60,7 @@ class RestartMigrationUseCaseTest {
                             anchorBoundary = null,
                         )
                     )
-                }
+                })
 
             val accountDataSource =
                 mockk<AccountDataSource> {
@@ -62,12 +68,21 @@ class RestartMigrationUseCaseTest {
                 }
             val scheduler = mockk<MigrationScheduler>(relaxed = true)
             val torFailure = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
-            coEvery { torFailure.store(accountKeyId, false) } throws IOException("Synthetic preference commit failure")
+            val original = MigrationBroadcastRecovery.legacy.copy(id = "original")
+            val replacement = original.copy(id = "replacement")
+            var saved: MigrationBroadcastRecovery? = original
+            var writes = 0
+            coEvery { torFailure.readRecovery(accountKeyId) } answers { saved }
+            coEvery { torFailure.writeRecovery(accountKeyId, null) } coAnswers {
+                if (++writes == 1) throw IOException("Synthetic preference commit failure")
+                saved = null
+            }
             val restartSchedule = mockk<RestartMigrationScheduleRepository>(relaxed = true)
             val keystonePczt = mockk<PendingKeystoneMigrationPcztsRepository>(relaxed = true)
             val notifier = mockk<MigrationNotifier>(relaxed = true)
             val liveDriver = mockk<MigrationLiveDriver>(relaxed = true)
             val transferStateRepository = mockk<MigrationTransferStateRepository>(relaxed = true)
+            val wallet = WalletWriteAccess()
 
             val useCase =
                 RestartMigrationUseCase(
@@ -90,6 +105,7 @@ class RestartMigrationUseCaseTest {
                         }
                     },
                     pendingSchedule = mockk(relaxed = true),
+                    walletWriteAccess = wallet,
                 )
 
             val reviewed = checkNotNull(fakeSdk.getMigrationTransferStates()).reviewedRows()
@@ -98,12 +114,34 @@ class RestartMigrationUseCaseTest {
             kotlin.test.assertFalse(useCase.restartReviewed(accountKeyId, different) { true })
             kotlin.test.assertFalse(fakeSdk.clearMigrationCalled)
             assertTrue(recovery())
-            useCase()
+            assertFailsWith<IOException> { useCase.restartReviewed(accountKeyId, reviewed) { true } }
 
             assertTrue(fakeSdk.clearMigrationCalled)
             kotlin.test.assertFalse(recovery())
+            assertEquals(original, saved)
+            assertFalse(useCase.restartReviewed(accountKeyId, reviewed) { false })
+            assertEquals(1, writes)
+            when (retry) {
+                CleanupRetry.SAME -> {
+                    assertTrue(useCase.restartReviewed(accountKeyId, reviewed) { true })
+                    assertEquals(null, saved)
+                    assertEquals(2, writes)
+                }
+                CleanupRetry.REPLACEMENT -> {
+                    saved = replacement
+                    assertFalse(useCase.restartReviewed(accountKeyId, reviewed) { true })
+                    assertEquals(replacement, saved)
+                    assertEquals(1, writes)
+                }
+                CleanupRetry.WALLET -> {
+                    wallet.replaceWallet {}
+                    assertFalse(useCase.restartReviewed(accountKeyId, reviewed) { true })
+                    assertEquals(original, saved)
+                    assertEquals(1, writes)
+                }
+            }
+            coVerify(exactly = 1) { fakeSdk.clearMigration() }
             verify { scheduler.cancel(accountKeyId) }
-            coVerify { torFailure.store(accountKeyId, false) }
             verify { restartSchedule.clearOwner(accountKeyId) }
             verify(exactly = 0) { keystonePczt.clear() }
             verify { notifier.cancel(accountKeyId) }
@@ -111,6 +149,9 @@ class RestartMigrationUseCaseTest {
             coVerify { liveDriver.stopAndJoin(accountKeyId) }
             verify { transferStateRepository.clear(accountKeyId) }
         }
+    }
+
+    private enum class CleanupRetry { SAME, REPLACEMENT, WALLET }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
@@ -160,6 +201,7 @@ class RestartMigrationUseCaseTest {
                         }
                     },
                     pendingSchedule = mockk(relaxed = true),
+                    walletWriteAccess = WalletWriteAccess(),
                 )
 
             kotlin.test.assertFailsWith<IllegalStateException> { useCase(accountKeyId) }
