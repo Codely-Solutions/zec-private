@@ -460,9 +460,11 @@ class RequestSwapQuoteUseCaseTest {
         }
         val job = launch { request.exactInput() }
         pcztStarted.await()
+        val publication = swapRepository.quote.value as SwapQuoteData.Success
         job.cancelAndJoin()
 
         verify(exactly = 1) { keystoneProposalRepository.clear(prepared) }
+        verify(exactly = 1) { swapRepository.clearQuote(publication) }
         verify(exactly = 0) { navigationRouter.forward(SwapQuoteArgs) }
     }
 
@@ -487,10 +489,12 @@ class RequestSwapQuoteUseCaseTest {
             )
         }
         waitingForSheet.await()
+        val publication = swapRepository.quote.value as SwapQuoteData.Success
         coVerify(exactly = 1) { keystoneProposalRepository.createPCZTFromProposal(any()) }
         job.cancelAndJoin()
 
         verify(exactly = 1) { keystoneProposalRepository.clear(prepared) }
+        verify(exactly = 1) { swapRepository.clearQuote(publication) }
         verify(exactly = 0) { navigationRouter.forward(SwapQuoteArgs) }
     }
 

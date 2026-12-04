@@ -337,7 +337,7 @@ class RequestSwapQuoteUseCase(
             currentCoroutineContext().ensureActive()
             navigateToPreparedReview(result, fundingOwner, canNavigateToSwapQuote)
         } catch (e: CancellationException) {
-            discardPreparedSwap(result, zashiProposalRepository, keystoneProposalRepository, ledgerProposalPipeline)
+            retirePreparedReview(result)
             throw e
         }
     }
@@ -417,7 +417,10 @@ class RequestSwapQuoteUseCase(
         owner: FundingOwner?,
         canNavigateToSwapQuote: suspend () -> Boolean,
     ) {
-        if (!canNavigateToSwapQuote()) return
+        if (!canNavigateToSwapQuote()) {
+            retirePreparedReview(result)
+            return
+        }
         currentCoroutineContext().ensureActive()
         when {
             result is SwapQuoteData.Success && owner != null && !owner.matchesCurrentSelection() -> {

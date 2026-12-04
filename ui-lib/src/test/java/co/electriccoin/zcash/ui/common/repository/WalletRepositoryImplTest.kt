@@ -837,7 +837,10 @@ class WalletRepositoryImplTest {
     @Test
     fun recoveredLegacyWalletContinuesWithoutReclassifyingItsRecord() = runTest {
         val existingWallet = fixtureWallet().copy(walletInitMode = WalletInitMode.ExistingWallet, birthday = null)
-        val (repository, harness) = newRepository(OnboardingState.CLEARING_STALE_DATA, existingWallet)
+        val contacts = mockk<AddressBookStorageProvider>(relaxUnitFun = true)
+        val (repository, harness) = newRepository(
+            OnboardingState.CLEARING_STALE_DATA, existingWallet, addressBookStorage = contacts,
+        )
         repository.useTestScope(testScheduler)
         repository.init()
         advanceUntilIdle()
@@ -847,6 +850,7 @@ class WalletRepositoryImplTest {
         assertEquals(SecretState.READY, repository.secretState.first { it == SecretState.READY })
         assertEquals(existingWallet, harness.walletProvider.getPersistableWallet())
         assertEquals(listOf("onboarding=3"), harness.events)
+        verify(exactly = 0) { contacts.quarantineUnboundLegacyFile() }
     }
 
     private fun appAccessViewModels(

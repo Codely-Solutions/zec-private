@@ -655,7 +655,8 @@ class WalletRepositoryImpl(
         }
         if (onboarding != OnboardingState.READY || stored == null) {
             val startsFresh = stored == null && request != WalletInitializationRequest.Continue
-            val continuesStored = stored != null && request == WalletInitializationRequest.Continue
+            val continuesStored = stored != null && request == WalletInitializationRequest.Continue &&
+                onboarding != OnboardingState.CLEARING_STALE_DATA
             if (startsFresh || continuesStored) addressBookStorageProvider.quarantineUnboundLegacyFile()
             accepted.operation(accepted, stored, version)
         } else if (request is WalletInitializationRequest.Restore && !request.matches(stored)) {

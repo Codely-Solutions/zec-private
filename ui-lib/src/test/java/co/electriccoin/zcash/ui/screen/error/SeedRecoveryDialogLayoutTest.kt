@@ -19,6 +19,7 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCa
 import co.electriccoin.zcash.ui.common.usecase.WalletReportAccess
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetZashiScreen
+import io.mockk.CapturingSlot
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
@@ -88,7 +89,35 @@ class SeedRecoveryDialogLayoutTest {
 
     @Test
     fun resetReviewIsReachableAtLargeText() {
+        val scene = renderSeedRecoveryDialog()
         val context = RuntimeEnvironment.getApplication()
+        compose.onNodeWithText(context.getString(R.string.wallet_seed_recovery_failed_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.deleteWallet_title)).assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            val command = assertIs<NavigationCommand.ForEntry>(scene.navigation.captured(null))
+            assertEquals("seed-error", command.sourceEntryId)
+            assertTrue(command.isStillAllowed())
+            val replacement = assertIs<NavigationCommand.Replace>(command.buildCommand())
+            val destination = assertIs<SeedRecoveryResetArgs>(replacement.routes.single())
+            assertEquals(scene.errors.argsFor(scene.route), scene.errors.seedResetOwner(destination))
+        }
+    }
+
+    @Test
+    fun dismissingACoveredErrorStagesBackForItsOriginalEntry() {
+        val scene = renderSeedRecoveryDialog()
+        scene.activeEntry.value = ActiveNavigationEntry("scan-cover", null)
+        val okay = RuntimeEnvironment.getApplication().getString(co.electriccoin.zcash.ui.design.R.string.general_ok)
+        compose.onNodeWithText(okay, ignoreCase = true).assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            val command = assertIs<NavigationCommand.ForEntry>(scene.navigation.captured(null))
+            assertEquals("seed-error", command.sourceEntryId)
+            assertEquals(NavigationCommand.Back, command.buildCommand())
+            verify(exactly = 0) { scene.router.back() }
+        }
+    }
+
+    private fun renderSeedRecoveryDialog(): SeedRecoveryScene {
         val active = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("seed-error", null))
         val navigation = slot<(NavBackStackEntry?) -> NavigationCommand?>()
         val router = mockk<NavigationRouter> {
@@ -121,26 +150,14 @@ class SeedRecoveryDialogLayoutTest {
             }
         }
 
-        compose.onNodeWithText(context.getString(R.string.wallet_seed_recovery_failed_title)).assertIsDisplayed()
-        active.value = ActiveNavigationEntry("scan-cover", null)
-        val okay = context.getString(co.electriccoin.zcash.ui.design.R.string.general_ok)
-        compose.onNodeWithText(okay, ignoreCase = true)
-            .assertIsDisplayed().performClick()
-        compose.runOnIdle {
-            val close = assertIs<NavigationCommand.ForEntry>(navigation.captured(null))
-            assertEquals("seed-error", close.sourceEntryId)
-            assertEquals(NavigationCommand.Back, close.buildCommand())
-            verify(exactly = 0) { router.back() }
-            active.value = ActiveNavigationEntry("seed-error", null)
-        }
-        compose.onNodeWithText(context.getString(R.string.deleteWallet_title)).assertIsDisplayed().performClick()
-        compose.runOnIdle {
-            val command = assertIs<NavigationCommand.ForEntry>(navigation.captured(null))
-            assertEquals("seed-error", command.sourceEntryId)
-            assertTrue(command.isStillAllowed())
-            val replacement = assertIs<NavigationCommand.Replace>(command.buildCommand())
-            val destination = assertIs<SeedRecoveryResetArgs>(replacement.routes.single())
-            assertEquals(errors.argsFor(route), errors.seedResetOwner(destination))
-        }
+        return SeedRecoveryScene(active, navigation, router, errors, route)
     }
+
+    private data class SeedRecoveryScene(
+        val activeEntry: MutableStateFlow<ActiveNavigationEntry?>,
+        val navigation: CapturingSlot<(NavBackStackEntry?) -> NavigationCommand?>,
+        val router: NavigationRouter,
+        val errors: NavigateToErrorUseCase,
+        val route: ErrorDialog,
+    )
 }

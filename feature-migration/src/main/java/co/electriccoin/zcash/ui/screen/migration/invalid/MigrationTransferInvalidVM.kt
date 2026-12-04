@@ -116,8 +116,10 @@ class MigrationTransferInvalidVM(
                         recoveryInfo.value = RecoveryInfo(state.reason, getMigrationSnapshot.review(sdk))
                     }
                     MigrationState.ReadyToPropose -> {
-                        val permitsReplan = replanAccess.capture(owner) ?: return@execute
-                        navigationRouter.stageResultFrom(sourceEntryId, { canRouteFromLoad() && permitsReplan() }) {
+                        val permitsReplan = migrationDriveOnce.finishRetiredPlanRecovery(owner, canRouteFromLoad) {
+                            replanAccess.capture(owner)
+                        } ?: return@execute
+                        navigationRouter.stageResultFrom(sourceEntryId, permitsReplan) {
                             NavigationCommand.Replace(listOf(MigrationSetupArgs(owner)))
                         }
                     }
@@ -282,4 +284,17 @@ class MigrationTransferInvalidVM(
     private val currentOwner get() = getSelectedWalletAccount.current()?.sdkAccount?.accountUuid?.toStorageKeyId()
 
     fun onBack() = navigationRouter.backFrom(sourceEntryId)
+}
+
+private suspend fun MigrationDriveOnce.finishRetiredPlanRecovery(
+    owner: String,
+    canRoute: () -> Boolean,
+    captureReplan: suspend () -> (() -> Boolean)?,
+): (() -> Boolean)? = withIdleDrive {
+    if (!canRoute()) return@withIdleDrive null
+    val permitsReplan = captureReplan() ?: return@withIdleDrive null
+    val permits = { canRoute() && permitsReplan() }
+    if (!permits()) return@withIdleDrive null
+    recordRetiredPlan(owner, requireDurableClear = true)
+    permits
 }

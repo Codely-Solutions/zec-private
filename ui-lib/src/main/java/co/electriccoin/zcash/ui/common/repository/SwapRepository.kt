@@ -661,8 +661,14 @@ class SwapRepositoryImpl(
                 scope.launch(context, start = CoroutineStart.LAZY) { block(generation) }.also { request ->
                     requestQuoteJob = request
                     if (parent != null) {
+                        parent.invokeOnCompletion { failure ->
+                            if (failure is CancellationException) retireCancelledQuote(generation)
+                        }
                         request.invokeOnCompletion { failure ->
-                            if (failure is CancellationException) retireCancelledQuote(generation, parent)
+                            if (failure is CancellationException) {
+                                retireCancelledQuote(generation)
+                                parent.cancel()
+                            }
                         }
                     }
                 }
@@ -670,11 +676,10 @@ class SwapRepositoryImpl(
         job.start()
     }
 
-    private fun retireCancelledQuote(generation: RequestId, parent: Job) {
+    private fun retireCancelledQuote(generation: RequestId) {
         synchronized(this) {
             if (quoteGeneration.isCurrent(generation) && consumedReview == null) clearQuote()
         }
-        parent.cancel()
     }
 
     private suspend fun publishQuote(generation: RequestId, result: SwapQuoteData) {

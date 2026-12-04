@@ -453,14 +453,23 @@ class MigrationTransferInvalidVMTest {
         val replanAccess = mockk<MigrationReplanAccess> {
             coEvery { capture(owner) } returnsMany listOf(null, { true })
         }
-        val vm = vm(null, migrationSdk(sdk), router = router, replanAccess = replanAccess)
+        var retired = 0
+        val vm = vm(
+            null,
+            migrationSdk(sdk),
+            router = router,
+            replanAccess = replanAccess,
+            recordRetirement = { retired++ },
+        )
         advanceUntilIdle()
         assertEquals(emptyList(), router.replacedRoutes)
+        assertEquals(0, retired)
 
         vm.load()
         advanceUntilIdle()
 
         assertEquals(MigrationSetupArgs(owner), router.replacedRoutes.single() as MigrationSetupArgs)
+        assertEquals(1, retired)
         coVerify(exactly = 0) { sdk.restartCurrentMigrationStep() }
     }
 
@@ -501,8 +510,8 @@ class MigrationTransferInvalidVMTest {
                 coEvery { recordRetiredPlan(args.accountKeyId, requireDurableClear = true) } coAnswers {
                     recordRetirement()
                 }
-                coEvery { withIdleDrive<MigrationRestartOutcome?>(any()) } coAnswers {
-                    drive.withLock { firstArg<suspend () -> MigrationRestartOutcome?>().invoke() }
+                coEvery { withIdleDrive<Any?>(any()) } coAnswers {
+                    drive.withLock { firstArg<suspend () -> Any?>().invoke() }
                 }
                 coEvery { withExclusiveAccess<MigrationRestartOutcome?>(args.accountKeyId, any()) } coAnswers {
                     if (drive.tryLock()) {

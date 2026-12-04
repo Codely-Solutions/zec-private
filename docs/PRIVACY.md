@@ -4,7 +4,7 @@ Software-wallet keys and databases are stored on your device. Keep your recovery
 
 Android may include encrypted contacts and wallet metadata, such as transaction notes and swap records, in system backup or device transfer according to your Android settings. The app's backup rules exclude wallet keys and the recovery phrase. Keep your recovery phrase and wallet birthday separately for wallet recovery.
 
-Reset lets you keep these encrypted local backups. If a legacy plaintext contact file remains, retained Reset and wallet setup keep it in private storage outside automatic import because the file has no wallet identity. Turning retention off removes local contact and metadata backups for every wallet, including files kept during earlier resets. Reset cannot recall copies already held by an external backup service.
+Reset lets you keep these encrypted local backups. If a legacy plaintext contact file remains, retained Reset and fresh or interrupted first setup keep it in private storage outside automatic import because it has no wallet identity. An initialized wallet can still migrate its legacy contacts. Turning retention off removes local contact and metadata backups for every wallet, including files kept during earlier resets. Reset cannot recall copies already held by an external backup service.
 
 ## Network connections
 

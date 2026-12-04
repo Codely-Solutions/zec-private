@@ -5,9 +5,12 @@ import co.electriccoin.zcash.ui.common.model.FakeSwapQuote
 import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.provider.SwapAssetCacheProvider
+import co.electriccoin.zcash.ui.common.provider.SwapRequestAdmission
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -84,6 +87,35 @@ class SwapReviewReadinessTest {
 
         assertNull(repository.consumeReview(current))
         assertNull(repository.quote.value)
+    }
+
+    @Test
+    fun canceledOwnersRetireOnlyTheirUnconsumedPublications() = runTest {
+        val repository = preparedRepository(this)
+        suspend fun publish(owner: Job): SwapQuoteData.Success {
+            withContext(SwapRequestAdmission(quoteParent = owner)) {
+                repository.requestExactInputQuote(BigDecimal.ONE, "destination", "refund", btc, BigDecimal("2"))
+            }
+            runCurrent()
+            return assertIs<SwapQuoteData.Success>(repository.quote.value)
+        }
+
+        val abandoned = Job()
+        publish(abandoned)
+        assertNull(repository.consumeReview())
+        abandoned.cancel()
+        assertNull(repository.quote.value)
+
+        val displaced = Job()
+        publish(displaced)
+        val current = Job()
+        val replacement = publish(current)
+        displaced.cancel()
+        assertEquals(replacement, repository.quote.value)
+        kotlin.test.assertTrue(repository.markReviewReady(replacement))
+        assertEquals(replacement, repository.consumeReview(replacement))
+        current.cancel()
+        assertEquals(replacement, repository.quote.value)
     }
 
 }
