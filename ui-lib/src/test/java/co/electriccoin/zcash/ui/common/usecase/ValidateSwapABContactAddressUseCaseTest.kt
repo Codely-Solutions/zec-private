@@ -68,6 +68,17 @@ class ValidateSwapABContactAddressUseCaseTest {
     }
 
     @Test
+    fun aLegacyShortRecipientCanKeepItsStoredSpellingDuringRename() = runTest {
+        val sui = SwapAssetTestFixture.blockchain("sui")
+        val legacy = existing.copy(contact = existing.contact.copy(address = "0x1", chain = "sui"), blockchain = sui)
+        val canonical = legacy.copy(contact = legacy.contact.copy(address = "0x${"1".padStart(64, '0')}"))
+        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(legacy, canonical))
+
+        assertEquals(ContactAddressValidationResult.NotUnique, validate(legacy.address, sui))
+        assertEquals(ContactAddressValidationResult.Valid, validate(legacy.address, sui, exclude = legacy))
+    }
+
+    @Test
     fun invalidAddressAndMissingNetworkAreRejectedBeforeContactLookup() = runTest {
         assertEquals(ContactAddressValidationResult.Invalid, validate("bc1qinvalid", btc))
         assertEquals(ContactAddressValidationResult.Invalid, validate(existing.address, null))

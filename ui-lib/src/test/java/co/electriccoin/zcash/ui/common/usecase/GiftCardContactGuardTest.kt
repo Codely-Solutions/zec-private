@@ -183,4 +183,18 @@ class GiftCardContactGuardTest {
             coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
             verify { navigationRouter wasNot Called }
         }
+
+    @Test
+    fun renamePreservesTheStoredShortRecipientAndChangedRecipientsAreNormalized() = runTest {
+        val legacy = existing.copy(contact = existing.contact.copy(address = "0x1", chain = "sui"))
+        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter)
+
+        assertEquals(ABContactSaveResult.Saved, update(legacy, "Renamed", legacy.address, "sui"))
+        assertEquals(ABContactSaveResult.Saved, update(legacy, "Renamed", "0x2", "sui"))
+
+        coVerify(exactly = 1) { addressBookRepository.updateContact(legacy, "Renamed", "0x1", "sui") }
+        coVerify(exactly = 1) {
+            addressBookRepository.updateContact(legacy, "Renamed", "0x${"2".padStart(64, '0')}", "sui")
+        }
+    }
 }

@@ -27,7 +27,9 @@ class UpdateABContactUseCase(
         if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ABContactSaveResult.GiftCardLinkRefused
         val recipient = chain?.let { validateSwapRecipient(address, it, allowPaymentAmount = false) }
         if (recipient != null && !recipient.isValid) return ABContactSaveResult.InvalidAddress
-        val receivingAddress = recipient?.input?.address ?: address
+        val addressUnchanged = address.trim() == contact.address &&
+            chain.equals(contact.contact.chain, ignoreCase = true)
+        val receivingAddress = if (addressUnchanged) contact.address else recipient?.input?.address ?: address
         return persistABContact(navigationRouter) {
             addressBookRepository.updateContact(
                 contact = contact,

@@ -22,11 +22,12 @@ class ValidateSwapABContactAddressUseCase(
         val normalized = recipient?.input?.address
         val originalAddress = exclude?.address
         val originalChain = exclude?.contact?.chain
+        val keepsOriginal = originalChain.equals(ticker, ignoreCase = true) &&
+            (address.trim() == originalAddress || normalized == originalAddress)
         return when {
             ticker == null || recipient?.isValid != true || normalized == null -> ContactAddressValidationResult.Invalid
 
-            normalized == originalAddress && originalChain.equals(ticker, ignoreCase = true) ->
-                ContactAddressValidationResult.Valid
+            keepsOriginal -> ContactAddressValidationResult.Valid
 
             addressBookRepository.contacts
                 .filterNotNull()
