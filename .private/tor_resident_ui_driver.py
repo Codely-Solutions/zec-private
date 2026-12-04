@@ -60,6 +60,8 @@ def run(adb, root, apks, manifest):
             text=re.sub(r'[A-Za-z0-9_:/+.-]{30,}','[test identifier]',text)[:240]
             node=dict(node,text=text,id=node.get('id',''));safe.append(node)
         state={'sequence':last,'nodes':safe,'error':response.get('error'),'residentInstrumentation':True,'versionCode':version}
+        if type(response.get('torSaveEnabled')) is bool:
+            state['torSaveEnabled'] = response['torSaveEnabled']
         (root/'ui-state.json').write_text(json.dumps(state,indent=2));return state
     try:
         ready=time.monotonic()+90
@@ -98,6 +100,14 @@ def run(adb, root, apks, manifest):
                     last=command['sequence'];action=command['action']
                     if action=='finish':
                         request({'action':'finish'})
+                        scenario_result = {}
+                        if manifest.get('phase1Scenario'):
+                            scenario_path = root/'phase1-scenario-result.json'
+                            if scenario_path.exists() and not (root/'phase1-scenario-error.json').exists():
+                                scenario_result = json.loads(scenario_path.read_text())
+                        if manifest.get('sizeWorkflowScenario'):
+                            observed_tor = scenario_result.get('torEnabledVerified')
+                            tor_opted_in, tor_opted_out = observed_tor is True, observed_tor is False
                         receipt={'completed':True,'versionCode':version,'assertions':assertions,'trace':trace,'fundsTransferred':False,'personalWalletAccess':False,'control':'same-certificate instrumentation, loopback ADB forward, strict target package'}
                         receipt['quoteReviewsVerified']=sum(a['passed'] and a['text'].lower()=='review quote' for a in assertions)
                         receipt['torOptInVerified']=tor_opted_in
@@ -108,10 +118,8 @@ def run(adb, root, apks, manifest):
                         receipt['upgrade']=upgrade
                         if baseline and not (upgrade and upgrade['passed']):receipt['passed']=False
                         if manifest.get('phase1Scenario'):
-                            scenario_path=root/'phase1-scenario-result.json'
-                            scenario_result=json.loads(scenario_path.read_text()) if scenario_path.exists() else {}
                             receipt['phase1Scenario']=scenario_result
-                            if not scenario_result.get('passed') or (root/'phase1-scenario-error.json').exists():
+                            if not scenario_result.get('passed'):
                                 receipt['passed']=False
                         (root/'tor-ui-result.json').write_text(json.dumps(receipt,separators=(',',':')))
                         if not receipt['passed']:

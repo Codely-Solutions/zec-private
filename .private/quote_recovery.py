@@ -22,6 +22,7 @@ RECOVERY_PATHS = {
     '.private/hosted_release.py', '.private/hosted_quote_probe.py', '.private/custom_release.py',
     '.private/publish.py', '.private/integrate_release.py', '.private/verify_public_release.py',
     '.private/tor_resident_ui_driver.py', '.private/size_workflow_ui_scenario.py',
+    '.private/ui-bridge/src/main/java/zec/uibridge/Bridge.java',
     '.private/test_packaging.py', '.private/test_quote_recovery.py', '.private/RELEASE-WORKFLOW.md',
     '.private/hosted_emulator_smoke.sh',
     '.github/workflows/hosted-core.yml', '.private/hosted_claim.py', '.private/hosted_core.py', '.private/hosted_fixture.py',
@@ -674,13 +675,13 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         if after_build_rerun:
             history.require_successful_upload(*quote_record)
         outputs.update(quote_receipt_id=quote_record[0], quote_controller=original, quote_run=int(run_id))
-    if funded_build_rerun or fresh_build_rerun:
-        require('quote_receipt_id' in outputs, 'Build rerun requires the original passing quote receipt')
     if quote_run:
         outputs.update(resolve_quotes(root, source, controller, original, quote_run, metadata, original_run=run_id,
                                       retry_allowed=quote_result == 'failure' and not quote_succeeded, funded=funded,
                                       preclaim=bool(preclaim_run),
                                       preclaim_stage=outputs.get('preclaim_diagnostic')))
+    if fresh_build_rerun and 'quote_receipt_id' not in outputs:
+        outputs['quote_before_claim'] = 'true'
     if own_quote_retry:
         outputs.update(resolve_quotes(root, source, controller, original, os.environ['GITHUB_RUN_ID'], metadata,
                                       original_run=run_id, retry_allowed=True, historical=True))
@@ -941,12 +942,20 @@ def acceptance_workflow(root, revision, stage, *, linked_wallet=False):
         acceptance = re.sub(rb'(?ms)^  ' + name + rb':\n.*?(?=^  [^ ]|\Z)', b'', acceptance)
     if stage == 'Wallet':
         core = re.search(rb'(?ms)^  hosted_core:\n.*?(?=^  [^ ]|\Z)', acceptance)
+        retained_quote_receipt = (
+            b'      original_quote_receipt: >-\n'
+            b'        ${{ needs.admit_hosted.outputs.quote_receipt_id\n'
+            b"        && format('{0}:{1}:{2}', needs.admit_hosted.outputs.quote_receipt_id,\n"
+            b'        needs.admit_hosted.outputs.quote_receipt_run, needs.admit_hosted.outputs.quote_receipt_controller)'
+        )
         reservation_inputs = (
             b'      original_quote_id: ${{ needs.admit_hosted.outputs.quote_id }}\n',
-            (b'      original_quote_receipt: >-\n'
-             b'        ${{ needs.admit_hosted.outputs.quote_receipt_id\n'
-             b"        && format('{0}:{1}:{2}', needs.admit_hosted.outputs.quote_receipt_id,\n"
-             b"        needs.admit_hosted.outputs.quote_receipt_run, needs.admit_hosted.outputs.quote_receipt_controller) || '' }}\n"),
+            retained_quote_receipt + b" || '' }}\n",
+            retained_quote_receipt + (
+                b"\n        || (needs.recovery_quotes.result == 'success' && needs.recovery_quotes.outputs.receipt_id\n"
+                b"        && format('{0}:{1}:{2}', needs.recovery_quotes.outputs.receipt_id, github.run_id, github.sha))"
+                b" || '' }}\n"
+            ),
         )
         if core:
             body = core.group()

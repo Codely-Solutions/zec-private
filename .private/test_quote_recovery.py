@@ -25,7 +25,8 @@ from quote_recovery import (
     same_controller_retry, unused_reservation,
     verify_delta, verify_receipt_delta, wallet_log_preclaim_stage,
 )
-from size_workflow_ui_scenario import market_reference_state, quote_footer, quote_footer_needs_scroll, tor_http_failure
+from size_workflow_ui_scenario import (inspect_market_reference, market_reference_state, quote_footer,
+                                       quote_footer_needs_scroll, set_quote_tor_mode, tor_http_failure)
 from tor_resident_ui_driver import quote_stage_records
 
 
@@ -65,6 +66,83 @@ class QuoteRecoveryTests(unittest.TestCase):
                         self.assertEqual(funding_claim_state(root), result)
                 ledger.write_text('{"status":"closed-before-post"')
                 self.assertEqual(funding_claim_state(root), 'unknown')
+
+    def test_quote_route_uses_saved_tor_settings_and_leaves_opposite_unsaved(self):
+        for initial, requested in ((False, False), (False, True), (True, False), (True, True)):
+            with self.subTest(initial=initial, requested=requested):
+                saved, selection = initial, initial
+                opened, writes = [], []
+
+                def action(kind, *, text=None):
+                    nonlocal selection
+                    if kind == 'inspect_tor_save':
+                        self.assertIsNone(text)
+                        return {'torSaveEnabled': selection != saved}
+                    if kind == 'select_tor_setting':
+                        self.assertIn(text, ('Enable', 'Disable'))
+                        selection = text == 'Enable'
+                    else:
+                        self.assertEqual((kind, text), ('click_text', 'Tor Protection'))
+                        selection = saved
+                        opened.append(saved)
+
+                def click(text, next_text=None):
+                    nonlocal saved, selection
+                    if text == 'Advanced Settings':
+                        self.assertEqual(next_text, 'Choose a Server')
+                    elif text == 'Save changes':
+                        self.assertEqual(next_text, 'Advanced Settings')
+                        self.assertNotEqual(selection, saved)
+                        saved = selection
+                        writes.append(saved)
+                    else:
+                        self.fail(f'Unexpected ordinary click: {text}')
+
+                back = Mock()
+                self.assertIs(set_quote_tor_mode(requested, action, click, Mock(), back), requested)
+                self.assertEqual(opened, [initial, requested] if initial != requested else [initial])
+                self.assertEqual(writes, [requested] if initial != requested else [])
+                self.assertIs(saved, requested)
+                self.assertIs(selection, requested)
+                self.assertEqual([call.args[0] for call in back.call_args_list], ['Advanced Settings', 'Address Book'])
+
+    def test_quote_route_requires_actual_option_state_changes(self):
+        for state in ({}, {'torSaveEnabled': False}, {'torSaveEnabled': 'false'},
+                      {'nodes': [dict(text='Save changes', enabled=True)]}):
+            with self.subTest(state=state):
+                with self.assertRaisesRegex(RuntimeError, r'Tor settings did not'):
+                    set_quote_tor_mode(False, Mock(return_value=state), Mock(), Mock(), Mock())
+
+    def test_market_row_is_checked_after_slow_expansion_and_title_leaves_snapshot(self):
+        def screen(*controls):
+            return {'nodes': [{'text': text} for text in controls]}
+
+        for result, expected in (('2.15% less value', 'compared'), ('Price check unavailable', 'unavailable')):
+            with self.subTest(result=result):
+                now = 0
+                commands = []
+
+                def action(kind, *, text=None):
+                    nonlocal now
+                    commands.append((kind, text))
+                    if kind == 'click_text':
+                        now += 23
+                        return screen('Quote details', 'Confirm')
+                    self.assertEqual(kind, 'scroll')
+                    now += 1
+                    return screen('Market comparison', result, 'Confirm')
+
+                self.assertEqual(inspect_market_reference(screen('Review Quote', 'Quote details', 'Confirm'),
+                                                          action, clock=lambda: now), expected)
+                self.assertEqual(commands, [('click_text', 'Quote details'), ('scroll', None)])
+
+    def test_market_row_must_be_observed_on_the_quote_review(self):
+        start = {'nodes': [{'text': 'Review Quote'}, {'text': 'Quote details'}, {'text': 'Confirm'}]}
+        action = Mock(return_value={'nodes': [{'text': 'Get a quote'}, {'text': 'irrelevant data'}]})
+        with self.assertRaisesRegex(RuntimeError, r'\blast_controls=\[\]') as failure:
+            inspect_market_reference(start, action, clock=iter((0, 0, 0, 1, 2, 24)).__next__)
+        self.assertNotIn('irrelevant data', str(failure.exception))
+        self.assertEqual([call.args for call in action.call_args_list], [('click_text',), ('snapshot',)])
 
     def test_market_result_requires_visible_reference_or_warning(self):
         self.assertIsNone(market_reference_state({'quote details', 'market reference'}))
@@ -1203,9 +1281,10 @@ class QuoteRecoveryTests(unittest.TestCase):
         with patch_environment(GITHUB_RUN_ATTEMPT='1'), patch('funded_reuse.select', return_value=None), \
                 patch('quote_recovery.require_dispatch'), patch('quote_recovery.verify_delta'), \
                 patch('release_inputs.version_code', return_value=42):
-            with self.assertRaisesRegex(ValueError, 'Build rerun requires the original passing quote receipt'):
-                resolve(Path('.'), SOURCE, MAIN, '7', metadata)
-        self.verify_receipts.assert_not_called()
+            result = resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+        self.assertEqual(result, dict(original_controller=OLD, production_id='71', core_id='72', quote_id='73',
+                                      run_missing_core='true', quote_before_claim='true'))
+        self.verify_receipts.assert_called_once()
 
     def test_later_unsigned_build_reuses_only_the_original_qualified_funded_evidence(self):
         evidence = dict(core={'workflow_run_id': 6}, origin={'release': 'v3.19.0-private.33'},
@@ -1220,7 +1299,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             ('started reservation', 'required boundary: build / hosted_core / reserve'),
             ('publisher not verified', 'does not prove signing and publication stopped'),
             ('wallet receipt', 'already has wallet acceptance evidence'),
-            ('missing quotes', 'requires the original passing quote'),
+            ('missing quotes', None),
             ('override', 'without overrides'), ('admission rerun', 'requires a fresh dispatch'),
         ):
             original = self.recovery_run(7, OLD, dict(BUILD_JOBS, unsigned='failure', publish='skipped',
@@ -1278,10 +1357,11 @@ class QuoteRecoveryTests(unittest.TestCase):
                     self.verify_receipts.assert_not_called()
                 else:
                     result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, signing=signing)
-                    self.assertEqual(result, dict(
-                        original_controller=OLD, production_id='71', core_id='72', quote_id='73',
-                        quote_receipt_id='75', quote_controller=OLD, quote_run=7, reuse_funded='true',
-                    ))
+                    expected = dict(original_controller=OLD, production_id='71', core_id='72', quote_id='73',
+                                    reuse_funded='true')
+                    if case != 'missing quotes':
+                        expected.update(quote_receipt_id='75', quote_controller=OLD, quote_run=7)
+                    self.assertEqual(result, expected)
                     delta.assert_called_once_with(Path('.'), SOURCE, OLD, MAIN, funded=True, preclaim_stage=None)
                     self.verify_receipts.assert_called_once()
 
@@ -1311,7 +1391,7 @@ class QuoteRecoveryTests(unittest.TestCase):
             ('repeated recovery dispatch', (), '', '2', 'fresh dispatch'),
             ('claim ref exists', (), '', '1', 'protected funding reservation'),
             ('linked ref exists', (), '8', '1', 'protected funding reservation'),
-            ('lost passing quotes', (), '', '1', 'original passing quote'),
+            ('lost passing quotes', (), '', '1', None),
         )
         for case, updates, preclaim_run, attempt, error in cases:
             refs = []
@@ -1360,7 +1440,12 @@ class QuoteRecoveryTests(unittest.TestCase):
                     self.assertNotIn('run_missing_core', result)
                 else:
                     self.assertEqual(result['run_missing_core'], 'true')
-                self.assertEqual(result['quote_receipt_id'], '74')
+                if case == 'lost passing quotes':
+                    self.assertEqual(result['quote_before_claim'], 'true')
+                    self.assertNotIn('quote_receipt_id', result)
+                else:
+                    self.assertEqual(result['quote_receipt_id'], '74')
+                    self.assertNotIn('quote_before_claim', result)
                 self.assertEqual(result['core_id'], '72')
                 require_recovery_reservation_archive('7', result['production_id'], OLD, metadata,
                                                      core_id='72', emulator_id='73')
@@ -1839,6 +1924,14 @@ class QuoteRecoveryTests(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, stage + ' execution inputs changed'):
                             verify_receipt_delta(root, OLD, MAIN, stage, linked_wallet=True)
+
+        fresh = b"needs.recovery_quotes.outputs.receipt_id, github.run_id, github.sha)"
+        self.assertEqual(workflow.count(fresh), 1)
+        wrong_run = workflow.replace(fresh, fresh.replace(b'github.run_id', b'inputs.recover_run'))
+        with patch('quote_recovery.git', side_effect=[
+            OLD.encode(), b'.github/workflows/build-release.yml\0', original, wrong_run,
+        ]), self.assertRaisesRegex(ValueError, 'Wallet execution inputs changed'):
+            verify_receipt_delta(root, OLD, MAIN, 'Wallet', linked_wallet=True)
 
     def test_added_reservation_only_caller_input_preserves_a_passing_wallet_receipt(self):
         root = Path(__file__).resolve().parent.parent

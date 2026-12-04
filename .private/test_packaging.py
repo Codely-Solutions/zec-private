@@ -112,6 +112,11 @@ class PackagingTests(unittest.TestCase):
         self.assertIn('!cancelled()', hosted_core)
         self.assertIn("needs.signing_smoke.result == 'skipped' && needs.preflight.outputs.signing_changed != 'true'", hosted_core)
         self.assertIn("needs.unsigned.result == 'success' && needs.testnet_apk.result == 'success'", hosted_core)
+        self.assertIn("!inputs.preclaim_run && needs.admit_hosted.outputs.quote_before_claim != 'true'", hosted_core)
+        self.assertIn("needs.recovery_quotes.result == 'success' && needs.recovery_quotes.outputs.receipt_id != ''",
+                      hosted_core)
+        self.assertIn("format('{0}:{1}:{2}', needs.recovery_quotes.outputs.receipt_id, github.run_id, github.sha)",
+                      hosted_core)
         self.assertIn('needs: [preflight, signing_smoke, unsigned, emulator, promotion, testnet_apk, hosted_core, hosted_quotes, recovery_quotes, admit_hosted, admit]', publish)
         self.assertIn('environment: production-signing', publish)
         for caller in ('custom-release.yml', 'sync-upstream.yml'):
@@ -229,8 +234,11 @@ class PackagingTests(unittest.TestCase):
                              ('reserve_quote_retry', 'quote')):
             with self.subTest(job=job):
                 section = workflow.split(f'  {job}:\n', 1)[1]
-                condition = next(line for line in section.splitlines() if line.strip().startswith('if:'))
+                condition = section.split('    if:', 1)[1].split('    permissions:', 1)[0]
                 self.assertIn(f"needs.admit_hosted.outputs.{receipt}_receipt_id == ''", condition)
+                if job in ('hosted_quotes', 'recovery_quotes'):
+                    expected = '!= ' if job == 'hosted_quotes' else '== '
+                    self.assertIn(f"needs.admit_hosted.outputs.quote_before_claim {expected}'true'", condition)
 
     def test_signing_policy_rejects_tags_and_wider_branch_access(self):
         metadata = Mock()
