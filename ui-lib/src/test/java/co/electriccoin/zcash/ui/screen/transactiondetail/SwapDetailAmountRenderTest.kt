@@ -9,9 +9,11 @@ import androidx.compose.ui.test.onNodeWithText
 import co.electriccoin.zcash.ui.common.model.SwapCatalogTestFixture
 import co.electriccoin.zcash.ui.common.model.near.SwapOutputProvenanceFixture
 import co.electriccoin.zcash.ui.common.model.near.SwapType
+import co.electriccoin.zcash.ui.design.R
 import co.electriccoin.zcash.ui.design.component.ZashiSwapQuoteHeader
 import co.electriccoin.zcash.ui.design.theme.AppearanceMode
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
+import co.electriccoin.zcash.ui.design.util.imageRes
 import java.math.BigDecimal
 import kotlin.test.assertNotNull
 import org.junit.Rule
@@ -31,7 +33,9 @@ class SwapDetailAmountRenderTest {
     @Test
     fun missingFiatAddsNoMaskAndKnownZeroFiatStaysVisible() {
         val origin = SwapCatalogTestFixture.nativeZec
-        val destination = SwapCatalogTestFixture.externalAssets.first()
+        val external = SwapCatalogTestFixture.externalAssets.first()
+        val icon = imageRes(R.drawable.ic_chain_placeholder)
+        val destination = external.copy(tokenIcon = icon, blockchain = external.blockchain.copy(chainIcon = icon))
         val fixture = SwapOutputProvenanceFixture.status(
             origin, destination, "fixture-deposit", SwapType.EXACT_INPUT,
             hasExecutedAmount = true, hasExecutedUsd = false, reportedOutput = BigDecimal.ZERO,
@@ -51,7 +55,7 @@ class SwapDetailAmountRenderTest {
             }
         }
 
-        compose.onNodeWithText("0.5").assertIsDisplayed()
+        compose.onNodeWithText("0.50").assertIsDisplayed()
         compose.onNodeWithText("$0.00").assertIsDisplayed()
 
         compose.runOnIdle { showBalances.value = false }
