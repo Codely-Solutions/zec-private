@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.FiatCurrency
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -141,6 +142,37 @@ class ORSwapConfirmationVMTest {
             verify(exactly = 1) { copyToClipboard(DEPOSIT_ADDRESS) }
             verify(exactly = 1) { copyToClipboard(AMOUNT_IN.toPlainString()) }
         }
+
+    @Test
+    fun depositCopyRequiresTheCurrentForegroundScreenAndRenderedGrant() = runTest(dispatcher) {
+        val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val access = AppAccessSession().apply { unlock() }
+        val entry = ActiveNavigationEntry("deposit", "Deposit")
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val router = mockk<NavigationRouter> { every { activeEntry } returns active }
+        val vm = startedVm(copyToClipboard = copy, router = router, access = access, sourceEntryId = entry.id)
+        val original = requireNotNull(vm.state.value)
+
+        active.value = entry.copy(hostResumed = false)
+        original.onAmountClick()
+        original.copyButton.onClick()
+        active.value = ActiveNavigationEntry("other", "Deposit help")
+        original.onAmountClick()
+        original.copyButton.onClick()
+        active.value = entry
+        access.lock()
+        access.unlock()
+        original.onAmountClick()
+        original.copyButton.onClick()
+        verify(exactly = 0) { copy(any<String>()) }
+
+        runCurrent()
+        val unlocked = requireNotNull(vm.state.value)
+        unlocked.onAmountClick()
+        unlocked.copyButton.onClick()
+        verify(exactly = 1) { copy(AMOUNT_IN.toPlainString()) }
+        verify(exactly = 1) { copy(DEPOSIT_ADDRESS) }
+    }
 
     @Test
     fun depositInstructionsKeepTheExactAmountWhenQuoteFiatIsUnavailable() = runTest(dispatcher) {
@@ -343,6 +375,7 @@ class ORSwapConfirmationVMTest {
         access: AppAccessSession = AppAccessSession().apply { unlock() },
         elapsed: () -> Long = { 0L },
         walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
+        sourceEntryId: String? = null,
     ): ORSwapConfirmationVM {
         if (quotes.value == null) quotes.value = SwapQuoteData.Success(depositQuote(deadline))
         val swapRepository =
@@ -362,6 +395,7 @@ class ORSwapConfirmationVMTest {
                 saveORSwap = SaveORSwapUseCase(swapRepository, metadata, router, walletWriteAccess),
                 shareQR = shareQR,
                 appAccessSession = access,
+                sourceEntryId = sourceEntryId,
             ).also { it.clock = clock; it.elapsedRealtime = elapsed }
         backgroundScope.launch { vm.state.collect { } }
         runCurrent()

@@ -117,6 +117,10 @@ class ORSwapConfirmationVM(
                 if (!isCurrent(publication)) return@map null
                 val quote = publication.quote
                 val fundingEnabled = canFund(publication)
+                val canCopy = {
+                    navigationRouter.isForegroundAtEntry(sourceEntryId) &&
+                        appAccessSession.permits(grant) && canFund(publication)
+                }
                 ORSwapConfirmationState(
                     fundingEnabled = fundingEnabled,
                     expiryMessage = if (fundingEnabled) null else stringRes(R.string.private_swap_funding_expired),
@@ -136,7 +140,7 @@ class ORSwapConfirmationVM(
                     amount = stringResByNumber(quote.amountInFormatted),
                     amountFiat = quoteFiatAmount(quote.amountInUsd),
                     onAmountClick = {
-                        if (canFund(publication)) copyToClipboard(quote.amountInFormatted.toPlainString())
+                        if (canCopy()) copyToClipboard(quote.amountInFormatted.toPlainString())
                     },
                     qr = quote.depositAddress.address,
                     address = stringResByAddress(quote.depositAddress.address),
@@ -144,7 +148,7 @@ class ORSwapConfirmationVM(
                         BigIconButtonState(
                             text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
                             icon = R.drawable.ic_copy,
-                            onClick = { if (canFund(publication)) copyToClipboard(quote.depositAddress.address) }
+                            onClick = { if (canCopy()) copyToClipboard(quote.depositAddress.address) }
                         ),
                     shareButton =
                         BigIconButtonState(
