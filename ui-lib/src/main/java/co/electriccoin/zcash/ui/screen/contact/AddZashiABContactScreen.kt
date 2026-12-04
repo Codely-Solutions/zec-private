@@ -15,8 +15,8 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun AddZashiABContactScreen(args: AddZashiABContactArgs) {
-    val viewModel = koinViewModel<AddZashiABContactVM> { parametersOf(args) }
+internal fun AddZashiABContactScreen(args: AddZashiABContactArgs, sourceEntryId: String) {
+    val viewModel = koinViewModel<AddZashiABContactVM> { parametersOf(args, sourceEntryId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(state != null) { state?.onBack?.invoke() }
     var hasBeenAutofocused by rememberSaveable { mutableStateOf(false) }

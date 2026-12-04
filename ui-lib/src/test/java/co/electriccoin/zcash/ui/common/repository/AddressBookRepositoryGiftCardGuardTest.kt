@@ -3,16 +3,23 @@ package co.electriccoin.zcash.ui.common.repository
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.AddressBookDataSource
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
+import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.AddressBookKeyStorageProvider
 import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import io.mockk.Called
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertIs
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.time.Instant
@@ -79,4 +86,23 @@ class AddressBookRepositoryGiftCardGuardTest {
             verify { addressBookDataSource wasNot Called }
             verify { addressBookKeyStorageProvider wasNot Called }
         }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aDeferredAccountLookupCannotProceedWithAnExpiredContactAction() = runTest {
+        val account = CompletableDeferred<ZodlAccount>()
+        var permitsWrite = true
+        coEvery { accountDataSource.getZashiAccount() } coAnswers { account.await() }
+        val mutation = async {
+            runCatching { repository.saveContact("Alias", "synthetic", null) { permitsWrite } }
+        }
+        runCurrent()
+
+        permitsWrite = false
+        account.complete(mockk())
+
+        assertIs<ContactMutationExpired>(mutation.await().exceptionOrNull())
+        verify { addressBookDataSource wasNot Called }
+        verify { addressBookKeyStorageProvider wasNot Called }
+    }
 }

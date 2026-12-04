@@ -45,6 +45,7 @@ interface AddressBookRepository {
         name: String,
         address: String,
         chain: String?,
+        canWrite: () -> Boolean = { true },
     )
 
     /**
@@ -58,9 +59,10 @@ interface AddressBookRepository {
         name: String,
         address: String,
         chain: String?,
+        canWrite: () -> Boolean = { true },
     )
 
-    suspend fun deleteContact(contact: EnhancedABContact)
+    suspend fun deleteContact(contact: EnhancedABContact, canWrite: () -> Boolean = { true })
 
     fun observeContactByAddress(address: String): Flow<EnhancedABContact?>
 
@@ -73,6 +75,12 @@ interface AddressBookRepository {
  * address book's backup. The message deliberately names neither the link nor the address.
  */
 class GiftCardContactNotAllowedException : IllegalArgumentException("A gift card link cannot be saved as a contact")
+
+internal class ContactMutationExpired : IllegalStateException("The contact action has ended")
+
+private fun requireContactMutation(canWrite: () -> Boolean) {
+    if (!canWrite()) throw ContactMutationExpired()
+}
 
 /**
  * Throws [GiftCardContactNotAllowedException] when [address] is, or may contain, a gift card link or key.
@@ -154,9 +162,10 @@ class AddressBookRepositoryImpl(
         name: String,
         address: String,
         chain: String?,
+        canWrite: () -> Boolean,
     ) {
         requireNoGiftCardSecret(address)
-        updateAB {
+        updateAB(canWrite) {
             Twig.info { "Address Book: saving a contact" }
             addressBookDataSource.saveContact(
                 name = name,
@@ -172,9 +181,10 @@ class AddressBookRepositoryImpl(
         name: String,
         address: String,
         chain: String?,
+        canWrite: () -> Boolean,
     ) {
         requireNoGiftCardSecret(address)
-        updateAB {
+        updateAB(canWrite) {
             addressBookDataSource.updateContact(
                 contact = contact.contact,
                 name = name,
@@ -185,8 +195,8 @@ class AddressBookRepositoryImpl(
         }
     }
 
-    override suspend fun deleteContact(contact: EnhancedABContact) =
-        updateAB {
+    override suspend fun deleteContact(contact: EnhancedABContact, canWrite: () -> Boolean) =
+        updateAB(canWrite) {
             addressBookDataSource.deleteContact(
                 addressBookContact = contact.contact,
                 key = it
@@ -206,18 +216,25 @@ class AddressBookRepositoryImpl(
         }
     }
 
-    private suspend fun updateAB(block: suspend (AddressBookKey) -> Unit) {
+    private suspend fun updateAB(canWrite: () -> Boolean, block: suspend (AddressBookKey) -> Unit) {
         val token = walletWriteAccess.token()
+        requireContactMutation(canWrite)
         val selectedAccount = accountDataSource.getZashiAccount()
-        val key = getAddressBookKey(selectedAccount, token)
+        requireContactMutation(canWrite)
+        val key = getAddressBookKey(selectedAccount, token, canWrite)
         mutex.withLock {
             checkNotNull(walletWriteAccess.write(token) {
+                requireContactMutation(canWrite)
                 block(key)
             }) { "Wallet changed before the contact could be saved" }
         }
     }
 
-    private suspend fun getAddressBookKey(zashiAccount: ZodlAccount, token: Long): AddressBookKey {
+    private suspend fun getAddressBookKey(
+        zashiAccount: ZodlAccount,
+        token: Long,
+        canWrite: () -> Boolean = { true },
+    ): AddressBookKey {
         val key = addressBookKeyStorageProvider.getAddressBookKey()
 
         return if (key != null) {
@@ -231,6 +248,7 @@ class AddressBookRepositoryImpl(
                     account = zashiAccount
                 )
             checkNotNull(walletWriteAccess.write(token) {
+                requireContactMutation(canWrite)
                 addressBookKeyStorageProvider.storeAddressBookKey(newKey)
             }) { "Wallet changed before its contact key could be saved" }
             newKey

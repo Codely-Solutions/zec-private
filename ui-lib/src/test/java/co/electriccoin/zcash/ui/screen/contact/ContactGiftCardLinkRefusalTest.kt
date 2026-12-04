@@ -5,15 +5,18 @@ import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.navigationIdentity
 import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretFixture
 import co.electriccoin.zcash.ui.common.usecase.ABContactSaveResult
 import co.electriccoin.zcash.ui.common.usecase.ContactAddressValidationResult
+import co.electriccoin.zcash.ui.common.usecase.ContactMutationAccess
 import co.electriccoin.zcash.ui.common.usecase.DeleteABContactUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetABContactByIdUseCase
 import co.electriccoin.zcash.ui.common.usecase.NavigateToSelectSwapBlockchainUseCase
@@ -73,6 +76,9 @@ class ContactGiftCardLinkRefusalTest {
 
     private val addressBookRepository = mockk<AddressBookRepository>(relaxed = true)
     private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+    private val contactAccess = ContactMutationAccess(
+        navigationRouter, AppAccessSession().apply { unlock() }, WalletWriteAccess()
+    )
     private val blockchainProvider = mockk<BlockchainProvider> { every { getZcashBlockchain() } returns zcash }
     private val sdk = mockk<Synchronizer> {
         coEvery { validateAddress(any()) } returns AddressType.Unified
@@ -116,7 +122,7 @@ class ContactGiftCardLinkRefusalTest {
                     validateZashiABContactAddress = validateZashiAddress,
                     validateSwapABContactAddress = validateSwapAddress,
                     validateGenericABContactName = validateName,
-                    saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider),
+                    saveABContact = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider),
                     navigationRouter = navigationRouter,
                     navigateToSelectSwapBlockchain = mockk(relaxed = true)
                 )
@@ -129,7 +135,7 @@ class ContactGiftCardLinkRefusalTest {
             runCurrent()
 
             assertRefused(state())
-            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
+            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
         }
 
     @Test
@@ -141,7 +147,7 @@ class ContactGiftCardLinkRefusalTest {
             validateZashiABContactAddress = validateZashiAddress,
             validateSwapABContactAddress = validateSwapAddress,
             validateGenericABContactName = validateName,
-            saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider),
+            saveABContact = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider),
             navigationRouter = navigationRouter,
             navigateToSelectSwapBlockchain = mockk(relaxed = true),
         )
@@ -154,7 +160,7 @@ class ContactGiftCardLinkRefusalTest {
         state().positiveButton.onClick()
         runCurrent()
 
-        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
     }
 
     @Test
@@ -171,7 +177,7 @@ class ContactGiftCardLinkRefusalTest {
             runCurrent()
 
             assertRefused(state())
-            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -222,7 +228,7 @@ class ContactGiftCardLinkRefusalTest {
     fun addingAContactWaitsForStorageAndCanRetryTheSameFormAfterFailure() =
         runTest {
             val allowWrite = CompletableDeferred<Unit>()
-            coEvery { addressBookRepository.saveContact(any(), any(), any()) } coAnswers {
+            coEvery { addressBookRepository.saveContact(any(), any(), any(), any()) } coAnswers {
                 allowWrite.await()
                 throw IOException("Synthetic contact write failure")
             }
@@ -233,7 +239,7 @@ class ContactGiftCardLinkRefusalTest {
                     validateZashiABContactAddress = validateZashiAddress,
                     validateSwapABContactAddress = validateSwapAddress,
                     validateGenericABContactName = validateName,
-                    saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider),
+                    saveABContact = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider),
                     navigationRouter = navigationRouter,
                     navigateToSelectSwapBlockchain = mockk(relaxed = true)
                 )
@@ -255,7 +261,7 @@ class ContactGiftCardLinkRefusalTest {
             assertEquals(stringRes("synthetic-destination"), state().walletAddress.value)
             verify(exactly = 0) { navigationRouter.back() }
 
-            coEvery { addressBookRepository.saveContact(any(), any(), any()) } returns Unit
+            coEvery { addressBookRepository.saveContact(any(), any(), any(), any()) } returns Unit
             state().positiveButton.onClick()
             runCurrent()
             verify(exactly = 1) { navigationRouter.back() }
@@ -273,7 +279,7 @@ class ContactGiftCardLinkRefusalTest {
         lookup: GetABContactByIdUseCase,
         update: UpdateABContactUseCase = UpdateABContactUseCase(
             addressBookRepository,
-            navigationRouter,
+            contactAccess,
             synchronizerProvider,
         ),
     ) = UpdateGenericABContactVM(

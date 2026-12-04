@@ -1,6 +1,5 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
@@ -14,7 +13,7 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
  */
 class UpdateABContactUseCase(
     private val addressBookRepository: AddressBookRepository,
-    private val navigationRouter: NavigationRouter,
+    private val contactAccess: ContactMutationAccess,
     private val synchronizerProvider: SynchronizerProvider,
 ) {
     suspend operator fun invoke(
@@ -22,17 +21,11 @@ class UpdateABContactUseCase(
         name: String,
         address: String,
         chain: String?,
-    ): ABContactSaveResult = submitContact(
-        draft = ContactDraft(name, address, chain),
-        synchronizerProvider = synchronizerProvider,
-        navigationRouter = navigationRouter,
-        original = contact.contact,
-    ) { accepted ->
-        addressBookRepository.updateContact(
-            contact = contact,
-            name = accepted.name,
-            address = accepted.address,
-            chain = accepted.chain,
-        )
+        sourceEntryId: String? = null,
+    ): ABContactSaveResult {
+        val mutation = contactAccess.capture(sourceEntryId) ?: return ABContactSaveResult.ActionEnded
+        return submitContact(ContactDraft(name, address, chain), synchronizerProvider, mutation, contact.contact) {
+            addressBookRepository.updateContact(contact, it.name, it.address, it.chain, mutation.permits)
+        }
     }
 }

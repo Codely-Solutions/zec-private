@@ -16,6 +16,7 @@ import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.CreateKeystoneProposalPCZTEncoderUseCase
 import co.electriccoin.zcash.ui.common.usecase.CreateOrUpdateTransactionNoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
+import co.electriccoin.zcash.ui.common.usecase.ContactMutationAccess
 import co.electriccoin.zcash.ui.common.usecase.DeleteABContactUseCase
 import co.electriccoin.zcash.ui.common.usecase.DeleteLegacySharedExportsUseCase
 import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
@@ -178,6 +179,7 @@ val useCaseModule =
         factoryOf(::RescanBlockchainUseCase)
         factoryOf(::ValidateZashiABContactAddressUseCase)
         factoryOf(::ValidateGenericABContactNameUseCase)
+        factoryOf(::ContactMutationAccess)
         factoryOf(::SaveABContactUseCase)
         factoryOf(::UpdateABContactUseCase)
         factoryOf(::DeleteABContactUseCase)

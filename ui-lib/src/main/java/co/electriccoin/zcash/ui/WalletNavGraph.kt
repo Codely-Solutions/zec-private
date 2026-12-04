@@ -280,7 +280,7 @@ fun NavGraphBuilder.walletNavGraph(
         }
         composable<AddressBookArgs> { AddressBookScreen(it.id) }
         composable<SelectABRecipientArgs> { SelectABRecipientScreen(it.toRoute(), it.id) }
-        composable<AddZashiABContactArgs> { AddZashiABContactScreen(it.toRoute()) }
+        composable<AddZashiABContactArgs> { AddZashiABContactScreen(it.toRoute(), it.id) }
         composable(
             route = "${NavigationTargets.QR_CODE}/{${NavigationArgs.ADDRESS_TYPE}}",
             arguments = listOf(navArgument(NavigationArgs.ADDRESS_TYPE) { type = NavType.Companion.IntType })
@@ -341,13 +341,13 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<SwapQuoteArgs> { SwapQuoteScreen(it.id) }
         composable<ScanGenericAddressArgs> { ScanGenericAddressScreen(it.toRoute(), it.id) }
         composable<SelectABSwapRecipientArgs> { SelectSwapABRecipientScreen(it.toRoute(), it.id) }
-        composable<AddSwapABContactArgs> { AddSwapABContactScreen(it.toRoute()) }
-        composable<AddGenericABContactArgs> { AddGenericABContactScreen(it.toRoute()) }
+        composable<AddSwapABContactArgs> { AddSwapABContactScreen(it.toRoute(), it.id) }
+        composable<AddGenericABContactArgs> { AddGenericABContactScreen(it.toRoute(), it.id) }
         composable<UpdateGenericABContactArgs> {
-            UpdateGenericABContactScreen(it.toRoute<UpdateGenericABContactArgs>())
+            UpdateGenericABContactScreen(it.toRoute<UpdateGenericABContactArgs>(), it.id)
         }
         composable<UpdateABContactByIdentityArgs> {
-            UpdateGenericABContactScreen(it.toRoute<UpdateABContactByIdentityArgs>())
+            UpdateGenericABContactScreen(it.toRoute<UpdateABContactByIdentityArgs>(), it.id)
         }
         composable<TorSettingsArgs> { TorSettingsScreen(it.id) }
         composable<ThemeSettingsArgs> { ThemeSettingsScreen(it.id) }

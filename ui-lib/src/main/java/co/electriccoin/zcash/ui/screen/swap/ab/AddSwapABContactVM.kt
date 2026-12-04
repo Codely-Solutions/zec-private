@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
 import co.electriccoin.zcash.ui.common.model.SwapBlockchain
@@ -26,7 +27,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -39,7 +39,8 @@ class AddSwapABContactVM(
     private val saveABContact: SaveABContactUseCase,
     private val navigationRouter: NavigationRouter,
     private val navigateToSelectSwapBlockchain: NavigateToSelectSwapBlockchainUseCase,
-    simpleSwapAssetProvider: SimpleSwapAssetProvider
+    simpleSwapAssetProvider: SimpleSwapAssetProvider,
+    private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val contactAddress = MutableStateFlow(args.address.orEmpty())
     private val contactName = MutableStateFlow("")
@@ -54,17 +55,16 @@ class AddSwapABContactVM(
     private val refusedGiftCardLink = RefusedGiftCardLinkAddress()
 
     private val blockChainPickerState =
-        selectedBlockchain
-            .map {
-                PickerState(
-                    bigIcon = it?.chainIcon,
-                    smallIcon = null,
-                    text = it?.chainName,
-                    placeholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_select),
-                    isEnabled = args.network == null,
-                    onClick = ::onBlockchainClick
-                )
-            }
+        combine(selectedBlockchain, isSavingContact) { blockchain, isSaving ->
+            PickerState(
+                bigIcon = blockchain?.chainIcon,
+                smallIcon = null,
+                text = blockchain?.chainName,
+                placeholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_select),
+                isEnabled = args.network == null && !isSaving,
+                onClick = ::onBlockchainClick
+            )
+        }
 
     private val contactAddressError =
         combine(contactAddress, selectedBlockchain) { address, blockchain ->
@@ -192,6 +192,7 @@ class AddSwapABContactVM(
 
     private fun onBlockchainClick() =
         viewModelScope.launch {
+            if (isSavingContact.value) return@launch
             val result = navigateToSelectSwapBlockchain()
             if (result != null &&
                 (args.network == null || args.network.equals(result.chainTicker, ignoreCase = true))
@@ -201,7 +202,7 @@ class AddSwapABContactVM(
         }
 
     private fun onBack() {
-        if (!isSavingContact.value) navigationRouter.back()
+        if (!isSavingContact.value) navigationRouter.backFrom(sourceEntryId)
     }
 
     private fun onAddressChange(newValue: String) = contactAddress.update { newValue.trim() }
@@ -221,7 +222,8 @@ class AddSwapABContactVM(
                 saveABContact(
                     name = contactName.value,
                     address = address,
-                    chain = blockchain.chainTicker
+                    chain = blockchain.chainTicker,
+                    sourceEntryId = sourceEntryId,
                 )
             refusedGiftCardLink.onSaveResult(address, result)
             isSavingContact.update { false }

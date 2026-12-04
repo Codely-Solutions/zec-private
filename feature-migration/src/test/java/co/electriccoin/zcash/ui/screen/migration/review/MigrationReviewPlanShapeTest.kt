@@ -9,6 +9,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
@@ -391,7 +392,7 @@ class MigrationReviewPlanShapeTest {
             zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true),
             keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true),
             submitProposal = mockk<SubmitProposalUseCase>(relaxed = true),
-            walletActionAccess = mockk { coEvery { capture(any()) } returns { true } },
+            walletActionAccess = mockk { coEvery { this@mockk.capture(any<WalletAccount>()) } returns { true } },
             migrationDrive = mockk {
                 every { permitsForeground(any()) } returns true
                 coEvery { withIdleDrive<Any>(any()) } coAnswers { firstArg<suspend () -> Any>().invoke() }

@@ -110,7 +110,7 @@ class MigrationReviewLoadingTest {
             router = FakeNavigationRouter(),
             getOrchardMigrationSdk = lookup,
             walletActionAccess = mockk {
-                coEvery { capture(any()) } returns { ownsWallet }
+                coEvery { this@mockk.capture(any<WalletAccount>()) } returns { ownsWallet }
             },
             migrationDrive = drive,
         )

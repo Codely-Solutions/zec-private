@@ -12,8 +12,8 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun UpdateGenericABContactScreen(args: UpdateABContactTarget) {
-    val viewModel = koinViewModel<UpdateGenericABContactVM> { parametersOf(args) }
+internal fun UpdateGenericABContactScreen(args: UpdateABContactTarget, sourceEntryId: String) {
+    val viewModel = koinViewModel<UpdateGenericABContactVM> { parametersOf(args, sourceEntryId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(state != null) { state?.onBack?.invoke() }
     state?.let { ABContactView(state = it) }

@@ -130,7 +130,7 @@ class ValidateSwapABContactAddressUseCaseTest {
         every { addressBookRepository.contacts } returns contacts
         assertEquals(ContactAddressValidationResult.Invalid, validate(legacy.address, btc))
         assertEquals(listOf(legacy), contacts.value)
-        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
     }
 }

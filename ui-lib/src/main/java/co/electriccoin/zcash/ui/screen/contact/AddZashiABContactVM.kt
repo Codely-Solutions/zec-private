@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.usecase.ContactAddressValidationResult
 import co.electriccoin.zcash.ui.common.usecase.SaveABContactUseCase
@@ -30,6 +31,7 @@ class AddZashiABContactVM(
     private val validateContactName: ValidateGenericABContactNameUseCase,
     private val saveContact: SaveABContactUseCase,
     private val navigationRouter: NavigationRouter,
+    private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val contactAddress = MutableStateFlow(args.address.orEmpty())
     private val contactName = MutableStateFlow("")
@@ -153,7 +155,7 @@ class AddZashiABContactVM(
         )
 
     private fun onBack() {
-        if (!isSavingContact.value) navigationRouter.back()
+        if (!isSavingContact.value) navigationRouter.backFrom(sourceEntryId)
     }
 
     private fun onSaveButtonClick() =
@@ -165,7 +167,8 @@ class AddZashiABContactVM(
                 saveContact(
                     name = contactName.value,
                     address = address,
-                    chain = null
+                    chain = null,
+                    sourceEntryId = sourceEntryId,
                 )
             refusedGiftCardLink.onSaveResult(address, result)
             isSavingContact.update { false }

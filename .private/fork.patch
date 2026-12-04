@@ -22452,41 +22452,43 @@ index 92b55c664..8df9e2506 100644
 +        every { sdkAccount } returns AccountFixture.new(accountUuid = UUID.fromString(uuid))
 +    }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewPlanShapeTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewPlanShapeTest.kt
-index 20a8edf27..2c5a783e8 100644
+index 20a8edf27..e16554d1e 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewPlanShapeTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewPlanShapeTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.migration.review
 +import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
-@@ -12 +12,0 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
+@@ -10,0 +12 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
++import co.electriccoin.zcash.ui.common.model.WalletAccount
+@@ -12 +13,0 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 -import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-@@ -21 +20,0 @@ import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
+@@ -21 +21,0 @@ import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 -import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
-@@ -361,0 +361 @@ class MigrationReviewPlanShapeTest {
+@@ -361,0 +362 @@ class MigrationReviewPlanShapeTest {
 +                coEvery { getMigrationStateUnreconciled() } returns cash.z.ecc.android.sdk.MigrationState.NotStarted
-@@ -368 +368,3 @@ class MigrationReviewPlanShapeTest {
+@@ -368 +369,3 @@ class MigrationReviewPlanShapeTest {
 -            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
 +            getOrchardMigrationSdk = mockk { coEvery { fromHydratedAccounts(any()) } returns sdk },
 +            submissionTransport = fixtureSubmissionTransport { sdk },
 +            pendingKeystone = mockk { every { peek(any()) } returns null },
-@@ -372 +374 @@ class MigrationReviewPlanShapeTest {
+@@ -372 +375 @@ class MigrationReviewPlanShapeTest {
 -                    every { consume(any()) } returns null
 +                    every { find(any(), any()) } returns null
-@@ -374,0 +377 @@ class MigrationReviewPlanShapeTest {
+@@ -374,0 +378 @@ class MigrationReviewPlanShapeTest {
 +            migrationTorEnabled = mockk(relaxed = true),
-@@ -385,4 +387,0 @@ class MigrationReviewPlanShapeTest {
+@@ -385,4 +388,0 @@ class MigrationReviewPlanShapeTest {
 -            getOrchardBalance =
 -                mockk<GetOrchardBalanceUseCase> {
 -                    coEvery { this@mockk() } returns Zatoshi(500_000L)
 -                },
-@@ -395 +394,5 @@ class MigrationReviewPlanShapeTest {
+@@ -395 +395,5 @@ class MigrationReviewPlanShapeTest {
 -            synchronizerProvider = mockk<SynchronizerProvider>(relaxed = true),
-+            walletActionAccess = mockk { coEvery { capture(any()) } returns { true } },
++            walletActionAccess = mockk { coEvery { this@mockk.capture(any<WalletAccount>()) } returns { true } },
 +            migrationDrive = mockk {
 +                every { permitsForeground(any()) } returns true
 +                coEvery { withIdleDrive<Any>(any()) } coAnswers { firstArg<suspend () -> Any>().invoke() }
 +            },
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt
-index d0838db0c..3a20044b2 100644
+index d0838db0c..fda561fa6 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/screen/migration/review/MigrationReviewVMTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.migration.review
@@ -22547,7 +22549,7 @@ index d0838db0c..3a20044b2 100644
 +            router = FakeNavigationRouter(),
 +            getOrchardMigrationSdk = lookup,
 +            walletActionAccess = mockk {
-+                coEvery { capture(any()) } returns { ownsWallet }
++                coEvery { this@mockk.capture(any<WalletAccount>()) } returns { ownsWallet }
 +            },
 +            migrationDrive = drive,
 +        )
@@ -53621,94 +53623,98 @@ index 1c2a8787c..53d13e159 100644
 -        singleOf(::TransactionRepositoryImpl) bind TransactionRepository::class
 +        single<TransactionRepository> { TransactionRepositoryImpl(get(), get(), get(), get()) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
-index c9262f680..c84266027 100644
+index c9262f680..e9b1a0a7e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/di/UseCaseModule.kt
 @@ -10,0 +11 @@ import co.electriccoin.zcash.ui.common.usecase.ConfirmResyncUseCase
 +import co.electriccoin.zcash.ui.common.usecase.CopyRecoveryToClipboardUseCase
 @@ -12 +12,0 @@ import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 -import co.electriccoin.zcash.ui.common.usecase.CreateFlexaTransactionUseCase
-@@ -19,0 +20 @@ import co.electriccoin.zcash.ui.common.usecase.DeleteABContactUseCase
+@@ -18,0 +19 @@ import co.electriccoin.zcash.ui.common.usecase.CreateProposalUseCase
++import co.electriccoin.zcash.ui.common.usecase.ContactMutationAccess
+@@ -19,0 +21 @@ import co.electriccoin.zcash.ui.common.usecase.DeleteABContactUseCase
 +import co.electriccoin.zcash.ui.common.usecase.DeleteLegacySharedExportsUseCase
-@@ -26,0 +28 @@ import co.electriccoin.zcash.ui.common.usecase.ExportTaxUseCase
+@@ -26,0 +29 @@ import co.electriccoin.zcash.ui.common.usecase.ExportTaxUseCase
 +import co.electriccoin.zcash.ui.common.usecase.WalletReportAccess
-@@ -31 +32,0 @@ import co.electriccoin.zcash.ui.common.usecase.FixEphemeralAddressUseCase
+@@ -31 +33,0 @@ import co.electriccoin.zcash.ui.common.usecase.FixEphemeralAddressUseCase
 -import co.electriccoin.zcash.ui.common.usecase.FlipTransactionBookmarkUseCase
-@@ -40 +40,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetCuratedSwapAssetsUseCase
+@@ -40 +41,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetCuratedSwapAssetsUseCase
 -import co.electriccoin.zcash.ui.common.usecase.GetExchangeRateUseCase
-@@ -42 +41,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetFilteredActivitiesUseCase
+@@ -42 +42,0 @@ import co.electriccoin.zcash.ui.common.usecase.GetFilteredActivitiesUseCase
 -import co.electriccoin.zcash.ui.common.usecase.GetFlexaStatusUseCase
-@@ -72 +70,0 @@ import co.electriccoin.zcash.ui.common.usecase.IsScreenTimeoutDisabledDuringRest
+@@ -72 +71,0 @@ import co.electriccoin.zcash.ui.common.usecase.IsScreenTimeoutDisabledDuringRest
 -import co.electriccoin.zcash.ui.common.usecase.IsServerAutomaticUseCase
-@@ -75 +72,0 @@ import co.electriccoin.zcash.ui.common.usecase.MarkTxMemoAsReadUseCase
+@@ -75 +73,0 @@ import co.electriccoin.zcash.ui.common.usecase.MarkTxMemoAsReadUseCase
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToAddressBookUseCase
-@@ -77 +74 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToColorPickerUseCase
+@@ -77 +75 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToColorPickerUseCase
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToExportPrivateDataUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ExportPrivateDataUseCase
-@@ -96 +92,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
+@@ -96 +93,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToSwapUseCase
 -import co.electriccoin.zcash.ui.common.usecase.NavigateToTaxExportUseCase
-@@ -99 +94,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToWalletBackupUseCase
+@@ -99 +95,0 @@ import co.electriccoin.zcash.ui.common.usecase.NavigateToWalletBackupUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ObserveABContactPickedUseCase
-@@ -117 +111,0 @@ import co.electriccoin.zcash.ui.common.usecase.ParseKeystoneSignInRequestUseCase
+@@ -117 +112,0 @@ import co.electriccoin.zcash.ui.common.usecase.ParseKeystoneSignInRequestUseCase
 -import co.electriccoin.zcash.ui.common.usecase.ParseKeystoneUrToZashiAccountsUseCase
-@@ -137 +130,0 @@ import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
+@@ -137 +131,0 @@ import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
 -import co.electriccoin.zcash.ui.common.usecase.SendSupportEmailUseCase
-@@ -139,0 +133 @@ import co.electriccoin.zcash.ui.common.usecase.SetAppearanceModeUseCase
+@@ -139,0 +134 @@ import co.electriccoin.zcash.ui.common.usecase.SetAppearanceModeUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SetTransactionBookmarkUseCase
-@@ -147,0 +142,3 @@ import co.electriccoin.zcash.ui.common.usecase.SubmitKSProposalUseCase
+@@ -147,0 +143,3 @@ import co.electriccoin.zcash.ui.common.usecase.SubmitKSProposalUseCase
 +import co.electriccoin.zcash.ui.common.usecase.SubmissionProgressStore
 +import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 +import co.electriccoin.zcash.ui.common.usecase.PreparePaymentReviewUseCase
-@@ -164,0 +162,2 @@ import co.electriccoin.zcash.ui.screen.advancedsettings.debug.db.ExecuteDebugDBQ
+@@ -164,0 +163,2 @@ import co.electriccoin.zcash.ui.screen.advancedsettings.debug.db.ExecuteDebugDBQ
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 +import co.electriccoin.zcash.ui.screen.deletewallet.ResetWalletSdkDataUseCase
-@@ -187 +185,0 @@ val useCaseModule =
+@@ -181,0 +182 @@ val useCaseModule =
++        factoryOf(::ContactMutationAccess)
+@@ -187 +187,0 @@ val useCaseModule =
 -        singleOf(::ObserveABContactPickedUseCase)
-@@ -188,0 +187 @@ val useCaseModule =
+@@ -188,0 +189 @@ val useCaseModule =
 +        singleOf(::CopyRecoveryToClipboardUseCase)
-@@ -190,0 +190 @@ val useCaseModule =
+@@ -190,0 +192 @@ val useCaseModule =
 +        singleOf(::DeleteLegacySharedExportsUseCase)
-@@ -201 +200,0 @@ val useCaseModule =
+@@ -201 +202,0 @@ val useCaseModule =
 -        factoryOf(::SendSupportEmailUseCase)
-@@ -214,2 +212,0 @@ val useCaseModule =
+@@ -214,2 +214,0 @@ val useCaseModule =
 -        factoryOf(::ParseKeystoneUrToZashiAccountsUseCase)
 -        factoryOf(::GetExchangeRateUseCase)
-@@ -234,0 +232,3 @@ val useCaseModule =
+@@ -234,0 +234,3 @@ val useCaseModule =
 +        singleOf(::SubmissionProgressStore)
 +        singleOf(::ReviewedPaymentStore)
 +        factoryOf(::PreparePaymentReviewUseCase)
-@@ -246 +245,0 @@ val useCaseModule =
+@@ -246 +247,0 @@ val useCaseModule =
 -        factoryOf(::NavigateToAddressBookUseCase)
-@@ -249 +248 @@ val useCaseModule =
+@@ -249 +250 @@ val useCaseModule =
 -        factoryOf(::FlipTransactionBookmarkUseCase)
 +        factoryOf(::SetTransactionBookmarkUseCase)
-@@ -255,2 +254 @@ val useCaseModule =
+@@ -255,2 +256 @@ val useCaseModule =
 -        factoryOf(::NavigateToTaxExportUseCase)
 -        factoryOf(::CreateFlexaTransactionUseCase)
 +        factoryOf(::WalletReportAccess)
-@@ -261 +258,0 @@ val useCaseModule =
+@@ -261 +260,0 @@ val useCaseModule =
 -        factoryOf(::GetFlexaStatusUseCase)
-@@ -289 +286 @@ val useCaseModule =
+@@ -289 +288 @@ val useCaseModule =
 -        factoryOf(::RequestSwapQuoteUseCase)
 +        singleOf(::RequestSwapQuoteUseCase)
-@@ -304 +301 @@ val useCaseModule =
+@@ -304 +303 @@ val useCaseModule =
 -        factoryOf(::GetReloadableSwapQuoteUseCase)
 +        factory { GetReloadableSwapQuoteUseCase(get(), get(), get()) }
-@@ -306 +303 @@ val useCaseModule =
+@@ -306 +305 @@ val useCaseModule =
 -        factoryOf(::GetVKUseCase)
 +        singleOf(::GetVKUseCase)
-@@ -309 +306 @@ val useCaseModule =
+@@ -309 +308 @@ val useCaseModule =
 -        factoryOf(::NavigateToExportPrivateDataUseCase)
 +        singleOf(::ExportPrivateDataUseCase)
-@@ -312 +309 @@ val useCaseModule =
+@@ -312 +311 @@ val useCaseModule =
 -        singleOf(::UpdateSwapActivityMetadataUseCase)
 +        single { UpdateSwapActivityMetadataUseCase(get(), get(), get()) }
-@@ -320 +317,3 @@ val useCaseModule =
+@@ -320 +319,3 @@ val useCaseModule =
 -        factoryOf(::ResetZashiUseCase)
 +        singleOf(::ResetProgressStore)
 +        single { ResetWalletSdkDataUseCase(get(), get(), get(), get(), get()) }
 +        singleOf(::ResetZashiUseCase)
-@@ -325 +324,6 @@ val useCaseModule =
+@@ -325 +326,6 @@ val useCaseModule =
 -        factoryOf(::GetSwapStatusUseCase)
 +        single {
 +            GetSwapStatusUseCase(
@@ -53716,7 +53722,7 @@ index c9262f680..c84266027 100644
 +                walletWriteAccess = get(), accounts = get(), accountSelection = get(),
 +            )
 +        }
-@@ -330 +333,0 @@ val useCaseModule =
+@@ -330 +335,0 @@ val useCaseModule =
 -        factoryOf(::IsServerAutomaticUseCase)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt b/ui-lib/src/main/java/co/electriccoin/zcash/di/ViewModelModule.kt
 index 50bcc0da8..72da86ccc 100644
@@ -55638,7 +55644,7 @@ index a93926c57..b4341525b 100644
 +)
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..831710ad5 100644
+index 4b540bea1..f9e989ae5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -47,9 +46,0 @@ import co.electriccoin.zcash.ui.screen.colorpicker.ColorPickerScreen
@@ -55712,11 +55718,13 @@ index 4b540bea1..831710ad5 100644
 +        composable<ExportVKArgs> { ExportVKScreen(it.id) }
 +        dialogComposable<ExportVKConfirmArgs> { ExportVKConfirmScreen(it.toRoute(), it.id) }
 +        composable<VKDetailArgs> { VKDetailScreen(it.toRoute(), it.id) }
-@@ -293,2 +281,2 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -293,3 +281,3 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<AddressBookArgs> { AddressBookScreen() }
 -        composable<SelectABRecipientArgs> { SelectABRecipientScreen() }
+-        composable<AddZashiABContactArgs> { AddZashiABContactScreen(it.toRoute()) }
 +        composable<AddressBookArgs> { AddressBookScreen(it.id) }
 +        composable<SelectABRecipientArgs> { SelectABRecipientScreen(it.toRoute(), it.id) }
++        composable<AddZashiABContactArgs> { AddZashiABContactScreen(it.toRoute(), it.id) }
 @@ -302 +290 @@ fun NavGraphBuilder.walletNavGraph(
 -            QrCodeScreen(addressType)
 +            QrCodeScreen(addressType, backStackEntry.id)
@@ -55791,24 +55799,27 @@ index 4b540bea1..831710ad5 100644
 @@ -360 +337 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<ColorPickerArgs> { ColorPickerScreen(it.toRoute()) }
 +        dialogComposable<ColorPickerArgs> { ColorPickerScreen(it.toRoute(), it.id) }
-@@ -364,3 +341,3 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -364,10 +341,15 @@ fun NavGraphBuilder.walletNavGraph(
 -        dialogComposable<SwapQuoteArgs> { SwapQuoteScreen() }
 -        composable<ScanGenericAddressArgs> { ScanGenericAddressScreen(it.toRoute()) }
 -        composable<SelectABSwapRecipientArgs> { SelectSwapABRecipientScreen(it.toRoute()) }
-+        dialogComposable<SwapQuoteArgs> { SwapQuoteScreen(it.id) }
-+        composable<ScanGenericAddressArgs> { ScanGenericAddressScreen(it.toRoute(), it.id) }
-+        composable<SelectABSwapRecipientArgs> { SelectSwapABRecipientScreen(it.toRoute(), it.id) }
-@@ -369,5 +346,10 @@ fun NavGraphBuilder.walletNavGraph(
+-        composable<AddSwapABContactArgs> { AddSwapABContactScreen(it.toRoute()) }
+-        composable<AddGenericABContactArgs> { AddGenericABContactScreen(it.toRoute()) }
 -        composable<UpdateGenericABContactArgs> { UpdateGenericABContactScreen(it.toRoute()) }
 -        composable<TorSettingsArgs> { TorSettingsScreen() }
 -        composable<ThemeSettingsArgs> { ThemeSettingsScreen() }
 -        dialogComposable<ThemeDarkLookArgs> { ThemeDarkLookScreen(it.toRoute()) }
 -        composable<TorOptInArgs> { TorOptInScreen() }
++        dialogComposable<SwapQuoteArgs> { SwapQuoteScreen(it.id) }
++        composable<ScanGenericAddressArgs> { ScanGenericAddressScreen(it.toRoute(), it.id) }
++        composable<SelectABSwapRecipientArgs> { SelectSwapABRecipientScreen(it.toRoute(), it.id) }
++        composable<AddSwapABContactArgs> { AddSwapABContactScreen(it.toRoute(), it.id) }
++        composable<AddGenericABContactArgs> { AddGenericABContactScreen(it.toRoute(), it.id) }
 +        composable<UpdateGenericABContactArgs> {
-+            UpdateGenericABContactScreen(it.toRoute<UpdateGenericABContactArgs>())
++            UpdateGenericABContactScreen(it.toRoute<UpdateGenericABContactArgs>(), it.id)
 +        }
 +        composable<UpdateABContactByIdentityArgs> {
-+            UpdateGenericABContactScreen(it.toRoute<UpdateABContactByIdentityArgs>())
++            UpdateGenericABContactScreen(it.toRoute<UpdateABContactByIdentityArgs>(), it.id)
 +        }
 +        composable<TorSettingsArgs> { TorSettingsScreen(it.id) }
 +        composable<ThemeSettingsArgs> { ThemeSettingsScreen(it.id) }
@@ -64116,7 +64127,7 @@ index 000000000..417816cee
 +
 +private fun File.sidecars(): List<File> = listOf("-journal", "-wal", "-shm").map { File(path + it) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt
-index c8f5b4cbd..d9f49a13c 100644
+index c8f5b4cbd..b809db249 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepository.kt
 @@ -11,0 +12 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
@@ -64130,16 +64141,27 @@ index c8f5b4cbd..d9f49a13c 100644
 @@ -42 +44 @@ interface AddressBookRepository {
 -    fun saveContact(
 +    suspend fun saveContact(
-@@ -54 +56 @@ interface AddressBookRepository {
+@@ -45,0 +48 @@ interface AddressBookRepository {
++        canWrite: () -> Boolean = { true },
+@@ -54 +57 @@ interface AddressBookRepository {
 -    fun updateContact(
 +    suspend fun updateContact(
-@@ -61 +63 @@ interface AddressBookRepository {
+@@ -58,0 +62 @@ interface AddressBookRepository {
++        canWrite: () -> Boolean = { true },
+@@ -61 +65 @@ interface AddressBookRepository {
 -    fun deleteContact(contact: EnhancedABContact)
-+    suspend fun deleteContact(contact: EnhancedABContact)
-@@ -65 +67 @@ interface AddressBookRepository {
++    suspend fun deleteContact(contact: EnhancedABContact, canWrite: () -> Boolean = { true })
+@@ -65 +69 @@ interface AddressBookRepository {
 -    fun delete()
 +    suspend fun delete()
-@@ -90,0 +93,14 @@ data class EnhancedABContact(
+@@ -74,0 +79,6 @@ class GiftCardContactNotAllowedException : IllegalArgumentException("A gift card
++internal class ContactMutationExpired : IllegalStateException("The contact action has ended")
++
++private fun requireContactMutation(canWrite: () -> Boolean) {
++    if (!canWrite()) throw ContactMutationExpired()
++}
++
+@@ -90,0 +101,14 @@ data class EnhancedABContact(
 +internal sealed interface AddressBookContactRead {
 +    data object Unknown : AddressBookContactRead
 +    data class Known(val contact: EnhancedABContact?) : AddressBookContactRead
@@ -64154,11 +64176,11 @@ index c8f5b4cbd..d9f49a13c 100644
 +        .onStart { emit(AddressBookContactRead.Unknown) }
 +        .distinctUntilChanged()
 +
-@@ -96 +112,2 @@ class AddressBookRepositoryImpl(
+@@ -96 +120,2 @@ class AddressBookRepositoryImpl(
 -    private val blockchainProvider: BlockchainProvider
 +    private val blockchainProvider: BlockchainProvider,
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
-@@ -108 +125,6 @@ class AddressBookRepositoryImpl(
+@@ -108 +133,6 @@ class AddressBookRepositoryImpl(
 -            .map { getAddressBookKey(it ?: return@map null) }
 +            .combine(walletWriteAccess.version) { account, _ -> account }
 +            .map { account ->
@@ -64166,19 +64188,31 @@ index c8f5b4cbd..d9f49a13c 100644
 +                val key = getAddressBookKey(account ?: return@map null, token)
 +                walletWriteAccess.write(token) { addressBookDataSource.observe(key) }
 +            }
-@@ -110 +132 @@ class AddressBookRepositoryImpl(
+@@ -110 +140 @@ class AddressBookRepositoryImpl(
 -            .flatMapLatest { if (it == null) flowOf(null) else addressBookDataSource.observe(it) }
 +            .flatMapLatest { it ?: flowOf(null) }
-@@ -131 +153 @@ class AddressBookRepositoryImpl(
+@@ -131 +161 @@ class AddressBookRepositoryImpl(
 -    override fun saveContact(
 +    override suspend fun saveContact(
-@@ -148 +170 @@ class AddressBookRepositoryImpl(
+@@ -134,0 +165 @@ class AddressBookRepositoryImpl(
++        canWrite: () -> Boolean,
+@@ -137 +168 @@ class AddressBookRepositoryImpl(
+-        updateAB {
++        updateAB(canWrite) {
+@@ -148 +179 @@ class AddressBookRepositoryImpl(
 -    override fun updateContact(
 +    override suspend fun updateContact(
-@@ -166 +188 @@ class AddressBookRepositoryImpl(
+@@ -152,0 +184 @@ class AddressBookRepositoryImpl(
++        canWrite: () -> Boolean,
+@@ -155 +187 @@ class AddressBookRepositoryImpl(
+-        updateAB {
++        updateAB(canWrite) {
+@@ -166,2 +198,2 @@ class AddressBookRepositoryImpl(
 -    override fun deleteContact(contact: EnhancedABContact) =
-+    override suspend fun deleteContact(contact: EnhancedABContact) =
-@@ -181,12 +203,3 @@ class AddressBookRepositoryImpl(
+-        updateAB {
++    override suspend fun deleteContact(contact: EnhancedABContact, canWrite: () -> Boolean) =
++        updateAB(canWrite) {
+@@ -181,12 +213,3 @@ class AddressBookRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    override fun delete() {
 -        scope.launch {
@@ -64194,7 +64228,7 @@ index c8f5b4cbd..d9f49a13c 100644
 +    override suspend fun delete() {
 +        mutex.withLock {
 +            addressBookDataSource.deleteAll()
-@@ -196,12 +209,8 @@ class AddressBookRepositoryImpl(
+@@ -196,12 +219,11 @@ class AddressBookRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    private fun updateAB(block: suspend (AddressBookKey) -> Unit) {
 -        scope.launch {
@@ -64207,20 +64241,28 @@ index c8f5b4cbd..d9f49a13c 100644
 -                    Twig.error(e) { "Unable to update Address Book" }
 -                }
 -            }
-+    private suspend fun updateAB(block: suspend (AddressBookKey) -> Unit) {
++    private suspend fun updateAB(canWrite: () -> Boolean, block: suspend (AddressBookKey) -> Unit) {
 +        val token = walletWriteAccess.token()
++        requireContactMutation(canWrite)
 +        val selectedAccount = accountDataSource.getZashiAccount()
-+        val key = getAddressBookKey(selectedAccount, token)
++        requireContactMutation(canWrite)
++        val key = getAddressBookKey(selectedAccount, token, canWrite)
 +        mutex.withLock {
 +            checkNotNull(walletWriteAccess.write(token) {
++                requireContactMutation(canWrite)
 +                block(key)
 +            }) { "Wallet changed before the contact could be saved" }
-@@ -211 +220 @@ class AddressBookRepositoryImpl(
+@@ -211 +233,5 @@ class AddressBookRepositoryImpl(
 -    private suspend fun getAddressBookKey(zashiAccount: ZodlAccount): AddressBookKey {
-+    private suspend fun getAddressBookKey(zashiAccount: ZodlAccount, token: Long): AddressBookKey {
-@@ -224 +233,3 @@ class AddressBookRepositoryImpl(
++    private suspend fun getAddressBookKey(
++        zashiAccount: ZodlAccount,
++        token: Long,
++        canWrite: () -> Boolean = { true },
++    ): AddressBookKey {
+@@ -224 +250,4 @@ class AddressBookRepositoryImpl(
 -            addressBookKeyStorageProvider.storeAddressBookKey(newKey)
 +            checkNotNull(walletWriteAccess.write(token) {
++                requireContactMutation(canWrite)
 +                addressBookKeyStorageProvider.storeAddressBookKey(newKey)
 +            }) { "Wallet changed before its contact key could be saved" }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepository.kt
@@ -68477,6 +68519,37 @@ index 3b293edcc..a688f34d2 100644
 +            val current = clipboard.primaryClip?.plainTextIdentity()
 +            if (current != null && ownership.matches(current)) {
 +                clearRecoveryClipboard(clipboard)
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ContactMutationAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ContactMutationAccess.kt
+new file mode 100644
+index 000000000..fc9e0d6f1
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ContactMutationAccess.kt
+@@ -0,0 +1,25 @@
++package co.electriccoin.zcash.ui.common.usecase
++
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureWalletScreenAction
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.stageResultFrom
++
++class ContactMutationAccess(
++    private val navigation: NavigationRouter,
++    private val appAccess: AppAccessSession,
++    private val walletWriteAccess: WalletWriteAccess,
++) {
++    internal fun capture(sourceEntryId: String?): ContactMutation? {
++        val visit = navigation.captureWalletScreenAction(sourceEntryId, appAccess) ?: return null
++        val wallet = walletWriteAccess.token()
++        val permits = { visit() && walletWriteAccess.permits(wallet) }
++        return ContactMutation(permits) {
++            navigation.stageResultFrom(sourceEntryId, permits) { NavigationCommand.Back }
++        }.takeIf { permits() }
++    }
++}
++
++internal class ContactMutation(val permits: () -> Boolean, val closeSource: () -> Unit)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyRecoveryToClipboardUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/CopyRecoveryToClipboardUseCase.kt
 new file mode 100644
 index 000000000..4462ef3ee
@@ -69085,16 +69158,21 @@ index 01bc0c9c1..4e414973b 100644
 @@ -68,0 +45 @@ class CreateProposalUseCase(
 +        return copy(amount = amount, memo = if (supportsMemo) memo else Memo(""))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteABContactUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteABContactUseCase.kt
-index b174f50af..f307a8a7e 100644
+index b174f50af..a967dd68e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteABContactUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteABContactUseCase.kt
-@@ -11,4 +11,2 @@ class DeleteABContactUseCase(
+@@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
+-import co.electriccoin.zcash.ui.NavigationRouter
+@@ -9 +8 @@ class DeleteABContactUseCase(
+-    private val navigationRouter: NavigationRouter
++    private val contactAccess: ContactMutationAccess,
+@@ -11,3 +10,3 @@ class DeleteABContactUseCase(
 -    operator fun invoke(contact: EnhancedABContact) {
 -        addressBookRepository.deleteContact(contact)
 -        navigationRouter.back()
--    }
-+    suspend operator fun invoke(contact: EnhancedABContact): ABContactSaveResult =
-+        persistABContact(navigationRouter) { addressBookRepository.deleteContact(contact) }
++    suspend operator fun invoke(contact: EnhancedABContact, sourceEntryId: String? = null): ABContactSaveResult {
++        val mutation = contactAccess.capture(sourceEntryId) ?: return ABContactSaveResult.ActionEnded
++        return persistABContact(mutation) { addressBookRepository.deleteContact(contact, mutation.permits) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCase.kt
 new file mode 100644
 index 000000000..674c872a8
@@ -74453,33 +74531,40 @@ index 000000000..d376fec03
 +    )
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
-index 30515d3df..4d5f08186 100644
+index 30515d3df..ce2ef44e2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
-@@ -3,0 +4,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -3 +3,5 @@ package co.electriccoin.zcash.ui.common.usecase
+-import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.datasource.ConflictingContactException
 +import co.electriccoin.zcash.ui.common.datasource.ConflictingContactField
 +import co.electriccoin.zcash.ui.common.model.AddressBookContact
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
-@@ -16,0 +22 @@ class SaveABContactUseCase(
+@@ -4,0 +9 @@ import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
++import co.electriccoin.zcash.ui.common.repository.ContactMutationExpired
+@@ -16 +21,2 @@ class SaveABContactUseCase(
+-    private val navigationRouter: NavigationRouter,
++    private val contactAccess: ContactMutationAccess,
 +    private val synchronizerProvider: SynchronizerProvider,
 @@ -18 +24 @@ class SaveABContactUseCase(
 -    operator fun invoke(
 +    suspend operator fun invoke(
-@@ -22,5 +28,6 @@ class SaveABContactUseCase(
--    ): ABContactSaveResult {
+@@ -21,0 +28 @@ class SaveABContactUseCase(
++        sourceEntryId: String? = null,
+@@ -23,4 +30,4 @@ class SaveABContactUseCase(
 -        if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ABContactSaveResult.GiftCardLinkRefused
 -        addressBookRepository.saveContact(name = name, address = address, chain = chain)
 -        navigationRouter.back()
 -        return ABContactSaveResult.Saved
-+    ): ABContactSaveResult = submitContact(
-+        draft = ContactDraft(name, address, chain),
-+        synchronizerProvider = synchronizerProvider,
-+        navigationRouter = navigationRouter,
-+    ) { accepted ->
-+        addressBookRepository.saveContact(name = accepted.name, address = accepted.address, chain = accepted.chain)
-@@ -31,0 +39,10 @@ sealed interface ABContactSaveResult {
++        val mutation = contactAccess.capture(sourceEntryId) ?: return ABContactSaveResult.ActionEnded
++        return submitContact(ContactDraft(name, address, chain), synchronizerProvider, mutation) { accepted ->
++            addressBookRepository.saveContact(accepted.name, accepted.address, accepted.chain, mutation.permits)
++        }
+@@ -32 +39,13 @@ sealed interface ABContactSaveResult {
+-    /** The contact was saved, and the screen was left. */
++    data object ActionEnded : ABContactSaveResult
++
 +    data object InvalidAddress : ABContactSaveResult
 +
 +    data object InvalidName : ABContactSaveResult
@@ -74490,14 +74575,15 @@ index 30515d3df..4d5f08186 100644
 +
 +    data object DuplicateAddress : ABContactSaveResult
 +
-@@ -40,0 +58,53 @@ sealed interface ABContactSaveResult {
++    /** The contact was saved. The originating screen may close while it still owns the action. */
+@@ -40,0 +60,58 @@ sealed interface ABContactSaveResult {
 +
 +internal data class ContactDraft(val name: String, val address: String, val chain: String?)
 +
 +internal suspend fun submitContact(
 +    draft: ContactDraft,
 +    synchronizerProvider: SynchronizerProvider,
-+    navigationRouter: NavigationRouter,
++    mutation: ContactMutation,
 +    original: AddressBookContact? = null,
 +    persist: suspend (ContactDraft) -> Unit,
 +): ABContactSaveResult {
@@ -74508,20 +74594,22 @@ index 30515d3df..4d5f08186 100644
 +        name.length !in 1..CONTACT_NAME_MAX_LENGTH -> ABContactSaveResult.InvalidName
 +        address.isEmpty() -> ABContactSaveResult.InvalidAddress
 +        else -> {
-+            runCatchingRecoverable {
++            val validation = runCatchingRecoverable {
 +                if (draft.chain == null) {
 +                    address.takeUnless { synchronizerProvider.getSynchronizer().validateAddress(it).isNotValid }
 +                } else {
 +                    synchronizerProvider.validatedSwapContactAddress(address, draft.chain)
 +                }
-+            }.fold(
++            }
++            if (!mutation.permits()) return ABContactSaveResult.ActionEnded
++            validation.fold(
 +                onSuccess = { checked ->
 +                    if (checked == null) {
 +                        ABContactSaveResult.InvalidAddress
 +                    } else {
 +                        val keepsOriginal = original != null && original.address == address &&
 +                            original.chain.equals(draft.chain, ignoreCase = true)
-+                        persistABContact(navigationRouter) {
++                        persistABContact(mutation) {
 +                            persist(draft.copy(name = name, address = if (keepsOriginal) address else checked))
 +                        }
 +                    }
@@ -74532,18 +74620,21 @@ index 30515d3df..4d5f08186 100644
 +    }
 +}
 +
-+internal inline fun persistABContact(navigationRouter: NavigationRouter, persist: () -> Unit): ABContactSaveResult =
-+    when (val failure = runCatchingRecoverable(persist).exceptionOrNull()) {
++internal inline fun persistABContact(mutation: ContactMutation, persist: () -> Unit): ABContactSaveResult {
++    if (!mutation.permits()) return ABContactSaveResult.ActionEnded
++    return when (val failure = runCatchingRecoverable(persist).exceptionOrNull()) {
 +        null -> {
-+            navigationRouter.back()
++            mutation.closeSource()
 +            ABContactSaveResult.Saved
 +        }
++        is ContactMutationExpired -> ABContactSaveResult.ActionEnded
 +        is ConflictingContactException -> when (failure.field) {
 +            ConflictingContactField.NAME -> ABContactSaveResult.DuplicateName
 +            ConflictingContactField.ADDRESS -> ABContactSaveResult.DuplicateAddress
 +        }
 +        else -> ABContactSaveResult.StorageFailure
 +    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveORSwapUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveORSwapUseCase.kt
 index 548d25575..9fdfef2f1 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveORSwapUseCase.kt
@@ -75967,38 +76058,32 @@ index 43f1b5a78..04a083f19 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateABContactUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateABContactUseCase.kt
-index 4003797c4..3917e1d1a 100644
+index 4003797c4..bc848b22a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateABContactUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateABContactUseCase.kt
-@@ -3,0 +4 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -3 +3 @@ package co.electriccoin.zcash.ui.common.usecase
+-import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-@@ -6 +6,0 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+@@ -6 +5,0 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 -import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
-@@ -17 +17,2 @@ class UpdateABContactUseCase(
+@@ -17 +16,2 @@ class UpdateABContactUseCase(
 -    private val navigationRouter: NavigationRouter
-+    private val navigationRouter: NavigationRouter,
++    private val contactAccess: ContactMutationAccess,
 +    private val synchronizerProvider: SynchronizerProvider,
-@@ -19 +20 @@ class UpdateABContactUseCase(
+@@ -19 +19 @@ class UpdateABContactUseCase(
 -    operator fun invoke(
 +    suspend operator fun invoke(
-@@ -24,5 +25,12 @@ class UpdateABContactUseCase(
--    ): ABContactSaveResult {
+@@ -23,0 +24 @@ class UpdateABContactUseCase(
++        sourceEntryId: String? = null,
+@@ -25,4 +26,4 @@ class UpdateABContactUseCase(
 -        if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ABContactSaveResult.GiftCardLinkRefused
 -        addressBookRepository.updateContact(contact = contact, name = name, address = address, chain = chain)
 -        navigationRouter.back()
 -        return ABContactSaveResult.Saved
-+    ): ABContactSaveResult = submitContact(
-+        draft = ContactDraft(name, address, chain),
-+        synchronizerProvider = synchronizerProvider,
-+        navigationRouter = navigationRouter,
-+        original = contact.contact,
-+    ) { accepted ->
-+        addressBookRepository.updateContact(
-+            contact = contact,
-+            name = accepted.name,
-+            address = accepted.address,
-+            chain = accepted.chain,
-+        )
++        val mutation = contactAccess.capture(sourceEntryId) ?: return ABContactSaveResult.ActionEnded
++        return submitContact(ContactDraft(name, address, chain), synchronizerProvider, mutation, contact.contact) {
++            addressBookRepository.updateContact(contact, it.name, it.address, it.chain, mutation.permits)
++        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateSwapActivityMetadataUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateSwapActivityMetadataUseCase.kt
 index 3b8538391..20d99a4cb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateSwapActivityMetadataUseCase.kt
@@ -79315,13 +79400,26 @@ index 0370ddaff..0ad70d173 100644
 +            )
 +            Spacer(8.dp)
 +        }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactScreen.kt
+index 6dee8189b..52779c64c 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactScreen.kt
+@@ -18,2 +18,2 @@ import org.koin.core.parameter.parametersOf
+-internal fun AddGenericABContactScreen(args: AddGenericABContactArgs) {
+-    val vm = koinViewModel<AddGenericABContactVM> { parametersOf(args) }
++internal fun AddGenericABContactScreen(args: AddGenericABContactArgs, sourceEntryId: String) {
++    val vm = koinViewModel<AddGenericABContactVM> { parametersOf(args, sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactVM.kt
-index 674a344a8..b304a8b28 100644
+index 674a344a8..55887c718 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactVM.kt
-@@ -29 +28,0 @@ import kotlinx.coroutines.flow.mapLatest
+@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
+@@ -29 +29,0 @@ import kotlinx.coroutines.flow.mapLatest
 -import kotlinx.coroutines.flow.onEach
-@@ -55,7 +54,10 @@ class AddGenericABContactVM(
+@@ -42,0 +43 @@ class AddGenericABContactVM(
++    private val sourceEntryId: String? = null,
+@@ -55,7 +56,10 @@ class AddGenericABContactVM(
 -            .map {
 -                if (it.isEmpty()) null else validateZashiABContactAddress(it)
 -            }.onEach {
@@ -79339,52 +79437,94 @@ index 674a344a8..b304a8b28 100644
 +                    } else if (selectedBlockchain.value == zcashBlockchain) {
 +                        selectedBlockchain.update { null }
 +                    }
-@@ -62,0 +65 @@ class AddGenericABContactVM(
+@@ -62,0 +67 @@ class AddGenericABContactVM(
 +                result.takeIf { contactAddress.value == address }
-@@ -176 +179,2 @@ class AddGenericABContactVM(
+@@ -116,11 +121,10 @@ class AddGenericABContactVM(
+-        selectedBlockchain
+-            .map {
+-                PickerState(
+-                    bigIcon = it?.chainIcon,
+-                    smallIcon = null,
+-                    text = it?.chainName,
+-                    placeholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_select),
+-                    isEnabled = it != zcashBlockchain,
+-                    onClick = ::onBlockchainClick
+-                )
+-            }
++        combine(selectedBlockchain, isSavingContact) { blockchain, isSaving ->
++            PickerState(
++                bigIcon = blockchain?.chainIcon,
++                smallIcon = null,
++                text = blockchain?.chainName,
++                placeholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_select),
++                isEnabled = !isSaving && blockchain != zcashBlockchain,
++                onClick = ::onBlockchainClick
++            )
++        }
+@@ -176 +180,2 @@ class AddGenericABContactVM(
 -        ) { address, name, isSavingContact ->
 +            selectedBlockchain,
 +        ) { address, name, isSavingContact, blockchain ->
-@@ -180 +184 @@ class AddGenericABContactVM(
+@@ -180 +185 @@ class AddGenericABContactVM(
 -                    address.error == null &&
 +                    blockchain != null && address.error == null &&
-@@ -183 +187 @@ class AddGenericABContactVM(
+@@ -183 +188 @@ class AddGenericABContactVM(
 -                        contactName.value.isNotEmpty(),
 +                        contactName.value.isNotBlank(),
-@@ -196 +200,2 @@ class AddGenericABContactVM(
+@@ -196 +201,2 @@ class AddGenericABContactVM(
 -        ) { address, name, saveButton, picker ->
 +            refusedGiftCardLink.storageError,
 +        ) { address, name, saveButton, picker, storageError ->
-@@ -204,0 +210 @@ class AddGenericABContactVM(
+@@ -204,0 +211 @@ class AddGenericABContactVM(
 +                operationError = storageError,
-@@ -221 +227,3 @@ class AddGenericABContactVM(
+@@ -214,0 +222 @@ class AddGenericABContactVM(
++            if (isSavingContact.value) return@launch
+@@ -221 +229,3 @@ class AddGenericABContactVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
-+        if (!isSavingContact.value) navigationRouter.back()
++        if (!isSavingContact.value) navigationRouter.backFrom(sourceEntryId)
 +    }
-@@ -227,0 +236 @@ class AddGenericABContactVM(
+@@ -227,0 +238 @@ class AddGenericABContactVM(
 +            val blockchain = selectedBlockchain.value ?: return@launch
-@@ -234 +243 @@ class AddGenericABContactVM(
+@@ -234 +245,2 @@ class AddGenericABContactVM(
 -                    chain = selectedBlockchain.value?.takeIf { it != zcashBlockchain }?.chainTicker
-+                    chain = blockchain.takeIf { it != zcashBlockchain }?.chainTicker
++                    chain = blockchain.takeIf { it != zcashBlockchain }?.chainTicker,
++                    sourceEntryId = sourceEntryId,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactScreen.kt
+index 293729c87..318f04079 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactScreen.kt
+@@ -18,2 +18,2 @@ import org.koin.core.parameter.parametersOf
+-internal fun AddZashiABContactScreen(args: AddZashiABContactArgs) {
+-    val viewModel = koinViewModel<AddZashiABContactVM> { parametersOf(args) }
++internal fun AddZashiABContactScreen(args: AddZashiABContactArgs, sourceEntryId: String) {
++    val viewModel = koinViewModel<AddZashiABContactVM> { parametersOf(args, sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactVM.kt
-index ababc69ea..71672247c 100644
+index ababc69ea..bd997fab2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactVM.kt
-@@ -128 +128 @@ class AddZashiABContactVM(
+@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
+@@ -32,0 +34 @@ class AddZashiABContactVM(
++    private val sourceEntryId: String? = null,
+@@ -128 +130 @@ class AddZashiABContactVM(
 -                        contactName.value.isNotEmpty(),
 +                        contactName.value.isNotBlank(),
-@@ -136 +136,2 @@ class AddZashiABContactVM(
+@@ -136 +138,2 @@ class AddZashiABContactVM(
 -        combine(contactAddressState, contactNameState, saveButtonState) { address, name, saveButton ->
 +        combine(contactAddressState, contactNameState, saveButtonState, refusedGiftCardLink.storageError) {
 +            address, name, saveButton, storageError ->
-@@ -144,0 +146 @@ class AddZashiABContactVM(
+@@ -144,0 +148 @@ class AddZashiABContactVM(
 +                operationError = storageError,
-@@ -153 +155,3 @@ class AddZashiABContactVM(
+@@ -153 +157,3 @@ class AddZashiABContactVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
-+        if (!isSavingContact.value) navigationRouter.back()
++        if (!isSavingContact.value) navigationRouter.backFrom(sourceEntryId)
 +    }
+@@ -164 +170,2 @@ class AddZashiABContactVM(
+-                    chain = null
++                    chain = null,
++                    sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/RefusedGiftCardLinkAddress.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/RefusedGiftCardLinkAddress.kt
 index 1546d8815..16b946c13 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/RefusedGiftCardLinkAddress.kt
@@ -79403,12 +79543,14 @@ index 1546d8815..16b946c13 100644
 +            else -> null
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactScreen.kt
-index f4e6f63b7..df4a8cd63 100644
+index f4e6f63b7..abc8e79b7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactScreen.kt
-@@ -15 +15 @@ import org.koin.core.parameter.parametersOf
+@@ -15,2 +15,2 @@ import org.koin.core.parameter.parametersOf
 -internal fun UpdateGenericABContactScreen(args: UpdateGenericABContactArgs) {
-+internal fun UpdateGenericABContactScreen(args: UpdateABContactTarget) {
+-    val viewModel = koinViewModel<UpdateGenericABContactVM> { parametersOf(args) }
++internal fun UpdateGenericABContactScreen(args: UpdateABContactTarget, sourceEntryId: String) {
++    val viewModel = koinViewModel<UpdateGenericABContactVM> { parametersOf(args, sourceEntryId) }
 @@ -29,2 +29,7 @@ data class UpdateGenericABContactArgs(
 -    val chain: String?
 -)
@@ -79420,16 +79562,44 @@ index f4e6f63b7..df4a8cd63 100644
 +
 +sealed interface UpdateABContactTarget
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
-index cf8c8cf1c..de975a360 100644
+index cf8c8cf1c..1236a5542 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
-@@ -11,0 +12 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
+@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
+@@ -11,0 +13 @@ import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 +import co.electriccoin.zcash.ui.common.usecase.ABContactSaveResult
+@@ -32 +33,0 @@ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.map
 @@ -39 +40 @@ class UpdateGenericABContactVM(
 -    private val args: UpdateGenericABContactArgs,
 +    private val args: UpdateABContactTarget,
-@@ -58 +58,0 @@ class UpdateGenericABContactVM(
+@@ -47,0 +49 @@ class UpdateGenericABContactVM(
++    private val sourceEntryId: String? = null,
+@@ -58 +59,0 @@ class UpdateGenericABContactVM(
 -    private val isLoadingContact = MutableStateFlow(true)
+@@ -66,11 +67,10 @@ class UpdateGenericABContactVM(
+-        selectedBlockchain
+-            .map {
+-                PickerState(
+-                    bigIcon = it?.chainIcon,
+-                    smallIcon = null,
+-                    text = it?.chainName,
+-                    isEnabled = it != zcashBlockchain,
+-                    placeholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_select),
+-                    onClick = ::onBlockchainClick
+-                )
+-            }
++        combine(selectedBlockchain, isUpdatingContact, isDeletingContact) { blockchain, isUpdating, isDeleting ->
++            PickerState(
++                bigIcon = blockchain?.chainIcon,
++                smallIcon = null,
++                text = blockchain?.chainName,
++                isEnabled = !isUpdating && !isDeleting && blockchain != zcashBlockchain,
++                placeholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_select),
++                onClick = ::onBlockchainClick
++            )
++        }
 @@ -96 +96,2 @@ class UpdateGenericABContactVM(
 -            selectedBlockchain
 +            selectedBlockchain,
@@ -79504,7 +79674,7 @@ index cf8c8cf1c..de975a360 100644
 @@ -272 +296,3 @@ class UpdateGenericABContactVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
-+        if (!isUpdatingContact.value && !isDeletingContact.value) navigationRouter.back()
++        if (!isUpdatingContact.value && !isDeletingContact.value) navigationRouter.backFrom(sourceEntryId)
 +    }
 @@ -280,0 +307,5 @@ class UpdateGenericABContactVM(
 +                val chain = if (original.contact.chain.equals(selectedBlockchain.chainTicker, ignoreCase = true)) {
@@ -79512,20 +79682,23 @@ index cf8c8cf1c..de975a360 100644
 +                } else {
 +                    selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
 +                }
-@@ -286 +317 @@ class UpdateGenericABContactVM(
+@@ -286 +317,2 @@ class UpdateGenericABContactVM(
 -                        chain = selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
 +                        chain = chain,
-@@ -293,0 +325 @@ class UpdateGenericABContactVM(
++                        sourceEntryId = sourceEntryId,
+@@ -293,0 +326 @@ class UpdateGenericABContactVM(
 +        if (originalContact.value == null) return
-@@ -322 +354,7 @@ class UpdateGenericABContactVM(
+@@ -322 +355,7 @@ class UpdateGenericABContactVM(
 -                deleteContact(it)
-+                val result = deleteContact(it)
++                val result = deleteContact(it, sourceEntryId)
 +                refusedGiftCardLink.storageError.value =
 +                    if (result == ABContactSaveResult.StorageFailure) {
 +                        stringRes(R.string.contact_error_deleteFailed)
 +                    } else {
 +                        null
 +                    }
+@@ -332,0 +372 @@ class UpdateGenericABContactVM(
++            if (isUpdatingContact.value || isDeletingContact.value) return@launch
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetProgressStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetProgressStore.kt
 new file mode 100644
 index 000000000..9482b4616
@@ -91361,29 +91534,39 @@ index d7080a80c..48568ef76 100644
 +        } else {
 +            zecUsdPrice.divide(assetUsdPrice, MathContext.DECIMAL128)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt
-index b3aed2335..860b74202 100644
+index b3aed2335..8685e334b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt
+@@ -19,2 +19,2 @@ import org.koin.core.parameter.parametersOf
+-internal fun AddSwapABContactScreen(args: AddSwapABContactArgs) {
+-    val vm = koinViewModel<AddSwapABContactVM> { parametersOf(args) }
++internal fun AddSwapABContactScreen(args: AddSwapABContactArgs, sourceEntryId: String) {
++    val vm = koinViewModel<AddSwapABContactVM> { parametersOf(args, sourceEntryId) }
 @@ -43 +43,2 @@ data class AddSwapABContactArgs(
 -    val address: String?
 +    val address: String?,
 +    val network: String? = null
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactVM.kt
-index d615a4199..584530707 100644
+index d615a4199..a6483eb87 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactVM.kt
-@@ -8,0 +9 @@ import co.electriccoin.zcash.ui.R
+@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.backFrom
+@@ -8,0 +10 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
-@@ -9,0 +11 @@ import co.electriccoin.zcash.ui.common.model.SwapBlockchain
+@@ -9,0 +12 @@ import co.electriccoin.zcash.ui.common.model.SwapBlockchain
 +import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
+@@ -27 +29,0 @@ import kotlinx.coroutines.flow.combine
+-import kotlinx.coroutines.flow.map
 @@ -34 +36 @@ class AddSwapABContactVM(
 -    args: AddSwapABContactArgs,
 +    private val args: AddSwapABContactArgs,
-@@ -39 +41,2 @@ class AddSwapABContactVM(
+@@ -39 +41,3 @@ class AddSwapABContactVM(
 -    private val navigateToSelectSwapBlockchain: NavigateToSelectSwapBlockchainUseCase
 +    private val navigateToSelectSwapBlockchain: NavigateToSelectSwapBlockchainUseCase,
-+    simpleSwapAssetProvider: SimpleSwapAssetProvider
-@@ -43 +46,6 @@ class AddSwapABContactVM(
++    simpleSwapAssetProvider: SimpleSwapAssetProvider,
++    private val sourceEntryId: String? = null,
+@@ -43 +47,6 @@ class AddSwapABContactVM(
 -    private val selectedBlockchain = MutableStateFlow<SwapBlockchain?>(null)
 +    private val selectedBlockchain =
 +        MutableStateFlow<SwapBlockchain?>(
@@ -91391,8 +91574,27 @@ index d615a4199..584530707 100644
 +                args.network != null && args.network.equals(it.chainTicker, ignoreCase = true)
 +            }?.blockchain
 +        )
-@@ -55,0 +64 @@ class AddSwapABContactVM(
-+                    isEnabled = args.network == null,
+@@ -49,10 +58,10 @@ class AddSwapABContactVM(
+-        selectedBlockchain
+-            .map {
+-                PickerState(
+-                    bigIcon = it?.chainIcon,
+-                    smallIcon = null,
+-                    text = it?.chainName,
+-                    placeholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_select),
+-                    onClick = ::onBlockchainClick
+-                )
+-            }
++        combine(selectedBlockchain, isSavingContact) { blockchain, isSaving ->
++            PickerState(
++                bigIcon = blockchain?.chainIcon,
++                smallIcon = null,
++                text = blockchain?.chainName,
++                placeholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_select),
++                isEnabled = args.network == null && !isSaving,
++                onClick = ::onBlockchainClick
++            )
++        }
 @@ -62 +71,3 @@ class AddSwapABContactVM(
 -            if (address.isEmpty()) {
 +            if (address.isEmpty() ||
@@ -91407,26 +91609,29 @@ index d615a4199..584530707 100644
 +        ) { address, name, saveButton, picker, storageError ->
 @@ -171,0 +184 @@ class AddSwapABContactVM(
 +                operationError = storageError,
-@@ -183 +196,3 @@ class AddSwapABContactVM(
+@@ -181,0 +195 @@ class AddSwapABContactVM(
++            if (isSavingContact.value) return@launch
+@@ -183 +197,3 @@ class AddSwapABContactVM(
 -            if (result != null) {
 +            if (result != null &&
 +                (args.network == null || args.network.equals(result.chainTicker, ignoreCase = true))
 +            ) {
-@@ -188 +203,3 @@ class AddSwapABContactVM(
+@@ -188 +204,3 @@ class AddSwapABContactVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
-+        if (!isSavingContact.value) navigationRouter.back()
++        if (!isSavingContact.value) navigationRouter.backFrom(sourceEntryId)
 +    }
-@@ -194,0 +212,6 @@ class AddSwapABContactVM(
+@@ -194,0 +213,6 @@ class AddSwapABContactVM(
 +            val blockchain = selectedBlockchain.value ?: return@launch
 +            if (args.network != null &&
 +                !args.network.equals(blockchain.chainTicker, ignoreCase = true)
 +            ) {
 +                return@launch
 +            }
-@@ -201 +224 @@ class AddSwapABContactVM(
+@@ -201 +225,2 @@ class AddSwapABContactVM(
 -                    chain = selectedBlockchain.value?.chainTicker
-+                    chain = blockchain.chainTicker
++                    chain = blockchain.chainTicker,
++                    sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientScreen.kt
 index 8458fbd36..2cbec02a7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientScreen.kt
@@ -116101,12 +116306,23 @@ index 000000000..d5acc9fce
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepositoryGiftCardGuardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepositoryGiftCardGuardTest.kt
-index dd9e18236..5d8637365 100644
+index dd9e18236..eccbb1b11 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepositoryGiftCardGuardTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/AddressBookRepositoryGiftCardGuardTest.kt
-@@ -13,0 +14 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -5,0 +6 @@ import co.electriccoin.zcash.ui.common.model.AddressBookContact
++import co.electriccoin.zcash.ui.common.model.ZodlAccount
+@@ -9,0 +11 @@ import io.mockk.Called
++import io.mockk.coEvery
+@@ -12,0 +15,3 @@ import io.mockk.verify
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
+@@ -13,0 +19,2 @@ import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
-@@ -53,8 +54,9 @@ class AddressBookRepositoryGiftCardGuardTest {
+@@ -14,0 +22 @@ import kotlin.test.Test
++import kotlin.test.assertIs
+@@ -53,7 +61,12 @@ class AddressBookRepositoryGiftCardGuardTest {
 -    fun saveContactRefusesAGiftCardLink() {
 -        GiftCardSecretFixture.all.forEach { (name, link) ->
 -            val exception =
@@ -116114,7 +116330,6 @@ index dd9e18236..5d8637365 100644
 -                    repository.saveContact(name = "Card", address = link, chain = null)
 -                }
 -            assertFalse(exception.toString().contains(link), name)
--        }
 +    fun saveContactRefusesAGiftCardLink() =
 +        runTest {
 +            GiftCardSecretFixture.all.forEach { (name, link) ->
@@ -116124,22 +116339,14 @@ index dd9e18236..5d8637365 100644
 +                    }
 +                assertFalse(exception.toString().contains(link), name)
 +            }
-@@ -62,3 +64,3 @@ class AddressBookRepositoryGiftCardGuardTest {
++
++            verify { addressBookDataSource wasNot Called }
++            verify { addressBookKeyStorageProvider wasNot Called }
+@@ -62,3 +75,14 @@ class AddressBookRepositoryGiftCardGuardTest {
 -        verify { addressBookDataSource wasNot Called }
 -        verify { addressBookKeyStorageProvider wasNot Called }
 -    }
-+            verify { addressBookDataSource wasNot Called }
-+            verify { addressBookKeyStorageProvider wasNot Called }
-+        }
-@@ -67,8 +69,9 @@ class AddressBookRepositoryGiftCardGuardTest {
--    fun updateContactRefusesAGiftCardLink() {
--        GiftCardSecretFixture.all.forEach { (name, link) ->
--            val exception =
--                assertFailsWith<GiftCardContactNotAllowedException>(name) {
--                    repository.updateContact(contact = existing, name = "Card", address = link, chain = "btc")
--                }
--            assertFalse(exception.toString().contains(link), name)
--        }
++    @Test
 +    fun updateContactRefusesAGiftCardLink() =
 +        runTest {
 +            GiftCardSecretFixture.all.forEach { (name, link) ->
@@ -116149,13 +116356,33 @@ index dd9e18236..5d8637365 100644
 +                    }
 +                assertFalse(exception.toString().contains(link), name)
 +            }
-@@ -76,3 +79,3 @@ class AddressBookRepositoryGiftCardGuardTest {
--        verify { addressBookDataSource wasNot Called }
--        verify { addressBookKeyStorageProvider wasNot Called }
--    }
++
 +            verify { addressBookDataSource wasNot Called }
 +            verify { addressBookKeyStorageProvider wasNot Called }
 +        }
+@@ -65,0 +90 @@ class AddressBookRepositoryGiftCardGuardTest {
++    @OptIn(ExperimentalCoroutinesApi::class)
+@@ -67,7 +92,6 @@ class AddressBookRepositoryGiftCardGuardTest {
+-    fun updateContactRefusesAGiftCardLink() {
+-        GiftCardSecretFixture.all.forEach { (name, link) ->
+-            val exception =
+-                assertFailsWith<GiftCardContactNotAllowedException>(name) {
+-                    repository.updateContact(contact = existing, name = "Card", address = link, chain = "btc")
+-                }
+-            assertFalse(exception.toString().contains(link), name)
++    fun aDeferredAccountLookupCannotProceedWithAnExpiredContactAction() = runTest {
++        val account = CompletableDeferred<ZodlAccount>()
++        var permitsWrite = true
++        coEvery { accountDataSource.getZashiAccount() } coAnswers { account.await() }
++        val mutation = async {
++            runCatching { repository.saveContact("Alias", "synthetic", null) { permitsWrite } }
+@@ -74,0 +99,4 @@ class AddressBookRepositoryGiftCardGuardTest {
++        runCurrent()
++
++        permitsWrite = false
++        account.complete(mockk())
+@@ -75,0 +104 @@ class AddressBookRepositoryGiftCardGuardTest {
++        assertIs<ContactMutationExpired>(mutation.await().exceptionOrNull())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/ApplicationStateRepositoryTest.kt
 new file mode 100644
 index 000000000..bdce29468
@@ -121018,6 +121245,149 @@ index 000000000..94cd874b2
 +    }
 +
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ContactMutationOwnershipTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ContactMutationOwnershipTest.kt
+new file mode 100644
+index 000000000..36fa2c4e0
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ContactMutationOwnershipTest.kt
+@@ -0,0 +1,137 @@
++package co.electriccoin.zcash.ui.common.usecase
++
++import androidx.navigation.NavBackStackEntry
++import cash.z.ecc.android.sdk.Synchronizer
++import cash.z.ecc.android.sdk.type.AddressType
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
++import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.slot
++import io.mockk.verify
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.test.TestScope
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertIs
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class ContactMutationOwnershipTest {
++    @Test
++    fun saveCannotUseANewGrantAfterValidation() = runTest {
++        assertSaveAbandoned {
++            appAccess.lock()
++            appAccess.unlock()
++        }
++    }
++
++    @Test
++    fun validationFailureFromAnOldVisitIsDiscarded() = runTest {
++        assertSaveAbandoned(validationFailure = IllegalStateException("Synthetic SDK failure")) {
++            activeEntry.value = ActiveNavigationEntry("other", null)
++        }
++    }
++
++    @Test
++    fun saveCannotUseANewWalletAfterValidation() = runTest {
++        assertSaveAbandoned { walletWriteAccess.replaceWallet {} }
++    }
++
++    @Test
++    fun saveCannotUseANewVisitToTheSameEntryAfterValidation() = runTest {
++        assertSaveAbandoned { activeEntry.value = origin.copy(foregroundActivation = 1L) }
++    }
++
++    @Test
++    fun deleteCompletesWithoutClosingAnOverlayThatOpenedDuringTheWrite() = runTest {
++        val fixture = Fixture()
++        val entryClosed = CompletableDeferred<Unit>()
++        val contact = mockk<EnhancedABContact>()
++        coEvery { fixture.repository.deleteContact(contact, any()) } coAnswers { entryClosed.await() }
++
++        val deletion = async { fixture.delete(contact, fixture.origin.id) }
++        runCurrent()
++        coVerify(exactly = 1) { fixture.repository.deleteContact(contact, any()) }
++        fixture.activeEntry.value = ActiveNavigationEntry("other", null)
++        entryClosed.complete(Unit)
++
++        assertEquals(ABContactSaveResult.Saved, deletion.await())
++        verify(exactly = 0) { fixture.navigation.back() }
++        verify(exactly = 0) { fixture.navigation.custom(any()) }
++    }
++
++    @Test
++    fun successClosesOnlyTheOriginalVisitAndRechecksTheGrantAtDelivery() = runTest {
++        val fixture = Fixture()
++        val command = slot<(NavBackStackEntry?) -> NavigationCommand?>()
++        every { fixture.navigation.custom(capture(command)) } returns Unit
++
++        val result = fixture.save("Alias", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc", fixture.origin.id)
++
++        assertEquals(ABContactSaveResult.Saved, result)
++        val close = assertIs<NavigationCommand.ForEntry>(command.captured(null))
++        assertEquals(fixture.origin.id, close.sourceEntryId)
++        assertEquals(NavigationCommand.Back, close.buildCommand())
++        fixture.appAccess.lock()
++        fixture.appAccess.unlock()
++        assertFalse(close.isStillAllowed())
++        verify(exactly = 0) { fixture.navigation.back() }
++    }
++
++    private suspend fun TestScope.assertSaveAbandoned(
++        validationFailure: Exception? = null,
++        withdraw: suspend Fixture.() -> Unit,
++    ) {
++        val fixture = Fixture()
++        val validation = CompletableDeferred<AddressType>()
++        coEvery { fixture.synchronizer.validateAddress("synthetic") } coAnswers { validation.await() }
++        val save = async { fixture.save("Alias", "synthetic", null, fixture.origin.id) }
++        runCurrent()
++        coVerify(exactly = 1) { fixture.synchronizer.validateAddress("synthetic") }
++
++        fixture.withdraw()
++        if (validationFailure == null) {
++            validation.complete(AddressType.Unified)
++        } else {
++            validation.completeExceptionally(validationFailure)
++        }
++
++        assertEquals(ABContactSaveResult.ActionEnded, save.await())
++        coVerify(exactly = 0) { fixture.repository.saveContact(any(), any(), any(), any()) }
++        verify(exactly = 0) { fixture.navigation.back() }
++    }
++
++    private class Fixture {
++        val origin = ActiveNavigationEntry("contact", null)
++        val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(origin)
++        val navigation = mockk<NavigationRouter>(relaxed = true) {
++            every { activeEntry } returns this@Fixture.activeEntry
++            every { pendingNavigation } returns null
++        }
++        val appAccess = AppAccessSession().apply { unlock() }
++        val walletWriteAccess = WalletWriteAccess()
++        val repository = mockk<AddressBookRepository>(relaxed = true)
++        val synchronizer = mockk<Synchronizer>()
++        private val provider = mockk<SynchronizerProvider> {
++            coEvery { getSynchronizer() } returns this@Fixture.synchronizer
++        }
++        private val access = ContactMutationAccess(navigation, appAccess, walletWriteAccess)
++
++        val save = SaveABContactUseCase(repository, access, provider)
++        val delete = DeleteABContactUseCase(repository, access)
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateFlexaTransactionUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/CreateFlexaTransactionUseCaseTest.kt
 deleted file mode 100644
 index 0a57ab991..000000000
@@ -123748,17 +124118,24 @@ index f03b598db..d2ceb370e 100644
 +        wallet: WalletWriteAccess = WalletWriteAccess(),
 +    ) = GetVKUseCase(mockk<AccountDataSource> { every { allAccounts } returns accounts }, wallet)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt
-index b1db33a76..5bcdd8f9d 100644
+index b1db33a76..33662069e 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/GiftCardContactGuardTest.kt
-@@ -6,0 +7 @@ import co.electriccoin.zcash.ui.common.model.AddressBookContact
+@@ -6,0 +7,2 @@ import co.electriccoin.zcash.ui.common.model.AddressBookContact
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
-@@ -77,2 +78,31 @@ class GiftCardContactGuardTest {
+@@ -7,0 +10 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+@@ -46,0 +50,3 @@ class GiftCardContactGuardTest {
++    private val contactAccess = ContactMutationAccess(
++        navigationRouter, AppAccessSession().apply { unlock() }, WalletWriteAccess()
++    )
+@@ -77,2 +83,31 @@ class GiftCardContactGuardTest {
 -    fun saveRefusesAGiftCardLinkWithoutSavingOrNavigating() {
 -        val save = SaveABContactUseCase(addressBookRepository, navigationRouter)
 +    fun saveRefusesAGiftCardLinkWithoutSavingOrNavigating() =
 +        runTest {
-+            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
++            val save = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
 +
 +            GiftCardSecretFixture.all.forEach { (name, link) ->
 +                assertEquals(
@@ -123768,14 +124145,14 @@ index b1db33a76..5bcdd8f9d 100644
 +                )
 +                assertEquals(ABContactSaveResult.GiftCardLinkRefused, save("Card", link, "btc"), name)
 +            }
-+            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
++            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
 +            verify { navigationRouter wasNot Called }
 +        }
 +
 +    @Test
 +    fun updateRefusesAGiftCardLinkWithoutSavingOrNavigating() =
 +        runTest {
-+            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
++            val update = UpdateABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
 +
 +            GiftCardSecretFixture.all.forEach { (name, link) ->
 +                assertEquals(
@@ -123784,27 +124161,27 @@ index b1db33a76..5bcdd8f9d 100644
 +                    name
 +                )
 +            }
-+            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
++            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
 +            verify { navigationRouter wasNot Called }
 +        }
-@@ -80 +110,4 @@ class GiftCardContactGuardTest {
+@@ -80 +115,4 @@ class GiftCardContactGuardTest {
 -        GiftCardSecretFixture.all.forEach { (name, link) ->
 +    @Test
 +    fun ordinaryAddressesAreSavedAndUpdatedAsBefore() =
 +        runTest {
 +            coEvery { sdkSynchronizer.validateAddress("u1new") } returns AddressType.Unified
-@@ -82,3 +115,4 @@ class GiftCardContactGuardTest {
+@@ -82,3 +120,4 @@ class GiftCardContactGuardTest {
 -                ABContactSaveResult.GiftCardLinkRefused,
 -                save(name = "Card", address = link, chain = null),
 -                name
 +                ABContactSaveResult.Saved,
-+                SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)(
++                SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)(
 +                    name = "A", address = "u1new", chain = null
 +                )
-@@ -85,0 +120,33 @@ class GiftCardContactGuardTest {
+@@ -85,0 +125,33 @@ class GiftCardContactGuardTest {
 +            assertEquals(
 +                ABContactSaveResult.Saved,
-+                UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)(
++                UpdateABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)(
 +                    contact = existing,
 +                    name = "B",
 +                    address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
@@ -123812,9 +124189,9 @@ index b1db33a76..5bcdd8f9d 100644
 +                )
 +            )
 +
-+            coVerify(exactly = 1) { addressBookRepository.saveContact("A", "u1new", null) }
++            coVerify(exactly = 1) { addressBookRepository.saveContact("A", "u1new", null, any()) }
 +            coVerify(exactly = 1) {
-+                addressBookRepository.updateContact(existing, "B", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc")
++                addressBookRepository.updateContact(existing, "B", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc", any())
 +            }
 +            verify(exactly = 2) { navigationRouter.back() }
 +        }
@@ -123822,8 +124199,8 @@ index b1db33a76..5bcdd8f9d 100644
 +    @Test
 +    fun invalidNetworkAddressesCannotBeSavedOrUpdated() =
 +        runTest {
-+            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
-+            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
++            val save = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
++            val update = UpdateABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
 +            listOf(
 +                "invalid-address" to "btc",
 +                "0x1111111111111111111111111111111111111111" to "btc",
@@ -123832,29 +124209,29 @@ index b1db33a76..5bcdd8f9d 100644
 +                assertEquals(ABContactSaveResult.InvalidAddress, save("Synthetic", address, chain))
 +                assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Synthetic", address, chain))
 +            }
-+            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-+            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
++            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
++            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
 +            verify { navigationRouter wasNot Called }
-@@ -87,3 +153,0 @@ class GiftCardContactGuardTest {
+@@ -87,3 +158,0 @@ class GiftCardContactGuardTest {
 -        verify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
 -        verify { navigationRouter wasNot Called }
 -    }
-@@ -92,2 +156,12 @@ class GiftCardContactGuardTest {
+@@ -92,2 +161,12 @@ class GiftCardContactGuardTest {
 -    fun updateRefusesAGiftCardLinkWithoutSavingOrNavigating() {
 -        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter)
 +    fun savesAndUpdatesParsedPaymentUriAddresses() =
 +        runTest {
 +            val btc = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
 +            val evm = "0x1111111111111111111111111111111111111111"
-+            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
-+            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
++            val save = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
++            val update = UpdateABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
 +            assertEquals(ABContactSaveResult.Saved, save("Synthetic BTC", " bitcoin:$btc ", "btc"))
 +            assertEquals(ABContactSaveResult.Saved, update(existing, "Synthetic EVM", "ethereum:$evm@1", "eth"))
-+            coVerify(exactly = 1) { addressBookRepository.saveContact("Synthetic BTC", btc, "btc") }
-+            coVerify(exactly = 1) { addressBookRepository.updateContact(existing, "Synthetic EVM", evm, "eth") }
++            coVerify(exactly = 1) { addressBookRepository.saveContact("Synthetic BTC", btc, "btc", any()) }
++            coVerify(exactly = 1) { addressBookRepository.updateContact(existing, "Synthetic EVM", evm, "eth", any()) }
 +            verify(exactly = 2) { navigationRouter.back() }
 +        }
-@@ -95,5 +169,8 @@ class GiftCardContactGuardTest {
+@@ -95,5 +174,8 @@ class GiftCardContactGuardTest {
 -        GiftCardSecretFixture.all.forEach { (name, link) ->
 -            assertEquals(
 -                ABContactSaveResult.GiftCardLinkRefused,
@@ -123863,54 +124240,54 @@ index b1db33a76..5bcdd8f9d 100644
 +    @Test
 +    fun amountBearingPaymentUrisCannotBeSavedOrUpdated() =
 +        runTest {
-+            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
-+            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
++            val save = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
++            val update = UpdateABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
 +            val requests = listOf(
 +                "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=1" to "btc",
 +                "ethereum:0x1111111111111111111111111111111111111111@1?value=1e18" to "eth"
-@@ -100,0 +178,20 @@ class GiftCardContactGuardTest {
+@@ -100,0 +183,20 @@ class GiftCardContactGuardTest {
 +            requests.forEach { (request, chain) ->
 +                assertEquals(ABContactSaveResult.InvalidAddress, save("Synthetic", request, chain))
 +                assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Synthetic", request, chain))
 +            }
-+            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-+            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
++            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
++            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
 +            verify { navigationRouter wasNot Called }
 +        }
 +
 +    @Test
 +    fun renamePreservesTheStoredShortRecipientAndChangedRecipientsAreNormalized() = runTest {
 +        val legacy = existing.copy(contact = existing.contact.copy(address = "0x1", chain = "sui"))
-+        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
++        val update = UpdateABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
 +
 +        assertEquals(ABContactSaveResult.Saved, update(legacy, "Renamed", legacy.address, "sui"))
 +        assertEquals(ABContactSaveResult.Saved, update(legacy, "Renamed", "0x2", "sui"))
 +
-+        coVerify(exactly = 1) { addressBookRepository.updateContact(legacy, "Renamed", "0x1", "sui") }
++        coVerify(exactly = 1) { addressBookRepository.updateContact(legacy, "Renamed", "0x1", "sui", any()) }
 +        coVerify(exactly = 1) {
-+            addressBookRepository.updateContact(legacy, "Renamed", "0x${"2".padStart(64, '0')}", "sui")
-@@ -102 +199,14 @@ class GiftCardContactGuardTest {
++            addressBookRepository.updateContact(legacy, "Renamed", "0x${"2".padStart(64, '0')}", "sui", any())
+@@ -102 +204,14 @@ class GiftCardContactGuardTest {
 -        verify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
 +    }
 +
 +    @Test
 +    fun rejectsInvalidNamesAndNativeRecipientsBeforeContactWrites() = runTest {
-+        val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
-+        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
++        val save = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
++        val update = UpdateABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
 +        coEvery { sdkSynchronizer.validateAddress("invalid-native") } returns AddressType.Invalid("fixture")
 +
 +        assertEquals(ABContactSaveResult.InvalidName, save("   ", "invalid-native", null))
 +        assertEquals(ABContactSaveResult.InvalidName, update(existing, "x".repeat(33), "invalid-native", null))
 +        assertEquals(ABContactSaveResult.InvalidAddress, save("Alias", "invalid-native", null))
 +        assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Alias", "invalid-native", null))
-+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-+        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
-@@ -103,0 +214,4 @@ class GiftCardContactGuardTest {
++        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
++        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
+@@ -103,0 +219,4 @@ class GiftCardContactGuardTest {
 +
 +        coEvery { sdkSynchronizer.validateAddress("accepted-native") } returns AddressType.Unified
 +        assertEquals(ABContactSaveResult.Saved, save(" Alias ", " accepted-native ", null))
-+        coVerify(exactly = 1) { addressBookRepository.saveContact("Alias", "accepted-native", null) }
-@@ -107,14 +221,15 @@ class GiftCardContactGuardTest {
++        coVerify(exactly = 1) { addressBookRepository.saveContact("Alias", "accepted-native", null, any()) }
+@@ -107,14 +226,15 @@ class GiftCardContactGuardTest {
 -    fun ordinaryAddressesAreSavedAndUpdatedAsBefore() {
 -        assertEquals(
 -            ABContactSaveResult.Saved,
@@ -123930,24 +124307,24 @@ index b1db33a76..5bcdd8f9d 100644
 +            "f3kt27ve5948mzpfdvckzaect2jtte308mkwlycj2u0eac077wu70vqcetkxf"
 +        val zcash = SwapAssetTestFixture.blockchain("zec")
 +        val validate = ValidateSwapABContactAddressUseCase(addressBookRepository, synchronizerProvider)
-+        val save = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
-+        val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)
++        val save = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
++        val update = UpdateABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
 +        coEvery { sdkSynchronizer.validateAddress(address) } returns AddressType.Invalid("fixture")
 +
 +        assertEquals(ContactAddressValidationResult.Invalid, validate(address, zcash))
 +        assertEquals(ABContactSaveResult.InvalidAddress, save("Alias", address, "ZEC"))
 +        assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Alias", address, "zec"))
-+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-+        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
++        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
++        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
 +        verify { navigationRouter wasNot Called }
-@@ -122,3 +237,4 @@ class GiftCardContactGuardTest {
+@@ -122,3 +242,4 @@ class GiftCardContactGuardTest {
 -        verify(exactly = 1) { addressBookRepository.saveContact("A", "u1new", null) }
 -        verify(exactly = 1) { addressBookRepository.updateContact(existing, "B", "bc1qordinary", "btc") }
 -        verify(exactly = 2) { navigationRouter.back() }
 +        coEvery { sdkSynchronizer.validateAddress(address) } returns AddressType.Unified
 +        assertEquals(ContactAddressValidationResult.Valid, validate("zcash:$address", zcash))
 +        assertEquals(ABContactSaveResult.Saved, update(existing, "Alias", "zcash:$address", "ZEC"))
-+        coVerify(exactly = 1) { addressBookRepository.updateContact(existing, "Alias", address, "ZEC") }
++        coVerify(exactly = 1) { addressBookRepository.updateContact(existing, "Alias", address, "ZEC", any()) }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/KeystoneDecoderSessionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/KeystoneDecoderSessionTest.kt
 new file mode 100644
 index 000000000..3e767b896
@@ -129174,7 +129551,7 @@ index 6bdf30543..42c944949 100644
 +            coEvery { metadataRepository.setTxBookmark("tx1", true, account, 0) } returns true
 +            assertTrue(useCase("tx1", true, account, 0))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
-index 9e55e6f64..0cb7e16be 100644
+index 9e55e6f64..3609ad02f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateSwapABContactAddressUseCaseTest.kt
 @@ -4,0 +5 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -129268,8 +129645,8 @@ index 9e55e6f64..0cb7e16be 100644
 +        every { addressBookRepository.contacts } returns contacts
 +        assertEquals(ContactAddressValidationResult.Invalid, validate(legacy.address, btc))
 +        assertEquals(listOf(legacy), contacts.value)
-+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-+        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
++        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
++        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
 +    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ViewOnlySpendGuardTest.kt
 index 1d445dd11..127344b98 100644
@@ -132707,40 +133084,49 @@ index 34f86a64f..f6bcbba8c 100644
 @@ -473,0 +701 @@ class HWEnrollmentVMTest {
 +            reportAccess = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
-index 514e2b2bc..baf4d8c65 100644
+index 514e2b2bc..7a27f993b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.contact
 +import cash.z.ecc.android.sdk.Synchronizer
 +import cash.z.ecc.android.sdk.type.AddressType
-@@ -6,0 +9 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+@@ -5,0 +8 @@ import co.electriccoin.zcash.ui.common.model.AddressBookContact
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -6,0 +10 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 +import co.electriccoin.zcash.ui.common.model.navigationIdentity
-@@ -7,0 +11 @@ import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
+@@ -7,0 +12,2 @@ import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-@@ -10,0 +15 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretFixture
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+@@ -10,0 +17 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretFixture
 +import co.electriccoin.zcash.ui.common.usecase.ABContactSaveResult
-@@ -22,0 +28 @@ import io.mockk.coEvery
+@@ -11,0 +19 @@ import co.electriccoin.zcash.ui.common.usecase.ContactAddressValidationResult
++import co.electriccoin.zcash.ui.common.usecase.ContactMutationAccess
+@@ -22,0 +31 @@ import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -25,0 +32 @@ import io.mockk.verify
+@@ -25,0 +35 @@ import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
-@@ -35,0 +43 @@ import kotlinx.coroutines.test.setMain
+@@ -35,0 +46 @@ import kotlinx.coroutines.test.setMain
 +import java.io.IOException
-@@ -40,0 +49 @@ import kotlin.test.assertFalse
+@@ -40,0 +52 @@ import kotlin.test.assertFalse
 +import kotlin.test.assertTrue
-@@ -67,0 +77,6 @@ class ContactGiftCardLinkRefusalTest {
+@@ -66,0 +79,3 @@ class ContactGiftCardLinkRefusalTest {
++    private val contactAccess = ContactMutationAccess(
++        navigationRouter, AppAccessSession().apply { unlock() }, WalletWriteAccess()
++    )
+@@ -67,0 +83,6 @@ class ContactGiftCardLinkRefusalTest {
 +    private val sdk = mockk<Synchronizer> {
 +        coEvery { validateAddress(any()) } returns AddressType.Unified
 +    }
 +    private val synchronizerProvider = mockk<SynchronizerProvider> {
 +        coEvery { getSynchronizer() } returns sdk
 +    }
-@@ -104 +119 @@ class ContactGiftCardLinkRefusalTest {
+@@ -104 +125 @@ class ContactGiftCardLinkRefusalTest {
 -                    saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter),
-+                    saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider),
-@@ -117 +132 @@ class ContactGiftCardLinkRefusalTest {
++                    saveABContact = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider),
+@@ -117 +138 @@ class ContactGiftCardLinkRefusalTest {
 -            verify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-+            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-@@ -119,0 +135,25 @@ class ContactGiftCardLinkRefusalTest {
++            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
+@@ -119,0 +141,25 @@ class ContactGiftCardLinkRefusalTest {
 +    @Test
 +    fun aGenericContactCannotSubmitUntilItHasAChain() = runTest {
 +        coEvery { validateZashiAddress(any(), any()) } returns ContactAddressValidationResult.Invalid
@@ -132750,7 +133136,7 @@ index 514e2b2bc..baf4d8c65 100644
 +            validateZashiABContactAddress = validateZashiAddress,
 +            validateSwapABContactAddress = validateSwapAddress,
 +            validateGenericABContactName = validateName,
-+            saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider),
++            saveABContact = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider),
 +            navigationRouter = navigationRouter,
 +            navigateToSelectSwapBlockchain = mockk(relaxed = true),
 +        )
@@ -132763,10 +133149,10 @@ index 514e2b2bc..baf4d8c65 100644
 +        state().positiveButton.onClick()
 +        runCurrent()
 +
-+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
++        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
 +    }
 +
-@@ -124 +164,65 @@ class ContactGiftCardLinkRefusalTest {
+@@ -124 +170,65 @@ class ContactGiftCardLinkRefusalTest {
 -                mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any(), any()) } returns existing }
 +                mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
 +            val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), getContact)
@@ -132778,7 +133164,7 @@ index 514e2b2bc..baf4d8c65 100644
 +            runCurrent()
 +
 +            assertRefused(state())
-+            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
++            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
 +        }
 +
 +    @Test
@@ -132829,35 +133215,35 @@ index 514e2b2bc..baf4d8c65 100644
 +    fun addingAContactWaitsForStorageAndCanRetryTheSameFormAfterFailure() =
 +        runTest {
 +            val allowWrite = CompletableDeferred<Unit>()
-+            coEvery { addressBookRepository.saveContact(any(), any(), any()) } coAnswers {
++            coEvery { addressBookRepository.saveContact(any(), any(), any(), any()) } coAnswers {
 +                allowWrite.await()
 +                throw IOException("Synthetic contact write failure")
 +            }
-@@ -126 +230,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -126 +236,2 @@ class ContactGiftCardLinkRefusalTest {
 -                UpdateGenericABContactVM(
 +                AddGenericABContactVM(
 +                    args = AddGenericABContactArgs(address = null),
-@@ -128 +233,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -128 +239,2 @@ class ContactGiftCardLinkRefusalTest {
 -                    args = UpdateGenericABContactArgs(address = existing.address, chain = null),
 +                    validateZashiABContactAddress = validateZashiAddress,
 +                    validateSwapABContactAddress = validateSwapAddress,
-@@ -130,3 +236 @@ class ContactGiftCardLinkRefusalTest {
+@@ -130,3 +242 @@ class ContactGiftCardLinkRefusalTest {
 -                    updateContact = UpdateABContactUseCase(addressBookRepository, navigationRouter),
 -                    deleteContact = mockk<DeleteABContactUseCase>(relaxed = true),
 -                    getContactByAddress = getContact,
-+                    saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider),
-@@ -134,3 +238 @@ class ContactGiftCardLinkRefusalTest {
++                    saveABContact = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider),
+@@ -134,3 +244 @@ class ContactGiftCardLinkRefusalTest {
 -                    navigateToSelectSwapBlockchain = mockk<NavigateToSelectSwapBlockchainUseCase>(relaxed = true),
 -                    validateZashiABContactAddress = validateZashiAddress,
 -                    validateSwapABContactAddress = validateSwapAddress
 +                    navigateToSelectSwapBlockchain = mockk(relaxed = true)
-@@ -139 +241,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -139 +247,2 @@ class ContactGiftCardLinkRefusalTest {
 -            state().walletAddress.onValueChange(GiftCardSecretFixture.LINK)
 +            state().walletAddress.onValueChange("synthetic-destination")
 +            state().contactName.onValueChange("Synthetic")
-@@ -141 +243,0 @@ class ContactGiftCardLinkRefusalTest {
+@@ -141 +249,0 @@ class ContactGiftCardLinkRefusalTest {
 -
-@@ -145,2 +247,15 @@ class ContactGiftCardLinkRefusalTest {
+@@ -145,2 +253,15 @@ class ContactGiftCardLinkRefusalTest {
 -            assertRefused(state())
 -            verify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
 +            assertTrue(state().positiveButton.isLoading)
@@ -132871,17 +133257,17 @@ index 514e2b2bc..baf4d8c65 100644
 +            assertEquals(stringRes("synthetic-destination"), state().walletAddress.value)
 +            verify(exactly = 0) { navigationRouter.back() }
 +
-+            coEvery { addressBookRepository.saveContact(any(), any(), any()) } returns Unit
++            coEvery { addressBookRepository.saveContact(any(), any(), any(), any()) } returns Unit
 +            state().positiveButton.onClick()
 +            runCurrent()
 +            verify(exactly = 1) { navigationRouter.back() }
-@@ -155,0 +271,21 @@ class ContactGiftCardLinkRefusalTest {
+@@ -155,0 +277,21 @@ class ContactGiftCardLinkRefusalTest {
 +    private fun editor(
 +        args: UpdateABContactTarget,
 +        lookup: GetABContactByIdUseCase,
 +        update: UpdateABContactUseCase = UpdateABContactUseCase(
 +            addressBookRepository,
-+            navigationRouter,
++            contactAccess,
 +            synchronizerProvider,
 +        ),
 +    ) = UpdateGenericABContactVM(

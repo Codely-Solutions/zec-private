@@ -1,12 +1,12 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.ConflictingContactException
 import co.electriccoin.zcash.ui.common.datasource.ConflictingContactField
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
+import co.electriccoin.zcash.ui.common.repository.ContactMutationExpired
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
 
 /**
@@ -18,24 +18,26 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
  */
 class SaveABContactUseCase(
     private val addressBookRepository: AddressBookRepository,
-    private val navigationRouter: NavigationRouter,
+    private val contactAccess: ContactMutationAccess,
     private val synchronizerProvider: SynchronizerProvider,
 ) {
     suspend operator fun invoke(
         name: String,
         address: String,
         chain: String?,
-    ): ABContactSaveResult = submitContact(
-        draft = ContactDraft(name, address, chain),
-        synchronizerProvider = synchronizerProvider,
-        navigationRouter = navigationRouter,
-    ) { accepted ->
-        addressBookRepository.saveContact(name = accepted.name, address = accepted.address, chain = accepted.chain)
+        sourceEntryId: String? = null,
+    ): ABContactSaveResult {
+        val mutation = contactAccess.capture(sourceEntryId) ?: return ABContactSaveResult.ActionEnded
+        return submitContact(ContactDraft(name, address, chain), synchronizerProvider, mutation) { accepted ->
+            addressBookRepository.saveContact(accepted.name, accepted.address, accepted.chain, mutation.permits)
+        }
     }
 }
 
 /** What [SaveABContactUseCase] or [UpdateABContactUseCase] did with a contact. */
 sealed interface ABContactSaveResult {
+    data object ActionEnded : ABContactSaveResult
+
     data object InvalidAddress : ABContactSaveResult
 
     data object InvalidName : ABContactSaveResult
@@ -46,7 +48,7 @@ sealed interface ABContactSaveResult {
 
     data object DuplicateAddress : ABContactSaveResult
 
-    /** The contact was saved, and the screen was left. */
+    /** The contact was saved. The originating screen may close while it still owns the action. */
     data object Saved : ABContactSaveResult
 
     /**
@@ -61,7 +63,7 @@ internal data class ContactDraft(val name: String, val address: String, val chai
 internal suspend fun submitContact(
     draft: ContactDraft,
     synchronizerProvider: SynchronizerProvider,
-    navigationRouter: NavigationRouter,
+    mutation: ContactMutation,
     original: AddressBookContact? = null,
     persist: suspend (ContactDraft) -> Unit,
 ): ABContactSaveResult {
@@ -72,20 +74,22 @@ internal suspend fun submitContact(
         name.length !in 1..CONTACT_NAME_MAX_LENGTH -> ABContactSaveResult.InvalidName
         address.isEmpty() -> ABContactSaveResult.InvalidAddress
         else -> {
-            runCatchingRecoverable {
+            val validation = runCatchingRecoverable {
                 if (draft.chain == null) {
                     address.takeUnless { synchronizerProvider.getSynchronizer().validateAddress(it).isNotValid }
                 } else {
                     synchronizerProvider.validatedSwapContactAddress(address, draft.chain)
                 }
-            }.fold(
+            }
+            if (!mutation.permits()) return ABContactSaveResult.ActionEnded
+            validation.fold(
                 onSuccess = { checked ->
                     if (checked == null) {
                         ABContactSaveResult.InvalidAddress
                     } else {
                         val keepsOriginal = original != null && original.address == address &&
                             original.chain.equals(draft.chain, ignoreCase = true)
-                        persistABContact(navigationRouter) {
+                        persistABContact(mutation) {
                             persist(draft.copy(name = name, address = if (keepsOriginal) address else checked))
                         }
                     }
@@ -96,15 +100,18 @@ internal suspend fun submitContact(
     }
 }
 
-internal inline fun persistABContact(navigationRouter: NavigationRouter, persist: () -> Unit): ABContactSaveResult =
-    when (val failure = runCatchingRecoverable(persist).exceptionOrNull()) {
+internal inline fun persistABContact(mutation: ContactMutation, persist: () -> Unit): ABContactSaveResult {
+    if (!mutation.permits()) return ABContactSaveResult.ActionEnded
+    return when (val failure = runCatchingRecoverable(persist).exceptionOrNull()) {
         null -> {
-            navigationRouter.back()
+            mutation.closeSource()
             ABContactSaveResult.Saved
         }
+        is ContactMutationExpired -> ABContactSaveResult.ActionEnded
         is ConflictingContactException -> when (failure.field) {
             ConflictingContactField.NAME -> ABContactSaveResult.DuplicateName
             ConflictingContactField.ADDRESS -> ABContactSaveResult.DuplicateAddress
         }
         else -> ABContactSaveResult.StorageFailure
     }
+}
