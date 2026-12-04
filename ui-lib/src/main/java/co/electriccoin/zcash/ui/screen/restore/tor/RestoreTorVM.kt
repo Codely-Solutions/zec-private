@@ -2,7 +2,6 @@ package co.electriccoin.zcash.ui.screen.restore.tor
 
 import androidx.lifecycle.ViewModel
 import cash.z.ecc.android.sdk.model.BlockHeight
-import cash.z.ecc.android.sdk.model.SeedPhrase
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.LceState
@@ -14,6 +13,7 @@ import co.electriccoin.zcash.ui.common.usecase.RestoreWalletUseCase
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.CheckboxState
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.update
 
 class RestoreTorVM(
     private val args: RestoreTorArgs,
+    private val sessionOwner: RestoreSeedVM,
     private val navigationRouter: NavigationRouter,
     private val restoreWallet: RestoreWalletUseCase,
     private val errorStateMapper: ErrorMapperUseCase,
@@ -66,10 +67,13 @@ class RestoreTorVM(
 
     private fun onRestoreWalletClick(isChecked: Boolean) =
         if (!restoreLce.state.value.loading) restoreLce.execute {
+            val session = sessionOwner.restoreSession
+            val seed = session.resolve(args.sessionId) ?: return@execute
             restoreWallet(
-                seedPhrase = SeedPhrase.new(args.seed.trim()),
+                seedPhrase = seed,
                 enableTor = isChecked,
                 birthday = BlockHeight.new(args.blockHeight)
             )
+            session.clear(args.sessionId)
         } else Unit
 }

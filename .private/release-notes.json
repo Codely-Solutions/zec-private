@@ -125,5 +125,10 @@
     "Keep Receive help buttons visible at large text sizes and wrap the Copy, QR Code, and Request buttons onto another row when needed.",
     "Ignore a Receive action if its account or address changed while the screen was open.",
     "Share the Receive and address QR presentation code. Android remains the supported platform."
+  ],
+  "v3.19.0-private.41": [
+    "Keep the recovery phrase out of saved Android restore screens. If Android ends the app during restore, enter the phrase again to continue.",
+    "Open the normal wallet entry screen when updating from a version with older saved navigation state.",
+    "Hide invalid negative fiat values in settled swap details. Keep token amounts and any valid fiat value visible."
   ]
 }

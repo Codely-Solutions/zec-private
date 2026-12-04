@@ -21,5 +21,5 @@ fun AndroidRestoreHeight(args: RestoreHeight) {
 
 @Serializable
 data class RestoreHeight(
-    val seed: String
+    val sessionId: String
 )

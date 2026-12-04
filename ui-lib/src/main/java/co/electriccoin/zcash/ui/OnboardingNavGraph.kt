@@ -1,9 +1,14 @@
 package co.electriccoin.zcash.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
 import androidx.navigation.navigation
 import androidx.navigation.toRoute
@@ -13,6 +18,7 @@ import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.sdk.type.fromResources
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
+import co.electriccoin.zcash.ui.design.util.LocalNavController
 import co.electriccoin.zcash.ui.screen.error.AndroidErrorBottomSheet
 import co.electriccoin.zcash.ui.screen.error.AndroidErrorDialog
 import co.electriccoin.zcash.ui.screen.error.ErrorBottomSheet
@@ -30,10 +36,13 @@ import co.electriccoin.zcash.ui.screen.restore.info.AndroidSeedInfo
 import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedArgs
 import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedScreen
+import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
 import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
 import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorScreen
 import co.electriccoin.zcash.ui.screen.scan.thirdparty.AndroidThirdPartyScan
 import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
+import kotlinx.coroutines.flow.first
+import org.koin.androidx.compose.koinViewModel
 
 fun NavGraphBuilder.onboardingNavGraph(
     activity: ComponentActivity,
@@ -78,14 +87,64 @@ fun NavGraphBuilder.onboardingNavGraph(
                 }
             )
         }
-        composable<RestoreSeedArgs> { RestoreSeedScreen() }
-        composable<RestoreHeight> { AndroidRestoreHeight(it.toRoute()) }
-        composable<RestoreDateArgs> { RestoreDateScreen(it.toRoute()) }
-        composable<RestoreEstimationArgs> { RestoreEstimationScreen(it.toRoute()) }
-        dialogComposable<SeedInfo> { AndroidSeedInfo() }
+        restoreScreens()
         composable<ThirdPartyScan> { AndroidThirdPartyScan() }
         dialogComposable<ErrorDialog> { AndroidErrorDialog() }
         dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet() }
-        dialogComposable<RestoreTorArgs> { RestoreTorScreen(it.toRoute()) }
+    }
+}
+
+internal fun NavGraphBuilder.restoreScreens() {
+    composable<RestoreSeedArgs> { RestoreSeedScreen() }
+    composable<RestoreHeight> { entry ->
+        val args = entry.toRoute<RestoreHeight>()
+        WithRestoreSession(entry, args.sessionId) { AndroidRestoreHeight(args) }
+    }
+    composable<RestoreDateArgs> { entry ->
+        val args = entry.toRoute<RestoreDateArgs>()
+        WithRestoreSession(entry, args.sessionId) { RestoreDateScreen(args) }
+    }
+    composable<RestoreEstimationArgs> { entry ->
+        val args = entry.toRoute<RestoreEstimationArgs>()
+        WithRestoreSession(entry, args.sessionId) { RestoreEstimationScreen(args) }
+    }
+    dialogComposable<SeedInfo> { AndroidSeedInfo() }
+    dialogComposable<RestoreTorArgs> { entry ->
+        val args = entry.toRoute<RestoreTorArgs>()
+        WithRestoreSession(entry, args.sessionId) { RestoreTorScreen(args, it) }
+    }
+}
+
+@Composable
+private fun WithRestoreSession(
+    entry: NavBackStackEntry,
+    sessionId: String,
+    content: @Composable (RestoreSeedVM) -> Unit,
+) {
+    val controller = LocalNavController.current
+    val owner = try {
+        controller.getBackStackEntry(RestoreSeedArgs)
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+    val seedEntry = owner?.let { koinViewModel<RestoreSeedVM>(viewModelStoreOwner = it) }
+    if (seedEntry?.restoreSession?.resolve(sessionId) != null) {
+        content(seedEntry)
+    } else {
+        LaunchedEffect(entry) {
+            fun ownsRecovery(current: NavBackStackEntry) =
+                current == entry ||
+                    (current.destination.hasRoute<SeedInfo>() && controller.previousBackStackEntry == entry)
+            controller.currentBackStackEntryFlow.first { ownsRecovery(it) }
+            if (controller.currentBackStackEntry?.let(::ownsRecovery) == true) {
+                controller.returnToRestoreSeed()
+            }
+        }
+    }
+}
+
+internal fun NavHostController.returnToRestoreSeed() {
+    if (!popBackStack(RestoreSeedArgs, inclusive = false)) {
+        navigate(RestoreSeedArgs) { popUpTo<Onboarding>() }
     }
 }

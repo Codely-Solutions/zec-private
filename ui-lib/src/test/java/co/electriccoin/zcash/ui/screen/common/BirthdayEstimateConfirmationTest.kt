@@ -92,7 +92,7 @@ class BirthdayEstimateConfirmationTest {
                 composable<HWDateArgs>(typeMap = HWWalletEnrollmentNavType.typeMap) {}
             }
             val pickers = listOf(
-                Picker(restore, RestoreEstimationArgs(restore.seed, height.value)) { nav ->
+                Picker(restore, RestoreEstimationArgs(restore.sessionId, height.value)) { nav ->
                     RestoreDateVM(restore, nav, mockk(), errorMapper).let { it to it.state }
                 },
                 Picker(resync, ResyncEstimationArgs(resync.uuid, height.value)) { nav ->
