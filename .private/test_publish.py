@@ -1298,6 +1298,44 @@ class PublishMetadataTest(unittest.TestCase):
                     metadata.assert_not_called()
                     self.assertEqual(sleep.call_count, 2)
 
+    def test_public_discovery_retries_transient_read_failures(self):
+        import verify_public_release as verify
+        from urllib.error import URLError
+
+        tag = 'v3.19.0-private.39'
+        record = {'tag_name': tag}
+        recoverable = [
+            HTTPError('https://api.github.com', 503, 'temporarily unavailable', {}, None),
+            URLError(TimeoutError('read timed out')),
+        ]
+        for failure in recoverable:
+            with self.subTest(failure=failure), \
+                    patch.object(verify, 'public_read', side_effect=[failure, json.dumps(record).encode()]) as read, \
+                    patch.object(verify.time, 'sleep') as sleep:
+                self.assertEqual(verify.latest(tag), (record, 'public-api'))
+                self.assertEqual(read.call_count, 2)
+                sleep.assert_called_once_with(5)
+
+        redirect = MagicMock()
+        redirect.__enter__.return_value.geturl.return_value = f'{verify.PUBLIC}/releases/tag/{tag}'
+        quota = HTTPError('https://api.github.com', 429, 'rate limited', {}, None)
+        with patch.object(verify, 'public_read', side_effect=quota), \
+                patch.object(verify, 'urlopen', side_effect=[ConnectionResetError(), redirect]), \
+                patch.object(verify, 'gh', return_value=record) as metadata, patch.object(verify.time, 'sleep') as sleep:
+            self.assertEqual(verify.latest(tag), (record, 'public-latest-redirect-and-read-only-api'))
+            metadata.assert_called_once_with('releases/latest')
+            sleep.assert_called_once_with(5)
+
+    def test_public_discovery_stops_after_its_read_retry_budget(self):
+        import verify_public_release as verify
+
+        unavailable = HTTPError('https://api.github.com', 503, 'temporarily unavailable', {}, None)
+        with patch.object(verify, 'public_read', side_effect=unavailable) as read, \
+                patch.object(verify.time, 'sleep') as sleep, self.assertRaises(HTTPError):
+            verify.latest('v3.19.0-private.39')
+        self.assertEqual(read.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
+
     def test_public_verifier_requires_exact_checksum_asset_bytes(self):
         import verify_public_release as verify
         from release_metadata import checksum_bytes

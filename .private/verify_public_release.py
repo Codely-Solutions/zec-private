@@ -9,7 +9,7 @@ import re
 import subprocess
 import tempfile
 import time
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 import zipfile
 
@@ -47,27 +47,44 @@ def public_read(url, maximum):
     return data
 
 
+def latest_record(tag):
+    try:
+        value = json.loads(public_read(f'https://api.github.com/{API}/releases/latest', MIB))
+        return value, 'public-api'
+    except HTTPError as error:
+        if not (error.code == 429 or (error.code == 403 and error.headers.get('X-RateLimit-Remaining') == '0')):
+            raise
+        error.close()
+    # Shared runner IPs can exhaust the public JSON quota. Verify the
+    # unauthenticated latest redirect as well as the read-only API data.
+    request = Request(f'{PUBLIC}/releases/latest', headers={'User-Agent': 'ZEC-Private-release-verifier'})
+    with urlopen(request, timeout=30) as response:
+        public_url = response.geturl()
+    prefix = f'{PUBLIC}/releases/tag/'
+    require(re.fullmatch(re.escape(prefix) + r'v[0-9]+\.[0-9]+\.[0-9]+-private\.[1-9][0-9]*', public_url),
+            'Public latest release redirect differs')
+    value = gh('releases/latest') if public_url == prefix + tag else {}
+    return value, 'public-latest-redirect-and-read-only-api'
+
+
+def transient_discovery_failure(error):
+    if isinstance(error, HTTPError):
+        error.close()
+        return error.code in (408, 429, 500, 502, 503, 504)
+    reason = error.reason if isinstance(error, URLError) else error
+    return isinstance(reason, (ConnectionError, TimeoutError, subprocess.TimeoutExpired))
+
+
 def latest(tag):
     for attempt in range(3):
         try:
-            value = json.loads(public_read(f'https://api.github.com/{API}/releases/latest', MIB))
-            route = 'public-api'
-        except HTTPError as error:
-            if not (error.code == 429 or (error.code == 403 and error.headers.get('X-RateLimit-Remaining') == '0')):
+            value, route = latest_record(tag)
+        except (URLError, ConnectionError, TimeoutError, subprocess.TimeoutExpired) as error:
+            if not transient_discovery_failure(error) or attempt == 2:
                 raise
-            error.close()
-            # Shared runner IPs can exhaust the public JSON quota. Verify the
-            # unauthenticated latest redirect as well as the read-only API data.
-            request = Request(f'{PUBLIC}/releases/latest', headers={'User-Agent': 'ZEC-Private-release-verifier'})
-            with urlopen(request, timeout=30) as response:
-                public_url = response.geturl()
-            prefix = f'{PUBLIC}/releases/tag/'
-            require(re.fullmatch(re.escape(prefix) + r'v[0-9]+\.[0-9]+\.[0-9]+-private\.[1-9][0-9]*', public_url),
-                    'Public latest release redirect differs')
-            value = gh('releases/latest') if public_url == prefix + tag else {}
-            route = 'public-latest-redirect-and-read-only-api'
-        if value.get('tag_name') == tag:
-            return value, route
+        else:
+            if value.get('tag_name') == tag:
+                return value, route
         if attempt < 2:
             time.sleep(5)
     raise ValueError('Public updater discovery has not reached the expected tag')
