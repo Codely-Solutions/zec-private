@@ -125,5 +125,8 @@
     "Keep Receive help buttons visible at large text sizes and wrap the Copy, QR Code, and Request buttons onto another row when needed.",
     "Ignore a Receive action if its account or address changed while the screen was open.",
     "Share the Receive and address QR presentation code. Android remains the supported platform."
+  ],
+  "v3.19.0-private.41": [
+    "Hide invalid negative fiat values in settled swap details. Keep token amounts and any valid fiat value visible."
   ]
 }
