@@ -159,16 +159,15 @@ class QrCodeVMTest {
     @Test
     fun addressCopyRequiresTheForegroundQrEntry() = runTest(dispatcher) {
         val entry = ActiveNavigationEntry("receive-qr", null)
-        val route = MutableStateFlow<ActiveNavigationEntry?>(entry)
-        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns route }
+        val router = FakeNavigationRouter().apply { activeEntry.value = entry }
         val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
         val vm = startedVm(copyToClipboard = clipboard, router = router, sourceEntryId = entry.id)
         val screen = assertIs<QrCodeState.Prepared>(vm.state.value)
 
         screen.onAddressCopy(UNIFIED)
-        route.value = entry.copy(hostResumed = false)
+        router.activeEntry.value = entry.copy(hostResumed = false)
         screen.onAddressCopy(UNIFIED)
-        route.value = ActiveNavigationEntry("receive", null)
+        router.activeEntry.value = ActiveNavigationEntry("receive", null)
         screen.onAddressCopy(UNIFIED)
 
         verify(exactly = 1) { clipboard(UNIFIED) }

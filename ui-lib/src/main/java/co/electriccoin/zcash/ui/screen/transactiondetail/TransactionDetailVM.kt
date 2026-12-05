@@ -122,10 +122,8 @@ class TransactionDetailVM(
                     snapshot
                 }
                 val info = createTransactionInfoState(transaction) { text ->
-                    if (ownsProjection() && appAccess.permits(grant) &&
-                        navigationRouter.isForegroundAtEntry(sourceEntryId) &&
-                        this.transaction.replayCache.lastOrNull() === read
-                    ) {
+                    val ownsDetail = ownsProjection() && this.transaction.replayCache.lastOrNull() === read
+                    if (ownsDetail && appAccess.permits(grant) && navigationRouter.isForegroundAtEntry(sourceEntryId)) {
                         copyToClipboard(text)
                     }
                 }

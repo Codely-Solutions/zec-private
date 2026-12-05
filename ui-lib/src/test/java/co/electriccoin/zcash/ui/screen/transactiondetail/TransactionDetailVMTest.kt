@@ -144,10 +144,13 @@ class TransactionDetailVMTest {
         ownsProjection = false
         unlocked()
         ownsProjection = true
-        upstream.value = TransactionDetailRead.Loading
+        upstream.value = TransactionDetailRead.Unavailable
         runCurrent()
         unlocked()
         verify(exactly = 1) { clipboard(sent.id.txIdString()) }
+        assertNull(vm.state.value.header)
+        assertNull(vm.state.value.info)
+        assertNotNull(vm.state.value.errorFooter)
     }
 
     @Test
@@ -738,11 +741,4 @@ class TransactionDetailVMTest {
         return vm
     }
 
-    @Test
-    fun unavailableDetailRemovesTheLoadingHeaderAndKeepsTheRecoveryMessage() = runTest {
-        val vm = viewModelForRead(data(sent), flowOf(TransactionDetailRead.Unavailable))
-        val unavailable = withTimeout(10_000) { vm.state.first { it.errorFooter != null } }
-        assertNull(unavailable.header)
-        assertNull(unavailable.info)
-    }
 }

@@ -233,9 +233,9 @@ class SwapDetailVM(
             onClick =
                 if (destinationAddress != null) {
                     {
-                        if (!fundingInWallet.value && appAccess.permits(grant) &&
-                            navigationRouter.isForegroundAtEntry(sourceEntryId) &&
-                            swapRead.replayCache.lastOrNull() === swapData
+                        val ownsDetail = !fundingInWallet.value && swapRead.replayCache.lastOrNull() === swapData
+                        if (ownsDetail && appAccess.permits(grant) &&
+                            navigationRouter.isForegroundAtEntry(sourceEntryId)
                         ) {
                             copyToClipboard(destinationAddress)
                         }
