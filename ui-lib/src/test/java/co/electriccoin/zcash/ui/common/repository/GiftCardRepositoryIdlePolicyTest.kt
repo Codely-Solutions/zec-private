@@ -163,11 +163,10 @@ class GiftCardRepositoryIdlePolicyTest {
         }
 
     /**
-     * A parse that outlasts the idle timeout unobserved and then fails leaves a retryable failure on a closed card.
-     * Checking it again cannot work: the screen says to open the card again instead of doing nothing.
+     * An idle closure keeps the card unavailable when the cancelled parser later returns a failure.
      */
     @Test
-    fun checkingAClosedCardAgainAsksToOpenItAgain() =
+    fun lateParseFailureKeepsAnIdleClosedCardUnavailable() =
         runTest {
             dataSource.parseError = IllegalStateException("offline")
             val source = ParseGatedDataSource(dataSource)
@@ -181,7 +180,7 @@ class GiftCardRepositoryIdlePolicyTest {
 
             val again = observe(repository.observeSession(linkId))
             runCurrent()
-            assertEquals(CHECK_FAILED, again.latest().phase)
+            assertEquals(GiftCardPhase.Failed(GiftCardFailure.LINK_UNAVAILABLE), again.latest().phase)
             repository.checkAgain(linkId)
             runCurrent()
 

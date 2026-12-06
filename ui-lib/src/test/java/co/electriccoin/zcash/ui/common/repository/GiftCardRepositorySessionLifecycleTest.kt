@@ -598,6 +598,26 @@ class GiftCardRepositorySessionLifecycleTest {
         }
 
     @Test
+    fun aParseFailureAfterDismissDoesNotChangeTheClosedSession() =
+        runTest {
+            dataSource.parseError = GiftCardException.InUse()
+            val source = GatedDataSource(dataSource, isCancellable = false)
+            val repository = repository(source)
+            val linkId = store.stash(LINK)
+            val observer = observe(repository.observeSession(linkId))
+            runCurrent()
+
+            assertTrue(repository.dismiss(linkId))
+            source.parseGate.complete(Unit)
+            runCurrent()
+
+            assertEquals(listOf(LINK), dataSource.parsedLinks)
+            assertEquals(GiftCardPhase.Checking, observer.latest().phase)
+            assertEquals(0, dataSource.checkCount)
+            observer.job.cancel()
+        }
+
+    @Test
     fun aCheckThatFinishesAfterDismissChangesNothing() =
         runTest {
             dataSource.statuses = listOf(pendingStatus())

@@ -393,12 +393,13 @@ class RedeemGiftVMTest {
             env.dataSource.redeemGate = CompletableDeferred()
             val vm = env.startedVm()
 
-            assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton.onClick()
+            val ready = assertIs<RedeemGiftState.Ready>(vm.state.value)
+            ready.redeemButton.onClick()
+            ready.onBack()
             runCurrent()
             assertEquals(stringRes(R.string.redeemGift_redeeming_title), cardStatusOf(vm).title)
-            vm.state.value
-                ?.onBack
-                ?.invoke()
+            vm.state.value?.onBack?.invoke()
+            runCurrent()
             assertEquals(0, env.router.backCount)
             assertTrue(env.dataSource.closed.isEmpty())
 
@@ -945,6 +946,34 @@ class RedeemGiftVMTest {
             assertIs<RedeemGiftState.Ready>(vm.state.value).onBack()
             runCurrent()
             assertEquals(1, env.router.backCount)
+            assertEquals(1, env.dataSource.closed.size)
+        }
+
+    @Test
+    fun queuedCloseCannotLeaveAnActiveRedemptionOnTheSameVisit() =
+        runTest(dispatcher) {
+            val env = Env(this, sourceEntryId = "gift")
+            env.dataSource.redeemGate = CompletableDeferred()
+            val vm = env.startedVm()
+            val ready = assertIs<RedeemGiftState.Ready>(vm.state.value)
+            env.router.deferOwnedDelivery = true
+            ready.onBack()
+            runCurrent()
+            ready.redeemButton.onClick()
+            runCurrent()
+
+            env.router.deliverOwnedCommands()
+            runCurrent()
+            assertEquals(stringRes(R.string.redeemGift_redeeming_title), cardStatusOf(vm).title)
+            assertEquals(0, env.router.backCount)
+            assertTrue(env.dataSource.closed.isEmpty())
+
+            assertNotNull(env.dataSource.redeemGate).complete(Unit)
+            runCurrent()
+            env.router.deferOwnedDelivery = false
+            assertNotNull(cardStatusOf(vm).primaryButton).onClick()
+            runCurrent()
+            assertEquals(1, env.router.backToRootCount)
             assertEquals(1, env.dataSource.closed.size)
         }
 

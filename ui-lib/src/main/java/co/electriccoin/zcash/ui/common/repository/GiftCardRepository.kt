@@ -93,9 +93,9 @@ interface GiftCardRepository {
 
     /**
      * Ends the session for [linkId]: cancels a running check and erases the card's temporary wallet. Ignored while
-     * the card is being redeemed.
+     * the card is being redeemed. Returns whether the screen can leave, including when the session is gone.
      */
-    fun dismiss(linkId: String)
+    fun dismiss(linkId: String): Boolean
 
     /**
      * Blocks new sessions, cancels work before submission, and awaits any redemption already handed to the SDK
@@ -237,13 +237,14 @@ class GiftCardRepositoryImpl(
         }
     }
 
-    override fun dismiss(linkId: String) {
+    override fun dismiss(linkId: String): Boolean =
         synchronized(lock) {
-            val session = links[linkId]?.value ?: return
-            if (session.redeemJob?.isActive == true) return
+            val session = links[linkId]?.value ?: return@synchronized true
+            val redeeming = session.state.value.phase == GiftCardPhase.Redeeming
+            if (redeeming && session.redeemJob?.isActive == true) return@synchronized false
             closeLocked(session)
+            true
         }
-    }
 
     override suspend fun quiesceForWalletReset() {
         val shutdown =
@@ -334,8 +335,12 @@ class GiftCardRepositoryImpl(
      * Parses the session's link if that has not succeeded yet, then checks the card.
      */
     private suspend fun start(session: Session) {
-        session.update { it.copy(phase = GiftCardPhase.Checking) }
-        if (session.handle != null || parse(session)) check(session, isQuiet = false)
+        val hasHandle = synchronized(lock) {
+            if (session.isClosed) return
+            session.update { it.copy(phase = GiftCardPhase.Checking) }
+            session.handle != null
+        }
+        if (hasHandle || parse(session)) check(session, isQuiet = false)
     }
 
     /**
@@ -343,9 +348,9 @@ class GiftCardRepositoryImpl(
      * card; otherwise its phase says why not, or it joined another session.
      */
     private suspend fun parse(session: Session): Boolean {
-        val link = session.link
+        val link = synchronized(lock) { session.link.takeUnless { session.isClosed } }
         if (link == null) {
-            session.update { it.copy(phase = LINK_UNAVAILABLE) }
+            publishParseFailure(session, LINK_UNAVAILABLE)
             return false
         }
         val parsed = parseLink(session, link)
@@ -365,16 +370,22 @@ class GiftCardRepositoryImpl(
         } catch (e: CancellationException) {
             currentCoroutineContext().ensureActive()
             Twig.error { "Parsing a gift card link was cancelled from within" }
-            session.update { it.copy(phase = e.toPhase()) }
+            publishParseFailure(session, e.toPhase())
             null
         } catch (e: GiftCardException) {
-            session.update { it.copy(phase = e.toPhase()) }
+            publishParseFailure(session, e.toPhase())
             null
         } catch (e: Exception) {
             Twig.error { "Parsing a gift card link failed: ${e::class.simpleName}" }
-            session.update { it.copy(phase = GiftCardPhase.Failed(GiftCardFailure.CHECK_FAILED)) }
+            publishParseFailure(session, GiftCardPhase.Failed(GiftCardFailure.CHECK_FAILED))
             null
         }
+
+    private fun publishParseFailure(session: Session, phase: GiftCardPhase) {
+        synchronized(lock) {
+            if (!session.isClosed) session.update { it.copy(phase = phase) }
+        }
+    }
 
     /**
      * Gives [session] the card it parsed, or, if that card already has a live session, moves [session]'s link ids

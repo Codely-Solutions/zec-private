@@ -101,8 +101,7 @@ class RedeemGiftVM(
             if (!canAct()) return
             viewModelScope.launch {
                 navigationRouter.commitFrom(sourceEntryId, isStillAllowed = canAct) {
-                    giftCardRepository.dismiss(args.linkId)
-                    destination
+                    destination.takeIf { giftCardRepository.dismiss(args.linkId) }
                 }
             }
         }
