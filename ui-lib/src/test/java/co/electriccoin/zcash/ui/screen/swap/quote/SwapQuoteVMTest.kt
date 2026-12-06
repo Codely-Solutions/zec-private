@@ -1,11 +1,15 @@
 package co.electriccoin.zcash.ui.screen.swap.quote
 
+import cash.z.ecc.android.sdk.model.Proposal
+import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.QuoteLowAmountException
+import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
+import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
@@ -146,6 +150,47 @@ class SwapQuoteVMTest {
         }
 
     @Test
+    fun incomingQuoteIgnoresTheEarlierLocalFeeInItsTotalAndMarketCheck() = runTest {
+        val incoming = FakeSwapQuote(destinationAsset = SwapAssetTestFixture.zecAsset(), mode = SwapMode.FLEX_INPUT)
+        val sdkProposal = mockk<Proposal> { every { totalFeeRequired() } returns Zatoshi(25_000) }
+        val stale = mockk<SwapTransactionProposal> { every { proposal } returns sdkProposal }
+        val proposals = MutableStateFlow<TransactionProposal?>(stale)
+        val prices = mockk<IndependentPriceProvider> {
+            coEvery { check(any(), any()) } returns IndependentPriceCheck.Unavailable
+        }
+        val vm = vm(keystone(), proposals = proposals, quoteData = SwapQuoteData.Success(incoming), prices = prices)
+        collect(vm)
+
+        val withOldProposal = (vm.state.value as SwapQuoteState.Success).amount
+        proposals.value = null
+
+        assertEquals(withOldProposal, (vm.state.value as SwapQuoteState.Success).amount)
+        coVerify(exactly = 1) { prices.check(incoming, match { it.signum() == 0 }) }
+        coVerify(exactly = 1) { prices.check(any(), any()) }
+        verify(exactly = 0) { sdkProposal.totalFeeRequired() }
+    }
+
+    @Test
+    fun localSwapAndCrossPayKeepTheirWalletFeeInTheMarketCheck() = runTest {
+        val prices = mockk<IndependentPriceProvider> {
+            coEvery { check(any(), any()) } returns IndependentPriceCheck.Unavailable
+        }
+        val sdkProposal = mockk<Proposal> { every { totalFeeRequired() } returns Zatoshi(25_000) }
+        val funding = mockk<SwapTransactionProposal> { every { proposal } returns sdkProposal }
+        for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
+            val quote = FakeSwapQuote(
+                destinationAsset = destinationAsset, mode = mode, originAsset = SwapAssetTestFixture.zecAsset()
+            )
+            val vm = vm(
+                zashi(), quoteData = SwapQuoteData.Success(quote), prices = prices,
+                proposals = MutableStateFlow(funding)
+            )
+            collect(vm)
+            coVerify(exactly = 1) { prices.check(quote, match { it.compareTo(BigDecimal("0.00025")) == 0 }) }
+        }
+    }
+
+    @Test
     fun checkingBlocksContinuationThenPoorQuoteUsesExplicitAction() = runTest {
         val decision = CompletableDeferred<IndependentPriceCheck>()
         val prices = mockk<IndependentPriceProvider> { coEvery { check(any(), any()) } coAnswers { decision.await() } }
@@ -258,11 +303,12 @@ class SwapQuoteVMTest {
         quoteData: SwapQuoteData = SwapQuoteData.Success(
             quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
         ),
+        proposals: MutableStateFlow<TransactionProposal?> = MutableStateFlow(null),
     ) =
         SwapQuoteVM(
             observeProposal =
                 mockk {
-                    every { observeNullable() } returns flowOf(null)
+                    every { observeNullable() } returns proposals
                 },
             observeSelectedWalletAccount =
                 mockk {

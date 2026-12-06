@@ -128,5 +128,8 @@
   ],
   "v3.19.0-private.41": [
     "Hide invalid negative fiat values in settled swap details. Keep token amounts and any valid fiat value visible."
+  ],
+  "v3.19.0-private.42": [
+    "Exclude wallet fees from earlier outgoing transactions when showing an incoming swap total and comparing its rate with the market."
   ]
 }

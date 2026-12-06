@@ -2376,7 +2376,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..db207949d 100644
+index ec56161b5..b83afae36 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -31609,7 +31609,7 @@ index 2ceac399f..a6d8d3d56 100644
 +    val showInline: Boolean = true,
 +    val detailItem: SwapQuoteInfoItem? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt
-index 9f37c1d93..f68574fcf 100644
+index 9f37c1d93..de2acb7aa 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -31631,19 +31631,21 @@ index 9f37c1d93..f68574fcf 100644
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.collectLatest
 +import kotlinx.coroutines.flow.flow
-@@ -37,2 +48,0 @@ import kotlinx.coroutines.flow.filterNotNull
+@@ -35,0 +48 @@ import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.distinctUntilChanged
+@@ -37,2 +49,0 @@ import kotlinx.coroutines.flow.filterNotNull
 -import kotlinx.coroutines.flow.launchIn
 -import kotlinx.coroutines.flow.onEach
-@@ -40,0 +51 @@ import kotlinx.coroutines.launch
+@@ -40,0 +52 @@ import kotlinx.coroutines.launch
 +import kotlinx.coroutines.withTimeoutOrNull
-@@ -43 +53,0 @@ import kotlin.time.Clock
+@@ -43 +54,0 @@ import kotlin.time.Clock
 -import kotlin.time.Duration.Companion.minutes
-@@ -48 +58 @@ internal class SwapQuoteVM(
+@@ -48 +59 @@ internal class SwapQuoteVM(
 -    applicationStateProvider: ApplicationStateProvider,
 +    @Suppress("UNUSED_PARAMETER") applicationStateProvider: ApplicationStateProvider,
-@@ -54,0 +65 @@ internal class SwapQuoteVM(
+@@ -54,0 +66 @@ internal class SwapQuoteVM(
 +    private val independentPrices: IndependentPriceProvider,
-@@ -55,0 +67,14 @@ internal class SwapQuoteVM(
+@@ -55,0 +68,14 @@ internal class SwapQuoteVM(
 +    private companion object {
 +        const val PRICE_CLOCK_INTERVAL_MILLIS = 1_000L
 +        const val PRICE_REVIEW_BUDGET_MILLIS = 8_000L
@@ -31658,15 +31660,15 @@ index 9f37c1d93..f68574fcf 100644
 +        }
 +    }
 +
-@@ -61 +86,3 @@ internal class SwapQuoteVM(
+@@ -61 +87,3 @@ internal class SwapQuoteVM(
 -        ) { quote, proposal, account ->
 +            priceCheck,
 +            clock,
 +        ) { quote, proposal, account, check, now ->
-@@ -65 +92 @@ internal class SwapQuoteVM(
+@@ -65 +93 @@ internal class SwapQuoteVM(
 -                is SwapQuoteData.Success -> createState(proposal, quote, account)
-+                is SwapQuoteData.Success -> createState(proposal, quote, account, check, now)
-@@ -74,7 +101,21 @@ internal class SwapQuoteVM(
++                is SwapQuoteData.Success -> createState(proposal.forQuoteMode(quote.quote), quote, account, check, now)
+@@ -74,7 +102,23 @@ internal class SwapQuoteVM(
 -        applicationStateProvider
 -            .observeOnForeground()
 -            .onEach {
@@ -31675,13 +31677,15 @@ index 9f37c1d93..f68574fcf 100644
 -                if ((Clock.System.now() - quote.timestamp) >= 3.minutes) {
 -                    cancelSwapQuote()
 +        viewModelScope.launch {
-+            combine(swapRepository.quote, observeProposal.observeNullable()) { quote, proposal -> quote to proposal }
-+                .collectLatest { (result, proposal) ->
-+                    val quote = (result as? SwapQuoteData.Success)?.quote
++            combine(swapRepository.quote, observeProposal.observeNullable()) { result, proposal ->
++                val quote = (result as? SwapQuoteData.Success)?.quote
++                quote to quote?.let { proposal.forQuoteMode(it) }
++            }.distinctUntilChanged { old, new -> old.first === new.first && old.second === new.second }
++                .collectLatest { (quote, proposal) ->
 +                    if (quote == null) {
 +                        priceCheck.value = null
 +                    } else {
-+                        val fee = quote.getTotalFeesZatoshi((proposal as? SwapTransactionProposal)?.proposal)
++                        val fee = quote.getTotalFeesZatoshi(proposal?.proposal)
 +                            .convertZatoshiToZec()
 +                        priceCheck.value = BoundPriceCheck(quote, fee, IndependentPriceCheck.Checking)
 +                        // The transport can finish cancellation after the review deadline.
@@ -31695,18 +31699,22 @@ index 9f37c1d93..f68574fcf 100644
 +                        }
 +                        priceCheck.value = BoundPriceCheck(quote, fee, checked)
 +                    }
-@@ -82 +123 @@ internal class SwapQuoteVM(
+@@ -82 +126 @@ internal class SwapQuoteVM(
 -            }.launchIn(viewModelScope)
 +        }
-@@ -88,3 +129,16 @@ internal class SwapQuoteVM(
+@@ -86 +130 @@ internal class SwapQuoteVM(
+-        proposal: TransactionProposal?,
++        proposal: SwapTransactionProposal?,
+@@ -88,4 +132,17 @@ internal class SwapQuoteVM(
 -        account: WalletAccount
 -    ): SwapQuoteState.Success =
 -        swapQuoteSuccessMapper.createState(
+-            state = SwapQuoteInternalState(proposal as? SwapTransactionProposal, quote.quote, account),
 +        account: WalletAccount,
 +        check: BoundPriceCheck?,
 +        nowMillis: Long,
 +    ): SwapQuoteState.Success {
-+        val fee = quote.quote.getTotalFeesZatoshi((proposal as? SwapTransactionProposal)?.proposal)
++        val fee = quote.quote.getTotalFeesZatoshi(proposal?.proposal)
 +            .convertZatoshiToZec()
 +        val assessment = check.current(quote.quote, fee, nowMillis)
 +        fun reviewedAction(action: () -> Unit) {
@@ -31718,28 +31726,29 @@ index 9f37c1d93..f68574fcf 100644
 +            action()
 +        }
 +        return swapQuoteSuccessMapper.createState(
-@@ -93,2 +147,3 @@ internal class SwapQuoteVM(
++            state = SwapQuoteInternalState(proposal, quote.quote, account),
+@@ -93,2 +150,3 @@ internal class SwapQuoteVM(
 -            onSubmitQuoteClick = ::onSubmitQuoteClick,
 -            onNavigateToOnRampSwap = ::onNavigateToOnRampSwap
 +            onSubmitQuoteClick = { reviewedAction { onSubmitQuoteClick() } },
 +            onNavigateToOnRampSwap = { reviewedAction { onNavigateToOnRampSwap() } },
 +            priceCheck = assessment,
-@@ -95,0 +151 @@ internal class SwapQuoteVM(
+@@ -95,0 +154 @@ internal class SwapQuoteVM(
 +    }
-@@ -109 +165 @@ internal class SwapQuoteVM(
+@@ -109 +168 @@ internal class SwapQuoteVM(
 -                        stringResByDynamicCurrencyNumber(
 +                        stringResByCurrencyNumber(
-@@ -111 +167,2 @@ internal class SwapQuoteVM(
+@@ -111 +170,2 @@ internal class SwapQuoteVM(
 -                            ticker = quote.exception.asset.tokenTicker
 +                            ticker = quote.exception.asset.tokenTicker,
 +                            minDecimals = 0,
-@@ -159 +216 @@ internal class SwapQuoteVM(
+@@ -159 +219 @@ internal class SwapQuoteVM(
 -    private fun onEditPaymentClick() = cancelSwapQuote()
 +    private fun onEditPaymentClick() = onBack()
-@@ -161 +218 @@ internal class SwapQuoteVM(
+@@ -161 +221 @@ internal class SwapQuoteVM(
 -    private fun onBack() = cancelSwapQuote()
 +    private fun onBack() = closeQuote { cancelSwapQuote() }
-@@ -163 +220,7 @@ internal class SwapQuoteVM(
+@@ -163 +223,7 @@ internal class SwapQuoteVM(
 -    private fun onBackDuringError() = cancelSwapQuote()
 +    private fun closeQuote(action: () -> Unit) {
 +        if (isClosing) return
@@ -31748,12 +31757,16 @@ index 9f37c1d93..f68574fcf 100644
 +    }
 +
 +    private fun onBackDuringError() = onBack()
-@@ -167 +230 @@ internal class SwapQuoteVM(
+@@ -167 +233 @@ internal class SwapQuoteVM(
 -    private fun onCancelPaymentClick() = cancelSwap()
 +    private fun onCancelPaymentClick() = closeQuote { cancelSwap() }
-@@ -177 +239,0 @@ internal data class SwapQuoteInternalState(
+@@ -169,0 +236,3 @@ internal class SwapQuoteVM(
++private fun TransactionProposal?.forQuoteMode(quote: SwapQuote): SwapTransactionProposal? =
++    (this as? SwapTransactionProposal)?.takeUnless { quote.mode == FLEX_INPUT }
++
+@@ -177 +245,0 @@ internal data class SwapQuoteInternalState(
 -    val totalFees = quote.affiliateFee
-@@ -180,0 +243,16 @@ internal data class SwapQuoteInternalState(
+@@ -180,0 +249,16 @@ internal data class SwapQuoteInternalState(
 +
 +private data class BoundPriceCheck(
 +    val quote: SwapQuote,
@@ -47465,12 +47478,17 @@ index 38427672d..b36689305 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
-index 3027e6cda..3018ad12d 100644
+index 3027e6cda..5328ecb8f 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMTest.kt
-@@ -7,0 +8 @@ import co.electriccoin.zcash.ui.R
+@@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.swap.quote
++import cash.z.ecc.android.sdk.model.Proposal
++import cash.z.ecc.android.sdk.model.Zatoshi
+@@ -7,0 +10,3 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.datasource.QuoteLowAmountException
-@@ -21,0 +23,7 @@ import co.electriccoin.zcash.ui.design.util.StyledStringResource
++import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
++import co.electriccoin.zcash.ui.common.datasource.TransactionProposal
+@@ -21,0 +27,7 @@ import co.electriccoin.zcash.ui.design.util.StyledStringResource
 +import co.electriccoin.zcash.ui.design.util.getString
 +import io.mockk.coVerify
 +import kotlinx.coroutines.CompletableDeferred
@@ -47478,20 +47496,20 @@ index 3027e6cda..3018ad12d 100644
 +import co.electriccoin.zcash.ui.common.model.IndependentPriceCheck
 +import co.electriccoin.zcash.ui.common.provider.IndependentPriceProvider
 +import io.mockk.verify
-@@ -25,0 +34,3 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -25,0 +38,3 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.delay
 +import kotlinx.coroutines.withContext
-@@ -36,0 +48 @@ import org.robolectric.RobolectricTestRunner
+@@ -36,0 +52 @@ import org.robolectric.RobolectricTestRunner
 +import org.robolectric.RuntimeEnvironment
-@@ -37,0 +50,2 @@ import org.robolectric.annotation.Config
+@@ -37,0 +54,2 @@ import org.robolectric.annotation.Config
 +import java.math.BigDecimal
 +import java.util.Locale
-@@ -41,0 +56 @@ import kotlin.test.assertEquals
+@@ -41,0 +60 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
-@@ -42,0 +58 @@ import kotlin.test.assertNotNull
+@@ -42,0 +62 @@ import kotlin.test.assertNotNull
 +import kotlin.test.assertTrue
-@@ -96,0 +113,129 @@ class SwapQuoteVMTest {
+@@ -96,0 +117,170 @@ class SwapQuoteVMTest {
 +    @Test
 +    fun sheetDismissalCallbacksOnlyCancelOnce() =
 +        runTest {
@@ -47526,6 +47544,47 @@ index 3027e6cda..3018ad12d 100644
 +            val subtitle = state.subtitle.getString(RuntimeEnvironment.getApplication(), Locale.US)
 +            assertTrue(subtitle.contains("0.12283949 zec"), subtitle)
 +        }
++
++    @Test
++    fun incomingQuoteIgnoresTheEarlierLocalFeeInItsTotalAndMarketCheck() = runTest {
++        val incoming = FakeSwapQuote(destinationAsset = SwapAssetTestFixture.zecAsset(), mode = SwapMode.FLEX_INPUT)
++        val sdkProposal = mockk<Proposal> { every { totalFeeRequired() } returns Zatoshi(25_000) }
++        val stale = mockk<SwapTransactionProposal> { every { proposal } returns sdkProposal }
++        val proposals = MutableStateFlow<TransactionProposal?>(stale)
++        val prices = mockk<IndependentPriceProvider> {
++            coEvery { check(any(), any()) } returns IndependentPriceCheck.Unavailable
++        }
++        val vm = vm(keystone(), proposals = proposals, quoteData = SwapQuoteData.Success(incoming), prices = prices)
++        collect(vm)
++
++        val withOldProposal = (vm.state.value as SwapQuoteState.Success).amount
++        proposals.value = null
++
++        assertEquals(withOldProposal, (vm.state.value as SwapQuoteState.Success).amount)
++        coVerify(exactly = 1) { prices.check(incoming, match { it.signum() == 0 }) }
++        coVerify(exactly = 1) { prices.check(any(), any()) }
++        verify(exactly = 0) { sdkProposal.totalFeeRequired() }
++    }
++
++    @Test
++    fun localSwapAndCrossPayKeepTheirWalletFeeInTheMarketCheck() = runTest {
++        val prices = mockk<IndependentPriceProvider> {
++            coEvery { check(any(), any()) } returns IndependentPriceCheck.Unavailable
++        }
++        val sdkProposal = mockk<Proposal> { every { totalFeeRequired() } returns Zatoshi(25_000) }
++        val funding = mockk<SwapTransactionProposal> { every { proposal } returns sdkProposal }
++        for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
++            val quote = FakeSwapQuote(
++                destinationAsset = destinationAsset, mode = mode, originAsset = SwapAssetTestFixture.zecAsset()
++            )
++            val vm = vm(
++                zashi(), quoteData = SwapQuoteData.Success(quote), prices = prices,
++                proposals = MutableStateFlow(funding)
++            )
++            collect(vm)
++            coVerify(exactly = 1) { prices.check(quote, match { it.compareTo(BigDecimal("0.00025")) == 0 }) }
++        }
++    }
 +
 +    @Test
 +    fun checkingBlocksContinuationThenPoorQuoteUsesExplicitAction() = runTest {
@@ -47621,7 +47680,7 @@ index 3027e6cda..3018ad12d 100644
 +        assertEquals("2.50% less value", result.getString(RuntimeEnvironment.getApplication(), Locale.US))
 +    }
 +
-@@ -105 +250,12 @@ class SwapQuoteVMTest {
+@@ -105 +295,13 @@ class SwapQuoteVMTest {
 -    private fun vm(account: WalletAccount) =
 +    private fun vm(
 +        account: WalletAccount,
@@ -47634,21 +47693,25 @@ index 3027e6cda..3018ad12d 100644
 +        quoteData: SwapQuoteData = SwapQuoteData.Success(
 +            quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
 +        ),
++        proposals: MutableStateFlow<TransactionProposal?> = MutableStateFlow(null),
 +    ) =
-@@ -122,5 +278 @@ class SwapQuoteVMTest {
+@@ -109 +311 @@ class SwapQuoteVMTest {
+-                    every { observeNullable() } returns flowOf(null)
++                    every { observeNullable() } returns proposals
+@@ -122,5 +324 @@ class SwapQuoteVMTest {
 -                        MutableStateFlow(
 -                            SwapQuoteData.Success(
 -                                quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
 -                            )
 -                        )
 +                        (quotes ?: MutableStateFlow(quoteData))
-@@ -128 +280 @@ class SwapQuoteVMTest {
+@@ -128 +326 @@ class SwapQuoteVMTest {
 -            cancelSwapQuote = mockk<CancelSwapQuoteUseCase>(relaxed = true),
 +            cancelSwapQuote = cancelQuote,
-@@ -131 +283 @@ class SwapQuoteVMTest {
+@@ -131 +329 @@ class SwapQuoteVMTest {
 -            submitProposal = mockk<SubmitProposalUseCase>(relaxed = true),
 +            submitProposal = submit,
-@@ -132,0 +285 @@ class SwapQuoteVMTest {
+@@ -132,0 +331 @@ class SwapQuoteVMTest {
 +            independentPrices = prices,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/ThemeVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/theme/ThemeVMTest.kt
 index e415d74b4..3d5f71cd5 100644

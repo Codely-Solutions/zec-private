@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -89,7 +90,7 @@ internal class SwapQuoteVM(
             when (quote) {
                 SwapQuoteData.Loading -> null
                 is SwapQuoteData.Error -> createErrorState(quote)
-                is SwapQuoteData.Success -> createState(proposal, quote, account, check, now)
+                is SwapQuoteData.Success -> createState(proposal.forQuoteMode(quote.quote), quote, account, check, now)
             }
         }.stateIn(
             scope = viewModelScope,
@@ -99,13 +100,15 @@ internal class SwapQuoteVM(
 
     init {
         viewModelScope.launch {
-            combine(swapRepository.quote, observeProposal.observeNullable()) { quote, proposal -> quote to proposal }
-                .collectLatest { (result, proposal) ->
-                    val quote = (result as? SwapQuoteData.Success)?.quote
+            combine(swapRepository.quote, observeProposal.observeNullable()) { result, proposal ->
+                val quote = (result as? SwapQuoteData.Success)?.quote
+                quote to quote?.let { proposal.forQuoteMode(it) }
+            }.distinctUntilChanged { old, new -> old.first === new.first && old.second === new.second }
+                .collectLatest { (quote, proposal) ->
                     if (quote == null) {
                         priceCheck.value = null
                     } else {
-                        val fee = quote.getTotalFeesZatoshi((proposal as? SwapTransactionProposal)?.proposal)
+                        val fee = quote.getTotalFeesZatoshi(proposal?.proposal)
                             .convertZatoshiToZec()
                         priceCheck.value = BoundPriceCheck(quote, fee, IndependentPriceCheck.Checking)
                         // The transport can finish cancellation after the review deadline.
@@ -124,13 +127,13 @@ internal class SwapQuoteVM(
     }
 
     private fun createState(
-        proposal: TransactionProposal?,
+        proposal: SwapTransactionProposal?,
         quote: SwapQuoteData.Success,
         account: WalletAccount,
         check: BoundPriceCheck?,
         nowMillis: Long,
     ): SwapQuoteState.Success {
-        val fee = quote.quote.getTotalFeesZatoshi((proposal as? SwapTransactionProposal)?.proposal)
+        val fee = quote.quote.getTotalFeesZatoshi(proposal?.proposal)
             .convertZatoshiToZec()
         val assessment = check.current(quote.quote, fee, nowMillis)
         fun reviewedAction(action: () -> Unit) {
@@ -142,7 +145,7 @@ internal class SwapQuoteVM(
             action()
         }
         return swapQuoteSuccessMapper.createState(
-            state = SwapQuoteInternalState(proposal as? SwapTransactionProposal, quote.quote, account),
+            state = SwapQuoteInternalState(proposal, quote.quote, account),
             onBack = ::onBack,
             onSubmitQuoteClick = { reviewedAction { onSubmitQuoteClick() } },
             onNavigateToOnRampSwap = { reviewedAction { onNavigateToOnRampSwap() } },
@@ -229,6 +232,9 @@ internal class SwapQuoteVM(
 
     private fun onCancelPaymentClick() = closeQuote { cancelSwap() }
 }
+
+private fun TransactionProposal?.forQuoteMode(quote: SwapQuote): SwapTransactionProposal? =
+    (this as? SwapTransactionProposal)?.takeUnless { quote.mode == FLEX_INPUT }
 
 internal data class SwapQuoteInternalState(
     val proposal: SwapTransactionProposal?,
