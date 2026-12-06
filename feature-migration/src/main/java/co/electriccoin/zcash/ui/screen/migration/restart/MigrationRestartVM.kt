@@ -1,16 +1,19 @@
 package co.electriccoin.zcash.ui.screen.migration.restart
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
+import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.common.component.WalletConfirmation
 import co.electriccoin.zcash.ui.common.component.destructive
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -32,6 +35,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 /**
@@ -42,14 +46,14 @@ import co.electriccoin.zcash.ui.design.R as DesignR
  * discards the in-flight plan.
  */
 class MigrationRestartVM(
-    private val args: MigrationRestartArgs,
+    args: MigrationRestartArgs,
     private val restartMigration: RestartMigrationUseCase,
     private val getMigrationSnapshot: GetMigrationSnapshotUseCase,
     private val getOrchardBalance: GetOrchardBalanceUseCase,
     private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
     private val navigationRouter: NavigationRouter,
     private val errorStateMapper: ErrorMapperUseCase,
-    appAccess: AppAccessSession,
+    private val appAccess: AppAccessSession,
     private val walletWriteAccess: WalletWriteAccess,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
@@ -69,30 +73,58 @@ class MigrationRestartVM(
     private val restartLce = mutableLce<Unit>().also { it.retireErrorsWhen(appAccess.grantChanges()) }
     private val summaryFlow = MutableStateFlow<Summary?>(null)
     private val confirmation = WalletConfirmation(appAccess)
+    private val wallet = walletWriteAccess.token()
+    private var summaryOwner = args.accountKeyId
+    private var canRepeatLoad: (() -> Boolean)? = null
 
     init {
-        loadSummary()
+        if (sourceEntryId == null) {
+            loadSummary()
+        } else {
+            viewModelScope.launch {
+                navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess).collect {
+                    if (summaryFlow.value == null && canRepeatLoad?.invoke() != true) {
+                        loadLce.cancel()
+                        loadSummary()
+                    }
+                }
+            }
+        }
     }
 
     private fun loadSummary() {
-        loadLce.execute {
+        val ownsVisit = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: return
+        summaryOwner = summaryOwner ?: selectedOwner()
+        val currentWallet = { ownsVisit() && walletWriteAccess.permits(wallet) }
+        val canRead = { currentWallet() && (summaryOwner == null || selectedOwner() == summaryOwner) }
+        canRepeatLoad = canRead
+        loadLce.execute(permitsRetry = canRead) {
+            if (!currentWallet()) return@execute
             summaryFlow.value = null
             val uuid = getSelectedWalletAccount().sdkAccount.accountUuid
-            val owner = uuid.toStorageKeyId()
-            check(args.accountKeyId == null || args.accountKeyId == owner) {
+            val selected = uuid.toStorageKeyId()
+            check(summaryOwner == null || summaryOwner == selected) {
                 "The migration restart belongs to a different account"
             }
-            val review = getMigrationSnapshot.review(owner)
+            summaryOwner = selected
+            if (!canRead()) return@execute
+            val review = getMigrationSnapshot.review(selected)
+            if (!canRead()) return@execute
+            val remaining = getOrchardBalance(uuid)
+            if (!canRead()) return@execute
             summaryFlow.value =
                 Summary(
-                    owner = owner,
+                    owner = selected,
                     completed = review?.snapshot?.completedCount ?: 0,
                     total = review?.snapshot?.totalCount ?: 0,
-                    remaining = getOrchardBalance(uuid),
+                    remaining = remaining,
                     reviewedRows = review?.rows,
                 )
         }
     }
+
+    private fun selectedOwner() =
+        getSelectedWalletAccount.current()?.sdkAccount?.accountUuid?.toStorageKeyId()
 
     val state: StateFlow<LceState<MigrationRestartState>> =
         combine(summaryFlow, confirmation.state, restartLce.state) { summary, dialog, restart ->
@@ -125,14 +157,14 @@ class MigrationRestartVM(
     )
 
     private fun onNextClicked(summary: Summary) {
+        if (!walletWriteAccess.permits(wallet)) return
         if (restartLce.state.value.loading || summaryFlow.value !== summary ||
             !navigationRouter.isForegroundAtEntry(sourceEntryId)
         ) return
         val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
-        val wallet = walletWriteAccess.token()
         confirmation.show(
             onConfirmed = { permits ->
-                onConfirmRestart(summary, origin, wallet, permits)
+                onConfirmRestart(summary, origin, permits)
             },
         ) { confirm, dismiss ->
             ZashiConfirmationState.destructive(
@@ -153,13 +185,12 @@ class MigrationRestartVM(
     private fun onConfirmRestart(
         summary: Summary,
         origin: ActiveNavigationEntry?,
-        wallet: Long,
         permits: () -> Boolean,
     ) {
         val owner = summary.owner
         val stillAuthorized = {
             permits() && walletWriteAccess.permits(wallet) && summaryFlow.value === summary &&
-                getSelectedWalletAccount.current()?.sdkAccount?.accountUuid?.toStorageKeyId() == owner
+                selectedOwner() == owner
         }
         val canEnter = {
             stillAuthorized() && navigationRouter.isAtActivation(origin, continuousForeground = true)

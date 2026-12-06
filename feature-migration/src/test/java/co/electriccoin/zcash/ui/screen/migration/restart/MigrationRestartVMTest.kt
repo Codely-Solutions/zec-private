@@ -10,6 +10,7 @@ import java.util.UUID
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.model.LceContent
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationTransfer
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -23,6 +24,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +32,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -176,6 +179,53 @@ class MigrationRestartVMTest {
 
         coVerify(exactly = 0) { restart.restartReviewed(any(), any(), any()) }
         verify(exactly = 0) { router.back() }
+    }
+
+    @Test
+    fun summaryRetryStaysWithItsOriginalForegroundVisit() = runTest {
+        val owner = account("00000000-0000-0000-0000-000000000001")
+        val ownerKey = owner.sdkAccount.accountUuid.toStorageKeyId()
+        val route = MutableStateFlow<ActiveNavigationEntry?>(null)
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns route
+        }
+        val failure = slot<LceContent.Error>()
+        val errorMapper = mockk<ErrorMapperUseCase> {
+            every { mapToState(capture(failure)) } returns mockk()
+        }
+        val snapshot = mockk<GetMigrationSnapshotUseCase> {
+            coEvery { review(ownerKey) } throws IllegalStateException("Failed to read migration")
+        }
+        val vm = MigrationRestartVM(
+            args = MigrationRestartArgs(ownerKey),
+            restartMigration = mockk(),
+            getMigrationSnapshot = snapshot,
+            getOrchardBalance = fakeBalance(Zatoshi(0)),
+            getSelectedWalletAccount = mockk {
+                coEvery { this@mockk() } returns owner
+                every { current() } returns owner
+            },
+            navigationRouter = router,
+            errorStateMapper = errorMapper,
+            appAccess = appAccess,
+            walletWriteAccess = WalletWriteAccess(),
+            sourceEntryId = "restart",
+        )
+        backgroundScope.launch { vm.state.collect {} }
+        advanceUntilIdle()
+        coVerify(exactly = 0) { snapshot.review(any<String>()) }
+
+        route.value = ActiveNavigationEntry("restart", null)
+        vm.state.first { it.error != null }
+        failure.captured.restart()
+        advanceUntilIdle()
+        coVerify(exactly = 2) { snapshot.review(ownerKey) }
+
+        val previousRetry = failure.captured.restart
+        route.value = ActiveNavigationEntry("another", null)
+        previousRetry()
+        advanceUntilIdle()
+        coVerify(exactly = 2) { snapshot.review(ownerKey) }
     }
 
     @Test
