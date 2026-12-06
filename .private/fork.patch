@@ -88406,35 +88406,65 @@ index de40f6796..ac5522e31 100644
 -    val vm = koinViewModel<PasteGiftCardLinkVM>()
 +    val vm = koinViewModel<PasteGiftCardLinkVM> { parametersOf(sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt
-index e3623fc9a..e25f85ac5 100644
+index e3623fc9a..a0d92c77e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVM.kt
 @@ -3,0 +4,2 @@ import androidx.lifecycle.ViewModel
 +import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -4,0 +7,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -4,0 +7,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureWalletScreenAction
 +import co.electriccoin.zcash.ui.commitFrom
-+import co.electriccoin.zcash.ui.isAtEntry
-@@ -6,0 +11 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -5,0 +11 @@ import co.electriccoin.zcash.ui.common.model.stateIn
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+@@ -6,0 +13 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ClipboardTextIdentity
-@@ -8,0 +14 @@ import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
+@@ -8,0 +16,2 @@ import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
++import co.electriccoin.zcash.ui.walletScreenActionChanges
 +import kotlinx.coroutines.Job
-@@ -12 +18 @@ import kotlinx.coroutines.flow.map
+@@ -11,2 +20,3 @@ import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.map
 -import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.merge
 +import kotlinx.coroutines.launch
-@@ -22,0 +29 @@ class PasteGiftCardLinkVM(
+@@ -22,0 +33,3 @@ class PasteGiftCardLinkVM(
++    private val appAccess: AppAccessSession,
++    private val walletAccess: WalletWriteAccess,
 +    private val sourceEntryId: String? = null,
-@@ -27,2 +34,4 @@ class PasteGiftCardLinkVM(
+@@ -27,2 +40,4 @@ class PasteGiftCardLinkVM(
 -    /** Whether anything was taken from the clipboard on this screen. */
 -    private var hasPasted = false
 +    private class PastedGift(val link: String, val owner: ClipboardTextIdentity)
 +
 +    private var pastedGift: PastedGift? = null
 +    private var editVersion = 0L
-@@ -30,0 +40,2 @@ class PasteGiftCardLinkVM(
+@@ -30,0 +46,2 @@ class PasteGiftCardLinkVM(
 +    private var continueJob: Job? = null
 +    private var backJob: Job? = null
-@@ -54 +65,6 @@ class PasteGiftCardLinkVM(
+@@ -33 +50,4 @@ class PasteGiftCardLinkVM(
+-        text.map(::createState).stateIn(viewModel = this, initialValue = createState(text.value))
++        combine(
++            text,
++            merge(navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess), walletAccess.admissionChanges),
++        ) { value, _ -> createState(value) }.stateIn(viewModel = this, initialValue = createState(text.value))
+@@ -40,0 +61,3 @@ class PasteGiftCardLinkVM(
++        val screenOwner = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess)
++        val generation = walletAccess.token()
++        val canAct = { screenOwner?.invoke() == true && walletAccess.permits(generation) }
+@@ -46,5 +69,5 @@ class PasteGiftCardLinkVM(
+-            onValueChange = ::onValueChange,
+-            onPasteClick = ::onPasteClick,
+-            onClearClick = ::onClearClick,
+-            onContinueClick = ::onContinueClick,
+-            onBack = ::onBack
++            onValueChange = { value -> if (canAct()) onValueChange(value) },
++            onPasteClick = { if (canAct()) onPasteClick() },
++            onClearClick = { if (canAct()) onValueChange("") },
++            onContinueClick = { onContinueClick(canAct) },
++            onBack = { onBack(canAct) }
+@@ -54 +77,6 @@ class PasteGiftCardLinkVM(
 -    private fun onValueChange(text: String) = this.text.update { text }
 +    private fun onValueChange(text: String) {
 +        if (backJob?.isActive != true && this.text.value != text) {
@@ -88442,7 +88472,7 @@ index e3623fc9a..e25f85ac5 100644
 +            this.text.value = text
 +        }
 +    }
-@@ -57,3 +73,5 @@ class PasteGiftCardLinkVM(
+@@ -57,3 +85,5 @@ class PasteGiftCardLinkVM(
 -        val pasted = readClipboardText()?.trim() ?: return
 -        hasPasted = true
 -        text.update { pasted }
@@ -88451,20 +88481,20 @@ index e3623fc9a..e25f85ac5 100644
 +        pastedGift = pasted.ownership?.let { owner -> linkIn(pasted.text)?.let { PastedGift(it, owner) } }
 +        editVersion++
 +        text.value = pasted.text.trim()
-@@ -62 +80 @@ class PasteGiftCardLinkVM(
+@@ -62,9 +92,3 @@ class PasteGiftCardLinkVM(
 -    private fun onClearClick() = text.update { "" }
-+    private fun onClearClick() = onValueChange("")
-@@ -64,5 +81,0 @@ class PasteGiftCardLinkVM(
+-
 -    /**
 -     * Opens the redeem screen in place of this one, and clears the clipboard when anything was pasted from it on this
 -     * screen, so that the secret does not stay there even when the pasted text was edited afterwards. The field's text
 -     * is cleared too, so that the link does not linger in this view model's memory.
 -     */
-@@ -70 +83,2 @@ class PasteGiftCardLinkVM(
+-    private fun onContinueClick() {
 -        if (hasContinued) return
++    private fun onContinueClick(canAct: () -> Boolean) {
 +        val actionPending = continueJob?.isActive == true || backJob?.isActive == true
-+        if (hasContinued || actionPending || !navigationRouter.isAtEntry(sourceEntryId)) return
-@@ -72,4 +86,12 @@ class PasteGiftCardLinkVM(
++        if (hasContinued || actionPending || !canAct()) return
+@@ -72,4 +96,12 @@ class PasteGiftCardLinkVM(
 -        hasContinued = true
 -        navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(link)
 -        clearPasted()
@@ -88474,33 +88504,34 @@ index e3623fc9a..e25f85ac5 100644
 +        continueJob = viewModelScope.launch {
 +            val cleanup = copied?.takeIf { navigateToRedeemGiftCard.hasGiftPayload(it.link) }
 +            navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(
-+                link, sourceEntryId, isStillAllowed = { editVersion == version }
++                link, sourceEntryId, isStillAllowed = { editVersion == version && canAct() }
 +            ) {
 +                hasContinued = true
 +                clearPasted(cleanup)
 +                onValueChange("")
 +            }
 +        }
-@@ -78,4 +99,0 @@ class PasteGiftCardLinkVM(
+@@ -78,7 +110,12 @@ class PasteGiftCardLinkVM(
 -    /**
 -     * Leaves without redeeming. The clipboard is cleared when anything was pasted from it on this screen, as on
 -     * Continue, so that backing out does not leave the secret there either.
 -     */
-@@ -83,2 +101,11 @@ class PasteGiftCardLinkVM(
+-    private fun onBack() {
 -        if (!hasContinued) clearPasted()
 -        navigationRouter.back()
-+        if (backJob?.isActive == true || !navigationRouter.isAtEntry(sourceEntryId)) return
++    private fun onBack(canAct: () -> Boolean) {
++        if (backJob?.isActive == true || !canAct()) return
 +        continueJob?.cancel()
 +        val version = ++editVersion
 +        val copied = pastedGift
 +        backJob = viewModelScope.launch {
 +            val cleanup = copied?.takeIf { navigateToRedeemGiftCard.hasGiftPayload(it.link) }
-+            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { editVersion == version }) {
++            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { editVersion == version && canAct() }) {
 +                if (!hasContinued) clearPasted(cleanup)
 +                NavigationCommand.Back
 +            }
 +        }
-@@ -87,5 +114,5 @@ class PasteGiftCardLinkVM(
+@@ -87,5 +124,5 @@ class PasteGiftCardLinkVM(
 -    /** Clears the clipboard once, if anything was pasted from it on this screen. */
 -    private fun clearPasted() {
 -        if (!hasPasted) return
@@ -144793,7 +144824,7 @@ index 4ff11b7a6..68c8ad360 100644
 @@ -116,0 +117 @@ class ScanGiftCardVMTest {
 +            advanceUntilIdle()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt
-index fcda335bd..b5c9f9613 100644
+index fcda335bd..332a81980 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.redeemgift.paste
@@ -144801,64 +144832,69 @@ index fcda335bd..b5c9f9613 100644
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
-@@ -5,0 +10,2 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
+@@ -3,0 +8,2 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+@@ -5,0 +12,2 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ClipboardTextIdentity
 +import co.electriccoin.zcash.ui.common.usecase.ClipboardTextSample
-@@ -8,0 +15 @@ import co.electriccoin.zcash.ui.screen.redeemgift.RecordingNavigationRouter
+@@ -8,0 +17 @@ import co.electriccoin.zcash.ui.screen.redeemgift.RecordingNavigationRouter
 +import co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftArgs
-@@ -9,0 +17 @@ import co.electriccoin.zcash.ui.screen.redeemgift.navigateToRedeemGiftCard
+@@ -9,0 +19 @@ import co.electriccoin.zcash.ui.screen.redeemgift.navigateToRedeemGiftCard
 +import io.mockk.coEvery
-@@ -11,0 +20 @@ import io.mockk.mockk
+@@ -11,0 +22 @@ import io.mockk.mockk
 +import io.mockk.spyk
-@@ -12,0 +22 @@ import io.mockk.verify
+@@ -12,0 +24 @@ import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
-@@ -14,0 +25,2 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -14,0 +27,2 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.awaitCancellation
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -103 +115 @@ class PasteGiftCardLinkVMTest {
+@@ -27,0 +42 @@ import kotlin.test.assertFalse
++import kotlin.test.assertIs
+@@ -103 +118 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 0) { env.clearClipboard() }
 +            verify(exactly = 0) { env.clearClipboard(any()) }
-@@ -178 +190 @@ class PasteGiftCardLinkVMTest {
+@@ -178 +193 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 1) { env.clearClipboard() }
 +            verify(exactly = 1) { env.clearClipboard(any()) }
-@@ -184 +196 @@ class PasteGiftCardLinkVMTest {
+@@ -184 +199 @@ class PasteGiftCardLinkVMTest {
 -            val env = Env(this, clipboard = "$LINK&extra")
 +            val env = Env(this, clipboard = LINK)
-@@ -188 +200 @@ class PasteGiftCardLinkVMTest {
+@@ -188 +203 @@ class PasteGiftCardLinkVMTest {
 -            env.state.field.onValueChange(LINK)
 +            env.state.field.onValueChange(OTHER_LINK)
-@@ -194,2 +206,2 @@ class PasteGiftCardLinkVMTest {
+@@ -194,2 +209,2 @@ class PasteGiftCardLinkVMTest {
 -            assertEquals(LINK, env.store.take(args.linkId))
 -            verify(exactly = 1) { env.clearClipboard() }
 +            assertEquals(OTHER_LINK, env.store.take(args.linkId))
 +            verify(exactly = 1) { env.clearClipboard(any()) }
-@@ -223 +235 @@ class PasteGiftCardLinkVMTest {
+@@ -223 +238 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 0) { env.clearClipboard() }
 +            verify(exactly = 0) { env.clearClipboard(any()) }
-@@ -246,0 +259 @@ class PasteGiftCardLinkVMTest {
+@@ -246,0 +262 @@ class PasteGiftCardLinkVMTest {
 +            runCurrent()
-@@ -250 +263 @@ class PasteGiftCardLinkVMTest {
+@@ -250 +266 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 0) { env.clearClipboard() }
 +            verify(exactly = 0) { env.clearClipboard(any()) }
-@@ -260,0 +274 @@ class PasteGiftCardLinkVMTest {
+@@ -260,0 +277 @@ class PasteGiftCardLinkVMTest {
 +            runCurrent()
-@@ -264 +278 @@ class PasteGiftCardLinkVMTest {
+@@ -264 +281 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 1) { env.clearClipboard() }
 +            verify(exactly = 1) { env.clearClipboard(any()) }
-@@ -268 +282 @@ class PasteGiftCardLinkVMTest {
+@@ -268 +285 @@ class PasteGiftCardLinkVMTest {
 -    fun backAfterPastingSomethingElseAndClearingTheFieldStillClearsTheClipboard() =
 +    fun backAfterPastingUnrelatedTextLeavesTheClipboardAlone() =
-@@ -276,0 +291 @@ class PasteGiftCardLinkVMTest {
+@@ -276,0 +294 @@ class PasteGiftCardLinkVMTest {
 +            runCurrent()
-@@ -278 +293 @@ class PasteGiftCardLinkVMTest {
+@@ -278 +296 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 1) { env.clearClipboard() }
 +            verify(exactly = 0) { env.clearClipboard(any()) }
-@@ -288,0 +304 @@ class PasteGiftCardLinkVMTest {
+@@ -288,0 +307 @@ class PasteGiftCardLinkVMTest {
 +            runCurrent()
-@@ -291 +307 @@ class PasteGiftCardLinkVMTest {
+@@ -291 +310 @@ class PasteGiftCardLinkVMTest {
 -            verify(exactly = 0) { env.clearClipboard() }
 +            verify(exactly = 0) { env.clearClipboard(any()) }
-@@ -318,0 +335,26 @@ class PasteGiftCardLinkVMTest {
+@@ -318,0 +338,30 @@ class PasteGiftCardLinkVMTest {
 +            runCurrent()
 +
 +            verify(exactly = 1) { env.clearClipboard(any()) }
@@ -144885,15 +144921,15 @@ index fcda335bd..b5c9f9613 100644
 +            val env = Env(this, clipboard = LINK)
 +            env.state.fieldButton.onClick()
 +            runCurrent()
-@@ -320 +362,6 @@ class PasteGiftCardLinkVMTest {
--            verify(exactly = 1) { env.clearClipboard() }
++
 +            env.clipboard = LINK
 +            env.state.continueButton.onClick()
 +            runCurrent()
-+
+@@ -320 +369,2 @@ class PasteGiftCardLinkVMTest {
+-            verify(exactly = 1) { env.clearClipboard() }
 +            assertEquals(LINK, env.clipboard)
 +            verify(exactly = 1) { env.clearClipboard(any()) }
-@@ -322,0 +370,121 @@ class PasteGiftCardLinkVMTest {
+@@ -322,0 +373,177 @@ class PasteGiftCardLinkVMTest {
 +    @Test
 +    fun aRecognizedPrefixWithoutAValidGiftPayloadRemainsInClipboardOnBack() = runTest(dispatcher) {
 +        val invalid = "https://gift.zodl.com/#fixture-with-no-gift"
@@ -145015,10 +145051,66 @@ index fcda335bd..b5c9f9613 100644
 +        verify(exactly = 1) { env.clearClipboard(any()) }
 +    }
 +
-@@ -325,0 +494,2 @@ class PasteGiftCardLinkVMTest {
++    @Test
++    fun aDelayedContinueCannotConsumeTheClipboardAfterRelockAndUnlock() = runTest(dispatcher) {
++        val parse = CompletableDeferred<Boolean>()
++        val env = Env(this, clipboard = LINK, scoped = true, verifyGiftPayload = { parse.await() })
++        env.state.fieldButton.onClick()
++        runCurrent()
++        env.state.continueButton.onClick()
++        runCurrent()
++        env.appAccess.lock()
++        env.appAccess.unlock()
++        parse.complete(true)
++        runCurrent()
++
++        assertNull(env.queued)
++        assertEquals(LINK, env.clipboard)
++        verify(exactly = 0) { env.clearClipboard(any()) }
++
++        env.state.continueButton.onClick()
++        runCurrent()
++        val current = assertNotNull(env.queued)
++        assertTrue(current.isStillAllowed())
++        val command = assertIs<NavigationCommand.ReplaceFrom>(current.buildCommand())
++        current.acknowledge(true)
++        runCurrent()
++        assertEquals(LINK, env.store.take(assertIs<RedeemGiftArgs>(command.routes.single()).linkId))
++        assertNull(env.clipboard)
++    }
++
++    @Test
++    fun aDelayedBackCannotConsumeTheClipboardAfterTheSameEntryReturns() = runTest(dispatcher) {
++        val parse = CompletableDeferred<Boolean>()
++        val env = Env(this, clipboard = LINK, scoped = true, verifyGiftPayload = { parse.await() })
++        env.state.fieldButton.onClick()
++        runCurrent()
++        env.state.onBack()
++        runCurrent()
++        env.activeEntry.value = ActiveNavigationEntry("other", null, foregroundActivation = 1)
++        runCurrent()
++        env.activeEntry.value = ActiveNavigationEntry("gift-paste", null, foregroundActivation = 2)
++        parse.complete(true)
++        runCurrent()
++
++        assertNull(env.queued)
++        assertEquals(LINK, env.clipboard)
++        verify(exactly = 0) { env.clearClipboard(any()) }
++
++        env.state.onBack()
++        runCurrent()
++        val current = assertNotNull(env.queued)
++        assertTrue(current.isStillAllowed())
++        assertEquals(NavigationCommand.Back, current.buildCommand())
++        current.acknowledge(true)
++        runCurrent()
++        assertNull(env.clipboard)
++    }
++
+@@ -325,0 +553,2 @@ class PasteGiftCardLinkVMTest {
 +        verifyGiftPayload: suspend (String) -> Boolean = { it == LINK },
 +        scoped: Boolean = false,
-@@ -326,0 +497,10 @@ class PasteGiftCardLinkVMTest {
+@@ -326,0 +556,10 @@ class PasteGiftCardLinkVMTest {
 +        private var clipboardWrite = 1L
 +        var clipboard = clipboard
 +            set(value) {
@@ -145029,13 +145121,15 @@ index fcda335bd..b5c9f9613 100644
 +        private val sample: ClipboardTextSample?
 +            get() = clipboard?.let { ClipboardTextSample(it, ClipboardTextIdentity(clipboardWrite, "fixture", it)) }
 +
-@@ -329 +509,22 @@ class PasteGiftCardLinkVMTest {
+@@ -329 +568,24 @@ class PasteGiftCardLinkVMTest {
 -        val clearClipboard = mockk<ClearClipboardUseCase>(relaxed = true)
 +        var queued: NavigationCommand.ForEntry? = null
++        val appAccess = AppAccessSession().apply { unlock() }
++        val activeEntry = MutableStateFlow(ActiveNavigationEntry("gift-paste", null))
 +        private val navigation: NavigationRouter = if (scoped) {
 +            mockk(relaxed = true) {
 +                val entry = mockk<NavBackStackEntry> { every { id } returns "gift-paste" }
-+                every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("gift-paste", null))
++                every { activeEntry } returns this@Env.activeEntry
 +                every { custom(any()) } answers {
 +                    val buildCommand = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
 +                    queued = buildCommand(entry) as? NavigationCommand.ForEntry
@@ -145053,17 +145147,19 @@ index fcda335bd..b5c9f9613 100644
 +        private val navigate = spyk(navigateToRedeemGiftCard(store, navigation)) {
 +            coEvery { hasGiftPayload(any()) } coAnswers { verifyGiftPayload(firstArg()) }
 +        }
-@@ -332,2 +533,3 @@ class PasteGiftCardLinkVMTest {
+@@ -332,2 +594,3 @@ class PasteGiftCardLinkVMTest {
 -                navigateToRedeemGiftCard = navigateToRedeemGiftCard(store, router),
 -                readClipboardText = mockk<ReadClipboardTextUseCase> { every { this@mockk.invoke() } returns clipboard },
 +                navigateToRedeemGiftCard = navigate,
 +                readClipboardText =
 +                    mockk<ReadClipboardTextUseCase> { every { this@mockk.invoke() } answers { sample } },
-@@ -335 +537,2 @@ class PasteGiftCardLinkVMTest {
+@@ -335 +598,4 @@ class PasteGiftCardLinkVMTest {
 -                navigationRouter = router
 +                navigationRouter = navigation,
++                appAccess = appAccess,
++                walletAccess = WalletWriteAccess(),
 +                sourceEntryId = "gift-paste".takeIf { scoped },
-@@ -349,0 +553 @@ class PasteGiftCardLinkVMTest {
+@@ -349,0 +616 @@ class PasteGiftCardLinkVMTest {
 +        const val OTHER_LINK = "https://gift.zodl.com/#v=1&key=zgift1otherfixture&height=3100000"
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestUnitPreservationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestUnitPreservationTest.kt
 new file mode 100644

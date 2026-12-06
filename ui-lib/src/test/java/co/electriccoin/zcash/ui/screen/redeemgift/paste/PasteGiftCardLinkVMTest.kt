@@ -5,6 +5,8 @@ import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.ClipboardTextIdentity
@@ -37,6 +39,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -488,6 +491,62 @@ class PasteGiftCardLinkVMTest {
         verify(exactly = 1) { env.clearClipboard(any()) }
     }
 
+    @Test
+    fun aDelayedContinueCannotConsumeTheClipboardAfterRelockAndUnlock() = runTest(dispatcher) {
+        val parse = CompletableDeferred<Boolean>()
+        val env = Env(this, clipboard = LINK, scoped = true, verifyGiftPayload = { parse.await() })
+        env.state.fieldButton.onClick()
+        runCurrent()
+        env.state.continueButton.onClick()
+        runCurrent()
+        env.appAccess.lock()
+        env.appAccess.unlock()
+        parse.complete(true)
+        runCurrent()
+
+        assertNull(env.queued)
+        assertEquals(LINK, env.clipboard)
+        verify(exactly = 0) { env.clearClipboard(any()) }
+
+        env.state.continueButton.onClick()
+        runCurrent()
+        val current = assertNotNull(env.queued)
+        assertTrue(current.isStillAllowed())
+        val command = assertIs<NavigationCommand.ReplaceFrom>(current.buildCommand())
+        current.acknowledge(true)
+        runCurrent()
+        assertEquals(LINK, env.store.take(assertIs<RedeemGiftArgs>(command.routes.single()).linkId))
+        assertNull(env.clipboard)
+    }
+
+    @Test
+    fun aDelayedBackCannotConsumeTheClipboardAfterTheSameEntryReturns() = runTest(dispatcher) {
+        val parse = CompletableDeferred<Boolean>()
+        val env = Env(this, clipboard = LINK, scoped = true, verifyGiftPayload = { parse.await() })
+        env.state.fieldButton.onClick()
+        runCurrent()
+        env.state.onBack()
+        runCurrent()
+        env.activeEntry.value = ActiveNavigationEntry("other", null, foregroundActivation = 1)
+        runCurrent()
+        env.activeEntry.value = ActiveNavigationEntry("gift-paste", null, foregroundActivation = 2)
+        parse.complete(true)
+        runCurrent()
+
+        assertNull(env.queued)
+        assertEquals(LINK, env.clipboard)
+        verify(exactly = 0) { env.clearClipboard(any()) }
+
+        env.state.onBack()
+        runCurrent()
+        val current = assertNotNull(env.queued)
+        assertTrue(current.isStillAllowed())
+        assertEquals(NavigationCommand.Back, current.buildCommand())
+        current.acknowledge(true)
+        runCurrent()
+        assertNull(env.clipboard)
+    }
+
     private class Env(
         scope: TestScope,
         clipboard: String? = null,
@@ -507,10 +566,12 @@ class PasteGiftCardLinkVMTest {
         val store = GiftCardLinkStoreImpl()
         val router = RecordingNavigationRouter()
         var queued: NavigationCommand.ForEntry? = null
+        val appAccess = AppAccessSession().apply { unlock() }
+        val activeEntry = MutableStateFlow(ActiveNavigationEntry("gift-paste", null))
         private val navigation: NavigationRouter = if (scoped) {
             mockk(relaxed = true) {
                 val entry = mockk<NavBackStackEntry> { every { id } returns "gift-paste" }
-                every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("gift-paste", null))
+                every { activeEntry } returns this@Env.activeEntry
                 every { custom(any()) } answers {
                     val buildCommand = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
                     queued = buildCommand(entry) as? NavigationCommand.ForEntry
@@ -535,6 +596,8 @@ class PasteGiftCardLinkVMTest {
                     mockk<ReadClipboardTextUseCase> { every { this@mockk.invoke() } answers { sample } },
                 clearClipboard = clearClipboard,
                 navigationRouter = navigation,
+                appAccess = appAccess,
+                walletAccess = WalletWriteAccess(),
                 sourceEntryId = "gift-paste".takeIf { scoped },
             )
 
