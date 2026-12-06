@@ -96,8 +96,9 @@ private class MigrationRecoveryPreferences(
     override suspend fun retiredTransfers(accountKeyId: String): Set<MigrationRecoveryTransfer> =
         readJournal(accountKeyId).retired.mapNotNull { it.transfer }.toSet()
 
-    override suspend fun eraseAccountRecovery(accountKeyId: String) =
-        updateJournal(accountKeyId) { RecoveryJournal(active = null) }
+    override suspend fun eraseAccountRecovery(accountKeyId: String) = updates.withLock {
+        preferenceHolder().putStringWithRollback(preference(accountKeyId).key, null)
+    }
 
     private suspend fun readJournal(accountKeyId: String): RecoveryJournal =
         preference(accountKeyId).getValue(preferenceHolder()).decodeJournal()

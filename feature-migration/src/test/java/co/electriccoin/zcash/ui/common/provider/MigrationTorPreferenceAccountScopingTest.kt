@@ -174,6 +174,20 @@ class MigrationTorPreferenceAccountScopingTest {
     }
 
     @Test
+    fun accountErasureRemovesAStoredLegacyFalseValue() = runTest {
+        val owner = "0000000000000000000000000000000a"
+        val prefs = InMemoryPreferenceProvider()
+        val key = PreferenceKey("pending_migration_tor_failure_" + owner)
+        prefs.putString(key, "false")
+        val provider = migrationRecoveryStorage(prefs)
+
+        assertEquals(null, provider.readRecovery(owner))
+        assertTrue(prefs.hasKey(key))
+        provider.eraseAccountRecovery(owner)
+        assertFalse(prefs.hasKey(key))
+    }
+
+    @Test
     fun pendingTorFailureStoreByAccountKeyIdTargetsThatAccount() =
         runTest {
             val uuidA = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -211,7 +225,7 @@ private class InMemoryPreferenceProvider : PreferenceProvider {
     override suspend fun hasKey(key: PreferenceKey) = map.containsKey(key.key)
 
     override suspend fun putString(key: PreferenceKey, value: String?) {
-        map[key.key] = value
+        if (value == null) map.remove(key.key) else map[key.key] = value
     }
 
     override suspend fun putStringSet(key: PreferenceKey, value: Set<String>?) = Unit

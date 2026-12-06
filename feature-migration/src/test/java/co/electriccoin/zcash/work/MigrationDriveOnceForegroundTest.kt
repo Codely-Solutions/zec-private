@@ -353,6 +353,52 @@ class MigrationDriveOnceForegroundTest {
     }
 
     @Test
+    fun directBroadcastRechecksTheQuietWindowAfterReadingRetiredHistory() = runTest {
+        val owner = "direct-journal-owner"
+        val status = MutableStateFlow(Synchronizer.Status.SYNCED)
+        val sync = mockk<Synchronizer> { every { this@mockk.status } returns status }
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { nextStep() } returns MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(7), null)
+            coEvery { privacySyncBufferDuration() } returns 15.seconds
+        }
+        val reading = CompletableDeferred<Unit>()
+        val returned = CompletableDeferred<Unit>()
+        val pending = noSavedRecovery().apply {
+            coEvery { retiredTransfers(owner) } coAnswers {
+                reading.complete(Unit)
+                returned.await()
+                emptySet()
+            }
+        }
+        val drive = MigrationDriveOnce(
+            applicationContext = mockk(relaxed = true),
+            migrationNotifier = mockk(),
+            isMigrationTorEnabledStorageProvider = mockk { coEvery { this@mockk.get(owner) } returns false },
+            pendingMigrationTorFailureStorageProvider = pending,
+            synchronizerProvider = mockk {
+                every { synchronizer } returns MutableStateFlow(sync)
+                every { isCurrentEngine(sync) } returns true
+                every { hasRecordedSync(sync) } returns true
+            },
+            lastNetworkActivity = mockk {
+                coEvery { get() } returns Instant.EPOCH
+                every { latestObserved } returns null
+            },
+            migrationUpgradeNotice = mockk(),
+            resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+            migrationTransferStateRepository = mockk(relaxed = true),
+            submissionTransport = fixtureSubmissionTransport { sdk },
+        )
+        val scheduled = async { drive.run(sdk, owner) }
+        reading.await()
+        status.value = Synchronizer.Status.SYNCING
+        returned.complete(Unit)
+
+        assertIs<DriveOnceResult.NextWake>(scheduled.await())
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+    }
+
+    @Test
     fun aNamedPreparationCannotExemptTheSdkFromTheQuietWindow() = runTest {
         val sync = mockk<Synchronizer> {
             every { status } returns MutableStateFlow(Synchronizer.Status.SYNCING)

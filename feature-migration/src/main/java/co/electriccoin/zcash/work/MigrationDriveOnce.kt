@@ -601,7 +601,7 @@ class MigrationDriveOnce(
                     }
                 }
                 currentCoroutineContext().ensureActive()
-                val quiet = attempt.recovery == null || mayBroadcastCrossing(sdk)
+                val quiet = mayBroadcastCrossing(sdk)
                 currentCoroutineContext().ensureActive()
                 if (!quiet || !permitsForeground(attempt.owner)) return@withCurrentSdk TransferAttemptOutcome.NothingDue
                 attempt.calledNative = true
@@ -623,7 +623,8 @@ class MigrationDriveOnce(
     private suspend fun mayEnterScheduledBroadcast(attempt: ScheduledBroadcast, sdk: OrchardMigrationSdk): Boolean {
         val decision = readMigrationDecision(sdk, attempt.owner, onReplan = { attempt.replanned = true })
         val step = decision?.step as? MigrationAdvanceStep.Broadcast
-        return step?.transferId == attempt.transferId && mayBroadcastCrossing(sdk) && permitsForeground(attempt.owner)
+        return step?.transferId == attempt.transferId && permitsForeground(attempt.owner) &&
+            (!attempt.useTor || mayBroadcastCrossing(sdk))
     }
 
     private suspend fun mayBroadcastAfterRetirement(
