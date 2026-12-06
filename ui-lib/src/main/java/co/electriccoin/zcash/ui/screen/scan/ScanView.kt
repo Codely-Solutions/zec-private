@@ -649,7 +649,7 @@ fun ScanCameraView(
  * Scanned codes are logged by length only, never by content: a scanned gift card link carries a spending secret.
  */
 @Composable
-fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String?> {
     val context = LocalContext.current
 
     return remember {
@@ -664,7 +664,8 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
                         // after the view goes away.  Collection needs to occur within the Compose lifecycle
                         // to make this not be a problem.
                         trySend(result)
-                    }
+                    },
+                    onEmptyFrame = { trySend(null) },
                 )
             )
 

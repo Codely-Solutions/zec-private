@@ -9,6 +9,7 @@ import zxingcpp.BarcodeReader
 class QrCodeAnalyzerImpl(
     private val framePosition: FramePosition,
     private val onQrCodeScanned: (String) -> Unit,
+    private val onEmptyFrame: () -> Unit = {},
 ) : QrCodeAnalyzer {
     private val barcodeReader =
         BarcodeReader(
@@ -22,11 +23,8 @@ class QrCodeAnalyzerImpl(
 
     override fun analyze(image: ImageProxy) {
         image.use {
-            barcodeReader
-                .read(it)
-                .firstOrNull()
-                ?.text
-                ?.let(onQrCodeScanned)
+            val text = barcodeReader.read(it).firstOrNull()?.text
+            if (text == null) onEmptyFrame() else onQrCodeScanned(text)
         }
     }
 }

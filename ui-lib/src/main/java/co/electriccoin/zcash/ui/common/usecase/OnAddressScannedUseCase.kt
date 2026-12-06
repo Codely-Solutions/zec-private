@@ -27,31 +27,43 @@ class OnAddressScannedUseCase(
         addressType: AddressType,
         scanArgs: ScanArgs,
         sourceEntryId: String? = null,
+        canDeliver: () -> Boolean = { true },
     ): Boolean {
         require(addressType is AddressType.Valid)
+        if (!canDeliver()) return false
 
         return when (scanArgs.flow) {
-            SEND -> returnToSend(scanArgs, address, sourceEntryId)
+            SEND -> returnToSend(scanArgs, address, sourceEntryId, canDeliver)
 
-            ADDRESS_BOOK -> navigationRouter.commitFrom(sourceEntryId) {
+            ADDRESS_BOOK -> navigationRouter.commitFrom(sourceEntryId, isStillAllowed = canDeliver) {
                 NavigationCommand.Replace(listOf(AddZashiABContactArgs(address)))
             }
 
-            HOMEPAGE -> openSend(address, addressType, sourceEntryId)
+            HOMEPAGE -> openSend(address, addressType, sourceEntryId, canDeliver)
         }
     }
 
-    private suspend fun returnToSend(scanArgs: ScanArgs, address: String, sourceEntryId: String?): Boolean {
+    private suspend fun returnToSend(
+        scanArgs: ScanArgs,
+        address: String,
+        sourceEntryId: String?,
+        canDeliver: () -> Boolean,
+    ): Boolean {
         val sendEntryId = scanArgs.sendEntryId
         val owner = review.captureWalletOwner()
         if (sendEntryId == null || owner == null) return false
-        return navigationRouter.commitFrom(sourceEntryId, owner) {
+        return navigationRouter.commitFrom(sourceEntryId, { canDeliver() && owner() }) {
             prefillSend.forExistingSend(sendEntryId, PrefillSendData.RecipientOnly(address), owner)
             NavigationCommand.Back
         }
     }
 
-    private suspend fun openSend(address: String, addressType: AddressType.Valid, sourceEntryId: String?): Boolean {
+    private suspend fun openSend(
+        address: String,
+        addressType: AddressType.Valid,
+        sourceEntryId: String?,
+        canDeliver: () -> Boolean,
+    ): Boolean {
         var errorRoute: Any? = null
         val rejected = navigationRouter.whileAtEntry(sourceEntryId) {
             rejectIfSelectedAccountCannotSpend { errorRoute = it }
@@ -66,6 +78,8 @@ class OnAddressScannedUseCase(
             }
             Send(address, type)
         }
-        return route != null && navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Replace(listOf(route)) }
+        return route != null && navigationRouter.commitFrom(sourceEntryId, isStillAllowed = canDeliver) {
+            NavigationCommand.Replace(listOf(route))
+        }
     }
 }

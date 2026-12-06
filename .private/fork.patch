@@ -54341,6 +54341,28 @@ index 6542d4276..000000000
 -    <cache-path name="test_database" path="." />
 -</paths>
 \ No newline at end of file
+diff --git a/ui-lib/src/foss/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt b/ui-lib/src/foss/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
+index bd6be60d8..50aee5ed3 100644
+--- a/ui-lib/src/foss/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
++++ b/ui-lib/src/foss/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
+@@ -11,0 +12 @@ class QrCodeAnalyzerImpl(
++    private val onEmptyFrame: () -> Unit = {},
+@@ -25,5 +26,2 @@ class QrCodeAnalyzerImpl(
+-            barcodeReader
+-                .read(it)
+-                .firstOrNull()
+-                ?.text
+-                ?.let(onQrCodeScanned)
++            val text = barcodeReader.read(it).firstOrNull()?.text
++            if (text == null) onEmptyFrame() else onQrCodeScanned(text)
+diff --git a/ui-lib/src/internal/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt b/ui-lib/src/internal/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
+index a2ca9656b..89bc76070 100644
+--- a/ui-lib/src/internal/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
++++ b/ui-lib/src/internal/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
+@@ -17,0 +18 @@ class QrCodeAnalyzerImpl(
++    private val onEmptyFrame: () -> Unit = {},
+@@ -67,0 +69 @@ class QrCodeAnalyzerImpl(
++                    onEmptyFrame()
 diff --git a/ui-lib/src/main/ic_launcher-playstore.png b/ui-lib/src/main/ic_launcher-playstore.png
 deleted file mode 100644
 index 2a4c2a8c7e662ca098f3ae9876e99d0aa4d73a61..0000000000000000000000000000000000000000
@@ -73798,7 +73820,7 @@ index 546900ef8..0692d1b3b 100644
 +            }
 +            false
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnAddressScannedUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnAddressScannedUseCase.kt
-index e9a9371db..5d1b10eb8 100644
+index e9a9371db..1322289b3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnAddressScannedUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnAddressScannedUseCase.kt
 @@ -3,0 +4 @@ import cash.z.ecc.android.sdk.type.AddressType
@@ -73808,26 +73830,29 @@ index e9a9371db..5d1b10eb8 100644
 +import co.electriccoin.zcash.ui.whileAtEntry
 @@ -15,0 +19 @@ class OnAddressScannedUseCase(
 +    private val review: PreparePaymentReviewUseCase,
-@@ -24,2 +28,3 @@ class OnAddressScannedUseCase(
+@@ -24,2 +28,4 @@ class OnAddressScannedUseCase(
 -        scanArgs: ScanArgs
 -    ) {
 +        scanArgs: ScanArgs,
 +        sourceEntryId: String? = null,
++        canDeliver: () -> Boolean = { true },
 +    ): Boolean {
-@@ -28,5 +33,2 @@ class OnAddressScannedUseCase(
+@@ -26,0 +33 @@ class OnAddressScannedUseCase(
++        if (!canDeliver()) return false
+@@ -28,5 +35,2 @@ class OnAddressScannedUseCase(
 -        when (scanArgs.flow) {
 -            SEND -> {
 -                prefillSend.request(PrefillSendData.FromAddressScan(address = address))
 -                navigationRouter.back()
 -            }
 +        return when (scanArgs.flow) {
-+            SEND -> returnToSend(scanArgs, address, sourceEntryId)
-@@ -34,2 +36,2 @@ class OnAddressScannedUseCase(
++            SEND -> returnToSend(scanArgs, address, sourceEntryId, canDeliver)
+@@ -34,2 +38,2 @@ class OnAddressScannedUseCase(
 -            ADDRESS_BOOK -> {
 -                navigationRouter.replace(AddZashiABContactArgs(address))
-+            ADDRESS_BOOK -> navigationRouter.commitFrom(sourceEntryId) {
++            ADDRESS_BOOK -> navigationRouter.commitFrom(sourceEntryId, isStillAllowed = canDeliver) {
 +                NavigationCommand.Replace(listOf(AddZashiABContactArgs(address)))
-@@ -38,14 +40,26 @@ class OnAddressScannedUseCase(
+@@ -38,14 +42,36 @@ class OnAddressScannedUseCase(
 -            HOMEPAGE -> {
 -                if (rejectIfSelectedAccountCannotSpend { replace(it) }) return
 -                navigationRouter.replace(
@@ -73842,21 +73867,31 @@ index e9a9371db..5d1b10eb8 100644
 -                        }
 -                    )
 -                )
-+            HOMEPAGE -> openSend(address, addressType, sourceEntryId)
++            HOMEPAGE -> openSend(address, addressType, sourceEntryId, canDeliver)
 +        }
 +    }
 +
-+    private suspend fun returnToSend(scanArgs: ScanArgs, address: String, sourceEntryId: String?): Boolean {
++    private suspend fun returnToSend(
++        scanArgs: ScanArgs,
++        address: String,
++        sourceEntryId: String?,
++        canDeliver: () -> Boolean,
++    ): Boolean {
 +        val sendEntryId = scanArgs.sendEntryId
 +        val owner = review.captureWalletOwner()
 +        if (sendEntryId == null || owner == null) return false
-+        return navigationRouter.commitFrom(sourceEntryId, owner) {
++        return navigationRouter.commitFrom(sourceEntryId, { canDeliver() && owner() }) {
 +            prefillSend.forExistingSend(sendEntryId, PrefillSendData.RecipientOnly(address), owner)
 +            NavigationCommand.Back
 +        }
 +    }
 +
-+    private suspend fun openSend(address: String, addressType: AddressType.Valid, sourceEntryId: String?): Boolean {
++    private suspend fun openSend(
++        address: String,
++        addressType: AddressType.Valid,
++        sourceEntryId: String?,
++        canDeliver: () -> Boolean,
++    ): Boolean {
 +        var errorRoute: Any? = null
 +        val rejected = navigationRouter.whileAtEntry(sourceEntryId) {
 +            rejectIfSelectedAccountCannotSpend { errorRoute = it }
@@ -73868,10 +73903,11 @@ index e9a9371db..5d1b10eb8 100644
 +                AddressType.Tex -> cash.z.ecc.sdk.model.AddressType.TEX
 +                AddressType.Transparent -> cash.z.ecc.sdk.model.AddressType.TRANSPARENT
 +                else -> cash.z.ecc.sdk.model.AddressType.UNIFIED
-@@ -52,0 +67 @@ class OnAddressScannedUseCase(
+@@ -52,0 +79,4 @@ class OnAddressScannedUseCase(
 +            Send(address, type)
-@@ -53,0 +69 @@ class OnAddressScannedUseCase(
-+        return route != null && navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Replace(listOf(route)) }
++        }
++        return route != null && navigationRouter.commitFrom(sourceEntryId, isStillAllowed = canDeliver) {
++            NavigationCommand.Replace(listOf(route))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnUserSavedWalletBackupUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnUserSavedWalletBackupUseCase.kt
 index 9afb3168c..b28552de5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnUserSavedWalletBackupUseCase.kt
@@ -73931,7 +73967,7 @@ index 9afb3168c..b28552de5 100644
 +        }
 +        if (saved) navigationRouter.stageResultFrom(sourceEntryId, permits) { NavigationCommand.BackToRoot }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnZip321ScannedUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnZip321ScannedUseCase.kt
-index eab9cf9da..fb6ee4a2f 100644
+index eab9cf9da..1e583e588 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnZip321ScannedUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/OnZip321ScannedUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -73964,7 +74000,7 @@ index eab9cf9da..fb6ee4a2f 100644
 -    private val zashiProposalRepository: ZashiProposalRepository,
 -    private val accountDataSource: AccountDataSource,
 +    private val review: PreparePaymentReviewUseCase,
-@@ -38,4 +35,11 @@ class OnZip321ScannedUseCase(
+@@ -38,4 +35,16 @@ class OnZip321ScannedUseCase(
 -    suspend operator fun invoke(zip321: Zip321ParseUriValidation.Valid, scanArgs: ScanArgs) {
 -        when (scanArgs.flow) {
 -            ADDRESS_BOOK -> {
@@ -73974,34 +74010,39 @@ index eab9cf9da..fb6ee4a2f 100644
 +        zip321: Zip321ParseUriValidation.Valid,
 +        scanArgs: ScanArgs,
 +        sourceEntryId: String? = null,
++        canDeliver: () -> Boolean = { true },
 +    ): Boolean =
 +        when {
-+            !navigationRouter.isAtEntry(sourceEntryId) -> false
++            !navigationRouter.isAtEntry(sourceEntryId) || !canDeliver() -> false
 +            zip321.payment.payments.size != 1 -> {
-+                showError(sourceEntryId, ErrorArgs.General(UnsupportedZip321PaymentCountException()))
++                showError(
++                    sourceEntryId,
++                    ErrorArgs.General(UnsupportedZip321PaymentCountException()),
++                    isStillAllowed = canDeliver,
++                )
 +                false
-@@ -43,4 +47,7 @@ class OnZip321ScannedUseCase(
+@@ -43,4 +52,7 @@ class OnZip321ScannedUseCase(
 -
 -            SEND -> {
 -                if (scanArgs.isScanZip321Enabled) {
 -                    sendFlow(zip321)
 +            else -> when (scanArgs.flow) {
-+                ADDRESS_BOOK -> navigationRouter.commitFrom(sourceEntryId) {
++                ADDRESS_BOOK -> navigationRouter.commitFrom(sourceEntryId, isStillAllowed = canDeliver) {
 +                    val address = zip321.payment.payments.single().recipientAddress.value
 +                    NavigationCommand.Replace(listOf(AddZashiABContactArgs(address)))
 +                }
 +                SEND -> if (scanArgs.isScanZip321Enabled) {
-+                    prepareFlow(zip321, scanArgs, sourceEntryId)
-@@ -48 +55 @@ class OnZip321ScannedUseCase(
++                    prepareFlow(zip321, scanArgs, sourceEntryId, canDeliver)
+@@ -48 +60 @@ class OnZip321ScannedUseCase(
 -                    sendFlowWithDisabledZip321(zip321)
-+                    sendAddressOnly(zip321, scanArgs.sendEntryId, sourceEntryId)
-@@ -50,4 +57 @@ class OnZip321ScannedUseCase(
++                    sendAddressOnly(zip321, scanArgs.sendEntryId, sourceEntryId, canDeliver)
+@@ -50,4 +62 @@ class OnZip321ScannedUseCase(
 -            }
 -
 -            HOMEPAGE -> {
 -                homepageFlow(zip321)
-+                HOMEPAGE -> prepareFlow(zip321, scanArgs, sourceEntryId)
-@@ -56,10 +59,0 @@ class OnZip321ScannedUseCase(
++                HOMEPAGE -> prepareFlow(zip321, scanArgs, sourceEntryId, canDeliver)
+@@ -56,10 +64,0 @@ class OnZip321ScannedUseCase(
 -    }
 -
 -    private fun addressBookFlow(zip321: Zip321ParseUriValidation.Valid) {
@@ -74012,7 +74053,7 @@ index eab9cf9da..fb6ee4a2f 100644
 -            )
 -        )
 -    }
-@@ -68,23 +62,24 @@ class OnZip321ScannedUseCase(
+@@ -68,23 +67,25 @@ class OnZip321ScannedUseCase(
 -    private suspend fun homepageFlow(zip321: Zip321ParseUriValidation.Valid) {
 -        try {
 -            val proposal =
@@ -74040,9 +74081,10 @@ index eab9cf9da..fb6ee4a2f 100644
 +        zip321: Zip321ParseUriValidation.Valid,
 +        scanArgs: ScanArgs,
 +        sourceEntryId: String?,
++        canDeliver: () -> Boolean,
 +    ): Boolean {
 +        val fromHome = scanArgs.flow == HOMEPAGE
-+        val owner = review.capture(sourceEntryId) ?: return false
++        val owner = review.capture(sourceEntryId, isCurrentDraft = canDeliver) ?: return false
 +        val walletPermit = owner.permitsWallet
 +        return try {
 +            review.open(owner, PaymentDraft.Zip321(zip321.zip321Uri)) { route, prepared ->
@@ -74060,7 +74102,7 @@ index eab9cf9da..fb6ee4a2f 100644
 +                    )
 +                } else {
 +                    null
-@@ -92,13 +87,2 @@ class OnZip321ScannedUseCase(
+@@ -92,13 +93,2 @@ class OnZip321ScannedUseCase(
 -
 -            prefillSend.request(
 -                PrefillSendData.All(
@@ -74076,7 +74118,7 @@ index eab9cf9da..fb6ee4a2f 100644
 -            navigationRouter.replace(Send(), ReviewTransactionArgs)
 +                NavigationCommand.Replace(listOfNotNull(send, route))
 +            }
-@@ -106,5 +90,4 @@ class OnZip321ScannedUseCase(
+@@ -106,5 +96,4 @@ class OnZip321ScannedUseCase(
 -            val isLedger = accountDataSource.getSelectedAccount() is LedgerAccount
 -            navigationRouter.forward(TEXUnsupportedArgs(isLedger = isLedger))
 -            keystoneProposalRepository.clear()
@@ -74086,7 +74128,7 @@ index eab9cf9da..fb6ee4a2f 100644
 +                NavigationCommand.Forward(listOf(TEXUnsupportedArgs(isLedger = owner.account is LedgerAccount)))
 +            }
 +            false
-@@ -112,4 +95,3 @@ class OnZip321ScannedUseCase(
+@@ -112,4 +101,3 @@ class OnZip321ScannedUseCase(
 -            zashiProposalRepository.clear()
 -            keystoneProposalRepository.clear()
 -            ledgerProposalPipeline.clear()
@@ -74094,7 +74136,7 @@ index eab9cf9da..fb6ee4a2f 100644
 +            navigationRouter.commitFrom(sourceEntryId, owner.permits) {
 +                NavigationCommand.Replace(listOf(InsufficientFundsArgs))
 +            }
-@@ -117,10 +99,7 @@ class OnZip321ScannedUseCase(
+@@ -117,10 +105,7 @@ class OnZip321ScannedUseCase(
 -            prefillSend.requestFromZip321(zip321.payment)
 -            navigationRouter.replace(Send())
 -            zashiProposalRepository.clear()
@@ -74112,7 +74154,7 @@ index eab9cf9da..fb6ee4a2f 100644
 +            showError(
 +                sourceEntryId, ErrorArgs.General(error), replaceScanner = !fromHome, isStillAllowed = owner.permits,
 +            ) && !fromHome
-@@ -130,20 +109,13 @@ class OnZip321ScannedUseCase(
+@@ -130,20 +115,13 @@ class OnZip321ScannedUseCase(
 -    @Suppress("TooGenericExceptionCaught")
 -    private suspend fun sendFlow(zip321: Zip321ParseUriValidation.Valid) {
 -        try {
@@ -74146,7 +74188,7 @@ index eab9cf9da..fb6ee4a2f 100644
 +            if (send == null) NavigationCommand.Back else NavigationCommand.Replace(listOf(send))
 +        }
 +    }
-@@ -151,4 +123,9 @@ class OnZip321ScannedUseCase(
+@@ -151,4 +129,9 @@ class OnZip321ScannedUseCase(
 -                    is ZodlAccount -> {
 -                        zashiProposalRepository.createZip321Proposal(zip321.zip321Uri)
 -                    }
@@ -74160,7 +74202,7 @@ index eab9cf9da..fb6ee4a2f 100644
 +        scanArgs.sendEntryId?.let { prefillSend.forExistingSend(it, draft, walletPermit) }
 +        return null
 +    }
-@@ -156,34 +133,11 @@ class OnZip321ScannedUseCase(
+@@ -156,34 +139,12 @@ class OnZip321ScannedUseCase(
 -            prefillSend.request(
 -                PrefillSendData.All(
 -                    amount = proposal.amount,
@@ -74199,14 +74241,15 @@ index eab9cf9da..fb6ee4a2f 100644
 +        zip321: Zip321ParseUriValidation.Valid,
 +        sendEntryId: String?,
 +        sourceEntryId: String?,
++        canDeliver: () -> Boolean,
 +    ): Boolean {
 +        val walletPermit = review.captureWalletOwner()
-+        if (!canEdit(zip321, sourceEntryId) || sendEntryId == null || walletPermit == null) return false
-+        return navigationRouter.commitFrom(sourceEntryId, walletPermit) {
++        if (!canEdit(zip321, sourceEntryId, canDeliver) || sendEntryId == null || walletPermit == null) return false
++        return navigationRouter.commitFrom(sourceEntryId, { canDeliver() && walletPermit() }) {
 +            val address = zip321.payment.payments.single().recipientAddress.value
 +            prefillSend.forExistingSend(sendEntryId, PrefillSendData.RecipientOnly(address), walletPermit)
 +            NavigationCommand.Back
-@@ -193,9 +147,19 @@ class OnZip321ScannedUseCase(
+@@ -193,9 +154,19 @@ class OnZip321ScannedUseCase(
 -    private fun sendFlowWithDisabledZip321(zip321: Zip321ParseUriValidation.Valid) {
 -        prefillSend.request(
 -            PrefillSendData.FromAddressScan(
@@ -90473,26 +90516,28 @@ index 7db73b703..2698a3260 100644
 +                                title = stringRes(co.electriccoin.zcash.ui.R.string.private_wallet_transaction_fee),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/CameraScanDelivery.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/CameraScanDelivery.kt
 new file mode 100644
-index 000000000..57804cbdc
+index 000000000..7fa5d6b55
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/CameraScanDelivery.kt
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,21 @@
 +package co.electriccoin.zcash.ui.screen.scan
 +
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.flow.Flow
 +
 +/** Offers distinct detections without queuing work behind an active scan in this foreground visit. */
-+internal suspend fun Flow<String>.deliverCameraDetections(
++internal suspend fun Flow<String?>.deliverCameraDetections(
 +    canDeliver: () -> Boolean,
 +    onDetection: (String, () -> Boolean) -> Job?,
 +) {
 +    var lastDelivered: String? = null
 +    var running: Job? = null
 +    collect { result ->
-+        if (result != lastDelivered && running?.isActive != true && canDeliver()) {
-+            lastDelivered = result
++        if (result == null) {
++            lastDelivered = null
++        } else if (result != lastDelivered && running?.isActive != true && canDeliver()) {
 +            running = onDetection(result, canDeliver)
++            if (running != null) lastDelivered = result
 +        }
 +    }
 +}
@@ -90528,7 +90573,7 @@ index 2bea2d16f..d7bef0a98 100644
 +        onImageScan = { image, canDeliver -> vm.onImageScanned(image, canDeliver) },
 +        inputOwner = vm.inputOwner,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
-index 7cbe1420c..f0693d4d9 100644
+index 7cbe1420c..2b88341a5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
 @@ -4,0 +5,5 @@ import androidx.lifecycle.viewModelScope
@@ -90590,7 +90635,7 @@ index 7cbe1420c..f0693d4d9 100644
 +                    else -> onAddressScanned(result, canDeliver)
 @@ -49,0 +72 @@ internal class ScanGenericAddressVM(
 +    }
-@@ -51,5 +74,3 @@ internal class ScanGenericAddressVM(
+@@ -51,5 +74,4 @@ internal class ScanGenericAddressVM(
 -    private suspend fun onGiftCardScanned(link: String) {
 -        state.update { ScanValidationState.VALID }
 -        hasBeenScannedSuccessfully = true
@@ -90598,22 +90643,23 @@ index 7cbe1420c..f0693d4d9 100644
 -        navigateToRedeemGiftCard.replaceWithRedeem(link.trim())
 +    private suspend fun onGiftCardScanned(link: String, canDeliver: () -> Boolean) {
 +        if (sourceEntryId == null) navigateToScanAddress.onScanRedirected(args)
-+        updateResult(navigateToRedeemGiftCard.replaceWithRedeem(link.trim(), sourceEntryId, canDeliver))
-@@ -58,3 +79,2 @@ internal class ScanGenericAddressVM(
++        val delivered = navigateToRedeemGiftCard.replaceWithRedeem(link.trim(), sourceEntryId, canDeliver)
++        updateResult(delivered, canDeliver)
+@@ -58,3 +80,2 @@ internal class ScanGenericAddressVM(
 -    private suspend fun onAddressScanned(result: String) {
 -        state.update { ScanValidationState.VALID }
 -        navigateToScanAddress.onScanned(
 +    private suspend fun onAddressScanned(result: String, canDeliver: () -> Boolean) {
-+        updateResult(navigateToScanAddress.onScanned(
-@@ -63,3 +83,4 @@ internal class ScanGenericAddressVM(
++        val delivered = navigateToScanAddress.onScanned(
+@@ -63 +84,3 @@ internal class ScanGenericAddressVM(
 -            args = args
--        )
--        hasBeenScannedSuccessfully = true
 +            args = args,
 +            sourceEntryId = sourceEntryId,
 +            canDeliver = canDeliver,
-+        ))
-@@ -68,3 +89,6 @@ internal class ScanGenericAddressVM(
+@@ -65 +88 @@ internal class ScanGenericAddressVM(
+-        hasBeenScannedSuccessfully = true
++        updateResult(delivered, canDeliver)
+@@ -68,3 +91,6 @@ internal class ScanGenericAddressVM(
 -    private suspend fun onZip321SingleAddressScanned(result: Zip321ParseUriValidation.SingleAddress) {
 -        state.update { ScanValidationState.VALID }
 -        navigateToScanAddress.onScanned(
@@ -90622,17 +90668,17 @@ index 7cbe1420c..f0693d4d9 100644
 +        raw: String,
 +        canDeliver: () -> Boolean,
 +    ) {
-+        updateResult(navigateToScanAddress.onScanned(
-@@ -73,3 +97,5 @@ internal class ScanGenericAddressVM(
++        val delivered = navigateToScanAddress.onScanned(
+@@ -73 +99,4 @@ internal class ScanGenericAddressVM(
 -            args = args
--        )
--        hasBeenScannedSuccessfully = true
 +            args = args,
 +            rawInput = raw,
 +            sourceEntryId = sourceEntryId,
 +            canDeliver = canDeliver,
-+        ))
-@@ -78,2 +104,5 @@ internal class ScanGenericAddressVM(
+@@ -75 +104 @@ internal class ScanGenericAddressVM(
+-        hasBeenScannedSuccessfully = true
++        updateResult(delivered, canDeliver)
+@@ -78,2 +107,5 @@ internal class ScanGenericAddressVM(
 -    private suspend fun onZip321Scanned(result: Zip321ParseUriValidation.Valid) {
 -        state.update { ScanValidationState.VALID }
 +    private suspend fun onZip321Scanned(
@@ -90640,32 +90686,35 @@ index 7cbe1420c..f0693d4d9 100644
 +        raw: String,
 +        canDeliver: () -> Boolean,
 +    ) {
-@@ -88,2 +117,6 @@ internal class ScanGenericAddressVM(
+@@ -88,2 +120,9 @@ internal class ScanGenericAddressVM(
 -        navigateToScanAddress.onScanned(address, amount, args)
 -        hasBeenScannedSuccessfully = true
-+        updateResult(navigateToScanAddress.onScanned(address, amount, args, raw, sourceEntryId, canDeliver))
++        val delivered = navigateToScanAddress.onScanned(address, amount, args, raw, sourceEntryId, canDeliver)
++        updateResult(delivered, canDeliver)
 +    }
 +
-+    private fun updateResult(delivered: Boolean) {
++    private fun updateResult(delivered: Boolean, canDeliver: () -> Boolean) {
 +        hasBeenScannedSuccessfully = delivered
-+        state.value = if (delivered) ScanValidationState.VALID else ScanValidationState.NONE
-@@ -95 +128 @@ internal class ScanGenericAddressVM(
++        if (delivered || canDeliver()) {
++            state.value = if (delivered) ScanValidationState.VALID else ScanValidationState.NONE
++        }
+@@ -95 +134 @@ internal class ScanGenericAddressVM(
 -                if (!hasBeenScannedSuccessfully) {
 +                if (acceptsScan) {
-@@ -101 +134 @@ internal class ScanGenericAddressVM(
+@@ -101 +140 @@ internal class ScanGenericAddressVM(
 -    fun onImageScanned(result: ImageToQrCodeResult) =
 +    fun onImageScanned(result: ImageToQrCodeResult, canDeliver: () -> Boolean = { true }) =
-@@ -104 +137 @@ internal class ScanGenericAddressVM(
+@@ -104 +143 @@ internal class ScanGenericAddressVM(
 -                if (!hasBeenScannedSuccessfully) {
 +                if (acceptsScan && canDeliver()) {
-@@ -107 +140 @@ internal class ScanGenericAddressVM(
+@@ -107 +146 @@ internal class ScanGenericAddressVM(
 -                            onScanned(result.text)
 +                            handleScan(result.text, canDeliver)
-@@ -124 +157 @@ internal class ScanGenericAddressVM(
+@@ -124 +163 @@ internal class ScanGenericAddressVM(
 -    fun onBack() = viewModelScope.launch { navigateToScanAddress.onScanCancelled(args) }
 +    fun onBack() = viewModelScope.launch { navigateToScanAddress.onScanCancelled(args, sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
-index b9bf8e78f..cc4e4d3ed 100644
+index b9bf8e78f..55de40736 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 @@ -40,0 +41 @@ import androidx.compose.runtime.rememberCoroutineScope
@@ -90739,18 +90788,25 @@ index b9bf8e78f..cc4e4d3ed 100644
 +                cameraFrames.deliverCameraDetections(canDeliver, currentOnScan)
 @@ -617,0 +641 @@ fun ScanCameraView(
 +        }
-@@ -647,3 +671 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+@@ -628 +652 @@ fun ScanCameraView(
+-fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
++fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String?> {
+@@ -643 +667,2 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+-                    }
++                    },
++                    onEmptyFrame = { trySend(null) },
+@@ -647,3 +672 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
 -            awaitClose {
 -                // Nothing to close
 -            }
 +            awaitClose { clearAnalyzer() }
-@@ -665,2 +687,2 @@ private fun ScanPreview() =
+@@ -665,2 +688,2 @@ private fun ScanPreview() =
 -                onScan = {},
 -                onImageScan = {},
 +                onScan = { _, _ -> null },
 +                onImageScan = { _, _ -> },
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt
-index aaaf70d12..d99bd65dd 100644
+index aaaf70d12..43daf02bf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt
 @@ -9,0 +10 @@ import androidx.compose.ui.platform.LocalContext
@@ -90779,36 +90835,40 @@ index aaaf70d12..d99bd65dd 100644
 @@ -35 +48 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
 -        navigationRouter.back()
 +        onBack()
-@@ -46,3 +59,3 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
+@@ -46,7 +59,4 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
 -            onBack = { navigationRouter.back() },
 -            onScan = {
 -                viewModel.onScanned(it)
-+            onBack = onBack,
-+            onScan = { text, _ ->
-+                viewModel.onScanned(text)
-@@ -50,2 +63,2 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
+-            },
 -            onImageScan = {
 -                viewModel.onImageScanned(it)
-+            onImageScan = { image, _ ->
-+                viewModel.onImageScanned(image)
-@@ -75 +88,2 @@ data class ScanArgs(
+-            },
++            onBack = onBack,
++            onScan = { text, canDeliver -> viewModel.onScanned(text, canDeliver) },
++            onImageScan = { image, canDeliver -> viewModel.onImageScanned(image, canDeliver) },
++            inputOwner = viewModel.inputOwner,
+@@ -75 +85,2 @@ data class ScanArgs(
 -    val isScanZip321Enabled: Boolean = true
 +    val isScanZip321Enabled: Boolean = true,
 +    val sendEntryId: String? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
-index 3ce660e34..e2ce4cba3 100644
+index 3ce660e34..b810c7fa3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressVM.kt
-@@ -5,0 +6,3 @@ import cash.z.ecc.android.sdk.type.AddressType
+@@ -5,0 +6,4 @@ import cash.z.ecc.android.sdk.type.AddressType
 +import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.isAtEntry
 +import co.electriccoin.zcash.ui.whileAtEntry
-@@ -6,0 +10 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -6,0 +11 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
-@@ -24,0 +29,2 @@ internal class ScanZashiAddressVM(
+@@ -24,0 +30,3 @@ internal class ScanZashiAddressVM(
 +    private val navigationRouter: NavigationRouter,
++    appAccess: AppAccessSession,
 +    private val sourceEntryId: String? = null,
-@@ -30,0 +37,10 @@ internal class ScanZashiAddressVM(
+@@ -26,0 +35 @@ internal class ScanZashiAddressVM(
++    val inputOwner = sourceEntryId?.let { ScannerInputOwner(navigationRouter, appAccess, it) }
+@@ -30,0 +40,10 @@ internal class ScanZashiAddressVM(
 +    private var awaitingOverlayDismissal = false
 +
 +    fun onResumed() {
@@ -90819,42 +90879,79 @@ index 3ce660e34..e2ce4cba3 100644
 +
 +    private val acceptsScan get() =
 +        !hasBeenScannedSuccessfully && !awaitingOverlayDismissal && navigationRouter.isAtEntry(sourceEntryId)
-@@ -39 +55 @@ internal class ScanZashiAddressVM(
+@@ -36 +55 @@ internal class ScanZashiAddressVM(
+-    fun onScanned(result: String) =
++    fun onScanned(result: String, canDeliver: () -> Boolean = { true }) =
+@@ -38,28 +57,17 @@ internal class ScanZashiAddressVM(
+-            mutex.withLock {
 -                if (!hasBeenScannedSuccessfully) {
-+                if (acceptsScan) {
-@@ -44,3 +60,4 @@ internal class ScanZashiAddressVM(
+-                    if (navigateToRedeemGiftCard.isGiftCardLink(result)) {
+-                        onGiftCardScanned(result)
+-                        return@withLock
+-                    }
 -                    runCatching {
 -                        val zip321ValidationResult = zip321ParseUriValidationUseCase(result)
 -                        val addressValidationResult = synchronizerProvider.getSynchronizer().validateAddress(result)
-+                    runCatchingRecoverable {
-+                        val zip321ValidationResult = navigationRouter.whileAtEntry(sourceEntryId) {
-+                            zip321ParseUriValidationUseCase(result)
-+                        } ?: return@runCatchingRecoverable
-@@ -54,5 +71 @@ internal class ScanZashiAddressVM(
+-
+-                        when {
+-                            zip321ValidationResult is Zip321ParseUriValidation.Valid -> {
+-                                onZip321Scanned(zip321ValidationResult)
+-                            }
+-
+-                            zip321ValidationResult is Zip321ParseUriValidation.SingleAddress -> {
 -                                onZip321SingleAddressScanned(zip321ValidationResult)
 -                            }
 -
 -                            addressValidationResult is AddressType.Valid -> {
 -                                onAddressScanned(result, addressValidationResult)
-+                                validateAndDispatchAddress(zip321ValidationResult.address)
-@@ -62 +75 @@ internal class ScanZashiAddressVM(
+-                            }
+-
+-                            else -> {
 -                                onInvalidScan()
-+                                validateAndDispatchAddress(result)
-@@ -70,4 +83,3 @@ internal class ScanZashiAddressVM(
+-                            }
+-                        }
+-                    }
++            mutex.withLock { handleScan(result, canDeliver) }
++        }
++
++    private suspend fun handleScan(result: String, canDeliver: () -> Boolean) {
++        if (!acceptsScan || !canDeliver()) return
++        if (navigateToRedeemGiftCard.isGiftCardLink(result)) {
++            onGiftCardScanned(result, canDeliver)
++            return
++        }
++        runCatchingRecoverable {
++            val parsed = navigationRouter.whileAtEntry(sourceEntryId) { zip321ParseUriValidationUseCase(result) }
++            if (canDeliver()) {
++                when (parsed) {
++                    null -> Unit
++                    is Zip321ParseUriValidation.Valid -> onZip321Scanned(parsed, canDeliver)
++                    is Zip321ParseUriValidation.SingleAddress -> validateAndDispatchAddress(parsed.address, canDeliver)
++                    else -> validateAndDispatchAddress(result, canDeliver)
+@@ -69,5 +76,0 @@ internal class ScanZashiAddressVM(
+-
 -    private fun onGiftCardScanned(link: String) {
 -        state.update { ScanValidationState.VALID }
 -        hasBeenScannedSuccessfully = true
 -        navigateToRedeemGiftCard.replaceWithRedeem(link.trim())
-+    private suspend fun onGiftCardScanned(link: String) {
-+        hasBeenScannedSuccessfully = navigateToRedeemGiftCard.replaceWithRedeem(link.trim(), sourceEntryId)
-+        updateScanState()
-@@ -85,3 +97,2 @@ internal class ScanZashiAddressVM(
+@@ -76,3 +79,3 @@ internal class ScanZashiAddressVM(
+-    private fun onInvalidScan() {
+-        hasBeenScannedSuccessfully = false
+-        state.update { ScanValidationState.INVALID }
++    private suspend fun onGiftCardScanned(link: String, canDeliver: () -> Boolean) {
++        hasBeenScannedSuccessfully = navigateToRedeemGiftCard.replaceWithRedeem(link.trim(), sourceEntryId, canDeliver)
++        if (hasBeenScannedSuccessfully || canDeliver()) updateScanState()
+@@ -83 +86,2 @@ internal class ScanZashiAddressVM(
+-        addressValidationResult: AddressType
++        addressValidationResult: AddressType,
++        canDeliver: () -> Boolean,
+@@ -85,3 +89,2 @@ internal class ScanZashiAddressVM(
 -        state.update { ScanValidationState.VALID }
 -        onAddressScanned(result, addressValidationResult, args)
 -        hasBeenScannedSuccessfully = true
-+        hasBeenScannedSuccessfully = onAddressScanned(result, addressValidationResult, args, sourceEntryId)
-+        updateScanState()
-@@ -90,12 +101,5 @@ internal class ScanZashiAddressVM(
++        hasBeenScannedSuccessfully = onAddressScanned(result, addressValidationResult, args, sourceEntryId, canDeliver)
++        if (hasBeenScannedSuccessfully || canDeliver()) updateScanState()
+@@ -90,7 +93,7 @@ internal class ScanZashiAddressVM(
 -    private suspend fun onZip321SingleAddressScanned(zip321ValidationResult: Zip321ParseUriValidation.SingleAddress) {
 -        val singleAddressValidation =
 -            synchronizerProvider
@@ -90862,21 +90959,31 @@ index 3ce660e34..e2ce4cba3 100644
 -                .validateAddress(zip321ValidationResult.address)
 -        if (singleAddressValidation is AddressType.Invalid) {
 -            state.update { ScanValidationState.INVALID }
--        } else {
--            state.update { ScanValidationState.VALID }
--            onAddressScanned(zip321ValidationResult.address, singleAddressValidation, args)
--        }
--        hasBeenScannedSuccessfully = true
-+    private suspend fun validateAndDispatchAddress(address: String) {
++    private suspend fun validateAndDispatchAddress(address: String, canDeliver: () -> Boolean) {
 +        val validation = navigationRouter.whileAtEntry(sourceEntryId) {
 +            synchronizerProvider.getSynchronizer().validateAddress(address)
 +        } ?: return
-+        if (validation is AddressType.Valid) onAddressScanned(address, validation) else onInvalidScan()
-@@ -105,3 +109,12 @@ internal class ScanZashiAddressVM(
++        if (!canDeliver()) return
++        if (validation is AddressType.Valid) {
++            onAddressScanned(address, validation, canDeliver)
+@@ -98,2 +101,2 @@ internal class ScanZashiAddressVM(
+-            state.update { ScanValidationState.VALID }
+-            onAddressScanned(zip321ValidationResult.address, singleAddressValidation, args)
++            hasBeenScannedSuccessfully = false
++            state.update { ScanValidationState.INVALID }
+@@ -101 +103,0 @@ internal class ScanZashiAddressVM(
+-        hasBeenScannedSuccessfully = true
+@@ -104,4 +106,17 @@ internal class ScanZashiAddressVM(
+-    private suspend fun onZip321Scanned(zip321ValidationResult: Zip321ParseUriValidation.Valid) {
 -        state.update { ScanValidationState.VALID }
 -        zip321Scanned(zip321ValidationResult, args)
 -        hasBeenScannedSuccessfully = true
-+        hasBeenScannedSuccessfully = zip321Scanned(zip321ValidationResult, args, sourceEntryId)
++    private suspend fun onZip321Scanned(
++        zip321ValidationResult: Zip321ParseUriValidation.Valid,
++        canDeliver: () -> Boolean,
++    ) {
++        hasBeenScannedSuccessfully = zip321Scanned(zip321ValidationResult, args, sourceEntryId, canDeliver)
++        if (!hasBeenScannedSuccessfully && !canDeliver() && navigationRouter.isAtEntry(sourceEntryId)) return
 +        awaitingOverlayDismissal = !hasBeenScannedSuccessfully &&
 +            (sourceEntryId == null || !navigationRouter.isAtEntry(sourceEntryId))
 +        updateScanState()
@@ -90888,12 +90995,18 @@ index 3ce660e34..e2ce4cba3 100644
 +        } else {
 +            ScanValidationState.NONE
 +        }
-@@ -113 +126 @@ internal class ScanZashiAddressVM(
+@@ -113 +128 @@ internal class ScanZashiAddressVM(
 -                if (!hasBeenScannedSuccessfully) {
 +                if (acceptsScan) {
-@@ -122 +135 @@ internal class ScanZashiAddressVM(
+@@ -119 +134 @@ internal class ScanZashiAddressVM(
+-    fun onImageScanned(result: ImageToQrCodeResult) =
++    fun onImageScanned(result: ImageToQrCodeResult, canDeliver: () -> Boolean = { true }) =
+@@ -122 +137 @@ internal class ScanZashiAddressVM(
 -                if (!hasBeenScannedSuccessfully) {
-+                if (acceptsScan) {
++                if (acceptsScan && canDeliver()) {
+@@ -125 +140 @@ internal class ScanZashiAddressVM(
+-                            onScanned(result.text)
++                            handleScan(result.text, canDeliver)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwner.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwner.kt
 new file mode 100644
 index 000000000..432b0c94d
@@ -104340,6 +104453,14 @@ index 70b1a725c..23aa98f43 100644
 -</vector>
 +<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108"><path android:fillColor="#123A46" android:pathData="M0,0h108v108h-108z"/><path android:fillColor="#B9F3DC" android:pathData="M32,30h44v10L46,68h30v10H32V68l30,-28H32z"/></vector>
 \ No newline at end of file
+diff --git a/ui-lib/src/store/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt b/ui-lib/src/store/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
+index a2ca9656b..89bc76070 100644
+--- a/ui-lib/src/store/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
++++ b/ui-lib/src/store/java/co/electriccoin/zcash/ui/screen/scan/util/QrCodeAnalyzerImpl.kt
+@@ -17,0 +18 @@ class QrCodeAnalyzerImpl(
++    private val onEmptyFrame: () -> Unit = {},
+@@ -67,0 +69 @@ class QrCodeAnalyzerImpl(
++                    onEmptyFrame()
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/global/WalletStartupEndpointTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/global/WalletStartupEndpointTest.kt
 new file mode 100644
 index 000000000..c03219b91
@@ -132698,10 +132819,10 @@ index 000000000..c171a9ac6
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt
 new file mode 100644
-index 000000000..360f88d1c
+index 000000000..32bec7892
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/Zip321MemoScanTest.kt
-@@ -0,0 +1,603 @@
+@@ -0,0 +1,606 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.os.Parcel
@@ -132731,6 +132852,7 @@ index 000000000..360f88d1c
 +import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
 +import co.electriccoin.zcash.ui.common.datasource.TransactionProposalNotCreatedException
 +import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.UneditableZip321MemoException
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -133136,6 +133258,7 @@ index 000000000..360f88d1c
 +                zip321Scanned = scan,
 +                navigateToRedeemGiftCard = navigateToRedeemGiftCard(GiftCardLinkStoreImpl(), router),
 +                navigationRouter = router,
++                appAccess = AppAccessSession().apply { unlock() },
 +            )
 +            store.put("scanner", scanner)
 +            scanner.onScanned(uri).join()
@@ -133193,6 +133316,7 @@ index 000000000..360f88d1c
 +                OnAddressScannedUseCase(router, prefill, mockk(), review), hardwareScan,
 +                navigateToRedeemGiftCard(GiftCardLinkStoreImpl(), router),
 +                navigationRouter = router,
++                appAccess = AppAccessSession().apply { unlock() },
 +            )
 +            store.put("scanner", scanner)
 +            scanner.onImageScanned(ImageToQrCodeResult.SingleCode(uri)).join()
@@ -148229,22 +148353,93 @@ index 8ad312da8..760545aab 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt
-index f2c1fe099..cb186f87e 100644
+index f2c1fe099..c578a285b 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt
-@@ -3,0 +4 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.scan
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
+@@ -3,0 +5 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -71,0 +73 @@ class ScanGiftCardLinkTest {
+@@ -11,0 +14 @@ import co.electriccoin.zcash.ui.screen.redeemgift.navigateToRedeemGiftCard
++import io.mockk.coEvery
+@@ -13,0 +17 @@ import io.mockk.mockk
++import kotlinx.coroutines.CompletableDeferred
+@@ -29,0 +34 @@ import kotlin.test.assertNull
++import kotlin.test.assertTrue
+@@ -71,0 +77,2 @@ class ScanGiftCardLinkTest {
 +                    navigationRouter = router,
-@@ -95,0 +98,2 @@ class ScanGiftCardLinkTest {
++                    appAccess = AppAccessSession().apply { unlock() },
+@@ -82,0 +90,61 @@ class ScanGiftCardLinkTest {
++    @Test
++    fun theZashiScannerDiscardsAParsedAddressAfterInputOwnershipExpires() =
++        runTest(dispatcher) {
++            val source = "synthetic-payment-uri"
++            val parse = CompletableDeferred<Zip321ParseUriValidationUseCase.Zip321ParseUriValidation>()
++            coEvery { zip321Parser(source) } coAnswers { parse.await() }
++            val synchronizerProvider = mockk<SynchronizerProvider>()
++            val onAddress = mockk<OnAddressScannedUseCase>()
++            val onZip321 = mockk<OnZip321ScannedUseCase>()
++            val vm = ScanZashiAddressVM(
++                args = ScanArgs(flow = ScanFlow.HOMEPAGE),
++                synchronizerProvider = synchronizerProvider,
++                zip321ParseUriValidationUseCase = zip321Parser,
++                onAddressScanned = onAddress,
++                zip321Scanned = onZip321,
++                navigateToRedeemGiftCard = navigateToRedeemGiftCard,
++                navigationRouter = router,
++                appAccess = AppAccessSession().apply { unlock() },
++            )
++            var canDeliver = true
++            vm.onImageScanned(ImageToQrCodeResult.SingleCode(source)) { canDeliver }
++            runCurrent()
++            canDeliver = false
++            parse.complete(Zip321ParseUriValidationUseCase.Zip321ParseUriValidation.SingleAddress("synthetic"))
++            runCurrent()
++
++            assertEquals(ScanValidationState.NONE, vm.state.value)
++            assertTrue(router.replacedRoutes.isEmpty())
++            confirmVerified(synchronizerProvider, onAddress, onZip321)
++        }
++
++    @Test
++    fun theGenericScannerKeepsValidationWhenAQueuedGiftResultIsRefused() =
++        runTest(dispatcher) {
++            val entryId = "generic-scan"
++            router.activeEntry.value = ActiveNavigationEntry(entryId, null)
++            val vm = ScanGenericAddressVM(
++                args = ScanGenericAddressArgs(),
++                parseZip321 = zip321Parser,
++                navigateToScanAddress = NavigateToScanGenericAddressUseCase(router),
++                navigateToRedeemGiftCard = navigateToRedeemGiftCard,
++                navigationRouter = router,
++                appAccess = AppAccessSession().apply { unlock() },
++                sourceEntryId = entryId,
++            )
++            vm.onImageScanned(ImageToQrCodeResult.NoCode)
++            runCurrent()
++            assertEquals(ScanValidationState.INVALID_IMAGE, vm.state.value)
++
++            var permits = true
++            router.deferOwnedDelivery = true
++            vm.onScanned(LINK) { permits }
++            runCurrent()
++            permits = false
++            router.deliverOwnedCommands()
++            runCurrent()
++
++            assertEquals(ScanValidationState.INVALID_IMAGE, vm.state.value)
++            assertTrue(router.replacedRoutes.isEmpty())
++        }
++
+@@ -95,0 +164,2 @@ class ScanGiftCardLinkTest {
 +                    navigationRouter = router,
 +                    appAccess = AppAccessSession().apply { unlock() },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwnerTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwnerTest.kt
 new file mode 100644
-index 000000000..75bc5338e
+index 000000000..dc0799a08
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwnerTest.kt
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,183 @@
 +package co.electriccoin.zcash.ui.screen.scan
 +
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
@@ -148258,6 +148453,7 @@ index 000000000..75bc5338e
 +import kotlinx.coroutines.channels.Channel
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.flow
 +import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.receiveAsFlow
 +import kotlinx.coroutines.launch
@@ -148337,13 +148533,13 @@ index 000000000..75bc5338e
 +
 +    @Test
 +    fun cameraFramesDoNotQueueBehindActiveProcessing() = runTest {
-+        val frames = Channel<String>(Channel.UNLIMITED)
++        val frames = Channel<String?>(Channel.UNLIMITED)
 +        val first = Job()
 +        val delivered = mutableListOf<String>()
 +        val pump = launch {
 +            frames.receiveAsFlow().deliverCameraDetections({ true }) { text, _ ->
 +                delivered += text
-+                first.takeIf { text == "first" }
++                if (text == "first") first else Job().apply { complete() }
 +            }
 +        }
 +        frames.send("first")
@@ -148368,10 +148564,41 @@ index 000000000..75bc5338e
 +        repeat(2) {
 +            frames.deliverCameraDetections({ true }) { text, _ ->
 +                delivered += text
-+                null
++                Job().apply { complete() }
 +            }
 +        }
 +        assertEquals(listOf("same", "same"), delivered)
++    }
++
++    @Test
++    fun aCodeCanBeRetriedAfterItLeavesAndReentersTheCameraFrame() = runTest {
++        val delivered = mutableListOf<String>()
++        flowOf("same", "same", null, "same", "same").deliverCameraDetections({ true }) { text, _ ->
++            delivered += text
++            Job().apply { complete() }
++        }
++        assertEquals(listOf("same", "same"), delivered)
++    }
++
++    @Test
++    fun aFrameIgnoredByTheConsumerCanBeOfferedAgain() = runTest {
++        var canAccept = false
++        val delivered = mutableListOf<String>()
++        val frames = flow {
++            emit("same")
++            canAccept = true
++            emit("same")
++            emit("same")
++        }
++        frames.deliverCameraDetections({ true }) { text, _ ->
++            if (canAccept) {
++                delivered += text
++                Job().apply { complete() }
++            } else {
++                null
++            }
++        }
++        assertEquals(listOf("same"), delivered)
 +    }
 +
 +    private class Fixture {

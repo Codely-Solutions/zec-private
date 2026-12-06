@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.scan
 
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
@@ -10,8 +11,10 @@ import co.electriccoin.zcash.ui.common.usecase.Zip321ParseUriValidationUseCase
 import co.electriccoin.zcash.ui.screen.redeemgift.RecordingNavigationRouter
 import co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftArgs
 import co.electriccoin.zcash.ui.screen.redeemgift.navigateToRedeemGiftCard
+import io.mockk.coEvery
 import io.mockk.confirmVerified
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -28,6 +31,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The address scanners hand a scanned gift card link to the redeem flow by id only: the link never reaches the
@@ -71,6 +75,7 @@ class ScanGiftCardLinkTest {
                     zip321Scanned = onZip321Scanned,
                     navigateToRedeemGiftCard = navigateToRedeemGiftCard,
                     navigationRouter = router,
+                    appAccess = AppAccessSession().apply { unlock() },
                 )
 
             vm.onScanned(" $LINK\n")
@@ -80,6 +85,67 @@ class ScanGiftCardLinkTest {
             val args = assertIs<RedeemGiftArgs>(router.replacedRoutes.single())
             assertEquals(LINK, store.take(args.linkId))
             confirmVerified(zip321Parser, synchronizerProvider, onAddressScanned, onZip321Scanned)
+        }
+
+    @Test
+    fun theZashiScannerDiscardsAParsedAddressAfterInputOwnershipExpires() =
+        runTest(dispatcher) {
+            val source = "synthetic-payment-uri"
+            val parse = CompletableDeferred<Zip321ParseUriValidationUseCase.Zip321ParseUriValidation>()
+            coEvery { zip321Parser(source) } coAnswers { parse.await() }
+            val synchronizerProvider = mockk<SynchronizerProvider>()
+            val onAddress = mockk<OnAddressScannedUseCase>()
+            val onZip321 = mockk<OnZip321ScannedUseCase>()
+            val vm = ScanZashiAddressVM(
+                args = ScanArgs(flow = ScanFlow.HOMEPAGE),
+                synchronizerProvider = synchronizerProvider,
+                zip321ParseUriValidationUseCase = zip321Parser,
+                onAddressScanned = onAddress,
+                zip321Scanned = onZip321,
+                navigateToRedeemGiftCard = navigateToRedeemGiftCard,
+                navigationRouter = router,
+                appAccess = AppAccessSession().apply { unlock() },
+            )
+            var canDeliver = true
+            vm.onImageScanned(ImageToQrCodeResult.SingleCode(source)) { canDeliver }
+            runCurrent()
+            canDeliver = false
+            parse.complete(Zip321ParseUriValidationUseCase.Zip321ParseUriValidation.SingleAddress("synthetic"))
+            runCurrent()
+
+            assertEquals(ScanValidationState.NONE, vm.state.value)
+            assertTrue(router.replacedRoutes.isEmpty())
+            confirmVerified(synchronizerProvider, onAddress, onZip321)
+        }
+
+    @Test
+    fun theGenericScannerKeepsValidationWhenAQueuedGiftResultIsRefused() =
+        runTest(dispatcher) {
+            val entryId = "generic-scan"
+            router.activeEntry.value = ActiveNavigationEntry(entryId, null)
+            val vm = ScanGenericAddressVM(
+                args = ScanGenericAddressArgs(),
+                parseZip321 = zip321Parser,
+                navigateToScanAddress = NavigateToScanGenericAddressUseCase(router),
+                navigateToRedeemGiftCard = navigateToRedeemGiftCard,
+                navigationRouter = router,
+                appAccess = AppAccessSession().apply { unlock() },
+                sourceEntryId = entryId,
+            )
+            vm.onImageScanned(ImageToQrCodeResult.NoCode)
+            runCurrent()
+            assertEquals(ScanValidationState.INVALID_IMAGE, vm.state.value)
+
+            var permits = true
+            router.deferOwnedDelivery = true
+            vm.onScanned(LINK) { permits }
+            runCurrent()
+            permits = false
+            router.deliverOwnedCommands()
+            runCurrent()
+
+            assertEquals(ScanValidationState.INVALID_IMAGE, vm.state.value)
+            assertTrue(router.replacedRoutes.isEmpty())
         }
 
     @Test

@@ -57,12 +57,9 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, sourceEntryId: String) {
         ScanView(
             snackbarHostState = snackbarHostState,
             onBack = onBack,
-            onScan = { text, _ ->
-                viewModel.onScanned(text)
-            },
-            onImageScan = { image, _ ->
-                viewModel.onImageScanned(image)
-            },
+            onScan = { text, canDeliver -> viewModel.onScanned(text, canDeliver) },
+            onImageScan = { image, canDeliver -> viewModel.onImageScanned(image, canDeliver) },
+            inputOwner = viewModel.inputOwner,
             onOpenSettings = {
                 runCatching {
                     context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))

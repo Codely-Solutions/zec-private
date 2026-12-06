@@ -15,6 +15,7 @@ import com.google.mlkit.vision.common.InputImage
 class QrCodeAnalyzerImpl(
     private val framePosition: FramePosition,
     private val onQrCodeScanned: (String) -> Unit,
+    private val onEmptyFrame: () -> Unit = {},
 ) : QrCodeAnalyzer {
     private val supportedImageFormat = Barcode.FORMAT_QR_CODE
 
@@ -65,6 +66,7 @@ class QrCodeAnalyzerImpl(
                             return@addOnSuccessListener
                         }
                     }
+                    onEmptyFrame()
                 }.addOnFailureListener { e ->
                     Twig.error(e) { "Barcode detection failed" }
                 }.addOnCompleteListener {

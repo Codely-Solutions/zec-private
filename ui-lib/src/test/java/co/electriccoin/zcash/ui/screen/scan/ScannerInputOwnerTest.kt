@@ -11,6 +11,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -90,13 +91,13 @@ class ScannerInputOwnerTest {
 
     @Test
     fun cameraFramesDoNotQueueBehindActiveProcessing() = runTest {
-        val frames = Channel<String>(Channel.UNLIMITED)
+        val frames = Channel<String?>(Channel.UNLIMITED)
         val first = Job()
         val delivered = mutableListOf<String>()
         val pump = launch {
             frames.receiveAsFlow().deliverCameraDetections({ true }) { text, _ ->
                 delivered += text
-                first.takeIf { text == "first" }
+                if (text == "first") first else Job().apply { complete() }
             }
         }
         frames.send("first")
@@ -121,10 +122,41 @@ class ScannerInputOwnerTest {
         repeat(2) {
             frames.deliverCameraDetections({ true }) { text, _ ->
                 delivered += text
-                null
+                Job().apply { complete() }
             }
         }
         assertEquals(listOf("same", "same"), delivered)
+    }
+
+    @Test
+    fun aCodeCanBeRetriedAfterItLeavesAndReentersTheCameraFrame() = runTest {
+        val delivered = mutableListOf<String>()
+        flowOf("same", "same", null, "same", "same").deliverCameraDetections({ true }) { text, _ ->
+            delivered += text
+            Job().apply { complete() }
+        }
+        assertEquals(listOf("same", "same"), delivered)
+    }
+
+    @Test
+    fun aFrameIgnoredByTheConsumerCanBeOfferedAgain() = runTest {
+        var canAccept = false
+        val delivered = mutableListOf<String>()
+        val frames = flow {
+            emit("same")
+            canAccept = true
+            emit("same")
+            emit("same")
+        }
+        frames.deliverCameraDetections({ true }) { text, _ ->
+            if (canAccept) {
+                delivered += text
+                Job().apply { complete() }
+            } else {
+                null
+            }
+        }
+        assertEquals(listOf("same"), delivered)
     }
 
     private class Fixture {

@@ -73,17 +73,19 @@ internal class ScanGenericAddressVM(
 
     private suspend fun onGiftCardScanned(link: String, canDeliver: () -> Boolean) {
         if (sourceEntryId == null) navigateToScanAddress.onScanRedirected(args)
-        updateResult(navigateToRedeemGiftCard.replaceWithRedeem(link.trim(), sourceEntryId, canDeliver))
+        val delivered = navigateToRedeemGiftCard.replaceWithRedeem(link.trim(), sourceEntryId, canDeliver)
+        updateResult(delivered, canDeliver)
     }
 
     private suspend fun onAddressScanned(result: String, canDeliver: () -> Boolean) {
-        updateResult(navigateToScanAddress.onScanned(
+        val delivered = navigateToScanAddress.onScanned(
             address = result,
             amount = null,
             args = args,
             sourceEntryId = sourceEntryId,
             canDeliver = canDeliver,
-        ))
+        )
+        updateResult(delivered, canDeliver)
     }
 
     private suspend fun onZip321SingleAddressScanned(
@@ -91,14 +93,15 @@ internal class ScanGenericAddressVM(
         raw: String,
         canDeliver: () -> Boolean,
     ) {
-        updateResult(navigateToScanAddress.onScanned(
+        val delivered = navigateToScanAddress.onScanned(
             address = result.address,
             amount = null,
             args = args,
             rawInput = raw,
             sourceEntryId = sourceEntryId,
             canDeliver = canDeliver,
-        ))
+        )
+        updateResult(delivered, canDeliver)
     }
 
     private suspend fun onZip321Scanned(
@@ -114,12 +117,15 @@ internal class ScanGenericAddressVM(
                 .nonNegativeAmount
                 ?.toZecValueString()
                 ?.toBigDecimal() ?: BigDecimal.ZERO
-        updateResult(navigateToScanAddress.onScanned(address, amount, args, raw, sourceEntryId, canDeliver))
+        val delivered = navigateToScanAddress.onScanned(address, amount, args, raw, sourceEntryId, canDeliver)
+        updateResult(delivered, canDeliver)
     }
 
-    private fun updateResult(delivered: Boolean) {
+    private fun updateResult(delivered: Boolean, canDeliver: () -> Boolean) {
         hasBeenScannedSuccessfully = delivered
-        state.value = if (delivered) ScanValidationState.VALID else ScanValidationState.NONE
+        if (delivered || canDeliver()) {
+            state.value = if (delivered) ScanValidationState.VALID else ScanValidationState.NONE
+        }
     }
 
     fun onScannedError() =

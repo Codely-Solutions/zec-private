@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.whileAtEntry
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -27,9 +28,11 @@ internal class ScanZashiAddressVM(
     private val zip321Scanned: OnZip321ScannedUseCase,
     private val navigateToRedeemGiftCard: NavigateToRedeemGiftCardUseCase,
     private val navigationRouter: NavigationRouter,
+    appAccess: AppAccessSession,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     val state = MutableStateFlow(ScanValidationState.NONE)
+    val inputOwner = sourceEntryId?.let { ScannerInputOwner(navigationRouter, appAccess, it) }
 
     private val mutex = Mutex()
 
@@ -49,64 +52,63 @@ internal class ScanZashiAddressVM(
      * Gift card links are handled first and open the redeem flow: a link carries a spending secret, so it must never
      * reach the ZIP-321 or address parsers, nor their logging.
      */
-    fun onScanned(result: String) =
+    fun onScanned(result: String, canDeliver: () -> Boolean = { true }) =
         viewModelScope.launch {
-            mutex.withLock {
-                if (acceptsScan) {
-                    if (navigateToRedeemGiftCard.isGiftCardLink(result)) {
-                        onGiftCardScanned(result)
-                        return@withLock
-                    }
-                    runCatchingRecoverable {
-                        val zip321ValidationResult = navigationRouter.whileAtEntry(sourceEntryId) {
-                            zip321ParseUriValidationUseCase(result)
-                        } ?: return@runCatchingRecoverable
+            mutex.withLock { handleScan(result, canDeliver) }
+        }
 
-                        when {
-                            zip321ValidationResult is Zip321ParseUriValidation.Valid -> {
-                                onZip321Scanned(zip321ValidationResult)
-                            }
-
-                            zip321ValidationResult is Zip321ParseUriValidation.SingleAddress -> {
-                                validateAndDispatchAddress(zip321ValidationResult.address)
-                            }
-
-                            else -> {
-                                validateAndDispatchAddress(result)
-                            }
-                        }
-                    }
+    private suspend fun handleScan(result: String, canDeliver: () -> Boolean) {
+        if (!acceptsScan || !canDeliver()) return
+        if (navigateToRedeemGiftCard.isGiftCardLink(result)) {
+            onGiftCardScanned(result, canDeliver)
+            return
+        }
+        runCatchingRecoverable {
+            val parsed = navigationRouter.whileAtEntry(sourceEntryId) { zip321ParseUriValidationUseCase(result) }
+            if (canDeliver()) {
+                when (parsed) {
+                    null -> Unit
+                    is Zip321ParseUriValidation.Valid -> onZip321Scanned(parsed, canDeliver)
+                    is Zip321ParseUriValidation.SingleAddress -> validateAndDispatchAddress(parsed.address, canDeliver)
+                    else -> validateAndDispatchAddress(result, canDeliver)
                 }
             }
         }
-
-    private suspend fun onGiftCardScanned(link: String) {
-        hasBeenScannedSuccessfully = navigateToRedeemGiftCard.replaceWithRedeem(link.trim(), sourceEntryId)
-        updateScanState()
     }
 
-    private fun onInvalidScan() {
-        hasBeenScannedSuccessfully = false
-        state.update { ScanValidationState.INVALID }
+    private suspend fun onGiftCardScanned(link: String, canDeliver: () -> Boolean) {
+        hasBeenScannedSuccessfully = navigateToRedeemGiftCard.replaceWithRedeem(link.trim(), sourceEntryId, canDeliver)
+        if (hasBeenScannedSuccessfully || canDeliver()) updateScanState()
     }
 
     private suspend fun onAddressScanned(
         result: String,
-        addressValidationResult: AddressType
+        addressValidationResult: AddressType,
+        canDeliver: () -> Boolean,
     ) {
-        hasBeenScannedSuccessfully = onAddressScanned(result, addressValidationResult, args, sourceEntryId)
-        updateScanState()
+        hasBeenScannedSuccessfully = onAddressScanned(result, addressValidationResult, args, sourceEntryId, canDeliver)
+        if (hasBeenScannedSuccessfully || canDeliver()) updateScanState()
     }
 
-    private suspend fun validateAndDispatchAddress(address: String) {
+    private suspend fun validateAndDispatchAddress(address: String, canDeliver: () -> Boolean) {
         val validation = navigationRouter.whileAtEntry(sourceEntryId) {
             synchronizerProvider.getSynchronizer().validateAddress(address)
         } ?: return
-        if (validation is AddressType.Valid) onAddressScanned(address, validation) else onInvalidScan()
+        if (!canDeliver()) return
+        if (validation is AddressType.Valid) {
+            onAddressScanned(address, validation, canDeliver)
+        } else {
+            hasBeenScannedSuccessfully = false
+            state.update { ScanValidationState.INVALID }
+        }
     }
 
-    private suspend fun onZip321Scanned(zip321ValidationResult: Zip321ParseUriValidation.Valid) {
-        hasBeenScannedSuccessfully = zip321Scanned(zip321ValidationResult, args, sourceEntryId)
+    private suspend fun onZip321Scanned(
+        zip321ValidationResult: Zip321ParseUriValidation.Valid,
+        canDeliver: () -> Boolean,
+    ) {
+        hasBeenScannedSuccessfully = zip321Scanned(zip321ValidationResult, args, sourceEntryId, canDeliver)
+        if (!hasBeenScannedSuccessfully && !canDeliver() && navigationRouter.isAtEntry(sourceEntryId)) return
         awaitingOverlayDismissal = !hasBeenScannedSuccessfully &&
             (sourceEntryId == null || !navigationRouter.isAtEntry(sourceEntryId))
         updateScanState()
@@ -129,13 +131,13 @@ internal class ScanZashiAddressVM(
             }
         }
 
-    fun onImageScanned(result: ImageToQrCodeResult) =
+    fun onImageScanned(result: ImageToQrCodeResult, canDeliver: () -> Boolean = { true }) =
         viewModelScope.launch {
             mutex.withLock {
-                if (acceptsScan) {
+                if (acceptsScan && canDeliver()) {
                     when (result) {
                         is ImageToQrCodeResult.SingleCode -> {
-                            onScanned(result.text)
+                            handleScan(result.text, canDeliver)
                         }
 
                         ImageToQrCodeResult.MultipleCodes -> {
