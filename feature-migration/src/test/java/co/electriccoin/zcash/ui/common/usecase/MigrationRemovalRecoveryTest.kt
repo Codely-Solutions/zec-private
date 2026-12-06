@@ -123,8 +123,8 @@ class MigrationRemovalRecoveryTest {
         verify(exactly = 0) { notifier.cancelStepDue(ownerKey) }
         assertEquals(listOf(goneKey), cancelled)
         assertEquals(emptyList(), scheduled)
-        coVerify(exactly = 1) { savedRecovery.writeRecovery(goneKey, null) }
-        coVerify(exactly = 0) { savedRecovery.writeRecovery(ownerKey, any()) }
+        coVerify(exactly = 1) { savedRecovery.eraseAccountRecovery(goneKey) }
+        coVerify(exactly = 0) { savedRecovery.eraseAccountRecovery(ownerKey) }
         assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
         assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, ownerKey))
     }
@@ -137,7 +137,7 @@ class MigrationRemovalRecoveryTest {
         var writable = false
         val savedRecovery = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
             coEvery { readRecovery(ownerKey) } returns MigrationBroadcastRecovery.legacy
-            coEvery { writeRecovery(goneKey, null) } answers {
+            coEvery { eraseAccountRecovery(goneKey) } answers {
                 if (!writable) throw IOException("fixture commit failure")
             }
         }
@@ -177,8 +177,8 @@ class MigrationRemovalRecoveryTest {
         writable = true
         coordinator(requestProgress)
         assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
-        coVerify(exactly = 1) { savedRecovery.writeRecovery(nextGoneKey, null) }
-        coVerify(exactly = 2) { savedRecovery.writeRecovery(goneKey, null) }
+        coVerify(exactly = 1) { savedRecovery.eraseAccountRecovery(nextGoneKey) }
+        coVerify(exactly = 2) { savedRecovery.eraseAccountRecovery(goneKey) }
     }
 
     @Test
@@ -205,7 +205,7 @@ class MigrationRemovalRecoveryTest {
         ).invoke()
 
         assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
-        coVerify(exactly = 0) { savedRecovery.writeRecovery(any(), any()) }
+        coVerify(exactly = 0) { savedRecovery.eraseAccountRecovery(any()) }
     }
 
     @Test
@@ -230,7 +230,7 @@ class MigrationRemovalRecoveryTest {
         ).invoke()
 
         assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
-        coVerify(exactly = 0) { savedRecovery.writeRecovery(any(), any()) }
+        coVerify(exactly = 0) { savedRecovery.eraseAccountRecovery(any()) }
     }
 
     @Test
@@ -256,7 +256,7 @@ class MigrationRemovalRecoveryTest {
 
         assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
         coVerify(exactly = 0) { sync.getAccounts() }
-        coVerify(exactly = 0) { savedRecovery.writeRecovery(any(), any()) }
+        coVerify(exactly = 0) { savedRecovery.eraseAccountRecovery(any()) }
     }
 
     @Test
@@ -300,17 +300,17 @@ class MigrationRemovalRecoveryTest {
             verify(exactly = 0) { notifier.cancelStepDue(goneKey) }
 
             assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
-            coVerify(exactly = 0) { savedRecovery.writeRecovery(goneKey, null) }
+            coVerify(exactly = 0) { savedRecovery.eraseAccountRecovery(goneKey) }
 
             failed.setException(IOException("fixture WorkManager cancellation failure"))
             attempt.await()
             verify(exactly = 0) { notifier.cancelStepDue(goneKey) }
             assertTrue(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
-            coVerify(exactly = 0) { savedRecovery.writeRecovery(goneKey, null) }
+            coVerify(exactly = 0) { savedRecovery.eraseAccountRecovery(goneKey) }
 
             coordinator()
             assertFalse(MigrationWorkerHeartbeat.removalPending(heartbeat, goneKey))
-            coVerify(exactly = 1) { savedRecovery.writeRecovery(goneKey, null) }
+            coVerify(exactly = 1) { savedRecovery.eraseAccountRecovery(goneKey) }
             verify(exactly = 2) { manager.cancelUniqueWork(MigrationScheduler.workId(goneKey)) }
             verify(exactly = 1) { notifier.cancelStepDue(goneKey) }
             verifyOrder {

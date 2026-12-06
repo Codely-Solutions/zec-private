@@ -73,7 +73,7 @@ class RestartMigrationUseCaseTest {
             var saved: MigrationBroadcastRecovery? = original
             var writes = 0
             coEvery { torFailure.readRecovery(accountKeyId) } answers { saved }
-            coEvery { torFailure.writeRecovery(accountKeyId, null) } coAnswers {
+            coEvery { torFailure.retireRecovery(accountKeyId) } coAnswers {
                 if (++writes == 1) throw IOException("Synthetic preference commit failure")
                 saved = null
             }

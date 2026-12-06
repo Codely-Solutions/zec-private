@@ -147,6 +147,33 @@ class MigrationTorPreferenceAccountScopingTest {
     }
 
     @Test
+    fun retirementAndSuccessorWritesKeepTheExactPredecessorAfterReopening() = runTest {
+        val owner = "0000000000000000000000000000000a"
+        val other = "0000000000000000000000000000000b"
+        val prefs = InMemoryPreferenceProvider()
+        val predecessor = MigrationBroadcastRecovery(MigrationRecoveryTransfer(7, 101, true), "predecessor", true)
+        val successor = MigrationBroadcastRecovery(MigrationRecoveryTransfer(8, 108, true), "successor", true)
+        val first = migrationRecoveryStorage(prefs)
+        first.writeRecovery(owner, predecessor)
+        first.writeRecovery(other, predecessor)
+        first.retireRecovery(owner)
+
+        val reopened = migrationRecoveryStorage(prefs)
+        assertEquals(null, reopened.readRecovery(owner))
+        assertEquals(setOf(predecessor.transfer), reopened.retiredTransfers(owner))
+        assertEquals(emptySet(), reopened.retiredTransfers(other))
+        reopened.writeRecovery(owner, successor)
+        assertEquals(successor, migrationRecoveryStorage(prefs).readRecovery(owner))
+        reopened.writeRecovery(owner, null)
+        val saved = prefs.getString(PreferenceKey("pending_migration_tor_failure_" + owner))
+        assertTrue(saved.orEmpty().contains("predecessor"))
+        assertEquals(predecessor, reopened.readRecovery(other))
+        reopened.eraseAccountRecovery(owner)
+        assertEquals(emptySet(), first.retiredTransfers(owner))
+        assertEquals(predecessor, first.readRecovery(other))
+    }
+
+    @Test
     fun pendingTorFailureStoreByAccountKeyIdTargetsThatAccount() =
         runTest {
             val uuidA = UUID.fromString("00000000-0000-0000-0000-000000000001")
@@ -210,6 +237,14 @@ private class InMemoryPreferenceProvider : PreferenceProvider {
         return true
     }
 }
+
+internal fun migrationRecoveryStorage(
+    prefs: PreferenceProvider = InMemoryPreferenceProvider(),
+): PendingMigrationTorFailureStorageProviderImpl =
+    PendingMigrationTorFailureStorageProviderImpl(
+        mockk<StandardPreferenceProvider> { coEvery { this@mockk() } returns prefs },
+        mockk<AccountDataSource>(),
+    )
 
 private class FakeAccountDataSource(
     private val selected: MutableStateFlow<WalletAccount?>

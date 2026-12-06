@@ -4,6 +4,7 @@ import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
+import co.electriccoin.zcash.ui.common.model.migration.recoveryIdentity
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -16,6 +17,9 @@ internal class MigrationBroadcastJournal(private val storage: PendingMigrationTo
         row: MigrationTransferState,
         previous: MigrationBroadcastRecovery?,
     ): MigrationBroadcastRecovery {
+        check(row.recoveryIdentity() !in storage.retiredTransfers(owner)) {
+            "The previous migration transfer still needs reconciliation"
+        }
         val armed = when {
             previous == null -> MigrationBroadcastRecovery.begin(row)
             previous.transfer == null -> MigrationBroadcastRecovery.begin(row, previous.id)
@@ -40,13 +44,19 @@ internal class MigrationBroadcastJournal(private val storage: PendingMigrationTo
 
     suspend fun recordTorFailure(owner: String, recovery: MigrationBroadcastRecovery?) {
         // The SDK reports broadcast timeouts as Tor errors. An armed journal remains uncertain.
-        if (recovery == null) update { storage.writeRecovery(owner, MigrationBroadcastRecovery.legacy) }
+        if (recovery == null) update {
+            if (storage.readRecovery(owner) == null) storage.writeRecovery(owner, MigrationBroadcastRecovery.legacy)
+        }
     }
 
-    suspend fun clear(owner: String, recoveryId: String?) {
+    suspend fun retire(owner: String, requireDurable: Boolean) {
+        if (requireDurable) storage.retireRecovery(owner) else update { storage.retireRecovery(owner) }
+    }
+
+    suspend fun clear(owner: String, recoveryId: String) {
         update {
             val current = storage.readRecovery(owner)
-            if (current != null && (recoveryId == null || current.id == recoveryId)) {
+            if (current?.id == recoveryId) {
                 storage.writeRecovery(owner, null)
             }
         }

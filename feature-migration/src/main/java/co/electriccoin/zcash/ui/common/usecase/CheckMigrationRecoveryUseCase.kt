@@ -191,7 +191,7 @@ class CheckMigrationRecoveryUseCase(
                     if (cancelled != true || !ownsAccountRead()) return false
                     // A receiver that already read the wake finishes posting before this dismissal.
                     synchronized(MigrationAccountRetirement) { migrationNotifier.cancelStepDue(owner) }
-                    if (ownsAccountRead()) pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
+                    if (ownsAccountRead()) pendingMigrationTorFailureStorageProvider.eraseAccountRecovery(owner)
                 }
                 ownsAccountRead().also { current ->
                     if (current) MigrationWorkerHeartbeat.clearRemovalPending(context, owner)

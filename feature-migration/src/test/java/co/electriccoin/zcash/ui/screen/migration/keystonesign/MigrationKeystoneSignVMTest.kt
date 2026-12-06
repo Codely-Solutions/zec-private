@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.migration.keystonesign
 
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.MigrationSchedule
+import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.fixture.AccountFixture
@@ -11,8 +12,11 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
+import co.electriccoin.zcash.ui.common.model.migration.MigrationRecoveryTransfer
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
+import co.electriccoin.zcash.ui.common.provider.migrationRecoveryStorage
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
@@ -22,6 +26,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.screen.migration.keystonescan.MigrationKeystoneScanArgs
 import co.electriccoin.zcash.work.MigrationDriveOnce
+import co.electriccoin.zcash.work.migrationReviewDrive
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -90,6 +95,30 @@ class MigrationKeystoneSignVMTest {
     // -------------------------------------------------------------------------
     // Happy path: simple single-round batch (no note-split, single transfer)
     // -------------------------------------------------------------------------
+
+    @Test
+    fun preparingKeystoneSuccessorKeepsThePredecessorBeforeCreatingPczts() = runTest {
+        val recovery = MigrationBroadcastRecovery(MigrationRecoveryTransfer(7, 101, true), "previous", true)
+        val storage = migrationRecoveryStorage()
+        storage.writeRecovery(testAccountKeyId, recovery)
+        val sdk = fakeSdk()
+        coEvery { sdk.getMigrationStateUnreconciled() } returns MigrationState.NotStarted
+        coEvery { sdk.createUnsignedTransferPczts(any()) } coAnswers {
+            assertEquals(setOf(recovery.transfer), storage.retiredTransfers(testAccountKeyId))
+            assertNull(storage.readRecovery(testAccountKeyId))
+            listOf(1L to Pczt(byteArrayOf(0x01)))
+        }
+        val schedules = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val pending = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val vm = vm(sdk, schedules, pending, FakeNavigationRouter(), reviewDrive = migrationReviewDrive(storage))
+        val collectJob = launch { vm.state.collect {} }
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { sdk.createUnsignedTransferPczts(any()) }
+        assertNotNull(pending.get(testAccountKeyId))
+        assertEquals(setOf(recovery.transfer), storage.retiredTransfers(testAccountKeyId))
+        collectJob.cancel()
+    }
 
     @Test
     fun successfulBuildPopulatesQrPartsAndState() =
@@ -747,6 +776,7 @@ class MigrationKeystoneSignVMTest {
         router: FakeNavigationRouter,
         mode: MigrationMode = MigrationMode.AUTOMATIC,
         walletActionAccess: WalletActionAccess = authority(),
+        reviewDrive: MigrationDriveOnce = drive(),
     ) = MigrationKeystoneSignVM(
         args = MigrationKeystoneSignArgs(mode, testAccountKeyId),
         getSelectedWalletAccount = testGetSelectedWalletAccount,
@@ -758,7 +788,7 @@ class MigrationKeystoneSignVMTest {
         pendingKeystonePczts = pendingPczts,
         navigationRouter = router,
         walletActionAccess = walletActionAccess,
-        drive = drive(),
+        drive = reviewDrive,
     )
 
     private fun authority(): WalletActionAccess = mockk {

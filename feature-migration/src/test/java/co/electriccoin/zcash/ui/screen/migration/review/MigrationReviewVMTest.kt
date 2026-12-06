@@ -26,6 +26,9 @@ import co.electriccoin.zcash.ui.common.model.MutableLce
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
+import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
+import co.electriccoin.zcash.ui.common.model.migration.MigrationRecoveryTransfer
+import co.electriccoin.zcash.ui.common.provider.migrationRecoveryStorage
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -49,6 +52,7 @@ import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledArgs
 import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionArgs
 import co.electriccoin.zcash.work.MigrationDriveOnce
+import co.electriccoin.zcash.work.migrationReviewDrive
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
@@ -807,6 +811,37 @@ class MigrationReviewAuthorityTest {
     @AfterTest
     fun tearDown() {
         Dispatchers.resetMain()
+    }
+
+    @Test
+    fun confirmedSoftwareSuccessorKeepsThePredecessorBeforeSigning() = runTest {
+        val account = spendable<ZodlAccount>()
+        val owner = account.sdkAccount.accountUuid.toStorageKeyId()
+        val proposal = schedule(42L, 100_000L)
+        val recovery = MigrationBroadcastRecovery(MigrationRecoveryTransfer(7, 101, true), "previous", true)
+        val storage = migrationRecoveryStorage()
+        storage.writeRecovery(owner, recovery)
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationStateUnreconciled() } returns MigrationState.NotStarted
+            coEvery { proposeMigrationTransfers() } returns proposal
+            coEvery { signAndStoreMigrationSchedule(proposal, any()) } coAnswers {
+                assertEquals(setOf(recovery.transfer), storage.retiredTransfers(owner))
+                assertEquals(null, storage.readRecovery(owner))
+            }
+        }
+        val review = vm(
+            router = FakeNavigationRouter(),
+            getSelectedWalletAccount = selectedAccount(account),
+            getOrchardMigrationSdk = migrationSdk(sdk),
+            mode = MigrationMode.AUTOMATIC,
+            migrationDrive = migrationReviewDrive(storage),
+        ).currentReview()
+
+        review.onConfirm()
+        advanceUntilIdle()
+
+        coVerify(exactly = 1) { sdk.signAndStoreMigrationSchedule(proposal, any()) }
+        assertEquals(setOf(recovery.transfer), storage.retiredTransfers(owner))
     }
 
     @Test

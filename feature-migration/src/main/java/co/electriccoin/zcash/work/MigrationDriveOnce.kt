@@ -17,6 +17,7 @@ import co.electriccoin.zcash.migration.BuildConfig
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
+import co.electriccoin.zcash.ui.common.model.migration.recoveryIdentity
 import co.electriccoin.zcash.ui.common.model.migration.estimatedSecondsBetweenHeights
 import co.electriccoin.zcash.ui.common.model.migration.retryBroadcastRow
 import co.electriccoin.zcash.ui.common.model.migration.toSnapshot
@@ -104,7 +105,7 @@ class MigrationDriveOnce(
     internal suspend fun <T> withIdleDrive(block: suspend () -> T): T = DRIVE_LOCK.withLock { block() }
 
     internal suspend fun forgetRetiredRecovery(accountKeyId: String) =
-        pendingMigrationTorFailureStorageProvider.writeRecovery(accountKeyId, null)
+        pendingMigrationTorFailureStorageProvider.eraseAccountRecovery(accountKeyId)
 
     internal suspend fun readBroadcastForRetry(
         accountKeyId: String,
@@ -126,9 +127,7 @@ class MigrationDriveOnce(
         !resetProgress.isPending.value && !MigrationAccountRetirement.blocks(accountKeyId)
 
     internal suspend fun clearRetiredPlanReminder(accountKeyId: String) {
-        if (pendingMigrationTorFailureStorageProvider.get(accountKeyId)) {
-            pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
-        }
+        broadcastJournal.retire(accountKeyId, requireDurable = true)
     }
 
     internal suspend fun clearRetiredPlanReminder(
@@ -403,7 +402,7 @@ class MigrationDriveOnce(
 
     internal suspend fun recordRetiredPlan(accountKeyId: String, requireDurableClear: Boolean = false) {
         retireRecoveryPlan(accountKeyId)
-        if (requireDurableClear) forgetRetiredRecovery(accountKeyId) else clearPendingTorFailure(accountKeyId)
+        broadcastJournal.retire(accountKeyId, requireDurable = requireDurableClear)
         migrationNotifier.cancelTorFailure(accountKeyId)
         migrationTransferStateRepository.clear(accountKeyId)
     }
@@ -588,14 +587,11 @@ class MigrationDriveOnce(
     private suspend fun submitScheduledBroadcast(attempt: ScheduledBroadcast): TransferAttemptOutcome {
         attempt.calledNative = false
         return submissionTransport.withCurrentSdk(attempt.owner) { sdk ->
-            val decision = readMigrationDecision(sdk, attempt.owner, onReplan = { attempt.replanned = true })
-            val step = decision?.step as? MigrationAdvanceStep.Broadcast
-            if (step?.transferId != attempt.transferId || !mayBroadcastCrossing(sdk) ||
-                !permitsForeground(attempt.owner)
-            ) return@withCurrentSdk TransferAttemptOutcome.NothingDue
+            if (!mayEnterScheduledBroadcast(attempt, sdk)) return@withCurrentSdk TransferAttemptOutcome.NothingDue
             val previous = attempt.recovery
             val row = attempt.findRowForTor(sdk)
             if (attempt.useTor && row == null) return@withCurrentSdk TransferAttemptOutcome.NothingDue
+            if (!mayBroadcastAfterRetirement(attempt, sdk, row)) return@withCurrentSdk TransferAttemptOutcome.NothingDue
             try {
                 currentCoroutineContext().ensureActive()
                 if (row != null) {
@@ -624,7 +620,24 @@ class MigrationDriveOnce(
         } ?: TransferAttemptOutcome.NothingDue
     }
 
-    private suspend fun clearPendingTorFailure(accountKeyId: String, recoveryId: String? = null) =
+    private suspend fun mayEnterScheduledBroadcast(attempt: ScheduledBroadcast, sdk: OrchardMigrationSdk): Boolean {
+        val decision = readMigrationDecision(sdk, attempt.owner, onReplan = { attempt.replanned = true })
+        val step = decision?.step as? MigrationAdvanceStep.Broadcast
+        return step?.transferId == attempt.transferId && mayBroadcastCrossing(sdk) && permitsForeground(attempt.owner)
+    }
+
+    private suspend fun mayBroadcastAfterRetirement(
+        attempt: ScheduledBroadcast,
+        sdk: OrchardMigrationSdk,
+        torRow: MigrationTransferState?,
+    ): Boolean {
+        val retired = pendingMigrationTorFailureStorageProvider.retiredTransfers(attempt.owner)
+        if (retired.isEmpty()) return true
+        val row = torRow ?: sdk.getMigrationTransferStates()?.retryBroadcastRow(attempt.transferId)
+        return row != null && row.recoveryIdentity() !in retired
+    }
+
+    private suspend fun clearPendingTorFailure(accountKeyId: String, recoveryId: String) =
         broadcastJournal.clear(accountKeyId, recoveryId)
 
     @Suppress("ReturnCount")

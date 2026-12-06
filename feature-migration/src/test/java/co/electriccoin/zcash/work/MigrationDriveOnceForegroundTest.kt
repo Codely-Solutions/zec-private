@@ -17,6 +17,7 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecover
 import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
+import co.electriccoin.zcash.ui.common.provider.migrationRecoveryStorage
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import co.electriccoin.zcash.ui.common.usecase.MigrationSubmissionTransport
@@ -187,7 +188,7 @@ class MigrationDecisionBoundaryTest {
         val drive = drive(mockk(), notifier, readouts, activity, pendingTorFailure = pending)
 
         assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
-        coVerify(exactly = 1) { pending.writeRecovery(owner, null) }
+        coVerify(exactly = 1) { pending.retireRecovery(owner) }
         verify(exactly = 1) { readouts.clear(owner) }
         verify(exactly = 1) { notifier.notifyRetiredPlan(owner) }
         coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
@@ -214,18 +215,14 @@ class MigrationDecisionBoundaryTest {
     }
 
     @Test
-    fun startingANewPlanWritesOnlyWhenAnOldReminderExists() = runTest {
-        val pending = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true) {
-            coEvery { this@mockk.get("fresh-plan") } returns false
-            coEvery { this@mockk.get("retired-plan") } returns true
-        }
+    fun startingANewPlanRetiresTheOwnersActiveRecovery() = runTest {
+        val pending = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
         val drive = drive(mockk(), mockk(), mockk(), pendingTorFailure = pending)
 
-        drive.clearRetiredPlanReminder("fresh-plan")
         drive.clearRetiredPlanReminder("retired-plan")
 
-        coVerify(exactly = 0) { pending.store("fresh-plan", any()) }
-        coVerify(exactly = 1) { pending.store("retired-plan", false) }
+        coVerify(exactly = 1) { pending.retireRecovery("retired-plan") }
+        coVerify(exactly = 0) { pending.writeRecovery(any(), any()) }
     }
 
     @Test
@@ -244,7 +241,7 @@ class MigrationDecisionBoundaryTest {
 
         assertEquals(DriveOnceResult.Terminal, drive.run(sdk, owner))
         coVerify(exactly = 1) { sdk.cancelMigrationRun() }
-        coVerify(exactly = 1) { pending.writeRecovery(owner, null) }
+        coVerify(exactly = 1) { pending.retireRecovery(owner) }
         verify(exactly = 1) { notifier.cancelTorFailure(owner) }
         verify(exactly = 1) { readouts.clear(owner) }
     }
@@ -713,20 +710,52 @@ class MigrationDriveOnceForegroundTest {
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationBroadcastJournalTest {
     @Test
+    fun successorArmsItsOwnRecoveryAndNeverExecutesTheRetiredTransfer() = runTest {
+        val owner = "0000000000000000000000000000000c"
+        val original = crossing(7)
+        val successor = crossing(8)
+        val prior = MigrationBroadcastRecovery.begin(original)
+        val pending = migrationRecoveryStorage()
+        pending.writeRecovery(owner, prior)
+        val sync = mockk<Synchronizer>(relaxed = true) {
+            every { status } returns MutableStateFlow(Synchronizer.Status.STOPPED)
+        }
+        var due = original
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { nextStep() } answers { MigrationAdvanceResult(MigrationAdvanceStep.Broadcast(due.id), null) }
+            coEvery { getMigrationTransferStates() } answers { MigrationTransferStates(listOf(due), 20L) }
+            coEvery { privacySyncBufferDuration() } returns 15.seconds
+            coEvery { executeNextPendingTransfer(any(), any()) } coAnswers {
+                assertEquals(successor.id, pending.readRecovery(owner)?.transfer?.id)
+                TransferAttemptOutcome.NothingDue
+            }
+        }
+        val drive = torDrive(sync, sdk, pending, mockk(relaxed = true), useRealStorage = true)
+        drive.clearRetiredPlanReminder(owner)
+
+        drive.run(sdk, owner)
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
+        due = successor
+        drive.run(sdk, owner)
+        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
+        assertEquals(setOf(prior.transfer), pending.retiredTransfers(owner))
+    }
+
+    @Test
     fun explicitReplanWaitsForTheJournalToBeCleared() = runTest {
         val owner = "synthetic-retired-migration"
         val notifier = mockk<MigrationNotifier>(relaxed = true)
         val pending = mockk<PendingMigrationTorFailureStorageProvider> {
-            coEvery { writeRecovery(owner, null) } throws IOException("Synthetic journal write failure")
+            coEvery { retireRecovery(owner) } throws IOException("Synthetic journal write failure")
         }
         val drive = torDrive(mockk(), mockk(), pending, notifier)
 
         assertFailsWith<IOException> { drive.recordRetiredPlan(owner, requireDurableClear = true) }
         verify(exactly = 0) { notifier.cancelTorFailure(owner) }
 
-        coEvery { pending.writeRecovery(owner, null) } returns Unit
+        coEvery { pending.retireRecovery(owner) } returns Unit
         drive.recordRetiredPlan(owner, requireDurableClear = true)
-        coVerify(exactly = 2) { pending.writeRecovery(owner, null) }
+        coVerify(exactly = 2) { pending.retireRecovery(owner) }
         verify(exactly = 1) { notifier.cancelTorFailure(owner) }
     }
 
@@ -761,6 +790,7 @@ class MigrationBroadcastJournalTest {
         var marker = MigrationBroadcastRecovery.begin(original).copy(submissionUncertain = false)
         val pending = mockk<PendingMigrationTorFailureStorageProvider> {
             coEvery { readRecovery("crossing-owner") } answers { marker }
+            coEvery { retiredTransfers("crossing-owner") } returns emptySet()
             coEvery { writeRecovery("crossing-owner", null) } throws IOException("preference cleanup unavailable")
             coEvery { writeRecovery("crossing-owner", ofType(MigrationBroadcastRecovery::class)) } answers {
                 marker = checkNotNull(secondArg())
@@ -1065,6 +1095,7 @@ class MigrationBroadcastJournalTest {
             coEvery { get() } returns Instant.EPOCH
             every { latestObserved } returns null
         },
+        useRealStorage: Boolean = false,
     ) = MigrationDriveOnce(
         applicationContext = mockk(relaxed = true),
         migrationNotifier = notifier,
@@ -1079,7 +1110,9 @@ class MigrationBroadcastJournalTest {
         resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
         migrationTransferStateRepository = mockk(relaxed = true),
         submissionTransport = fixtureSubmissionTransport { sdk },
-    )
+    ).also {
+        if (!useRealStorage) coEvery { pending.retiredTransfers(any()) } returns emptySet()
+    }
 
     private fun crossing(id: Long) = MigrationTransferState(
         id = id,
@@ -1095,3 +1128,17 @@ class MigrationBroadcastJournalTest {
 
 private fun noSavedRecovery(): PendingMigrationTorFailureStorageProvider =
     mockk(relaxed = true) { coEvery { readRecovery(any()) } returns null }
+
+internal fun migrationReviewDrive(storage: PendingMigrationTorFailureStorageProvider): MigrationDriveOnce =
+    MigrationDriveOnce(
+        applicationContext = mockk(),
+        migrationNotifier = mockk(relaxed = true),
+        isMigrationTorEnabledStorageProvider = mockk(),
+        pendingMigrationTorFailureStorageProvider = storage,
+        synchronizerProvider = mockk(),
+        lastNetworkActivity = mockk(),
+        migrationUpgradeNotice = mockk(),
+        resetProgress = mockk { every { isPending } returns MutableStateFlow(false) },
+        migrationTransferStateRepository = mockk(relaxed = true),
+        submissionTransport = fixtureSubmissionTransport { null },
+    )

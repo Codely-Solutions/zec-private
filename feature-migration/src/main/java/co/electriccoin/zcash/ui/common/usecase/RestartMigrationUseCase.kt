@@ -198,7 +198,7 @@ class RestartMigrationUseCase(
             cleanup.appCleanupPending = false
         }
         if (cleanup.clearJournal && recovery != null) {
-            pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
+            pendingMigrationTorFailureStorageProvider.retireRecovery(owner)
         }
         pendingCleanup.remove(owner)
     }
