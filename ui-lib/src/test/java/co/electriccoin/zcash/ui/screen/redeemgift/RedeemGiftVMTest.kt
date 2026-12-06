@@ -8,6 +8,7 @@ import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.UnifiedAddressRequest
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -404,6 +405,7 @@ class RedeemGiftVMTest {
             env.dataSource.redeemGate?.complete(Unit)
             runCurrent()
             requireNotNull(cardStatusOf(vm).primaryButton).onClick()
+            runCurrent()
             assertEquals(1, env.router.backToRootCount)
             assertEquals(1, env.dataSource.closed.size)
         }
@@ -872,7 +874,76 @@ class RedeemGiftVMTest {
             vm.state.value
                 ?.onBack
                 ?.invoke()
+            runCurrent()
 
+            assertEquals(1, env.router.backCount)
+            assertEquals(1, env.dataSource.closed.size)
+        }
+
+    @Test
+    fun readyActionFromPreviousGrantCannotReachTheCardSession() =
+        runTest(dispatcher) {
+            val env = Env(this, sourceEntryId = "gift")
+            val vm = env.startedVm()
+            val previous = assertIs<RedeemGiftState.Ready>(vm.state.value)
+
+            env.appAccess.lock()
+            env.appAccess.unlock()
+            runCurrent()
+            previous.redeemButton.onClick()
+            runCurrent()
+
+            assertTrue(env.dataSource.redeemedTo.isEmpty())
+            assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton.onClick()
+            runCurrent()
+            assertEquals(listOf(ORCHARD_ADDRESS), env.dataSource.redeemedTo)
+        }
+
+    @Test
+    fun pendingActionsBelongToTheirOriginalForegroundVisit() =
+        runTest(dispatcher) {
+            val env = Env(this, sourceEntryId = "gift")
+            env.dataSource.statuses = listOf(pendingStatus())
+            val vm = env.startedVm()
+            val previous = cardStatusOf(vm)
+            val original = assertNotNull(env.router.activeEntry.value)
+
+            env.router.activeEntry.value = original.copy(hostResumed = false, foregroundActivation = 1)
+            runCurrent()
+            env.router.activeEntry.value = original.copy(foregroundActivation = 2)
+            runCurrent()
+            val checks = env.dataSource.checkCount
+            assertNotNull(previous.secondaryButton).onClick()
+            previous.onBack()
+            runCurrent()
+
+            assertEquals(checks, env.dataSource.checkCount)
+            assertEquals(0, env.router.backCount)
+            assertTrue(env.dataSource.closed.isEmpty())
+            assertNotNull(cardStatusOf(vm).secondaryButton).onClick()
+            runCurrent()
+            assertEquals(checks + 1, env.dataSource.checkCount)
+        }
+
+    @Test
+    fun queuedCloseCannotDismissTheCardAfterItsVisitChanges() =
+        runTest(dispatcher) {
+            val env = Env(this, sourceEntryId = "gift")
+            val vm = env.startedVm()
+            val original = assertNotNull(env.router.activeEntry.value)
+            env.router.deferOwnedDelivery = true
+            assertIs<RedeemGiftState.Ready>(vm.state.value).onBack()
+            runCurrent()
+
+            env.router.activeEntry.value = original.copy(routeActivation = 1, foregroundActivation = 1)
+            env.router.deliverOwnedCommands()
+            runCurrent()
+            assertEquals(0, env.router.backCount)
+            assertTrue(env.dataSource.closed.isEmpty())
+
+            env.router.deferOwnedDelivery = false
+            assertIs<RedeemGiftState.Ready>(vm.state.value).onBack()
+            runCurrent()
             assertEquals(1, env.router.backCount)
             assertEquals(1, env.dataSource.closed.size)
         }
@@ -893,10 +964,15 @@ class RedeemGiftVMTest {
     private inner class Env(
         private val scope: TestScope,
         account: WalletAccount? = zashiAccount(),
+        private val sourceEntryId: String? = null,
     ) {
         val dataSource = FakeGiftCardDataSource()
         val store = GiftCardLinkStoreImpl()
-        val router = RecordingNavigationRouter()
+        val router = RecordingNavigationRouter().apply {
+            activeEntry.value = sourceEntryId?.let { ActiveNavigationEntry(it, "redeem") }
+        }
+        val appAccess = AppAccessSession().apply { unlock() }
+        val walletAccess = WalletWriteAccess()
         val selectedAccount = MutableStateFlow(account)
         val linkId = store.stash(LINK)
         private val repository =
@@ -932,6 +1008,9 @@ class RedeemGiftVMTest {
             getDestinationAddress = getDestinationAddress,
             navigationRouter = router,
             getSelectedWalletAccount = getSelectedWalletAccount,
+            sourceEntryId = sourceEntryId,
+            appAccess = appAccess,
+            walletAccess = walletAccess,
         )
     }
 

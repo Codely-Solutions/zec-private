@@ -328,7 +328,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ThirdPartyScan> { AndroidThirdPartyScan(it.id, walletRoutesAllowed = true) }
         composable<ScanGiftCardArgs> { ScanGiftCardScreen(it.toRoute(), it.id) }
         composable<PasteGiftCardLinkArgs> { PasteGiftCardLinkScreen(it.id) }
-        composable<RedeemGiftArgs> { RedeemGiftScreen(it.toRoute()) }
+        composable<RedeemGiftArgs> { RedeemGiftScreen(it.toRoute(), it.id) }
         dialogComposable<SwapAssetPickerArgs> { SwapAssetPickerScreen(it.toRoute()) }
         dialogComposable<SwapBlockchainPickerArgs> { SwapBlockchainPickerScreen(it.toRoute()) }
         dialogComposable<CurrencyConversionPickerArgs> { CurrencyConversionPickerScreen(it.toRoute()) }

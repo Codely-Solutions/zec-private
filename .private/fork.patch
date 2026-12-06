@@ -56822,7 +56822,7 @@ index 000000000..5e25f68bb
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..bfd6d1c4f 100644
+index 4b540bea1..d0da8384d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 @@ -47,9 +46,0 @@ import co.electriccoin.zcash.ui.screen.colorpicker.ColorPickerScreen
@@ -56965,13 +56965,15 @@ index 4b540bea1..bfd6d1c4f 100644
 +        dialogComposable<SyncErrorArgs> { SyncErrorScreen(it.toRoute(), it.id) }
 +        dialogComposable<SpendableBalanceArgs> { SpendableBalanceScreen(it.id) }
 +        dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen(it.id) }
-@@ -351,3 +328,3 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -351,4 +328,4 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<ThirdPartyScan> { AndroidThirdPartyScan() }
 -        composable<ScanGiftCardArgs> { ScanGiftCardScreen(it.toRoute()) }
 -        composable<PasteGiftCardLinkArgs> { PasteGiftCardLinkScreen() }
+-        composable<RedeemGiftArgs> { RedeemGiftScreen(it.toRoute()) }
 +        composable<ThirdPartyScan> { AndroidThirdPartyScan(it.id, walletRoutesAllowed = true) }
 +        composable<ScanGiftCardArgs> { ScanGiftCardScreen(it.toRoute(), it.id) }
 +        composable<PasteGiftCardLinkArgs> { PasteGiftCardLinkScreen(it.id) }
++        composable<RedeemGiftArgs> { RedeemGiftScreen(it.toRoute(), it.id) }
 @@ -358 +335 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<SwapArgs> { SwapScreen() }
 +        composable<SwapArgs> { SwapScreen(it.id) }
@@ -88080,6 +88082,15 @@ index 31b503b72..b63466b0c 100644
 +                onBack = {},
 +            ),
 +            appBarState = ZashiMainTopAppBarStateFixture.new(),
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftScreen.kt
+index 4ed3b6022..3edb2fcbc 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftScreen.kt
+@@ -12,2 +12,2 @@ import org.koin.core.parameter.parametersOf
+-fun RedeemGiftScreen(args: RedeemGiftArgs) {
+-    val vm = koinViewModel<RedeemGiftVM> { parametersOf(args) }
++fun RedeemGiftScreen(args: RedeemGiftArgs, sourceEntryId: String) {
++    val vm = koinViewModel<RedeemGiftVM> { parametersOf(args, sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt
 index 3a2e4768c..e4c852f92 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftState.kt
@@ -88093,16 +88104,170 @@ index 3a2e4768c..e4c852f92 100644
 -                walletName = stringRes("Zodl"),
 +                walletName = stringRes("ZEC Private"),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVM.kt
-index 9a4ecd6d8..e4fc14cc4 100644
+index 9a4ecd6d8..080256702 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVM.kt
-@@ -69 +69,2 @@ class RedeemGiftVM(
+@@ -5,0 +6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -7,0 +9,3 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.captureWalletScreenAction
++import co.electriccoin.zcash.ui.commitFrom
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -11,0 +16 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+@@ -20,0 +26 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
++import co.electriccoin.zcash.ui.walletScreenActionChanges
+@@ -25,0 +32 @@ import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.merge
+@@ -27,0 +35 @@ import kotlinx.coroutines.flow.stateIn
++import kotlinx.coroutines.launch
+@@ -45,0 +54,3 @@ class RedeemGiftVM(
++    private val sourceEntryId: String?,
++    private val appAccess: AppAccessSession,
++    private val walletAccess: WalletWriteAccess,
+@@ -61,2 +72,9 @@ class RedeemGiftVM(
+-        ) { session, account ->
+-            createState(session, account)
++            merge(
++                navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess),
++                walletAccess.admissionChanges,
++            ),
++        ) { session, account, _ ->
++            val screenOwner = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess)
++            val generation = walletAccess.token()
++            val actions = ScreenActions { screenOwner?.invoke() == true && walletAccess.permits(generation) }
++            createState(session, account, actions)
+@@ -69 +87,4 @@ class RedeemGiftVM(
 -    private fun onRedeemClick() = giftCardRepository.redeem(args.linkId) { getDestinationAddress() }
-+    private fun onRedeemClick(account: WalletAccount) =
-+        giftCardRepository.redeem(args.linkId, getDestinationAddress(account))
-@@ -98 +99 @@ class RedeemGiftVM(
++    private inner class ScreenActions(private val canAct: () -> Boolean) {
++        fun redeem(account: WalletAccount) {
++            if (canAct()) giftCardRepository.redeem(args.linkId, getDestinationAddress(account))
++        }
+@@ -71 +92,3 @@ class RedeemGiftVM(
+-    private fun onRetryClick() = giftCardRepository.checkAgain(args.linkId)
++        fun retry() {
++            if (canAct()) giftCardRepository.checkAgain(args.linkId)
++        }
+@@ -73,4 +96 @@ class RedeemGiftVM(
+-    private fun onBack() {
+-        giftCardRepository.dismiss(args.linkId)
+-        navigationRouter.back()
+-    }
++        fun back() = leave(NavigationCommand.Back)
+@@ -78,3 +98,11 @@ class RedeemGiftVM(
+-    private fun onDoneClick() {
+-        giftCardRepository.dismiss(args.linkId)
+-        navigationRouter.backToRoot()
++        fun done() = leave(NavigationCommand.BackToRoot)
++
++        private fun leave(destination: NavigationCommand) {
++            if (!canAct()) return
++            viewModelScope.launch {
++                navigationRouter.commitFrom(sourceEntryId, isStillAllowed = canAct) {
++                    giftCardRepository.dismiss(args.linkId)
++                    destination
++                }
++            }
++        }
+@@ -85 +113,2 @@ class RedeemGiftVM(
+-        account: WalletAccount?
++        account: WalletAccount?,
++        actions: ScreenActions,
+@@ -89 +118 @@ class RedeemGiftVM(
+-                RedeemGiftState.checking(onBack = ::onBack)
++                RedeemGiftState.checking(onBack = actions::back)
+@@ -98,2 +127,2 @@ class RedeemGiftVM(
 -                    onRedeem = ::onRedeemClick,
-+                    onRedeem = { account?.let(::onRedeemClick) },
+-                    onBack = ::onBack
++                    onRedeem = { account?.let(actions::redeem) },
++                    onBack = actions::back
+@@ -107,2 +136,2 @@ class RedeemGiftVM(
+-                    onCheckAgain = ::onRetryClick,
+-                    onClose = ::onBack
++                    onCheckAgain = actions::retry,
++                    onClose = actions::back
+@@ -116,2 +145,2 @@ class RedeemGiftVM(
+-                    onCheckAgain = ::onRetryClick,
+-                    onClose = ::onBack
++                    onCheckAgain = actions::retry,
++                    onClose = actions::back
+@@ -126 +155 @@ class RedeemGiftVM(
+-                RedeemGiftState.redeemed(received = phase.redemption.received, onDone = ::onDoneClick)
++                RedeemGiftState.redeemed(received = phase.redemption.received, onDone = actions::done)
+@@ -130 +159 @@ class RedeemGiftVM(
+-                failureStatus(phase.failure)
++                failureStatus(phase.failure, actions)
+@@ -134 +163 @@ class RedeemGiftVM(
+-    private fun failureStatus(failure: GiftCardFailure): RedeemGiftState =
++    private fun failureStatus(failure: GiftCardFailure, actions: ScreenActions): RedeemGiftState =
+@@ -137 +166 @@ class RedeemGiftVM(
+-                errorStatus(R.string.redeemGift_invalid_title, R.string.redeemGift_invalid_subtitle)
++                errorStatus(R.string.redeemGift_invalid_title, R.string.redeemGift_invalid_subtitle, actions)
+@@ -141 +170 @@ class RedeemGiftVM(
+-                errorStatus(R.string.redeemGift_wrongNetwork_title, R.string.redeemGift_wrongNetwork_subtitle)
++                errorStatus(R.string.redeemGift_wrongNetwork_title, R.string.redeemGift_wrongNetwork_subtitle, actions)
+@@ -145 +174,5 @@ class RedeemGiftVM(
+-                errorStatus(R.string.redeemGift_linkUnavailable_title, R.string.redeemGift_linkUnavailable_subtitle)
++                errorStatus(
++                    R.string.redeemGift_linkUnavailable_title,
++                    R.string.redeemGift_linkUnavailable_subtitle,
++                    actions,
++                )
+@@ -149 +182 @@ class RedeemGiftVM(
+-                errorStatus(R.string.redeemGift_notAvailable_title, R.string.redeemGift_notAvailable_subtitle)
++                errorStatus(R.string.redeemGift_notAvailable_title, R.string.redeemGift_notAvailable_subtitle, actions)
+@@ -153 +186,5 @@ class RedeemGiftVM(
+-                retryableStatus(R.string.redeemGift_checkFailed_title, R.string.redeemGift_checkFailed_subtitle)
++                retryableStatus(
++                    R.string.redeemGift_checkFailed_title,
++                    R.string.redeemGift_checkFailed_subtitle,
++                    actions,
++                )
+@@ -157 +194 @@ class RedeemGiftVM(
+-                retryableStatus(R.string.redeemGift_failure_title, R.string.redeemGift_failure_subtitle)
++                retryableStatus(R.string.redeemGift_failure_title, R.string.redeemGift_failure_subtitle, actions)
+@@ -163 +200,2 @@ class RedeemGiftVM(
+-        subtitle: Int
++        subtitle: Int,
++        actions: ScreenActions,
+@@ -169 +207 @@ class RedeemGiftVM(
+-        primaryButton = closeButton(ButtonStyle.PRIMARY),
++        primaryButton = closeButton(actions::back, ButtonStyle.PRIMARY),
+@@ -171 +209 @@ class RedeemGiftVM(
+-        onBack = ::onBack,
++        onBack = actions::back,
+@@ -176 +214,2 @@ class RedeemGiftVM(
+-        subtitle: Int
++        subtitle: Int,
++        actions: ScreenActions,
+@@ -182,3 +221,3 @@ class RedeemGiftVM(
+-        primaryButton = retryButton(R.string.redeemGift_retry),
+-        secondaryButton = closeButton(),
+-        onBack = ::onBack,
++        primaryButton = retryButton(actions::retry),
++        secondaryButton = closeButton(actions::back),
++        onBack = actions::back,
+@@ -187,8 +226,6 @@ class RedeemGiftVM(
+-    private fun retryButton(
+-        text: Int,
+-        style: ButtonStyle = ButtonStyle.PRIMARY
+-    ) = ButtonState(
+-        text = stringRes(text),
+-        style = style,
+-        onClick = ::onRetryClick
+-    )
++    private fun retryButton(onClick: () -> Unit) =
++        ButtonState(
++            text = stringRes(R.string.redeemGift_retry),
++            style = ButtonStyle.PRIMARY,
++            onClick = onClick
++        )
+@@ -196 +233 @@ class RedeemGiftVM(
+-    private fun closeButton(style: ButtonStyle = ButtonStyle.SECONDARY) =
++    private fun closeButton(onClick: () -> Unit, style: ButtonStyle = ButtonStyle.SECONDARY) =
+@@ -200 +237 @@ class RedeemGiftVM(
+-            onClick = ::onBack
++            onClick = onClick
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt
 index d3630fb5f..4118dc38f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt
@@ -144155,36 +144320,79 @@ index 461fb8fbb..a16681c3d 100644
 +        assertEquals(listOf<NavigationCommand>(expected), delivered)
 +        restored.restoreExternalScans(saved)
 +        assertTrue(restored.changes.value.isEmpty())
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RecordingNavigationRouter.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RecordingNavigationRouter.kt
+index 76392f8c2..d2a8a4746 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RecordingNavigationRouter.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RecordingNavigationRouter.kt
+@@ -3,0 +4 @@ import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
+@@ -6,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import io.mockk.every
++import io.mockk.mockk
+@@ -7,0 +11 @@ import kotlinx.coroutines.flow.Flow
++import kotlinx.coroutines.flow.MutableStateFlow
+@@ -13,0 +18,4 @@ internal class RecordingNavigationRouter : NavigationRouter {
++    override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
++    var deferOwnedDelivery = false
++    private val ownedCommands = mutableListOf<NavigationCommand.ForEntry>()
++
+@@ -54 +62,23 @@ internal class RecordingNavigationRouter : NavigationRouter {
+-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
++    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
++        val id = activeEntry.value?.id ?: return
++        val entry = mockk<NavBackStackEntry> { every { this@mockk.id } returns id }
++        val command = block(entry) as? NavigationCommand.ForEntry ?: return
++        ownedCommands += command
++        if (!deferOwnedDelivery) deliverOwnedCommands()
++    }
++
++    fun deliverOwnedCommands() {
++        val commands = ownedCommands.toList()
++        ownedCommands.clear()
++        commands.forEach { command ->
++            val allowed = activeEntry.value?.id == command.sourceEntryId && command.isStillAllowed()
++            val destination = if (allowed) command.buildCommand() else null
++            when (destination) {
++                NavigationCommand.Back -> back()
++                NavigationCommand.BackToRoot -> backToRoot()
++                null -> Unit
++                else -> error("Unexpected gift navigation destination")
++            }
++            command.acknowledge(destination != null)
++        }
++    }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt
-index 1dec990ab..28010e5c3 100644
+index 1dec990ab..bba076f79 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RedeemGiftVMTest.kt
 @@ -5,0 +6 @@ import androidx.lifecycle.ViewModelStore
 +import cash.z.ecc.android.sdk.Synchronizer
 @@ -6,0 +8 @@ import cash.z.ecc.android.sdk.model.Account
 +import cash.z.ecc.android.sdk.model.UnifiedAddressRequest
-@@ -9,0 +12,2 @@ import co.electriccoin.zcash.ui.R
+@@ -8,0 +11 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
+@@ -9,0 +13,2 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -12,0 +17 @@ import co.electriccoin.zcash.ui.common.model.GiftCardStatus
+@@ -12,0 +18 @@ import co.electriccoin.zcash.ui.common.model.GiftCardStatus
 +import co.electriccoin.zcash.ui.common.model.GiftRedemptionDestination
-@@ -14,0 +20,3 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
+@@ -14,0 +21,3 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 +import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -38 +46 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -38 +47 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 -import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.awaitCancellation
-@@ -70,0 +79 @@ import kotlin.time.Duration.Companion.seconds
+@@ -70,0 +80 @@ import kotlin.time.Duration.Companion.seconds
 +@Suppress("LargeClass") // Keep screen intents, async destination binding and reset on the same session fixture.
-@@ -118 +127 @@ class RedeemGiftVMTest {
+@@ -118 +128 @@ class RedeemGiftVMTest {
 -    fun theDisclaimerNamesNoWalletUntilTheSelectedAccountIsKnown() =
 +    fun redemptionWaitsUntilTheSelectedAccountCanBeDisplayed() =
-@@ -120 +129,2 @@ class RedeemGiftVMTest {
+@@ -120 +130,2 @@ class RedeemGiftVMTest {
 -            val vm = Env(this, account = null).startedVm()
 +            val env = Env(this, account = null)
 +            val vm = env.startedVm()
-@@ -123,0 +134,11 @@ class RedeemGiftVMTest {
+@@ -123,0 +135,11 @@ class RedeemGiftVMTest {
 +            assertFalse(state.redeemButton.isEnabled)
 +            state.redeemButton.onClick()
 +            runCurrent()
@@ -144196,7 +144404,7 @@ index 1dec990ab..28010e5c3 100644
 +            val ready = assertIs<RedeemGiftState.Ready>(vm.state.value)
 +            assertEquals(stringRes(R.string.redeemGift_ready_disclaimer, account.name), ready.disclaimer)
 +            assertTrue(ready.redeemButton.isEnabled)
-@@ -202,0 +224,131 @@ class RedeemGiftVMTest {
+@@ -202,0 +225,131 @@ class RedeemGiftVMTest {
 +    @Test
 +    fun redemptionUsesTheAccountNamedByTheTappedReadyStateAcrossSelectionChanges() = runTest(dispatcher) {
 +        val reviewed = zashiAccount()
@@ -144328,15 +144536,95 @@ index 1dec990ab..28010e5c3 100644
 +        }
 +    }
 +
-@@ -743 +895 @@ class RedeemGiftVMTest {
+@@ -254,0 +408 @@ class RedeemGiftVMTest {
++            runCurrent()
+@@ -722,0 +877 @@ class RedeemGiftVMTest {
++            runCurrent()
+@@ -727,0 +883,68 @@ class RedeemGiftVMTest {
++    @Test
++    fun readyActionFromPreviousGrantCannotReachTheCardSession() =
++        runTest(dispatcher) {
++            val env = Env(this, sourceEntryId = "gift")
++            val vm = env.startedVm()
++            val previous = assertIs<RedeemGiftState.Ready>(vm.state.value)
++
++            env.appAccess.lock()
++            env.appAccess.unlock()
++            runCurrent()
++            previous.redeemButton.onClick()
++            runCurrent()
++
++            assertTrue(env.dataSource.redeemedTo.isEmpty())
++            assertIs<RedeemGiftState.Ready>(vm.state.value).redeemButton.onClick()
++            runCurrent()
++            assertEquals(listOf(ORCHARD_ADDRESS), env.dataSource.redeemedTo)
++        }
++
++    @Test
++    fun pendingActionsBelongToTheirOriginalForegroundVisit() =
++        runTest(dispatcher) {
++            val env = Env(this, sourceEntryId = "gift")
++            env.dataSource.statuses = listOf(pendingStatus())
++            val vm = env.startedVm()
++            val previous = cardStatusOf(vm)
++            val original = assertNotNull(env.router.activeEntry.value)
++
++            env.router.activeEntry.value = original.copy(hostResumed = false, foregroundActivation = 1)
++            runCurrent()
++            env.router.activeEntry.value = original.copy(foregroundActivation = 2)
++            runCurrent()
++            val checks = env.dataSource.checkCount
++            assertNotNull(previous.secondaryButton).onClick()
++            previous.onBack()
++            runCurrent()
++
++            assertEquals(checks, env.dataSource.checkCount)
++            assertEquals(0, env.router.backCount)
++            assertTrue(env.dataSource.closed.isEmpty())
++            assertNotNull(cardStatusOf(vm).secondaryButton).onClick()
++            runCurrent()
++            assertEquals(checks + 1, env.dataSource.checkCount)
++        }
++
++    @Test
++    fun queuedCloseCannotDismissTheCardAfterItsVisitChanges() =
++        runTest(dispatcher) {
++            val env = Env(this, sourceEntryId = "gift")
++            val vm = env.startedVm()
++            val original = assertNotNull(env.router.activeEntry.value)
++            env.router.deferOwnedDelivery = true
++            assertIs<RedeemGiftState.Ready>(vm.state.value).onBack()
++            runCurrent()
++
++            env.router.activeEntry.value = original.copy(routeActivation = 1, foregroundActivation = 1)
++            env.router.deliverOwnedCommands()
++            runCurrent()
++            assertEquals(0, env.router.backCount)
++            assertTrue(env.dataSource.closed.isEmpty())
++
++            env.router.deferOwnedDelivery = false
++            assertIs<RedeemGiftState.Ready>(vm.state.value).onBack()
++            runCurrent()
++            assertEquals(1, env.router.backCount)
++            assertEquals(1, env.dataSource.closed.size)
++        }
++
+@@ -743 +966,2 @@ class RedeemGiftVMTest {
 -        private val account: WalletAccount? = zashiAccount(),
 +        account: WalletAccount? = zashiAccount(),
-@@ -747,0 +900 @@ class RedeemGiftVMTest {
++        private val sourceEntryId: String? = null,
+@@ -747 +971,6 @@ class RedeemGiftVMTest {
+-        val router = RecordingNavigationRouter()
++        val router = RecordingNavigationRouter().apply {
++            activeEntry.value = sourceEntryId?.let { ActiveNavigationEntry(it, "redeem") }
++        }
++        val appAccess = AppAccessSession().apply { unlock() }
++        val walletAccess = WalletWriteAccess()
 +        val selectedAccount = MutableStateFlow(account)
-@@ -761,0 +915,2 @@ class RedeemGiftVMTest {
+@@ -761,0 +991,2 @@ class RedeemGiftVMTest {
 +        suspend fun quiesceForWalletReset() = repository.quiesceForWalletReset()
 +
-@@ -766,18 +921,15 @@ class RedeemGiftVMTest {
+@@ -766,18 +997,18 @@ class RedeemGiftVMTest {
 -        fun newVm(linkId: String = this.linkId): RedeemGiftVM {
 -            val accounts: Flow<WalletAccount?> = MutableStateFlow(account)
 -            val getSelectedWalletAccount =
@@ -144369,8 +144657,11 @@ index 1dec990ab..28010e5c3 100644
 +            getDestinationAddress = getDestinationAddress,
 +            navigationRouter = router,
 +            getSelectedWalletAccount = getSelectedWalletAccount,
++            sourceEntryId = sourceEntryId,
++            appAccess = appAccess,
++            walletAccess = walletAccess,
 +        )
-@@ -785,0 +938,6 @@ class RedeemGiftVMTest {
+@@ -785,0 +1017,6 @@ class RedeemGiftVMTest {
 +    private fun giftDestination(
 +        provider: SynchronizerProvider,
 +        appAccess: AppAccessSession = AppAccessSession().apply { unlock() },

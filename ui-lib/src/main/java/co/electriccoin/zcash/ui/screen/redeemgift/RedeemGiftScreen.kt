@@ -9,8 +9,8 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-fun RedeemGiftScreen(args: RedeemGiftArgs) {
-    val vm = koinViewModel<RedeemGiftVM> { parametersOf(args) }
+fun RedeemGiftScreen(args: RedeemGiftArgs, sourceEntryId: String) {
+    val vm = koinViewModel<RedeemGiftVM> { parametersOf(args, sourceEntryId) }
     val state by vm.state.collectAsStateWithLifecycle()
     BackHandler(state != null) { state?.onBack?.invoke() }
     state?.let { RedeemGiftView(it) }
