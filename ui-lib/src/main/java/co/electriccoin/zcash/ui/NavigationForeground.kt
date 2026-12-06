@@ -56,11 +56,13 @@ internal suspend fun NavigationRouter.awaitForegroundAfterAuthentication(
     appForeground: Flow<Boolean>,
     authorizationChanges: Flow<Unit>,
     isAllowed: () -> Boolean,
+    expectedVisit: ActiveNavigationEntry? = null,
 ): Boolean =
     combine(activeEntry, appForeground, authorizationChanges) { entry, inForeground, _ ->
+        val ownsEntry = expectedVisit?.let { retainsVisit(it) } ?: (entry?.id == sourceEntryId)
         when {
-            entry?.id != sourceEntryId || !inForeground || !isAllowed() -> false
-            entry.hostResumed -> true
+            !ownsEntry || !inForeground || !isAllowed() -> false
+            entry?.hostResumed == true -> true
             else -> null
         }
     }.filterNotNull().first()

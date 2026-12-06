@@ -5,12 +5,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.isAtActivation
+import co.electriccoin.zcash.ui.WalletDisclosureAction
 import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.bindDisclosureAction
+import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SensitiveReveal
 import co.electriccoin.zcash.ui.common.model.VKType
+import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -42,6 +45,7 @@ internal class VKDetailVM(
     private val biometricRepository: BiometricRepository,
     private val navigationRouter: NavigationRouter,
     private val appAccessSession: AppAccessSession,
+    private val appState: ApplicationStateProvider,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val key = MutableStateFlow<String?>(null)
@@ -57,8 +61,10 @@ internal class VKDetailVM(
     private val tab = MutableStateFlow(Tab.QR)
 
     val state =
-        combine(key, reveal.changes, tab) { key, permission, tab ->
-            key?.let { createState(it, permission, tab) }
+        combine(key, reveal.changes, tab, navigationRouter.walletScreenActionChanges(sourceEntryId, appAccessSession)) {
+            key, permission, tab, _ ->
+            val action = navigationRouter.bindDisclosureAction(sourceEntryId, appAccessSession)
+            key?.let { createState(it, permission, tab, action) }
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -83,7 +89,8 @@ internal class VKDetailVM(
     private fun createState(
         key: String,
         permission: SensitiveReveal.Permission?,
-        tab: Tab
+        tab: Tab,
+        action: WalletDisclosureAction?,
     ): VKDetailState =
         VKDetailState(
             title = stringRes(args.type.titleRes),
@@ -98,8 +105,8 @@ internal class VKDetailVM(
                 },
             content = createContent(key, permission != null, tab),
             disclaimer = stringRes(disclaimerRes(tab)),
-            secondaryButton = createShareButton(permission),
-            primaryButton = createRevealButton(permission != null),
+            secondaryButton = createShareButton(permission, action),
+            primaryButton = createRevealButton(permission, action),
             onBack = ::onBack
         )
 
@@ -128,16 +135,20 @@ internal class VKDetailVM(
             }
         }
 
-    private fun createShareButton(permission: SensitiveReveal.Permission?) =
+    private fun createShareButton(permission: SensitiveReveal.Permission?, action: WalletDisclosureAction?) =
         ButtonState(
             text = stringRes(R.string.exportViewingKey_share),
             icon = R.drawable.ic_share,
             isEnabled = permission != null,
-            onClick = { onShareClick(permission) }
+            onClick = { onShareClick(permission, action) }
         )
 
-    private fun createRevealButton(isRevealed: Boolean) =
-        ButtonState(
+    private fun createRevealButton(
+        permission: SensitiveReveal.Permission?,
+        action: WalletDisclosureAction?,
+    ): ButtonState {
+        val isRevealed = permission != null
+        return ButtonState(
             text =
                 if (isRevealed) {
                     stringRes(R.string.exportViewingKey_hide)
@@ -146,8 +157,9 @@ internal class VKDetailVM(
                 },
             icon = if (isRevealed) R.drawable.ic_seed_hide else R.drawable.ic_seed_show,
             hapticFeedbackType = if (isRevealed) HapticFeedbackType.Confirm else null,
-            onClick = ::onRevealClick
+            onClick = { onRevealClick(permission, action) }
         )
+    }
 
     private fun disclaimerRes(tab: Tab) =
         when (tab) {
@@ -168,11 +180,16 @@ internal class VKDetailVM(
 
     private fun onTabClick(selected: Tab) = tab.update { selected }
 
-    private fun onRevealClick() =
+    private fun ownsReviewedKey() = key.value != null && getVK.isCurrent(args.reviewId, args.type)
+
+    private fun onRevealClick(permission: SensitiveReveal.Permission?, action: WalletDisclosureAction?) {
+        if (action == null || !action.permits() || !ownsReviewedKey()) return
+        if (permission != null) {
+            if (reveal.permits(permission)) reveal.hide()
+            return
+        }
         viewModelScope.launch {
-            val grant = appAccessSession.grant.value ?: return@launch
-            if (key.value == null || !getVK.isCurrent(args.reviewId, args.type)) return@launch
-            if (!isRevealed) {
+            reveal.request(action.grant, { action.permits() && ownsReviewedKey() }) {
                 try {
                     biometricRepository.requestBiometrics(
                         BiometricRequest(
@@ -183,24 +200,19 @@ internal class VKDetailVM(
                                 )
                         )
                     )
-                    if (getVK.isCurrent(args.reviewId, args.type)) reveal.reveal(grant)
+                    action.awaitCredentialReturn(appState, ::ownsReviewedKey)
                 } catch (_: BiometricsFailureException) {
-                    // Leave the key hidden.
+                    false
                 } catch (_: BiometricsCancelledException) {
-                    // Leave the key hidden.
+                    false
                 }
-            } else {
-                reveal.hide()
             }
         }
+    }
 
-    private fun onShareClick(permission: SensitiveReveal.Permission?) {
-        val origin = sourceEntryId?.let { id ->
-            navigationRouter.activeEntry.value?.takeIf { it.id == id && it.hostResumed } ?: return
-        }
+    private fun onShareClick(permission: SensitiveReveal.Permission?, action: WalletDisclosureAction?) {
         val canShare = {
-            navigationRouter.isAtActivation(origin, continuousForeground = true) &&
-                getVK.isCurrent(args.reviewId, args.type) && reveal.permits(permission)
+            action?.permits() == true && ownsReviewedKey() && reveal.permits(permission)
         }
         viewModelScope.launch {
             val key = key.value ?: return@launch

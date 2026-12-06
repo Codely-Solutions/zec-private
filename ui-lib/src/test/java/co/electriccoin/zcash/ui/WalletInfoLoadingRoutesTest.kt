@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui
 
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+
 import android.app.Activity
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
@@ -190,6 +192,8 @@ class WalletInfoLoadingRoutesTest {
                     mockk(),
                     mockk(),
                     AppAccessSession(),
+                    mockk(),
+                    WalletWriteAccess(),
                     params.get(),
                 )
             }

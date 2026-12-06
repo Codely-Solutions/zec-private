@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
@@ -32,8 +33,12 @@ import cash.z.ecc.android.sdk.model.ZcashNetwork
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.usecase.GetPersistableWalletUseCase
+import co.electriccoin.zcash.ui.common.usecase.CopyRecoveryToClipboardUseCase
+import co.electriccoin.zcash.ui.common.usecase.OnUserSavedWalletBackupUseCase
+import co.electriccoin.zcash.ui.common.usecase.RemindWalletBackupLaterUseCase
 import co.electriccoin.zcash.ui.common.usecase.WalletBackupData
 import co.electriccoin.zcash.ui.common.usecase.WalletBackupMessageUseCase
 import co.electriccoin.zcash.ui.design.component.BlankSurface
@@ -42,12 +47,14 @@ import co.electriccoin.zcash.ui.screen.authentication.AppAccessBoundary
 import co.electriccoin.zcash.ui.screen.authentication.view.AppAccessAuthentication
 import co.electriccoin.zcash.ui.screen.authentication.view.WelcomeAnimationAutostart
 import co.electriccoin.zcash.ui.screen.home.HomeArgs
+import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 import co.electriccoin.zcash.ui.screen.walletbackup.AndroidWalletBackup
 import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackup
 import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackupViewModel
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Rule
@@ -197,6 +204,12 @@ class AppAccessBoundaryTest {
         val wallet = GetPersistableWalletUseCase(mockk<PersistableWalletProvider> {
             every { persistableWallet } returns flowOf(fixture)
         })
+        val guard = WalletWriteAccess()
+        val router = NavigationRouterImpl()
+        val clipboard = mockk<CopyRecoveryToClipboardUseCase>(relaxed = true)
+        val saved = mockk<OnUserSavedWalletBackupUseCase>(relaxed = true)
+        val remind = mockk<RemindWalletBackupLaterUseCase>(relaxed = true)
+        lateinit var backupVm: WalletBackupViewModel
         var viewModelCreations = 0
         val testModule = module {
             viewModel { parameters ->
@@ -208,13 +221,15 @@ class AppAccessBoundaryTest {
                     getPersistableWallet = wallet,
                     args = parameters.get(),
                     sourceEntryId = parameters.get(),
-                    navigationRouter = mockk(relaxed = true),
-                    onUserSavedWalletBackup = mockk(relaxed = true),
-                    remindWalletBackupLater = mockk(relaxed = true),
+                    navigationRouter = router,
+                    onUserSavedWalletBackup = saved,
+                    remindWalletBackupLater = remind,
                     biometricRepository = biometrics,
-                    copyRecoveryToClipboard = mockk(relaxed = true),
-                    appAccessSession = session
-                )
+                    copyRecoveryToClipboard = clipboard,
+                    appAccessSession = session,
+                    appState = mockk { every { isInForeground } returns flowOf(true) },
+                    walletWriteAccess = guard,
+                ).also { backupVm = it }
             }
         }
         val context = RuntimeEnvironment.getApplication()
@@ -225,11 +240,22 @@ class AppAccessBoundaryTest {
             KoinApplication(configuration = koinConfiguration { modules(testModule) }) {
                 ZcashTheme {
                     navController = rememberNavController()
+                    LaunchedEffect(navController) {
+                        val observer = router.registerEntryObserver()
+                        try {
+                            navController.currentBackStackEntryFlow.collect { entry ->
+                                observer.update(ActiveNavigationEntry(entry.id, null))
+                            }
+                        } finally {
+                            observer.close()
+                        }
+                    }
                     AppAccessBoundary(session, lockedContent = { Text("Locked") }) {
                         NavHost(navController, startDestination = MainAppGraph) {
                             navigation<MainAppGraph>(startDestination = HomeArgs) {
                                 composable<HomeArgs> { Text("Wallet home", Modifier.testTag("wallet-home")) }
                                 composable<WalletBackup> { AndroidWalletBackup(it.toRoute(), it.id) }
+                                composable<SeedInfo> { Text("Backup help") }
                             }
                         }
                     }
@@ -237,7 +263,7 @@ class AppAccessBoundaryTest {
             }
         }
         compose.onNodeWithTag("wallet-home").assertExists()
-        compose.runOnIdle { navController.navigate(WalletBackup(false)) }
+        compose.runOnIdle { navController.navigate(WalletBackup(true)) }
         val reveal = compose.onNodeWithText(revealLabel)
         val copy = compose.onNodeWithText(copyLabel)
         reveal.performScrollTo().performTouchInput { click() }
@@ -246,6 +272,29 @@ class AppAccessBoundaryTest {
             biometricResponses[0].complete(Unit)
         }
         copy.assertExists()
+        val (staleCopy, staleSaved, staleRemind) = compose.runOnIdle {
+            val displayed = checkNotNull(backupVm.state.value)
+            Triple(
+                checkNotNull(displayed.copyPhrase).onClick,
+                displayed.primaryButton.onClick,
+                checkNotNull(displayed.secondaryButton).onClick,
+            )
+        }
+        compose.runOnIdle { navController.navigate(SeedInfo) }
+        compose.onNodeWithText("Backup help").assertExists()
+        compose.runOnIdle { staleCopy() }
+        compose.runOnIdle { navController.popBackStack() }
+        copy.assertExists()
+        compose.runOnIdle {
+            staleCopy()
+            staleSaved()
+            staleRemind()
+            verify(exactly = 0) { clipboard(any()) }
+            verify(exactly = 0) { saved.capture(any(), any()) }
+            verify(exactly = 0) { remind.capture(any(), any()) }
+            checkNotNull(backupVm.state.value?.copyPhrase).onClick()
+            verify(exactly = 1) { clipboard(any()) }
+        }
 
         compose.runOnIdle { session.lock() }
         reveal.assertDoesNotExist()

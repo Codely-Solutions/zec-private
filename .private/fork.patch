@@ -55679,10 +55679,10 @@ index d3bb1ef01..7441e84b5 100644
 -    const val WHATS_NEW = "whats_new"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt
 new file mode 100644
-index 000000000..f26a5aaab
+index 000000000..4137d4873
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationForeground.kt
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,68 @@
 +package co.electriccoin.zcash.ui
 +
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -55741,11 +55741,13 @@ index 000000000..f26a5aaab
 +    appForeground: Flow<Boolean>,
 +    authorizationChanges: Flow<Unit>,
 +    isAllowed: () -> Boolean,
++    expectedVisit: ActiveNavigationEntry? = null,
 +): Boolean =
 +    combine(activeEntry, appForeground, authorizationChanges) { entry, inForeground, _ ->
++        val ownsEntry = expectedVisit?.let { retainsVisit(it) } ?: (entry?.id == sourceEntryId)
 +        when {
-+            entry?.id != sourceEntryId || !inForeground || !isAllowed() -> false
-+            entry.hostResumed -> true
++            !ownsEntry || !inForeground || !isAllowed() -> false
++            entry?.hostResumed == true -> true
 +            else -> null
 +        }
 +    }.filterNotNull().first()
@@ -56776,6 +56778,49 @@ index a93926c57..b4341525b 100644
 +    } else null,
 +)
 +
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletDisclosureAction.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletDisclosureAction.kt
+new file mode 100644
+index 000000000..5e25f68bb
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletDisclosureAction.kt
+@@ -0,0 +1,37 @@
++package co.electriccoin.zcash.ui
++
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
++
++internal fun NavigationRouter.bindDisclosureAction(
++    sourceEntryId: String?,
++    access: AppAccessSession,
++): WalletDisclosureAction? {
++    val origin = sourceEntryId?.let { id ->
++        activeEntry.value?.takeIf { it.id == id && it.hostResumed }
++    }
++    val grant = access.grant.value
++    return if (grant == null || (sourceEntryId != null && origin == null)) {
++        null
++    } else {
++        WalletDisclosureAction(grant, origin, this, access)
++    }
++}
++
++internal class WalletDisclosureAction(
++    val grant: AppAccessSession.Grant,
++    private val origin: ActiveNavigationEntry?,
++    private val router: NavigationRouter,
++    private val access: AppAccessSession,
++) {
++    fun permits(): Boolean = access.permits(grant) && router.isAtActivation(origin, continuousForeground = true)
++
++    suspend fun awaitCredentialReturn(appState: ApplicationStateProvider, ownsData: () -> Boolean): Boolean {
++        val canReceive = { access.permits(grant) && ownsData() }
++        if (origin == null) return canReceive()
++        val returned = router.awaitForegroundAfterAuthentication(
++            origin.id, appState.isInForeground, access.grantChanges(), canReceive, expectedVisit = origin,
++        )
++        return returned && canReceive() && router.retainsVisit(origin) && router.isForegroundAtEntry(origin.id)
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 index 4b540bea1..bfd6d1c4f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
@@ -60574,20 +60619,23 @@ index 000000000..6845e8826
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SensitiveReveal.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SensitiveReveal.kt
 new file mode 100644
-index 000000000..4fd61fe4e
+index 000000000..7166de2b0
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/model/SensitiveReveal.kt
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,40 @@
 +package co.electriccoin.zcash.ui.common.model
 +
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.sync.Mutex
 +
 +/** Each reveal has its own permission within the approving app access grant. */
 +internal class SensitiveReveal(private val session: AppAccessSession) {
 +    class Permission internal constructor(internal val appGrant: AppAccessSession.Grant)
 +
 +    private val current = MutableStateFlow<Permission?>(null)
++    private val pending = Mutex()
++    private var requestOwner = Any()
 +
 +    val changes = combine(session.grant, current) { active, revealed -> revealed?.takeIf { it.appGrant === active } }
 +
@@ -60597,11 +60645,21 @@ index 000000000..4fd61fe4e
 +    fun permits(permission: Permission?): Boolean =
 +        permission != null && session.permits(permission.appGrant) && current.value === permission
 +
-+    fun reveal(grant: AppAccessSession.Grant) {
-+        if (session.permits(grant)) current.value = Permission(grant)
++    suspend fun request(grant: AppAccessSession.Grant, canStart: () -> Boolean, approve: suspend () -> Boolean) {
++        if (!pending.tryLock()) return
++        try {
++            val owner = requestOwner
++            if (isRevealed || !canStart() || !session.permits(grant)) return
++            if (approve() && session.permits(grant) && requestOwner === owner) {
++                current.value = Permission(grant)
++            }
++        } finally {
++            pending.unlock()
++        }
 +    }
 +
 +    fun hide() {
++        requestOwner = Any()
 +        current.value = null
 +    }
 +}
@@ -84539,43 +84597,50 @@ index 2905ae45f..743b855c9 100644
 +    val type: VKType,
 +    val reviewId: String,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
-index 50cce4a54..287300c1b 100644
+index 50cce4a54..97f388141 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVM.kt
-@@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.isAtActivation
+@@ -7,0 +8,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.WalletDisclosureAction
 +import co.electriccoin.zcash.ui.backFrom
-@@ -8,0 +11,2 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.bindDisclosureAction
++import co.electriccoin.zcash.ui.walletScreenActionChanges
+@@ -8,0 +13,2 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.SensitiveReveal
-@@ -16,0 +21 @@ import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
+@@ -9,0 +16 @@ import co.electriccoin.zcash.ui.common.model.VKType
++import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
+@@ -16,0 +24 @@ import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 +import co.electriccoin.zcash.ui.common.usecase.VK_QR_FILENAME_PREFIX
-@@ -22,0 +28 @@ import kotlinx.coroutines.flow.WhileSubscribed
+@@ -22,0 +31 @@ import kotlinx.coroutines.flow.WhileSubscribed
 +import kotlinx.coroutines.flow.asStateFlow
-@@ -27,0 +34 @@ import kotlinx.coroutines.launch
+@@ -27,0 +37 @@ import kotlinx.coroutines.launch
 +import java.util.UUID
-@@ -32 +39 @@ internal class VKDetailVM(
+@@ -32 +42 @@ internal class VKDetailVM(
 -    getVK: GetVKUseCase,
 +    private val getVK: GetVKUseCase,
-@@ -36,0 +44,2 @@ internal class VKDetailVM(
+@@ -36,0 +47,3 @@ internal class VKDetailVM(
 +    private val appAccessSession: AppAccessSession,
++    private val appState: ApplicationStateProvider,
 +    private val sourceEntryId: String? = null,
-@@ -38,0 +48,3 @@ internal class VKDetailVM(
+@@ -38,0 +52,3 @@ internal class VKDetailVM(
 +    private val unavailable = MutableStateFlow(false)
 +    val isUnavailable = unavailable.asStateFlow()
 +    private val shareFilePrefix = "$VK_QR_FILENAME_PREFIX${UUID.randomUUID()}_"
-@@ -40 +52,4 @@ internal class VKDetailVM(
+@@ -40 +56,4 @@ internal class VKDetailVM(
 -    private val isRevealed = MutableStateFlow(false)
 +    private val reveal = SensitiveReveal(appAccessSession)
 +
 +    internal val isRevealed: Boolean
 +        get() = getVK.isCurrent(args.reviewId, args.type) && reveal.isRevealed
-@@ -45,2 +60,2 @@ internal class VKDetailVM(
+@@ -45,2 +64,4 @@ internal class VKDetailVM(
 -        combine(key, isRevealed, tab) { key, isRevealed, tab ->
 -            key?.let { createState(it, isRevealed, tab) }
-+        combine(key, reveal.changes, tab) { key, permission, tab ->
-+            key?.let { createState(it, permission, tab) }
-@@ -55,5 +70,9 @@ internal class VKDetailVM(
++        combine(key, reveal.changes, tab, navigationRouter.walletScreenActionChanges(sourceEntryId, appAccessSession)) {
++            key, permission, tab, _ ->
++            val action = navigationRouter.bindDisclosureAction(sourceEntryId, appAccessSession)
++            key?.let { createState(it, permission, tab, action) }
+@@ -55,5 +76,9 @@ internal class VKDetailVM(
 -            val loaded = getVK.observe(args.type).first()
 -            if (loaded == null) {
 -                navigationRouter.back()
@@ -84590,74 +84655,97 @@ index 50cce4a54..287300c1b 100644
 +                    unavailable.value = true
 +                }
 +                loaded == null
-@@ -66 +85 @@ internal class VKDetailVM(
+@@ -66,2 +91,3 @@ internal class VKDetailVM(
 -        isRevealed: Boolean,
+-        tab: Tab
 +        permission: SensitiveReveal.Permission?,
-@@ -80 +99 @@ internal class VKDetailVM(
++        tab: Tab,
++        action: WalletDisclosureAction?,
+@@ -80 +106 @@ internal class VKDetailVM(
 -            content = createContent(key, isRevealed, tab),
 +            content = createContent(key, permission != null, tab),
-@@ -82,2 +101,2 @@ internal class VKDetailVM(
+@@ -82,2 +108,2 @@ internal class VKDetailVM(
 -            secondaryButton = createShareButton(isRevealed),
 -            primaryButton = createRevealButton(isRevealed),
-+            secondaryButton = createShareButton(permission),
-+            primaryButton = createRevealButton(permission != null),
-@@ -112 +131 @@ internal class VKDetailVM(
++            secondaryButton = createShareButton(permission, action),
++            primaryButton = createRevealButton(permission, action),
+@@ -112 +138 @@ internal class VKDetailVM(
 -    private fun createShareButton(isRevealed: Boolean) =
-+    private fun createShareButton(permission: SensitiveReveal.Permission?) =
-@@ -116,2 +135,2 @@ internal class VKDetailVM(
++    private fun createShareButton(permission: SensitiveReveal.Permission?, action: WalletDisclosureAction?) =
+@@ -116,2 +142,2 @@ internal class VKDetailVM(
 -            isEnabled = isRevealed,
 -            onClick = ::onShareClick
 +            isEnabled = permission != null,
-+            onClick = { onShareClick(permission) }
-@@ -154 +173,3 @@ internal class VKDetailVM(
++            onClick = { onShareClick(permission, action) }
+@@ -120,2 +146,6 @@ internal class VKDetailVM(
+-    private fun createRevealButton(isRevealed: Boolean) =
+-        ButtonState(
++    private fun createRevealButton(
++        permission: SensitiveReveal.Permission?,
++        action: WalletDisclosureAction?,
++    ): ButtonState {
++        val isRevealed = permission != null
++        return ButtonState(
+@@ -130 +160 @@ internal class VKDetailVM(
+-            onClick = ::onRevealClick
++            onClick = { onRevealClick(permission, action) }
+@@ -131,0 +162 @@ internal class VKDetailVM(
++    }
+@@ -152 +183,8 @@ internal class VKDetailVM(
+-    private fun onRevealClick() =
++    private fun ownsReviewedKey() = key.value != null && getVK.isCurrent(args.reviewId, args.type)
++
++    private fun onRevealClick(permission: SensitiveReveal.Permission?, action: WalletDisclosureAction?) {
++        if (action == null || !action.permits() || !ownsReviewedKey()) return
++        if (permission != null) {
++            if (reveal.permits(permission)) reveal.hide()
++            return
++        }
+@@ -154 +192 @@ internal class VKDetailVM(
 -            if (!isRevealed.value) {
-+            val grant = appAccessSession.grant.value ?: return@launch
-+            if (key.value == null || !getVK.isCurrent(args.reviewId, args.type)) return@launch
-+            if (!isRevealed) {
-@@ -165 +186 @@ internal class VKDetailVM(
++            reveal.request(action.grant, { action.permits() && ownsReviewedKey() }) {
+@@ -165 +203 @@ internal class VKDetailVM(
 -                    isRevealed.update { true }
-+                    if (getVK.isCurrent(args.reviewId, args.type)) reveal.reveal(grant)
-@@ -167 +188 @@ internal class VKDetailVM(
++                    action.awaitCredentialReturn(appState, ::ownsReviewedKey)
+@@ -167 +205 @@ internal class VKDetailVM(
 -                    isRevealed.update { false }
-+                    // Leave the key hidden.
-@@ -169 +190 @@ internal class VKDetailVM(
++                    false
+@@ -169 +207 @@ internal class VKDetailVM(
 -                    isRevealed.update { false }
-+                    // Leave the key hidden.
-@@ -172 +193 @@ internal class VKDetailVM(
++                    false
+@@ -171,2 +208,0 @@ internal class VKDetailVM(
+-            } else {
 -                isRevealed.update { false }
-+                reveal.hide()
-@@ -176 +197,8 @@ internal class VKDetailVM(
+@@ -174,0 +211 @@ internal class VKDetailVM(
++    }
+@@ -176 +213,4 @@ internal class VKDetailVM(
 -    private fun onShareClick() =
-+    private fun onShareClick(permission: SensitiveReveal.Permission?) {
-+        val origin = sourceEntryId?.let { id ->
-+            navigationRouter.activeEntry.value?.takeIf { it.id == id && it.hostResumed } ?: return
-+        }
++    private fun onShareClick(permission: SensitiveReveal.Permission?, action: WalletDisclosureAction?) {
 +        val canShare = {
-+            navigationRouter.isAtActivation(origin, continuousForeground = true) &&
-+                getVK.isCurrent(args.reviewId, args.type) && reveal.permits(permission)
++            action?.permits() == true && ownsReviewedKey() && reveal.permits(permission)
 +        }
-@@ -179 +207 @@ internal class VKDetailVM(
+@@ -179 +219 @@ internal class VKDetailVM(
 -            if (!isRevealed.value) return@launch
 +            if (!canShare()) return@launch
-@@ -184 +212 @@ internal class VKDetailVM(
+@@ -184 +224 @@ internal class VKDetailVM(
 -                filenamePrefix = VK_QR_FILENAME_PREFIX,
 +                filenamePrefix = shareFilePrefix,
-@@ -185,0 +214 @@ internal class VKDetailVM(
+@@ -185,0 +226 @@ internal class VKDetailVM(
 +                isAllowed = canShare,
-@@ -187,0 +217 @@ internal class VKDetailVM(
+@@ -187,0 +229 @@ internal class VKDetailVM(
 +    }
-@@ -190 +220,2 @@ internal class VKDetailVM(
+@@ -190 +232,2 @@ internal class VKDetailVM(
 -        deleteSharedQRImages(VK_QR_FILENAME_PREFIX)
 +        getVK.endReview(args.reviewId)
 +        deleteSharedQRImages(shareFilePrefix)
-@@ -194 +225,5 @@ internal class VKDetailVM(
+@@ -194 +237,5 @@ internal class VKDetailVM(
 -    private fun onBack() = navigationRouter.back()
 +    fun onBack() {
 +        reveal.hide()
 +        getVK.endReview(args.reviewId)
 +        navigationRouter.backFrom(sourceEntryId)
 +    }
-@@ -230,2 +264,0 @@ private const val HIDDEN_KEY_PLACEHOLDER_LENGTH = 300
+@@ -230,2 +276,0 @@ private const val HIDDEN_KEY_PLACEHOLDER_LENGTH = 300
 -
 -private const val VK_QR_FILENAME_PREFIX = "zodl_viewing_key_qr_"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/feedback/FeedbackScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/feedback/FeedbackScreen.kt
@@ -98241,75 +98329,98 @@ index 376f5f34f..e5310958c 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
-index 35d04d186..7afb4c41c 100644
+index 35d04d186..f3b8d7077 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/walletbackup/WalletBackupViewModel.kt
-@@ -7,0 +8,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +8,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.WalletDisclosureAction
 +import co.electriccoin.zcash.ui.backFrom
++import co.electriccoin.zcash.ui.bindDisclosureAction
 +import co.electriccoin.zcash.ui.captureWalletScreenAction
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.forwardFrom
-@@ -8,0 +13,2 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.walletScreenActionChanges
+@@ -8,0 +16,4 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.model.SensitiveReveal
-@@ -12,0 +19 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
++import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+@@ -12,0 +24 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 +import co.electriccoin.zcash.ui.common.usecase.CopyRecoveryToClipboardUseCase
-@@ -23 +29,0 @@ import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
+@@ -23 +34,0 @@ import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 -import kotlinx.coroutines.flow.MutableStateFlow
-@@ -31 +36,0 @@ import kotlinx.coroutines.flow.take
+@@ -28,0 +40 @@ import kotlinx.coroutines.flow.map
++import kotlinx.coroutines.flow.merge
+@@ -31 +42,0 @@ import kotlinx.coroutines.flow.take
 -import kotlinx.coroutines.flow.update
-@@ -32,0 +38 @@ import kotlinx.coroutines.launch
+@@ -32,0 +44 @@ import kotlinx.coroutines.launch
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -41 +47,4 @@ class WalletBackupViewModel(
+@@ -41 +53,6 @@ class WalletBackupViewModel(
 -    private val biometricRepository: BiometricRepository
 +    private val biometricRepository: BiometricRepository,
 +    private val copyRecoveryToClipboard: CopyRecoveryToClipboardUseCase,
 +    private val appAccessSession: AppAccessSession,
++    private val appState: ApplicationStateProvider,
++    private val walletWriteAccess: WalletWriteAccess,
 +    private val sourceEntryId: String? = null,
-@@ -42,0 +52,4 @@ class WalletBackupViewModel(
+@@ -42,0 +60,4 @@ class WalletBackupViewModel(
 +    init {
 +        addCloseable(AutoCloseable { navigationRouter.discardResultFrom(sourceEntryId) })
 +    }
 +
-@@ -55 +68 @@ class WalletBackupViewModel(
+@@ -55 +76,3 @@ class WalletBackupViewModel(
 -    private val isRevealed = MutableStateFlow(false)
 +    private val reveal = SensitiveReveal(appAccessSession)
-@@ -57,5 +70,2 @@ class WalletBackupViewModel(
++    private val owner = walletWriteAccess.token()
++    private fun ownsWallet() = walletWriteAccess.permits(owner)
+@@ -57,5 +80,2 @@ class WalletBackupViewModel(
 -    private val isRemindMeLaterButtonVisible =
 -        isRevealed
 -            .map { isRevealed ->
 -                isRevealed && args.isOpenedFromSeedBackupInfo
 -            }
 +    internal val isRevealed: Boolean
-+        get() = reveal.isRevealed
-@@ -65,2 +75 @@ class WalletBackupViewModel(
++        get() = ownsWallet() && reveal.isRevealed
+@@ -65,2 +85 @@ class WalletBackupViewModel(
 -            isRevealed,
 -            isRemindMeLaterButtonVisible,
 +            reveal.changes,
-@@ -69 +78,2 @@ class WalletBackupViewModel(
+@@ -68,2 +87,10 @@ class WalletBackupViewModel(
+-            lockoutDuration
 -        ) { isRevealed, isRemindMeLaterButtonVisible, wallet, lockoutDuration ->
-+        ) { permission, wallet, lockoutDuration ->
++            lockoutDuration,
++            merge(
++                navigationRouter.walletScreenActionChanges(sourceEntryId, appAccessSession),
++                walletWriteAccess.admissionChanges,
++            ),
++        ) { visiblePermission, wallet, lockoutDuration, _ ->
++            val permission = visiblePermission.takeIf { ownsWallet() }
++            val action = navigationRouter.bindDisclosureAction(sourceEntryId, appAccessSession)
++            val canUseReveal = { action?.permits() == true && ownsWallet() && reveal.permits(permission) }
 +            val isRevealed = permission != null
-@@ -79,2 +89,2 @@ class WalletBackupViewModel(
+@@ -79,2 +106,2 @@ class WalletBackupViewModel(
 -                        onClick = ::onRemindMeLaterClick
 -                    ).takeIf { isRemindMeLaterButtonVisible },
-+                        onClick = { onRemindMeLaterClick(permission) }
++                        onClick = { onRemindMeLaterClick(canUseReveal) }
 +                    ).takeIf { isRevealed && args.isOpenedFromSeedBackupInfo },
-@@ -99 +109 @@ class WalletBackupViewModel(
+@@ -99 +126 @@ class WalletBackupViewModel(
 -                                { onWalletBackupSavedClick() }
-+                                { onWalletBackupSavedClick(permission) }
-@@ -114,0 +125 @@ class WalletBackupViewModel(
++                                { onWalletBackupSavedClick(canUseReveal) }
+@@ -101 +128 @@ class WalletBackupViewModel(
+-                                { onRevealClick() }
++                                { onRevealClick(action, permission) }
+@@ -114,0 +142 @@ class WalletBackupViewModel(
 +                        contentDescription = stringRes(DesignR.string.accessibility_recovery_phrase_help),
-@@ -120 +131 @@ class WalletBackupViewModel(
+@@ -120 +148 @@ class WalletBackupViewModel(
 -                        seed = wallet?.seedPhrase?.joinToString().orEmpty(),
 +                        seed = wallet?.seedPhrase?.split?.joinToString(" ") { if (isRevealed) it else "*" }.orEmpty(),
-@@ -128,0 +140 @@ class WalletBackupViewModel(
+@@ -128,0 +157 @@ class WalletBackupViewModel(
 +                                    ?.takeIf { isRevealed }
-@@ -141,0 +154,20 @@ class WalletBackupViewModel(
+@@ -141,0 +171,20 @@ class WalletBackupViewModel(
 +                copyPhrase = wallet?.takeIf { isRevealed }?.let { wallet ->
 +                    ButtonState(text = stringRes(R.string.recovery_copy_phrase), onClick = {
 +                        copyRecoveryIfRevealed(
-+                            isRevealed = reveal.permits(permission),
++                            isRevealed = canUseReveal(),
 +                            value = { wallet.seedPhrase.split.joinToString(" ") },
 +                            copy = copyRecoveryToClipboard::invoke
 +                        )
@@ -98319,52 +98430,68 @@ index 35d04d186..7afb4c41c 100644
 +                    wallet.birthday?.let { birthday ->
 +                        ButtonState(text = stringRes(R.string.recovery_copy_birthday), onClick = {
 +                            copyRecoveryIfRevealed(
-+                                isRevealed = reveal.permits(permission),
++                                isRevealed = canUseReveal(),
 +                                value = { birthday.value.toString() },
 +                                copy = copyRecoveryToClipboard::invoke
 +                            )
 +                        })
 +                    }
 +                },
-@@ -146 +178,4 @@ class WalletBackupViewModel(
+@@ -146 +195,5 @@ class WalletBackupViewModel(
 -    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = false) }
-+    private fun onRemindMeLaterClick(permission: SensitiveReveal.Permission?) {
-+        val permits = remindWalletBackupLater.capture(sourceEntryId) { reveal.permits(permission) } ?: return
++    private fun onRemindMeLaterClick(canUseReveal: () -> Boolean) {
++        if (!canUseReveal()) return
++        val permits = remindWalletBackupLater.capture(sourceEntryId, canUseReveal) ?: return
 +        viewModelScope.launch { remindWalletBackupLater(false, sourceEntryId, permits) }
 +    }
-@@ -148,4 +183,4 @@ class WalletBackupViewModel(
+@@ -148,4 +201,5 @@ class WalletBackupViewModel(
 -    private fun onWalletBackupSavedClick() =
 -        viewModelScope.launch {
 -            onUserSavedWalletBackup()
 -        }
-+    private fun onWalletBackupSavedClick(permission: SensitiveReveal.Permission?) {
-+        val permits = onUserSavedWalletBackup.capture(sourceEntryId) { reveal.permits(permission) } ?: return
++    private fun onWalletBackupSavedClick(canUseReveal: () -> Boolean) {
++        if (!canUseReveal()) return
++        val permits = onUserSavedWalletBackup.capture(sourceEntryId, canUseReveal) ?: return
 +        viewModelScope.launch { onUserSavedWalletBackup(sourceEntryId, permits) }
 +    }
-@@ -155 +190,2 @@ class WalletBackupViewModel(
+@@ -153 +207,6 @@ class WalletBackupViewModel(
+-    private fun onRevealClick() =
++    private fun onRevealClick(action: WalletDisclosureAction?, permission: SensitiveReveal.Permission?) {
++        if (action == null || !action.permits() || !ownsWallet()) return
++        if (permission != null) {
++            if (reveal.permits(permission)) reveal.hide()
++            return
++        }
+@@ -155 +214 @@ class WalletBackupViewModel(
 -            if (!isRevealed.value) {
-+            val grant = appAccessSession.grant.value ?: return@launch
-+            if (!isRevealed) {
-@@ -166 +202 @@ class WalletBackupViewModel(
++            reveal.request(action.grant, { action.permits() && ownsWallet() }) {
+@@ -166 +225 @@ class WalletBackupViewModel(
 -                    isRevealed.update { !it }
-+                    reveal.reveal(grant)
-@@ -173 +209 @@ class WalletBackupViewModel(
++                    action.awaitCredentialReturn(appState, ::ownsWallet)
+@@ -168 +227 @@ class WalletBackupViewModel(
+-                    // do nothing
++                    false
+@@ -170 +229 @@ class WalletBackupViewModel(
+-                    // do nothing
++                    false
+@@ -172,2 +230,0 @@ class WalletBackupViewModel(
+-            } else {
 -                isRevealed.update { !it }
-+                reveal.hide()
-@@ -178 +214,8 @@ class WalletBackupViewModel(
+@@ -175,0 +233 @@ class WalletBackupViewModel(
++    }
+@@ -178 +236,2 @@ class WalletBackupViewModel(
 -        navigationRouter.forward(SeedInfo)
 +        val canOpen = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return
 +        navigationRouter.forwardFrom(sourceEntryId, isStillAllowed = canOpen) { SeedInfo }
-+    }
-+
+@@ -181 +240,11 @@ class WalletBackupViewModel(
+-    private fun onBack() = navigationRouter.back()
 +    internal fun onBack() {
 +        reveal.hide()
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        navigationRouter.backFrom(sourceEntryId)
-@@ -179,0 +223 @@ class WalletBackupViewModel(
++    }
 +}
-@@ -181 +225,4 @@ class WalletBackupViewModel(
--    private fun onBack() = navigationRouter.back()
++
 +internal fun copyRecoveryIfRevealed(isRevealed: Boolean, value: () -> String, copy: (String) -> Unit) {
 +    if (isRevealed) {
 +        copy(value())
@@ -103802,16 +103929,17 @@ index 000000000..700bbebfa
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/AppAccessBoundaryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/AppAccessBoundaryTest.kt
 new file mode 100644
-index 000000000..1ad70871d
+index 000000000..6fc7b29e9
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/AppAccessBoundaryTest.kt
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,324 @@
 +package co.electriccoin.zcash.ui
 +
 +import androidx.compose.foundation.layout.Box
 +import androidx.compose.foundation.layout.fillMaxSize
 +import androidx.compose.material3.Button
 +import androidx.compose.material3.Text
++import androidx.compose.runtime.LaunchedEffect
 +import androidx.compose.ui.Alignment
 +import androidx.compose.ui.Modifier
 +import androidx.compose.ui.graphics.toPixelMap
@@ -103840,8 +103968,12 @@ index 000000000..1ad70871d
 +import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 +import co.electriccoin.zcash.ui.common.usecase.GetPersistableWalletUseCase
++import co.electriccoin.zcash.ui.common.usecase.CopyRecoveryToClipboardUseCase
++import co.electriccoin.zcash.ui.common.usecase.OnUserSavedWalletBackupUseCase
++import co.electriccoin.zcash.ui.common.usecase.RemindWalletBackupLaterUseCase
 +import co.electriccoin.zcash.ui.common.usecase.WalletBackupData
 +import co.electriccoin.zcash.ui.common.usecase.WalletBackupMessageUseCase
 +import co.electriccoin.zcash.ui.design.component.BlankSurface
@@ -103850,12 +103982,14 @@ index 000000000..1ad70871d
 +import co.electriccoin.zcash.ui.screen.authentication.view.AppAccessAuthentication
 +import co.electriccoin.zcash.ui.screen.authentication.view.WelcomeAnimationAutostart
 +import co.electriccoin.zcash.ui.screen.home.HomeArgs
++import co.electriccoin.zcash.ui.screen.restore.info.SeedInfo
 +import co.electriccoin.zcash.ui.screen.walletbackup.AndroidWalletBackup
 +import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackup
 +import co.electriccoin.zcash.ui.screen.walletbackup.WalletBackupViewModel
 +import io.mockk.coEvery
 +import io.mockk.every
 +import io.mockk.mockk
++import io.mockk.verify
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.flow.flowOf
 +import org.junit.Rule
@@ -104005,6 +104139,12 @@ index 000000000..1ad70871d
 +        val wallet = GetPersistableWalletUseCase(mockk<PersistableWalletProvider> {
 +            every { persistableWallet } returns flowOf(fixture)
 +        })
++        val guard = WalletWriteAccess()
++        val router = NavigationRouterImpl()
++        val clipboard = mockk<CopyRecoveryToClipboardUseCase>(relaxed = true)
++        val saved = mockk<OnUserSavedWalletBackupUseCase>(relaxed = true)
++        val remind = mockk<RemindWalletBackupLaterUseCase>(relaxed = true)
++        lateinit var backupVm: WalletBackupViewModel
 +        var viewModelCreations = 0
 +        val testModule = module {
 +            viewModel { parameters ->
@@ -104016,13 +104156,15 @@ index 000000000..1ad70871d
 +                    getPersistableWallet = wallet,
 +                    args = parameters.get(),
 +                    sourceEntryId = parameters.get(),
-+                    navigationRouter = mockk(relaxed = true),
-+                    onUserSavedWalletBackup = mockk(relaxed = true),
-+                    remindWalletBackupLater = mockk(relaxed = true),
++                    navigationRouter = router,
++                    onUserSavedWalletBackup = saved,
++                    remindWalletBackupLater = remind,
 +                    biometricRepository = biometrics,
-+                    copyRecoveryToClipboard = mockk(relaxed = true),
-+                    appAccessSession = session
-+                )
++                    copyRecoveryToClipboard = clipboard,
++                    appAccessSession = session,
++                    appState = mockk { every { isInForeground } returns flowOf(true) },
++                    walletWriteAccess = guard,
++                ).also { backupVm = it }
 +            }
 +        }
 +        val context = RuntimeEnvironment.getApplication()
@@ -104033,11 +104175,22 @@ index 000000000..1ad70871d
 +            KoinApplication(configuration = koinConfiguration { modules(testModule) }) {
 +                ZcashTheme {
 +                    navController = rememberNavController()
++                    LaunchedEffect(navController) {
++                        val observer = router.registerEntryObserver()
++                        try {
++                            navController.currentBackStackEntryFlow.collect { entry ->
++                                observer.update(ActiveNavigationEntry(entry.id, null))
++                            }
++                        } finally {
++                            observer.close()
++                        }
++                    }
 +                    AppAccessBoundary(session, lockedContent = { Text("Locked") }) {
 +                        NavHost(navController, startDestination = MainAppGraph) {
 +                            navigation<MainAppGraph>(startDestination = HomeArgs) {
 +                                composable<HomeArgs> { Text("Wallet home", Modifier.testTag("wallet-home")) }
 +                                composable<WalletBackup> { AndroidWalletBackup(it.toRoute(), it.id) }
++                                composable<SeedInfo> { Text("Backup help") }
 +                            }
 +                        }
 +                    }
@@ -104045,7 +104198,7 @@ index 000000000..1ad70871d
 +            }
 +        }
 +        compose.onNodeWithTag("wallet-home").assertExists()
-+        compose.runOnIdle { navController.navigate(WalletBackup(false)) }
++        compose.runOnIdle { navController.navigate(WalletBackup(true)) }
 +        val reveal = compose.onNodeWithText(revealLabel)
 +        val copy = compose.onNodeWithText(copyLabel)
 +        reveal.performScrollTo().performTouchInput { click() }
@@ -104054,6 +104207,29 @@ index 000000000..1ad70871d
 +            biometricResponses[0].complete(Unit)
 +        }
 +        copy.assertExists()
++        val (staleCopy, staleSaved, staleRemind) = compose.runOnIdle {
++            val displayed = checkNotNull(backupVm.state.value)
++            Triple(
++                checkNotNull(displayed.copyPhrase).onClick,
++                displayed.primaryButton.onClick,
++                checkNotNull(displayed.secondaryButton).onClick,
++            )
++        }
++        compose.runOnIdle { navController.navigate(SeedInfo) }
++        compose.onNodeWithText("Backup help").assertExists()
++        compose.runOnIdle { staleCopy() }
++        compose.runOnIdle { navController.popBackStack() }
++        copy.assertExists()
++        compose.runOnIdle {
++            staleCopy()
++            staleSaved()
++            staleRemind()
++            verify(exactly = 0) { clipboard(any()) }
++            verify(exactly = 0) { saved.capture(any(), any()) }
++            verify(exactly = 0) { remind.capture(any(), any()) }
++            checkNotNull(backupVm.state.value?.copyPhrase).onClick()
++            verify(exactly = 1) { clipboard(any()) }
++        }
 +
 +        compose.runOnIdle { session.lock() }
 +        reveal.assertDoesNotExist()
@@ -106748,11 +106924,13 @@ index 000000000..b5f578d0c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt
 new file mode 100644
-index 000000000..495368183
+index 000000000..86f01493d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,231 @@
 +package co.electriccoin.zcash.ui
++
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +
 +import android.app.Activity
 +import androidx.activity.OnBackPressedDispatcher
@@ -106944,6 +107122,8 @@ index 000000000..495368183
 +                    mockk(),
 +                    mockk(),
 +                    AppAccessSession(),
++                    mockk(),
++                    WalletWriteAccess(),
 +                    params.get(),
 +                )
 +            }
@@ -140586,7 +140766,7 @@ index 363420b40..594eb29e7 100644
 +            sourceEntryId = origin,
 +        )
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
-index 32b7d3625..6e7135641 100644
+index 32b7d3625..267895e25 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt
 @@ -7,0 +8 @@ import androidx.navigation.NavBackStackEntry
@@ -140602,33 +140782,31 @@ index 32b7d3625..6e7135641 100644
 +import kotlinx.coroutines.CompletableDeferred
 @@ -27,0 +34 @@ import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -29 +35,0 @@ import kotlinx.coroutines.flow.emptyFlow
--import kotlinx.coroutines.flow.flowOf
-@@ -35,0 +42 @@ import kotlinx.coroutines.test.resetMain
+@@ -35,0 +43 @@ import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runCurrent
-@@ -56,0 +64 @@ class VKDetailVMTest {
+@@ -56,0 +65 @@ class VKDetailVMTest {
 +    private lateinit var permissionFactory: Deregisterable
-@@ -59,0 +68,2 @@ class VKDetailVMTest {
+@@ -59,0 +69,2 @@ class VKDetailVMTest {
 +        // Supply a real callback for MockK's permission matcher on JDKs that cannot instantiate Function0.
 +        permissionFactory = registerInstanceFactory<() -> Boolean> { { false } }
-@@ -66,0 +77 @@ class VKDetailVMTest {
+@@ -66,0 +78 @@ class VKDetailVMTest {
 +        permissionFactory.deregister()
-@@ -223 +234 @@ class VKDetailVMTest {
+@@ -223 +235 @@ class VKDetailVMTest {
 -            coVerify(exactly = 0) { shareQR(any(), any(), any(), any(), any()) }
 +            coVerify(exactly = 0) { shareQR(any(), any(), any(), any(), any(), any()) }
-@@ -241,2 +252,3 @@ class VKDetailVMTest {
+@@ -241,2 +253,3 @@ class VKDetailVMTest {
 -                    filenamePrefix = "zodl_viewing_key_qr_",
 -                    centerIcon = null
 +                    filenamePrefix = match { it.startsWith("zodl_viewing_key_qr_") },
 +                    centerIcon = null,
 +                    isAllowed = any()
-@@ -263,2 +275,3 @@ class VKDetailVMTest {
+@@ -263,2 +276,3 @@ class VKDetailVMTest {
 -                    filenamePrefix = "zodl_viewing_key_qr_",
 -                    centerIcon = null
 +                    filenamePrefix = match { it.startsWith("zodl_viewing_key_qr_") },
 +                    centerIcon = null,
 +                    isAllowed = any()
-@@ -281,0 +295,161 @@ class VKDetailVMTest {
+@@ -281,0 +296,195 @@ class VKDetailVMTest {
 +    @Test
 +    fun relockHidesKeyAndRejectsStaleShareEvenAfterUnlock() =
 +        runTest(dispatcher) {
@@ -140694,6 +140872,39 @@ index 32b7d3625..6e7135641 100644
 +    }
 +
 +    @Test
++    fun credentialApprovalWaitsForTheOriginalHostAndDropsAReplacedVisit() = runTest(dispatcher) {
++        for (replaced in listOf(false, true)) {
++            val first = ActiveNavigationEntry("key", null, routeActivation = 1, foregroundActivation = 1)
++            val router = FakeNavigationRouter().apply { activeEntry.value = first }
++            val result = CompletableDeferred<Unit>()
++            val biometrics = mockk<BiometricRepository> {
++                coEvery { requestBiometrics(any()) } coAnswers { result.await() }
++            }
++            val vm = startedVm(biometricRepository = biometrics, router = router, sourceEntryId = "key")
++            val action = requireNotNull(vm.state.value).primaryButton.onClick
++            action()
++            action()
++            runCurrent()
++            coVerify(exactly = 1) { biometrics.requestBiometrics(any()) }
++
++            router.activeEntry.value = first.copy(hostResumed = false, foregroundActivation = 2)
++            result.complete(Unit)
++            runCurrent()
++            assertFalse(vm.isRevealed)
++
++            router.activeEntry.value = first.copy(
++                routeActivation = if (replaced) 2 else 1,
++                foregroundActivation = 3,
++            )
++            runCurrent()
++            assertEquals(!replaced, vm.isRevealed)
++            action()
++            runCurrent()
++            coVerify(exactly = 1) { biometrics.requestBiometrics(any()) }
++        }
++    }
++
++    @Test
 +    fun accountChangeBeforeChooserLaunchRevokesTheStagedKeyHandoff() = runTest(dispatcher) {
 +        val ownerStillCurrent = MutableStateFlow(true)
 +        val handoff = slot<() -> Boolean>()
@@ -140731,6 +140942,7 @@ index 32b7d3625..6e7135641 100644
 +        router.activeEntry.value = firstVisit.copy(foregroundActivation = 2)
 +        assertFalse(original())
 +
++        runCurrent()
 +        requireNotNull(vm.state.value).secondaryButton.onClick()
 +        runCurrent()
 +        assertTrue(handoff.captured())
@@ -140790,40 +141002,40 @@ index 32b7d3625..6e7135641 100644
 +        assertFalse(original())
 +    }
 +
-@@ -286 +460,2 @@ class VKDetailVMTest {
+@@ -286 +495,2 @@ class VKDetailVMTest {
 -            val vm = startedVm(deleteSharedQRImages = deleteSharedQRImages)
 +            val share = mockk<ShareQRUseCase>(relaxed = true)
 +            val vm = startedVm(shareQR = share, deleteSharedQRImages = deleteSharedQRImages)
-@@ -288,0 +464,5 @@ class VKDetailVMTest {
+@@ -288,0 +499,5 @@ class VKDetailVMTest {
 +            reveal(vm)
 +            requireNotNull(vm.state.value).secondaryButton.onClick()
 +            advanceUntilIdle()
 +            val prefix = io.mockk.slot<String>()
 +            coVerify(exactly = 1) { share(any(), any(), any(), capture(prefix), any(), any()) }
-@@ -292 +472 @@ class VKDetailVMTest {
+@@ -292 +507 @@ class VKDetailVMTest {
 -            verify(exactly = 1) { deleteSharedQRImages("zodl_viewing_key_qr_") }
 +            verify(exactly = 1) { deleteSharedQRImages(prefix.captured) }
-@@ -310 +490 @@ class VKDetailVMTest {
+@@ -310 +525 @@ class VKDetailVMTest {
 -    fun missingKeyNavigatesBackWithoutAState() =
 +    fun missingKeyOffersExplicitBackWithoutAKeyState() =
-@@ -312,2 +492,3 @@ class VKDetailVMTest {
+@@ -312,2 +527,3 @@ class VKDetailVMTest {
 -            val router = FakeNavigationRouter()
 -            val vm = startedVm(key = null, router = router)
 +            val detailId = "restored-key-detail"
 +            val router = FakeNavigationRouter().apply { activeEntry.value = ActiveNavigationEntry(detailId, null) }
 +            val vm = startedVm(key = null, router = router, sourceEntryId = detailId)
-@@ -316 +497,5 @@ class VKDetailVMTest {
+@@ -316 +532,5 @@ class VKDetailVMTest {
 -            assertEquals(1, router.backCount)
 +            assertTrue(vm.isUnavailable.value)
 +            assertTrue(router.guardedBackEntries.isEmpty())
 +            vm.onBack()
 +            assertEquals(listOf(detailId), router.guardedBackEntries)
 +            assertEquals(0, router.backCount)
-@@ -344,0 +530,3 @@ class VKDetailVMTest {
+@@ -344,0 +565,3 @@ class VKDetailVMTest {
 +        appAccessSession: AppAccessSession = AppAccessSession().apply { unlock() },
 +        ownerStillCurrent: MutableStateFlow<Boolean> = MutableStateFlow(true),
 +        sourceEntryId: String? = null,
-@@ -347,2 +535,5 @@ class VKDetailVMTest {
+@@ -347,2 +570,5 @@ class VKDetailVMTest {
 -            mockk<GetVKUseCase> {
 -                every { observe(type) } returns flowOf(key)
 +            mockk<GetVKUseCase>(relaxed = true) {
@@ -140831,17 +141043,18 @@ index 32b7d3625..6e7135641 100644
 +                every { isCurrent("review-id", type) } answers { ownerStillCurrent.value }
 +                every { endReview("review-id") } answers { ownerStillCurrent.value = false }
 +                every { this@mockk.key("review-id", type) } returns key
-@@ -352 +543 @@ class VKDetailVMTest {
+@@ -352 +578 @@ class VKDetailVMTest {
 -                args = VKDetailArgs(type),
 +                args = VKDetailArgs(type, "review-id"),
-@@ -357,0 +549,2 @@ class VKDetailVMTest {
+@@ -357,0 +584,3 @@ class VKDetailVMTest {
 +                appAccessSession = appAccessSession,
++                appState = mockk { every { isInForeground } returns flowOf(true) },
 +                sourceEntryId = sourceEntryId,
-@@ -369,0 +563 @@ private class FakeNavigationRouter : NavigationRouter {
+@@ -369,0 +599 @@ private class FakeNavigationRouter : NavigationRouter {
 +    override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
-@@ -371,0 +566 @@ private class FakeNavigationRouter : NavigationRouter {
+@@ -371,0 +602 @@ private class FakeNavigationRouter : NavigationRouter {
 +    val guardedBackEntries = mutableListOf<String>()
-@@ -390 +585,8 @@ private class FakeNavigationRouter : NavigationRouter {
+@@ -390 +621,8 @@ private class FakeNavigationRouter : NavigationRouter {
 -    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        val command = block(null) as? NavigationCommand.ForEntry ?: return

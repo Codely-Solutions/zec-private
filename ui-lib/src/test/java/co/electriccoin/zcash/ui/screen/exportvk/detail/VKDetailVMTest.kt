@@ -33,6 +33,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -357,6 +358,39 @@ class VKDetailVMTest {
     }
 
     @Test
+    fun credentialApprovalWaitsForTheOriginalHostAndDropsAReplacedVisit() = runTest(dispatcher) {
+        for (replaced in listOf(false, true)) {
+            val first = ActiveNavigationEntry("key", null, routeActivation = 1, foregroundActivation = 1)
+            val router = FakeNavigationRouter().apply { activeEntry.value = first }
+            val result = CompletableDeferred<Unit>()
+            val biometrics = mockk<BiometricRepository> {
+                coEvery { requestBiometrics(any()) } coAnswers { result.await() }
+            }
+            val vm = startedVm(biometricRepository = biometrics, router = router, sourceEntryId = "key")
+            val action = requireNotNull(vm.state.value).primaryButton.onClick
+            action()
+            action()
+            runCurrent()
+            coVerify(exactly = 1) { biometrics.requestBiometrics(any()) }
+
+            router.activeEntry.value = first.copy(hostResumed = false, foregroundActivation = 2)
+            result.complete(Unit)
+            runCurrent()
+            assertFalse(vm.isRevealed)
+
+            router.activeEntry.value = first.copy(
+                routeActivation = if (replaced) 2 else 1,
+                foregroundActivation = 3,
+            )
+            runCurrent()
+            assertEquals(!replaced, vm.isRevealed)
+            action()
+            runCurrent()
+            coVerify(exactly = 1) { biometrics.requestBiometrics(any()) }
+        }
+    }
+
+    @Test
     fun accountChangeBeforeChooserLaunchRevokesTheStagedKeyHandoff() = runTest(dispatcher) {
         val ownerStillCurrent = MutableStateFlow(true)
         val handoff = slot<() -> Boolean>()
@@ -394,6 +428,7 @@ class VKDetailVMTest {
         router.activeEntry.value = firstVisit.copy(foregroundActivation = 2)
         assertFalse(original())
 
+        runCurrent()
         requireNotNull(vm.state.value).secondaryButton.onClick()
         runCurrent()
         assertTrue(handoff.captured())
@@ -547,6 +582,7 @@ class VKDetailVMTest {
                 biometricRepository = biometricRepository,
                 navigationRouter = router,
                 appAccessSession = appAccessSession,
+                appState = mockk { every { isInForeground } returns flowOf(true) },
                 sourceEntryId = sourceEntryId,
             )
         backgroundScope.launch { vm.state.collect { } }

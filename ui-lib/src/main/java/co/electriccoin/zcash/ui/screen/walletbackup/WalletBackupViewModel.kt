@@ -5,13 +5,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.WalletDisclosureAction
 import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.bindDisclosureAction
 import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.forwardFrom
+import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SensitiveReveal
+import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -32,6 +37,7 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
@@ -47,6 +53,8 @@ class WalletBackupViewModel(
     private val biometricRepository: BiometricRepository,
     private val copyRecoveryToClipboard: CopyRecoveryToClipboardUseCase,
     private val appAccessSession: AppAccessSession,
+    private val appState: ApplicationStateProvider,
+    private val walletWriteAccess: WalletWriteAccess,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     init {
@@ -66,16 +74,25 @@ class WalletBackupViewModel(
             )
 
     private val reveal = SensitiveReveal(appAccessSession)
+    private val owner = walletWriteAccess.token()
+    private fun ownsWallet() = walletWriteAccess.permits(owner)
 
     internal val isRevealed: Boolean
-        get() = reveal.isRevealed
+        get() = ownsWallet() && reveal.isRevealed
 
     val state =
         combine(
             reveal.changes,
             getPersistableWallet.observe(),
-            lockoutDuration
-        ) { permission, wallet, lockoutDuration ->
+            lockoutDuration,
+            merge(
+                navigationRouter.walletScreenActionChanges(sourceEntryId, appAccessSession),
+                walletWriteAccess.admissionChanges,
+            ),
+        ) { visiblePermission, wallet, lockoutDuration, _ ->
+            val permission = visiblePermission.takeIf { ownsWallet() }
+            val action = navigationRouter.bindDisclosureAction(sourceEntryId, appAccessSession)
+            val canUseReveal = { action?.permits() == true && ownsWallet() && reveal.permits(permission) }
             val isRevealed = permission != null
             WalletBackupState(
                 secondaryButton =
@@ -86,7 +103,7 @@ class WalletBackupViewModel(
                             } else {
                                 stringRes(R.string.recoveryPhraseDisplay_button_remindMeLater)
                             },
-                        onClick = { onRemindMeLaterClick(permission) }
+                        onClick = { onRemindMeLaterClick(canUseReveal) }
                     ).takeIf { isRevealed && args.isOpenedFromSeedBackupInfo },
                 primaryButton =
                     ButtonState(
@@ -106,9 +123,9 @@ class WalletBackupViewModel(
                             },
                         onClick =
                             if (isRevealed && args.isOpenedFromSeedBackupInfo) {
-                                { onWalletBackupSavedClick(permission) }
+                                { onWalletBackupSavedClick(canUseReveal) }
                             } else {
-                                { onRevealClick() }
+                                { onRevealClick(action, permission) }
                             },
                         isEnabled = wallet != null,
                         isLoading = wallet == null,
@@ -154,7 +171,7 @@ class WalletBackupViewModel(
                 copyPhrase = wallet?.takeIf { isRevealed }?.let { wallet ->
                     ButtonState(text = stringRes(R.string.recovery_copy_phrase), onClick = {
                         copyRecoveryIfRevealed(
-                            isRevealed = reveal.permits(permission),
+                            isRevealed = canUseReveal(),
                             value = { wallet.seedPhrase.split.joinToString(" ") },
                             copy = copyRecoveryToClipboard::invoke
                         )
@@ -164,7 +181,7 @@ class WalletBackupViewModel(
                     wallet.birthday?.let { birthday ->
                         ButtonState(text = stringRes(R.string.recovery_copy_birthday), onClick = {
                             copyRecoveryIfRevealed(
-                                isRevealed = reveal.permits(permission),
+                                isRevealed = canUseReveal(),
                                 value = { birthday.value.toString() },
                                 copy = copyRecoveryToClipboard::invoke
                             )
@@ -175,20 +192,26 @@ class WalletBackupViewModel(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), null)
 
-    private fun onRemindMeLaterClick(permission: SensitiveReveal.Permission?) {
-        val permits = remindWalletBackupLater.capture(sourceEntryId) { reveal.permits(permission) } ?: return
+    private fun onRemindMeLaterClick(canUseReveal: () -> Boolean) {
+        if (!canUseReveal()) return
+        val permits = remindWalletBackupLater.capture(sourceEntryId, canUseReveal) ?: return
         viewModelScope.launch { remindWalletBackupLater(false, sourceEntryId, permits) }
     }
 
-    private fun onWalletBackupSavedClick(permission: SensitiveReveal.Permission?) {
-        val permits = onUserSavedWalletBackup.capture(sourceEntryId) { reveal.permits(permission) } ?: return
+    private fun onWalletBackupSavedClick(canUseReveal: () -> Boolean) {
+        if (!canUseReveal()) return
+        val permits = onUserSavedWalletBackup.capture(sourceEntryId, canUseReveal) ?: return
         viewModelScope.launch { onUserSavedWalletBackup(sourceEntryId, permits) }
     }
 
-    private fun onRevealClick() =
+    private fun onRevealClick(action: WalletDisclosureAction?, permission: SensitiveReveal.Permission?) {
+        if (action == null || !action.permits() || !ownsWallet()) return
+        if (permission != null) {
+            if (reveal.permits(permission)) reveal.hide()
+            return
+        }
         viewModelScope.launch {
-            val grant = appAccessSession.grant.value ?: return@launch
-            if (!isRevealed) {
+            reveal.request(action.grant, { action.permits() && ownsWallet() }) {
                 try {
                     biometricRepository.requestBiometrics(
                         BiometricRequest(
@@ -199,16 +222,15 @@ class WalletBackupViewModel(
                                 )
                         )
                     )
-                    reveal.reveal(grant)
+                    action.awaitCredentialReturn(appState, ::ownsWallet)
                 } catch (_: BiometricsFailureException) {
-                    // do nothing
+                    false
                 } catch (_: BiometricsCancelledException) {
-                    // do nothing
+                    false
                 }
-            } else {
-                reveal.hide()
             }
         }
+    }
 
     private fun onInfoClick() {
         val canOpen = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccessSession) ?: return
