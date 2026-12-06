@@ -35,7 +35,7 @@ class ScanViewBasicTestSetup(
             onBack = {
                 onBackCount.incrementAndGet()
             },
-            onScan = { _, _ -> },
+            onScan = { _, _ -> null },
             onImageScan = { _, _ -> },
             onOpenSettings = {},
             onScanStateChange = {

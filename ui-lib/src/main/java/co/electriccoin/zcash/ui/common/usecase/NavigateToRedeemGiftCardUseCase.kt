@@ -38,8 +38,13 @@ class NavigateToRedeemGiftCardUseCase(
      * Replaces the current screen (an address scanner that was handed a gift card link) with the redeem screen for
      * [link].
      */
-    suspend fun replaceWithRedeem(link: String, sourceEntryId: String? = null): Boolean =
-        navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Replace(listOf(redeemArgs(link))) }
+    suspend fun replaceWithRedeem(
+        link: String,
+        sourceEntryId: String? = null,
+        canDeliver: () -> Boolean = { true },
+    ): Boolean = navigationRouter.commitFrom(sourceEntryId, isStillAllowed = canDeliver) {
+        NavigationCommand.Replace(listOf(redeemArgs(link)))
+    }
 
     /**
      * Replaces the gift card flow's own screens, the gift card scanner and the paste link screen above it, with the

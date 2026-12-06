@@ -109,6 +109,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
@@ -392,7 +393,7 @@ class RestoredWalletRoutesLayoutTest {
                 runCurrent()
                 val current = checkNotNull(controller.currentBackStackEntry)
                 val args = current.toRoute<ScanGenericAddressArgs>()
-                assertTrue(scanner.onScanned("fixture", null, args, sourceEntryId = current.id))
+                assertTrue(verifyOwnedFrames(scanner, args, current.id) { controller.currentBackStackEntry?.id })
                 assertEquals("fixture", next.await()?.address)
                 assertEquals(
                     SignKeystoneTransactionArgs,
@@ -777,4 +778,30 @@ class RestoredWalletRoutesLayoutTest {
 
     @Serializable
     private data class FixtureMigrationProgress(val accountKeyId: String)
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+private suspend fun TestScope.verifyOwnedFrames(
+    scanner: NavigateToScanGenericAddressUseCase,
+    args: ScanGenericAddressArgs,
+    entryId: String,
+    activeEntryId: () -> String?,
+): Boolean {
+    var canDeliver = true
+    val replaced = async(start = CoroutineStart.UNDISPATCHED) {
+        scanner.onScanned("replaced", null, args, sourceEntryId = entryId) { canDeliver }
+    }
+    canDeliver = false
+    runCurrent()
+    assertFalse(replaced.await())
+    assertEquals(entryId, activeEntryId())
+
+    val cancelled = async(start = CoroutineStart.UNDISPATCHED) {
+        scanner.onScanned("cancelled", null, args, sourceEntryId = entryId)
+    }
+    cancelled.cancel()
+    runCurrent()
+    assertEquals(entryId, activeEntryId())
+
+    return scanner.onScanned("fixture", null, args, sourceEntryId = entryId)
 }

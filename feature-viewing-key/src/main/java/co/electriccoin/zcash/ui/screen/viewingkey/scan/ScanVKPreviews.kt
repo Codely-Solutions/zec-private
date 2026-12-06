@@ -13,7 +13,7 @@ private fun ScanPreviewContent(state: ScanVKState) =
     ScanView(
         snackbarHostState = SnackbarHostState(),
         onBack = state.onBack,
-        onScan = { _, _ -> },
+        onScan = { _, _ -> null },
         onImageScan = { _, _ -> },
         onOpenSettings = {},
         onScanStateChange = {},

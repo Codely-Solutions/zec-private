@@ -51,7 +51,7 @@ class ScanViewTestSetup(
         ScanView(
             snackbarHostState = SnackbarHostState(),
             onBack = {},
-            onScan = { _, _ -> },
+            onScan = { _, _ -> null },
             onImageScan = { _, _ -> },
             onOpenSettings = {
                 onOpenSettingsCount.incrementAndGet()

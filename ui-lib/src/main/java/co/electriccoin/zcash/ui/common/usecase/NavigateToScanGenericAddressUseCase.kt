@@ -15,6 +15,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 import java.math.BigDecimal
@@ -80,7 +82,9 @@ class NavigateToScanGenericAddressUseCase(
                 } ?: break
                 val result = ScanResult(event.address, event.amount, event.rawInput)
                 val delivered = event.sourceEntryId == sourceEntryId &&
-                    navigationRouter.commitFrom(sourceEntryId) { onAccepted(result) }
+                    navigationRouter.commitFrom(sourceEntryId, isStillAllowed = event.canDeliver) {
+                        onAccepted(result)
+                    }
                 event.acknowledge?.complete(delivered)
                 accepted = result.takeIf { delivered }
             }
@@ -113,16 +117,24 @@ class NavigateToScanGenericAddressUseCase(
         args: ScanGenericAddressArgs,
         rawInput: String? = null,
         sourceEntryId: String? = null,
+        canDeliver: () -> Boolean = { true },
     ): Boolean {
         if (sourceEntryId == null) {
-            pipeline.emit(ScanAddressPipelineResult.Scanned(address, amount, args, rawInput))
-            return true
+            val admitted = canDeliver()
+            if (admitted) pipeline.emit(ScanAddressPipelineResult.Scanned(address, amount, args, rawInput))
+            return admitted
         }
         val request = ownedRequests.value[args.requestId]
-        val acknowledged = CompletableDeferred<Boolean>()
-        val scanned = ScanAddressPipelineResult.Scanned(address, amount, args, rawInput, sourceEntryId, acknowledged)
-        return navigationRouter.isAtEntry(sourceEntryId) && request?.trySend(scanned)?.isSuccess == true &&
-            withTimeoutOrNull(3.seconds) { acknowledged.await() } == true
+        return withTimeoutOrNull(3.seconds) {
+            val pending = currentCoroutineContext().job
+            val acknowledged = CompletableDeferred<Boolean>()
+            val scanned = ScanAddressPipelineResult.Scanned(
+                address, amount, args, rawInput, sourceEntryId, acknowledged,
+                canDeliver = { pending.isActive && canDeliver() },
+            )
+            navigationRouter.isAtEntry(sourceEntryId) && canDeliver() && request?.trySend(scanned)?.isSuccess == true &&
+                acknowledged.await()
+        } == true
     }
 }
 
@@ -140,6 +152,7 @@ private sealed interface ScanAddressPipelineResult {
         val rawInput: String? = null,
         val sourceEntryId: String? = null,
         val acknowledge: CompletableDeferred<Boolean>? = null,
+        val canDeliver: () -> Boolean = { true },
     ) : ScanAddressPipelineResult
 }
 

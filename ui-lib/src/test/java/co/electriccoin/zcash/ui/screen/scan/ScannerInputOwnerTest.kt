@@ -6,11 +6,18 @@ import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -68,6 +75,56 @@ class ScannerInputOwnerTest {
         fixture.setVisit(resumed = true, activation = 3)
         assertFalse(beforePause())
         assertTrue(assertNotNull(fixture.owner.captureForegroundAction())())
+    }
+
+    @Test
+    fun theGalleryButtonFromAnEarlierGrantCannotLaunchAPicker() = runTest {
+        val fixture = Fixture()
+        val original = assertNotNull(fixture.owner.galleryStartChanges().first())
+        fixture.appAccess.lock()
+        fixture.appAccess.unlock()
+        assertFalse(fixture.owner.beginGalleryRequest(original))
+        val current = assertNotNull(fixture.owner.galleryStartChanges().first())
+        assertTrue(fixture.owner.beginGalleryRequest(current))
+    }
+
+    @Test
+    fun cameraFramesDoNotQueueBehindActiveProcessing() = runTest {
+        val frames = Channel<String>(Channel.UNLIMITED)
+        val first = Job()
+        val delivered = mutableListOf<String>()
+        val pump = launch {
+            frames.receiveAsFlow().deliverCameraDetections({ true }) { text, _ ->
+                delivered += text
+                first.takeIf { text == "first" }
+            }
+        }
+        frames.send("first")
+        frames.send("first")
+        frames.send("next")
+        runCurrent()
+        assertEquals(listOf("first"), delivered)
+
+        first.complete()
+        frames.send("first")
+        frames.send("next")
+        frames.send("next")
+        frames.close()
+        pump.join()
+        assertEquals(listOf("first", "next"), delivered)
+    }
+
+    @Test
+    fun aNewForegroundCollectionCanOfferTheSameCodeAgain() = runTest {
+        val delivered = mutableListOf<String>()
+        val frames = flowOf("same", "same")
+        repeat(2) {
+            frames.deliverCameraDetections({ true }) { text, _ ->
+                delivered += text
+                null
+            }
+        }
+        assertEquals(listOf("same", "same"), delivered)
     }
 
     private class Fixture {

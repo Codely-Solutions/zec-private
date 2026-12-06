@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.redeemgift
 
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
@@ -13,6 +14,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
@@ -223,17 +225,41 @@ class ScanGiftCardVMTest {
             assertEquals(1, env.router.redeemReplacingGiftCardScan().size)
         }
 
+    @Test
+    fun rejectedGiftDeliveryDoesNotOverwriteTheCurrentScannerState() =
+        runTest(dispatcher) {
+            val env = Env(sourceEntryId = "gift-scan")
+            env.vm.onImageScanned(ImageToQrCodeResult.NoCode)
+            runCurrent()
+            assertEquals(ScanValidationState.INVALID_IMAGE, env.vm.state.value.validation)
+
+            var canDeliver = true
+            env.router.deferOwnedDelivery = true
+            env.vm.onImageScanned(ImageToQrCodeResult.SingleCode(LINK)) { canDeliver }
+            runCurrent()
+            canDeliver = false
+            env.router.deliverOwnedCommands()
+            runCurrent()
+
+            assertEquals(ScanValidationState.INVALID_IMAGE, env.vm.state.value.validation)
+            assertTrue(env.router.replacedFrom.isEmpty())
+        }
+
     private class Env(
-        isFromExternalLink: Boolean = false
+        isFromExternalLink: Boolean = false,
+        sourceEntryId: String? = null,
     ) {
         val store = GiftCardLinkStoreImpl()
-        val router = RecordingNavigationRouter()
+        val router = RecordingNavigationRouter().apply {
+            activeEntry.value = sourceEntryId?.let { ActiveNavigationEntry(it, "gift-scan") }
+        }
         val vm =
             ScanGiftCardVM(
                 args = ScanGiftCardArgs(isFromExternalLink = isFromExternalLink),
                 navigateToRedeemGiftCard = navigateToRedeemGiftCard(store, router),
                 navigationRouter = router,
                 appAccess = AppAccessSession().apply { unlock() },
+                sourceEntryId = sourceEntryId,
             )
     }
 

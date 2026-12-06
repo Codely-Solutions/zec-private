@@ -3,6 +3,8 @@ package co.electriccoin.zcash.ui.screen.scan
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.whileAtEntry
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRedeemGiftCardUseCase
@@ -24,9 +26,11 @@ internal class ScanGenericAddressVM(
     private val navigateToScanAddress: NavigateToScanGenericAddressUseCase,
     private val navigateToRedeemGiftCard: NavigateToRedeemGiftCardUseCase,
     private val navigationRouter: NavigationRouter,
+    appAccess: AppAccessSession,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     val state = MutableStateFlow(ScanValidationState.NONE)
+    val inputOwner = sourceEntryId?.let { ScannerInputOwner(navigationRouter, appAccess, it) }
     val isOwned = navigateToScanAddress.observeOwnership(args).stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(),
@@ -42,52 +46,66 @@ internal class ScanGenericAddressVM(
      * A gift card link opens the redeem flow and resolves the pending scan as cancelled: a link carries a spending
      * secret, so it is never handed to the caller as an address.
      */
-    fun onScanned(result: String) =
+    fun onScanned(result: String, canDeliver: () -> Boolean = { true }) =
         viewModelScope.launch {
-            mutex.withLock {
-                if (acceptsScan) {
-                    if (navigateToRedeemGiftCard.isGiftCardLink(result)) {
-                        onGiftCardScanned(result)
-                        return@withLock
-                    }
-                    runCatching {
-                        when (val zip321Result = navigationRouter.whileAtEntry(sourceEntryId) { parseZip321(result) }) {
-                            null -> Unit
-                            is Zip321ParseUriValidation.Valid -> onZip321Scanned(zip321Result, result)
-                            is Zip321ParseUriValidation.SingleAddress ->
-                                onZip321SingleAddressScanned(zip321Result, result)
-                            else -> onAddressScanned(result)
-                        }
-                    }
+            mutex.withLock { handleScan(result, canDeliver) }
+        }
+
+    private suspend fun handleScan(result: String, canDeliver: () -> Boolean) {
+        if (!acceptsScan || !canDeliver()) return
+        if (navigateToRedeemGiftCard.isGiftCardLink(result)) {
+            onGiftCardScanned(result, canDeliver)
+            return
+        }
+        runCatchingRecoverable {
+            val parsed = navigationRouter.whileAtEntry(sourceEntryId) { parseZip321(result) }
+            if (canDeliver()) {
+                when (parsed) {
+                    null -> Unit
+                    is Zip321ParseUriValidation.Valid -> onZip321Scanned(parsed, result, canDeliver)
+                    is Zip321ParseUriValidation.SingleAddress ->
+                        onZip321SingleAddressScanned(parsed, result, canDeliver)
+                    else -> onAddressScanned(result, canDeliver)
                 }
             }
         }
-
-    private suspend fun onGiftCardScanned(link: String) {
-        if (sourceEntryId == null) navigateToScanAddress.onScanRedirected(args)
-        updateResult(navigateToRedeemGiftCard.replaceWithRedeem(link.trim(), sourceEntryId))
     }
 
-    private suspend fun onAddressScanned(result: String) {
+    private suspend fun onGiftCardScanned(link: String, canDeliver: () -> Boolean) {
+        if (sourceEntryId == null) navigateToScanAddress.onScanRedirected(args)
+        updateResult(navigateToRedeemGiftCard.replaceWithRedeem(link.trim(), sourceEntryId, canDeliver))
+    }
+
+    private suspend fun onAddressScanned(result: String, canDeliver: () -> Boolean) {
         updateResult(navigateToScanAddress.onScanned(
             address = result,
             amount = null,
             args = args,
             sourceEntryId = sourceEntryId,
+            canDeliver = canDeliver,
         ))
     }
 
-    private suspend fun onZip321SingleAddressScanned(result: Zip321ParseUriValidation.SingleAddress, raw: String) {
+    private suspend fun onZip321SingleAddressScanned(
+        result: Zip321ParseUriValidation.SingleAddress,
+        raw: String,
+        canDeliver: () -> Boolean,
+    ) {
         updateResult(navigateToScanAddress.onScanned(
             address = result.address,
             amount = null,
             args = args,
             rawInput = raw,
             sourceEntryId = sourceEntryId,
+            canDeliver = canDeliver,
         ))
     }
 
-    private suspend fun onZip321Scanned(result: Zip321ParseUriValidation.Valid, raw: String) {
+    private suspend fun onZip321Scanned(
+        result: Zip321ParseUriValidation.Valid,
+        raw: String,
+        canDeliver: () -> Boolean,
+    ) {
         val address =
             result.payment.payments[0]
                 .recipientAddress.value
@@ -96,7 +114,7 @@ internal class ScanGenericAddressVM(
                 .nonNegativeAmount
                 ?.toZecValueString()
                 ?.toBigDecimal() ?: BigDecimal.ZERO
-        updateResult(navigateToScanAddress.onScanned(address, amount, args, raw, sourceEntryId))
+        updateResult(navigateToScanAddress.onScanned(address, amount, args, raw, sourceEntryId, canDeliver))
     }
 
     private fun updateResult(delivered: Boolean) {
@@ -113,13 +131,13 @@ internal class ScanGenericAddressVM(
             }
         }
 
-    fun onImageScanned(result: ImageToQrCodeResult) =
+    fun onImageScanned(result: ImageToQrCodeResult, canDeliver: () -> Boolean = { true }) =
         viewModelScope.launch {
             mutex.withLock {
-                if (acceptsScan) {
+                if (acceptsScan && canDeliver()) {
                     when (result) {
                         is ImageToQrCodeResult.SingleCode -> {
-                            onScanned(result.text)
+                            handleScan(result.text, canDeliver)
                         }
 
                         ImageToQrCodeResult.MultipleCodes -> {

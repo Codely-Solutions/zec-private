@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.scan
 
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
 import co.electriccoin.zcash.ui.common.usecase.NavigateToScanGenericAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.OnAddressScannedUseCase
@@ -95,6 +96,7 @@ class ScanGiftCardLinkTest {
                     navigateToScanAddress = navigateToScanAddress,
                     navigateToRedeemGiftCard = navigateToRedeemGiftCard,
                     navigationRouter = router,
+                    appAccess = AppAccessSession().apply { unlock() },
                 )
 
             vm.onScanned(LINK)

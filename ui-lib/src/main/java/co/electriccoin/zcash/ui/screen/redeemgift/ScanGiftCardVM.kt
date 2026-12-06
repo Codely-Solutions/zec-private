@@ -98,8 +98,11 @@ class ScanGiftCardVM(
             try {
                 hasBeenScannedSuccessfully =
                     navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(text.trim(), sourceEntryId, canDeliver)
-                val validation = if (hasBeenScannedSuccessfully) ScanValidationState.VALID else ScanValidationState.NONE
-                setValidation(validation)
+                if (hasBeenScannedSuccessfully) {
+                    setValidation(ScanValidationState.VALID)
+                } else if (canDeliver()) {
+                    setValidation(ScanValidationState.NONE)
+                }
             } finally {
                 isDelivering = false
             }

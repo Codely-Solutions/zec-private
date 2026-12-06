@@ -87,6 +87,7 @@ import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.google.accompanist.permissions.shouldShowRationale
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -100,7 +101,7 @@ import kotlinx.coroutines.launch
 fun ScanView(
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
-    onScan: (String, () -> Boolean) -> Unit,
+    onScan: (String, () -> Boolean) -> Job?,
     onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     onScanStateChange: (ScanScreenState) -> Unit,
@@ -213,7 +214,7 @@ private fun ScanTopAppBar(
 @Composable
 private fun ScanMainContent(
     validationResult: ScanValidationState,
-    onScan: (String, () -> Boolean) -> Unit,
+    onScan: (String, () -> Boolean) -> Job?,
     onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Unit,
     inputOwner: ScannerInputOwner?,
     onOpenSettings: () -> Unit,
@@ -265,6 +266,8 @@ private fun ScanMainContent(
     val scope = rememberCoroutineScope()
 
     val context = LocalContext.current
+    val galleryOwnershipChanges = remember(inputOwner) { inputOwner?.galleryStartChanges() }
+    val canStartGallery = galleryOwnershipChanges?.collectAsState(initial = null)?.value
 
     val galleryLauncher =
         rememberLauncherForActivityResult(
@@ -380,7 +383,8 @@ private fun ScanMainContent(
                         painter = painterResource(R.drawable.ic_scan_gallery),
                         contentDescription = stringResource(id = R.string.gallery_content_description),
                         onClick = {
-                            if (inputOwner == null || inputOwner.beginGalleryRequest()) {
+                            val permitted = canStartGallery?.let { inputOwner?.beginGalleryRequest(it) } == true
+                            if (inputOwner == null || permitted) {
                                 galleryLauncher.launch("image/*")
                             }
                         }
@@ -542,7 +546,7 @@ fun ScanFrame(modifier: Modifier = Modifier) {
 fun ScanCameraView(
     framePosition: FramePosition,
     isTorchOn: Boolean,
-    onScan: (String, () -> Boolean) -> Unit,
+    onScan: (String, () -> Boolean) -> Job?,
     inputOwner: ScannerInputOwner?,
     permissionState: PermissionState,
     setScanState: (ScanScreenState) -> Unit,
@@ -632,9 +636,7 @@ fun ScanCameraView(
                 } else {
                     inputOwner.awaitCameraDelivery()
                 }
-                cameraFrames.collect { text ->
-                    if (canDeliver()) currentOnScan(text, canDeliver)
-                }
+                cameraFrames.deliverCameraDetections(canDeliver, currentOnScan)
             }
         }
     }
@@ -682,7 +684,7 @@ private fun ScanPreview() =
             ScanView(
                 snackbarHostState = SnackbarHostState(),
                 onBack = {},
-                onScan = { _, _ -> },
+                onScan = { _, _ -> null },
                 onImageScan = { _, _ -> },
                 onOpenSettings = {},
                 onScanStateChange = {},

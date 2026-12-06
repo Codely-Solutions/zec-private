@@ -6,10 +6,12 @@ import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
 import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.isAtActivation
+import co.electriccoin.zcash.ui.walletScreenActionChanges
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 
 /** The wallet screen and unlock grant that originated a scanner input. */
 class ScannerInputOwner(
@@ -27,10 +29,14 @@ class ScannerInputOwner(
             captureForegroundAction()
         }.filterNotNull().first()
 
-    internal fun beginGalleryRequest(): Boolean {
+    internal fun galleryStartChanges() =
+        navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess).map { captureForegroundAction() }
+
+    internal fun beginGalleryRequest(canStart: () -> Boolean = { true }): Boolean {
         val visit = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
         val admits = appAccess.captureCurrentGrant()
-        if (galleryRequest != null || visit == null || !admits()) return false
+        val permitsLaunch = admits() && canStart()
+        if (galleryRequest != null || visit == null || !permitsLaunch) return false
         galleryRequest = GalleryScanRequest(navigationRouter, appAccess, visit, admits)
         return true
     }
