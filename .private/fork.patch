@@ -75645,17 +75645,18 @@ index 4ed2d4b85..175477b94 100644
 -) : Exception("Seed-mismatch recovery failed after $failedAttempts attempt(s)")
 +internal class SeedMismatchRecoveryException : IllegalStateException("The stored wallet could not be reopened")
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemindWalletBackupLaterUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemindWalletBackupLaterUseCase.kt
-index a3cd22c34..b6fa2d90d 100644
+index a3cd22c34..73a7f6887 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemindWalletBackupLaterUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RemindWalletBackupLaterUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -4,3 +5,14 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -4,3 +5,16 @@ import co.electriccoin.zcash.ui.NavigationRouter
 -import co.electriccoin.zcash.ui.common.provider.WalletBackupConsentStorageProvider
 -import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeCountStorageProvider
 -import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeTimestampStorageProvider
 +import co.electriccoin.zcash.ui.captureWalletScreenAction
 +import co.electriccoin.zcash.ui.stageResultFrom
++import co.electriccoin.zcash.ui.walletScreenActionChanges
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletBackupReminderStore
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -75665,12 +75666,13 @@ index a3cd22c34..b6fa2d90d 100644
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.flow.merge
 +import kotlinx.coroutines.isActive
 +import kotlinx.coroutines.withContext
 +import java.io.IOException
-@@ -7,0 +20 @@ import java.time.Instant
+@@ -7,0 +22 @@ import java.time.Instant
 +import java.util.concurrent.atomic.AtomicBoolean
-@@ -11,3 +24,4 @@ class RemindWalletBackupLaterUseCase(
+@@ -11,3 +26,4 @@ class RemindWalletBackupLaterUseCase(
 -    private val walletBackupConsentStorageProvider: WalletBackupConsentStorageProvider,
 -    private val walletBackupRemindMeCountStorageProvider: WalletBackupRemindMeCountStorageProvider,
 -    private val walletBackupRemindMeTimestampStorageProvider: WalletBackupRemindMeTimestampStorageProvider
@@ -75678,12 +75680,16 @@ index a3cd22c34..b6fa2d90d 100644
 +    private val walletWrites: WalletWriteAccess,
 +    private val appAccess: AppAccessSession,
 +    private val error: NavigateToErrorUseCase,
-@@ -15,3 +29,26 @@ class RemindWalletBackupLaterUseCase(
+@@ -15,3 +31,30 @@ class RemindWalletBackupLaterUseCase(
 -    suspend operator fun invoke(persistConsent: Boolean) {
 -        if (persistConsent) {
 -            walletBackupConsentStorageProvider.store(true)
 +    private val saving = AtomicBoolean()
 +    private var acknowledgedGeneration: Long? = null
++
++    internal fun actionChanges(sourceEntryId: String) = merge(
++        navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess), walletWrites.admissionChanges,
++    )
 +
 +    internal fun capture(sourceEntryId: String?, ownsAction: () -> Boolean = { true }): (() -> Boolean)? {
 +        val ownsVisit = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: return null
@@ -75708,10 +75714,10 @@ index a3cd22c34..b6fa2d90d 100644
 +            )
 +        } finally {
 +            saving.set(false)
-@@ -19,2 +55,0 @@ class RemindWalletBackupLaterUseCase(
+@@ -19,2 +61,0 @@ class RemindWalletBackupLaterUseCase(
 -        remindMeLater()
 -        navigationRouter.backToRoot()
-@@ -23,5 +58,15 @@ class RemindWalletBackupLaterUseCase(
+@@ -23,5 +64,15 @@ class RemindWalletBackupLaterUseCase(
 -    private suspend fun remindMeLater() {
 -        val count = walletBackupRemindMeCountStorageProvider.get()
 -        val timestamp = Instant.now()
@@ -86124,7 +86130,7 @@ index c951173d4..bd526bda1 100644
 +            }
 +            if (!committed) backingOut = false
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
-index 366f002c6..c39c86173 100644
+index 366f002c6..63d712c47 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoViewModel.kt
 @@ -5,0 +6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -86138,10 +86144,16 @@ index 366f002c6..c39c86173 100644
 +import kotlinx.coroutines.delay
 @@ -22,0 +29 @@ import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.retryWhen
-@@ -26,0 +34 @@ import kotlinx.coroutines.launch
+@@ -25 +31,0 @@ import kotlinx.coroutines.flow.take
+-import kotlinx.coroutines.flow.update
+@@ -26,0 +33 @@ import kotlinx.coroutines.launch
 +import kotlin.time.Duration.Companion.seconds
-@@ -32,0 +41 @@ class WalletBackupInfoViewModel(
+@@ -32,0 +40 @@ class WalletBackupInfoViewModel(
 +    private val sourceEntryId: String,
+@@ -34 +42,2 @@ class WalletBackupInfoViewModel(
+-    private val isConsentChecked = MutableStateFlow(false)
++    private var consentSequence = 0L
++    private val checkedConsent = MutableStateFlow<Long?>(null)
 @@ -47,0 +57,8 @@ class WalletBackupInfoViewModel(
 +    private val savedConsent =
 +        walletBackupConsentStorageProvider.observe()
@@ -86149,12 +86161,36 @@ index 366f002c6..c39c86173 100644
 +                if (failure !is Exception || failure is CancellationException) return@retryWhen false
 +                delay(1.seconds)
 +                true
-+            }.take(1)
++            }
 +
-@@ -52 +69 @@ class WalletBackupInfoViewModel(
+@@ -51,3 +68,8 @@ class WalletBackupInfoViewModel(
+-            isConsentChecked,
 -            walletBackupConsentStorageProvider.observe().take(1)
-+            savedConsent
-@@ -82 +99,7 @@ class WalletBackupInfoViewModel(
+-        ) { lockout, isConsentChecked, isConsentSaved ->
++            checkedConsent,
++            savedConsent,
++            remindWalletBackupLater.actionChanges(sourceEntryId),
++        ) { lockout, consent, isConsentSaved, _ ->
++            val ownsVisit = remindWalletBackupLater.capture(sourceEntryId)
++            val permits = {
++                ownsVisit?.invoke() == true && (isConsentSaved || (consent != null && checkedConsent.value == consent))
++            }
+@@ -59,2 +81,2 @@ class WalletBackupInfoViewModel(
+-                        onClick = ::onRemindMeLaterClick,
+-                        isEnabled = isConsentChecked || isConsentSaved
++                        onClick = { onRemindMeLaterClick(permits) },
++                        isEnabled = permits()
+@@ -64,2 +86,2 @@ class WalletBackupInfoViewModel(
+-                        isChecked = isConsentChecked,
+-                        onClick = ::onConsentClick,
++                        isChecked = consent != null,
++                        onClick = { if (ownsVisit?.invoke() == true) onConsentClick() },
+@@ -80 +102,3 @@ class WalletBackupInfoViewModel(
+-    private fun onConsentClick() = isConsentChecked.update { !it }
++    private fun onConsentClick() {
++        checkedConsent.value = if (checkedConsent.value == null) ++consentSequence else null
++    }
+@@ -82 +106,7 @@ class WalletBackupInfoViewModel(
 -    private fun onPrimaryClick() = navigationRouter.replace(WalletBackupDetail(true))
 +    private fun onPrimaryClick() {
 +        if (navigationRouter.isAtEntry(sourceEntryId)) {
@@ -86163,15 +86199,15 @@ index 366f002c6..c39c86173 100644
 +            }
 +        }
 +    }
-@@ -84 +107,6 @@ class WalletBackupInfoViewModel(
+@@ -84 +114,6 @@ class WalletBackupInfoViewModel(
 -    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = true) }
-+    private fun onRemindMeLaterClick() {
-+        val permits = remindWalletBackupLater.capture(sourceEntryId) ?: return
++    private fun onRemindMeLaterClick(permits: () -> Boolean) {
++        if (!permits()) return
 +        viewModelScope.launch {
 +            remindWalletBackupLater(persistConsent = true, sourceEntryId = sourceEntryId, permits = permits)
 +        }
 +    }
-@@ -86 +114 @@ class WalletBackupInfoViewModel(
+@@ -86 +121 @@ class WalletBackupInfoViewModel(
 -    private fun onBack() = navigationRouter.back()
 +    internal fun onBack() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt
@@ -108053,10 +108089,10 @@ index 000000000..b5f578d0c
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt
 new file mode 100644
-index 000000000..86f01493d
+index 000000000..b6771c006
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletInfoLoadingRoutesTest.kt
-@@ -0,0 +1,231 @@
+@@ -0,0 +1,238 @@
 +package co.electriccoin.zcash.ui
 +
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -108237,7 +108273,14 @@ index 000000000..86f01493d
 +            viewModel { params -> SpendableBalanceVM(accounts, router, mockk(), params.get()) }
 +            viewModel { params ->
 +                WalletBackupInfoViewModel(
-+                    backup, mockk { every { observe() } returns consent }, router, mockk(), params.get(),
++                    backup,
++                    mockk { every { observe() } returns consent },
++                    router,
++                    mockk {
++                        every { actionChanges(any()) } returns flowOf(Unit)
++                        every { capture(any(), any()) } returns null
++                    },
++                    params.get(),
 +                )
 +            }
 +            viewModel { params ->
@@ -142658,6 +142701,132 @@ index 000000000..29f9ccda9
 +        node(R.string.smartBanner_content_shield_button).assertIsDisplayed().performTouchInput { click() }
 +
 +        compose.runOnIdle { assertEquals(listOf("help", "shield"), actions) }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoConsentTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoConsentTest.kt
+new file mode 100644
+index 000000000..4489f58e8
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoConsentTest.kt
+@@ -0,0 +1,120 @@
++package co.electriccoin.zcash.ui.screen.home.backup
++
++import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
++import co.electriccoin.zcash.preference.api.PreferenceProvider
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationRouterImpl
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.provider.WalletBackupReminderStore
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.common.usecase.RemindWalletBackupLaterUseCase
++import co.electriccoin.zcash.ui.common.usecase.WalletBackupData
++import co.electriccoin.zcash.ui.common.usecase.WalletBackupLockoutDuration
++import io.mockk.coEvery
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.flowOf
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.TestScope
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNotNull
++import kotlin.test.assertTrue
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class WalletBackupInfoConsentTest {
++    private val dispatcher = StandardTestDispatcher()
++    private val access = AppAccessSession().apply { unlock() }
++    private lateinit var router: NavigationRouterImpl
++    private val entry = ActiveNavigationEntry("backup-info", null)
++    private val preferences = mockk<PreferenceProvider> {
++        coEvery { getString(any()) } returns null
++    }
++    private val store = WalletBackupReminderStore(
++        mockk<EncryptedPreferenceProvider> { coEvery { this@mockk() } returns preferences },
++        mockk { coEvery { get() } returns 0 },
++        mockk { coEvery { get() } returns null },
++    )
++    private var writes = 0
++    private val entered = CompletableDeferred<Unit>()
++    private val release = CompletableDeferred<Unit>()
++
++    @BeforeTest
++    fun prepare() {
++        Dispatchers.setMain(dispatcher)
++        router = NavigationRouterImpl()
++        router.registerEntryObserver().update(entry)
++        coEvery { preferences.putStringsWithRollbackIfAllowed(any(), any()) } coAnswers {
++            entered.complete(Unit)
++            release.await()
++            secondArg<() -> Boolean>()().also { if (it) writes++ }
++        }
++    }
++
++    @AfterTest
++    fun reset() = Dispatchers.resetMain()
++
++    @Test
++    fun withdrawingConsentWhileTheWriteWaitsPreventsTheReminderAndClose() = runTest(dispatcher) {
++        val vm = renderWithConsent()
++        assertNotNull(vm.state.value).secondaryButton.onClick()
++        runCurrent()
++        assertTrue(entered.isCompleted)
++
++        assertNotNull(vm.state.value?.checkboxState).onClick()
++        runCurrent()
++        assertFalse(assertNotNull(vm.state.value).secondaryButton.isEnabled)
++        release.complete(Unit)
++        runCurrent()
++
++        assertEquals(0, writes)
++        assertTrue(router.pendingNavigation.commands.value.isEmpty())
++    }
++
++    @Test
++    fun retainedActionCannotAdoptANewUnlockAndFreshActionStillWorks() = runTest(dispatcher) {
++        val vm = renderWithConsent()
++        val original = assertNotNull(vm.state.value).secondaryButton
++        access.lock()
++        access.unlock()
++        runCurrent()
++
++        original.onClick()
++        runCurrent()
++        assertFalse(entered.isCompleted)
++        release.complete(Unit)
++        assertNotNull(vm.state.value).secondaryButton.onClick()
++        runCurrent()
++
++        assertEquals(1, writes)
++        assertNotNull(router.pendingNavigation.commands.value[entry.id])
++    }
++
++    private fun TestScope.renderWithConsent(): WalletBackupInfoViewModel {
++        val vm = WalletBackupInfoViewModel(
++            mockk {
++                every { observe() } returns flowOf(WalletBackupData.Available(WalletBackupLockoutDuration.TWO_DAYS))
++            },
++            mockk { every { observe() } returns flowOf(false) },
++            router,
++            RemindWalletBackupLaterUseCase(router, store, WalletWriteAccess(), access, mockk()),
++            entry.id,
++        )
++        backgroundScope.launch { vm.state.collect {} }
++        runCurrent()
++        assertNotNull(vm.state.value?.checkboxState).onClick()
++        runCurrent()
++        return vm
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVMTest.kt

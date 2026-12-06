@@ -178,7 +178,14 @@ class WalletInfoLoadingRoutesTest {
             viewModel { params -> SpendableBalanceVM(accounts, router, mockk(), params.get()) }
             viewModel { params ->
                 WalletBackupInfoViewModel(
-                    backup, mockk { every { observe() } returns consent }, router, mockk(), params.get(),
+                    backup,
+                    mockk { every { observe() } returns consent },
+                    router,
+                    mockk {
+                        every { actionChanges(any()) } returns flowOf(Unit)
+                        every { capture(any(), any()) } returns null
+                    },
+                    params.get(),
                 )
             }
             viewModel { params ->

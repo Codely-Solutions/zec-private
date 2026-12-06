@@ -4,6 +4,7 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.stageResultFrom
+import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletBackupReminderStore
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -13,6 +14,7 @@ import co.electriccoin.zcash.ui.screen.error.showFrom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -28,6 +30,10 @@ class RemindWalletBackupLaterUseCase(
 ) {
     private val saving = AtomicBoolean()
     private var acknowledgedGeneration: Long? = null
+
+    internal fun actionChanges(sourceEntryId: String) = merge(
+        navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess), walletWrites.admissionChanges,
+    )
 
     internal fun capture(sourceEntryId: String?, ownsAction: () -> Boolean = { true }): (() -> Boolean)? {
         val ownsVisit = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: return null
