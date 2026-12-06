@@ -225,21 +225,25 @@ class NavigationRouterImplTest {
         val original = ActiveNavigationEntry("ledger", null)
         val first = router.registerEntryObserver()
         first.update(original)
-        val before = router.activeEntry.value
+        val before = requireNotNull(router.activeEntry.value)
         first.closeForConfigurationChange()
         assertEquals(null, router.activeEntry.value)
+        assertTrue(router.retainsVisit(before))
         val recreated = router.registerEntryObserver()
         recreated.update(original.copy(hostResumed = false))
         recreated.update(original)
         val after = router.activeEntry.value
-        assertEquals(before?.routeActivation, after?.routeActivation)
-        assertNotEquals(before?.foregroundActivation, after?.foregroundActivation)
-        assertNotEquals(before?.hostActivation, after?.hostActivation)
+        assertEquals(before.routeActivation, after?.routeActivation)
+        assertNotEquals(before.foregroundActivation, after?.foregroundActivation)
+        assertNotEquals(before.hostActivation, after?.hostActivation)
+        assertTrue(router.retainsVisit(before))
 
         recreated.close()
+        assertFalse(router.retainsVisit(before))
         val replaced = router.registerEntryObserver()
         replaced.update(original)
-        assertNotEquals(before?.routeActivation, router.activeEntry.value?.routeActivation)
+        assertNotEquals(before.routeActivation, router.activeEntry.value?.routeActivation)
+        assertFalse(router.retainsVisit(before))
         replaced.close()
     }
 

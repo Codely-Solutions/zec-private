@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -76,7 +77,7 @@ class MigrationRestartVMTest {
             val owner = account("00000000-0000-0000-0000-000000000001")
             val release = CompletableDeferred<Boolean>()
             val restart = mockk<RestartMigrationUseCase> {
-                coEvery { restartReviewed(any(), any(), any()) } coAnswers { release.await() }
+                coEvery { restartReviewed(any(), any(), any(), any()) } coAnswers { release.await() }
             }
             val router = mockk<NavigationRouter>(relaxed = true)
             val vm =
@@ -128,7 +129,7 @@ class MigrationRestartVMTest {
             grant.value += 1
             beforeRelock.primaryAction.onClick()
             advanceUntilIdle()
-            coVerify(exactly = 0) { restart.restartReviewed(any(), any(), any()) }
+            coVerify(exactly = 0) { restart.restartReviewed(any(), any(), any(), any()) }
 
             val ready = requireNotNull(dismissed.content)
             ready.nextButton.onClick()
@@ -146,7 +147,7 @@ class MigrationRestartVMTest {
             release.complete(true)
             advanceUntilIdle()
             val accountKeyId = owner.sdkAccount.accountUuid.toStorageKeyId()
-            coVerify(exactly = 1) { restart.restartReviewed(accountKeyId, emptyList(), any()) }
+            coVerify(exactly = 1) { restart.restartReviewed(accountKeyId, emptyList(), any(), any()) }
             verify(exactly = 1) { router.back() }
         }
 
@@ -177,7 +178,7 @@ class MigrationRestartVMTest {
         dialog.primaryAction.onClick()
         advanceUntilIdle()
 
-        coVerify(exactly = 0) { restart.restartReviewed(any(), any(), any()) }
+        coVerify(exactly = 0) { restart.restartReviewed(any(), any(), any(), any()) }
         verify(exactly = 0) { router.back() }
     }
 
@@ -204,6 +205,7 @@ class MigrationRestartVMTest {
             getSelectedWalletAccount = mockk {
                 coEvery { this@mockk() } returns owner
                 every { current() } returns owner
+                every { observe() } returns flowOf(owner)
             },
             navigationRouter = router,
             errorStateMapper = errorMapper,
@@ -229,11 +231,60 @@ class MigrationRestartVMTest {
     }
 
     @Test
+    fun losingTheAccountDuringSummaryReadReloadsWhenTheSameAccountReturns() = runTest {
+        val owner = account("00000000-0000-0000-0000-000000000001")
+        val ownerKey = owner.sdkAccount.accountUuid.toStorageKeyId()
+        val accounts = MutableStateFlow<WalletAccount?>(owner)
+        val route = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("restart", null))
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns route
+        }
+        val firstRead = CompletableDeferred<Unit>()
+        val waiting = CompletableDeferred<Unit>()
+        var calls = 0
+        val snapshot = mockk<GetMigrationSnapshotUseCase> {
+            coEvery { review(ownerKey) } coAnswers {
+                if (++calls == 1) {
+                    waiting.complete(Unit)
+                    firstRead.await()
+                }
+                null
+            }
+        }
+        val vm = MigrationRestartVM(
+            args = MigrationRestartArgs(ownerKey),
+            restartMigration = mockk(),
+            getMigrationSnapshot = snapshot,
+            getOrchardBalance = fakeBalance(Zatoshi(0)),
+            getSelectedWalletAccount = mockk {
+                coEvery { this@mockk() } returns owner
+                every { current() } answers { accounts.value }
+                every { observe() } returns accounts
+            },
+            navigationRouter = router,
+            errorStateMapper = fakeErrorMapper(),
+            appAccess = appAccess,
+            walletWriteAccess = WalletWriteAccess(),
+            sourceEntryId = "restart",
+        )
+        backgroundScope.launch { vm.state.collect {} }
+        waiting.await()
+        accounts.value = null
+        firstRead.complete(Unit)
+        advanceUntilIdle()
+        assertNull(vm.state.value.content)
+
+        accounts.value = owner
+        vm.state.first { it.content != null }
+        coVerify(exactly = 2) { snapshot.review(ownerKey) }
+    }
+
+    @Test
     fun finishedRestartDoesNotNavigateAfterItsGrantIsReplaced() = runTest {
         val owner = account("00000000-0000-0000-0000-000000000001")
         val release = CompletableDeferred<Boolean>()
         val restart = mockk<RestartMigrationUseCase> {
-            coEvery { restartReviewed(any(), any(), any()) } coAnswers { release.await() }
+            coEvery { restartReviewed(any(), any(), any(), any()) } coAnswers { release.await() }
         }
         val active = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("restart", null))
         val router = mockk<NavigationRouter>(relaxed = true) {
@@ -247,6 +298,7 @@ class MigrationRestartVMTest {
             getSelectedWalletAccount = mockk {
                 coEvery { this@mockk() } returns owner
                 every { current() } returns owner
+                every { observe() } returns flowOf(owner)
             },
             navigationRouter = router,
             errorStateMapper = fakeErrorMapper(),
@@ -264,7 +316,7 @@ class MigrationRestartVMTest {
         release.complete(true)
         advanceUntilIdle()
         verify(exactly = 0) { router.pendingNavigation }
-        coVerify(exactly = 1) { restart.restartReviewed(any(), any(), any()) }
+        coVerify(exactly = 1) { restart.restartReviewed(any(), any(), any(), any()) }
     }
 
     private fun fakeSnapshot(

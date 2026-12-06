@@ -111,36 +111,51 @@ class RestartMigrationUseCaseTest {
             val reviewed = checkNotNull(fakeSdk.getMigrationTransferStates()).reviewedRows()
             val recovery = MigrationDriveOnce.captureRecoveryPlan(accountKeyId)
             val different = reviewed.map { it.copy(scheduledHeight = it.scheduledHeight + 1) }
-            kotlin.test.assertFalse(useCase.restartReviewed(accountKeyId, different) { true })
+            val attempt = RestartMigrationUseCase.Attempt()
+            assertFalse(useCase.restartReviewed(accountKeyId, different, attempt) { true })
             kotlin.test.assertFalse(fakeSdk.clearMigrationCalled)
             assertTrue(recovery())
-            assertFailsWith<IOException> { useCase.restartReviewed(accountKeyId, reviewed) { true } }
+            assertFailsWith<IOException> { useCase.restartReviewed(accountKeyId, reviewed, attempt) { true } }
 
             assertTrue(fakeSdk.clearMigrationCalled)
             kotlin.test.assertFalse(recovery())
             assertEquals(original, saved)
-            assertFalse(useCase.restartReviewed(accountKeyId, reviewed) { false })
+            assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { false })
             assertEquals(1, writes)
             when (retry) {
                 CleanupRetry.SAME -> {
-                    assertTrue(useCase.restartReviewed(accountKeyId, reviewed) { true })
+                    assertTrue(useCase.restartReviewed(accountKeyId, reviewed, attempt) { true })
                     assertEquals(null, saved)
                     assertEquals(2, writes)
                 }
                 CleanupRetry.REPLACEMENT -> {
                     saved = replacement
-                    assertFalse(useCase.restartReviewed(accountKeyId, reviewed) { true })
+                    assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { true })
                     assertEquals(replacement, saved)
                     assertEquals(1, writes)
                 }
                 CleanupRetry.WALLET -> {
                     wallet.replaceWallet {}
-                    assertFalse(useCase.restartReviewed(accountKeyId, reviewed) { true })
+                    assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { true })
                     assertEquals(original, saved)
                     assertEquals(1, writes)
                 }
+                CleanupRetry.SUCCESSOR -> {
+                    fakeSdk.addTx(
+                        FakeOrchardMigrationSdk.SimTx(
+                            id = 2L, isTransfer = true, layer = 0, scheduledHeight = 100L, anchorBoundary = null,
+                        )
+                    )
+                    saved = replacement
+                    val nextPlan = checkNotNull(fakeSdk.getMigrationTransferStates()).reviewedRows()
+                    val nextAttempt = RestartMigrationUseCase.Attempt()
+                    assertTrue(useCase.restartReviewed(accountKeyId, nextPlan, nextAttempt) { true })
+                    assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { true })
+                    assertEquals(null, saved)
+                    assertEquals(2, writes)
+                }
             }
-            coVerify(exactly = 1) { fakeSdk.clearMigration() }
+            coVerify(exactly = if (retry == CleanupRetry.SUCCESSOR) 2 else 1) { fakeSdk.clearMigration() }
             verify { scheduler.cancel(accountKeyId) }
             verify { restartSchedule.clearOwner(accountKeyId) }
             verify(exactly = 0) { keystonePczt.clear() }
@@ -151,7 +166,7 @@ class RestartMigrationUseCaseTest {
         }
     }
 
-    private enum class CleanupRetry { SAME, REPLACEMENT, WALLET }
+    private enum class CleanupRetry { SAME, REPLACEMENT, WALLET, SUCCESSOR }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test

@@ -1,10 +1,9 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.spackle.Twig
-import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.NavigationRouterImpl
+import co.electriccoin.zcash.ui.retainsVisit
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.ShieldFundsInfoProvider
@@ -60,8 +59,3 @@ class ShieldFundsFromMessageUseCase(
         true
     }
 }
-
-private fun NavigationRouter.retainsVisit(visit: ActiveNavigationEntry): Boolean =
-    (activeEntry.value ?: (this as? NavigationRouterImpl)?.recreatingEntry)?.let {
-        it.id == visit.id && it.routeActivation == visit.routeActivation
-    } == true

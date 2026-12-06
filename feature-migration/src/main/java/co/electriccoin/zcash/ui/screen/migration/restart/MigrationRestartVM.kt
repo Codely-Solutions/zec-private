@@ -12,6 +12,7 @@ import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.retainsVisit
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.common.component.WalletConfirmation
@@ -33,8 +34,11 @@ import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ZashiConfirmationState
 import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import co.electriccoin.zcash.ui.design.R as DesignR
 
@@ -75,17 +79,24 @@ class MigrationRestartVM(
     private val confirmation = WalletConfirmation(appAccess)
     private val wallet = walletWriteAccess.token()
     private var summaryOwner = args.accountKeyId
+    private var activeLoad: Any? = null
     private var canRepeatLoad: (() -> Boolean)? = null
+    private val abandonedLoad = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     init {
         if (sourceEntryId == null) {
             loadSummary()
         } else {
             viewModelScope.launch {
-                navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess).collect {
+                merge(
+                    navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess),
+                    getSelectedWalletAccount.observe().map { Unit },
+                    abandonedLoad,
+                ).collect {
                     if (summaryFlow.value == null && canRepeatLoad?.invoke() != true) {
+                        activeLoad = null
                         loadLce.cancel()
-                        loadSummary()
+                        if (ownsSummaryAccount()) loadSummary()
                     }
                 }
             }
@@ -95,11 +106,13 @@ class MigrationRestartVM(
     private fun loadSummary() {
         val ownsVisit = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: return
         summaryOwner = summaryOwner ?: selectedOwner()
+        val load = Any()
+        activeLoad = load
         val currentWallet = { ownsVisit() && walletWriteAccess.permits(wallet) }
-        val canRead = { currentWallet() && (summaryOwner == null || selectedOwner() == summaryOwner) }
+        val canRead = { activeLoad === load && currentWallet() && ownsSummaryAccount() }
         canRepeatLoad = canRead
         loadLce.execute(permitsRetry = canRead) {
-            if (!currentWallet()) return@execute
+            if (!canRead()) return@execute
             summaryFlow.value = null
             val uuid = getSelectedWalletAccount().sdkAccount.accountUuid
             val selected = uuid.toStorageKeyId()
@@ -107,11 +120,11 @@ class MigrationRestartVM(
                 "The migration restart belongs to a different account"
             }
             summaryOwner = selected
-            if (!canRead()) return@execute
+            if (!canPublishLoad(load, canRead)) return@execute
             val review = getMigrationSnapshot.review(selected)
-            if (!canRead()) return@execute
+            if (!canPublishLoad(load, canRead)) return@execute
             val remaining = getOrchardBalance(uuid)
-            if (!canRead()) return@execute
+            if (!canPublishLoad(load, canRead)) return@execute
             summaryFlow.value =
                 Summary(
                     owner = selected,
@@ -123,8 +136,19 @@ class MigrationRestartVM(
         }
     }
 
+    private fun canPublishLoad(load: Any, canRead: () -> Boolean): Boolean {
+        if (canRead()) return true
+        if (activeLoad === load) {
+            activeLoad = null
+            abandonedLoad.tryEmit(Unit)
+        }
+        return false
+    }
+
     private fun selectedOwner() =
         getSelectedWalletAccount.current()?.sdkAccount?.accountUuid?.toStorageKeyId()
+
+    private fun ownsSummaryAccount() = summaryOwner == null || selectedOwner() == summaryOwner
 
     val state: StateFlow<LceState<MigrationRestartState>> =
         combine(summaryFlow, confirmation.state, restartLce.state) { summary, dialog, restart ->
@@ -195,11 +219,12 @@ class MigrationRestartVM(
         val canEnter = {
             stillAuthorized() && navigationRouter.isAtActivation(origin, continuousForeground = true)
         }
-        val canDeliver = { stillAuthorized() && navigationRouter.isAtActivation(origin) }
+        val canDeliver = { stillAuthorized() && origin?.let(navigationRouter::retainsVisit) != false }
         if (restartLce.state.value.loading) return
+        val attempt = RestartMigrationUseCase.Attempt()
         restartLce.execute(permitsRetry = canEnter) {
             if (!canEnter()) return@execute
-            if (restartMigration.restartReviewed(owner, summary.reviewedRows, canEnter)) {
+            if (restartMigration.restartReviewed(owner, summary.reviewedRows, attempt, canEnter)) {
                 navigationRouter.stageResultFrom(sourceEntryId, canDeliver) { NavigationCommand.Back }
             } else if (canEnter()) {
                 loadSummary()
