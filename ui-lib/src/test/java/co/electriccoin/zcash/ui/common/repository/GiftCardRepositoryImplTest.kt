@@ -119,7 +119,11 @@ class GiftCardRepositoryImplTest {
             assertEquals(first.latest(), second.latest())
 
             repository.dismiss(secondId)
+            runCurrent()
             assertEquals(listOf(GiftCardHandle("fixture-2"), GiftCardHandle("fixture-1")), dataSource.closed)
+            val unavailable = GiftCardPhase.Failed(GiftCardFailure.LINK_UNAVAILABLE)
+            assertEquals(unavailable, first.latest().phase)
+            assertEquals(unavailable, second.latest().phase)
             first.job.cancel()
             second.job.cancel()
         }

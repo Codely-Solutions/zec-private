@@ -639,6 +639,9 @@ class GiftCardRepositoryImpl(
      */
     private fun closeLocked(session: Session) {
         closeCardLocked(session)
+        if (session.linkIds.size > 1) {
+            session.update { if (it.phase.isFinal()) it else it.copy(phase = LINK_UNAVAILABLE) }
+        }
         session.idleJob?.cancel()
         forgetLocked(session)
     }
