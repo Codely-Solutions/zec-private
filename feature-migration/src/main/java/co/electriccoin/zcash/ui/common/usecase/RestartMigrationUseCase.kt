@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
+import co.electriccoin.zcash.ui.common.model.migration.recoveryIdentity
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
@@ -45,13 +46,14 @@ class RestartMigrationUseCase(
     private val walletWriteAccess: WalletWriteAccess,
 ) {
     internal class Attempt {
-        var retired = false
+        var retirement: Any? = null
     }
 
     private data class PendingCleanup(
-        val attempt: Attempt,
+        val retirement: Any,
         val wallet: Long,
         val recovery: MigrationBroadcastRecovery?,
+        val clearJournal: Boolean,
         val rows: List<MigrationTransferState>?,
         val sameRetirement: () -> Boolean,
         var appCleanupPending: Boolean = true,
@@ -60,6 +62,7 @@ class RestartMigrationUseCase(
     private enum class CleanupResult { FINISHED, SUPERSEDED, REFUSED }
 
     private val pendingCleanup = mutableMapOf<String, PendingCleanup>()
+    private val predecessorJournals = mutableMapOf<String, MigrationBroadcastRecovery>()
 
     suspend operator fun invoke(): Boolean {
         val accountKeyId =
@@ -103,16 +106,13 @@ class RestartMigrationUseCase(
         val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)
         currentCoroutineContext().ensureActive()
         val pending = pendingCleanup[accountKeyId]
-        val ownsRetirement = !attempt.retired || pending?.attempt === attempt
+        val ownsRetirement = attempt.retirement == null || pending?.retirement === attempt.retirement
         if (!canProceed() || !ownsRetirement) return false
         checkNotNull(sdk) { "Migration account is unavailable" }
-        val cleanup = pending?.let { retryCleanup(accountKeyId, sdk, it, canProceed) }
+        val cleanup = pending?.let { retryCleanup(accountKeyId, sdk, it, attempt, canProceed) }
         return when {
-            cleanup == CleanupResult.FINISHED -> {
-                attempt.retired = true
-                true
-            }
-            cleanup == CleanupResult.REFUSED || attempt.retired -> false
+            cleanup == CleanupResult.FINISHED -> true
+            cleanup == CleanupResult.REFUSED || attempt.retirement != null -> false
             else -> clearReviewedPlan(accountKeyId, sdk, wallet, attempt, canProceed, matchesPlan)
         }
     }
@@ -134,9 +134,12 @@ class RestartMigrationUseCase(
             if (!canProceed()) return@withContext false
             MigrationDriveOnce.retireRecoveryPlan(owner)
             sdk.clearMigration()
-            attempt.retired = true
+            val retirement = Any()
+            attempt.retirement = retirement
             val sameRetirement = MigrationDriveOnce.captureRecoveryPlan(owner)
-            val cleanup = PendingCleanup(attempt, wallet, recovery, rows, sameRetirement)
+            // A successor retirement cannot erase the predecessor's unresolved broadcast record.
+            val clearJournal = canClearJournal(owner, recovery, rows)
+            val cleanup = PendingCleanup(retirement, wallet, recovery, clearJournal, rows, sameRetirement)
             pendingCleanup[owner] = cleanup
             finishCleanup(owner, cleanup, recovery)
             true
@@ -147,6 +150,7 @@ class RestartMigrationUseCase(
         owner: String,
         sdk: OrchardMigrationSdk,
         cleanup: PendingCleanup,
+        attempt: Attempt,
         canProceed: () -> Boolean,
     ): CleanupResult {
         val recovery = pendingMigrationTorFailureStorageProvider.readRecovery(owner)
@@ -163,12 +167,25 @@ class RestartMigrationUseCase(
             if (!canProceed()) return@withContext CleanupResult.REFUSED
             val ownsRetirement = walletWriteAccess.permits(cleanup.wallet) && cleanup.sameRetirement()
             if (!ownsRetirement || !sameRetiredPlan || !sameJournal) {
+                if (recovery != null && recovery == cleanup.recovery) predecessorJournals[owner] = recovery
                 pendingCleanup.remove(owner)
                 return@withContext CleanupResult.SUPERSEDED
             }
+            attempt.retirement = cleanup.retirement
             finishCleanup(owner, cleanup, recovery)
             CleanupResult.FINISHED
         }
+    }
+
+    private fun canClearJournal(
+        owner: String,
+        recovery: MigrationBroadcastRecovery?,
+        rows: List<MigrationTransferState>?,
+    ): Boolean {
+        if (recovery == predecessorJournals[owner]) return false
+        predecessorJournals.remove(owner)
+        val transfer = recovery?.transfer
+        return transfer == null || rows.orEmpty().any { it.recoveryIdentity() == transfer }
     }
 
     private suspend fun finishCleanup(
@@ -180,7 +197,9 @@ class RestartMigrationUseCase(
             clearAppState(owner)
             cleanup.appCleanupPending = false
         }
-        if (recovery != null) pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
+        if (cleanup.clearJournal && recovery != null) {
+            pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
+        }
         pendingCleanup.remove(owner)
     }
 

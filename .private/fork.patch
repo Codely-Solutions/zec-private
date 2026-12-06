@@ -10337,7 +10337,7 @@ index c91da0f38..ca117db5a 100644
 @@ -53 +77,0 @@ class OnMigrationSyncCompletedUseCase(
 -        lastNetworkActivity.stampNow()
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
-index e8ca4f6b1..2299d47f9 100644
+index e8ca4f6b1..bc35b9c43 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCase.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -10345,33 +10345,35 @@ index e8ca4f6b1..2299d47f9 100644
 +import cash.z.ecc.android.sdk.MigrationState
 +import cash.z.ecc.android.sdk.MigrationTransferState
 +import cash.z.ecc.android.sdk.OrchardMigrationSdk
-@@ -3,0 +8 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+@@ -3,0 +8,2 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
-@@ -6,0 +12 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
++import co.electriccoin.zcash.ui.common.model.migration.recoveryIdentity
+@@ -6,0 +13 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -8,0 +15 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsR
+@@ -8,0 +16 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsR
 +import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
-@@ -9,0 +17 @@ import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleReposi
+@@ -9,0 +18 @@ import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleReposi
 +import co.electriccoin.zcash.work.MigrationDriveOnce
-@@ -11,0 +20,4 @@ import co.electriccoin.zcash.work.MigrationScheduler
+@@ -11,0 +21,4 @@ import co.electriccoin.zcash.work.MigrationScheduler
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import kotlinx.coroutines.withContext
-@@ -30,0 +43,3 @@ class RestartMigrationUseCase(
+@@ -30,0 +44,3 @@ class RestartMigrationUseCase(
 +    private val drive: MigrationDriveOnce,
 +    private val pendingSchedule: PendingMigrationScheduleRepository,
 +    private val walletWriteAccess: WalletWriteAccess,
-@@ -32 +47,18 @@ class RestartMigrationUseCase(
+@@ -32 +48,20 @@ class RestartMigrationUseCase(
 -    suspend operator fun invoke() {
 +    internal class Attempt {
-+        var retired = false
++        var retirement: Any? = null
 +    }
 +
 +    private data class PendingCleanup(
-+        val attempt: Attempt,
++        val retirement: Any,
 +        val wallet: Long,
 +        val recovery: MigrationBroadcastRecovery?,
++        val clearJournal: Boolean,
 +        val rows: List<MigrationTransferState>?,
 +        val sameRetirement: () -> Boolean,
 +        var appCleanupPending: Boolean = true,
@@ -10380,9 +10382,10 @@ index e8ca4f6b1..2299d47f9 100644
 +    private enum class CleanupResult { FINISHED, SUPERSEDED, REFUSED }
 +
 +    private val pendingCleanup = mutableMapOf<String, PendingCleanup>()
++    private val predecessorJournals = mutableMapOf<String, MigrationBroadcastRecovery>()
 +
 +    suspend operator fun invoke(): Boolean {
-@@ -38,4 +70,123 @@ class RestartMigrationUseCase(
+@@ -38,4 +73,139 @@ class RestartMigrationUseCase(
 -        // clearMigration() (SDK, 2026-08-07) now delegates to zcash_client_sqlite's real
 -        // cancel_migration primitive (PR #2926) instead of the old manual status-only swap to
 -        // Failed — the account genuinely reads back NotStarted afterward, not RequiresAttention.
@@ -10423,16 +10426,13 @@ index e8ca4f6b1..2299d47f9 100644
 +        val sdk = getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId)
 +        currentCoroutineContext().ensureActive()
 +        val pending = pendingCleanup[accountKeyId]
-+        val ownsRetirement = !attempt.retired || pending?.attempt === attempt
++        val ownsRetirement = attempt.retirement == null || pending?.retirement === attempt.retirement
 +        if (!canProceed() || !ownsRetirement) return false
 +        checkNotNull(sdk) { "Migration account is unavailable" }
-+        val cleanup = pending?.let { retryCleanup(accountKeyId, sdk, it, canProceed) }
++        val cleanup = pending?.let { retryCleanup(accountKeyId, sdk, it, attempt, canProceed) }
 +        return when {
-+            cleanup == CleanupResult.FINISHED -> {
-+                attempt.retired = true
-+                true
-+            }
-+            cleanup == CleanupResult.REFUSED || attempt.retired -> false
++            cleanup == CleanupResult.FINISHED -> true
++            cleanup == CleanupResult.REFUSED || attempt.retirement != null -> false
 +            else -> clearReviewedPlan(accountKeyId, sdk, wallet, attempt, canProceed, matchesPlan)
 +        }
 +    }
@@ -10454,9 +10454,12 @@ index e8ca4f6b1..2299d47f9 100644
 +            if (!canProceed()) return@withContext false
 +            MigrationDriveOnce.retireRecoveryPlan(owner)
 +            sdk.clearMigration()
-+            attempt.retired = true
++            val retirement = Any()
++            attempt.retirement = retirement
 +            val sameRetirement = MigrationDriveOnce.captureRecoveryPlan(owner)
-+            val cleanup = PendingCleanup(attempt, wallet, recovery, rows, sameRetirement)
++            // A successor retirement cannot erase the predecessor's unresolved broadcast record.
++            val clearJournal = canClearJournal(owner, recovery, rows)
++            val cleanup = PendingCleanup(retirement, wallet, recovery, clearJournal, rows, sameRetirement)
 +            pendingCleanup[owner] = cleanup
 +            finishCleanup(owner, cleanup, recovery)
 +            true
@@ -10467,6 +10470,7 @@ index e8ca4f6b1..2299d47f9 100644
 +        owner: String,
 +        sdk: OrchardMigrationSdk,
 +        cleanup: PendingCleanup,
++        attempt: Attempt,
 +        canProceed: () -> Boolean,
 +    ): CleanupResult {
 +        val recovery = pendingMigrationTorFailureStorageProvider.readRecovery(owner)
@@ -10483,12 +10487,25 @@ index e8ca4f6b1..2299d47f9 100644
 +            if (!canProceed()) return@withContext CleanupResult.REFUSED
 +            val ownsRetirement = walletWriteAccess.permits(cleanup.wallet) && cleanup.sameRetirement()
 +            if (!ownsRetirement || !sameRetiredPlan || !sameJournal) {
++                if (recovery != null && recovery == cleanup.recovery) predecessorJournals[owner] = recovery
 +                pendingCleanup.remove(owner)
 +                return@withContext CleanupResult.SUPERSEDED
 +            }
++            attempt.retirement = cleanup.retirement
 +            finishCleanup(owner, cleanup, recovery)
 +            CleanupResult.FINISHED
 +        }
++    }
++
++    private fun canClearJournal(
++        owner: String,
++        recovery: MigrationBroadcastRecovery?,
++        rows: List<MigrationTransferState>?,
++    ): Boolean {
++        if (recovery == predecessorJournals[owner]) return false
++        predecessorJournals.remove(owner)
++        val transfer = recovery?.transfer
++        return transfer == null || rows.orEmpty().any { it.recoveryIdentity() == transfer }
 +    }
 +
 +    private suspend fun finishCleanup(
@@ -10500,7 +10517,9 @@ index e8ca4f6b1..2299d47f9 100644
 +            clearAppState(owner)
 +            cleanup.appCleanupPending = false
 +        }
-+        if (recovery != null) pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
++        if (cleanup.clearJournal && recovery != null) {
++            pendingMigrationTorFailureStorageProvider.writeRecovery(owner, null)
++        }
 +        pendingCleanup.remove(owner)
 +    }
 +
@@ -10510,7 +10529,7 @@ index e8ca4f6b1..2299d47f9 100644
 +        pendingKeystoneMigrationPcztsRepository.peek(accountKeyId)?.let {
 +            pendingKeystoneMigrationPcztsRepository.clear(accountKeyId, it)
 +        }
-@@ -46,14 +197,2 @@ class RestartMigrationUseCase(
+@@ -46,14 +216,2 @@ class RestartMigrationUseCase(
 -        // Stop the in-process live driver loop if one is still sleeping mid-re-arm from before
 -        // this reset — otherwise it would wake on its own schedule, act on the just-cleared plan,
 -        // and republish a readout describing it. Run BEFORE the cache clear below on the theory
@@ -10527,14 +10546,14 @@ index e8ca4f6b1..2299d47f9 100644
 -        migrationLiveDriver.stop(accountKeyId)
 +        // Drain the loop's last display read before clearing the readout for the deleted run.
 +        migrationLiveDriver.stopAndJoin(accountKeyId)
-@@ -65,6 +203,0 @@ class RestartMigrationUseCase(
+@@ -65,6 +222,0 @@ class RestartMigrationUseCase(
 -        // A leftover Tor-failure flag would keep routing launches into the Sending recovery screen.
 -        pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
 -        // An unconsumed restart schedule would otherwise be reused in place of a fresh proposal.
 -        restartMigrationScheduleRepository.consume(accountKeyId)
 -        // A pending Keystone sign/scan hand-off points at the deleted run.
 -        pendingKeystoneMigrationPcztsRepository.clear()
-@@ -72,0 +206 @@ class RestartMigrationUseCase(
+@@ -72,0 +225 @@ class RestartMigrationUseCase(
 +        migrationNotifier.cancelStepDue(accountKeyId)
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/ScheduleNextMigrationWindowUseCase.kt
 index 7eed67006..8304f426b 100644
@@ -20765,7 +20784,7 @@ index b1ea58ea9..3eda73b3d 100644
 +                unmockkObject(WorkManager.Companion)
 +            }
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
-index f030dbba0..424288435 100644
+index f030dbba0..53c4d71fa 100644
 --- a/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/ui/common/usecase/RestartMigrationUseCaseTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -20832,7 +20851,7 @@ index f030dbba0..424288435 100644
 +            kotlin.test.assertFalse(fakeSdk.clearMigrationCalled)
 +            assertTrue(recovery())
 +            assertFailsWith<IOException> { useCase.restartReviewed(accountKeyId, reviewed, attempt) { true } }
-@@ -83,0 +121,38 @@ class RestartMigrationUseCaseTest {
+@@ -83,0 +121,48 @@ class RestartMigrationUseCaseTest {
 +            kotlin.test.assertFalse(recovery())
 +            assertEquals(original, saved)
 +            assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { false })
@@ -20855,42 +20874,52 @@ index f030dbba0..424288435 100644
 +                    assertEquals(original, saved)
 +                    assertEquals(1, writes)
 +                }
-+                CleanupRetry.SUCCESSOR -> {
++                CleanupRetry.SUCCESSOR,
++                CleanupRetry.SUCCESSOR_WITH_PREDECESSOR_JOURNAL -> {
 +                    fakeSdk.addTx(
 +                        FakeOrchardMigrationSdk.SimTx(
 +                            id = 2L, isTransfer = true, layer = 0, scheduledHeight = 100L, anchorBoundary = null,
 +                        )
 +                    )
-+                    saved = replacement
++                    val hasOldJournal = retry == CleanupRetry.SUCCESSOR_WITH_PREDECESSOR_JOURNAL
++                    if (hasOldJournal) {
++                        assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { true })
++                    } else {
++                        saved = replacement
++                    }
 +                    val nextPlan = checkNotNull(fakeSdk.getMigrationTransferStates()).reviewedRows()
 +                    val nextAttempt = RestartMigrationUseCase.Attempt()
 +                    assertTrue(useCase.restartReviewed(accountKeyId, nextPlan, nextAttempt) { true })
 +                    assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { true })
-+                    assertEquals(null, saved)
-+                    assertEquals(2, writes)
++                    assertEquals(original.takeIf { hasOldJournal }, saved)
++                    assertEquals(if (hasOldJournal) 1 else 2, writes)
 +                }
 +            }
-+            coVerify(exactly = if (retry == CleanupRetry.SUCCESSOR) 2 else 1) { fakeSdk.clearMigration() }
-@@ -85,3 +160,2 @@ class RestartMigrationUseCaseTest {
++            val expectedClears = when (retry) {
++                CleanupRetry.SUCCESSOR, CleanupRetry.SUCCESSOR_WITH_PREDECESSOR_JOURNAL -> 2
++                else -> 1
++            }
++            coVerify(exactly = expectedClears) { fakeSdk.clearMigration() }
+@@ -85,3 +170,2 @@ class RestartMigrationUseCaseTest {
 -            coVerify { torFailure.store(accountKeyId, false) }
 -            verify { restartSchedule.consume(accountKeyId) }
 -            verify { keystonePczt.clear() }
 +            verify { restartSchedule.clearOwner(accountKeyId) }
 +            verify(exactly = 0) { keystonePczt.clear() }
-@@ -89 +163,2 @@ class RestartMigrationUseCaseTest {
+@@ -89 +173,2 @@ class RestartMigrationUseCaseTest {
 -            verify { liveDriver.stop(accountKeyId) }
 +            verify { notifier.cancelStepDue(accountKeyId) }
 +            coVerify { liveDriver.stopAndJoin(accountKeyId) }
-@@ -91,0 +167 @@ class RestartMigrationUseCaseTest {
+@@ -91,0 +177 @@ class RestartMigrationUseCaseTest {
 +    }
-@@ -92,0 +169,3 @@ class RestartMigrationUseCaseTest {
-+    private enum class CleanupRetry { SAME, REPLACEMENT, WALLET, SUCCESSOR }
+@@ -92,0 +179,3 @@ class RestartMigrationUseCaseTest {
++    private enum class CleanupRetry { SAME, REPLACEMENT, WALLET, SUCCESSOR, SUCCESSOR_WITH_PREDECESSOR_JOURNAL }
 +
 +    @OptIn(ExperimentalCoroutinesApi::class)
-@@ -94 +173 @@ class RestartMigrationUseCaseTest {
+@@ -94 +183 @@ class RestartMigrationUseCaseTest {
 -    fun `invoke stops the live driver before clearing the cache`() =
 +    fun `restart drains the last live read and clears the cache after source cancellation`() =
-@@ -96,7 +174,0 @@ class RestartMigrationUseCaseTest {
+@@ -96,7 +184,0 @@ class RestartMigrationUseCaseTest {
 -            // Pins the intended call order at the use-case level — NOT a proof that the
 -            // publish/clear race is closed (mocks model no coroutine suspension timing, so they
 -            // can't). stop() is cooperative cancellation: a loop already inside
@@ -20898,7 +20927,7 @@ index f030dbba0..424288435 100644
 -            // repository.publish() call) can still land that publish after both stop() and clear()
 -            // return regardless of this order. This ordering only reliably helps the common case —
 -            // the loop asleep in delay() — see MigrationLiveDriver.stop()'s own kdoc.
-@@ -113 +185,8 @@ class RestartMigrationUseCaseTest {
+@@ -113 +195,8 @@ class RestartMigrationUseCaseTest {
 -            every { liveDriver.stop(accountKeyId) } answers { callOrder.add("stop") }
 +            var busy = true
 +            val drained = CompletableDeferred<Unit>()
@@ -20908,13 +20937,13 @@ index f030dbba0..424288435 100644
 +                callOrder.add("stop")
 +                drained.await()
 +            }
-@@ -121 +200,4 @@ class RestartMigrationUseCaseTest {
+@@ -121 +210,4 @@ class RestartMigrationUseCaseTest {
 -                            coEvery { this@mockk() } returns fakeSdk
 +                            coEvery { fromHydratedAccounts(accountKeyId) } coAnswers {
 +                                read.await()
 +                                fakeSdk
 +                            }
-@@ -129,0 +212,8 @@ class RestartMigrationUseCaseTest {
+@@ -129,0 +222,8 @@ class RestartMigrationUseCaseTest {
 +                    drive = mockk<MigrationDriveOnce> {
 +                        every { permitsForeground(accountKeyId) } returns true
 +                        coEvery { withExclusiveAccess<Boolean>(any(), any()) } coAnswers {
@@ -20923,7 +20952,7 @@ index f030dbba0..424288435 100644
 +                    },
 +                    pendingSchedule = mockk(relaxed = true),
 +                    walletWriteAccess = WalletWriteAccess(),
-@@ -132 +222,17 @@ class RestartMigrationUseCaseTest {
+@@ -132 +232,17 @@ class RestartMigrationUseCaseTest {
 -            useCase()
 +            kotlin.test.assertFailsWith<IllegalStateException> { useCase(accountKeyId) }
 +            kotlin.test.assertFalse(fakeSdk.clearMigrationCalled)
@@ -20942,7 +20971,7 @@ index f030dbba0..424288435 100644
 +
 +            val restarting = launch { useCase() }
 +            runCurrent()
-@@ -133,0 +240,4 @@ class RestartMigrationUseCaseTest {
+@@ -133,0 +250,4 @@ class RestartMigrationUseCaseTest {
 +            kotlin.test.assertEquals(listOf("stop"), callOrder)
 +            restarting.cancel()
 +            drained.complete(Unit)

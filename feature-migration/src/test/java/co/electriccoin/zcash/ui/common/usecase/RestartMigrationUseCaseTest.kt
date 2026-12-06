@@ -140,22 +140,32 @@ class RestartMigrationUseCaseTest {
                     assertEquals(original, saved)
                     assertEquals(1, writes)
                 }
-                CleanupRetry.SUCCESSOR -> {
+                CleanupRetry.SUCCESSOR,
+                CleanupRetry.SUCCESSOR_WITH_PREDECESSOR_JOURNAL -> {
                     fakeSdk.addTx(
                         FakeOrchardMigrationSdk.SimTx(
                             id = 2L, isTransfer = true, layer = 0, scheduledHeight = 100L, anchorBoundary = null,
                         )
                     )
-                    saved = replacement
+                    val hasOldJournal = retry == CleanupRetry.SUCCESSOR_WITH_PREDECESSOR_JOURNAL
+                    if (hasOldJournal) {
+                        assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { true })
+                    } else {
+                        saved = replacement
+                    }
                     val nextPlan = checkNotNull(fakeSdk.getMigrationTransferStates()).reviewedRows()
                     val nextAttempt = RestartMigrationUseCase.Attempt()
                     assertTrue(useCase.restartReviewed(accountKeyId, nextPlan, nextAttempt) { true })
                     assertFalse(useCase.restartReviewed(accountKeyId, reviewed, attempt) { true })
-                    assertEquals(null, saved)
-                    assertEquals(2, writes)
+                    assertEquals(original.takeIf { hasOldJournal }, saved)
+                    assertEquals(if (hasOldJournal) 1 else 2, writes)
                 }
             }
-            coVerify(exactly = if (retry == CleanupRetry.SUCCESSOR) 2 else 1) { fakeSdk.clearMigration() }
+            val expectedClears = when (retry) {
+                CleanupRetry.SUCCESSOR, CleanupRetry.SUCCESSOR_WITH_PREDECESSOR_JOURNAL -> 2
+                else -> 1
+            }
+            coVerify(exactly = expectedClears) { fakeSdk.clearMigration() }
             verify { scheduler.cancel(accountKeyId) }
             verify { restartSchedule.clearOwner(accountKeyId) }
             verify(exactly = 0) { keystonePczt.clear() }
@@ -166,7 +176,7 @@ class RestartMigrationUseCaseTest {
         }
     }
 
-    private enum class CleanupRetry { SAME, REPLACEMENT, WALLET, SUCCESSOR }
+    private enum class CleanupRetry { SAME, REPLACEMENT, WALLET, SUCCESSOR, SUCCESSOR_WITH_PREDECESSOR_JOURNAL }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
