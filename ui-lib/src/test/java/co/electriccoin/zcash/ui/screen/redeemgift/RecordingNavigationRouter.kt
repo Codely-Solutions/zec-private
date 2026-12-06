@@ -74,11 +74,12 @@ internal class RecordingNavigationRouter : NavigationRouter {
             val allowed = activeEntry.value?.id == command.sourceEntryId && command.isStillAllowed()
             val destination = if (allowed) command.buildCommand() else null
             when (destination) {
+                is NavigationCommand.Forward -> forwardedRoutes.addAll(destination.routes)
                 NavigationCommand.Back -> back()
                 is NavigationCommand.Replace -> replacedRoutes.addAll(destination.routes)
                 NavigationCommand.BackToRoot -> backToRoot()
                 null -> Unit
-                else -> error("Unexpected gift navigation destination")
+                else -> error("Unexpected navigation destination")
             }
             command.acknowledge(destination != null)
         }

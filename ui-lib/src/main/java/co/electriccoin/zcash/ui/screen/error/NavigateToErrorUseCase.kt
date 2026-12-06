@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.error
 
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
@@ -17,6 +18,24 @@ class NavigateToErrorUseCase(
 
     operator fun invoke(args: ErrorArgs, navigate: NavigationRouter.(Any) -> Unit = { forward(it) }) {
         navigationRouter.navigate(stage(args))
+    }
+
+    suspend fun replaceFrom(
+        sourceEntryId: String,
+        args: ErrorArgs,
+        canDeliver: () -> Boolean,
+    ): Boolean {
+        var route: ErrorRoute? = null
+        var committed = false
+        return try {
+            navigationRouter.commitFrom(sourceEntryId, canDeliver, onCommitted = { committed = true }) {
+                val errorRoute = stage(args)
+                route = errorRoute
+                NavigationCommand.Replace(listOf(errorRoute))
+            }
+        } finally {
+            if (!committed) route?.let(::clear)
+        }
     }
 
     internal fun stage(args: ErrorArgs): ErrorRoute {

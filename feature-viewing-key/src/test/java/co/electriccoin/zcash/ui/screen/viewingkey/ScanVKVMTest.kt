@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.viewingkey
 
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyResult
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewOnlyKeyCheckException
@@ -13,6 +14,7 @@ import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKArgs
 import co.electriccoin.zcash.ui.screen.viewingkey.scan.ScanVKVM
 import io.mockk.coEvery
+import io.mockk.every
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.verify
@@ -20,6 +22,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -50,9 +53,11 @@ class ScanVKVMTest {
 
     private val submit =
         mockk<SubmitViewOnlyKeyUseCase> {
-            coEvery { this@mockk.invoke(any(), any()) } answers {
+            coEvery { deliverFromScanner(any(), any(), any()) } coAnswers {
                 if (firstArg<String>() == UNREADABLE) throw ViewOnlyKeyCheckException()
-                results.getValue(firstArg())
+                if (secondArg<() -> Boolean>()()) {
+                    thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(results.getValue(firstArg())) {}
+                }
             }
         }
 
@@ -83,7 +88,7 @@ class ScanVKVMTest {
             runCurrent()
 
             verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
-            coVerify(exactly = 1) { submit.invoke(any(), any()) }
+            coVerify(exactly = 1) { submit.deliverFromScanner(any(), any(), any()) }
             assertEquals(ScanValidationState.VALID, vm.state.value.validation)
         }
 
@@ -109,7 +114,7 @@ class ScanVKVMTest {
             runCurrent()
             val sheet = assertNotNull(vm.invalidQrSheet.value)
 
-            vm.onScanned(KEY)
+            assertNull(vm.onScanned(KEY))
             runCurrent()
             verify(exactly = 0) { navigationRouter.replace(any()) }
 
@@ -140,7 +145,7 @@ class ScanVKVMTest {
             vm.onScanned(KEY)
             runCurrent()
             verify(exactly = 0) { navigationRouter.replace(any()) }
-            coVerify(exactly = 1) { submit.invoke(any(), any()) }
+            coVerify(exactly = 1) { submit.deliverFromScanner(any(), any(), any()) }
         }
 
     @Test
@@ -155,6 +160,9 @@ class ScanVKVMTest {
             runCurrent()
             assertNull(vm.invalidQrSheet.value)
             verify(exactly = 0) { navigationRouter.back() }
+            assertNull(vm.onScanned(KEY))
+            assertNull(vm.onImageScanned(ImageToQrCodeResult.SingleCode(OTHER_KEY)))
+            coVerify(exactly = 1) { submit.deliverFromScanner(GARBAGE, any(), any()) }
 
             advanceTimeBy(HIDE_DELAY_MS)
             runCurrent()
@@ -204,7 +212,9 @@ class ScanVKVMTest {
     fun backDuringTheCheckCancelsItSoNothingNavigatesLater() =
         runTest {
             val gate = CompletableDeferred<SubmitViewOnlyKeyResult>()
-            coEvery { submit.invoke(HELD_KEY, any()) } coAnswers { gate.await() }
+            coEvery { submit.deliverFromScanner(HELD_KEY, any(), any()) } coAnswers {
+                thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(gate.await()) {}
+            }
             val vm = vm()
             collect(vm)
             vm.onScanned(HELD_KEY)
@@ -237,11 +247,27 @@ class ScanVKVMTest {
         verify(exactly = 0) { navigationRouter.replace(any()) }
     }
 
+    @Test
+    fun anExpiredGalleryOrCameraPermitAdmitsNoKeyAndLeavesFreshRetryAvailable() = runTest {
+        val vm = vm()
+        collect(vm)
+        assertNull(vm.onImageScanned(ImageToQrCodeResult.SingleCode(KEY)) { false })
+        assertNull(vm.onScanned(KEY) { false })
+        coVerify(exactly = 0) { submit.deliverFromScanner(any(), any(), any()) }
+        vm.onScanned(KEY)
+        runCurrent()
+        verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
+    }
+
     private fun vm() =
         ScanVKVM(
             submitViewOnlyKey = submit,
             navigationRouter = navigationRouter,
             navigateToError = navigateToError,
+            appAccess = mockk<AppAccessSession> {
+                every { captureCurrentGrant() } returns { true }
+                every { grantChanges() } returns flowOf(Unit)
+            },
         )
 
     private fun TestScope.collect(vm: ScanVKVM) {

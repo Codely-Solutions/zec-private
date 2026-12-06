@@ -240,17 +240,24 @@ private fun NavigationRouter.dispatchUnscoped(command: NavigationCommand): Unit 
 suspend fun NavigationRouter.commitFrom(
     sourceEntryId: String?,
     isStillAllowed: () -> Boolean = { true },
+    onCommitted: () -> Unit = {},
     buildCommand: () -> NavigationCommand?,
 ): Boolean = if (sourceEntryId == null) {
     val command = if (isStillAllowed()) buildCommand() else null
-    command?.let { dispatchUnscoped(it) } != null
+    command?.let {
+        dispatchUnscoped(it)
+        onCommitted()
+    } != null
 } else withTimeoutOrNull(2.seconds) {
     val waiter = currentCoroutineContext().job
     val receipt = CompletableDeferred<Boolean>()
     val command = CustomNavigationCommand { current ->
         val canCommit = { waiter.isActive && isStillAllowed() }
         if (current?.id == sourceEntryId && canCommit()) {
-            NavigationCommand.ForEntry(sourceEntryId, canCommit, buildCommand) { receipt.complete(it) }
+            NavigationCommand.ForEntry(sourceEntryId, canCommit, buildCommand) { committed ->
+                if (committed) onCommitted()
+                receipt.complete(committed)
+            }
         } else {
             receipt.complete(false)
             null

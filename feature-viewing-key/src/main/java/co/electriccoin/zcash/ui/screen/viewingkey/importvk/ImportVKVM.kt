@@ -4,9 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.stageResultFrom
+import co.electriccoin.zcash.ui.walletScreenActionChanges
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepository
@@ -56,6 +59,7 @@ internal class ImportVKVM(
     private val pendingImportRepository: ViewOnlyPendingImportRepository,
     private val navigationRouter: NavigationRouter,
     private val navigateToError: NavigateToErrorUseCase,
+    private val appAccess: AppAccessSession,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     private val text = MutableStateFlow("")
@@ -72,17 +76,22 @@ internal class ImportVKVM(
 
     private var backJob: Job? = null
 
-    val state: StateFlow<ImportVKState> =
-        combine(text, isSubmitting, ::createState)
-            .stateIn(viewModel = this, initialValue = createState(text.value, isSubmitting.value))
+    private val ownsScreen: () -> Boolean
+        get() = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: { false }
+
+    private val ownership = navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess).map { ownsScreen }
+
+    val state: StateFlow<ImportVKState> = combine(text, isSubmitting, ownership, ::createState).stateIn(
+        viewModel = this,
+        initialValue = createState(text.value, isSubmitting.value, ownsScreen),
+    )
 
     val invalidKeySheet: StateFlow<ZashiConfirmationState?> =
-        isInvalidKeySheetVisible
-            .map { isVisible ->
+        combine(isInvalidKeySheetVisible, ownership) { isVisible, canScan ->
                 InvalidVKSheet
                     .create(
                         keyPrefix = ValidateUfvkUseCase.keyPrefixOf(VersionInfo.NETWORK),
-                        onScanClick = ::onInvalidKeyScanClick,
+                        onScanClick = { onInvalidKeyScanClick(canScan) },
                         onEditClick = ::hideInvalidKeySheet,
                     ).takeIf { isVisible }
             }.stateIn(viewModel = this, initialValue = null)
@@ -102,12 +111,13 @@ internal class ImportVKVM(
     private fun createState(
         text: String,
         isSubmitting: Boolean,
+        canScan: () -> Boolean,
     ) = ImportVKState.create(
         text = text,
         isSubmitting = isSubmitting,
         onValueChange = ::onValueChange,
         onPasteClick = ::onPasteClick,
-        onScanClick = ::onScanClick,
+        onScanClick = { onScanClick(canScan) },
         onContinueClick = ::onContinueClick,
         onBack = ::onBack,
     )
@@ -123,8 +133,11 @@ internal class ImportVKVM(
         text.value = pasted.text
     }
 
-    private fun onScanClick() {
-        if (backJob?.isActive != true) navigationRouter.forward(ScanVKArgs)
+    private fun onScanClick(canScan: () -> Boolean) {
+        if (!canScan() || backJob?.isActive == true || submitJob?.isActive == true) return
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId, canScan) { NavigationCommand.Forward(listOf(ScanVKArgs)) }
+        }
     }
 
     private fun onContinueClick() {
@@ -169,13 +182,15 @@ internal class ImportVKVM(
     /**
      * Hides the sheet first and opens the scanner once it has animated away.
      */
-    private fun onInvalidKeyScanClick() {
-        if (sheetJob?.isActive == true || backJob?.isActive == true) return
+    private fun onInvalidKeyScanClick(canScan: () -> Boolean) {
+        if (!canScan() || sheetJob?.isActive == true || backJob?.isActive == true) return
         sheetJob =
             viewModelScope.launch {
                 hideInvalidKeySheet()
                 delay(350.milliseconds)
-                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Forward(listOf(ScanVKArgs)) }
+                navigationRouter.commitFrom(sourceEntryId, canScan) {
+                    NavigationCommand.Forward(listOf(ScanVKArgs))
+                }
             }
     }
 

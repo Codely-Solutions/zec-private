@@ -212,6 +212,42 @@ class SubmitViewOnlyKeyUseCaseTest {
             coVerify(exactly = 0) { synchronizer.findAccountSharingKeyComponents(any()) }
         }
 
+    @Test
+    fun refusedScannerNavigationRemovesOnlyItsPendingKey() = runTest {
+        val submit = useCase(synchronizerFinding(null))
+        submit.deliverFromScanner("input", { true }) { result, _ ->
+            assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
+            assertEquals(expectedPending(), repository.get())
+        }
+        assertNull(repository.get())
+
+        val later = expectedPending().copy(name = "later request")
+        submit.deliverFromScanner("input", { true }) { _, _ -> repository.set(later) }
+        assertEquals(later, repository.get())
+    }
+
+    @Test
+    fun acknowledgedScannerNavigationKeepsItsStagedKey() = runTest {
+        useCase(synchronizerFinding(null)).deliverFromScanner("input", { true }) { result, committed ->
+            assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
+            committed()
+        }
+        assertEquals(expectedPending(), repository.get())
+    }
+
+    @Test
+    fun scannerRevokedDuringLookupPublishesNothing() = runTest {
+        var ownsScan = true
+        val sdk = mockk<Synchronizer> {
+            coEvery { findAccountSharingKeyComponents(any()) } coAnswers {
+                ownsScan = false
+                null
+            }
+        }
+        useCase(sdk).deliverFromScanner("input", { ownsScan }) { _, _ -> error("Revoked scan delivered") }
+        assertNull(repository.get())
+    }
+
     private fun expectedPending() =
         PendingViewOnlyImport(ufvk = key, name = "", enrollment = walletEnrollment.capture())
 

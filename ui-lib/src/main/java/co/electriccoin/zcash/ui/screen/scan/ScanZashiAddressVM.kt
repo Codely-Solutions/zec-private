@@ -107,10 +107,10 @@ internal class ScanZashiAddressVM(
         zip321ValidationResult: Zip321ParseUriValidation.Valid,
         canDeliver: () -> Boolean,
     ) {
-        hasBeenScannedSuccessfully = zip321Scanned(zip321ValidationResult, args, sourceEntryId, canDeliver)
-        if (!hasBeenScannedSuccessfully && !canDeliver() && navigationRouter.isAtEntry(sourceEntryId)) return
-        awaitingOverlayDismissal = !hasBeenScannedSuccessfully &&
-            (sourceEntryId == null || !navigationRouter.isAtEntry(sourceEntryId))
+        val delivery = zip321Scanned(zip321ValidationResult, args, sourceEntryId, canDeliver)
+        if (delivery == OnZip321ScannedUseCase.Delivery.REFUSED) return
+        hasBeenScannedSuccessfully = delivery == OnZip321ScannedUseCase.Delivery.SCANNER_CLOSED
+        awaitingOverlayDismissal = delivery == OnZip321ScannedUseCase.Delivery.OVERLAY_OPENED
         updateScanState()
     }
 

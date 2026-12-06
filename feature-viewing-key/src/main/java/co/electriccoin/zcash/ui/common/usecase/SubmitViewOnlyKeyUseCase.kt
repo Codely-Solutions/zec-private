@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.model.ZcashNetwork
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentAccess
+import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentToken
 import co.electriccoin.zcash.ui.common.repository.PendingViewOnlyImport
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepository
 import kotlinx.coroutines.CancellationException
@@ -35,27 +36,61 @@ internal class SubmitViewOnlyKeyUseCase(
     suspend operator fun invoke(
         input: String,
         network: ZcashNetwork = VersionInfo.NETWORK,
-    ): SubmitViewOnlyKeyResult {
-        val enrollment = walletEnrollment.capture() ?: throw ViewOnlyKeyCheckException()
-        return when (val validation = validateUfvk(input, network)) {
-            UfvkValidation.Invalid -> {
-                SubmitViewOnlyKeyResult.Invalid
-            }
+    ): SubmitViewOnlyKeyResult = checkNotNull(submit(input, network, { true }) {})
 
-            is UfvkValidation.Valid -> {
-                val exists = isAlreadyImported(validation.ufvk)
-                walletEnrollment.stage(enrollment) {
-                    if (exists) {
-                        SubmitViewOnlyKeyResult.AlreadyImported
-                    } else {
-                        pendingImportRepository.set(
-                            PendingViewOnlyImport(ufvk = validation.ufvk, name = "", enrollment = enrollment)
-                        )
-                        SubmitViewOnlyKeyResult.Accepted
-                    }
-                } ?: throw ViewOnlyKeyCheckException()
+    /** Keep only the exact pending key whose scanner handoff was acknowledged by navigation. */
+    suspend fun deliverFromScanner(
+        input: String,
+        canDeliver: () -> Boolean,
+        deliver: suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit,
+    ) {
+        var staged: PendingViewOnlyImport? = null
+        var committed = false
+        try {
+            val result = submit(input, VersionInfo.NETWORK, canDeliver) { staged = it }
+            if (result != null && canDeliver()) deliver(result) { committed = true }
+        } finally {
+            if (!committed) staged?.let { pendingImportRepository.replace(it, null) }
+        }
+    }
+
+    private suspend fun submit(
+        input: String,
+        network: ZcashNetwork,
+        canDeliver: () -> Boolean,
+        onStaged: (PendingViewOnlyImport) -> Unit,
+    ): SubmitViewOnlyKeyResult? {
+        if (!canDeliver()) return null
+        val enrollment = walletEnrollment.capture() ?: throw ViewOnlyKeyCheckException()
+        val validation = validateUfvk(input, network)
+        return when {
+            !canDeliver() -> null
+            validation is UfvkValidation.Valid -> stageKey(validation.ufvk, enrollment, canDeliver, onStaged)
+            else -> SubmitViewOnlyKeyResult.Invalid
+        }
+    }
+
+    private suspend fun stageKey(
+        ufvk: String,
+        enrollment: WalletEnrollmentToken,
+        canDeliver: () -> Boolean,
+        onStaged: (PendingViewOnlyImport) -> Unit,
+    ): SubmitViewOnlyKeyResult? {
+        val exists = isAlreadyImported(ufvk)
+        val result = walletEnrollment.stage(enrollment) {
+            when {
+                !canDeliver() -> null
+                exists -> SubmitViewOnlyKeyResult.AlreadyImported
+                else -> {
+                    val pending = PendingViewOnlyImport(ufvk = ufvk, name = "", enrollment = enrollment)
+                    pendingImportRepository.set(pending)
+                    onStaged(pending)
+                    SubmitViewOnlyKeyResult.Accepted
+                }
             }
         }
+        if (result == null && canDeliver()) throw ViewOnlyKeyCheckException()
+        return result
     }
 
     /**

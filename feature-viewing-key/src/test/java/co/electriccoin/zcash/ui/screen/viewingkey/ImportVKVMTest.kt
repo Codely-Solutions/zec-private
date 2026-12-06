@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.viewingkey
 import cash.z.ecc.android.sdk.model.UnifiedFullViewingKeyComponents
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.repository.PendingViewOnlyImport
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositoryImpl
@@ -32,6 +33,8 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -60,6 +63,15 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class ImportVKVMTest {
     private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+    private val grant = MutableStateFlow(0)
+    private val appAccess = mockk<AppAccessSession> {
+        every { captureCurrentGrant() } answers {
+            val original = grant.value
+            val canAct: () -> Boolean = { grant.value == original }
+            canAct
+        }
+        every { grantChanges() } returns grant.map { Unit }
+    }
 
     private val clearClipboard = mockk<ClearClipboardUseCase>(relaxed = true)
 
@@ -451,9 +463,26 @@ class ImportVKVMTest {
 
             vm.state.value.scanButton
                 .onClick()
+            runCurrent()
 
             verify(exactly = 1) { navigationRouter.forward(ScanVKArgs) }
         }
+
+    @Test
+    fun aSavedScanButtonCannotOpenTheCameraAfterANewAppGrant() = runTest {
+        val vm = vm()
+        collect(vm)
+        val original = vm.state.value.scanButton
+        grant.value++
+        runCurrent()
+
+        original.onClick()
+        runCurrent()
+        verify(exactly = 0) { navigationRouter.forward(ScanVKArgs) }
+        vm.state.value.scanButton.onClick()
+        runCurrent()
+        verify(exactly = 1) { navigationRouter.forward(ScanVKArgs) }
+    }
 
     private fun TestScope.type(
         vm: ImportVKVM,
@@ -487,6 +516,7 @@ class ImportVKVMTest {
             pendingImportRepository = repository,
             navigationRouter = navigationRouter,
             navigateToError = navigateToError,
+            appAccess = appAccess,
         )
 
     /**

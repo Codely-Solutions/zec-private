@@ -394,7 +394,7 @@ class Zip321MemoScanTest {
                 prefillSend = prefill,
                 navigateToErrorUseCase = NavigateToErrorUseCase(guarded),
             )
-            var delivered: Boolean? = null
+            var delivered: OnZip321ScannedUseCase.Delivery? = null
             val operation = launch {
                 delivered = fallback(payment, ScanArgs(ScanFlow.HOMEPAGE), "scanner")
             }
@@ -405,7 +405,7 @@ class Zip321MemoScanTest {
             assertFalse(command.isStillAllowed())
             command.acknowledge(false)
             operation.join()
-            assertEquals(false, delivered)
+            assertEquals(OnZip321ScannedUseCase.Delivery.REFUSED, delivered)
         }
     }
 

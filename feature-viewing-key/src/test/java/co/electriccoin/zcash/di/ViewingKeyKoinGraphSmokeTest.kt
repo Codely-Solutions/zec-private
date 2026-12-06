@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.di
 
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationRouterImpl
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -77,7 +78,7 @@ class ViewingKeyKoinGraphSmokeTest {
         Dispatchers.setMain(StandardTestDispatcher())
         val stubsModule =
             module {
-                single<NavigationRouter> { mockk(relaxed = true) }
+                single<NavigationRouter> { NavigationRouterImpl() }
                 single<AccountDataSource> {
                     mockk(relaxed = true) {
                         every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)

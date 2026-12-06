@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.discardResultFrom
-import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyResult
 import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
@@ -19,22 +21,19 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.error.showFrom
 import co.electriccoin.zcash.ui.screen.scan.ImageToQrCodeResult
 import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
+import co.electriccoin.zcash.ui.screen.scan.ScannerInputOwner
 import co.electriccoin.zcash.ui.screen.viewingkey.alreadyimported.AlreadyImportedVKArgs
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -47,13 +46,14 @@ import kotlin.time.Duration.Companion.milliseconds
  * wrong: the scanner stops taking results, returns to the paste screen and opens the general error
  * screen there, from where the user can scan again.
  *
- * Checking a key suspends, so the scanned-once guard runs under a mutex. Every check runs under one
- * parent job that back cancels, so a check still running when the user leaves navigates nowhere.
+ * The scanner takes one input at a time. Back and Paste instead stop admission while leaving, and
+ * pending results retain the original foreground visit and authorization through navigation.
  */
 internal class ScanVKVM(
     private val submitViewOnlyKey: SubmitViewOnlyKeyUseCase,
     private val navigationRouter: NavigationRouter,
     private val navigateToError: NavigateToErrorUseCase,
+    private val appAccess: AppAccessSession,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     override fun onCleared() {
@@ -65,115 +65,108 @@ internal class ScanVKVM(
 
     private val isInvalidQrSheetVisible = MutableStateFlow(false)
 
-    private val mutex = Mutex()
+    val inputOwner = sourceEntryId?.let { ScannerInputOwner(navigationRouter, appAccess, it) }
 
     private var hasBeenScannedSuccessfully = false
-
     private var hasCheckFailed = false
+    private var leavingJob: Job? = null
+    private var leavingFromSheet = false
+    private var inputJob: Job? = null
 
-    private var sheetJob: Job? = null
+    private val ownsScreen: () -> Boolean
+        get() = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: { false }
 
-    private val checkJob = SupervisorJob(viewModelScope.coroutineContext.job)
-    private val checkScope = CoroutineScope(viewModelScope.coroutineContext + checkJob)
-    private var backJob: Job? = null
+    private val ownership = navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess).map { ownsScreen }
 
-    val state: StateFlow<ScanVKState> =
-        validation
-            .map(::createState)
-            .stateIn(viewModel = this, initialValue = createState(validation.value))
+    val state: StateFlow<ScanVKState> = combine(validation, ownership, ::createState)
+        .stateIn(viewModel = this, initialValue = createState(validation.value, ownsScreen))
 
     val invalidQrSheet: StateFlow<ZashiConfirmationState?> =
-        isInvalidQrSheetVisible
-            .map { isVisible ->
-                InvalidVKQrSheet
-                    .create(
-                        onPasteClick = ::onPasteClick,
-                        onScanAgainClick = ::hideInvalidQrSheet,
-                    ).takeIf { isVisible }
-            }.stateIn(viewModel = this, initialValue = null)
+        combine(isInvalidQrSheetVisible, ownership) { visible, owns ->
+            InvalidVKQrSheet.create(
+                onPasteClick = { leave(owns, animateSheet = true) },
+                onScanAgainClick = { if (owns()) isInvalidQrSheetVisible.value = false },
+            ).takeIf { visible }
+        }.stateIn(viewModel = this, initialValue = null)
 
-    private fun createState(validation: ScanValidationState) =
-        ScanVKState.create(validation = validation, onBack = ::onBack)
+    private fun createState(validation: ScanValidationState, owns: () -> Boolean) =
+        ScanVKState.create(validation = validation, onBack = { leave(owns) })
 
-    fun onScanned(result: String) = checkScope.launch { handle(result) }
+    fun onScanned(result: String, canDeliver: () -> Boolean = ownsScreen) =
+        offerInput(canDeliver) { handle(result, canDeliver) }
 
-    fun onImageScanned(result: ImageToQrCodeResult) =
-        checkScope.launch {
+    fun onImageScanned(result: ImageToQrCodeResult, canDeliver: () -> Boolean = ownsScreen) =
+        offerInput(canDeliver) {
+            if (!canDeliver()) return@offerInput
             when (result) {
-                is ImageToQrCodeResult.SingleCode -> handle(result.text)
+                is ImageToQrCodeResult.SingleCode -> handle(result.text, canDeliver)
                 ImageToQrCodeResult.MultipleCodes -> setValidation(ScanValidationState.SEVERAL_CODES_FOUND)
                 ImageToQrCodeResult.NoCode -> setValidation(ScanValidationState.INVALID_IMAGE)
             }
         }
 
-    private suspend fun handle(text: String) =
-        mutex.withLock {
-            val awaitingAction = hasBeenScannedSuccessfully || hasCheckFailed || isInvalidQrSheetVisible.value
-            if (awaitingAction || backJob?.isActive == true) return@withLock
-            val result =
-                try {
-                    submitViewOnlyKey(text)
-                } catch (e: ViewOnlyKeyCheckException) {
-                    currentCoroutineContext().ensureActive()
-                    hasCheckFailed = true
-                    if (sourceEntryId == null) navigationRouter.back()
-                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), replace = true)
-                    return@withLock
-                }
-            currentCoroutineContext().ensureActive()
-            when (result) {
-                SubmitViewOnlyKeyResult.Accepted -> {
-                    hasBeenScannedSuccessfully = true
-                    setValidation(ScanValidationState.VALID)
-                    navigationRouter.stageResultFrom(sourceEntryId) {
-                        NavigationCommand.Replace(listOf(HWDateArgs(HWWalletEnrollment.ViewOnly)))
-                    }
-                }
-
-                SubmitViewOnlyKeyResult.AlreadyImported -> {
-                    hasBeenScannedSuccessfully = true
-                    navigationRouter.stageResultFrom(sourceEntryId) {
-                        NavigationCommand.Replace(listOf(AlreadyImportedVKArgs))
-                    }
-                }
-
-                SubmitViewOnlyKeyResult.Invalid -> {
-                    setValidation(ScanValidationState.NONE)
-                    isInvalidQrSheetVisible.update { true }
-                }
-            }
-        }
-
-    private fun hideInvalidQrSheet() = isInvalidQrSheetVisible.update { false }
-
-    /**
-     * Hides the sheet, then returns to the paste screen, which is what opened the scanner.
-     */
-    private fun onPasteClick() {
-        if (sheetJob?.isActive == true || backJob?.isActive == true) return
-        sheetJob =
-            viewModelScope.launch {
-                hideInvalidQrSheet()
-                delay(350.milliseconds)
-                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.Back }
-            }
+    private fun offerInput(canDeliver: () -> Boolean, block: suspend () -> Unit): Job? {
+        val blocked = hasBeenScannedSuccessfully || hasCheckFailed || isInvalidQrSheetVisible.value ||
+            leavingJob?.isActive == true || inputJob?.isActive == true
+        if (blocked || !canDeliver()) return null
+        val input = viewModelScope.launch(start = CoroutineStart.LAZY) { block() }
+        inputJob = input
+        input.start()
+        return input
     }
 
-    /**
-     * Leaves the scanner: the running check is cancelled first, so it cannot navigate afterwards.
-     */
-    private fun onBack() {
-        if (backJob?.isActive == true) return
-        checkJob.cancelChildren()
-        sheetJob?.cancel()
-        navigationRouter.discardResultFrom(sourceEntryId)
-        backJob = viewModelScope.launch {
-            if (!navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) {
+    private suspend fun handle(text: String, canDeliver: () -> Boolean) {
+        try {
+            submitViewOnlyKey.deliverFromScanner(text, canDeliver) { result, committed ->
+                if (result == SubmitViewOnlyKeyResult.Invalid) {
+                    setValidation(ScanValidationState.NONE)
+                    isInvalidQrSheetVisible.value = true
+                } else {
+                    val route = if (result == SubmitViewOnlyKeyResult.Accepted) {
+                        HWDateArgs(HWWalletEnrollment.ViewOnly)
+                    } else {
+                        AlreadyImportedVKArgs
+                    }
+                    navigationRouter.commitFrom(sourceEntryId, canDeliver, onCommitted = {
+                        committed()
+                        hasBeenScannedSuccessfully = true
+                        if (result == SubmitViewOnlyKeyResult.Accepted) setValidation(ScanValidationState.VALID)
+                    }) { NavigationCommand.Replace(listOf(route)) }
+                }
+            }
+        } catch (e: ViewOnlyKeyCheckException) {
+            currentCoroutineContext().ensureActive()
+            if (!canDeliver()) return
+            val args = ErrorArgs.General(e)
+            hasCheckFailed = if (sourceEntryId == null) {
+                navigationRouter.back()
+                navigateToError.showFrom(null, args)
+                true
+            } else {
+                navigateToError.replaceFrom(sourceEntryId, args, canDeliver)
+            }
+        }
+    }
+
+    private fun leave(canDeliver: () -> Boolean, animateSheet: Boolean = false) {
+        val closing = leavingJob?.isActive == true && (animateSheet || !leavingFromSheet)
+        if (!canDeliver() || closing) return
+        leavingJob?.cancel()
+        inputJob?.cancel()
+        val leave = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            if (animateSheet) {
+                isInvalidQrSheetVisible.value = false
+                delay(350.milliseconds)
+            }
+            if (!navigationRouter.commitFrom(sourceEntryId, canDeliver) { NavigationCommand.Back } && canDeliver()) {
                 hasBeenScannedSuccessfully = false
                 hasCheckFailed = false
                 setValidation(ScanValidationState.NONE)
             }
         }
+        leavingJob = leave
+        leavingFromSheet = animateSheet
+        leave.start()
     }
 
     private fun setValidation(validation: ScanValidationState) = this.validation.update { validation }
