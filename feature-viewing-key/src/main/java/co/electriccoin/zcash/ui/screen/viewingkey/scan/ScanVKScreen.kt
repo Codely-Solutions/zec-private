@@ -32,8 +32,8 @@ internal fun ScanVKScreen(sourceEntryId: String) {
     ScanView(
         snackbarHostState = snackbarHostState,
         onBack = state.onBack,
-        onScan = { vm.onScanned(it) },
-        onImageScan = { vm.onImageScanned(it) },
+        onScan = { text, _ -> vm.onScanned(text) },
+        onImageScan = { image, _ -> vm.onImageScanned(image) },
         onOpenSettings = {
             runCatching {
                 context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))

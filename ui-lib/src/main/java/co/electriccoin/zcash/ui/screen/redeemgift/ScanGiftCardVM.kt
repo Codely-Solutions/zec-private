@@ -5,12 +5,14 @@ import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRedeemGiftCardUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkArgs
 import co.electriccoin.zcash.ui.screen.scan.ImageToQrCodeResult
+import co.electriccoin.zcash.ui.screen.scan.ScannerInputOwner
 import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,8 +28,11 @@ class ScanGiftCardVM(
     args: ScanGiftCardArgs,
     private val navigateToRedeemGiftCard: NavigateToRedeemGiftCardUseCase,
     private val navigationRouter: NavigationRouter,
+    appAccess: AppAccessSession,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
+    val inputOwner = sourceEntryId?.let { ScannerInputOwner(navigationRouter, appAccess, it) }
+
     private val mutableState =
         MutableStateFlow(
             ScanGiftCardState(
@@ -45,7 +50,8 @@ class ScanGiftCardVM(
     private val canAct get() =
         !hasBeenScannedSuccessfully && !isDelivering && navigationRouter.isAtEntry(sourceEntryId)
 
-    fun onScanned(result: String) = viewModelScope.launch { handle(result) }
+    fun onScanned(result: String, canDeliver: () -> Boolean = { true }) =
+        viewModelScope.launch { handle(result, canDeliver) }
 
     /**
      * Opens the screen where the user pastes or types the gift card link; the scanner stays below it. Ignored once a
@@ -71,11 +77,11 @@ class ScanGiftCardVM(
             if (canAct) setValidation(ScanValidationState.INVALID)
         }
 
-    fun onImageScanned(result: ImageToQrCodeResult) =
+    fun onImageScanned(result: ImageToQrCodeResult, canDeliver: () -> Boolean = { true }) =
         viewModelScope.launch {
-            if (!canAct) return@launch
+            if (!canAct || !canDeliver()) return@launch
             when (result) {
-                is ImageToQrCodeResult.SingleCode -> handle(result.text)
+                is ImageToQrCodeResult.SingleCode -> handle(result.text, canDeliver)
                 ImageToQrCodeResult.MultipleCodes -> setValidation(ScanValidationState.SEVERAL_CODES_FOUND)
                 ImageToQrCodeResult.NoCode -> setValidation(ScanValidationState.INVALID_IMAGE)
             }
@@ -85,13 +91,13 @@ class ScanGiftCardVM(
         viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
     }
 
-    private suspend fun handle(text: String) {
-        if (!canAct) return
+    private suspend fun handle(text: String, canDeliver: () -> Boolean) {
+        if (!canAct || !canDeliver()) return
         if (navigateToRedeemGiftCard.isGiftCardLink(text)) {
             isDelivering = true
             try {
                 hasBeenScannedSuccessfully =
-                    navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(text.trim(), sourceEntryId)
+                    navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(text.trim(), sourceEntryId, canDeliver)
                 val validation = if (hasBeenScannedSuccessfully) ScanValidationState.VALID else ScanValidationState.NONE
                 setValidation(validation)
             } finally {

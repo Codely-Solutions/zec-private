@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.redeemgift
 
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkArgs
@@ -205,6 +206,23 @@ class ScanGiftCardVMTest {
             assertEquals(ScanValidationState.VALID, env.vm.state.value.validation)
         }
 
+    @Test
+    fun decodedGiftFromAReplacedInputVisitDoesNotOpenRedemption() =
+        runTest(dispatcher) {
+            val env = Env()
+            var ownsResult = true
+            env.vm.onImageScanned(ImageToQrCodeResult.SingleCode(LINK)) { ownsResult }
+            ownsResult = false
+            advanceUntilIdle()
+
+            assertTrue(env.router.redeemReplacingGiftCardScan().isEmpty())
+            assertEquals(ScanValidationState.NONE, env.vm.state.value.validation)
+
+            env.vm.onImageScanned(ImageToQrCodeResult.SingleCode(LINK))
+            advanceUntilIdle()
+            assertEquals(1, env.router.redeemReplacingGiftCardScan().size)
+        }
+
     private class Env(
         isFromExternalLink: Boolean = false
     ) {
@@ -214,7 +232,8 @@ class ScanGiftCardVMTest {
             ScanGiftCardVM(
                 args = ScanGiftCardArgs(isFromExternalLink = isFromExternalLink),
                 navigateToRedeemGiftCard = navigateToRedeemGiftCard(store, router),
-                navigationRouter = router
+                navigationRouter = router,
+                appAccess = AppAccessSession().apply { unlock() },
             )
     }
 

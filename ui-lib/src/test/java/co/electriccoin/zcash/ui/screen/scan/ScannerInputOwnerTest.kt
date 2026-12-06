@@ -1,0 +1,94 @@
+package co.electriccoin.zcash.ui.screen.scan
+
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class ScannerInputOwnerTest {
+    @Test
+    fun pickerResultBeforeResumeWaitsForTheOriginalVisitAndExpiresDuringDecode() = runTest {
+        val fixture = Fixture()
+        assertTrue(fixture.owner.beginGalleryRequest())
+        assertFalse(fixture.owner.beginGalleryRequest())
+        val request = assertNotNull(fixture.owner.takeGalleryRequest())
+        assertNull(fixture.owner.takeGalleryRequest())
+        fixture.setVisit(resumed = false, activation = 2)
+
+        val delivery = async { request.awaitResultDelivery() }
+        runCurrent()
+        assertFalse(delivery.isCompleted)
+
+        fixture.setVisit(resumed = true, activation = 3)
+        val canDeliver = assertNotNull(delivery.await())
+        assertTrue(canDeliver())
+
+        fixture.setVisit(resumed = false, activation = 4)
+        fixture.setVisit(resumed = true, activation = 5)
+        assertFalse(canDeliver())
+    }
+
+    @Test
+    fun pickerCannotUseANewerGrantOrAnotherVisitOfTheSameEntry() = runTest {
+        val fixture = Fixture()
+        assertTrue(fixture.owner.beginGalleryRequest())
+        val beforeLock = assertNotNull(fixture.owner.takeGalleryRequest())
+        fixture.appAccess.lock()
+        fixture.appAccess.unlock()
+        assertNull(beforeLock.awaitResultDelivery())
+
+        assertTrue(fixture.owner.beginGalleryRequest())
+        fixture.setVisit(resumed = true, activation = 3, visit = 2)
+        val beforeRouteChange = assertNotNull(fixture.owner.takeGalleryRequest())
+        assertNull(beforeRouteChange.awaitResultDelivery())
+        assertTrue(fixture.owner.beginGalleryRequest())
+        val fresh = assertNotNull(fixture.owner.takeGalleryRequest())
+        val canDeliver = assertNotNull(fresh.awaitResultDelivery())
+        assertTrue(canDeliver())
+    }
+
+    @Test
+    fun aForegroundFrameCannotBeReusedAfterResumingTheSameEntry() {
+        val fixture = Fixture()
+        val beforePause = assertNotNull(fixture.owner.captureForegroundAction())
+        fixture.setVisit(resumed = false, activation = 2)
+        assertNull(fixture.owner.captureForegroundAction())
+        fixture.setVisit(resumed = true, activation = 3)
+        assertFalse(beforePause())
+        assertTrue(assertNotNull(fixture.owner.captureForegroundAction())())
+    }
+
+    private class Fixture {
+        private val entry = MutableStateFlow<ActiveNavigationEntry?>(scannerEntry(true, 1, 1))
+        val appAccess = AppAccessSession().apply { unlock() }
+        private val router = mockk<NavigationRouter> {
+            every { activeEntry } returns entry
+        }
+        val owner = ScannerInputOwner(router, appAccess, "scan")
+
+        fun setVisit(resumed: Boolean, activation: Long, visit: Long = 1) {
+            entry.value = scannerEntry(resumed, activation, visit)
+        }
+
+        private fun scannerEntry(resumed: Boolean, activation: Long, visit: Long) =
+            ActiveNavigationEntry(
+                id = "scan",
+                route = null,
+                hostResumed = resumed,
+                routeActivation = visit,
+                foregroundActivation = activation,
+            )
+    }
+}

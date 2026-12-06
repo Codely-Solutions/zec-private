@@ -31,8 +31,9 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs, sourceEntryId: String) {
     ScanView(
         snackbarHostState = snackbarHostState,
         onBack = state.onBack,
-        onScan = { vm.onScanned(it) },
-        onImageScan = { vm.onImageScanned(it) },
+        onScan = { text, canDeliver -> vm.onScanned(text, canDeliver) },
+        onImageScan = { image, canDeliver -> vm.onImageScanned(image, canDeliver) },
+        inputOwner = vm.inputOwner,
         onOpenSettings = {
             runCatching {
                 context.startActivity(SettingsUtil.newSettingsIntent(context.packageName))

@@ -57,11 +57,11 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, sourceEntryId: String) {
         ScanView(
             snackbarHostState = snackbarHostState,
             onBack = onBack,
-            onScan = {
-                viewModel.onScanned(it)
+            onScan = { text, _ ->
+                viewModel.onScanned(text)
             },
-            onImageScan = {
-                viewModel.onImageScanned(it)
+            onImageScan = { image, _ ->
+                viewModel.onImageScanned(image)
             },
             onOpenSettings = {
                 runCatching {

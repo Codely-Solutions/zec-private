@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,7 +68,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.constraintlayout.compose.ConstraintLayout
 import androidx.constraintlayout.compose.Dimension
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.design.component.SmallTopAppBar
@@ -97,14 +100,15 @@ import kotlinx.coroutines.launch
 fun ScanView(
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
-    onScan: (String) -> Unit,
-    onImageScan: (ImageToQrCodeResult) -> Unit,
+    onScan: (String, () -> Boolean) -> Unit,
+    onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     onScanStateChange: (ScanScreenState) -> Unit,
     validationResult: ScanValidationState,
     onPaste: (() -> Unit)? = null,
     invalidQrText: String? = null,
     infoText: String? = null,
+    inputOwner: ScannerInputOwner? = null,
 ) = ZcashTheme(appearanceMode = AppearanceMode.DARK) {
     // forces dark theme for this screen
     val permissionState =
@@ -148,6 +152,7 @@ fun ScanView(
                 validationResult = validationResult,
                 onScan = onScan,
                 onImageScan = onImageScan,
+                inputOwner = inputOwner,
                 onOpenSettings = onOpenSettings,
                 onBack = onBack,
                 onScanStateChange = onScanStateChange,
@@ -208,8 +213,9 @@ private fun ScanTopAppBar(
 @Composable
 private fun ScanMainContent(
     validationResult: ScanValidationState,
-    onScan: (String) -> Unit,
-    onImageScan: (ImageToQrCodeResult) -> Unit,
+    onScan: (String, () -> Boolean) -> Unit,
+    onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Unit,
+    inputOwner: ScannerInputOwner?,
     onOpenSettings: () -> Unit,
     onBack: () -> Unit,
     onScanStateChange: (ScanScreenState) -> Unit,
@@ -264,10 +270,16 @@ private fun ScanMainContent(
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.GetContent(),
             onResult = { uri ->
-                uri?.let {
+                val request = inputOwner?.takeGalleryRequest()
+                if (uri != null) {
                     scope.launch {
+                        val canDeliver = if (inputOwner == null) {
+                            { true }
+                        } else {
+                            request?.awaitResultDelivery() ?: return@launch
+                        }
                         val result = convertImageUriToQrCode(context = context, uri = uri)
-                        onImageScan(result)
+                        if (canDeliver()) onImageScan(result, canDeliver)
                     }
                 }
             }
@@ -324,6 +336,7 @@ private fun ScanMainContent(
                         framePosition = framePosition,
                         isTorchOn = isTorchOn,
                         onScan = onScan,
+                        inputOwner = inputOwner,
                         permissionState = permissionState,
                         setScanState = setScanState,
                     )
@@ -367,7 +380,9 @@ private fun ScanMainContent(
                         painter = painterResource(R.drawable.ic_scan_gallery),
                         contentDescription = stringResource(id = R.string.gallery_content_description),
                         onClick = {
-                            galleryLauncher.launch("image/*")
+                            if (inputOwner == null || inputOwner.beginGalleryRequest()) {
+                                galleryLauncher.launch("image/*")
+                            }
                         }
                     )
 
@@ -527,7 +542,8 @@ fun ScanFrame(modifier: Modifier = Modifier) {
 fun ScanCameraView(
     framePosition: FramePosition,
     isTorchOn: Boolean,
-    onScan: (result: String) -> Unit,
+    onScan: (String, () -> Boolean) -> Unit,
+    inputOwner: ScannerInputOwner?,
     permissionState: PermissionState,
     setScanState: (ScanScreenState) -> Unit,
 ) {
@@ -607,14 +623,20 @@ fun ScanCameraView(
                     .testTag(ScanTag.CAMERA_VIEW)
         )
 
-        imageAnalysis
-            .qrCodeFlow(
-                framePosition = framePosition,
-            ).collectAsState(initial = null)
-            .value
-            ?.let {
-                onScan(it)
+        val cameraFrames = imageAnalysis.qrCodeFlow(framePosition)
+        val currentOnScan by rememberUpdatedState(onScan)
+        LaunchedEffect(cameraFrames, lifecycleOwner, inputOwner) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val canDeliver = if (inputOwner == null) {
+                    { true }
+                } else {
+                    inputOwner.awaitCameraDelivery()
+                }
+                cameraFrames.collect { text ->
+                    if (canDeliver()) currentOnScan(text, canDeliver)
+                }
             }
+        }
     }
 }
 
@@ -644,9 +666,7 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
                 )
             )
 
-            awaitClose {
-                // Nothing to close
-            }
+            awaitClose { clearAnalyzer() }
         }
     }
 }
@@ -662,8 +682,8 @@ private fun ScanPreview() =
             ScanView(
                 snackbarHostState = SnackbarHostState(),
                 onBack = {},
-                onScan = {},
-                onImageScan = {},
+                onScan = { _, _ -> },
+                onImageScan = { _, _ -> },
                 onOpenSettings = {},
                 onScanStateChange = {},
                 validationResult = ScanValidationState.INVALID,

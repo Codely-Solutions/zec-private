@@ -29915,8 +29915,17 @@ index 75b1e6866..8c16111b0 100644
 @@ -103,0 +152,2 @@ internal class RemoveVKAccountVM(
 +
 +    private fun isLeavingOrRemoving() = dismissed || dismissPending || isRemoving.value
+diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKPreviews.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKPreviews.kt
+index f71538a7e..7e92b2a9a 100644
+--- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKPreviews.kt
++++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKPreviews.kt
+@@ -16,2 +16,2 @@ private fun ScanPreviewContent(state: ScanVKState) =
+-        onScan = {},
+-        onImageScan = {},
++        onScan = { _, _ -> },
++        onImageScan = { _, _ -> },
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt
-index 51193fc1e..d972d4a04 100644
+index 51193fc1e..f4f525d73 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt
 @@ -18,0 +19 @@ import org.koin.androidx.compose.koinViewModel
@@ -29927,6 +29936,11 @@ index 51193fc1e..d972d4a04 100644
 @@ -23 +24 @@ internal fun ScanVKScreen() {
 -    val vm = koinViewModel<ScanVKVM>()
 +    val vm = koinViewModel<ScanVKVM> { parametersOf(sourceEntryId) }
+@@ -34,2 +35,2 @@ internal fun ScanVKScreen() {
+-        onScan = { vm.onScanned(it) },
+-        onImageScan = { vm.onImageScanned(it) },
++        onScan = { text, _ -> vm.onScanned(text) },
++        onImageScan = { image, _ -> vm.onImageScanned(image) },
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
 index 3fcfe6745..73737305c 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
@@ -53735,6 +53749,15 @@ index 896a30f10..bf9c596f8 100644
 -}
 \ No newline at end of file
 +}
+diff --git a/ui-integration-test/src/main/java/co/electriccoin/zcash/ui/integration/test/screen/scan/view/ScanViewTestSetup.kt b/ui-integration-test/src/main/java/co/electriccoin/zcash/ui/integration/test/screen/scan/view/ScanViewTestSetup.kt
+index 8edaa7860..6004224eb 100644
+--- a/ui-integration-test/src/main/java/co/electriccoin/zcash/ui/integration/test/screen/scan/view/ScanViewTestSetup.kt
++++ b/ui-integration-test/src/main/java/co/electriccoin/zcash/ui/integration/test/screen/scan/view/ScanViewTestSetup.kt
+@@ -54,2 +54,2 @@ class ScanViewTestSetup(
+-            onScan = {},
+-            onImageScan = {},
++            onScan = { _, _ -> },
++            onImageScan = { _, _ -> },
 diff --git a/ui-lib/build.gradle.kts b/ui-lib/build.gradle.kts
 index 717b3f997..0bc033082 100644
 --- a/ui-lib/build.gradle.kts
@@ -54233,6 +54256,15 @@ index c8cfacaf0..59a30300f 100644
 @@ -5 +5 @@ import androidx.compose.ui.test.assertIsDisplayed
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
+diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/scan/view/ScanViewBasicTestSetup.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/scan/view/ScanViewBasicTestSetup.kt
+index be5f48e2c..a09bd130c 100644
+--- a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/scan/view/ScanViewBasicTestSetup.kt
++++ b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/scan/view/ScanViewBasicTestSetup.kt
+@@ -38,2 +38,2 @@ class ScanViewBasicTestSetup(
+-            onScan = {},
+-            onImageScan = {},
++            onScan = { _, _ -> },
++            onImageScan = { _, _ -> },
 diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/send/integration/SendViewIntegrationTest.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/send/integration/SendViewIntegrationTest.kt
 index 038863236..16a00e0e3 100644
 --- a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/send/integration/SendViewIntegrationTest.kt
@@ -88316,7 +88348,7 @@ index 9a4ecd6d8..60fe0f026 100644
 -            onClick = ::onBack
 +            onClick = onClick
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt
-index d3630fb5f..4118dc38f 100644
+index d3630fb5f..17a498203 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt
 @@ -22 +22 @@ import org.koin.core.parameter.parametersOf
@@ -88325,24 +88357,41 @@ index d3630fb5f..4118dc38f 100644
 @@ -25 +25 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
 -    val vm = koinViewModel<ScanGiftCardVM> { parametersOf(args) }
 +    val vm = koinViewModel<ScanGiftCardVM> { parametersOf(args, sourceEntryId) }
+@@ -34,2 +34,3 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
+-        onScan = { vm.onScanned(it) },
+-        onImageScan = { vm.onImageScanned(it) },
++        onScan = { text, canDeliver -> vm.onScanned(text, canDeliver) },
++        onImageScan = { image, canDeliver -> vm.onImageScanned(image, canDeliver) },
++        inputOwner = vm.inputOwner,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVM.kt
-index 92e4fc544..c5784d26e 100644
+index 92e4fc544..d266538d5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVM.kt
-@@ -5,0 +6,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -5,0 +6,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.commitFrom
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.isAtEntry
-@@ -20 +23 @@ import kotlinx.coroutines.launch
+@@ -10,0 +15 @@ import co.electriccoin.zcash.ui.screen.scan.ImageToQrCodeResult
++import co.electriccoin.zcash.ui.screen.scan.ScannerInputOwner
+@@ -20 +25 @@ import kotlinx.coroutines.launch
 - * Every callback runs on the main thread without suspending, so they never interleave.
 + * The current scanner can admit one navigation while its delivery is pending.
-@@ -25,0 +29 @@ class ScanGiftCardVM(
+@@ -25,0 +31,2 @@ class ScanGiftCardVM(
++    appAccess: AppAccessSession,
 +    private val sourceEntryId: String? = null,
-@@ -39,0 +44,3 @@ class ScanGiftCardVM(
+@@ -26,0 +34,2 @@ class ScanGiftCardVM(
++    val inputOwner = sourceEntryId?.let { ScannerInputOwner(navigationRouter, appAccess, it) }
++
+@@ -39,0 +49,3 @@ class ScanGiftCardVM(
 +    private var isDelivering = false
 +    private val canAct get() =
 +        !hasBeenScannedSuccessfully && !isDelivering && navigationRouter.isAtEntry(sourceEntryId)
-@@ -48,2 +55,12 @@ class ScanGiftCardVM(
+@@ -41 +53,2 @@ class ScanGiftCardVM(
+-    fun onScanned(result: String) = viewModelScope.launch { handle(result) }
++    fun onScanned(result: String, canDeliver: () -> Boolean = { true }) =
++        viewModelScope.launch { handle(result, canDeliver) }
+@@ -48,2 +61,12 @@ class ScanGiftCardVM(
 -        if (hasBeenScannedSuccessfully) return
 -        navigationRouter.forward(PasteGiftCardLinkArgs)
 +        viewModelScope.launch {
@@ -88357,18 +88406,24 @@ index 92e4fc544..c5784d26e 100644
 +                }
 +            }
 +        }
-@@ -54 +71 @@ class ScanGiftCardVM(
+@@ -54 +77 @@ class ScanGiftCardVM(
 -            if (!hasBeenScannedSuccessfully) setValidation(ScanValidationState.INVALID)
 +            if (canAct) setValidation(ScanValidationState.INVALID)
-@@ -59 +76 @@ class ScanGiftCardVM(
+@@ -57 +80 @@ class ScanGiftCardVM(
+-    fun onImageScanned(result: ImageToQrCodeResult) =
++    fun onImageScanned(result: ImageToQrCodeResult, canDeliver: () -> Boolean = { true }) =
+@@ -59 +82 @@ class ScanGiftCardVM(
 -            if (hasBeenScannedSuccessfully) return@launch
-+            if (!canAct) return@launch
-@@ -67 +84,3 @@ class ScanGiftCardVM(
++            if (!canAct || !canDeliver()) return@launch
+@@ -61 +84 @@ class ScanGiftCardVM(
+-                is ImageToQrCodeResult.SingleCode -> handle(result.text)
++                is ImageToQrCodeResult.SingleCode -> handle(result.text, canDeliver)
+@@ -67 +90,3 @@ class ScanGiftCardVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
 +    }
-@@ -69,9 +88,2 @@ class ScanGiftCardVM(
+@@ -69,9 +94,2 @@ class ScanGiftCardVM(
 -    /**
 -     * Opens the redeem screen for [text] if it is a gift card link and no link was taken yet.
 -     *
@@ -88378,16 +88433,16 @@ index 92e4fc544..c5784d26e 100644
 -     */
 -    private fun handle(text: String) {
 -        if (hasBeenScannedSuccessfully) return
-+    private suspend fun handle(text: String) {
-+        if (!canAct) return
-@@ -79,3 +91,9 @@ class ScanGiftCardVM(
++    private suspend fun handle(text: String, canDeliver: () -> Boolean) {
++        if (!canAct || !canDeliver()) return
+@@ -79,3 +97,9 @@ class ScanGiftCardVM(
 -            hasBeenScannedSuccessfully = true
 -            setValidation(ScanValidationState.VALID)
 -            navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(text.trim())
 +            isDelivering = true
 +            try {
 +                hasBeenScannedSuccessfully =
-+                    navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(text.trim(), sourceEntryId)
++                    navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(text.trim(), sourceEntryId, canDeliver)
 +                val validation = if (hasBeenScannedSuccessfully) ScanValidationState.VALID else ScanValidationState.NONE
 +                setValidation(validation)
 +            } finally {
@@ -90382,7 +90437,7 @@ index 7db73b703..2698a3260 100644
 -                                title = stringRes(co.electriccoin.zcash.ui.R.string.send_feeSummary),
 +                                title = stringRes(co.electriccoin.zcash.ui.R.string.private_wallet_transaction_fee),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressScreen.kt
-index 2bea2d16f..9b3fbcfe4 100644
+index 2bea2d16f..210b47b6b 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressScreen.kt
 @@ -11,0 +12,4 @@ import co.electriccoin.zcash.ui.R
@@ -90406,6 +90461,11 @@ index 2bea2d16f..9b3fbcfe4 100644
 +        )
 +        return
 +    }
+@@ -30,2 +45,2 @@ fun ScanGenericAddressScreen(args: ScanGenericAddressArgs) {
+-        onScan = { vm.onScanned(it) },
+-        onImageScan = { vm.onImageScanned(it) },
++        onScan = { text, _ -> vm.onScanned(text) },
++        onImageScan = { image, _ -> vm.onImageScanned(image) },
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
 index 7cbe1420c..9a991bdb3 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanGenericAddressVM.kt
@@ -90494,8 +90554,89 @@ index 7cbe1420c..9a991bdb3 100644
 @@ -124 +139 @@ internal class ScanGenericAddressVM(
 -    fun onBack() = viewModelScope.launch { navigateToScanAddress.onScanCancelled(args) }
 +    fun onBack() = viewModelScope.launch { navigateToScanAddress.onScanCancelled(args, sourceEntryId) }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
+index b9bf8e78f..cf8a30bf2 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
+@@ -40,0 +41 @@ import androidx.compose.runtime.rememberCoroutineScope
++import androidx.compose.runtime.rememberUpdatedState
+@@ -69,0 +71 @@ import androidx.core.content.ContextCompat
++import androidx.lifecycle.Lifecycle
+@@ -70,0 +73 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
++import androidx.lifecycle.repeatOnLifecycle
+@@ -100,2 +103,2 @@ fun ScanView(
+-    onScan: (String) -> Unit,
+-    onImageScan: (ImageToQrCodeResult) -> Unit,
++    onScan: (String, () -> Boolean) -> Unit,
++    onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Unit,
+@@ -107,0 +111 @@ fun ScanView(
++    inputOwner: ScannerInputOwner? = null,
+@@ -150,0 +155 @@ fun ScanView(
++                inputOwner = inputOwner,
+@@ -211,2 +216,3 @@ private fun ScanMainContent(
+-    onScan: (String) -> Unit,
+-    onImageScan: (ImageToQrCodeResult) -> Unit,
++    onScan: (String, () -> Boolean) -> Unit,
++    onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Unit,
++    inputOwner: ScannerInputOwner?,
+@@ -267 +273,2 @@ private fun ScanMainContent(
+-                uri?.let {
++                val request = inputOwner?.takeGalleryRequest()
++                if (uri != null) {
+@@ -268,0 +276,5 @@ private fun ScanMainContent(
++                        val canDeliver = if (inputOwner == null) {
++                            { true }
++                        } else {
++                            request?.awaitResultDelivery() ?: return@launch
++                        }
+@@ -270 +282 @@ private fun ScanMainContent(
+-                        onImageScan(result)
++                        if (canDeliver()) onImageScan(result, canDeliver)
+@@ -326,0 +339 @@ private fun ScanMainContent(
++                        inputOwner = inputOwner,
+@@ -370 +383,3 @@ private fun ScanMainContent(
+-                            galleryLauncher.launch("image/*")
++                            if (inputOwner == null || inputOwner.beginGalleryRequest()) {
++                                galleryLauncher.launch("image/*")
++                            }
+@@ -530 +545,2 @@ fun ScanCameraView(
+-    onScan: (result: String) -> Unit,
++    onScan: (String, () -> Boolean) -> Unit,
++    inputOwner: ScannerInputOwner?,
+@@ -610,7 +626,12 @@ fun ScanCameraView(
+-        imageAnalysis
+-            .qrCodeFlow(
+-                framePosition = framePosition,
+-            ).collectAsState(initial = null)
+-            .value
+-            ?.let {
+-                onScan(it)
++        val cameraFrames = imageAnalysis.qrCodeFlow(framePosition)
++        val currentOnScan by rememberUpdatedState(onScan)
++        LaunchedEffect(cameraFrames, lifecycleOwner, inputOwner) {
++            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
++                val canDeliver = if (inputOwner == null) {
++                    { true }
++                } else {
++                    inputOwner.awaitCameraDelivery()
++                }
++                cameraFrames.collect { text ->
++                    if (canDeliver()) currentOnScan(text, canDeliver)
++                }
+@@ -617,0 +639 @@ fun ScanCameraView(
++        }
+@@ -647,3 +669 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+-            awaitClose {
+-                // Nothing to close
+-            }
++            awaitClose { clearAnalyzer() }
+@@ -665,2 +685,2 @@ private fun ScanPreview() =
+-                onScan = {},
+-                onImageScan = {},
++                onScan = { _, _ -> },
++                onImageScan = { _, _ -> },
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt
-index aaaf70d12..be7967e63 100644
+index aaaf70d12..d99bd65dd 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt
 @@ -9,0 +10 @@ import androidx.compose.ui.platform.LocalContext
@@ -90524,9 +90665,18 @@ index aaaf70d12..be7967e63 100644
 @@ -35 +48 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
 -        navigationRouter.back()
 +        onBack()
-@@ -46 +59 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
+@@ -46,3 +59,3 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
 -            onBack = { navigationRouter.back() },
+-            onScan = {
+-                viewModel.onScanned(it)
 +            onBack = onBack,
++            onScan = { text, _ ->
++                viewModel.onScanned(text)
+@@ -50,2 +63,2 @@ internal fun ScanZashiAddressScreen(args: ScanArgs) {
+-            onImageScan = {
+-                viewModel.onImageScanned(it)
++            onImageScan = { image, _ ->
++                viewModel.onImageScanned(image)
 @@ -75 +88,2 @@ data class ScanArgs(
 -    val isScanZip321Enabled: Boolean = true
 +    val isScanZip321Enabled: Boolean = true,
@@ -90630,6 +90780,77 @@ index 3ce660e34..e2ce4cba3 100644
 @@ -122 +135 @@ internal class ScanZashiAddressVM(
 -                if (!hasBeenScannedSuccessfully) {
 +                if (acceptsScan) {
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwner.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwner.kt
+new file mode 100644
+index 000000000..89ef33123
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwner.kt
+@@ -0,0 +1,65 @@
++package co.electriccoin.zcash.ui.screen.scan
++
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
++import co.electriccoin.zcash.ui.captureWalletScreenAction
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.isAtActivation
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.filterNotNull
++import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.flowOf
++
++/** The wallet screen and unlock grant that originated a scanner input. */
++class ScannerInputOwner(
++    private val navigationRouter: NavigationRouter,
++    private val appAccess: AppAccessSession,
++    private val sourceEntryId: String,
++) {
++    private var galleryRequest: GalleryScanRequest? = null
++
++    fun captureForegroundAction(): (() -> Boolean)? =
++        navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess)
++
++    internal suspend fun awaitCameraDelivery(): () -> Boolean =
++        combine(navigationRouter.activeEntry, appAccess.grantChanges()) { _, _ ->
++            captureForegroundAction()
++        }.filterNotNull().first()
++
++    internal fun beginGalleryRequest(): Boolean {
++        val visit = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
++        val admits = appAccess.captureCurrentGrant()
++        if (galleryRequest != null || visit == null || !admits()) return false
++        galleryRequest = GalleryScanRequest(navigationRouter, appAccess, visit, admits)
++        return true
++    }
++
++    internal fun takeGalleryRequest(): GalleryScanRequest? =
++        galleryRequest.also { galleryRequest = null }
++}
++
++/** Allows the picker to pause the host and keeps its result with the same route and app grant. */
++internal class GalleryScanRequest(
++    private val navigationRouter: NavigationRouter,
++    private val appAccess: AppAccessSession,
++    private val visit: ActiveNavigationEntry,
++    private val admits: () -> Boolean,
++) {
++    suspend fun awaitResultDelivery(): (() -> Boolean)? {
++        val resumed = navigationRouter.awaitForegroundAfterAuthentication(
++            sourceEntryId = visit.id,
++            appForeground = flowOf(true),
++            authorizationChanges = appAccess.grantChanges(),
++            isAllowed = admits,
++            expectedVisit = visit,
++        )
++        if (!resumed) return null
++        val foreground = navigationRouter.activeEntry.value?.takeIf {
++            it.id == visit.id && it.routeActivation == visit.routeActivation && it.hostResumed
++        }
++        return foreground?.let { owner ->
++            { admits() && navigationRouter.isAtActivation(owner, continuousForeground = true) }
++        }
++    }
++}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt
 index fc595044a..e8b152868 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt
@@ -144818,11 +145039,35 @@ index 1dec990ab..9daceacfe 100644
 +    ) = GetGiftCardDestinationAddressUseCase(provider, appAccess, walletAccess, WalletTransportAccess())
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt
-index 4ff11b7a6..68c8ad360 100644
+index 4ff11b7a6..3299e4cc6 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt
-@@ -116,0 +117 @@ class ScanGiftCardVMTest {
+@@ -3,0 +4 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
+@@ -116,0 +118 @@ class ScanGiftCardVMTest {
 +            advanceUntilIdle()
+@@ -206,0 +209,17 @@ class ScanGiftCardVMTest {
++    @Test
++    fun decodedGiftFromAReplacedInputVisitDoesNotOpenRedemption() =
++        runTest(dispatcher) {
++            val env = Env()
++            var ownsResult = true
++            env.vm.onImageScanned(ImageToQrCodeResult.SingleCode(LINK)) { ownsResult }
++            ownsResult = false
++            advanceUntilIdle()
++
++            assertTrue(env.router.redeemReplacingGiftCardScan().isEmpty())
++            assertEquals(ScanValidationState.NONE, env.vm.state.value.validation)
++
++            env.vm.onImageScanned(ImageToQrCodeResult.SingleCode(LINK))
++            advanceUntilIdle()
++            assertEquals(1, env.router.redeemReplacingGiftCardScan().size)
++        }
++
+@@ -216 +235,2 @@ class ScanGiftCardVMTest {
+-                navigationRouter = router
++                navigationRouter = router,
++                appAccess = AppAccessSession().apply { unlock() },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt
 index fcda335bd..332a81980 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt
@@ -147810,6 +148055,106 @@ index f2c1fe099..788056a4a 100644
 +                    navigationRouter = router,
 @@ -95,0 +97 @@ class ScanGiftCardLinkTest {
 +                    navigationRouter = router,
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwnerTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwnerTest.kt
+new file mode 100644
+index 000000000..1dd72c741
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwnerTest.kt
+@@ -0,0 +1,94 @@
++package co.electriccoin.zcash.ui.screen.scan
++
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.async
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlin.test.Test
++import kotlin.test.assertFalse
++import kotlin.test.assertNotNull
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class ScannerInputOwnerTest {
++    @Test
++    fun pickerResultBeforeResumeWaitsForTheOriginalVisitAndExpiresDuringDecode() = runTest {
++        val fixture = Fixture()
++        assertTrue(fixture.owner.beginGalleryRequest())
++        assertFalse(fixture.owner.beginGalleryRequest())
++        val request = assertNotNull(fixture.owner.takeGalleryRequest())
++        assertNull(fixture.owner.takeGalleryRequest())
++        fixture.setVisit(resumed = false, activation = 2)
++
++        val delivery = async { request.awaitResultDelivery() }
++        runCurrent()
++        assertFalse(delivery.isCompleted)
++
++        fixture.setVisit(resumed = true, activation = 3)
++        val canDeliver = assertNotNull(delivery.await())
++        assertTrue(canDeliver())
++
++        fixture.setVisit(resumed = false, activation = 4)
++        fixture.setVisit(resumed = true, activation = 5)
++        assertFalse(canDeliver())
++    }
++
++    @Test
++    fun pickerCannotUseANewerGrantOrAnotherVisitOfTheSameEntry() = runTest {
++        val fixture = Fixture()
++        assertTrue(fixture.owner.beginGalleryRequest())
++        val beforeLock = assertNotNull(fixture.owner.takeGalleryRequest())
++        fixture.appAccess.lock()
++        fixture.appAccess.unlock()
++        assertNull(beforeLock.awaitResultDelivery())
++
++        assertTrue(fixture.owner.beginGalleryRequest())
++        fixture.setVisit(resumed = true, activation = 3, visit = 2)
++        val beforeRouteChange = assertNotNull(fixture.owner.takeGalleryRequest())
++        assertNull(beforeRouteChange.awaitResultDelivery())
++        assertTrue(fixture.owner.beginGalleryRequest())
++        val fresh = assertNotNull(fixture.owner.takeGalleryRequest())
++        val canDeliver = assertNotNull(fresh.awaitResultDelivery())
++        assertTrue(canDeliver())
++    }
++
++    @Test
++    fun aForegroundFrameCannotBeReusedAfterResumingTheSameEntry() {
++        val fixture = Fixture()
++        val beforePause = assertNotNull(fixture.owner.captureForegroundAction())
++        fixture.setVisit(resumed = false, activation = 2)
++        assertNull(fixture.owner.captureForegroundAction())
++        fixture.setVisit(resumed = true, activation = 3)
++        assertFalse(beforePause())
++        assertTrue(assertNotNull(fixture.owner.captureForegroundAction())())
++    }
++
++    private class Fixture {
++        private val entry = MutableStateFlow<ActiveNavigationEntry?>(scannerEntry(true, 1, 1))
++        val appAccess = AppAccessSession().apply { unlock() }
++        private val router = mockk<NavigationRouter> {
++            every { activeEntry } returns entry
++        }
++        val owner = ScannerInputOwner(router, appAccess, "scan")
++
++        fun setVisit(resumed: Boolean, activation: Long, visit: Long = 1) {
++            entry.value = scannerEntry(resumed, activation, visit)
++        }
++
++        private fun scannerEntry(resumed: Boolean, activation: Long, visit: Long) =
++            ActiveNavigationEntry(
++                id = "scan",
++                route = null,
++                hostResumed = resumed,
++                routeActivation = visit,
++                foregroundActivation = activation,
++            )
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/KeystoneDebugInboxTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/KeystoneDebugInboxTest.kt
 new file mode 100644
 index 000000000..4f589da46
