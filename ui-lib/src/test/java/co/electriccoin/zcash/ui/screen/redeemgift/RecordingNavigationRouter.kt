@@ -75,6 +75,7 @@ internal class RecordingNavigationRouter : NavigationRouter {
             val destination = if (allowed) command.buildCommand() else null
             when (destination) {
                 NavigationCommand.Back -> back()
+                is NavigationCommand.Replace -> replacedRoutes.addAll(destination.routes)
                 NavigationCommand.BackToRoot -> backToRoot()
                 null -> Unit
                 else -> error("Unexpected gift navigation destination")

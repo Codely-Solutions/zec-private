@@ -75873,7 +75873,7 @@ index 76c590a49..abe5f332b 100644
 +private const val QUOTE_ACCOUNT_CHANGED = "The wallet account for this quote changed. Request a new quote."
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RescanQrUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RescanQrUseCase.kt
-index 9f65dca2d..0f33b340d 100644
+index 9f65dca2d..059e4bb75 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RescanQrUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/RescanQrUseCase.kt
 @@ -4 +4,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -75885,14 +75885,18 @@ index 9f65dca2d..0f33b340d 100644
 @@ -9 +12 @@ class RescanQrUseCase(
 -    private val persistableWalletProvider: PersistableWalletProvider,
 +    private val walletRepository: WalletRepository,
-@@ -12,5 +15,7 @@ class RescanQrUseCase(
+@@ -12,5 +15,11 @@ class RescanQrUseCase(
 -    suspend operator fun invoke() {
 -        if (persistableWalletProvider.getPersistableWallet() != null) {
 -            navigationRouter.replace(ScanArgs(flow = ScanFlow.HOMEPAGE))
 -        } else {
 -            navigationRouter.back()
-+    suspend operator fun invoke(sourceEntryId: String, walletRoutesAllowed: Boolean) {
-+        navigationRouter.commitFrom(sourceEntryId) {
++    suspend operator fun invoke(
++        sourceEntryId: String,
++        walletRoutesAllowed: Boolean,
++        canAct: () -> Boolean = { true },
++    ) {
++        navigationRouter.commitFrom(sourceEntryId, canAct) {
 +            if (walletRoutesAllowed && walletRepository.secretState.value == SecretState.READY) {
 +                NavigationCommand.Replace(listOf(ScanArgs(ScanFlow.HOMEPAGE)))
 +            } else {
@@ -91096,24 +91100,54 @@ index fc595044a..e8b152868 100644
 +fun AndroidThirdPartyScan(sourceEntryId: String, walletRoutesAllowed: Boolean) {
 +    val vm = koinViewModel<ThirdPartyScanViewModel> { parametersOf(sourceEntryId, walletRoutesAllowed) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/ThirdPartyScanViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/ThirdPartyScanViewModel.kt
-index 163e29c1e..d9b91c196 100644
+index 163e29c1e..7a30206bb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/ThirdPartyScanViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/ThirdPartyScanViewModel.kt
-@@ -5,0 +6,2 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.NavigationCommand
+@@ -5,0 +7,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureWalletScreenAction
 +import co.electriccoin.zcash.ui.commitFrom
-@@ -13 +15,3 @@ class ThirdPartyScanViewModel(
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.model.stateIn
+@@ -7,2 +12,2 @@ import co.electriccoin.zcash.ui.common.usecase.RescanQrUseCase
+-import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.asStateFlow
++import co.electriccoin.zcash.ui.walletScreenActionChanges
++import kotlinx.coroutines.flow.map
+@@ -13 +18,4 @@ class ThirdPartyScanViewModel(
 -    private val navigationRouter: NavigationRouter
 +    private val navigationRouter: NavigationRouter,
++    private val appAccess: AppAccessSession,
 +    private val sourceEntryId: String,
 +    private val walletRoutesAllowed: Boolean,
-@@ -23 +27 @@ class ThirdPartyScanViewModel(
+@@ -15,7 +23,3 @@ class ThirdPartyScanViewModel(
+-    val state =
+-        MutableStateFlow(
+-            ThirdPartyScanState(
+-                onScanClick = ::onScanClick,
+-                onBack = ::onBack
+-            )
+-        ).asStateFlow()
++    val state = navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess)
++        .map { captureState() }
++        .stateIn(viewModel = this, initialValue = captureState())
+@@ -23,3 +27,13 @@ class ThirdPartyScanViewModel(
 -    private fun onScanClick() = viewModelScope.launch { rescanQr() }
-+    private fun onScanClick() = viewModelScope.launch { rescanQr(sourceEntryId, walletRoutesAllowed) }
-@@ -25 +29,3 @@ class ThirdPartyScanViewModel(
+-
 -    private fun onBack() = navigationRouter.back()
-+    private fun onBack() {
-+        viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
++    private fun captureState(): ThirdPartyScanState {
++        val canAct = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: { false }
++        return ThirdPartyScanState(
++            onScanClick = {
++                if (canAct()) viewModelScope.launch { rescanQr(sourceEntryId, walletRoutesAllowed, canAct) }
++            },
++            onBack = {
++                if (canAct()) viewModelScope.launch {
++                    navigationRouter.commitFrom(sourceEntryId, canAct) { NavigationCommand.Back }
++                }
++            },
++        )
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scankeystone/AndroidScanKeystonePCZTRequest.kt
 index 4eda11997..aaa063845 100644
@@ -144922,7 +144956,7 @@ index 461fb8fbb..a16681c3d 100644
 +        restored.restoreExternalScans(saved)
 +        assertTrue(restored.changes.value.isEmpty())
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RecordingNavigationRouter.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RecordingNavigationRouter.kt
-index 76392f8c2..d2a8a4746 100644
+index 76392f8c2..d9e33dd45 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RecordingNavigationRouter.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/RecordingNavigationRouter.kt
 @@ -3,0 +4 @@ import androidx.navigation.NavBackStackEntry
@@ -144937,7 +144971,7 @@ index 76392f8c2..d2a8a4746 100644
 +    var deferOwnedDelivery = false
 +    private val ownedCommands = mutableListOf<NavigationCommand.ForEntry>()
 +
-@@ -54 +62,23 @@ internal class RecordingNavigationRouter : NavigationRouter {
+@@ -54 +62,24 @@ internal class RecordingNavigationRouter : NavigationRouter {
 -    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
 +    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
 +        val id = activeEntry.value?.id ?: return
@@ -144955,6 +144989,7 @@ index 76392f8c2..d2a8a4746 100644
 +            val destination = if (allowed) command.buildCommand() else null
 +            when (destination) {
 +                NavigationCommand.Back -> back()
++                is NavigationCommand.Replace -> replacedRoutes.addAll(destination.routes)
 +                NavigationCommand.BackToRoot -> backToRoot()
 +                null -> Unit
 +                else -> error("Unexpected gift navigation destination")
@@ -148621,6 +148656,101 @@ index 000000000..dc0799a08
 +                routeActivation = visit,
 +                foregroundActivation = activation,
 +            )
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ThirdPartyScanOwnershipTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ThirdPartyScanOwnershipTest.kt
+new file mode 100644
+index 000000000..02cb3bdc3
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ThirdPartyScanOwnershipTest.kt
+@@ -0,0 +1,89 @@
++package co.electriccoin.zcash.ui.screen.scan
++
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.repository.WalletRepository
++import co.electriccoin.zcash.ui.common.usecase.RescanQrUseCase
++import co.electriccoin.zcash.ui.common.viewmodel.SecretState
++import co.electriccoin.zcash.ui.screen.redeemgift.RecordingNavigationRouter
++import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScanViewModel
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.TestScope
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class ThirdPartyScanOwnershipTest {
++    private val dispatcher = StandardTestDispatcher()
++    private val router = RecordingNavigationRouter()
++    private val access = AppAccessSession().apply { unlock() }
++    private val wallet = mockk<WalletRepository> {
++        every { secretState } returns MutableStateFlow(SecretState.READY)
++    }
++
++    @BeforeTest
++    fun prepare() {
++        Dispatchers.setMain(dispatcher)
++        router.activeEntry.value = ActiveNavigationEntry(ENTRY, null, hostResumed = true)
++    }
++
++    @AfterTest
++    fun reset() = Dispatchers.resetMain()
++
++    @Test
++    fun savedActionsExpireAfterRelockAndReactivation() = runTest(dispatcher) {
++        val vm = render(walletRoutesAllowed = true)
++        val original = vm.state.value
++        router.deferOwnedDelivery = true
++        original.onScanClick()
++        runCurrent()
++        access.lock()
++        access.unlock()
++        router.activeEntry.value = router.activeEntry.value?.copy(foregroundActivation = 2)
++        runCurrent()
++
++        router.deliverOwnedCommands()
++        original.onBack()
++        runCurrent()
++        assertTrue(router.replacedRoutes.isEmpty())
++        assertEquals(0, router.backCount)
++
++        router.deferOwnedDelivery = false
++        vm.state.value.onScanClick()
++        runCurrent()
++        assertEquals(listOf<Any>(ScanArgs(ScanFlow.HOMEPAGE)), router.replacedRoutes)
++    }
++
++    @Test
++    fun theFreshOnboardingActionReturnsToThePreviousScreen() = runTest(dispatcher) {
++        val vm = render(walletRoutesAllowed = false)
++        vm.state.value.onScanClick()
++        runCurrent()
++        assertEquals(1, router.backCount)
++        assertTrue(router.replacedRoutes.isEmpty())
++    }
++
++    private fun TestScope.render(walletRoutesAllowed: Boolean): ThirdPartyScanViewModel {
++        val vm = ThirdPartyScanViewModel(RescanQrUseCase(wallet, router), router, access, ENTRY, walletRoutesAllowed)
++        backgroundScope.launch { vm.state.collect {} }
++        runCurrent()
++        return vm
++    }
++
++    private companion object {
++        const val ENTRY = "external-qr"
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/KeystoneDebugInboxTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scankeystone/e2e/KeystoneDebugInboxTest.kt

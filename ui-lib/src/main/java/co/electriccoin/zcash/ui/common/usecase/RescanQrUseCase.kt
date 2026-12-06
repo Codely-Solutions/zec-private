@@ -12,8 +12,12 @@ class RescanQrUseCase(
     private val walletRepository: WalletRepository,
     private val navigationRouter: NavigationRouter
 ) {
-    suspend operator fun invoke(sourceEntryId: String, walletRoutesAllowed: Boolean) {
-        navigationRouter.commitFrom(sourceEntryId) {
+    suspend operator fun invoke(
+        sourceEntryId: String,
+        walletRoutesAllowed: Boolean,
+        canAct: () -> Boolean = { true },
+    ) {
+        navigationRouter.commitFrom(sourceEntryId, canAct) {
             if (walletRoutesAllowed && walletRepository.secretState.value == SecretState.READY) {
                 NavigationCommand.Replace(listOf(ScanArgs(ScanFlow.HOMEPAGE)))
             } else {
