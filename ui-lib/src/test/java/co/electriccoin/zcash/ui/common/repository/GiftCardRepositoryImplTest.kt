@@ -118,7 +118,11 @@ class GiftCardRepositoryImplTest {
             assertEquals(first.latest(), second.latest())
 
             repository.dismiss(secondId)
+            runCurrent()
             assertEquals(listOf(GiftCardHandle("fixture-2"), GiftCardHandle("fixture-1")), dataSource.closed)
+            val unavailable = GiftCardPhase.Failed(GiftCardFailure.LINK_UNAVAILABLE)
+            assertEquals(unavailable, first.latest().phase)
+            assertEquals(unavailable, second.latest().phase)
             first.job.cancel()
             second.job.cancel()
         }
@@ -146,6 +150,34 @@ class GiftCardRepositoryImplTest {
             assertIs<GiftCardPhase.Ready>(again.latest().phase)
             again.job.cancel()
         }
+
+    @Test
+    fun aSharedCheckCannotRestoreTheActionAfterDismiss() = runTest {
+        dataSource.statuses = listOf(pendingStatus(), GiftCardSummaryFixture.readyStatus())
+        val repository = repository()
+        val firstId = store.stash(LINK)
+        val first = observe(repository.observeSession(firstId))
+        runCurrent()
+        val secondId = store.stash(LINK)
+        val second = observe(repository.observeSession(secondId))
+        runCurrent()
+
+        val check = CompletableDeferred<Unit>()
+        dataSource.checkGate = check
+        repository.checkAgain(firstId)
+        runCurrent()
+        assertEquals(2, dataSource.checkCount)
+
+        repository.dismiss(secondId)
+        check.complete(Unit)
+        runCurrent()
+
+        val unavailable = GiftCardPhase.Failed(GiftCardFailure.LINK_UNAVAILABLE)
+        assertEquals(unavailable, first.latest().phase)
+        assertEquals(unavailable, second.latest().phase)
+        first.job.cancel()
+        second.job.cancel()
+    }
 
     @Test
     fun aFailingQuietRecheckKeepsTheCardPending() =

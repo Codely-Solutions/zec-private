@@ -2376,7 +2376,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..b83afae36 100644
+index ec56161b5..590182633 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -25381,6 +25381,26 @@ index a74efab27..000000000
 -}
 -
 -private const val DEFAULT_BALANCE = .0
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt
+index f1a3fd737..b2dd465f2 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepository.kt
+@@ -229 +229 @@ class GiftCardRepositoryImpl(
+-            closeLocked(session)
++            closeLocked(session, notifySharedObservers = true)
+@@ -271 +271,4 @@ class GiftCardRepositoryImpl(
+-        session.update { it.copy(phase = GiftCardPhase.Checking) }
++        synchronized(lock) {
++            if (session.isClosed) return
++            session.update { it.copy(phase = GiftCardPhase.Checking) }
++        }
+@@ -566 +569 @@ class GiftCardRepositoryImpl(
+-    private fun closeLocked(session: Session) {
++    private fun closeLocked(session: Session, notifySharedObservers: Boolean = false) {
+@@ -568,0 +572,3 @@ class GiftCardRepositoryImpl(
++        if (notifySharedObservers && session.linkIds.size > 1) {
++            session.update { if (it.phase.isFinal()) it else it.copy(phase = LINK_UNAVAILABLE) }
++        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
 index f9a562c53..2bd72c4d9 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/KeystoneProposalRepository.kt
@@ -41305,6 +41325,45 @@ index 000000000..21d86540f
 +        verify(exactly = 7) { toast.show() }
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt
+index 5eaa9d009..7edd56e45 100644
+--- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/GiftCardRepositoryImplTest.kt
+@@ -120,0 +121 @@ class GiftCardRepositoryImplTest {
++            runCurrent()
+@@ -121,0 +123,3 @@ class GiftCardRepositoryImplTest {
++            val unavailable = GiftCardPhase.Failed(GiftCardFailure.LINK_UNAVAILABLE)
++            assertEquals(unavailable, first.latest().phase)
++            assertEquals(unavailable, second.latest().phase)
+@@ -149,0 +154,28 @@ class GiftCardRepositoryImplTest {
++    @Test
++    fun aSharedCheckCannotRestoreTheActionAfterDismiss() = runTest {
++        dataSource.statuses = listOf(pendingStatus(), GiftCardSummaryFixture.readyStatus())
++        val repository = repository()
++        val firstId = store.stash(LINK)
++        val first = observe(repository.observeSession(firstId))
++        runCurrent()
++        val secondId = store.stash(LINK)
++        val second = observe(repository.observeSession(secondId))
++        runCurrent()
++
++        val check = CompletableDeferred<Unit>()
++        dataSource.checkGate = check
++        repository.checkAgain(firstId)
++        runCurrent()
++        assertEquals(2, dataSource.checkCount)
++
++        repository.dismiss(secondId)
++        check.complete(Unit)
++        runCurrent()
++
++        val unavailable = GiftCardPhase.Failed(GiftCardFailure.LINK_UNAVAILABLE)
++        assertEquals(unavailable, first.latest().phase)
++        assertEquals(unavailable, second.latest().phase)
++        first.job.cancel()
++        second.job.cancel()
++    }
++
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapQuoteLifecycleTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/repository/SwapQuoteLifecycleTest.kt
 new file mode 100644
 index 000000000..6accdfc61

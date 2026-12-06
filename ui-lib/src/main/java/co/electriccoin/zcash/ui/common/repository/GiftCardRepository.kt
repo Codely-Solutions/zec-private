@@ -226,7 +226,7 @@ class GiftCardRepositoryImpl(
         synchronized(lock) {
             val session = links[linkId]?.value ?: return
             if (session.redeemJob?.isActive == true) return
-            closeLocked(session)
+            closeLocked(session, notifySharedObservers = true)
         }
     }
 
@@ -268,7 +268,10 @@ class GiftCardRepositoryImpl(
      * Parses the session's link if that has not succeeded yet, then checks the card.
      */
     private suspend fun start(session: Session) {
-        session.update { it.copy(phase = GiftCardPhase.Checking) }
+        synchronized(lock) {
+            if (session.isClosed) return
+            session.update { it.copy(phase = GiftCardPhase.Checking) }
+        }
         if (session.handle != null || parse(session)) check(session, isQuiet = false)
     }
 
@@ -563,9 +566,12 @@ class GiftCardRepositoryImpl(
     /**
      * Ends [session] and removes all of its link ids. Call with [lock] held.
      */
-    private fun closeLocked(session: Session) {
+    private fun closeLocked(session: Session, notifySharedObservers: Boolean = false) {
         closeCardLocked(session)
         session.idleJob?.cancel()
+        if (notifySharedObservers && session.linkIds.size > 1) {
+            session.update { if (it.phase.isFinal()) it else it.copy(phase = LINK_UNAVAILABLE) }
+        }
         forgetLocked(session)
     }
 

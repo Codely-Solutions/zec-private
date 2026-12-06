@@ -131,5 +131,8 @@
   ],
   "v3.19.0-private.42": [
     "Exclude wallet fees from earlier outgoing transactions when showing an incoming swap total and comparing its rate with the market."
+  ],
+  "v3.19.0-private.43": [
+    "If two screens show the same gift card, closing one updates the other so it asks you to open the card again."
   ]
 }
