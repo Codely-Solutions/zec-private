@@ -65622,7 +65622,7 @@ index 000000000..7100f0972
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletTransportAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletTransportAccess.kt
 new file mode 100644
-index 000000000..45d010c75
+index 000000000..1e41fa3e3
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/WalletTransportAccess.kt
 @@ -0,0 +1,160 @@
@@ -65639,7 +65639,6 @@ index 000000000..45d010c75
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.first
-+import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.selects.select
 +import kotlinx.coroutines.sync.Mutex
@@ -65656,8 +65655,9 @@ index 000000000..45d010c75
 +    private val endpointWrite = Mutex()
 +    private val activeOperations = MutableStateFlow(0)
 +    private val retired = MutableStateFlow<WeakReference<Synchronizer>?>(null)
++    private val admissionOpen = MutableStateFlow(false)
 +    private val admissionClosed = combine(
-+        transportGate?.inputSuspension ?: flowOf(false), resetProgress?.isPending ?: flowOf(false),
++        transportGate?.inputSuspension ?: admissionOpen, resetProgress?.isPending ?: admissionOpen,
 +    ) { suspended, resetPending -> suspended || resetPending }
 +    internal val authorityChanges = combine(retired, admissionClosed) { _, _ -> Unit }
 +

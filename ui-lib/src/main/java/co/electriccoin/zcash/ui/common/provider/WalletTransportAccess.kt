@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
@@ -28,8 +27,9 @@ class WalletTransportAccess(
     private val endpointWrite = Mutex()
     private val activeOperations = MutableStateFlow(0)
     private val retired = MutableStateFlow<WeakReference<Synchronizer>?>(null)
+    private val admissionOpen = MutableStateFlow(false)
     private val admissionClosed = combine(
-        transportGate?.inputSuspension ?: flowOf(false), resetProgress?.isPending ?: flowOf(false),
+        transportGate?.inputSuspension ?: admissionOpen, resetProgress?.isPending ?: admissionOpen,
     ) { suspended, resetPending -> suspended || resetPending }
     internal val authorityChanges = combine(retired, admissionClosed) { _, _ -> Unit }
 
