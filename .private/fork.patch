@@ -79003,7 +79003,7 @@ index 9e30ea23f..8d19fc756 100644
 - */
 +/** The wallet sections, in display order. */
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
-index cf6e70098..bb4459f0c 100644
+index cf6e70098..04aa98648 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 @@ -6,0 +7,3 @@ import cash.z.ecc.android.sdk.model.AccountUuid
@@ -79030,39 +79030,36 @@ index cf6e70098..bb4459f0c 100644
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.SharingStarted
-@@ -24,0 +41 @@ import kotlinx.coroutines.flow.StateFlow
-+import kotlinx.coroutines.flow.asStateFlow
-@@ -25,0 +43,4 @@ import kotlinx.coroutines.flow.combine
+@@ -25,0 +42,4 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.merge
 +import kotlinx.coroutines.job
-@@ -26,0 +48,3 @@ import kotlinx.coroutines.launch
+@@ -26,0 +47,3 @@ import kotlinx.coroutines.launch
 +import java.io.IOException
 +import co.electriccoin.zcash.ui.R as UiR
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -34,0 +59,3 @@ class AccountListVM(
+@@ -34,0 +58,3 @@ class AccountListVM(
 +    private val appAccess: AppAccessSession,
 +    private val walletAccess: WalletWriteAccess,
 +    private val sourceEntryId: String? = null,
-@@ -35,0 +63,4 @@ class AccountListVM(
+@@ -35,0 +62,4 @@ class AccountListVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
-@@ -37,4 +68,2 @@ class AccountListVM(
+@@ -37,4 +67,2 @@ class AccountListVM(
 -     * One row callback per account, kept across emissions so an unchanged row's state stays equal
 -     * and the row skips recomposition on every balance update. A callback carries only the account's
 -     * UUID and resolves the account itself when it runs. Each emission drops the callbacks of
 -     * accounts that are gone. Touched on the main thread only.
 +     * Keep stable row callbacks across balance updates within one unlocked foreground visit.
 +     * A callback resolves the current account by UUID when it runs. A new visit gets new callbacks.
-@@ -41,0 +71 @@ class AccountListVM(
+@@ -41,0 +70 @@ class AccountListVM(
 +    private var renderedOwner: ActionOwner? = null
-@@ -43,0 +74,12 @@ class AccountListVM(
+@@ -43,0 +73,16 @@ class AccountListVM(
 +    private var selectionJob: Job? = null
-+    private val mutableSelectionError = MutableStateFlow<AlertDialogState?>(null)
-+    val selectionError = mutableSelectionError.asStateFlow()
++    private val selectionFailure = MutableStateFlow<SelectionFailure?>(null)
 +    private val currentOwner: ActionOwner
 +        get() = ActionOwner(
 +            visit = sourceEntryId?.let { id -> navigationRouter.activeEntry.value?.takeIf { it.id == id } },
@@ -79072,7 +79069,12 @@ index cf6e70098..bb4459f0c 100644
 +
 +    private val ownership = merge(navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess),
 +        walletAccess.admissionChanges).map { currentOwner }.distinctUntilChanged()
-@@ -46,2 +88,9 @@ class AccountListVM(
++
++    val selectionError: StateFlow<AlertDialogState?> = combine(selectionFailure, ownership) { failure, owner ->
++        failure?.takeIf { it.owner.permits(continuousForeground = false) && owner.permits() }
++            ?.let { renderSelectionError(it, owner) }
++    }.stateIn(viewModel = this, initialValue = null, started = SharingStarted.Eagerly)
+@@ -46,2 +91,9 @@ class AccountListVM(
 -        combine(getWalletAccounts.observe(), observeAccountIcon.observeAll(), ::createState)
 -            .stateIn(viewModel = this, initialValue = createState(null, emptyMap()))
 +        combine(getWalletAccounts.observe(), observeAccountIcon.observeAll(), ownership, ::createState)
@@ -79084,14 +79086,13 @@ index cf6e70098..bb4459f0c 100644
 +                    replayExpirationMillis = 0,
 +                ),
 +            )
-@@ -51,0 +101 @@ class AccountListVM(
+@@ -51,0 +104 @@ class AccountListVM(
 +        owner: ActionOwner,
-@@ -53 +103,11 @@ class AccountListVM(
+@@ -53 +106,10 @@ class AccountListVM(
 -        accounts?.let(::forgetRemovedAccounts)
 +        if (renderedOwner != owner) {
 +            onAccountClicks.clear()
 +            onOptionsClicks.clear()
-+            mutableSelectionError.value = null
 +            renderedOwner = owner
 +        }
 +        accounts?.let { current ->
@@ -79099,10 +79100,10 @@ index cf6e70098..bb4459f0c 100644
 +            onAccountClicks.keys.retainAll(ids)
 +            onOptionsClicks.keys.retainAll(ids)
 +        }
-@@ -55 +115 @@ class AccountListVM(
+@@ -55 +117 @@ class AccountListVM(
 -            entries = accounts?.map { toEntry(it, observeAccountIcon.iconOf(colors, it)) },
 +            entries = accounts?.map { toEntry(it, observeAccountIcon.iconOf(colors, it), owner) },
-@@ -61,3 +121,6 @@ class AccountListVM(
+@@ -61,3 +123,6 @@ class AccountListVM(
 -            onKeystonePromoClick = ::onKeystonePromoClick,
 -            onAddAccountClick = ::onAddAccountClick,
 -            onBack = ::onBack,
@@ -79112,15 +79113,15 @@ index cf6e70098..bb4459f0c 100644
 +                }
 +            },
 +            onBack = { onBack(owner) },
-@@ -67,5 +129,0 @@ class AccountListVM(
+@@ -67,5 +131,0 @@ class AccountListVM(
 -    private fun forgetRemovedAccounts(accounts: List<WalletAccount>) {
 -        val current = accounts.mapTo(HashSet()) { it.sdkAccount.accountUuid }
 -        onAccountClicks.keys.retainAll(current)
 -        onOptionsClicks.keys.retainAll(current)
 -    }
-@@ -75,0 +134 @@ class AccountListVM(
+@@ -75,0 +136 @@ class AccountListVM(
 +        owner: ActionOwner,
-@@ -90,20 +149,2 @@ class AccountListVM(
+@@ -90,20 +151,2 @@ class AccountListVM(
 -                onAccountClicks.getOrPut(account.sdkAccount.accountUuid) {
 -                    onAccountClick(account.sdkAccount.accountUuid)
 -                },
@@ -79143,12 +79144,12 @@ index cf6e70098..bb4459f0c 100644
 -                    }
 +                account.sdkAccount.accountUuid.let { uuid ->
 +                    onAccountClicks.getOrPut(uuid) { { selectAccount(uuid, owner) } }
-@@ -110,0 +152,4 @@ class AccountListVM(
+@@ -110,0 +154,4 @@ class AccountListVM(
 +            onOptionsClick = if (account is ZodlAccount) null else {
 +                val uuid = account.sdkAccount.accountUuid
 +                onOptionsClicks.getOrPut(uuid) { { openOptions(uuid, owner) } }
 +            },
-@@ -112,0 +158,18 @@ class AccountListVM(
+@@ -112,0 +160,18 @@ class AccountListVM(
 +    private fun openOptions(uuid: AccountUuid, owner: ActionOwner) {
 +        val buildRoute = {
 +            when (getWalletAccounts.observe().value?.firstOrNull { it.sdkAccount.accountUuid == uuid }) {
@@ -79167,7 +79168,7 @@ index cf6e70098..bb4459f0c 100644
 +        }
 +    }
 +
-@@ -117,8 +180,24 @@ class AccountListVM(
+@@ -117,8 +182,24 @@ class AccountListVM(
 -    private fun onAccountClick(accountUuid: AccountUuid): () -> Unit =
 -        {
 -            viewModelScope.launch {
@@ -79178,7 +79179,7 @@ index cf6e70098..bb4459f0c 100644
 -                    ?.let { selectWalletAccount(it) }
 +    private fun selectAccount(accountUuid: AccountUuid, owner: ActionOwner) {
 +        if (selectionJob?.isActive == true || !owner.permits()) return
-+        mutableSelectionError.value = null
++        selectionFailure.value = null
 +        val account = getWalletAccounts.observe().value
 +            ?.firstOrNull { it.sdkAccount.accountUuid == accountUuid } ?: return
 +        selectionJob = viewModelScope.launch {
@@ -79197,42 +79198,38 @@ index cf6e70098..bb4459f0c 100644
 +                    navigationRouter.stageResultFrom(sourceEntryId, ownsResult) { NavigationCommand.Back }
 +                }
 +            } catch (_: IOException) {
-+                if (selection.isActive && owner.permits() && accountStillAvailable()) {
-+                    showSelectionError(accountUuid, owner)
++                if (selection.isActive && ownsResult()) {
++                    selectionFailure.value = SelectionFailure(accountUuid, owner)
 +                }
-@@ -126,0 +206 @@ class AccountListVM(
+@@ -126,0 +208,16 @@ class AccountListVM(
 +    }
-@@ -128,2 +208,13 @@ class AccountListVM(
--    private fun onHardwareWalletOptionsClick(accountUuid: AccountUuid): () -> Unit =
--        { navigationRouter.forward(WalletOptionsArgs(accountKeyId = accountUuid.toStorageKeyId())) }
-+    private fun showSelectionError(accountUuid: AccountUuid, owner: ActionOwner) {
-+        val dismiss = { if (owner.permits()) mutableSelectionError.value = null }
-+        mutableSelectionError.value = AlertDialogState(
++
++    private fun renderSelectionError(failure: SelectionFailure, owner: ActionOwner): AlertDialogState {
++        val stillCurrent = { owner.permits() && selectionFailure.value === failure }
++        val dismiss = { if (stillCurrent()) selectionFailure.value = null }
++        return AlertDialogState(
 +            title = stringRes(UiR.string.account_list_selection_error_title),
 +            text = stringRes(UiR.string.account_list_selection_error_message),
 +            confirmButtonState = ButtonState(
 +                text = stringRes(UiR.string.account_list_selection_retry),
-+                onClick = { selectAccount(accountUuid, owner) },
++                onClick = { if (stillCurrent()) selectAccount(failure.accountUuid, owner) },
 +            ),
 +            dismissButtonState = ButtonState(text = stringRes(DesignR.string.general_cancel), onClick = dismiss),
 +            onDismissRequest = dismiss,
 +        )
 +    }
-@@ -131,3 +222,5 @@ class AccountListVM(
--    /** Opens Edit Account, which changes a view-only account's colour and name. */
--    private fun onEditClick(accountUuid: AccountUuid): () -> Unit =
--        { navigationRouter.forward(EditAccountArgs(accountKeyId = accountUuid.toStorageKeyId())) }
+@@ -128,2 +225,5 @@ class AccountListVM(
+-    private fun onHardwareWalletOptionsClick(accountUuid: AccountUuid): () -> Unit =
+-        { navigationRouter.forward(WalletOptionsArgs(accountKeyId = accountUuid.toStorageKeyId())) }
 +    private fun openOtherAction(owner: ActionOwner, action: (() -> Boolean) -> Unit) {
 +        if (!owner.permits()) return
 +        cancelSelection()
 +        action { owner.permits() }
 +    }
-@@ -135,5 +228,7 @@ class AccountListVM(
--    /**
--     * Opens the Keystone shop in the in-app browser on top of this screen, so closing the browser
--     * returns to the wallet list.
--     */
--    private fun onKeystonePromoClick() = navigationRouter.forward(ExternalUrl(KEYSTONE_PROMO_URL))
+@@ -131,3 +231,7 @@ class AccountListVM(
+-    /** Opens Edit Account, which changes a view-only account's colour and name. */
+-    private fun onEditClick(accountUuid: AccountUuid): () -> Unit =
+-        { navigationRouter.forward(EditAccountArgs(accountKeyId = accountUuid.toStorageKeyId())) }
 +    private fun onBack(owner: ActionOwner) {
 +        if (!owner.permits()) return
 +        cancelSelection()
@@ -79240,30 +79237,37 @@ index cf6e70098..bb4459f0c 100644
 +            navigationRouter.commitFrom(sourceEntryId, { owner.permits() }) { NavigationCommand.Back }
 +        }
 +    }
-@@ -141,5 +236,3 @@ class AccountListVM(
+@@ -135,5 +239,3 @@ class AccountListVM(
+-    /**
+-     * Opens the Keystone shop in the in-app browser on top of this screen, so closing the browser
+-     * returns to the wallet list.
+-     */
+-    private fun onKeystonePromoClick() = navigationRouter.forward(ExternalUrl(KEYSTONE_PROMO_URL))
++    private fun ActionOwner.permits(continuousForeground: Boolean = true): Boolean =
++        (sourceEntryId == null || visit?.hostResumed == true) && appAccess.permits(grant) &&
++            walletAccess.permits(generation) && navigationRouter.isAtActivation(visit, continuousForeground)
+@@ -141,5 +243 @@ class AccountListVM(
 -    /**
 -     * Opens the "Add Account" options, which offer a hardware wallet only while a vendor is still
 -     * unconnected and always offer importing a viewing key.
 -     */
 -    private fun onAddAccountClick() = viewOnlyNavigator.forwardToAddAccount()
-+    private fun ActionOwner.permits(continuousForeground: Boolean = true): Boolean =
-+        (sourceEntryId == null || visit?.hostResumed == true) && appAccess.permits(grant) &&
-+            walletAccess.permits(generation) && navigationRouter.isAtActivation(visit, continuousForeground)
-@@ -147 +240,5 @@ class AccountListVM(
++    private class SelectionFailure(val accountUuid: AccountUuid, val owner: ActionOwner)
+@@ -147 +245,5 @@ class AccountListVM(
 -    private fun onBack() = navigationRouter.back()
 +    private data class ActionOwner(
 +        val visit: ActiveNavigationEntry?,
 +        val grant: AppAccessSession.Grant?,
 +        val generation: Long,
 +    )
-@@ -149,2 +246,4 @@ class AccountListVM(
+@@ -149,2 +251,4 @@ class AccountListVM(
 -    companion object {
 -        const val KEYSTONE_PROMO_URL = "https://keyst.one/shop/products/keystone-3-pro?discount=Zodl"
 +    private fun cancelSelection() {
 +        selectionJob?.cancel()
-+        mutableSelectionError.value = null
++        selectionFailure.value = null
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -151,0 +251 @@ class AccountListVM(
+@@ -151,0 +256 @@ class AccountListVM(
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListView.kt
 index 9f381262b..6d970b7ba 100644
@@ -134510,7 +134514,7 @@ index 000000000..d111ace9b
 +    fun encoded(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
-index 708658383..b460b0967 100644
+index 708658383..55f17bc18 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 @@ -7,0 +8,2 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -134711,7 +134715,7 @@ index 708658383..b460b0967 100644
 +        appAccess = AppAccessSession().apply { unlock() },
 +        walletAccess = WalletWriteAccess(),
 +        sourceEntryId = sourceEntryId,
-@@ -700,0 +755,105 @@ class AccountListVMTest {
+@@ -700,0 +755,154 @@ class AccountListVMTest {
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class AccountListReattachmentTest {
 +    @BeforeTest
@@ -134722,6 +134726,55 @@ index 708658383..b460b0967 100644
 +    @AfterTest
 +    fun tearDown() {
 +        Dispatchers.resetMain()
++    }
++
++    @Test
++    fun aSelectionWriteFailureDuringABriefPauseCanBeRetriedOnReturn() = runTest {
++        val account = EditAccountFixtures.viewOnly()
++        val navigation = NavigationRouterImpl()
++        val host = navigation.registerEntryObserver()
++        val entry = ActiveNavigationEntry("account-list", null)
++        host.update(entry)
++        val finishWrite = CompletableDeferred<Unit>()
++        var admissions = 0
++        val select = mockk<SelectWalletAccountUseCase> {
++            coEvery { selectIfAllowed(account, any()) } coAnswers {
++                assertTrue(secondArg<() -> Boolean>()())
++                if (++admissions == 1) {
++                    finishWrite.await()
++                    throw IOException("Synthetic selection write failed")
++                }
++                true
++            }
++        }
++        val vm = AccountListVM(
++            getWalletAccounts = mockk { every { observe() } returns MutableStateFlow(listOf(account)) },
++            selectWalletAccount = select,
++            navigationRouter = navigation,
++            viewOnlyNavigator = mockk(),
++            viewOnlyContent = viewOnlyContentFixture(),
++            observeAccountIcon = AccountIconFixtures.useCase(MutableStateFlow(emptyMap())),
++            appAccess = AppAccessSession().apply { unlock() },
++            walletAccess = WalletWriteAccess(),
++            sourceEntryId = entry.id,
++        )
++        backgroundScope.launch { vm.state.collect {} }
++        runCurrent()
++        assertNotNull(vm.state.value.sections).single().items.single().onClick()
++        runCurrent()
++        assertEquals(1, admissions)
++        host.update(entry.copy(hostResumed = false))
++        finishWrite.complete(Unit)
++        runCurrent()
++        assertNull(vm.selectionError.value)
++
++        host.update(entry)
++        runCurrent()
++        assertNotNull(assertNotNull(vm.selectionError.value).confirmButtonState).onClick()
++        runCurrent()
++        assertEquals(2, admissions)
++        assertNull(vm.selectionError.value)
++        host.close()
 +    }
 +
 +    @Test

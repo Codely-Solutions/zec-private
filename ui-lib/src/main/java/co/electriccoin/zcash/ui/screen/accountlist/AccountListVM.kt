@@ -38,7 +38,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -72,8 +71,7 @@ class AccountListVM(
     private val onAccountClicks = mutableMapOf<AccountUuid, () -> Unit>()
     private val onOptionsClicks = mutableMapOf<AccountUuid, () -> Unit>()
     private var selectionJob: Job? = null
-    private val mutableSelectionError = MutableStateFlow<AlertDialogState?>(null)
-    val selectionError = mutableSelectionError.asStateFlow()
+    private val selectionFailure = MutableStateFlow<SelectionFailure?>(null)
     private val currentOwner: ActionOwner
         get() = ActionOwner(
             visit = sourceEntryId?.let { id -> navigationRouter.activeEntry.value?.takeIf { it.id == id } },
@@ -83,6 +81,11 @@ class AccountListVM(
 
     private val ownership = merge(navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess),
         walletAccess.admissionChanges).map { currentOwner }.distinctUntilChanged()
+
+    val selectionError: StateFlow<AlertDialogState?> = combine(selectionFailure, ownership) { failure, owner ->
+        failure?.takeIf { it.owner.permits(continuousForeground = false) && owner.permits() }
+            ?.let { renderSelectionError(it, owner) }
+    }.stateIn(viewModel = this, initialValue = null, started = SharingStarted.Eagerly)
 
     val state: StateFlow<AccountListState> =
         combine(getWalletAccounts.observe(), observeAccountIcon.observeAll(), ownership, ::createState)
@@ -103,7 +106,6 @@ class AccountListVM(
         if (renderedOwner != owner) {
             onAccountClicks.clear()
             onOptionsClicks.clear()
-            mutableSelectionError.value = null
             renderedOwner = owner
         }
         accounts?.let { current ->
@@ -179,7 +181,7 @@ class AccountListVM(
      */
     private fun selectAccount(accountUuid: AccountUuid, owner: ActionOwner) {
         if (selectionJob?.isActive == true || !owner.permits()) return
-        mutableSelectionError.value = null
+        selectionFailure.value = null
         val account = getWalletAccounts.observe().value
             ?.firstOrNull { it.sdkAccount.accountUuid == accountUuid } ?: return
         selectionJob = viewModelScope.launch {
@@ -198,21 +200,22 @@ class AccountListVM(
                     navigationRouter.stageResultFrom(sourceEntryId, ownsResult) { NavigationCommand.Back }
                 }
             } catch (_: IOException) {
-                if (selection.isActive && owner.permits() && accountStillAvailable()) {
-                    showSelectionError(accountUuid, owner)
+                if (selection.isActive && ownsResult()) {
+                    selectionFailure.value = SelectionFailure(accountUuid, owner)
                 }
             }
         }
     }
 
-    private fun showSelectionError(accountUuid: AccountUuid, owner: ActionOwner) {
-        val dismiss = { if (owner.permits()) mutableSelectionError.value = null }
-        mutableSelectionError.value = AlertDialogState(
+    private fun renderSelectionError(failure: SelectionFailure, owner: ActionOwner): AlertDialogState {
+        val stillCurrent = { owner.permits() && selectionFailure.value === failure }
+        val dismiss = { if (stillCurrent()) selectionFailure.value = null }
+        return AlertDialogState(
             title = stringRes(UiR.string.account_list_selection_error_title),
             text = stringRes(UiR.string.account_list_selection_error_message),
             confirmButtonState = ButtonState(
                 text = stringRes(UiR.string.account_list_selection_retry),
-                onClick = { selectAccount(accountUuid, owner) },
+                onClick = { if (stillCurrent()) selectAccount(failure.accountUuid, owner) },
             ),
             dismissButtonState = ButtonState(text = stringRes(DesignR.string.general_cancel), onClick = dismiss),
             onDismissRequest = dismiss,
@@ -237,6 +240,8 @@ class AccountListVM(
         (sourceEntryId == null || visit?.hostResumed == true) && appAccess.permits(grant) &&
             walletAccess.permits(generation) && navigationRouter.isAtActivation(visit, continuousForeground)
 
+    private class SelectionFailure(val accountUuid: AccountUuid, val owner: ActionOwner)
+
     private data class ActionOwner(
         val visit: ActiveNavigationEntry?,
         val grant: AppAccessSession.Grant?,
@@ -245,7 +250,7 @@ class AccountListVM(
 
     private fun cancelSelection() {
         selectionJob?.cancel()
-        mutableSelectionError.value = null
+        selectionFailure.value = null
         navigationRouter.discardResultFrom(sourceEntryId)
     }
 

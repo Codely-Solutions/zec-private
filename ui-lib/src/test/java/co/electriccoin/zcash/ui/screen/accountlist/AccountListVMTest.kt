@@ -765,6 +765,55 @@ class AccountListReattachmentTest {
     }
 
     @Test
+    fun aSelectionWriteFailureDuringABriefPauseCanBeRetriedOnReturn() = runTest {
+        val account = EditAccountFixtures.viewOnly()
+        val navigation = NavigationRouterImpl()
+        val host = navigation.registerEntryObserver()
+        val entry = ActiveNavigationEntry("account-list", null)
+        host.update(entry)
+        val finishWrite = CompletableDeferred<Unit>()
+        var admissions = 0
+        val select = mockk<SelectWalletAccountUseCase> {
+            coEvery { selectIfAllowed(account, any()) } coAnswers {
+                assertTrue(secondArg<() -> Boolean>()())
+                if (++admissions == 1) {
+                    finishWrite.await()
+                    throw IOException("Synthetic selection write failed")
+                }
+                true
+            }
+        }
+        val vm = AccountListVM(
+            getWalletAccounts = mockk { every { observe() } returns MutableStateFlow(listOf(account)) },
+            selectWalletAccount = select,
+            navigationRouter = navigation,
+            viewOnlyNavigator = mockk(),
+            viewOnlyContent = viewOnlyContentFixture(),
+            observeAccountIcon = AccountIconFixtures.useCase(MutableStateFlow(emptyMap())),
+            appAccess = AppAccessSession().apply { unlock() },
+            walletAccess = WalletWriteAccess(),
+            sourceEntryId = entry.id,
+        )
+        backgroundScope.launch { vm.state.collect {} }
+        runCurrent()
+        assertNotNull(vm.state.value.sections).single().items.single().onClick()
+        runCurrent()
+        assertEquals(1, admissions)
+        host.update(entry.copy(hostResumed = false))
+        finishWrite.complete(Unit)
+        runCurrent()
+        assertNull(vm.selectionError.value)
+
+        host.update(entry)
+        runCurrent()
+        assertNotNull(assertNotNull(vm.selectionError.value).confirmButtonState).onClick()
+        runCurrent()
+        assertEquals(2, admissions)
+        assertNull(vm.selectionError.value)
+        host.close()
+    }
+
+    @Test
     fun retainedRowsCannotSelectOrOpenOptionsAfterRelock() = runTest {
         val first = EditAccountFixtures.zodl()
         val other = EditAccountFixtures.viewOnly()
