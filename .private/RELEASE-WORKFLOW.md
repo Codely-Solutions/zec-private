@@ -26,6 +26,8 @@ If shared preflight failed before any APK producer started, verify that wallet a
 
 If an APK producer failed after shared preflight passed, let the sibling producers finish and record their artifact IDs and producer attempts. For a single failed producer, use GitHub's job-level rerun on the original run. For several failures, rerun only failed jobs. Both preserve successful APKs, the bridge and accepted receipts at their original uploads. Use the descendant-controller recovery below when the rerun supplies the last APK.
 
+While the remaining producers run, use `gh api repos/Codely-Solutions/zec-private/actions/jobs/JOB_ID/logs` to inspect a completed producer. Use the job ID from the current attempt. If the log contains terminal escape sequences, pass `--allow-escape-sequences`, save the output to a task-owned file and strip control sequences before inspecting it. Check `gh api repos/Codely-Solutions/zec-private/actions/runs/RUN_ID/artifacts` after the run settles and record the successful APK and bridge uploads with their attempt numbers and digests. A rate-limit warning during a bootstrap that subsequently passes is separate from a fatal Gradle dependency request.
+
 When Gradle disables a repository after an HTTP 429, use the innermost failed request to identify the throttled dependency. The artifact named at the top of the exception can be different. Check that exact metadata URL returns HTTP 200 before the targeted rerun. Keep the dependency pins, verification metadata and passing sibling artifacts.
 
 | Last verified stage | Next action and required evidence |
