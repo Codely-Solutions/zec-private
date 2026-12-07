@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Context
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
@@ -58,30 +59,37 @@ class ExportPrivateDataUseCase(
                     ownerPermit?.invoke() == true &&
                     selectedSpendableAccount()?.sdkAccount?.accountUuid == owner.sdkAccount.accountUuid
             }
-            navigationRouter.isAtActivation(originalVisit, continuousForeground = true) && isAllowed() && run {
-                biometricRepository.requestBiometrics(
-                    BiometricRequest(
-                        message = stringRes(
-                            R.string.authentication_system_ui_subtitle,
-                            stringRes(R.string.authentication_use_case_export_data)
-                        )
-                    )
-                )
-                val resumed = sourceEntryId == null || navigationRouter.awaitForegroundAfterAuthentication(
-                    sourceEntryId, applicationStateProvider.isInForeground, walletActionAccess.changes, isAllowed,
-                    expectedVisit = originalVisit,
-                )
-                val ownsChooserVisit = navigationRouter.captureForegroundAction(sourceEntryId)
-                resumed && ownsChooserVisit != null && shareApprovedExport(sourceFile) {
-                    isAllowed() && ownsChooserVisit()
-                }
-            }
+            navigationRouter.isAtActivation(originalVisit, continuousForeground = true) && isAllowed() &&
+                authenticateAndShare(originalVisit, sourceFile, isAllowed)
         } catch (_: BiometricsFailureException) {
             false
         } catch (_: BiometricsCancelledException) {
             false
         } finally {
             export.unlock()
+        }
+    }
+
+    private suspend fun authenticateAndShare(
+        visit: ActiveNavigationEntry?,
+        sourceFile: suspend () -> File,
+        isAllowed: () -> Boolean,
+    ): Boolean {
+        biometricRepository.requestBiometrics(
+            BiometricRequest(
+                message = stringRes(
+                    R.string.authentication_system_ui_subtitle,
+                    stringRes(R.string.authentication_use_case_export_data)
+                )
+            )
+        )
+        val resumed = visit == null || navigationRouter.awaitForegroundAfterAuthentication(
+            visit.id, applicationStateProvider.isInForeground, walletActionAccess.changes, isAllowed,
+            expectedVisit = visit,
+        )
+        val ownsChooserVisit = navigationRouter.captureForegroundAction(visit?.id)
+        return resumed && ownsChooserVisit != null && shareApprovedExport(sourceFile) {
+            isAllowed() && ownsChooserVisit()
         }
     }
 

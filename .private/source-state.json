@@ -1670,7 +1670,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DisconnectUseCase.kt": "b2edf1c81cf82c1d47d7362a40e27bc64af6b771808eb2750362dd891c53b2f3",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/EnsureSwapAssetsLoadedUseCase.kt": "322911952c803986d5ae2918e639150028395bf8900530b30eedb71996bb8dfc",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ErrorMapperUseCase.kt": "c5182e74e795d5f146befba6408cfafc0f2cbb1847c70302ed31fed1315b00c6",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCase.kt": "6796dd392f16b37cfe62bbbcdbacb690d45336ad0c786a6d5fee5b24e6df4e0c",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCase.kt": "1f70f1eac39bfa1c6130354a51991f628e4fb07d8d26ce339574e4e6bbe38cec",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt": "b84cec45a17b77911c903c2b9be7afe6a01d0ddfcf2a76cb8f61e3b7e03f0e2f",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapAssetsUseCase.kt": "5599733a3b1c2828662d1e76ae478218914bac302a3c43d3b432b84d901bbd7c",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/FilterSwapBlockchainsUseCase.kt": "fecbf69ba46fa2b1ecdc2d6d4eb81f18a124fa47b53981125178be8571188f46",
