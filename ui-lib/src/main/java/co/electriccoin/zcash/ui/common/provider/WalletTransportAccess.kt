@@ -35,6 +35,7 @@ class WalletTransportAccess(
             null
         }
 
+
     internal suspend fun <T> whileOperating(block: suspend (Lease) -> T): T {
         val lease = endpointWrite.withLock {
             if (transportUnavailable) throw TransportSuspended()
@@ -101,7 +102,7 @@ class WalletTransportAccess(
         }
     }
 
-    private class TransportSuspended : CancellationException("Wallet transport is temporarily unavailable")
+    internal class TransportSuspended : CancellationException("Wallet transport is temporarily unavailable")
 
     private val transportUnavailable
         get() = transportGate?.inputSuspended == true || resetProgress?.isPending?.value == true
@@ -123,3 +124,13 @@ class WalletTransportAccess(
         }
     }
 }
+
+/** Submission callers must distinguish refused admission from cancellation. */
+internal suspend fun <T> WalletTransportAccess.whileSubmitting(block: suspend (WalletTransportAccess.Lease) -> T): T =
+    try {
+        whileOperating(block)
+    } catch (_: WalletTransportAccess.TransportSuspended) {
+        throw WalletTransportUnavailableBeforeSubmission()
+    }
+internal class WalletTransportUnavailableBeforeSubmission :
+    IllegalStateException("Wallet transport is temporarily unavailable")

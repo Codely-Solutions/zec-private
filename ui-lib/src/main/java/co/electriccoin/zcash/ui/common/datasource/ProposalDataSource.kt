@@ -33,6 +33,7 @@ import co.electriccoin.zcash.ui.common.provider.WalletServerSelectionProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+import co.electriccoin.zcash.ui.common.provider.whileSubmitting
 import java.math.BigDecimal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -286,7 +287,7 @@ class ProposalDataSourceImpl(
 
     override suspend fun addProofsToPczt(pczt: Pczt, beforeProofs: () -> Unit): Pczt =
         withContext(Dispatchers.IO) {
-            walletTransport.whileOperating {
+            walletTransport.whileSubmitting {
                 val synchronizer = requireActiveSynchronizer()
                 currentCoroutineContext().ensureActive()
                 beforeProofs()
@@ -332,15 +333,15 @@ class ProposalDataSourceImpl(
         block: suspend (Synchronizer) -> List<CreatedTransaction>
     ): SubmitResult =
         withContext(Dispatchers.IO) {
-            walletTransport.whileOperating { lease ->
+            walletTransport.whileSubmitting { lease ->
                 val synchronizer = requireActiveSynchronizer()
                 requireSubmissionEndpoints()
                 beforeCreation()
                 val transactions = runCatchingRecoverable { block(synchronizer) }
-                    .getOrElse { return@whileOperating emptyList<CreatedTransaction>().uncertainSdkSubmission() }
+                    .getOrElse { return@whileSubmitting emptyList<CreatedTransaction>().uncertainSdkSubmission() }
 
                 if (transactions.isEmpty()) {
-                    return@whileOperating SubmitResult.Failure(
+                    return@whileSubmitting SubmitResult.Failure(
                         txIds = emptyList(),
                         code = MULTI_SUBMIT_EMPTY_TRANSACTION_CODE,
                         description = MULTI_SUBMIT_EMPTY_TRANSACTION_DESCRIPTION
@@ -361,7 +362,7 @@ class ProposalDataSourceImpl(
                         beforeFirstSubmission = beforeFirstSubmission,
                         lease = lease
                     ).toSubmitResult()
-                }.getOrElse { return@whileOperating transactions.uncertainSdkSubmission() }
+                }.getOrElse { return@whileSubmitting transactions.uncertainSdkSubmission() }
                 if (synchronizer is SdkSynchronizer) {
                     runCatchingRecoverable {
                         synchronizer.refreshTransactions()

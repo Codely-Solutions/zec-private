@@ -16,11 +16,13 @@ import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.provider.WalletTransportUnavailableBeforeSubmission
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
+import co.electriccoin.zcash.ui.common.repository.SubmitProposalState
 import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
@@ -38,6 +40,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.TestScope
@@ -370,6 +373,29 @@ class SubmitProposalUseCaseTest {
     }
 
     @Test
+    fun aTransportRefusalEndsTheProgressForItsOriginalProposal() = runTest {
+        val fx = useCase(withProgress = true)
+        val proposal = mockk<TransactionProposal>()
+        fx.givenZashi(proposal)
+        val error = WalletTransportUnavailableBeforeSubmission()
+        coEvery { fx.zashiProposalRepository.submit(proposal, null, any()) } throws error
+        val active = ActiveNavigationEntry("review", null)
+        val pending = PendingNavigation()
+        every { fx.navigationRouter.activeEntry } returns MutableStateFlow(active)
+        every { fx.navigationRouter.pendingNavigation } returns pending
+        val account = fx.accountDataSource.getSelectedAccount()
+        every { fx.accountDataSource.allAccounts } returns MutableStateFlow(listOf(account))
+
+        fx.useCase(proposal, sourceEntryId = active.id)
+        runCurrent()
+        val command = assertNotNull(pending.commands.value[active.id])
+        val navigation = assertIs<NavigationCommand.Replace>(command.buildCommand())
+        val route = assertIs<BoundTransactionProgressArgs>(navigation.routes.single())
+        val result = assertNotNull(fx.progress).observe(route.submissionId).first()
+        assertEquals(proposal to SubmitProposalState.Result(SubmitResult.Error(error)), result)
+    }
+
+    @Test
     fun anAdmittedSubmissionRetainsItsOriginalAppAccessUntilTheFirstSendBoundary() = runTest {
         val fx = useCase()
         val proposal = mockk<TransactionProposal>()
@@ -486,6 +512,7 @@ class SubmitProposalUseCaseTest {
         val prefillSend = mockk<PrefillSendUseCase>(relaxed = true)
         val access = AppAccessSession().apply { unlock() }
         private val wallet = WalletWriteAccess()
+        val progress = if (withProgress) SubmissionProgressStore(accountDataSource, wallet) else null
         val useCase =
             SubmitProposalUseCase(
                 navigationRouter = navigationRouter,
@@ -501,7 +528,7 @@ class SubmitProposalUseCaseTest {
                 navigateToError = navigateToError,
                 appAccess = access,
                 wallet = wallet,
-                submissionProgress = if (withProgress) SubmissionProgressStore(accountDataSource, wallet) else null,
+                submissionProgress = progress,
             )
     }
 
