@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.home.backup
 
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
+import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouterImpl
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -39,7 +40,7 @@ class WalletBackupInfoConsentTest {
     private lateinit var router: NavigationRouterImpl
     private val entry = ActiveNavigationEntry("backup-info", null)
     private val preferences = mockk<PreferenceProvider> {
-        coEvery { getString(any()) } returns null
+        coEvery { getString(PreferenceKey("wallet_backup_reminder")) } returns null
     }
     private val store = WalletBackupReminderStore(
         mockk<EncryptedPreferenceProvider> { coEvery { this@mockk() } returns preferences },

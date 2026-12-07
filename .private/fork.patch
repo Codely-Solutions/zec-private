@@ -142795,14 +142795,15 @@ index 000000000..29f9ccda9
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoConsentTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoConsentTest.kt
 new file mode 100644
-index 000000000..4489f58e8
+index 000000000..a523cdb9c
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoConsentTest.kt
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,121 @@
 +package co.electriccoin.zcash.ui.screen.home.backup
 +
 +import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 +import co.electriccoin.zcash.preference.api.PreferenceProvider
++import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationRouterImpl
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -142840,7 +142841,7 @@ index 000000000..4489f58e8
 +    private lateinit var router: NavigationRouterImpl
 +    private val entry = ActiveNavigationEntry("backup-info", null)
 +    private val preferences = mockk<PreferenceProvider> {
-+        coEvery { getString(any()) } returns null
++        coEvery { getString(PreferenceKey("wallet_backup_reminder")) } returns null
 +    }
 +    private val store = WalletBackupReminderStore(
 +        mockk<EncryptedPreferenceProvider> { coEvery { this@mockk() } returns preferences },

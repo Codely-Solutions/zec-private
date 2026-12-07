@@ -3108,7 +3108,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/exportvk/detail/VKDetailVMTest.kt": "0217115fdd76caae759e8d77fce9a7f06f4f137aa302f140b15bca8801b30c8a",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/HomeVMButtonsTest.kt": "8467778e96d2f606decdb1158a2f1c463aecf9b5c17ae13afb80887fd2097a6b",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/ShieldFundsMessageViewTest.kt": "705c8ae265b78b6d35969432273407f75e6eee73152da61981e4223dae2b41d2",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoConsentTest.kt": "87df80823a33ed4715c09b9fbc6b879914f1d6bae4510374fa77e59746843fea",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/backup/WalletBackupInfoConsentTest.kt": "602daefb89920e9e07d7630fb2c67d0dd558f693c577d2606eea53879638e54e",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/home/shieldfunds/ShieldFundsInfoVMTest.kt": "b900fa65f3446b7fa18eb67462145451a6af498139b2419efb329b345497c1a3",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/hotfix/ephemeral/EphemeralHotfixVMTest.kt": "cd946ba084b4cbd91b7871d851f41a114ba107237aa545a7f41e003fe839ea59",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/integrations/IntegrationsVMTest.kt": "eece23741b35511600a8e1027eb7cb4fe9ce5139148862870e2e8a4c94ced41a",
