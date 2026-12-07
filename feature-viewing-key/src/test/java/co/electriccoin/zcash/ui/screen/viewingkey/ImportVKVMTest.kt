@@ -88,7 +88,13 @@ class ImportVKVMTest {
     private var result = SubmitViewOnlyKeyResult.Accepted
 
     private val submit =
-        mockk<SubmitViewOnlyKeyUseCase> { coEvery { this@mockk.invoke(any(), any()) } answers { result } }
+        mockk<SubmitViewOnlyKeyUseCase> {
+            coEvery { deliverReviewedKey(any(), any(), any()) } coAnswers {
+                if (secondArg<() -> Boolean>()()) {
+                    thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(result) {}
+                }
+            }
+        }
 
     private val cleanupValidation = mockk<ValidateUfvkUseCase> {
         coEvery { this@mockk.invoke(any(), any()) } answers {
@@ -134,7 +140,7 @@ class ImportVKVMTest {
                 .onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { submit.invoke(TYPED, any()) }
+            coVerify(exactly = 1) { submit.deliverReviewedKey(TYPED, any(), any()) }
             verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
             assertNull(vm.invalidKeySheet.value)
         }
@@ -237,7 +243,12 @@ class ImportVKVMTest {
     fun aDoubleTapSubmitsOnce() =
         runTest {
             val gate = CompletableDeferred<SubmitViewOnlyKeyResult>()
-            coEvery { submit.invoke(any(), any()) } coAnswers { gate.await() }
+            coEvery { submit.deliverReviewedKey(any(), any(), any()) } coAnswers {
+                val completed = gate.await()
+                if (secondArg<() -> Boolean>()()) {
+                    thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(completed) {}
+                }
+            }
             val vm = vm()
             collect(vm)
             type(vm, TYPED)
@@ -251,14 +262,19 @@ class ImportVKVMTest {
             gate.complete(SubmitViewOnlyKeyResult.Accepted)
             runCurrent()
 
-            coVerify(exactly = 1) { submit.invoke(any(), any()) }
+            coVerify(exactly = 1) { submit.deliverReviewedKey(any(), any(), any()) }
         }
 
     @Test
     fun backDuringTheCheckCancelsItSoNothingNavigatesLater() =
         runTest {
             val gate = CompletableDeferred<SubmitViewOnlyKeyResult>()
-            coEvery { submit.invoke(any(), any()) } coAnswers { gate.await() }
+            coEvery { submit.deliverReviewedKey(any(), any(), any()) } coAnswers {
+                val completed = gate.await()
+                if (secondArg<() -> Boolean>()()) {
+                    thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(completed) {}
+                }
+            }
             repository.set(PendingViewOnlyImport(ufvk = "uview1pending", name = ""))
             val vm = vm()
             collect(vm)
@@ -388,7 +404,7 @@ class ImportVKVMTest {
         advanceTimeBy(HIDE_DELAY_MS)
         runCurrent()
         verify(exactly = 0) { navigationRouter.forward(any()) }
-        coVerify(exactly = 1) { submit(any(), any()) }
+        coVerify(exactly = 1) { submit.deliverReviewedKey(any(), any(), any()) }
 
         finish.complete(UfvkValidation.Invalid)
         runCurrent()
@@ -482,6 +498,33 @@ class ImportVKVMTest {
         vm.state.value.scanButton.onClick()
         runCurrent()
         verify(exactly = 1) { navigationRouter.forward(ScanVKArgs) }
+    }
+
+    @Test
+    fun anExpiredContinueCannotClearTheClipboardOrOpenBirthday() = runTest {
+        val gate = CompletableDeferred<SubmitViewOnlyKeyResult>()
+        coEvery { submit.deliverReviewedKey(any(), any(), any()) } coAnswers {
+            val completed = gate.await()
+            if (secondArg<() -> Boolean>()()) {
+                thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(completed) {}
+            }
+        }
+        val vm = vm()
+        collect(vm)
+        paste(vm)
+        vm.state.value.continueButton.onClick()
+        runCurrent()
+        assertTrue(vm.state.value.continueButton.isLoading)
+        grant.value++
+        gate.complete(SubmitViewOnlyKeyResult.Accepted)
+        runCurrent()
+        verify(exactly = 0) { clearClipboard.invoke(any()) }
+        verify(exactly = 0) { navigationRouter.forward(any()) }
+
+        vm.state.value.continueButton.onClick()
+        runCurrent()
+        verify(exactly = 1) { clearClipboard.invoke(pastedOwner) }
+        verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
     }
 
     private fun TestScope.type(

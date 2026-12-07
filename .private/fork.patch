@@ -29205,33 +29205,41 @@ index e73b23b21..9ce5a8f5a 100644
 @@ -61,0 +78 @@ internal class RemoveViewOnlyAccountUseCase(
 +    }
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCase.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCase.kt
-index 4aa55bb58..b44f824e5 100644
+index 4aa55bb58..d0eda1ff8 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCase.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCase.kt
 @@ -7,0 +8,2 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentAccess
 +import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentToken
-@@ -28,0 +31 @@ internal class SubmitViewOnlyKeyUseCase(
+@@ -10,0 +13,2 @@ import kotlinx.coroutines.CancellationException
++import kotlinx.coroutines.currentCoroutineContext
++import kotlinx.coroutines.isActive
+@@ -28,0 +33 @@ internal class SubmitViewOnlyKeyUseCase(
 +    private val walletEnrollment: WalletEnrollmentAccess,
-@@ -36,5 +39,33 @@ internal class SubmitViewOnlyKeyUseCase(
+@@ -30,4 +35,2 @@ internal class SubmitViewOnlyKeyUseCase(
+-    /**
+-     * @throws ViewOnlyKeyCheckException if the SDK failed to read the key; nothing is kept then.
+-     */
+-    suspend operator fun invoke(
++    /** Keep only the pending key whose handoff was acknowledged by navigation. */
++    suspend fun deliverReviewedKey(
+@@ -35,6 +38,30 @@ internal class SubmitViewOnlyKeyUseCase(
+-        network: ZcashNetwork = VersionInfo.NETWORK,
 -    ): SubmitViewOnlyKeyResult =
 -        when (val validation = validateUfvk(input, network)) {
 -            UfvkValidation.Invalid -> {
 -                SubmitViewOnlyKeyResult.Invalid
 -            }
-+    ): SubmitViewOnlyKeyResult = checkNotNull(submit(input, network, { true }) {})
-+
-+    /** Keep only the exact pending key whose scanner handoff was acknowledged by navigation. */
-+    suspend fun deliverFromScanner(
-+        input: String,
 +        canDeliver: () -> Boolean,
 +        deliver: suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit,
 +    ) {
++        val caller = currentCoroutineContext()
++        val permits = { caller.isActive && canDeliver() }
 +        var staged: PendingViewOnlyImport? = null
 +        var committed = false
 +        try {
-+            val result = submit(input, VersionInfo.NETWORK, canDeliver) { staged = it }
-+            if (result != null && canDeliver()) deliver(result) { committed = true }
++            val result = submit(input, VersionInfo.NETWORK, permits) { staged = it }
++            if (result != null && permits()) deliver(result) { committed = true }
 +        } finally {
 +            if (!committed) staged?.let { pendingImportRepository.replace(it, null) }
 +        }
@@ -29252,7 +29260,7 @@ index 4aa55bb58..b44f824e5 100644
 +            else -> SubmitViewOnlyKeyResult.Invalid
 +        }
 +    }
-@@ -42,5 +73,15 @@ internal class SubmitViewOnlyKeyUseCase(
+@@ -42,5 +69,15 @@ internal class SubmitViewOnlyKeyUseCase(
 -            is UfvkValidation.Valid -> {
 -                if (isAlreadyImported(validation.ufvk)) {
 -                    SubmitViewOnlyKeyResult.AlreadyImported
@@ -29273,7 +29281,7 @@ index 4aa55bb58..b44f824e5 100644
 +                    val pending = PendingViewOnlyImport(ufvk = ufvk, name = "", enrollment = enrollment)
 +                    pendingImportRepository.set(pending)
 +                    onStaged(pending)
-@@ -50,0 +92,3 @@ internal class SubmitViewOnlyKeyUseCase(
+@@ -50,0 +88,3 @@ internal class SubmitViewOnlyKeyUseCase(
 +        if (result == null && canDeliver()) throw ViewOnlyKeyCheckException()
 +        return result
 +    }
@@ -29445,45 +29453,44 @@ index 016bc369c..5022cbb87 100644
 @@ -110,0 +121 @@ internal object ImportVKTag {
 +    const val PASTE_BUTTON = "view_only_paste_button"
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
-index 2e49e9a37..5de015509 100644
+index 2e49e9a37..285468af5 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/importvk/ImportVKVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -5,0 +7,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -5,0 +7,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.captureWalletScreenAction
 +import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-+import co.electriccoin.zcash.ui.stageResultFrom
 +import co.electriccoin.zcash.ui.walletScreenActionChanges
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -9,0 +17,2 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
+@@ -9,0 +16,2 @@ import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ClipboardTextSample
 +import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
-@@ -11,0 +21 @@ import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
+@@ -11,0 +20 @@ import co.electriccoin.zcash.ui.common.usecase.SubmitViewOnlyKeyUseCase
 +import co.electriccoin.zcash.ui.common.usecase.UfvkValidation
-@@ -18,0 +29 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
+@@ -18,0 +28 @@ import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.error.showFrom
-@@ -21,0 +33 @@ import kotlinx.coroutines.Job
+@@ -21,0 +32 @@ import kotlinx.coroutines.Job
 +import kotlinx.coroutines.currentCoroutineContext
-@@ -22,0 +35 @@ import kotlinx.coroutines.delay
+@@ -22,0 +34 @@ import kotlinx.coroutines.delay
 +import kotlinx.coroutines.ensureActive
-@@ -36,4 +49 @@ import kotlin.time.Duration.Companion.milliseconds
+@@ -36,4 +48 @@ import kotlin.time.Duration.Companion.milliseconds
 - * The keyboard pastes into the field directly, so a paste is recognised by a single edit that adds
 - * a long run of text. When one happened, the clipboard is cleared on Continue and on back, so the
 - * key does not stay there. The clipboard is never read: on recent Android versions every read
 - * shows a system notice.
 + * Accepted Continue or Back can clear the original pasted item after validating it as a viewing key.
-@@ -45,0 +56,2 @@ internal class ImportVKVM(
+@@ -45,0 +55,2 @@ internal class ImportVKVM(
 +    private val validateUfvk: ValidateUfvkUseCase,
 +    private val readClipboardText: ReadClipboardTextUseCase,
-@@ -49,0 +62,2 @@ internal class ImportVKVM(
+@@ -49,0 +61,2 @@ internal class ImportVKVM(
 +    private val appAccess: AppAccessSession,
 +    private val sourceEntryId: String? = null,
-@@ -57 +71 @@ internal class ImportVKVM(
+@@ -57 +70 @@ internal class ImportVKVM(
 -    private var hasPasted = false
 +    private var clipboardPaste: ClipboardTextSample? = null
-@@ -63,3 +77,11 @@ internal class ImportVKVM(
+@@ -63,3 +76,11 @@ internal class ImportVKVM(
 -    val state: StateFlow<ImportVKState> =
 -        combine(text, isSubmitting, ::createState)
 -            .stateIn(viewModel = this, initialValue = createState(text.value, isSubmitting.value))
@@ -29498,91 +29505,116 @@ index 2e49e9a37..5de015509 100644
 +        viewModel = this,
 +        initialValue = createState(text.value, isSubmitting.value, ownsScreen),
 +    )
-@@ -68,2 +90 @@ internal class ImportVKVM(
+@@ -68,2 +89 @@ internal class ImportVKVM(
 -        isInvalidKeySheetVisible
 -            .map { isVisible ->
 +        combine(isInvalidKeySheetVisible, ownership) { isVisible, canScan ->
-@@ -73 +94 @@ internal class ImportVKVM(
+@@ -73,2 +93,2 @@ internal class ImportVKVM(
 -                        onScanClick = ::onInvalidKeyScanClick,
+-                        onEditClick = ::hideInvalidKeySheet,
 +                        onScanClick = { onInvalidKeyScanClick(canScan) },
-@@ -83,0 +105,2 @@ internal class ImportVKVM(
++                        onEditClick = { if (canScan()) hideInvalidKeySheet() },
+@@ -83,0 +104,2 @@ internal class ImportVKVM(
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        clipboardPaste = null
-@@ -90,0 +114 @@ internal class ImportVKVM(
-+        canScan: () -> Boolean,
-@@ -95 +119,2 @@ internal class ImportVKVM(
+@@ -90,0 +113 @@ internal class ImportVKVM(
++        ownsVisit: () -> Boolean,
+@@ -94,4 +117,5 @@ internal class ImportVKVM(
+-        onValueChange = ::onValueChange,
 -        onScanClick = ::onScanClick,
-+        onPasteClick = ::onPasteClick,
-+        onScanClick = { onScanClick(canScan) },
-@@ -101 +125,0 @@ internal class ImportVKVM(
+-        onContinueClick = ::onContinueClick,
+-        onBack = ::onBack,
++        onValueChange = { if (ownsVisit()) onValueChange(it) },
++        onPasteClick = { if (ownsVisit()) onPasteClick() },
++        onScanClick = { onScanClick(ownsVisit) },
++        onContinueClick = { onContinueClick(text, ownsVisit) },
++        onBack = { onBack(ownsVisit) },
+@@ -101 +124,0 @@ internal class ImportVKVM(
 -        if (value.length - text.value.length >= PASTED_LENGTH) hasPasted = true
-@@ -105 +129,13 @@ internal class ImportVKVM(
+@@ -105,13 +128,6 @@ internal class ImportVKVM(
 -    private fun onScanClick() = navigationRouter.forward(ScanVKArgs)
+-
+-    private fun onContinueClick() {
+-        if (submitJob?.isActive == true || text.value.isBlank()) return
+-        submitJob =
+-            viewModelScope.launch {
+-                isSubmitting.update { true }
+-                try {
+-                    when (submitViewOnlyKey(text.value)) {
+-                        SubmitViewOnlyKeyResult.Accepted -> {
+-                            clearPasted()
+-                            navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly))
+-                        }
 +    private fun onPasteClick() {
 +        if (isSubmitting.value || backJob?.isActive == true) return
 +        val pasted = readClipboardText() ?: return
 +        clipboardPaste = pasted.takeIf { it.ownership != null }
 +        text.value = pasted.text
 +    }
-+
+@@ -119,4 +135,6 @@ internal class ImportVKVM(
+-                        SubmitViewOnlyKeyResult.AlreadyImported -> {
+-                            clearPasted()
+-                            navigationRouter.forward(AlreadyImportedVKArgs)
+-                        }
 +    private fun onScanClick(canScan: () -> Boolean) {
 +        if (!canScan() || backJob?.isActive == true || submitJob?.isActive == true) return
 +        viewModelScope.launch {
 +            navigationRouter.commitFrom(sourceEntryId, canScan) { NavigationCommand.Forward(listOf(ScanVKArgs)) }
 +        }
 +    }
-@@ -108 +144 @@ internal class ImportVKVM(
--        if (submitJob?.isActive == true || text.value.isBlank()) return
-+        if (submitJob?.isActive == true || backJob?.isActive == true || text.value.isBlank()) return
-@@ -111,0 +148,2 @@ internal class ImportVKVM(
-+                val input = text.value
-+                val pasted = clipboardPaste
-@@ -113,11 +151,3 @@ internal class ImportVKVM(
--                    when (submitViewOnlyKey(text.value)) {
--                        SubmitViewOnlyKeyResult.Accepted -> {
--                            clearPasted()
--                            navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly))
--                        }
--
--                        SubmitViewOnlyKeyResult.AlreadyImported -> {
--                            clearPasted()
--                            navigationRouter.forward(AlreadyImportedVKArgs)
--                        }
--
-+                    val result = submitViewOnlyKey(input)
-+                    currentCoroutineContext().ensureActive()
-+                    when (result) {
-@@ -126,0 +157,14 @@ internal class ImportVKVM(
-+
-+                        SubmitViewOnlyKeyResult.Accepted, SubmitViewOnlyKeyResult.AlreadyImported -> {
-+                            val validPaste = pasted?.takeIf { it.text == input || validateUfvk.isPastedKey(it.text) }
-+                            currentCoroutineContext().ensureActive()
+@@ -124,2 +142,17 @@ internal class ImportVKVM(
+-                        SubmitViewOnlyKeyResult.Invalid -> {
+-                            isInvalidKeySheetVisible.update { true }
++    private fun onContinueClick(input: String, ownsVisit: () -> Boolean) {
++        val pasted = clipboardPaste
++        val permits = { ownsVisit() && text.value == input && clipboardPaste === pasted }
++        val blocked = submitJob?.isActive == true || backJob?.isActive == true || sheetJob?.isActive == true
++        if (blocked || input.isBlank() || !permits()) return
++        submitJob = viewModelScope.launch {
++            isSubmitting.value = true
++            try {
++                submitViewOnlyKey.deliverReviewedKey(input, permits) { result, committed ->
++                    if (result == SubmitViewOnlyKeyResult.Invalid) {
++                        isInvalidKeySheetVisible.value = true
++                    } else {
++                        val validPaste = pasted?.takeIf { it.text == input || validateUfvk.isPastedKey(it.text) }
++                        val route = if (result == SubmitViewOnlyKeyResult.Accepted) {
++                            HWDateArgs(HWWalletEnrollment.ViewOnly)
++                        } else {
++                            AlreadyImportedVKArgs
+@@ -126,0 +160,4 @@ internal class ImportVKVM(
++                        navigationRouter.commitFrom(sourceEntryId, permits, onCommitted = {
++                            committed()
 +                            clearPasted(validPaste)
-+                            val route = if (result == SubmitViewOnlyKeyResult.Accepted) {
-+                                HWDateArgs(HWWalletEnrollment.ViewOnly)
-+                            } else {
-+                                AlreadyImportedVKArgs
-+                            }
-+                            navigationRouter.stageResultFrom(sourceEntryId) {
-+                                NavigationCommand.Forward(listOf(route))
-+                            }
-+                        }
-@@ -129 +173 @@ internal class ImportVKVM(
++                        }) { NavigationCommand.Forward(listOf(route)) }
+@@ -128,4 +164,0 @@ internal class ImportVKVM(
+-                } catch (e: ViewOnlyKeyCheckException) {
 -                    navigateToError(ErrorArgs.General(e))
-+                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
-@@ -141,2 +185,2 @@ internal class ImportVKVM(
+-                } finally {
+-                    isSubmitting.update { false }
+@@ -132,0 +166,5 @@ internal class ImportVKVM(
++            } catch (e: ViewOnlyKeyCheckException) {
++                currentCoroutineContext().ensureActive()
++                navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = permits)
++            } finally {
++                isSubmitting.value = false
+@@ -133,0 +172 @@ internal class ImportVKVM(
++        }
+@@ -141,2 +180,2 @@ internal class ImportVKVM(
 -    private fun onInvalidKeyScanClick() {
 -        if (sheetJob?.isActive == true) return
 +    private fun onInvalidKeyScanClick(canScan: () -> Boolean) {
 +        if (!canScan() || sheetJob?.isActive == true || backJob?.isActive == true) return
-@@ -147 +191,3 @@ internal class ImportVKVM(
+@@ -147 +186,3 @@ internal class ImportVKVM(
 -                navigationRouter.forward(ScanVKArgs)
 +                navigationRouter.commitFrom(sourceEntryId, canScan) {
 +                    NavigationCommand.Forward(listOf(ScanVKArgs))
 +                }
-@@ -155,0 +202 @@ internal class ImportVKVM(
-+        if (backJob?.isActive == true) return
-@@ -157,3 +204,11 @@ internal class ImportVKVM(
+@@ -155 +196,2 @@ internal class ImportVKVM(
+-    private fun onBack() {
++    private fun onBack(ownsVisit: () -> Boolean) {
++        if (!ownsVisit() || backJob?.isActive == true) return
+@@ -157,3 +199,11 @@ internal class ImportVKVM(
 -        clearPasted()
 -        pendingImportRepository.clear()
 -        navigationRouter.back()
@@ -29591,13 +29623,13 @@ index 2e49e9a37..5de015509 100644
 +        val pasted = clipboardPaste
 +        backJob = viewModelScope.launch {
 +            val valid = pasted?.takeIf { validateUfvk.isPastedKey(it.text) }
-+            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { clipboardPaste === pasted }) {
++            val permits = { ownsVisit() && clipboardPaste === pasted }
++            navigationRouter.commitFrom(sourceEntryId, permits, onCommitted = {
 +                clearPasted(valid)
 +                pendingImportRepository.clear()
-+                NavigationCommand.Back
-+            }
++            }) { NavigationCommand.Back }
 +        }
-@@ -162,4 +217,5 @@ internal class ImportVKVM(
+@@ -162,4 +212,5 @@ internal class ImportVKVM(
 -    private fun clearPasted() {
 -        if (!hasPasted) return
 -        hasPasted = false
@@ -29607,9 +29639,9 @@ index 2e49e9a37..5de015509 100644
 +            clipboardPaste = null
 +            pasted.ownership?.let(clearClipboard::invoke)
 +        }
-@@ -166,0 +223 @@ internal class ImportVKVM(
+@@ -166,0 +218 @@ internal class ImportVKVM(
 +}
-@@ -168,4 +225,4 @@ internal class ImportVKVM(
+@@ -168,4 +220,4 @@ internal class ImportVKVM(
 -    private companion object {
 -        /** An edit that adds at least this many characters at once is taken for a paste. */
 -        const val PASTED_LENGTH = 20
@@ -30020,7 +30052,7 @@ index 51193fc1e..f94602602 100644
 +        onImageScan = { image, canDeliver -> vm.onImageScanned(image, canDeliver) },
 +        inputOwner = vm.inputOwner,
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
-index 3fcfe6745..6de97ff2f 100644
+index 3fcfe6745..0b84c78c6 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -30167,7 +30199,7 @@ index 3fcfe6745..6de97ff2f 100644
 -                SubmitViewOnlyKeyResult.Invalid -> {
 +    private suspend fun handle(text: String, canDeliver: () -> Boolean) {
 +        try {
-+            submitViewOnlyKey.deliverFromScanner(text, canDeliver) { result, committed ->
++            submitViewOnlyKey.deliverReviewedKey(text, canDeliver) { result, committed ->
 +                if (result == SubmitViewOnlyKeyResult.Invalid) {
 @@ -118 +136,12 @@ internal class ScanVKVM(
 -                    isInvalidQrSheetVisible.update { true }
@@ -30864,21 +30896,23 @@ index d2223e148..2273dc60c 100644
 @@ -159 +170,0 @@ class RemoveViewOnlyAccountUseCaseTest {
 -    }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt
-index 9ab95b999..46f35bc47 100644
+index 9ab95b999..7cb32a050 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt
-@@ -9,0 +10 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+@@ -7 +6,0 @@ import cash.z.ecc.android.sdk.model.UnifiedFullViewingKey
+-import cash.z.ecc.android.sdk.model.ZcashNetwork
+@@ -9,0 +9 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -15,0 +17,2 @@ import kotlinx.coroutines.CancellationException
+@@ -15,0 +16,2 @@ import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.async
-@@ -20,0 +24,2 @@ import kotlin.test.assertFailsWith
+@@ -20,0 +23,2 @@ import kotlin.test.assertFailsWith
 +import kotlin.test.assertIs
 +import kotlin.test.assertNotSame
-@@ -31,0 +37,2 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -31,0 +36,2 @@ class SubmitViewOnlyKeyUseCaseTest {
 +    private val wallet = WalletWriteAccess()
 +    private val walletEnrollment = ViewOnlyAccountFixtures.enrollmentAccess(wallet)
-@@ -34,0 +42,19 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -34,0 +41,19 @@ class SubmitViewOnlyKeyUseCaseTest {
 +    @Test
 +    fun validationStartedBeforeWalletReplacementCannotStageTheOldKey() = runTest {
 +        val entered = CompletableDeferred<Unit>()
@@ -30898,29 +30932,29 @@ index 9ab95b999..46f35bc47 100644
 +        assertNull(repository.get())
 +    }
 +
-@@ -43 +69 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -43 +68 @@ class SubmitViewOnlyKeyUseCaseTest {
 -            assertEquals(PendingViewOnlyImport(ufvk = key, name = ""), repository.get())
 +            assertEquals(expectedPending(), repository.get())
-@@ -98 +124 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -98 +123 @@ class SubmitViewOnlyKeyUseCaseTest {
 -            assertEquals(PendingViewOnlyImport(ufvk = key, name = ""), repository.get())
 +            assertEquals(expectedPending(), repository.get())
-@@ -122,0 +149 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -122,0 +148 @@ class SubmitViewOnlyKeyUseCaseTest {
 +                    walletEnrollment = walletEnrollment,
-@@ -126 +153 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -126 +152 @@ class SubmitViewOnlyKeyUseCaseTest {
 -            assertEquals(PendingViewOnlyImport(ufvk = key, name = ""), repository.get())
 +            assertEquals(expectedPending(), repository.get())
-@@ -140 +167 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -140 +166 @@ class SubmitViewOnlyKeyUseCaseTest {
 -            assertEquals(PendingViewOnlyImport(ufvk = key, name = ""), repository.get())
 +            assertEquals(expectedPending(), repository.get())
-@@ -180,0 +208 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -180,0 +207 @@ class SubmitViewOnlyKeyUseCaseTest {
 +                    walletEnrollment = walletEnrollment,
-@@ -187,0 +216,42 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -187,0 +215,42 @@ class SubmitViewOnlyKeyUseCaseTest {
 +    @Test
 +    fun refusedScannerNavigationRemovesOnlyItsPendingKey() = runTest {
 +        val submit = useCase(synchronizerFinding(null))
 +        val previousRequest = expectedPending()
 +        repository.set(previousRequest)
-+        submit.deliverFromScanner("input", { true }) { result, _ ->
++        submit.deliverReviewedKey("input", { true }) { result, _ ->
 +            assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
 +            assertEquals(previousRequest, repository.get())
 +            assertNotSame(previousRequest, repository.get())
@@ -30928,13 +30962,13 @@ index 9ab95b999..46f35bc47 100644
 +        assertNull(repository.get())
 +
 +        val later = expectedPending().copy(name = "later request")
-+        submit.deliverFromScanner("input", { true }) { _, _ -> repository.set(later) }
++        submit.deliverReviewedKey("input", { true }) { _, _ -> repository.set(later) }
 +        assertEquals(later, repository.get())
 +    }
 +
 +    @Test
 +    fun acknowledgedScannerNavigationKeepsItsStagedKey() = runTest {
-+        useCase(synchronizerFinding(null)).deliverFromScanner("input", { true }) { result, committed ->
++        useCase(synchronizerFinding(null)).deliverReviewedKey("input", { true }) { result, committed ->
 +            assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
 +            committed()
 +        }
@@ -30950,15 +30984,25 @@ index 9ab95b999..46f35bc47 100644
 +                null
 +            }
 +        }
-+        useCase(sdk).deliverFromScanner("input", { ownsScan }) { _, _ -> error("Revoked scan delivered") }
++        useCase(sdk).deliverReviewedKey("input", { ownsScan }) { _, _ -> error("Revoked scan delivered") }
 +        assertNull(repository.get())
 +    }
 +
 +    private fun expectedPending() =
 +        PendingViewOnlyImport(ufvk = key, name = "", enrollment = walletEnrollment.capture())
 +
-@@ -197,0 +268 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -197,0 +267 @@ class SubmitViewOnlyKeyUseCaseTest {
 +        walletEnrollment = walletEnrollment,
+@@ -203 +273,8 @@ class SubmitViewOnlyKeyUseCaseTest {
+-    private suspend fun SubmitViewOnlyKeyUseCase.submit(input: String) = invoke(input, ZcashNetwork.Mainnet)
++    private suspend fun SubmitViewOnlyKeyUseCase.submit(input: String): SubmitViewOnlyKeyResult {
++        var outcome: SubmitViewOnlyKeyResult? = null
++        deliverReviewedKey(input, { true }) { result, committed ->
++            outcome = result
++            committed()
++        }
++        return checkNotNull(outcome)
++    }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateUfvkUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateUfvkUseCaseTest.kt
 index a9300de58..9b8c05014 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateUfvkUseCaseTest.kt
@@ -31193,7 +31237,7 @@ index ea2908fe8..f9c03013c 100644
 +            navigationRouter = router,
 +            sourceEntryId = entry,
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt
-index 88e642863..2c63d73f4 100644
+index 88e642863..6d882c066 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKVMTest.kt
 @@ -5,0 +6 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -31233,34 +31277,64 @@ index 88e642863..2c63d73f4 100644
 +        every { this@mockk.invoke() } answers { clipboard }
 +    }
 +
-@@ -68,0 +93,6 @@ class ImportVKVMTest {
+@@ -67 +91,13 @@ class ImportVKVMTest {
+-        mockk<SubmitViewOnlyKeyUseCase> { coEvery { this@mockk.invoke(any(), any()) } answers { result } }
++        mockk<SubmitViewOnlyKeyUseCase> {
++            coEvery { deliverReviewedKey(any(), any(), any()) } coAnswers {
++                if (secondArg<() -> Boolean>()()) {
++                    thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(result) {}
++                }
++            }
++        }
++
 +    private val cleanupValidation = mockk<ValidateUfvkUseCase> {
 +        coEvery { this@mockk.invoke(any(), any()) } answers {
 +            if (firstArg<String>() == TYPED) UfvkValidation.Valid(TYPED) else UfvkValidation.Invalid
 +        }
 +    }
-+
-@@ -254 +284 @@ class ImportVKVMTest {
+@@ -107 +143 @@ class ImportVKVMTest {
+-            coVerify(exactly = 1) { submit.invoke(TYPED, any()) }
++            coVerify(exactly = 1) { submit.deliverReviewedKey(TYPED, any(), any()) }
+@@ -210 +246,6 @@ class ImportVKVMTest {
+-            coEvery { submit.invoke(any(), any()) } coAnswers { gate.await() }
++            coEvery { submit.deliverReviewedKey(any(), any(), any()) } coAnswers {
++                val completed = gate.await()
++                if (secondArg<() -> Boolean>()()) {
++                    thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(completed) {}
++                }
++            }
+@@ -224 +265 @@ class ImportVKVMTest {
+-            coVerify(exactly = 1) { submit.invoke(any(), any()) }
++            coVerify(exactly = 1) { submit.deliverReviewedKey(any(), any(), any()) }
+@@ -231 +272,6 @@ class ImportVKVMTest {
+-            coEvery { submit.invoke(any(), any()) } coAnswers { gate.await() }
++            coEvery { submit.deliverReviewedKey(any(), any(), any()) } coAnswers {
++                val completed = gate.await()
++                if (secondArg<() -> Boolean>()()) {
++                    thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(completed) {}
++                }
++            }
+@@ -254 +300 @@ class ImportVKVMTest {
 -            type(vm, TYPED)
 +            paste(vm)
-@@ -260 +290 @@ class ImportVKVMTest {
+@@ -260 +306 @@ class ImportVKVMTest {
 -            verify(exactly = 1) { clearClipboard.invoke() }
 +            verify(exactly = 1) { clearClipboard.invoke(pastedOwner) }
-@@ -268 +298 @@ class ImportVKVMTest {
+@@ -268 +314 @@ class ImportVKVMTest {
 -            type(vm, TYPED)
 +            paste(vm)
-@@ -270,0 +301 @@ class ImportVKVMTest {
+@@ -270,0 +317,68 @@ class ImportVKVMTest {
 +            runCurrent()
-@@ -272 +303 @@ class ImportVKVMTest {
--            verify(exactly = 1) { clearClipboard.invoke() }
++
 +            verify(exactly = 1) { clearClipboard.invoke(pastedOwner) }
-@@ -276 +307 @@ class ImportVKVMTest {
--    fun aTypedKeyLeavesTheClipboardAlone() =
++        }
++
++    @Test
 +    fun aPastedKeyIsWipedWhenItWasAlreadyImported() =
-@@ -277,0 +309 @@ class ImportVKVMTest {
++        runTest {
 +            result = SubmitViewOnlyKeyResult.AlreadyImported
-@@ -280 +312,111 @@ class ImportVKVMTest {
--            TYPED.forEachIndexed { index, _ -> type(vm, TYPED.substring(0, index + 1)) }
++            val vm = vm()
++            collect(vm)
 +            paste(vm)
 +
 +            vm.state.value.continueButton.onClick()
@@ -31318,14 +31392,15 @@ index 88e642863..2c63d73f4 100644
 +        verify(exactly = 0) { clearClipboard.invoke(any()) }
 +        verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
 +    }
-+
+@@ -272 +386,6 @@ class ImportVKVMTest {
+-            verify(exactly = 1) { clearClipboard.invoke() }
 +    @Test
 +    fun backCancelsDelayedScannerNavigationAndBlocksANewContinue() = runTest {
 +        result = SubmitViewOnlyKeyResult.Invalid
 +        val finish = CompletableDeferred<UfvkValidation>()
 +        val validation = mockk<ValidateUfvkUseCase> {
 +            coEvery { this@mockk.invoke(any(), any()) } coAnswers { finish.await() }
-+        }
+@@ -273,0 +393,21 @@ class ImportVKVMTest {
 +        val vm = vm(validateUfvk = validation)
 +        collect(vm)
 +        paste(vm)
@@ -31340,19 +31415,18 @@ index 88e642863..2c63d73f4 100644
 +        advanceTimeBy(HIDE_DELAY_MS)
 +        runCurrent()
 +        verify(exactly = 0) { navigationRouter.forward(any()) }
-+        coVerify(exactly = 1) { submit(any(), any()) }
++        coVerify(exactly = 1) { submit.deliverReviewedKey(any(), any(), any()) }
 +
 +        finish.complete(UfvkValidation.Invalid)
 +        runCurrent()
 +        verify(exactly = 1) { navigationRouter.back() }
 +        verify(exactly = 0) { clearClipboard.invoke(any()) }
 +    }
-+
-+    @Test
+@@ -276 +416 @@ class ImportVKVMTest {
+-    fun aTypedKeyLeavesTheClipboardAlone() =
 +    fun anUnavailableReadKeepsTheFieldAndAnUnownedPasteSkipsCleanup() =
-+        runTest {
-+            val vm = vm()
-+            collect(vm)
+@@ -280 +420,19 @@ class ImportVKVMTest {
+-            TYPED.forEachIndexed { index, _ -> type(vm, TYPED.substring(0, index + 1)) }
 +            vm.state.value.pasteButton.onClick()
 +            runCurrent()
 +            assertFalse(vm.state.value.continueButton.isEnabled)
@@ -31372,13 +31446,13 @@ index 88e642863..2c63d73f4 100644
 +            collect(vm)
 +            clipboard = sample(pastedOwner)
 +            type(vm, TYPED)
-@@ -287 +429,2 @@ class ImportVKVMTest {
+@@ -287 +445,2 @@ class ImportVKVMTest {
 -            verify(exactly = 0) { clearClipboard.invoke() }
 +            verify(exactly = 0) { clearClipboard.invoke(any()) }
 +            verify(exactly = 0) { readClipboardText.invoke() }
-@@ -322,0 +466 @@ class ImportVKVMTest {
+@@ -322,0 +482 @@ class ImportVKVMTest {
 +            runCurrent()
-@@ -326,0 +471,16 @@ class ImportVKVMTest {
+@@ -326,0 +487,43 @@ class ImportVKVMTest {
 +    @Test
 +    fun aSavedScanButtonCannotOpenTheCameraAfterANewAppGrant() = runTest {
 +        val vm = vm()
@@ -31395,7 +31469,34 @@ index 88e642863..2c63d73f4 100644
 +        verify(exactly = 1) { navigationRouter.forward(ScanVKArgs) }
 +    }
 +
-@@ -336 +496,15 @@ class ImportVKVMTest {
++    @Test
++    fun anExpiredContinueCannotClearTheClipboardOrOpenBirthday() = runTest {
++        val gate = CompletableDeferred<SubmitViewOnlyKeyResult>()
++        coEvery { submit.deliverReviewedKey(any(), any(), any()) } coAnswers {
++            val completed = gate.await()
++            if (secondArg<() -> Boolean>()()) {
++                thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(completed) {}
++            }
++        }
++        val vm = vm()
++        collect(vm)
++        paste(vm)
++        vm.state.value.continueButton.onClick()
++        runCurrent()
++        assertTrue(vm.state.value.continueButton.isLoading)
++        grant.value++
++        gate.complete(SubmitViewOnlyKeyResult.Accepted)
++        runCurrent()
++        verify(exactly = 0) { clearClipboard.invoke(any()) }
++        verify(exactly = 0) { navigationRouter.forward(any()) }
++
++        vm.state.value.continueButton.onClick()
++        runCurrent()
++        verify(exactly = 1) { clearClipboard.invoke(pastedOwner) }
++        verify(exactly = 1) { navigationRouter.forward(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
++    }
++
+@@ -336 +539,15 @@ class ImportVKVMTest {
 -    private fun vm(submitViewOnlyKey: SubmitViewOnlyKeyUseCase = submit) =
 +    private fun TestScope.paste(vm: ImportVKVM, owner: ClipboardTextIdentity? = pastedOwner, value: String = TYPED) {
 +        clipboard = sample(owner, value)
@@ -31412,12 +31513,12 @@ index 88e642863..2c63d73f4 100644
 +        submitViewOnlyKey: SubmitViewOnlyKeyUseCase = submit,
 +        validateUfvk: ValidateUfvkUseCase = cleanupValidation,
 +    ) =
-@@ -338,0 +513,2 @@ class ImportVKVMTest {
+@@ -338,0 +556,2 @@ class ImportVKVMTest {
 +            validateUfvk = validateUfvk,
 +            readClipboardText = readClipboardText,
-@@ -342,0 +519 @@ class ImportVKVMTest {
+@@ -342,0 +562 @@ class ImportVKVMTest {
 +            appAccess = appAccess,
-@@ -361,0 +539 @@ class ImportVKVMTest {
+@@ -361,0 +582 @@ class ImportVKVMTest {
 +            walletEnrollment = ViewOnlyAccountFixtures.enrollmentAccess(),
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ImportVKViewTest.kt
 index 3b9ca0b94..668e2d83e 100644
@@ -32705,7 +32806,7 @@ index bef983ac4..f09210e82 100644
 @@ -219,0 +429 @@ class RemoveVKAccountVMTest {
 +            sourceEntryId = sourceEntryId,
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
-index a559fccaa..99d242d55 100644
+index a559fccaa..6e8df7bb7 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
 @@ -3,0 +4 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -32716,7 +32817,7 @@ index a559fccaa..99d242d55 100644
 +import kotlinx.coroutines.flow.flowOf
 @@ -53 +56 @@ class ScanVKVMTest {
 -            coEvery { this@mockk.invoke(any(), any()) } answers {
-+            coEvery { deliverFromScanner(any(), any(), any()) } coAnswers {
++            coEvery { deliverReviewedKey(any(), any(), any()) } coAnswers {
 @@ -55 +58,3 @@ class ScanVKVMTest {
 -                results.getValue(firstArg())
 +                if (secondArg<() -> Boolean>()()) {
@@ -32724,22 +32825,22 @@ index a559fccaa..99d242d55 100644
 +                }
 @@ -86 +91 @@ class ScanVKVMTest {
 -            coVerify(exactly = 1) { submit.invoke(any(), any()) }
-+            coVerify(exactly = 1) { submit.deliverFromScanner(any(), any(), any()) }
++            coVerify(exactly = 1) { submit.deliverReviewedKey(any(), any(), any()) }
 @@ -112 +117 @@ class ScanVKVMTest {
 -            vm.onScanned(KEY)
 +            assertNull(vm.onScanned(KEY))
 @@ -143 +148 @@ class ScanVKVMTest {
 -            coVerify(exactly = 1) { submit.invoke(any(), any()) }
-+            coVerify(exactly = 1) { submit.deliverFromScanner(any(), any(), any()) }
++            coVerify(exactly = 1) { submit.deliverReviewedKey(any(), any(), any()) }
 @@ -157,0 +163,3 @@ class ScanVKVMTest {
 +            assertNull(vm.onScanned(KEY))
 +            assertNull(vm.onImageScanned(ImageToQrCodeResult.SingleCode(OTHER_KEY)))
-+            coVerify(exactly = 1) { submit.deliverFromScanner(GARBAGE, any(), any()) }
++            coVerify(exactly = 1) { submit.deliverReviewedKey(GARBAGE, any(), any()) }
 @@ -197,0 +206 @@ class ScanVKVMTest {
 +            runCurrent()
 @@ -206 +215,3 @@ class ScanVKVMTest {
 -            coEvery { submit.invoke(HELD_KEY, any()) } coAnswers { gate.await() }
-+            coEvery { submit.deliverFromScanner(HELD_KEY, any(), any()) } coAnswers {
++            coEvery { submit.deliverReviewedKey(HELD_KEY, any(), any()) } coAnswers {
 +                thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(gate.await()) {}
 +            }
 @@ -220,0 +232,67 @@ class ScanVKVMTest {
@@ -32767,7 +32868,7 @@ index a559fccaa..99d242d55 100644
 +        collect(vm)
 +        assertNull(vm.onImageScanned(ImageToQrCodeResult.SingleCode(KEY)) { false })
 +        assertNull(vm.onScanned(KEY) { false })
-+        coVerify(exactly = 0) { submit.deliverFromScanner(any(), any(), any()) }
++        coVerify(exactly = 0) { submit.deliverReviewedKey(any(), any(), any()) }
 +        vm.onScanned(KEY)
 +        runCurrent()
 +        verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
@@ -32787,7 +32888,7 @@ index a559fccaa..99d242d55 100644
 +        val waiting = CompletableDeferred<Unit>()
 +        var cameraOwnsInput = true
 +        var cameraExited = false
-+        coEvery { submit.deliverFromScanner(HELD_KEY, any(), any()) } coAnswers {
++        coEvery { submit.deliverReviewedKey(HELD_KEY, any(), any()) } coAnswers {
 +            try {
 +                waiting.await()
 +                error("Superseded camera work was expected to be cancelled")
@@ -32805,7 +32906,7 @@ index a559fccaa..99d242d55 100644
 +        runCurrent()
 +
 +        assertEquals(true, cameraExited)
-+        coVerify(exactly = 1) { submit.deliverFromScanner(KEY, any(), any()) }
++        coVerify(exactly = 1) { submit.deliverReviewedKey(KEY, any(), any()) }
 +        verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
 +        verify(exactly = 0) { navigationRouter.replace(AlreadyImportedVKArgs) }
 +    }

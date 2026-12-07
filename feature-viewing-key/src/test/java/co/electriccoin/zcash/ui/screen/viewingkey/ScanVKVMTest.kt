@@ -53,7 +53,7 @@ class ScanVKVMTest {
 
     private val submit =
         mockk<SubmitViewOnlyKeyUseCase> {
-            coEvery { deliverFromScanner(any(), any(), any()) } coAnswers {
+            coEvery { deliverReviewedKey(any(), any(), any()) } coAnswers {
                 if (firstArg<String>() == UNREADABLE) throw ViewOnlyKeyCheckException()
                 if (secondArg<() -> Boolean>()()) {
                     thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(results.getValue(firstArg())) {}
@@ -88,7 +88,7 @@ class ScanVKVMTest {
             runCurrent()
 
             verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
-            coVerify(exactly = 1) { submit.deliverFromScanner(any(), any(), any()) }
+            coVerify(exactly = 1) { submit.deliverReviewedKey(any(), any(), any()) }
             assertEquals(ScanValidationState.VALID, vm.state.value.validation)
         }
 
@@ -145,7 +145,7 @@ class ScanVKVMTest {
             vm.onScanned(KEY)
             runCurrent()
             verify(exactly = 0) { navigationRouter.replace(any()) }
-            coVerify(exactly = 1) { submit.deliverFromScanner(any(), any(), any()) }
+            coVerify(exactly = 1) { submit.deliverReviewedKey(any(), any(), any()) }
         }
 
     @Test
@@ -162,7 +162,7 @@ class ScanVKVMTest {
             verify(exactly = 0) { navigationRouter.back() }
             assertNull(vm.onScanned(KEY))
             assertNull(vm.onImageScanned(ImageToQrCodeResult.SingleCode(OTHER_KEY)))
-            coVerify(exactly = 1) { submit.deliverFromScanner(GARBAGE, any(), any()) }
+            coVerify(exactly = 1) { submit.deliverReviewedKey(GARBAGE, any(), any()) }
 
             advanceTimeBy(HIDE_DELAY_MS)
             runCurrent()
@@ -212,7 +212,7 @@ class ScanVKVMTest {
     fun backDuringTheCheckCancelsItSoNothingNavigatesLater() =
         runTest {
             val gate = CompletableDeferred<SubmitViewOnlyKeyResult>()
-            coEvery { submit.deliverFromScanner(HELD_KEY, any(), any()) } coAnswers {
+            coEvery { submit.deliverReviewedKey(HELD_KEY, any(), any()) } coAnswers {
                 thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(gate.await()) {}
             }
             val vm = vm()
@@ -253,7 +253,7 @@ class ScanVKVMTest {
         collect(vm)
         assertNull(vm.onImageScanned(ImageToQrCodeResult.SingleCode(KEY)) { false })
         assertNull(vm.onScanned(KEY) { false })
-        coVerify(exactly = 0) { submit.deliverFromScanner(any(), any(), any()) }
+        coVerify(exactly = 0) { submit.deliverReviewedKey(any(), any(), any()) }
         vm.onScanned(KEY)
         runCurrent()
         verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
@@ -273,7 +273,7 @@ class ScanVKVMTest {
         val waiting = CompletableDeferred<Unit>()
         var cameraOwnsInput = true
         var cameraExited = false
-        coEvery { submit.deliverFromScanner(HELD_KEY, any(), any()) } coAnswers {
+        coEvery { submit.deliverReviewedKey(HELD_KEY, any(), any()) } coAnswers {
             try {
                 waiting.await()
                 error("Superseded camera work was expected to be cancelled")
@@ -291,7 +291,7 @@ class ScanVKVMTest {
         runCurrent()
 
         assertEquals(true, cameraExited)
-        coVerify(exactly = 1) { submit.deliverFromScanner(KEY, any(), any()) }
+        coVerify(exactly = 1) { submit.deliverReviewedKey(KEY, any(), any()) }
         verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
         verify(exactly = 0) { navigationRouter.replace(AlreadyImportedVKArgs) }
     }

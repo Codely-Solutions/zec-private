@@ -7,7 +7,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
-import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.VersionInfo
@@ -92,7 +91,7 @@ internal class ImportVKVM(
                     .create(
                         keyPrefix = ValidateUfvkUseCase.keyPrefixOf(VersionInfo.NETWORK),
                         onScanClick = { onInvalidKeyScanClick(canScan) },
-                        onEditClick = ::hideInvalidKeySheet,
+                        onEditClick = { if (canScan()) hideInvalidKeySheet() },
                     ).takeIf { isVisible }
             }.stateIn(viewModel = this, initialValue = null)
 
@@ -111,15 +110,15 @@ internal class ImportVKVM(
     private fun createState(
         text: String,
         isSubmitting: Boolean,
-        canScan: () -> Boolean,
+        ownsVisit: () -> Boolean,
     ) = ImportVKState.create(
         text = text,
         isSubmitting = isSubmitting,
-        onValueChange = ::onValueChange,
-        onPasteClick = ::onPasteClick,
-        onScanClick = { onScanClick(canScan) },
-        onContinueClick = ::onContinueClick,
-        onBack = ::onBack,
+        onValueChange = { if (ownsVisit()) onValueChange(it) },
+        onPasteClick = { if (ownsVisit()) onPasteClick() },
+        onScanClick = { onScanClick(ownsVisit) },
+        onContinueClick = { onContinueClick(text, ownsVisit) },
+        onBack = { onBack(ownsVisit) },
     )
 
     private fun onValueChange(value: String) {
@@ -140,41 +139,37 @@ internal class ImportVKVM(
         }
     }
 
-    private fun onContinueClick() {
-        if (submitJob?.isActive == true || backJob?.isActive == true || text.value.isBlank()) return
-        submitJob =
-            viewModelScope.launch {
-                isSubmitting.update { true }
-                val input = text.value
-                val pasted = clipboardPaste
-                try {
-                    val result = submitViewOnlyKey(input)
-                    currentCoroutineContext().ensureActive()
-                    when (result) {
-                        SubmitViewOnlyKeyResult.Invalid -> {
-                            isInvalidKeySheetVisible.update { true }
+    private fun onContinueClick(input: String, ownsVisit: () -> Boolean) {
+        val pasted = clipboardPaste
+        val permits = { ownsVisit() && text.value == input && clipboardPaste === pasted }
+        val blocked = submitJob?.isActive == true || backJob?.isActive == true || sheetJob?.isActive == true
+        if (blocked || input.isBlank() || !permits()) return
+        submitJob = viewModelScope.launch {
+            isSubmitting.value = true
+            try {
+                submitViewOnlyKey.deliverReviewedKey(input, permits) { result, committed ->
+                    if (result == SubmitViewOnlyKeyResult.Invalid) {
+                        isInvalidKeySheetVisible.value = true
+                    } else {
+                        val validPaste = pasted?.takeIf { it.text == input || validateUfvk.isPastedKey(it.text) }
+                        val route = if (result == SubmitViewOnlyKeyResult.Accepted) {
+                            HWDateArgs(HWWalletEnrollment.ViewOnly)
+                        } else {
+                            AlreadyImportedVKArgs
                         }
-
-                        SubmitViewOnlyKeyResult.Accepted, SubmitViewOnlyKeyResult.AlreadyImported -> {
-                            val validPaste = pasted?.takeIf { it.text == input || validateUfvk.isPastedKey(it.text) }
-                            currentCoroutineContext().ensureActive()
+                        navigationRouter.commitFrom(sourceEntryId, permits, onCommitted = {
+                            committed()
                             clearPasted(validPaste)
-                            val route = if (result == SubmitViewOnlyKeyResult.Accepted) {
-                                HWDateArgs(HWWalletEnrollment.ViewOnly)
-                            } else {
-                                AlreadyImportedVKArgs
-                            }
-                            navigationRouter.stageResultFrom(sourceEntryId) {
-                                NavigationCommand.Forward(listOf(route))
-                            }
-                        }
+                        }) { NavigationCommand.Forward(listOf(route)) }
                     }
-                } catch (e: ViewOnlyKeyCheckException) {
-                    navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e))
-                } finally {
-                    isSubmitting.update { false }
                 }
+            } catch (e: ViewOnlyKeyCheckException) {
+                currentCoroutineContext().ensureActive()
+                navigateToError.showFrom(sourceEntryId, ErrorArgs.General(e), isStillAllowed = permits)
+            } finally {
+                isSubmitting.value = false
             }
+        }
     }
 
     private fun hideInvalidKeySheet() = isInvalidKeySheetVisible.update { false }
@@ -198,19 +193,19 @@ internal class ImportVKVM(
      * Leaves the import: the running check is cancelled, the pending key forgotten and the
      * clipboard cleared when the key was pasted.
      */
-    private fun onBack() {
-        if (backJob?.isActive == true) return
+    private fun onBack(ownsVisit: () -> Boolean) {
+        if (!ownsVisit() || backJob?.isActive == true) return
         submitJob?.cancel()
         sheetJob?.cancel()
         navigationRouter.discardResultFrom(sourceEntryId)
         val pasted = clipboardPaste
         backJob = viewModelScope.launch {
             val valid = pasted?.takeIf { validateUfvk.isPastedKey(it.text) }
-            navigationRouter.commitFrom(sourceEntryId, isStillAllowed = { clipboardPaste === pasted }) {
+            val permits = { ownsVisit() && clipboardPaste === pasted }
+            navigationRouter.commitFrom(sourceEntryId, permits, onCommitted = {
                 clearPasted(valid)
                 pendingImportRepository.clear()
-                NavigationCommand.Back
-            }
+            }) { NavigationCommand.Back }
         }
     }
 

@@ -4,7 +4,6 @@ import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.exception.InitializeException
 import cash.z.ecc.android.sdk.model.AccountKeyOverlap
 import cash.z.ecc.android.sdk.model.UnifiedFullViewingKey
-import cash.z.ecc.android.sdk.model.ZcashNetwork
 import co.electriccoin.zcash.ui.common.model.ufvk.UfvkFixtures
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -218,7 +217,7 @@ class SubmitViewOnlyKeyUseCaseTest {
         val submit = useCase(synchronizerFinding(null))
         val previousRequest = expectedPending()
         repository.set(previousRequest)
-        submit.deliverFromScanner("input", { true }) { result, _ ->
+        submit.deliverReviewedKey("input", { true }) { result, _ ->
             assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
             assertEquals(previousRequest, repository.get())
             assertNotSame(previousRequest, repository.get())
@@ -226,13 +225,13 @@ class SubmitViewOnlyKeyUseCaseTest {
         assertNull(repository.get())
 
         val later = expectedPending().copy(name = "later request")
-        submit.deliverFromScanner("input", { true }) { _, _ -> repository.set(later) }
+        submit.deliverReviewedKey("input", { true }) { _, _ -> repository.set(later) }
         assertEquals(later, repository.get())
     }
 
     @Test
     fun acknowledgedScannerNavigationKeepsItsStagedKey() = runTest {
-        useCase(synchronizerFinding(null)).deliverFromScanner("input", { true }) { result, committed ->
+        useCase(synchronizerFinding(null)).deliverReviewedKey("input", { true }) { result, committed ->
             assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
             committed()
         }
@@ -248,7 +247,7 @@ class SubmitViewOnlyKeyUseCaseTest {
                 null
             }
         }
-        useCase(sdk).deliverFromScanner("input", { ownsScan }) { _, _ -> error("Revoked scan delivered") }
+        useCase(sdk).deliverReviewedKey("input", { ownsScan }) { _, _ -> error("Revoked scan delivered") }
         assertNull(repository.get())
     }
 
@@ -271,5 +270,12 @@ class SubmitViewOnlyKeyUseCaseTest {
     private fun validating(ufvk: String): ValidateUfvkUseCase =
         mockk { coEvery { this@mockk.invoke(any(), any()) } returns UfvkValidation.Valid(ufvk) }
 
-    private suspend fun SubmitViewOnlyKeyUseCase.submit(input: String) = invoke(input, ZcashNetwork.Mainnet)
+    private suspend fun SubmitViewOnlyKeyUseCase.submit(input: String): SubmitViewOnlyKeyResult {
+        var outcome: SubmitViewOnlyKeyResult? = null
+        deliverReviewedKey(input, { true }) { result, committed ->
+            outcome = result
+            committed()
+        }
+        return checkNotNull(outcome)
+    }
 }

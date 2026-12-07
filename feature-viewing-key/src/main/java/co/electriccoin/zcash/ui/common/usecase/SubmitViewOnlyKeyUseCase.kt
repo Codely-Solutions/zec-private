@@ -10,6 +10,8 @@ import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentToken
 import co.electriccoin.zcash.ui.common.repository.PendingViewOnlyImport
 import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.seconds
 
@@ -30,25 +32,19 @@ internal class SubmitViewOnlyKeyUseCase(
     private val pendingImportRepository: ViewOnlyPendingImportRepository,
     private val walletEnrollment: WalletEnrollmentAccess,
 ) {
-    /**
-     * @throws ViewOnlyKeyCheckException if the SDK failed to read the key; nothing is kept then.
-     */
-    suspend operator fun invoke(
-        input: String,
-        network: ZcashNetwork = VersionInfo.NETWORK,
-    ): SubmitViewOnlyKeyResult = checkNotNull(submit(input, network, { true }) {})
-
-    /** Keep only the exact pending key whose scanner handoff was acknowledged by navigation. */
-    suspend fun deliverFromScanner(
+    /** Keep only the pending key whose handoff was acknowledged by navigation. */
+    suspend fun deliverReviewedKey(
         input: String,
         canDeliver: () -> Boolean,
         deliver: suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit,
     ) {
+        val caller = currentCoroutineContext()
+        val permits = { caller.isActive && canDeliver() }
         var staged: PendingViewOnlyImport? = null
         var committed = false
         try {
-            val result = submit(input, VersionInfo.NETWORK, canDeliver) { staged = it }
-            if (result != null && canDeliver()) deliver(result) { committed = true }
+            val result = submit(input, VersionInfo.NETWORK, permits) { staged = it }
+            if (result != null && permits()) deliver(result) { committed = true }
         } finally {
             if (!committed) staged?.let { pendingImportRepository.replace(it, null) }
         }

@@ -130,7 +130,7 @@ internal class ScanVKVM(
 
     private suspend fun handle(text: String, canDeliver: () -> Boolean) {
         try {
-            submitViewOnlyKey.deliverFromScanner(text, canDeliver) { result, committed ->
+            submitViewOnlyKey.deliverReviewedKey(text, canDeliver) { result, committed ->
                 if (result == SubmitViewOnlyKeyResult.Invalid) {
                     setValidation(ScanValidationState.NONE)
                     isInvalidQrSheetVisible.value = true
