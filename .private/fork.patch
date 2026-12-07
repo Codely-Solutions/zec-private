@@ -2376,7 +2376,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..b83afae36 100644
+index ec56161b5..590182633 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -22604,7 +22604,7 @@ index 36840dcc5..f86e6175a 100644
 -                    if (FirebaseTestLabUtil.isFirebaseTestLab(activity.applicationContext)) {
 +                    if (VersionInfo.testLabFixturesEnabled(activity)) {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
-index a93926c57..06dcb276d 100644
+index a93926c57..9d05e275d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 @@ -24 +23,0 @@ import co.electriccoin.zcash.ui.design.util.LocalNavController
@@ -22615,22 +22615,37 @@ index a93926c57..06dcb276d 100644
 -            flexaViewModel,
 @@ -68 +64,0 @@ fun RootNavGraph(
 -                flexaViewModel = flexaViewModel,
+@@ -103 +99,2 @@ fun RootNavGraph(
+-            navigationRouter = navigationRouter
++            navigationRouter = navigationRouter,
++            navController = navController,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-index 4b540bea1..5aebebbf5 100644
+index 4b540bea1..b0db4fc63 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/WalletNavGraph.kt
-@@ -96,2 +95,0 @@ import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailScreen
+@@ -5,0 +6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import androidx.navigation.NavController
+@@ -96,2 +96,0 @@ import co.electriccoin.zcash.ui.screen.exportvk.detail.VKDetailScreen
 -import co.electriccoin.zcash.ui.screen.feedback.FeedbackArgs
 -import co.electriccoin.zcash.ui.screen.feedback.FeedbackScreen
+@@ -103,2 +102 @@ import co.electriccoin.zcash.ui.screen.home.backup.AndroidWalletBackupDetail
+-import co.electriccoin.zcash.ui.screen.home.backup.AndroidWalletBackupInfo
+-import co.electriccoin.zcash.ui.screen.home.backup.SeedBackupInfo
++import co.electriccoin.zcash.ui.screen.home.backup.walletBackupInfoDestination
 @@ -240 +237,0 @@ import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
 -import co.electriccoin.zcash.ui.screen.whatsnew.WrapWhatsNew
-@@ -269 +265,0 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -245,0 +243 @@ fun NavGraphBuilder.walletNavGraph(
++    navController: NavController,
+@@ -269 +266,0 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable<FeedbackArgs> { FeedbackScreen() }
-@@ -272 +268,3 @@ fun NavGraphBuilder.walletNavGraph(
+@@ -272 +269,3 @@ fun NavGraphBuilder.walletNavGraph(
 -        composable(NavigationTargets.WHATS_NEW) { WrapWhatsNew() }
 +        composable<co.electriccoin.zcash.ui.screen.donation.DonationArgs> {
 +            co.electriccoin.zcash.ui.screen.donation.DonationScreen(it.toRoute())
 +        }
+@@ -337 +336 @@ fun NavGraphBuilder.walletNavGraph(
+-        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo() }
++        walletBackupInfoDestination(navController)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVM.kt
 index 6450a970f..25bf0652c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVM.kt
@@ -29226,6 +29241,53 @@ index 34fb7e33b..20e760331 100644
 @@ -130,0 +138,2 @@ private fun Content(
 +                    updateNotice?.let { notice -> item { notice() } }
 +                    if (updateNotice == null) supportInvitation?.let { invitation -> item { invitation() } }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupInfo.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupInfo.kt
+index 49da61cb2..de96c7c0d 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupInfo.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/backup/AndroidWalletBackupInfo.kt
+@@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.home.backup
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.size
++import androidx.compose.material3.CircularProgressIndicator
+@@ -5,0 +10,3 @@ import androidx.compose.runtime.getValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.unit.dp
+@@ -6,0 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import androidx.navigation.NavController
++import androidx.navigation.NavGraphBuilder
++import co.electriccoin.zcash.ui.dialogComposable
++import co.electriccoin.zcash.ui.design.R
++import co.electriccoin.zcash.ui.design.component.ButtonState
++import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.common.ZodlInfoBottomSheetView
+@@ -9,0 +24,8 @@ import org.koin.androidx.compose.koinViewModel
++internal fun NavGraphBuilder.walletBackupInfoDestination(navController: NavController) {
++    dialogComposable<SeedBackupInfo> { entry ->
++        AndroidWalletBackupInfo {
++            if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack()
++        }
++    }
++}
++
+@@ -12 +34 @@ import org.koin.androidx.compose.koinViewModel
+-fun AndroidWalletBackupInfo() {
++private fun AndroidWalletBackupInfo(dismissLoading: () -> Unit) {
+@@ -15 +37,12 @@ fun AndroidWalletBackupInfo() {
+-    WalletBackupInfoView(state = state)
++    if (state == null) {
++        ZodlInfoBottomSheetView(
++            onBack = dismissLoading,
++            primaryButton = ButtonState(text = stringRes(R.string.general_close), onClick = dismissLoading),
++        ) {
++            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
++                CircularProgressIndicator(Modifier.size(24.dp))
++            }
++        }
++    } else {
++        WalletBackupInfoView(state = state)
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt
 index 16af7fd62..0d78fbd4c 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/home/restoring/WalletRestoringMessage.kt
@@ -38065,6 +38127,123 @@ index 000000000..220d4aa13
 +
 +    private companion object {
 +        const val INLINE_QR = "inline-qr"
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletBackupInfoLoadingTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletBackupInfoLoadingTest.kt
+new file mode 100644
+index 000000000..5e7dea413
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletBackupInfoLoadingTest.kt
+@@ -0,0 +1,111 @@
++package co.electriccoin.zcash.ui
++
++import androidx.compose.material3.Text
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.navigation.NavHostController
++import androidx.navigation.NavDestination.Companion.hasRoute
++import androidx.navigation.compose.NavHost
++import androidx.navigation.compose.composable
++import androidx.navigation.compose.rememberNavController
++import co.electriccoin.zcash.ui.common.usecase.WalletBackupData
++import co.electriccoin.zcash.ui.common.usecase.WalletBackupLockoutDuration
++import co.electriccoin.zcash.ui.common.usecase.WalletBackupMessageUseCase
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.home.HomeArgs
++import co.electriccoin.zcash.ui.screen.home.backup.SeedBackupInfo
++import co.electriccoin.zcash.ui.screen.home.backup.WalletBackupInfoViewModel
++import co.electriccoin.zcash.ui.screen.home.backup.walletBackupInfoDestination
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.flowOf
++import org.junit.Rule
++import org.junit.Test
++import org.junit.rules.ExternalResource
++import org.junit.runner.RunWith
++import org.koin.compose.KoinIsolatedContext
++import org.koin.core.KoinApplication
++import org.koin.core.module.dsl.viewModel
++import org.koin.dsl.koinApplication
++import org.koin.dsl.module
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.shadows.ShadowDialog
++import kotlin.test.assertTrue
++import co.electriccoin.zcash.ui.design.R as DesignR
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "w360dp-h780dp")
++class WalletBackupInfoLoadingTest {
++    private val messages = MutableStateFlow<WalletBackupData>(WalletBackupData.Unavailable)
++    private lateinit var controller: NavHostController
++    private var testContext: KoinApplication? = null
++
++    @get:Rule(order = 0)
++    val closeContext = object : ExternalResource() {
++        override fun after() {
++            testContext?.close()
++        }
++    }
++
++    @get:Rule(order = 1)
++    val compose = createComposeRule()
++
++    @Suppress("DEPRECATION")
++    @Test
++    fun backupInfoCanBeClosedOrBackedOutWhileDataIsUnavailable() {
++        install()
++        val close = RuntimeEnvironment.getApplication().getString(DesignR.string.general_close)
++        compose.runOnIdle { controller.navigate(SeedBackupInfo) }
++        compose.onNodeWithText(close, ignoreCase = true).assertIsDisplayed().performClick()
++        assertReturnedHome(close)
++
++        compose.runOnIdle { controller.navigate(SeedBackupInfo) }
++        compose.onNodeWithText(close, ignoreCase = true).assertIsDisplayed()
++        compose.runOnIdle { requireNotNull(ShadowDialog.getLatestDialog()).onBackPressed() }
++        assertReturnedHome(close)
++    }
++
++    @Test
++    fun backupInfoShowsItsOrdinaryControlsWhenDataArrives() {
++        install()
++        val app = RuntimeEnvironment.getApplication()
++        compose.runOnIdle { controller.navigate(SeedBackupInfo) }
++        compose.onNodeWithText(app.getString(DesignR.string.general_close), ignoreCase = true).assertIsDisplayed()
++        compose.runOnIdle { messages.value = WalletBackupData.Available(WalletBackupLockoutDuration.TWO_DAYS) }
++        compose.onNodeWithText(app.getString(R.string.smartBanner_help_backup_title)).assertIsDisplayed()
++        compose.onNodeWithText(app.getString(R.string.smartBanner_help_backup_acknowledge)).assertExists()
++    }
++
++    private fun assertReturnedHome(close: String) {
++        compose.onNodeWithText(close, ignoreCase = true).assertDoesNotExist()
++        compose.runOnIdle { assertTrue(controller.currentDestination?.hasRoute<HomeArgs>() == true) }
++    }
++
++    private fun install() {
++        val backup = mockk<WalletBackupMessageUseCase> { every { observe() } returns messages }
++        val dependencies = module {
++            viewModel {
++                WalletBackupInfoViewModel(backup, mockk { every { observe() } returns flowOf(false) }, mockk(), mockk())
++            }
++        }
++        val context = koinApplication { modules(dependencies) }.also { testContext = it }
++        compose.setContent {
++            KoinIsolatedContext(context) {
++                ZcashTheme {
++                    val nav = rememberNavController()
++                    controller = nav
++                    NavHost(nav, startDestination = HomeArgs) {
++                        composable<HomeArgs> { Text("Wallet home") }
++                        walletBackupInfoDestination(nav)
++                    }
++                }
++            }
++        }
++        compose.onNodeWithText("Wallet home").assertIsDisplayed()
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/appbar/ZashiTopAppBarVMTest.kt
