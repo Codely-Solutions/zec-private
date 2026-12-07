@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.deletewallet
 
 import android.app.Application
 import android.content.Context
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.WalletInitMode
 import cash.z.ecc.android.sdk.fixture.WalletFixture
 import cash.z.ecc.android.sdk.model.BlockHeight
@@ -32,6 +33,7 @@ import co.electriccoin.zcash.ui.common.provider.MetadataProviderImpl
 import co.electriccoin.zcash.ui.common.provider.MetadataStorageProviderImpl
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProviderImpl
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
 import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -64,6 +66,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -117,6 +120,32 @@ class ResetWalletWriteOwnershipTest {
         withTimeout(10.seconds) { operation.join() }
         coVerify(exactly = 1) { fixture.sdkData() }
         assertFalse(fixture.progress.isPending.value)
+    }
+
+    @Test
+    fun resetDoesNotWaitForAnEngineThatNeverBecameAvailable() = runBlocking {
+        val fixture = Fixture()
+        fixture.walletProvider.store(originalWallet())
+        val started = CompletableDeferred<Unit>()
+        val engines = MutableStateFlow<Synchronizer?>(null)
+        val provider = mockk<SynchronizerProvider> {
+            every { synchronizer } returns engines
+            coEvery { getSynchronizer() } coAnswers {
+                started.complete(Unit)
+                engines.filterNotNull().first()
+            }
+        }
+        val operation = async { fixture.transport.whileOperating { fixture.transport.current(provider) } }
+        try {
+            withTimeout(10.seconds) { started.await() }
+            withTimeout(10.seconds) { fixture.reset()(keepFiles = true) }
+            assertNull(withTimeout(10.seconds) { operation.await() })
+            assertNull(engines.value)
+            coVerify(exactly = 1) { fixture.sdkData() }
+            assertFalse(fixture.progress.isPending.value)
+        } finally {
+            operation.cancelAndJoin()
+        }
     }
 
     @Test

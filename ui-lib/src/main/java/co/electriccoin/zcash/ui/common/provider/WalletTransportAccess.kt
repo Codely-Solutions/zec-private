@@ -4,11 +4,16 @@ import cash.z.ecc.android.sdk.Synchronizer
 import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -23,9 +28,10 @@ class WalletTransportAccess(
     private val endpointWrite = Mutex()
     private val activeOperations = MutableStateFlow(0)
     private val retired = MutableStateFlow<WeakReference<Synchronizer>?>(null)
-    internal val authorityChanges = combine(
-        retired, transportGate?.inputSuspension ?: flowOf(false), resetProgress?.isPending ?: flowOf(false),
-    ) { _, _, _ -> Unit }
+    private val admissionClosed = combine(
+        transportGate?.inputSuspension ?: flowOf(false), resetProgress?.isPending ?: flowOf(false),
+    ) { suspended, resetPending -> suspended || resetPending }
+    internal val authorityChanges = combine(retired, admissionClosed) { _, _ -> Unit }
 
     /** Defers when wallet transport is suspended, while keeping real cancellation visible. */
     suspend fun <T> withStableEndpoint(block: suspend () -> T): T? =
@@ -94,12 +100,14 @@ class WalletTransportAccess(
         val retirement = retired.value
         val old = retirement?.get()
         return when {
-            old == null && waitForInitial -> provider.getSynchronizer()
+            old == null && waitForInitial -> admissionClosed.awaitEngine { provider.getSynchronizer() }
             old == null -> provider.synchronizer.value?.takeIf(provider::isCurrentEngine)
             else -> withTimeoutOrNull(8.seconds) {
-                provider.synchronizer.first { it != null && it !== old && provider.isCurrentEngine(it) }
-            }.also { if (it != null) retired.compareAndSet(retirement, null) }
-        }
+                admissionClosed.awaitEngine {
+                    provider.synchronizer.first { it != null && it !== old && provider.isCurrentEngine(it) }
+                }
+            }.also { if (it != null && !transportUnavailable) retired.compareAndSet(retirement, null) }
+        }?.takeUnless { transportUnavailable }
     }
 
     internal class TransportSuspended : CancellationException("Wallet transport is temporarily unavailable")
@@ -125,6 +133,21 @@ class WalletTransportAccess(
     }
 }
 
+/** Only engine lookup is interruptible on admission closure. Admitted SDK work still drains. */
+private suspend fun Flow<Boolean>.awaitEngine(lookup: suspend () -> Synchronizer?): Synchronizer? = coroutineScope {
+    val closed = async(start = CoroutineStart.UNDISPATCHED) { first { it } }
+    val engine = async { lookup() }
+    try {
+        select {
+            closed.onAwait { null }
+            engine.onAwait { it }
+        }
+    } finally {
+        closed.cancel()
+        engine.cancel()
+    }
+}
+
 /** Submission callers must distinguish refused admission from cancellation. */
 internal suspend fun <T> WalletTransportAccess.whileSubmitting(block: suspend (WalletTransportAccess.Lease) -> T): T =
     try {
@@ -132,5 +155,6 @@ internal suspend fun <T> WalletTransportAccess.whileSubmitting(block: suspend (W
     } catch (_: WalletTransportAccess.TransportSuspended) {
         throw WalletTransportUnavailableBeforeSubmission()
     }
+
 internal class WalletTransportUnavailableBeforeSubmission :
     IllegalStateException("Wallet transport is temporarily unavailable")

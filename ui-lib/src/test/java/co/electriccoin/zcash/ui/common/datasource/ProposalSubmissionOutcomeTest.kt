@@ -60,7 +60,9 @@ class ProposalSubmissionOutcomeTest {
             assertFailsWith<WalletTransportUnavailableBeforeSubmission> {
                 source.submitTransaction(pcztWithProofs = mockk(), pcztWithSignatures = mockk())
             }
-            assertFailsWith<WalletTransportUnavailableBeforeSubmission> { source.addProofsToPczt(mockk()) }
+            assertFailsWith<WalletTransportUnavailableBeforeSubmission> {
+                source.addProofsToPczt(mockk()) { error("Entered proof preparation") }
+            }
         }
 
         coVerify(exactly = 0) { synchronizerProvider.getSynchronizer() }
