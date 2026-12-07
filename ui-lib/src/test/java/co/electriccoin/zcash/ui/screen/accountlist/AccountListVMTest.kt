@@ -765,7 +765,12 @@ class AccountListReattachmentTest {
     }
 
     @Test
-    fun aSelectionWriteFailureDuringABriefPauseCanBeRetriedOnReturn() = runTest {
+    fun aSelectionWriteFailureDuringABriefPauseCanBeRetriedOnReturn() = selectionErrorAfterPause(recreate = false)
+
+    @Test
+    fun aSelectionWriteFailureDuringHostRecreationCanBeRetriedOnReturn() = selectionErrorAfterPause(recreate = true)
+
+    private fun selectionErrorAfterPause(recreate: Boolean) = runTest {
         val account = EditAccountFixtures.viewOnly()
         val navigation = NavigationRouterImpl()
         val host = navigation.registerEntryObserver()
@@ -799,18 +804,19 @@ class AccountListReattachmentTest {
         assertNotNull(vm.state.value.sections).single().items.single().onClick()
         runCurrent()
         assertEquals(1, admissions)
-        host.update(entry.copy(hostResumed = false))
+        if (recreate) host.closeForConfigurationChange() else host.update(entry.copy(hostResumed = false))
         finishWrite.complete(Unit)
         runCurrent()
         assertNull(vm.selectionError.value)
 
-        host.update(entry)
+        val resumed = if (recreate) navigation.registerEntryObserver() else host
+        resumed.update(entry)
         runCurrent()
         assertNotNull(assertNotNull(vm.selectionError.value).confirmButtonState).onClick()
         runCurrent()
         assertEquals(2, admissions)
         assertNull(vm.selectionError.value)
-        host.close()
+        resumed.close()
     }
 
     @Test

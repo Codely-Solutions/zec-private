@@ -8,6 +8,7 @@ import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.retainsVisit
 import co.electriccoin.zcash.ui.walletScreenActionChanges
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -23,6 +24,7 @@ class ScannerInputOwner(
     private var galleryRequest: GalleryScanRequest? = null
     private var decodingRequest: GalleryScanRequest? = null
     private var cameraEpoch = 0L
+    private var cameraWork: Job? = null
 
     private val galleryOwnsInput: Boolean
         get() = galleryRequest?.ownsVisit() == true || decodingRequest?.ownsVisit() == true
@@ -42,6 +44,13 @@ class ScannerInputOwner(
         return { cameraEpoch == epoch && canDeliver() }
     }
 
+    internal fun deliverCameraScan(canOffer: () -> Boolean, offer: (() -> Boolean) -> Job?): Job? {
+        val canDeliver = captureCameraDelivery(canOffer)
+        if (!canDeliver()) return null
+        cameraWork?.cancel()
+        return offer(canDeliver).also { cameraWork = it }
+    }
+
     internal fun galleryStartChanges() =
         navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess).map { captureForegroundAction() }
 
@@ -52,6 +61,8 @@ class ScannerInputOwner(
         return if (visit != null && admits() && canStart()) {
             cameraEpoch++
             galleryRequest = GalleryScanRequest(navigationRouter, appAccess, visit, admits)
+            cameraWork?.cancel()
+            cameraWork = null
             true
         } else {
             false

@@ -30025,14 +30025,14 @@ index 75b1e6866..8c16111b0 100644
 +
 +    private fun isLeavingOrRemoving() = dismissed || dismissPending || isRemoving.value
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKPreviews.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKPreviews.kt
-index f71538a7e..ad6b45486 100644
+index f71538a7e..04de20619 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKPreviews.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKPreviews.kt
 @@ -16,2 +16,2 @@ private fun ScanPreviewContent(state: ScanVKState) =
 -        onScan = {},
 -        onImageScan = {},
 +        onScan = { _, _ -> null },
-+        onImageScan = { _, _ -> },
++        onImageScan = { _, _ -> null },
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt
 index 51193fc1e..f94602602 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKScreen.kt
@@ -54283,14 +54283,14 @@ index 12d274442..09f20cfd3 100644
 -import androidx.compose.ui.test.junit4.createAndroidComposeRule
 +import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 diff --git a/ui-integration-test/src/main/java/co/electriccoin/zcash/ui/integration/test/screen/scan/view/ScanViewTestSetup.kt b/ui-integration-test/src/main/java/co/electriccoin/zcash/ui/integration/test/screen/scan/view/ScanViewTestSetup.kt
-index 8edaa7860..5eb72fe87 100644
+index 8edaa7860..09cba1980 100644
 --- a/ui-integration-test/src/main/java/co/electriccoin/zcash/ui/integration/test/screen/scan/view/ScanViewTestSetup.kt
 +++ b/ui-integration-test/src/main/java/co/electriccoin/zcash/ui/integration/test/screen/scan/view/ScanViewTestSetup.kt
 @@ -54,2 +54,2 @@ class ScanViewTestSetup(
 -            onScan = {},
 -            onImageScan = {},
 +            onScan = { _, _ -> null },
-+            onImageScan = { _, _ -> },
++            onImageScan = { _, _ -> null },
 diff --git a/ui-lib/build.gradle.kts b/ui-lib/build.gradle.kts
 index 717b3f997..0bc033082 100644
 --- a/ui-lib/build.gradle.kts
@@ -54790,14 +54790,14 @@ index c8cfacaf0..59a30300f 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/scan/view/ScanViewBasicTestSetup.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/scan/view/ScanViewBasicTestSetup.kt
-index be5f48e2c..dbc316500 100644
+index be5f48e2c..39a3fb489 100644
 --- a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/scan/view/ScanViewBasicTestSetup.kt
 +++ b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/scan/view/ScanViewBasicTestSetup.kt
 @@ -38,2 +38,2 @@ class ScanViewBasicTestSetup(
 -            onScan = {},
 -            onImageScan = {},
 +            onScan = { _, _ -> null },
-+            onImageScan = { _, _ -> },
++            onImageScan = { _, _ -> null },
 diff --git a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/send/integration/SendViewIntegrationTest.kt b/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/send/integration/SendViewIntegrationTest.kt
 index 038863236..16a00e0e3 100644
 --- a/ui-lib/src/androidTest/java/co/electriccoin/zcash/ui/screen/send/integration/SendViewIntegrationTest.kt
@@ -79052,61 +79052,62 @@ index 9e30ea23f..8d19fc756 100644
 - */
 +/** The wallet sections, in display order. */
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
-index cf6e70098..04aa98648 100644
+index cf6e70098..69f034db5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVM.kt
 @@ -6,0 +7,3 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 +import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -7,0 +11,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -7,0 +11,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
 +import co.electriccoin.zcash.ui.isAtActivation
++import co.electriccoin.zcash.ui.retainsVisit
 +import co.electriccoin.zcash.ui.stageResultFrom
 +import co.electriccoin.zcash.ui.walletScreenActionChanges
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -14,0 +24 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+@@ -14,0 +25 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -19,0 +30,2 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
+@@ -19,0 +31,2 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyNavigator
 +import co.electriccoin.zcash.ui.design.component.AlertDialogState
 +import co.electriccoin.zcash.ui.design.component.ButtonState
-@@ -21 +33 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
+@@ -21 +34 @@ import co.electriccoin.zcash.ui.design.util.ImageResource
 -import co.electriccoin.zcash.ui.screen.ExternalUrl
 +import co.electriccoin.zcash.ui.design.util.stringRes
-@@ -23,0 +36,4 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
+@@ -23,0 +37,4 @@ import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
 +import kotlinx.coroutines.Job
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.SharingStarted
-@@ -25,0 +42,4 @@ import kotlinx.coroutines.flow.combine
+@@ -25,0 +43,4 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.distinctUntilChanged
 +import kotlinx.coroutines.flow.map
 +import kotlinx.coroutines.flow.merge
 +import kotlinx.coroutines.job
-@@ -26,0 +47,3 @@ import kotlinx.coroutines.launch
+@@ -26,0 +48,3 @@ import kotlinx.coroutines.launch
 +import java.io.IOException
 +import co.electriccoin.zcash.ui.R as UiR
 +import co.electriccoin.zcash.ui.design.R as DesignR
-@@ -34,0 +58,3 @@ class AccountListVM(
+@@ -34,0 +59,3 @@ class AccountListVM(
 +    private val appAccess: AppAccessSession,
 +    private val walletAccess: WalletWriteAccess,
 +    private val sourceEntryId: String? = null,
-@@ -35,0 +62,4 @@ class AccountListVM(
+@@ -35,0 +63,4 @@ class AccountListVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
-@@ -37,4 +67,2 @@ class AccountListVM(
+@@ -37,4 +68,2 @@ class AccountListVM(
 -     * One row callback per account, kept across emissions so an unchanged row's state stays equal
 -     * and the row skips recomposition on every balance update. A callback carries only the account's
 -     * UUID and resolves the account itself when it runs. Each emission drops the callbacks of
 -     * accounts that are gone. Touched on the main thread only.
 +     * Keep stable row callbacks across balance updates within one unlocked foreground visit.
 +     * A callback resolves the current account by UUID when it runs. A new visit gets new callbacks.
-@@ -41,0 +70 @@ class AccountListVM(
+@@ -41,0 +71 @@ class AccountListVM(
 +    private var renderedOwner: ActionOwner? = null
-@@ -43,0 +73,16 @@ class AccountListVM(
+@@ -43,0 +74,16 @@ class AccountListVM(
 +    private var selectionJob: Job? = null
 +    private val selectionFailure = MutableStateFlow<SelectionFailure?>(null)
 +    private val currentOwner: ActionOwner
@@ -79123,7 +79124,7 @@ index cf6e70098..04aa98648 100644
 +        failure?.takeIf { it.owner.permits(continuousForeground = false) && owner.permits() }
 +            ?.let { renderSelectionError(it, owner) }
 +    }.stateIn(viewModel = this, initialValue = null, started = SharingStarted.Eagerly)
-@@ -46,2 +91,9 @@ class AccountListVM(
+@@ -46,2 +92,9 @@ class AccountListVM(
 -        combine(getWalletAccounts.observe(), observeAccountIcon.observeAll(), ::createState)
 -            .stateIn(viewModel = this, initialValue = createState(null, emptyMap()))
 +        combine(getWalletAccounts.observe(), observeAccountIcon.observeAll(), ownership, ::createState)
@@ -79135,9 +79136,9 @@ index cf6e70098..04aa98648 100644
 +                    replayExpirationMillis = 0,
 +                ),
 +            )
-@@ -51,0 +104 @@ class AccountListVM(
+@@ -51,0 +105 @@ class AccountListVM(
 +        owner: ActionOwner,
-@@ -53 +106,10 @@ class AccountListVM(
+@@ -53 +107,10 @@ class AccountListVM(
 -        accounts?.let(::forgetRemovedAccounts)
 +        if (renderedOwner != owner) {
 +            onAccountClicks.clear()
@@ -79149,10 +79150,10 @@ index cf6e70098..04aa98648 100644
 +            onAccountClicks.keys.retainAll(ids)
 +            onOptionsClicks.keys.retainAll(ids)
 +        }
-@@ -55 +117 @@ class AccountListVM(
+@@ -55 +118 @@ class AccountListVM(
 -            entries = accounts?.map { toEntry(it, observeAccountIcon.iconOf(colors, it)) },
 +            entries = accounts?.map { toEntry(it, observeAccountIcon.iconOf(colors, it), owner) },
-@@ -61,3 +123,6 @@ class AccountListVM(
+@@ -61,3 +124,6 @@ class AccountListVM(
 -            onKeystonePromoClick = ::onKeystonePromoClick,
 -            onAddAccountClick = ::onAddAccountClick,
 -            onBack = ::onBack,
@@ -79162,15 +79163,15 @@ index cf6e70098..04aa98648 100644
 +                }
 +            },
 +            onBack = { onBack(owner) },
-@@ -67,5 +131,0 @@ class AccountListVM(
+@@ -67,5 +132,0 @@ class AccountListVM(
 -    private fun forgetRemovedAccounts(accounts: List<WalletAccount>) {
 -        val current = accounts.mapTo(HashSet()) { it.sdkAccount.accountUuid }
 -        onAccountClicks.keys.retainAll(current)
 -        onOptionsClicks.keys.retainAll(current)
 -    }
-@@ -75,0 +136 @@ class AccountListVM(
+@@ -75,0 +137 @@ class AccountListVM(
 +        owner: ActionOwner,
-@@ -90,20 +151,2 @@ class AccountListVM(
+@@ -90,20 +152,2 @@ class AccountListVM(
 -                onAccountClicks.getOrPut(account.sdkAccount.accountUuid) {
 -                    onAccountClick(account.sdkAccount.accountUuid)
 -                },
@@ -79193,12 +79194,12 @@ index cf6e70098..04aa98648 100644
 -                    }
 +                account.sdkAccount.accountUuid.let { uuid ->
 +                    onAccountClicks.getOrPut(uuid) { { selectAccount(uuid, owner) } }
-@@ -110,0 +154,4 @@ class AccountListVM(
+@@ -110,0 +155,4 @@ class AccountListVM(
 +            onOptionsClick = if (account is ZodlAccount) null else {
 +                val uuid = account.sdkAccount.accountUuid
 +                onOptionsClicks.getOrPut(uuid) { { openOptions(uuid, owner) } }
 +            },
-@@ -112,0 +160,18 @@ class AccountListVM(
+@@ -112,0 +161,18 @@ class AccountListVM(
 +    private fun openOptions(uuid: AccountUuid, owner: ActionOwner) {
 +        val buildRoute = {
 +            when (getWalletAccounts.observe().value?.firstOrNull { it.sdkAccount.accountUuid == uuid }) {
@@ -79217,7 +79218,7 @@ index cf6e70098..04aa98648 100644
 +        }
 +    }
 +
-@@ -117,8 +182,24 @@ class AccountListVM(
+@@ -117,8 +183,24 @@ class AccountListVM(
 -    private fun onAccountClick(accountUuid: AccountUuid): () -> Unit =
 -        {
 -            viewModelScope.launch {
@@ -79250,9 +79251,11 @@ index cf6e70098..04aa98648 100644
 +                if (selection.isActive && ownsResult()) {
 +                    selectionFailure.value = SelectionFailure(accountUuid, owner)
 +                }
-@@ -126,0 +208,16 @@ class AccountListVM(
+@@ -126,0 +209 @@ class AccountListVM(
 +    }
-+
+@@ -128,2 +211,14 @@ class AccountListVM(
+-    private fun onHardwareWalletOptionsClick(accountUuid: AccountUuid): () -> Unit =
+-        { navigationRouter.forward(WalletOptionsArgs(accountKeyId = accountUuid.toStorageKeyId())) }
 +    private fun renderSelectionError(failure: SelectionFailure, owner: ActionOwner): AlertDialogState {
 +        val stillCurrent = { owner.permits() && selectionFailure.value === failure }
 +        val dismiss = { if (stillCurrent()) selectionFailure.value = null }
@@ -79267,18 +79270,21 @@ index cf6e70098..04aa98648 100644
 +            onDismissRequest = dismiss,
 +        )
 +    }
-@@ -128,2 +225,5 @@ class AccountListVM(
--    private fun onHardwareWalletOptionsClick(accountUuid: AccountUuid): () -> Unit =
--        { navigationRouter.forward(WalletOptionsArgs(accountKeyId = accountUuid.toStorageKeyId())) }
+@@ -131,3 +226,5 @@ class AccountListVM(
+-    /** Opens Edit Account, which changes a view-only account's colour and name. */
+-    private fun onEditClick(accountUuid: AccountUuid): () -> Unit =
+-        { navigationRouter.forward(EditAccountArgs(accountKeyId = accountUuid.toStorageKeyId())) }
 +    private fun openOtherAction(owner: ActionOwner, action: (() -> Boolean) -> Unit) {
 +        if (!owner.permits()) return
 +        cancelSelection()
 +        action { owner.permits() }
 +    }
-@@ -131,3 +231,7 @@ class AccountListVM(
--    /** Opens Edit Account, which changes a view-only account's colour and name. */
--    private fun onEditClick(accountUuid: AccountUuid): () -> Unit =
--        { navigationRouter.forward(EditAccountArgs(accountKeyId = accountUuid.toStorageKeyId())) }
+@@ -135,5 +232,7 @@ class AccountListVM(
+-    /**
+-     * Opens the Keystone shop in the in-app browser on top of this screen, so closing the browser
+-     * returns to the wallet list.
+-     */
+-    private fun onKeystonePromoClick() = navigationRouter.forward(ExternalUrl(KEYSTONE_PROMO_URL))
 +    private fun onBack(owner: ActionOwner) {
 +        if (!owner.permits()) return
 +        cancelSelection()
@@ -79286,37 +79292,39 @@ index cf6e70098..04aa98648 100644
 +            navigationRouter.commitFrom(sourceEntryId, { owner.permits() }) { NavigationCommand.Back }
 +        }
 +    }
-@@ -135,5 +239,3 @@ class AccountListVM(
--    /**
--     * Opens the Keystone shop in the in-app browser on top of this screen, so closing the browser
--     * returns to the wallet list.
--     */
--    private fun onKeystonePromoClick() = navigationRouter.forward(ExternalUrl(KEYSTONE_PROMO_URL))
-+    private fun ActionOwner.permits(continuousForeground: Boolean = true): Boolean =
-+        (sourceEntryId == null || visit?.hostResumed == true) && appAccess.permits(grant) &&
-+            walletAccess.permits(generation) && navigationRouter.isAtActivation(visit, continuousForeground)
-@@ -141,5 +243 @@ class AccountListVM(
+@@ -141,5 +240,10 @@ class AccountListVM(
 -    /**
 -     * Opens the "Add Account" options, which offer a hardware wallet only while a vendor is still
 -     * unconnected and always offer importing a viewing key.
 -     */
 -    private fun onAddAccountClick() = viewOnlyNavigator.forwardToAddAccount()
-+    private class SelectionFailure(val accountUuid: AccountUuid, val owner: ActionOwner)
-@@ -147 +245,5 @@ class AccountListVM(
++    private fun ActionOwner.permits(continuousForeground: Boolean = true): Boolean {
++        val ownsVisit = if (visit == null) {
++            sourceEntryId == null
++        } else if (continuousForeground) {
++            navigationRouter.isAtActivation(visit, continuousForeground = true)
++        } else {
++            navigationRouter.retainsVisit(visit)
++        }
++        return ownsVisit && appAccess.permits(grant) && walletAccess.permits(generation)
++    }
+@@ -147 +251 @@ class AccountListVM(
 -    private fun onBack() = navigationRouter.back()
++    private class SelectionFailure(val accountUuid: AccountUuid, val owner: ActionOwner)
+@@ -149,2 +253,10 @@ class AccountListVM(
+-    companion object {
+-        const val KEYSTONE_PROMO_URL = "https://keyst.one/shop/products/keystone-3-pro?discount=Zodl"
 +    private data class ActionOwner(
 +        val visit: ActiveNavigationEntry?,
 +        val grant: AppAccessSession.Grant?,
 +        val generation: Long,
 +    )
-@@ -149,2 +251,4 @@ class AccountListVM(
--    companion object {
--        const val KEYSTONE_PROMO_URL = "https://keyst.one/shop/products/keystone-3-pro?discount=Zodl"
++
 +    private fun cancelSelection() {
 +        selectionJob?.cancel()
 +        selectionFailure.value = null
 +        navigationRouter.discardResultFrom(sourceEntryId)
-@@ -151,0 +256 @@ class AccountListVM(
+@@ -151,0 +264 @@ class AccountListVM(
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListView.kt
 index 9f381262b..6d970b7ba 100644
@@ -91425,7 +91433,7 @@ index 7cbe1420c..2b88341a5 100644
 -    fun onBack() = viewModelScope.launch { navigateToScanAddress.onScanCancelled(args) }
 +    fun onBack() = viewModelScope.launch { navigateToScanAddress.onScanCancelled(args, sourceEntryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
-index b9bf8e78f..05289fba9 100644
+index b9bf8e78f..c11bf7fcf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanView.kt
 @@ -40,0 +41 @@ import androidx.compose.runtime.rememberCoroutineScope
@@ -91441,7 +91449,7 @@ index b9bf8e78f..05289fba9 100644
 -    onScan: (String) -> Unit,
 -    onImageScan: (ImageToQrCodeResult) -> Unit,
 +    onScan: (String, () -> Boolean) -> Job?,
-+    onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Unit,
++    onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Job?,
 @@ -107,0 +113 @@ fun ScanView(
 +    inputOwner: ScannerInputOwner? = null,
 @@ -150,0 +157 @@ fun ScanView(
@@ -91450,12 +91458,12 @@ index b9bf8e78f..05289fba9 100644
 -    onScan: (String) -> Unit,
 -    onImageScan: (ImageToQrCodeResult) -> Unit,
 +    onScan: (String, () -> Boolean) -> Job?,
-+    onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Unit,
++    onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Job?,
 +    inputOwner: ScannerInputOwner?,
 @@ -261,0 +270,2 @@ private fun ScanMainContent(
 +    val galleryOwnershipChanges = remember(inputOwner) { inputOwner?.galleryStartChanges() }
 +    val canStartGallery = galleryOwnershipChanges?.collectAsState(initial = null)?.value
-@@ -267,4 +277,16 @@ private fun ScanMainContent(
+@@ -267,4 +277,23 @@ private fun ScanMainContent(
 -                uri?.let {
 -                    scope.launch {
 -                        val result = convertImageUriToQrCode(context = context, uri = uri)
@@ -91472,23 +91480,30 @@ index b9bf8e78f..05289fba9 100644
 +                                request?.awaitResultDelivery() ?: return@launch
 +                            }
 +                            val result = convertImageUriToQrCode(context = context, uri = uri)
-+                            if (canDeliver()) onImageScan(result, canDeliver)
++                            if (canDeliver()) {
++                                val delivery = onImageScan(result, canDeliver)
++                                try {
++                                    delivery?.join()
++                                } finally {
++                                    delivery?.cancel()
++                                }
++                            }
 +                        } finally {
 +                            inputOwner?.finishGalleryRequest(request)
 +                        }
-@@ -326,0 +349 @@ private fun ScanMainContent(
+@@ -326,0 +356 @@ private fun ScanMainContent(
 +                        inputOwner = inputOwner,
-@@ -370 +393,4 @@ private fun ScanMainContent(
+@@ -370 +400,4 @@ private fun ScanMainContent(
 -                            galleryLauncher.launch("image/*")
 +                            val permitted = canStartGallery?.let { inputOwner?.beginGalleryRequest(it) } == true
 +                            if (inputOwner == null || permitted) {
 +                                galleryLauncher.launch("image/*")
 +                            }
-@@ -530 +556,2 @@ fun ScanCameraView(
+@@ -530 +563,2 @@ fun ScanCameraView(
 -    onScan: (result: String) -> Unit,
 +    onScan: (String, () -> Boolean) -> Job?,
 +    inputOwner: ScannerInputOwner?,
-@@ -610,7 +637,13 @@ fun ScanCameraView(
+@@ -610,7 +644,16 @@ fun ScanCameraView(
 -        imageAnalysis
 -            .qrCodeFlow(
 -                framePosition = framePosition,
@@ -91506,28 +91521,31 @@ index b9bf8e78f..05289fba9 100644
 +                    inputOwner.awaitCameraDelivery()
 +                }
 +                cameraFrames.deliverCameraDetections(canDeliver) { text, permits ->
-+                    val original = inputOwner?.captureCameraDelivery(permits) ?: permits
-+                    currentOnScan(text, original)
++                    if (inputOwner == null) {
++                        currentOnScan(text, permits)
++                    } else {
++                        inputOwner.deliverCameraScan(permits) { currentOnScan(text, it) }
++                    }
 +                }
-@@ -617,0 +651 @@ fun ScanCameraView(
+@@ -617,0 +661 @@ fun ScanCameraView(
 +        }
-@@ -628 +662 @@ fun ScanCameraView(
+@@ -628 +672 @@ fun ScanCameraView(
 -fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
 +fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String?> {
-@@ -643 +677,2 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+@@ -643 +687,2 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
 -                    }
 +                    },
 +                    onEmptyFrame = { trySend(null) },
-@@ -647,3 +682 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
+@@ -647,3 +692 @@ fun ImageAnalysis.qrCodeFlow(framePosition: FramePosition): Flow<String> {
 -            awaitClose {
 -                // Nothing to close
 -            }
 +            awaitClose { clearAnalyzer() }
-@@ -665,2 +698,2 @@ private fun ScanPreview() =
+@@ -665,2 +708,2 @@ private fun ScanPreview() =
 -                onScan = {},
 -                onImageScan = {},
 +                onScan = { _, _ -> null },
-+                onImageScan = { _, _ -> },
++                onImageScan = { _, _ -> null },
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt
 index aaaf70d12..43daf02bf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScanZashiAddressScreen.kt
@@ -91732,10 +91750,10 @@ index 3ce660e34..0e871602f 100644
 +                            handleScan(result.text, canDeliver)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwner.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwner.kt
 new file mode 100644
-index 000000000..5129fd680
+index 000000000..be776c7e0
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/ScannerInputOwner.kt
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,107 @@
 +package co.electriccoin.zcash.ui.screen.scan
 +
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
@@ -91746,6 +91764,7 @@ index 000000000..5129fd680
 +import co.electriccoin.zcash.ui.isAtActivation
 +import co.electriccoin.zcash.ui.retainsVisit
 +import co.electriccoin.zcash.ui.walletScreenActionChanges
++import kotlinx.coroutines.Job
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.filterNotNull
 +import kotlinx.coroutines.flow.first
@@ -91761,6 +91780,7 @@ index 000000000..5129fd680
 +    private var galleryRequest: GalleryScanRequest? = null
 +    private var decodingRequest: GalleryScanRequest? = null
 +    private var cameraEpoch = 0L
++    private var cameraWork: Job? = null
 +
 +    private val galleryOwnsInput: Boolean
 +        get() = galleryRequest?.ownsVisit() == true || decodingRequest?.ownsVisit() == true
@@ -91780,6 +91800,13 @@ index 000000000..5129fd680
 +        return { cameraEpoch == epoch && canDeliver() }
 +    }
 +
++    internal fun deliverCameraScan(canOffer: () -> Boolean, offer: (() -> Boolean) -> Job?): Job? {
++        val canDeliver = captureCameraDelivery(canOffer)
++        if (!canDeliver()) return null
++        cameraWork?.cancel()
++        return offer(canDeliver).also { cameraWork = it }
++    }
++
 +    internal fun galleryStartChanges() =
 +        navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess).map { captureForegroundAction() }
 +
@@ -91790,6 +91817,8 @@ index 000000000..5129fd680
 +        return if (visit != null && admits() && canStart()) {
 +            cameraEpoch++
 +            galleryRequest = GalleryScanRequest(navigationRouter, appAccess, visit, admits)
++            cameraWork?.cancel()
++            cameraWork = null
 +            true
 +        } else {
 +            false
@@ -134666,7 +134695,7 @@ index 000000000..d111ace9b
 +    fun encoded(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
-index 708658383..55f17bc18 100644
+index 708658383..39e15a6fc 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 @@ -7,0 +8,2 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -134867,7 +134896,7 @@ index 708658383..55f17bc18 100644
 +        appAccess = AppAccessSession().apply { unlock() },
 +        walletAccess = WalletWriteAccess(),
 +        sourceEntryId = sourceEntryId,
-@@ -700,0 +755,154 @@ class AccountListVMTest {
+@@ -700,0 +755,160 @@ class AccountListVMTest {
 +@OptIn(ExperimentalCoroutinesApi::class)
 +class AccountListReattachmentTest {
 +    @BeforeTest
@@ -134881,7 +134910,12 @@ index 708658383..55f17bc18 100644
 +    }
 +
 +    @Test
-+    fun aSelectionWriteFailureDuringABriefPauseCanBeRetriedOnReturn() = runTest {
++    fun aSelectionWriteFailureDuringABriefPauseCanBeRetriedOnReturn() = selectionErrorAfterPause(recreate = false)
++
++    @Test
++    fun aSelectionWriteFailureDuringHostRecreationCanBeRetriedOnReturn() = selectionErrorAfterPause(recreate = true)
++
++    private fun selectionErrorAfterPause(recreate: Boolean) = runTest {
 +        val account = EditAccountFixtures.viewOnly()
 +        val navigation = NavigationRouterImpl()
 +        val host = navigation.registerEntryObserver()
@@ -134915,18 +134949,19 @@ index 708658383..55f17bc18 100644
 +        assertNotNull(vm.state.value.sections).single().items.single().onClick()
 +        runCurrent()
 +        assertEquals(1, admissions)
-+        host.update(entry.copy(hostResumed = false))
++        if (recreate) host.closeForConfigurationChange() else host.update(entry.copy(hostResumed = false))
 +        finishWrite.complete(Unit)
 +        runCurrent()
 +        assertNull(vm.selectionError.value)
 +
-+        host.update(entry)
++        val resumed = if (recreate) navigation.registerEntryObserver() else host
++        resumed.update(entry)
 +        runCurrent()
 +        assertNotNull(assertNotNull(vm.selectionError.value).confirmButtonState).onClick()
 +        runCurrent()
 +        assertEquals(2, admissions)
 +        assertNull(vm.selectionError.value)
-+        host.close()
++        resumed.close()
 +    }
 +
 +    @Test
@@ -149521,7 +149556,7 @@ index 8ad312da8..760545aab 100644
 +    }
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt
-index f2c1fe099..c578a285b 100644
+index f2c1fe099..305762699 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanGiftCardLinkTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.scan
@@ -149532,12 +149567,26 @@ index f2c1fe099..c578a285b 100644
 +import io.mockk.coEvery
 @@ -13,0 +17 @@ import io.mockk.mockk
 +import kotlinx.coroutines.CompletableDeferred
-@@ -29,0 +34 @@ import kotlin.test.assertNull
+@@ -15,0 +20 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.Job
+@@ -16,0 +22,2 @@ import kotlinx.coroutines.async
++import kotlinx.coroutines.awaitCancellation
++import kotlinx.coroutines.flow.StateFlow
+@@ -28,0 +36 @@ import kotlin.test.assertIs
++import kotlin.test.assertNotNull
+@@ -29,0 +38,8 @@ import kotlin.test.assertNull
 +import kotlin.test.assertTrue
-@@ -71,0 +77,2 @@ class ScanGiftCardLinkTest {
++
++private class AddressScannerFixture(
++    val owner: ScannerInputOwner,
++    val state: StateFlow<ScanValidationState>,
++    val scan: (String, () -> Boolean) -> Job,
++    val image: (ImageToQrCodeResult, () -> Boolean) -> Job,
++)
+@@ -71,0 +88,2 @@ class ScanGiftCardLinkTest {
 +                    navigationRouter = router,
 +                    appAccess = AppAccessSession().apply { unlock() },
-@@ -82,0 +90,61 @@ class ScanGiftCardLinkTest {
+@@ -82,0 +101,106 @@ class ScanGiftCardLinkTest {
 +    @Test
 +    fun theZashiScannerDiscardsAParsedAddressAfterInputOwnershipExpires() =
 +        runTest(dispatcher) {
@@ -149570,6 +149619,51 @@ index f2c1fe099..c578a285b 100644
 +        }
 +
 +    @Test
++    fun galleryFeedbackSupersedesAddressCameraWorkWaitingForAnEngine() = runTest(dispatcher) {
++        for (generic in listOf(false, true)) {
++            val entry = ActiveNavigationEntry("address-scan", null)
++            router.activeEntry.value = entry
++            val access = AppAccessSession().apply { unlock() }
++            val waitingForEngine = CompletableDeferred<Unit>()
++            val engine = mockk<SynchronizerProvider> {
++                coEvery { getSynchronizer() } coAnswers {
++                    waitingForEngine.complete(Unit)
++                    awaitCancellation()
++                }
++            }
++            val parser = Zip321ParseUriValidationUseCase(engine)
++            val scanner = if (generic) {
++                val vm = ScanGenericAddressVM(
++                    ScanGenericAddressArgs(), parser, NavigateToScanGenericAddressUseCase(router),
++                    navigateToRedeemGiftCard, router, access, entry.id,
++                )
++                AddressScannerFixture(assertNotNull(vm.inputOwner), vm.state, vm::onScanned, vm::onImageScanned)
++            } else {
++                val vm = ScanZashiAddressVM(
++                    ScanArgs(flow = ScanFlow.HOMEPAGE), engine, parser, mockk(), mockk(),
++                    navigateToRedeemGiftCard, router, access, entry.id,
++                )
++                AddressScannerFixture(assertNotNull(vm.inputOwner), vm.state, vm::onScanned, vm::onImageScanned)
++            }
++            val canScan = scanner.owner.awaitCameraDelivery()
++            val camera = assertNotNull(scanner.owner.deliverCameraScan(canScan) { scanner.scan("synthetic", it) })
++            waitingForEngine.await()
++            assertTrue(scanner.owner.beginGalleryRequest())
++            val image = assertNotNull(scanner.owner.takeGalleryRequest())
++            val canDeliver = assertNotNull(image.awaitResultDelivery())
++            val gallery = scanner.image(ImageToQrCodeResult.NoCode, canDeliver)
++            runCurrent()
++
++            assertTrue(camera.isCancelled)
++            assertTrue(gallery.isCompleted)
++            assertEquals(ScanValidationState.INVALID_IMAGE, scanner.state.value)
++            assertNull(scanner.owner.deliverCameraScan(canScan) { error("The gallery still owns input") })
++            scanner.owner.finishGalleryRequest(image)
++            assertTrue(canScan())
++        }
++    }
++
++    @Test
 +    fun theGenericScannerKeepsValidationWhenAQueuedGiftResultIsRefused() =
 +        runTest(dispatcher) {
 +            val entryId = "generic-scan"
@@ -149599,7 +149693,7 @@ index f2c1fe099..c578a285b 100644
 +            assertTrue(router.replacedRoutes.isEmpty())
 +        }
 +
-@@ -95,0 +164,2 @@ class ScanGiftCardLinkTest {
+@@ -95,0 +220,2 @@ class ScanGiftCardLinkTest {
 +                    navigationRouter = router,
 +                    appAccess = AppAccessSession().apply { unlock() },
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/scan/ScanPaymentOverlayTest.kt

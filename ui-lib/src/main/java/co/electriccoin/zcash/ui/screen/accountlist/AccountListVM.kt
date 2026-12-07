@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtActivation
+import co.electriccoin.zcash.ui.retainsVisit
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -236,9 +237,16 @@ class AccountListVM(
         }
     }
 
-    private fun ActionOwner.permits(continuousForeground: Boolean = true): Boolean =
-        (sourceEntryId == null || visit?.hostResumed == true) && appAccess.permits(grant) &&
-            walletAccess.permits(generation) && navigationRouter.isAtActivation(visit, continuousForeground)
+    private fun ActionOwner.permits(continuousForeground: Boolean = true): Boolean {
+        val ownsVisit = if (visit == null) {
+            sourceEntryId == null
+        } else if (continuousForeground) {
+            navigationRouter.isAtActivation(visit, continuousForeground = true)
+        } else {
+            navigationRouter.retainsVisit(visit)
+        }
+        return ownsVisit && appAccess.permits(grant) && walletAccess.permits(generation)
+    }
 
     private class SelectionFailure(val accountUuid: AccountUuid, val owner: ActionOwner)
 

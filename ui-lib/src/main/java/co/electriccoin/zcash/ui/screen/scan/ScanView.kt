@@ -103,7 +103,7 @@ fun ScanView(
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onScan: (String, () -> Boolean) -> Job?,
-    onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Unit,
+    onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Job?,
     onOpenSettings: () -> Unit,
     onScanStateChange: (ScanScreenState) -> Unit,
     validationResult: ScanValidationState,
@@ -216,7 +216,7 @@ private fun ScanTopAppBar(
 private fun ScanMainContent(
     validationResult: ScanValidationState,
     onScan: (String, () -> Boolean) -> Job?,
-    onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Unit,
+    onImageScan: (ImageToQrCodeResult, () -> Boolean) -> Job?,
     inputOwner: ScannerInputOwner?,
     onOpenSettings: () -> Unit,
     onBack: () -> Unit,
@@ -286,7 +286,14 @@ private fun ScanMainContent(
                                 request?.awaitResultDelivery() ?: return@launch
                             }
                             val result = convertImageUriToQrCode(context = context, uri = uri)
-                            if (canDeliver()) onImageScan(result, canDeliver)
+                            if (canDeliver()) {
+                                val delivery = onImageScan(result, canDeliver)
+                                try {
+                                    delivery?.join()
+                                } finally {
+                                    delivery?.cancel()
+                                }
+                            }
                         } finally {
                             inputOwner?.finishGalleryRequest(request)
                         }
@@ -644,8 +651,11 @@ fun ScanCameraView(
                     inputOwner.awaitCameraDelivery()
                 }
                 cameraFrames.deliverCameraDetections(canDeliver) { text, permits ->
-                    val original = inputOwner?.captureCameraDelivery(permits) ?: permits
-                    currentOnScan(text, original)
+                    if (inputOwner == null) {
+                        currentOnScan(text, permits)
+                    } else {
+                        inputOwner.deliverCameraScan(permits) { currentOnScan(text, it) }
+                    }
                 }
             }
         }
@@ -696,7 +706,7 @@ private fun ScanPreview() =
                 snackbarHostState = SnackbarHostState(),
                 onBack = {},
                 onScan = { _, _ -> null },
-                onImageScan = { _, _ -> },
+                onImageScan = { _, _ -> null },
                 onOpenSettings = {},
                 onScanStateChange = {},
                 validationResult = ScanValidationState.INVALID,
