@@ -48,11 +48,14 @@ class ScannerInputOwner(
     internal fun beginGalleryRequest(canStart: () -> Boolean = { true }): Boolean {
         val visit = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
         val admits = appAccess.captureCurrentGrant()
-        val permitsLaunch = admits() && canStart()
-        if (galleryRequest != null || galleryOwnsInput || visit == null || !permitsLaunch) return false
-        cameraEpoch++
-        galleryRequest = GalleryScanRequest(navigationRouter, appAccess, visit, admits)
-        return true
+        if (galleryRequest != null || galleryOwnsInput) return false
+        return if (visit != null && admits() && canStart()) {
+            cameraEpoch++
+            galleryRequest = GalleryScanRequest(navigationRouter, appAccess, visit, admits)
+            true
+        } else {
+            false
+        }
     }
 
     internal fun takeGalleryRequest(): GalleryScanRequest? = galleryRequest?.also {
