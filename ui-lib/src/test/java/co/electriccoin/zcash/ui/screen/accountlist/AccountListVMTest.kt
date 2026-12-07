@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationRouterImpl
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
@@ -17,6 +18,7 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures.PICKED
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
@@ -351,6 +353,9 @@ class AccountListVMTest {
             assertTrue(navigation.pendingNavigation.commands.value.isEmpty())
             row.onClick()
             runCurrent()
+            assertTrue(assertNotNull(vm.state.value.sections).first().items.single().isSelected)
+            assertNotNull(vm.state.value.sections).last().items.single().onClick()
+            runCurrent()
             assertTrue(assertNotNull(vm.state.value.sections).last().items.single().isSelected)
             assertTrue(entry.id in navigation.pendingNavigation.commands.value)
             observer.close()
@@ -667,6 +672,8 @@ class AccountListVMTest {
         viewOnlyNavigator = viewOnlyNavigator,
         viewOnlyContent = viewOnlyContentFixture(),
         observeAccountIcon = AccountIconFixtures.useCase(allMetadata),
+        appAccess = AppAccessSession().apply { unlock() },
+        walletAccess = WalletWriteAccess(),
         sourceEntryId = sourceEntryId,
     )
 
@@ -758,6 +765,50 @@ class AccountListReattachmentTest {
     }
 
     @Test
+    fun retainedRowsCannotSelectOrOpenOptionsAfterRelock() = runTest {
+        val first = EditAccountFixtures.zodl()
+        val other = EditAccountFixtures.viewOnly()
+        val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(first, other))
+        val navigation = NavigationRouterImpl()
+        val host = navigation.registerEntryObserver()
+        val entry = ActiveNavigationEntry("account-list", null)
+        host.update(entry)
+        val appAccess = AppAccessSession().apply { unlock() }
+        val select = mockk<SelectWalletAccountUseCase> {
+            coEvery { selectIfAllowed(other, any()) } answers { secondArg<() -> Boolean>()() }
+        }
+        val vm = AccountListVM(
+            getWalletAccounts = mockk { every { observe() } returns accounts },
+            selectWalletAccount = select,
+            navigationRouter = navigation,
+            viewOnlyNavigator = mockk(),
+            viewOnlyContent = viewOnlyContentFixture(),
+            observeAccountIcon = AccountIconFixtures.useCase(MutableStateFlow(emptyMap())),
+            appAccess = appAccess,
+            walletAccess = WalletWriteAccess(),
+            sourceEntryId = entry.id,
+        )
+        backgroundScope.launch { vm.state.collect {} }
+        runCurrent()
+        val old = assertNotNull(vm.state.value.sections).last().items.single()
+        appAccess.lock()
+        appAccess.unlock()
+        runCurrent()
+
+        old.onClick()
+        assertNotNull(old.trailingAction).onClick()
+        runCurrent()
+        coVerify(exactly = 0) { select.selectIfAllowed(any(), any()) }
+        assertTrue(navigation.pendingNavigation.commands.value.isEmpty())
+
+        assertNotNull(vm.state.value.sections).last().items.single().onClick()
+        runCurrent()
+        coVerify(exactly = 1) { select.selectIfAllowed(other, any()) }
+        assertNotNull(navigation.pendingNavigation.commands.value[entry.id])
+        host.close()
+    }
+
+    @Test
     fun returningToTheListAfterRemovalCannotReplayTheRowOrOpenItsOptions() = runTest {
         val original = EditAccountFixtures.zodl()
         val removed = EditAccountFixtures.viewOnly()
@@ -773,6 +824,8 @@ class AccountListReattachmentTest {
             viewOnlyNavigator = mockk(),
             viewOnlyContent = viewOnlyContentFixture(),
             observeAccountIcon = AccountIconFixtures.useCase(MutableStateFlow(emptyMap())),
+            appAccess = AppAccessSession().apply { unlock() },
+            walletAccess = WalletWriteAccess(),
             sourceEntryId = list.id,
         )
         val observation = backgroundScope.launch { vm.state.collect {} }

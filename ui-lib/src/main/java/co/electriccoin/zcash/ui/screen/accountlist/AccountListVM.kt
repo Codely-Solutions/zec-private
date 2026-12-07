@@ -5,14 +5,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.isAtActivation
-import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
+import co.electriccoin.zcash.ui.walletScreenActionChanges
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
@@ -20,6 +21,7 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.stateIn
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveAccountIconUseCase
 import co.electriccoin.zcash.ui.common.usecase.SelectWalletAccountUseCase
@@ -38,6 +40,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import java.io.IOException
@@ -51,6 +56,8 @@ class AccountListVM(
     private val viewOnlyNavigator: ViewOnlyNavigator,
     private val viewOnlyContent: ViewOnlyContent,
     private val observeAccountIcon: ObserveAccountIconUseCase,
+    private val appAccess: AppAccessSession,
+    private val walletAccess: WalletWriteAccess,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     override fun onCleared() {
@@ -58,27 +65,30 @@ class AccountListVM(
         super.onCleared()
     }
     /**
-     * One row callback per account, kept across emissions so an unchanged row's state stays equal
-     * and the row skips recomposition on every balance update. A callback carries only the account's
-     * UUID and resolves the account itself when it runs. Each emission drops the callbacks of
-     * accounts that are gone. Touched on the main thread only.
+     * Keep stable row callbacks across balance updates within one unlocked foreground visit.
+     * A callback resolves the current account by UUID when it runs. A new visit gets new callbacks.
      */
+    private var renderedOwner: ActionOwner? = null
     private val onAccountClicks = mutableMapOf<AccountUuid, () -> Unit>()
     private val onOptionsClicks = mutableMapOf<AccountUuid, () -> Unit>()
     private var selectionJob: Job? = null
     private val mutableSelectionError = MutableStateFlow<AlertDialogState?>(null)
     val selectionError = mutableSelectionError.asStateFlow()
-    private val openAddAccount: () -> Unit = {
-        openOtherAction { canOpen ->
-            viewModelScope.launch { viewOnlyNavigator.forwardToAddAccount(sourceEntryId, canOpen) }
-        }
-    }
+    private val currentOwner: ActionOwner
+        get() = ActionOwner(
+            visit = sourceEntryId?.let { id -> navigationRouter.activeEntry.value?.takeIf { it.id == id } },
+            grant = appAccess.grant.value,
+            generation = walletAccess.token(),
+        )
+
+    private val ownership = merge(navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess),
+        walletAccess.admissionChanges).map { currentOwner }.distinctUntilChanged()
 
     val state: StateFlow<AccountListState> =
-        combine(getWalletAccounts.observe(), observeAccountIcon.observeAll(), ::createState)
+        combine(getWalletAccounts.observe(), observeAccountIcon.observeAll(), ownership, ::createState)
             .stateIn(
                 viewModel = this,
-                initialValue = createState(null, emptyMap()),
+                initialValue = createState(null, emptyMap(), currentOwner),
                 started = SharingStarted.WhileSubscribed(
                     stopTimeoutMillis = ANDROID_STATE_FLOW_TIMEOUT.inWholeMilliseconds,
                     replayExpirationMillis = 0,
@@ -88,29 +98,40 @@ class AccountListVM(
     private fun createState(
         accounts: List<WalletAccount>?,
         colors: Map<AccountUuid, Color>,
+        owner: ActionOwner,
     ): AccountListState {
-        accounts?.let(::forgetRemovedAccounts)
+        if (renderedOwner != owner) {
+            onAccountClicks.clear()
+            onOptionsClicks.clear()
+            mutableSelectionError.value = null
+            renderedOwner = owner
+        }
+        accounts?.let { current ->
+            val ids = current.mapTo(HashSet()) { it.sdkAccount.accountUuid }
+            onAccountClicks.keys.retainAll(ids)
+            onOptionsClicks.keys.retainAll(ids)
+        }
         return AccountListState.create(
-            entries = accounts?.map { toEntry(it, observeAccountIcon.iconOf(colors, it)) },
+            entries = accounts?.map { toEntry(it, observeAccountIcon.iconOf(colors, it), owner) },
             viewOnlySection = viewOnlyContent.accountListSection,
             viewOnlySectionPlural = viewOnlyContent.accountListSectionPlural,
             viewOnlyLabel = viewOnlyContent.topBarSubtitle,
             addAccountText = viewOnlyContent.addAccountButton,
             addAccountIcon = viewOnlyContent.addAccountButtonIcon,
-            onAddAccountClick = openAddAccount,
-            onBack = ::onBack,
+            onAddAccountClick = {
+                openOtherAction(owner) { canOpen ->
+                    viewModelScope.launch { viewOnlyNavigator.forwardToAddAccount(sourceEntryId, canOpen) }
+                }
+            },
+            onBack = { onBack(owner) },
         )
     }
 
-    private fun forgetRemovedAccounts(accounts: List<WalletAccount>) {
-        val current = accounts.mapTo(HashSet()) { it.sdkAccount.accountUuid }
-        onAccountClicks.keys.retainAll(current)
-        onOptionsClicks.keys.retainAll(current)
-    }
 
     private fun toEntry(
         account: WalletAccount,
         icon: ImageResource,
+        owner: ActionOwner,
     ) =
         AccountListEntry(
             kind =
@@ -126,15 +147,15 @@ class AccountListVM(
             isSelected = account.isSelected,
             onClick =
                 account.sdkAccount.accountUuid.let { uuid ->
-                    onAccountClicks.getOrPut(uuid) { { selectAccount(uuid) } }
+                    onAccountClicks.getOrPut(uuid) { { selectAccount(uuid, owner) } }
                 },
             onOptionsClick = if (account is ZodlAccount) null else {
                 val uuid = account.sdkAccount.accountUuid
-                onOptionsClicks.getOrPut(uuid) { { openOptions(uuid) } }
+                onOptionsClicks.getOrPut(uuid) { { openOptions(uuid, owner) } }
             },
         )
 
-    private fun openOptions(uuid: AccountUuid) {
+    private fun openOptions(uuid: AccountUuid, owner: ActionOwner) {
         val buildRoute = {
             when (getWalletAccounts.observe().value?.firstOrNull { it.sdkAccount.accountUuid == uuid }) {
                 is ViewOnlyAccount -> EditAccountArgs(accountKeyId = uuid.toStorageKeyId())
@@ -143,7 +164,7 @@ class AccountListVM(
             }
         }
         if (buildRoute() == null) return
-        openOtherAction { canOpen ->
+        openOtherAction(owner) { canOpen ->
             viewModelScope.launch {
                 navigationRouter.commitFrom(sourceEntryId, canOpen) {
                     buildRoute()?.let { NavigationCommand.Forward(listOf(it)) }
@@ -156,9 +177,8 @@ class AccountListVM(
      * Selects the account and closes the screen. The account is looked up when the row is tapped,
      * so the selection always uses its current state.
      */
-    private fun selectAccount(accountUuid: AccountUuid) {
-        if (selectionJob?.isActive == true || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
-        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
+    private fun selectAccount(accountUuid: AccountUuid, owner: ActionOwner) {
+        if (selectionJob?.isActive == true || !owner.permits()) return
         mutableSelectionError.value = null
         val account = getWalletAccounts.observe().value
             ?.firstOrNull { it.sdkAccount.accountUuid == accountUuid } ?: return
@@ -167,46 +187,61 @@ class AccountListVM(
             val accountStillAvailable = {
                 getWalletAccounts.observe().value?.any { it.sdkAccount.accountUuid == accountUuid } == true
             }
-            val ownsResult = { navigationRouter.isAtActivation(origin) && accountStillAvailable() }
+            val ownsResult = { owner.permits(continuousForeground = false) && accountStillAvailable() }
             try {
-                if (selectWalletAccount.selectIfAllowed(account) {
-                        selection.isActive && accountStillAvailable() &&
-                            navigationRouter.isAtActivation(origin, continuousForeground = true)
+                val saved = walletAccess.write(owner.generation) {
+                    selectWalletAccount.selectIfAllowed(account) {
+                        selection.isActive && owner.permits() && accountStillAvailable()
                     }
-                ) {
+                }
+                if (saved == true) {
                     navigationRouter.stageResultFrom(sourceEntryId, ownsResult) { NavigationCommand.Back }
                 }
             } catch (_: IOException) {
-                if (selection.isActive && ownsResult()) showSelectionError(accountUuid)
+                if (selection.isActive && owner.permits() && accountStillAvailable()) {
+                    showSelectionError(accountUuid, owner)
+                }
             }
         }
     }
 
-    private fun showSelectionError(accountUuid: AccountUuid) {
-        val dismiss = { mutableSelectionError.value = null }
+    private fun showSelectionError(accountUuid: AccountUuid, owner: ActionOwner) {
+        val dismiss = { if (owner.permits()) mutableSelectionError.value = null }
         mutableSelectionError.value = AlertDialogState(
             title = stringRes(UiR.string.account_list_selection_error_title),
             text = stringRes(UiR.string.account_list_selection_error_message),
             confirmButtonState = ButtonState(
                 text = stringRes(UiR.string.account_list_selection_retry),
-                onClick = { selectAccount(accountUuid) },
+                onClick = { selectAccount(accountUuid, owner) },
             ),
             dismissButtonState = ButtonState(text = stringRes(DesignR.string.general_cancel), onClick = dismiss),
             onDismissRequest = dismiss,
         )
     }
 
-    private fun openOtherAction(action: (() -> Boolean) -> Unit) {
-        if (!navigationRouter.isForegroundAtEntry(sourceEntryId)) return
-        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
+    private fun openOtherAction(owner: ActionOwner, action: (() -> Boolean) -> Unit) {
+        if (!owner.permits()) return
         cancelSelection()
-        action { navigationRouter.isAtActivation(origin, continuousForeground = true) }
+        action { owner.permits() }
     }
 
-    private fun onBack() {
+    private fun onBack(owner: ActionOwner) {
+        if (!owner.permits()) return
         cancelSelection()
-        navigationRouter.backFrom(sourceEntryId)
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId, { owner.permits() }) { NavigationCommand.Back }
+        }
     }
+
+    private fun ActionOwner.permits(continuousForeground: Boolean = true): Boolean =
+        (sourceEntryId == null || visit?.hostResumed == true) && appAccess.permits(grant) &&
+            walletAccess.permits(generation) && navigationRouter.isAtActivation(visit, continuousForeground)
+
+    private data class ActionOwner(
+        val visit: ActiveNavigationEntry?,
+        val grant: AppAccessSession.Grant?,
+        val generation: Long,
+    )
 
     private fun cancelSelection() {
         selectionJob?.cancel()
