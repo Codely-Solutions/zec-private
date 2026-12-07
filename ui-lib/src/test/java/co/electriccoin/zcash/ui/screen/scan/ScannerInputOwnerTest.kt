@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -65,6 +66,38 @@ class ScannerInputOwnerTest {
         val fresh = assertNotNull(fixture.owner.takeGalleryRequest())
         val canDeliver = assertNotNull(fresh.awaitResultDelivery())
         assertTrue(canDeliver())
+    }
+
+    @Test
+    fun galleryOwnsInputDuringDecodeAndAnOldCameraResultCannotResume() = runTest {
+        val fixture = Fixture()
+        val owner = fixture.owner
+        val oldCamera = owner.captureCameraDelivery(owner.awaitCameraDelivery())
+        assertTrue(oldCamera())
+        assertTrue(owner.beginGalleryRequest())
+        assertFalse(oldCamera())
+
+        val request = assertNotNull(owner.takeGalleryRequest())
+        val decoding = CompletableDeferred<Unit>()
+        var galleryDelivered = false
+        val result = launch {
+            val permits = assertNotNull(request.awaitResultDelivery())
+            try {
+                decoding.await()
+                galleryDelivered = permits()
+            } finally {
+                owner.finishGalleryRequest(request)
+            }
+        }
+        runCurrent()
+        val cameraCanOffer = owner.awaitCameraDelivery()
+        assertFalse(cameraCanOffer())
+        assertFalse(owner.beginGalleryRequest())
+        decoding.complete(Unit)
+        result.join()
+        assertTrue(galleryDelivered)
+        assertTrue(cameraCanOffer())
+        assertFalse(oldCamera())
     }
 
     @Test

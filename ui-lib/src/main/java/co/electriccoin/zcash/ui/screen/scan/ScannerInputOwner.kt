@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
 import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.isAtActivation
+import co.electriccoin.zcash.ui.retainsVisit
 import co.electriccoin.zcash.ui.walletScreenActionChanges
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
@@ -20,14 +21,26 @@ class ScannerInputOwner(
     private val sourceEntryId: String,
 ) {
     private var galleryRequest: GalleryScanRequest? = null
+    private var decodingRequest: GalleryScanRequest? = null
+    private var cameraEpoch = 0L
+
+    private val galleryOwnsInput: Boolean
+        get() = galleryRequest?.ownsVisit() == true || decodingRequest?.ownsVisit() == true
 
     fun captureForegroundAction(): (() -> Boolean)? =
         navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess)
 
-    internal suspend fun awaitCameraDelivery(): () -> Boolean =
-        combine(navigationRouter.activeEntry, appAccess.grantChanges()) { _, _ ->
+    internal suspend fun awaitCameraDelivery(): () -> Boolean {
+        val canDeliver = combine(navigationRouter.activeEntry, appAccess.grantChanges()) { _, _ ->
             captureForegroundAction()
         }.filterNotNull().first()
+        return { canDeliver() && !galleryOwnsInput }
+    }
+
+    internal fun captureCameraDelivery(canDeliver: () -> Boolean): () -> Boolean {
+        val epoch = cameraEpoch
+        return { cameraEpoch == epoch && canDeliver() }
+    }
 
     internal fun galleryStartChanges() =
         navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess).map { captureForegroundAction() }
@@ -36,13 +49,20 @@ class ScannerInputOwner(
         val visit = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
         val admits = appAccess.captureCurrentGrant()
         val permitsLaunch = admits() && canStart()
-        if (galleryRequest != null || visit == null || !permitsLaunch) return false
+        if (galleryRequest != null || galleryOwnsInput || visit == null || !permitsLaunch) return false
+        cameraEpoch++
         galleryRequest = GalleryScanRequest(navigationRouter, appAccess, visit, admits)
         return true
     }
 
-    internal fun takeGalleryRequest(): GalleryScanRequest? =
-        galleryRequest.also { galleryRequest = null }
+    internal fun takeGalleryRequest(): GalleryScanRequest? = galleryRequest?.also {
+        galleryRequest = null
+        decodingRequest = it
+    }
+
+    internal fun finishGalleryRequest(request: GalleryScanRequest?) {
+        if (decodingRequest === request) decodingRequest = null
+    }
 }
 
 /** Allows the picker to pause the host and keeps its result with the same route and app grant. */
@@ -52,6 +72,8 @@ internal class GalleryScanRequest(
     private val visit: ActiveNavigationEntry,
     private val admits: () -> Boolean,
 ) {
+    fun ownsVisit(): Boolean = admits() && navigationRouter.retainsVisit(visit)
+
     suspend fun awaitResultDelivery(): (() -> Boolean)? {
         val resumed = navigationRouter.awaitForegroundAfterAuthentication(
             sourceEntryId = visit.id,

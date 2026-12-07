@@ -87,6 +87,7 @@ import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.google.accompanist.permissions.shouldShowRationale
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -274,15 +275,21 @@ private fun ScanMainContent(
             contract = ActivityResultContracts.GetContent(),
             onResult = { uri ->
                 val request = inputOwner?.takeGalleryRequest()
-                if (uri != null) {
-                    scope.launch {
-                        val canDeliver = if (inputOwner == null) {
-                            { true }
-                        } else {
-                            request?.awaitResultDelivery() ?: return@launch
+                if (uri == null) {
+                    inputOwner?.finishGalleryRequest(request)
+                } else {
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        try {
+                            val canDeliver = if (inputOwner == null) {
+                                { true }
+                            } else {
+                                request?.awaitResultDelivery() ?: return@launch
+                            }
+                            val result = convertImageUriToQrCode(context = context, uri = uri)
+                            if (canDeliver()) onImageScan(result, canDeliver)
+                        } finally {
+                            inputOwner?.finishGalleryRequest(request)
                         }
-                        val result = convertImageUriToQrCode(context = context, uri = uri)
-                        if (canDeliver()) onImageScan(result, canDeliver)
                     }
                 }
             }
@@ -636,7 +643,10 @@ fun ScanCameraView(
                 } else {
                     inputOwner.awaitCameraDelivery()
                 }
-                cameraFrames.deliverCameraDetections(canDeliver, currentOnScan)
+                cameraFrames.deliverCameraDetections(canDeliver) { text, permits ->
+                    val original = inputOwner?.captureCameraDelivery(permits) ?: permits
+                    currentOnScan(text, original)
+                }
             }
         }
     }
