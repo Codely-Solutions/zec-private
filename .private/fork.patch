@@ -28885,7 +28885,7 @@ index 4f0cf7924..5e2925ccb 100644
 +        }
 +
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/repository/ViewOnlyPendingImportRepository.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/repository/ViewOnlyPendingImportRepository.kt
-index 725b23d17..e1f3d9b8c 100644
+index 725b23d17..52d6fc2d5 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/repository/ViewOnlyPendingImportRepository.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/common/repository/ViewOnlyPendingImportRepository.kt
 @@ -3,0 +4 @@ import androidx.compose.ui.graphics.Color
@@ -28897,29 +28897,33 @@ index 725b23d17..e1f3d9b8c 100644
 @@ -6 +10,4 @@ import kotlinx.coroutines.flow.MutableStateFlow
 -import kotlinx.coroutines.flow.update
 +import kotlinx.coroutines.flow.Flow
-+import kotlinx.coroutines.flow.asStateFlow
 +import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.distinctUntilChanged
++import kotlinx.coroutines.flow.map
 @@ -13,0 +21,2 @@ internal interface ViewOnlyPendingImportRepository {
 +    val pendingImport: Flow<PendingViewOnlyImport?>
 +
 @@ -18,0 +28,2 @@ internal interface ViewOnlyPendingImportRepository {
 +
 +    fun replace(expected: PendingViewOnlyImport, replacement: PendingViewOnlyImport?): Boolean
-@@ -21 +32,3 @@ internal interface ViewOnlyPendingImportRepository {
+@@ -21,2 +32,10 @@ internal interface ViewOnlyPendingImportRepository {
 -internal class ViewOnlyPendingImportRepositoryImpl : ViewOnlyPendingImportRepository {
+-    private val pending = MutableStateFlow<PendingViewOnlyImport?>(null)
 +internal class ViewOnlyPendingImportRepositoryImpl(
 +    private val walletEnrollment: WalletEnrollmentAccess? = null,
 +) : ViewOnlyPendingImportRepository {
-@@ -22,0 +36,3 @@ internal class ViewOnlyPendingImportRepositoryImpl : ViewOnlyPendingImportReposi
-+    override val pendingImport = walletEnrollment?.let {
-+        combine(pending, it.ownershipChanges) { _, _ -> get() }.distinctUntilChanged()
-+    } ?: pending.asStateFlow()
-@@ -24 +40,10 @@ internal class ViewOnlyPendingImportRepositoryImpl : ViewOnlyPendingImportReposi
++    private class StoredImport(val value: PendingViewOnlyImport)
++
++    // Every accepted request has its own identity, including another request with equal values.
++    private val pending = MutableStateFlow<StoredImport?>(null)
++    override val pendingImport = (walletEnrollment?.let {
++        combine(pending, it.ownershipChanges) { _, _ -> get() }
++    } ?: pending.map { it?.value }).distinctUntilChanged()
+@@ -24 +43,10 @@ internal class ViewOnlyPendingImportRepositoryImpl : ViewOnlyPendingImportReposi
 -    override fun get(): PendingViewOnlyImport? = pending.value
 +    @Synchronized
 +    override fun get(): PendingViewOnlyImport? {
-+        val value = pending.value ?: return null
++        val value = pending.value?.value ?: return null
 +        return if (walletEnrollment != null && value.enrollment?.let(walletEnrollment::permits) != true) {
 +            pending.value = null
 +            null
@@ -28927,13 +28931,13 @@ index 725b23d17..e1f3d9b8c 100644
 +            value
 +        }
 +    }
-@@ -26 +51,4 @@ internal class ViewOnlyPendingImportRepositoryImpl : ViewOnlyPendingImportReposi
+@@ -26 +54,4 @@ internal class ViewOnlyPendingImportRepositoryImpl : ViewOnlyPendingImportReposi
 -    override fun set(pendingImport: PendingViewOnlyImport) = pending.update { pendingImport }
 +    @Synchronized
 +    override fun set(pendingImport: PendingViewOnlyImport) {
-+        pending.value = pendingImport
++        pending.value = StoredImport(pendingImport)
 +    }
-@@ -28 +56,12 @@ internal class ViewOnlyPendingImportRepositoryImpl : ViewOnlyPendingImportReposi
+@@ -28 +59,12 @@ internal class ViewOnlyPendingImportRepositoryImpl : ViewOnlyPendingImportReposi
 -    override fun clear() = pending.update { null }
 +    @Synchronized
 +    override fun clear() {
@@ -28942,15 +28946,15 @@ index 725b23d17..e1f3d9b8c 100644
 +
 +    @Synchronized
 +    override fun replace(expected: PendingViewOnlyImport, replacement: PendingViewOnlyImport?): Boolean {
-+        val actual = if (replacement == null) pending.value else get()
++        val actual = if (replacement == null) pending.value?.value else get()
 +        if (actual !== expected) return false
-+        pending.value = replacement
++        pending.value = replacement?.let(::StoredImport)
 +        return true
 +    }
-@@ -40,0 +80,2 @@ internal data class PendingViewOnlyImport(
+@@ -40,0 +83,2 @@ internal data class PendingViewOnlyImport(
 +    val importedAccount: Account? = null,
 +    val enrollment: WalletEnrollmentToken? = null,
-@@ -41,0 +83,3 @@ internal data class PendingViewOnlyImport(
+@@ -41,0 +86,3 @@ internal data class PendingViewOnlyImport(
 +    val committedBirthday: CommittedEnrollmentBirthday?
 +        get() = importedAccount?.let { CommittedEnrollmentBirthday(birthday, it) }
 +
@@ -30016,7 +30020,7 @@ index 51193fc1e..f94602602 100644
 +        onImageScan = { image, canDeliver -> vm.onImageScanned(image, canDeliver) },
 +        inputOwner = vm.inputOwner,
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
-index 3fcfe6745..f86259875 100644
+index 3fcfe6745..6de97ff2f 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
 +++ b/feature-viewing-key/src/main/java/co/electriccoin/zcash/ui/screen/viewingkey/scan/ScanVKVM.kt
 @@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
@@ -30042,47 +30046,45 @@ index 3fcfe6745..f86259875 100644
 +import kotlinx.coroutines.flow.combine
 @@ -25 +35,0 @@ import kotlinx.coroutines.flow.update
 -import kotlinx.coroutines.job
-@@ -27,2 +36,0 @@ import kotlinx.coroutines.launch
--import kotlinx.coroutines.sync.Mutex
--import kotlinx.coroutines.sync.withLock
-@@ -41,2 +49,2 @@ import kotlin.time.Duration.Companion.milliseconds
+@@ -41,2 +51,2 @@ import kotlin.time.Duration.Companion.milliseconds
 - * Checking a key suspends, so the scanned-once guard runs under a mutex. Every check runs under one
 - * parent job that back cancels, so a check still running when the user leaves navigates nowhere.
 + * The scanner takes one input at a time. Back and Paste instead stop admission while leaving, and
 + * pending results retain the original foreground visit and authorization through navigation.
-@@ -47,0 +56,2 @@ internal class ScanVKVM(
+@@ -47,0 +58,2 @@ internal class ScanVKVM(
 +    private val appAccess: AppAccessSession,
 +    private val sourceEntryId: String? = null,
-@@ -48,0 +59,5 @@ internal class ScanVKVM(
+@@ -48,0 +61,5 @@ internal class ScanVKVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
 +
-@@ -53 +68 @@ internal class ScanVKVM(
+@@ -53 +70 @@ internal class ScanVKVM(
 -    private val mutex = Mutex()
 +    val inputOwner = sourceEntryId?.let { ScannerInputOwner(navigationRouter, appAccess, it) }
-@@ -56 +70,0 @@ internal class ScanVKVM(
+@@ -56 +72,0 @@ internal class ScanVKVM(
 -
-@@ -57,0 +72,3 @@ internal class ScanVKVM(
+@@ -57,0 +74,4 @@ internal class ScanVKVM(
 +    private var leavingJob: Job? = null
 +    private var leavingFromSheet = false
-+    private var inputJob: Job? = null
-@@ -59 +76,2 @@ internal class ScanVKVM(
++    private val inputLock = Mutex()
++    private var input: PendingScan? = null
+@@ -59 +79,2 @@ internal class ScanVKVM(
 -    private var sheetJob: Job? = null
 +    private val ownsScreen: () -> Boolean
 +        get() = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: { false }
-@@ -61 +79 @@ internal class ScanVKVM(
+@@ -61 +82 @@ internal class ScanVKVM(
 -    private val checkJob = SupervisorJob(viewModelScope.coroutineContext.job)
 +    private val ownership = navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess).map { ownsScreen }
-@@ -63,4 +81,2 @@ internal class ScanVKVM(
+@@ -63,4 +84,2 @@ internal class ScanVKVM(
 -    val state: StateFlow<ScanVKState> =
 -        validation
 -            .map(::createState)
 -            .stateIn(viewModel = this, initialValue = createState(validation.value))
 +    val state: StateFlow<ScanVKState> = combine(validation, ownership, ::createState)
 +        .stateIn(viewModel = this, initialValue = createState(validation.value, ownsScreen))
-@@ -69,16 +85,16 @@ internal class ScanVKVM(
+@@ -69,16 +88,15 @@ internal class ScanVKVM(
 -        isInvalidQrSheetVisible
 -            .map { isVisible ->
 -                InvalidVKQrSheet
@@ -30113,12 +30115,11 @@ index 3fcfe6745..f86259875 100644
 +        offerInput(canDeliver) { handle(result, canDeliver) }
 +
 +    fun onImageScanned(result: ImageToQrCodeResult, canDeliver: () -> Boolean = ownsScreen) =
-+        offerInput(canDeliver) {
-+            if (!canDeliver()) return@offerInput
-@@ -86 +102 @@ internal class ScanVKVM(
++        offerInput(canDeliver, isGallery = true) {
+@@ -86 +104 @@ internal class ScanVKVM(
 -                is ImageToQrCodeResult.SingleCode -> handle(result.text)
 +                is ImageToQrCodeResult.SingleCode -> handle(result.text, canDeliver)
-@@ -92,23 +108,9 @@ internal class ScanVKVM(
+@@ -92,23 +110,20 @@ internal class ScanVKVM(
 -    private suspend fun handle(text: String) =
 -        mutex.withLock {
 -            if (hasBeenScannedSuccessfully || hasCheckFailed || isInvalidQrSheetVisible.value) return@withLock
@@ -30142,22 +30143,33 @@ index 3fcfe6745..f86259875 100644
 -                    hasBeenScannedSuccessfully = true
 -                    navigationRouter.replace(AlreadyImportedVKArgs)
 -                }
-+    private fun offerInput(canDeliver: () -> Boolean, block: suspend () -> Unit): Job? {
++    private fun offerInput(
++        canDeliver: () -> Boolean,
++        isGallery: Boolean = false,
++        block: suspend () -> Unit,
++    ): Job? {
++        val previous = input
++        val stillProcessing = previous?.let {
++            it.job.isActive && it.canDeliver() && (!isGallery || it.isGallery)
++        } == true
 +        val blocked = hasBeenScannedSuccessfully || hasCheckFailed || isInvalidQrSheetVisible.value ||
-+            leavingJob?.isActive == true || inputJob?.isActive == true
++            leavingJob?.isActive == true || stillProcessing
 +        if (blocked || !canDeliver()) return null
-+        val input = viewModelScope.launch(start = CoroutineStart.LAZY) { block() }
-+        inputJob = input
-+        input.start()
-+        return input
++        previous?.job?.cancel()
++        val next = viewModelScope.launch(start = CoroutineStart.LAZY) {
++            inputLock.withLock { if (canDeliver()) block() }
++        }
++        input = PendingScan(next, canDeliver, isGallery)
++        next.start()
++        return next
 +    }
-@@ -116 +118,4 @@ internal class ScanVKVM(
+@@ -116 +131,4 @@ internal class ScanVKVM(
 -                SubmitViewOnlyKeyResult.Invalid -> {
 +    private suspend fun handle(text: String, canDeliver: () -> Boolean) {
 +        try {
 +            submitViewOnlyKey.deliverFromScanner(text, canDeliver) { result, committed ->
 +                if (result == SubmitViewOnlyKeyResult.Invalid) {
-@@ -118 +123,12 @@ internal class ScanVKVM(
+@@ -118 +136,12 @@ internal class ScanVKVM(
 -                    isInvalidQrSheetVisible.update { true }
 +                    isInvalidQrSheetVisible.value = true
 +                } else {
@@ -30171,7 +30183,7 @@ index 3fcfe6745..f86259875 100644
 +                        hasBeenScannedSuccessfully = true
 +                        if (result == SubmitViewOnlyKeyResult.Accepted) setValidation(ScanValidationState.VALID)
 +                    }) { NavigationCommand.Replace(listOf(route)) }
-@@ -121,13 +137,5 @@ internal class ScanVKVM(
+@@ -121,13 +150,5 @@ internal class ScanVKVM(
 -        }
 -
 -    private fun hideInvalidQrSheet() = isInvalidQrSheetVisible.update { false }
@@ -30190,14 +30202,14 @@ index 3fcfe6745..f86259875 100644
 +            if (!canDeliver()) return
 +            val args = ErrorArgs.General(e)
 +            hasCheckFailed = if (sourceEntryId == null) {
-@@ -134,0 +143,4 @@ internal class ScanVKVM(
+@@ -134,0 +156,4 @@ internal class ScanVKVM(
 +                navigateToError.showFrom(null, args)
 +                true
 +            } else {
 +                navigateToError.replaceFrom(sourceEntryId, args, canDeliver)
-@@ -135,0 +148 @@ internal class ScanVKVM(
+@@ -135,0 +161 @@ internal class ScanVKVM(
 +        }
-@@ -138,6 +151,19 @@ internal class ScanVKVM(
+@@ -138,6 +164,19 @@ internal class ScanVKVM(
 -    /**
 -     * Leaves the scanner: the running check is cancelled first, so it cannot navigate afterwards.
 -     */
@@ -30208,7 +30220,7 @@ index 3fcfe6745..f86259875 100644
 +        val closing = leavingJob?.isActive == true && (animateSheet || !leavingFromSheet)
 +        if (!canDeliver() || closing) return
 +        leavingJob?.cancel()
-+        inputJob?.cancel()
++        input?.job?.cancel()
 +        val leave = viewModelScope.launch(start = CoroutineStart.LAZY) {
 +            if (animateSheet) {
 +                isInvalidQrSheetVisible.value = false
@@ -30223,6 +30235,9 @@ index 3fcfe6745..f86259875 100644
 +        leavingJob = leave
 +        leavingFromSheet = animateSheet
 +        leave.start()
+@@ -146,0 +186,2 @@ internal class ScanVKVM(
++
++    private data class PendingScan(val job: Job, val canDeliver: () -> Boolean, val isGallery: Boolean)
 diff --git a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt b/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
 index 38c9b840b..1ef077745 100644
 --- a/feature-viewing-key/src/main/java/co/electriccoin/zcash/viewingkey/FeatureViewingKeyImpls.kt
@@ -30849,7 +30864,7 @@ index d2223e148..2273dc60c 100644
 @@ -159 +170,0 @@ class RemoveViewOnlyAccountUseCaseTest {
 -    }
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt
-index 9ab95b999..a0cd0416c 100644
+index 9ab95b999..46f35bc47 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitViewOnlyKeyUseCaseTest.kt
 @@ -9,0 +10 @@ import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -30857,12 +30872,13 @@ index 9ab95b999..a0cd0416c 100644
 @@ -15,0 +17,2 @@ import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CompletableDeferred
 +import kotlinx.coroutines.async
-@@ -20,0 +24 @@ import kotlin.test.assertFailsWith
+@@ -20,0 +24,2 @@ import kotlin.test.assertFailsWith
 +import kotlin.test.assertIs
-@@ -31,0 +36,2 @@ class SubmitViewOnlyKeyUseCaseTest {
++import kotlin.test.assertNotSame
+@@ -31,0 +37,2 @@ class SubmitViewOnlyKeyUseCaseTest {
 +    private val wallet = WalletWriteAccess()
 +    private val walletEnrollment = ViewOnlyAccountFixtures.enrollmentAccess(wallet)
-@@ -34,0 +41,19 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -34,0 +42,19 @@ class SubmitViewOnlyKeyUseCaseTest {
 +    @Test
 +    fun validationStartedBeforeWalletReplacementCannotStageTheOldKey() = runTest {
 +        val entered = CompletableDeferred<Unit>()
@@ -30882,29 +30898,32 @@ index 9ab95b999..a0cd0416c 100644
 +        assertNull(repository.get())
 +    }
 +
-@@ -43 +68 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -43 +69 @@ class SubmitViewOnlyKeyUseCaseTest {
 -            assertEquals(PendingViewOnlyImport(ufvk = key, name = ""), repository.get())
 +            assertEquals(expectedPending(), repository.get())
-@@ -98 +123 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -98 +124 @@ class SubmitViewOnlyKeyUseCaseTest {
 -            assertEquals(PendingViewOnlyImport(ufvk = key, name = ""), repository.get())
 +            assertEquals(expectedPending(), repository.get())
-@@ -122,0 +148 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -122,0 +149 @@ class SubmitViewOnlyKeyUseCaseTest {
 +                    walletEnrollment = walletEnrollment,
-@@ -126 +152 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -126 +153 @@ class SubmitViewOnlyKeyUseCaseTest {
 -            assertEquals(PendingViewOnlyImport(ufvk = key, name = ""), repository.get())
 +            assertEquals(expectedPending(), repository.get())
-@@ -140 +166 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -140 +167 @@ class SubmitViewOnlyKeyUseCaseTest {
 -            assertEquals(PendingViewOnlyImport(ufvk = key, name = ""), repository.get())
 +            assertEquals(expectedPending(), repository.get())
-@@ -180,0 +207 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -180,0 +208 @@ class SubmitViewOnlyKeyUseCaseTest {
 +                    walletEnrollment = walletEnrollment,
-@@ -187,0 +215,39 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -187,0 +216,42 @@ class SubmitViewOnlyKeyUseCaseTest {
 +    @Test
 +    fun refusedScannerNavigationRemovesOnlyItsPendingKey() = runTest {
 +        val submit = useCase(synchronizerFinding(null))
++        val previousRequest = expectedPending()
++        repository.set(previousRequest)
 +        submit.deliverFromScanner("input", { true }) { result, _ ->
 +            assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
-+            assertEquals(expectedPending(), repository.get())
++            assertEquals(previousRequest, repository.get())
++            assertNotSame(previousRequest, repository.get())
 +        }
 +        assertNull(repository.get())
 +
@@ -30938,7 +30957,7 @@ index 9ab95b999..a0cd0416c 100644
 +    private fun expectedPending() =
 +        PendingViewOnlyImport(ufvk = key, name = "", enrollment = walletEnrollment.capture())
 +
-@@ -197,0 +264 @@ class SubmitViewOnlyKeyUseCaseTest {
+@@ -197,0 +268 @@ class SubmitViewOnlyKeyUseCaseTest {
 +        walletEnrollment = walletEnrollment,
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateUfvkUseCaseTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/common/usecase/ValidateUfvkUseCaseTest.kt
 index a9300de58..9b8c05014 100644
@@ -32686,7 +32705,7 @@ index bef983ac4..f09210e82 100644
 @@ -219,0 +429 @@ class RemoveVKAccountVMTest {
 +            sourceEntryId = sourceEntryId,
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
-index a559fccaa..90e69f558 100644
+index a559fccaa..99d242d55 100644
 --- a/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
 +++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/ui/screen/viewingkey/ScanVKVMTest.kt
 @@ -3,0 +4 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -32723,7 +32742,7 @@ index a559fccaa..90e69f558 100644
 +            coEvery { submit.deliverFromScanner(HELD_KEY, any(), any()) } coAnswers {
 +                thirdArg<suspend (SubmitViewOnlyKeyResult, () -> Unit) -> Unit>()(gate.await()) {}
 +            }
-@@ -220,0 +232,30 @@ class ScanVKVMTest {
+@@ -220,0 +232,67 @@ class ScanVKVMTest {
 +    @Test
 +    fun explicitBackCancelsTheDelayedPastePop() = runTest {
 +        val vm = vm()
@@ -32754,7 +32773,44 @@ index a559fccaa..90e69f558 100644
 +        verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
 +    }
 +
-@@ -225,0 +267,4 @@ class ScanVKVMTest {
++    @Test
++    fun aGalleryResultRetiresARevokedCameraCheck() = runTest {
++        verifyGallerySupersedesCamera(cameraRevoked = true)
++    }
++
++    @Test
++    fun aGalleryResultTakesPriorityOverCameraWorkStartedDuringDecoding() = runTest {
++        verifyGallerySupersedesCamera(cameraRevoked = false)
++    }
++
++    private fun TestScope.verifyGallerySupersedesCamera(cameraRevoked: Boolean) {
++        val waiting = CompletableDeferred<Unit>()
++        var cameraOwnsInput = true
++        var cameraExited = false
++        coEvery { submit.deliverFromScanner(HELD_KEY, any(), any()) } coAnswers {
++            try {
++                waiting.await()
++                error("Superseded camera work was expected to be cancelled")
++            } finally {
++                cameraExited = true
++            }
++        }
++        val vm = vm()
++        collect(vm)
++        vm.onScanned(HELD_KEY) { cameraOwnsInput }
++        runCurrent()
++        cameraOwnsInput = !cameraRevoked
++
++        assertNotNull(vm.onImageScanned(ImageToQrCodeResult.SingleCode(KEY)) { true })
++        runCurrent()
++
++        assertEquals(true, cameraExited)
++        coVerify(exactly = 1) { submit.deliverFromScanner(KEY, any(), any()) }
++        verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
++        verify(exactly = 0) { navigationRouter.replace(AlreadyImportedVKArgs) }
++    }
++
+@@ -225,0 +304,4 @@ class ScanVKVMTest {
 +            appAccess = mockk<AppAccessSession> {
 +                every { captureCurrentGrant() } returns { true }
 +                every { grantChanges() } returns flowOf(Unit)
@@ -32887,6 +32943,40 @@ index 000000000..1945069e3
 +        SemanticsProperties.ProgressBarRangeInfo,
 +        ProgressBarRangeInfo.Indeterminate,
 +    )
++}
+diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewOnlyBirthdayRetryTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewOnlyBirthdayRetryTest.kt
+new file mode 100644
+index 000000000..c8c6a4767
+--- /dev/null
++++ b/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewOnlyBirthdayRetryTest.kt
+@@ -0,0 +1,28 @@
++package co.electriccoin.zcash.viewingkey
++
++import cash.z.ecc.android.sdk.model.BlockHeight
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.repository.PendingViewOnlyImport
++import co.electriccoin.zcash.ui.common.repository.ViewOnlyPendingImportRepositoryImpl
++import co.electriccoin.zcash.ui.screen.viewingkey.name.NameVKArgs
++import io.mockk.mockk
++import io.mockk.verify
++import kotlin.test.Test
++
++class ViewOnlyBirthdayRetryTest {
++    @Test
++    fun theSameBirthdayCanBeConfirmedAfterBackingOutOfName() {
++        val repository = ViewOnlyPendingImportRepositoryImpl().apply {
++            set(PendingViewOnlyImport(ufvk = "fixture", name = ""))
++        }
++        val navigation = mockk<NavigationRouter>(relaxed = true)
++        val importer = ViewOnlyAccountImporterImpl(repository, navigation, mockk())
++        val birthday = BlockHeight.new(2_000_000L)
++
++        importer.continueWithBirthday(birthday, null)
++        navigation.back()
++        importer.continueWithBirthday(birthday, null)
++
++        verify(exactly = 2) { navigation.forward(NameVKArgs) }
++    }
 +}
 diff --git a/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewOnlyNavigatorTest.kt b/feature-viewing-key/src/test/java/co/electriccoin/zcash/viewingkey/ViewOnlyNavigatorTest.kt
 new file mode 100644

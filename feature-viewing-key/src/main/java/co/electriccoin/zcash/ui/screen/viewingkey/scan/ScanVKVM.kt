@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -71,7 +73,8 @@ internal class ScanVKVM(
     private var hasCheckFailed = false
     private var leavingJob: Job? = null
     private var leavingFromSheet = false
-    private var inputJob: Job? = null
+    private val inputLock = Mutex()
+    private var input: PendingScan? = null
 
     private val ownsScreen: () -> Boolean
         get() = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: { false }
@@ -96,8 +99,7 @@ internal class ScanVKVM(
         offerInput(canDeliver) { handle(result, canDeliver) }
 
     fun onImageScanned(result: ImageToQrCodeResult, canDeliver: () -> Boolean = ownsScreen) =
-        offerInput(canDeliver) {
-            if (!canDeliver()) return@offerInput
+        offerInput(canDeliver, isGallery = true) {
             when (result) {
                 is ImageToQrCodeResult.SingleCode -> handle(result.text, canDeliver)
                 ImageToQrCodeResult.MultipleCodes -> setValidation(ScanValidationState.SEVERAL_CODES_FOUND)
@@ -105,14 +107,25 @@ internal class ScanVKVM(
             }
         }
 
-    private fun offerInput(canDeliver: () -> Boolean, block: suspend () -> Unit): Job? {
+    private fun offerInput(
+        canDeliver: () -> Boolean,
+        isGallery: Boolean = false,
+        block: suspend () -> Unit,
+    ): Job? {
+        val previous = input
+        val stillProcessing = previous?.let {
+            it.job.isActive && it.canDeliver() && (!isGallery || it.isGallery)
+        } == true
         val blocked = hasBeenScannedSuccessfully || hasCheckFailed || isInvalidQrSheetVisible.value ||
-            leavingJob?.isActive == true || inputJob?.isActive == true
+            leavingJob?.isActive == true || stillProcessing
         if (blocked || !canDeliver()) return null
-        val input = viewModelScope.launch(start = CoroutineStart.LAZY) { block() }
-        inputJob = input
-        input.start()
-        return input
+        previous?.job?.cancel()
+        val next = viewModelScope.launch(start = CoroutineStart.LAZY) {
+            inputLock.withLock { if (canDeliver()) block() }
+        }
+        input = PendingScan(next, canDeliver, isGallery)
+        next.start()
+        return next
     }
 
     private suspend fun handle(text: String, canDeliver: () -> Boolean) {
@@ -152,7 +165,7 @@ internal class ScanVKVM(
         val closing = leavingJob?.isActive == true && (animateSheet || !leavingFromSheet)
         if (!canDeliver() || closing) return
         leavingJob?.cancel()
-        inputJob?.cancel()
+        input?.job?.cancel()
         val leave = viewModelScope.launch(start = CoroutineStart.LAZY) {
             if (animateSheet) {
                 isInvalidQrSheetVisible.value = false
@@ -170,4 +183,6 @@ internal class ScanVKVM(
     }
 
     private fun setValidation(validation: ScanValidationState) = this.validation.update { validation }
+
+    private data class PendingScan(val job: Job, val canDeliver: () -> Boolean, val isGallery: Boolean)
 }

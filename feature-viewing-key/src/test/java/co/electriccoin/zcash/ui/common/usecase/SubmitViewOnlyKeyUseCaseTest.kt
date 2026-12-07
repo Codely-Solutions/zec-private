@@ -22,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 
 /**
@@ -215,9 +216,12 @@ class SubmitViewOnlyKeyUseCaseTest {
     @Test
     fun refusedScannerNavigationRemovesOnlyItsPendingKey() = runTest {
         val submit = useCase(synchronizerFinding(null))
+        val previousRequest = expectedPending()
+        repository.set(previousRequest)
         submit.deliverFromScanner("input", { true }) { result, _ ->
             assertEquals(SubmitViewOnlyKeyResult.Accepted, result)
-            assertEquals(expectedPending(), repository.get())
+            assertEquals(previousRequest, repository.get())
+            assertNotSame(previousRequest, repository.get())
         }
         assertNull(repository.get())
 

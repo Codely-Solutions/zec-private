@@ -8,9 +8,9 @@ import co.electriccoin.zcash.ui.common.provider.WalletEnrollmentToken
 import co.electriccoin.zcash.ui.screen.connecthw.CommittedEnrollmentBirthday
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Holds the full viewing key, the birthday, the name and the icon colour a view-only import collected
@@ -32,14 +32,17 @@ internal interface ViewOnlyPendingImportRepository {
 internal class ViewOnlyPendingImportRepositoryImpl(
     private val walletEnrollment: WalletEnrollmentAccess? = null,
 ) : ViewOnlyPendingImportRepository {
-    private val pending = MutableStateFlow<PendingViewOnlyImport?>(null)
-    override val pendingImport = walletEnrollment?.let {
-        combine(pending, it.ownershipChanges) { _, _ -> get() }.distinctUntilChanged()
-    } ?: pending.asStateFlow()
+    private class StoredImport(val value: PendingViewOnlyImport)
+
+    // Every accepted request has its own identity, including another request with equal values.
+    private val pending = MutableStateFlow<StoredImport?>(null)
+    override val pendingImport = (walletEnrollment?.let {
+        combine(pending, it.ownershipChanges) { _, _ -> get() }
+    } ?: pending.map { it?.value }).distinctUntilChanged()
 
     @Synchronized
     override fun get(): PendingViewOnlyImport? {
-        val value = pending.value ?: return null
+        val value = pending.value?.value ?: return null
         return if (walletEnrollment != null && value.enrollment?.let(walletEnrollment::permits) != true) {
             pending.value = null
             null
@@ -50,7 +53,7 @@ internal class ViewOnlyPendingImportRepositoryImpl(
 
     @Synchronized
     override fun set(pendingImport: PendingViewOnlyImport) {
-        pending.value = pendingImport
+        pending.value = StoredImport(pendingImport)
     }
 
     @Synchronized
@@ -60,9 +63,9 @@ internal class ViewOnlyPendingImportRepositoryImpl(
 
     @Synchronized
     override fun replace(expected: PendingViewOnlyImport, replacement: PendingViewOnlyImport?): Boolean {
-        val actual = if (replacement == null) pending.value else get()
+        val actual = if (replacement == null) pending.value?.value else get()
         if (actual !== expected) return false
-        pending.value = replacement
+        pending.value = replacement?.let(::StoredImport)
         return true
     }
 }

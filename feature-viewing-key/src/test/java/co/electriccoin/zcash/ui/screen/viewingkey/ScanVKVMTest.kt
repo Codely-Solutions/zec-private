@@ -259,6 +259,43 @@ class ScanVKVMTest {
         verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
     }
 
+    @Test
+    fun aGalleryResultRetiresARevokedCameraCheck() = runTest {
+        verifyGallerySupersedesCamera(cameraRevoked = true)
+    }
+
+    @Test
+    fun aGalleryResultTakesPriorityOverCameraWorkStartedDuringDecoding() = runTest {
+        verifyGallerySupersedesCamera(cameraRevoked = false)
+    }
+
+    private fun TestScope.verifyGallerySupersedesCamera(cameraRevoked: Boolean) {
+        val waiting = CompletableDeferred<Unit>()
+        var cameraOwnsInput = true
+        var cameraExited = false
+        coEvery { submit.deliverFromScanner(HELD_KEY, any(), any()) } coAnswers {
+            try {
+                waiting.await()
+                error("Superseded camera work was expected to be cancelled")
+            } finally {
+                cameraExited = true
+            }
+        }
+        val vm = vm()
+        collect(vm)
+        vm.onScanned(HELD_KEY) { cameraOwnsInput }
+        runCurrent()
+        cameraOwnsInput = !cameraRevoked
+
+        assertNotNull(vm.onImageScanned(ImageToQrCodeResult.SingleCode(KEY)) { true })
+        runCurrent()
+
+        assertEquals(true, cameraExited)
+        coVerify(exactly = 1) { submit.deliverFromScanner(KEY, any(), any()) }
+        verify(exactly = 1) { navigationRouter.replace(HWDateArgs(HWWalletEnrollment.ViewOnly)) }
+        verify(exactly = 0) { navigationRouter.replace(AlreadyImportedVKArgs) }
+    }
+
     private fun vm() =
         ScanVKVM(
             submitViewOnlyKey = submit,
