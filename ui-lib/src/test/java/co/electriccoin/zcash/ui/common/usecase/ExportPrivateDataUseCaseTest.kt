@@ -173,7 +173,16 @@ class ExportPrivateDataUseCaseTest {
             assertFalse(checkNotNull(staged).exists())
             assertEquals(source.readText(), handedOff.readText())
             assertNull(shadowOf(application).nextStartedActivity)
-            coVerify(exactly = 8) { biometrics.requestBiometrics(any()) }
+            observer.update(entry)
+            every { FileProvider.getUriForFile(application, any(), any()) } answers {
+                observer.update(entry.copy(hostResumed = false))
+                observer.update(entry)
+                Uri.parse("content://synthetic/export-returned-host")
+            }
+            assertFalse(export(entry.id) { source })
+            assertFalse(checkNotNull(staged).exists())
+            assertNull(shadowOf(application).nextStartedActivity)
+            coVerify(exactly = 9) { biometrics.requestBiometrics(any()) }
         } finally {
             observer.close()
             unmockkStatic(FileProvider::class)
@@ -246,6 +255,38 @@ class ExportPrivateDataUseCaseTest {
 
         assertFalse(pending.await())
         coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
+    }
+
+    @Test
+    fun aCredentialResultCannotAuthorizeABackStackRoundTrip() = runTest {
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val original = ActiveNavigationEntry("export", null)
+        observer.update(original)
+        val accounts = accountSource(MutableStateFlow(listOf(account(1))))
+        val access = AppAccessSession().also { it.unlock() }
+        val biometricStarted = CompletableDeferred<Unit>()
+        val biometricResult = CompletableDeferred<Unit>()
+        val biometrics = mockk<BiometricRepository> {
+            coEvery { requestBiometrics(any()) } coAnswers {
+                biometricStarted.complete(Unit)
+                biometricResult.await()
+            }
+        }
+        val export = ExportPrivateDataUseCase(
+            RuntimeEnvironment.getApplication(), biometrics, WalletActionAccess(access, WalletWriteAccess(), accounts),
+            accounts, router, foregroundProvider(),
+        )
+        try {
+            val pending = async { export(original.id) { error("The original visit ended before export approval") } }
+            biometricStarted.await()
+            observer.update(ActiveNavigationEntry("other", null))
+            observer.update(original)
+            biometricResult.complete(Unit)
+            assertFalse(pending.await())
+        } finally {
+            observer.close()
+        }
     }
 
     @Test

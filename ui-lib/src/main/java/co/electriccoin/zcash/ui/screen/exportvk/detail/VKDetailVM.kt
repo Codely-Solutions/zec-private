@@ -18,7 +18,6 @@ import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
-import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetVKUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.common.usecase.VK_QR_FILENAME_PREFIX
@@ -34,14 +33,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
 
 @Suppress("TooManyFunctions")
 internal class VKDetailVM(
     private val args: VKDetailArgs,
     private val getVK: GetVKUseCase,
     private val shareQR: ShareQRUseCase,
-    private val deleteSharedQRImages: DeleteSharedQRImagesUseCase,
     private val biometricRepository: BiometricRepository,
     private val navigationRouter: NavigationRouter,
     private val appAccessSession: AppAccessSession,
@@ -51,7 +48,6 @@ internal class VKDetailVM(
     private val key = MutableStateFlow<String?>(null)
     private val unavailable = MutableStateFlow(false)
     val isUnavailable = unavailable.asStateFlow()
-    private val shareFilePrefix = "$VK_QR_FILENAME_PREFIX${UUID.randomUUID()}_"
 
     private val reveal = SensitiveReveal(appAccessSession)
 
@@ -221,7 +217,7 @@ internal class VKDetailVM(
                 qrData = key,
                 shareText = stringRes(key),
                 sharePickerText = stringRes(R.string.exportViewingKey_share_picker_title),
-                filenamePrefix = shareFilePrefix,
+                filenamePrefix = VK_QR_FILENAME_PREFIX,
                 centerIcon = null,
                 isAllowed = canShare,
             )
@@ -230,7 +226,6 @@ internal class VKDetailVM(
 
     override fun onCleared() {
         getVK.endReview(args.reviewId)
-        deleteSharedQRImages(shareFilePrefix)
         super.onCleared()
     }
 

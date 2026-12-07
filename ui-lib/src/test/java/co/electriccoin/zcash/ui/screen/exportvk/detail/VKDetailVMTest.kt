@@ -15,7 +15,6 @@ import co.electriccoin.zcash.ui.common.model.VKType
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
-import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetVKUseCase
 import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -57,7 +56,7 @@ import kotlin.test.assertTrue
  * The viewing key export screen (MOB-1883): the content starts hidden behind a placeholder of a fixed length
  * and only reveals once biometrics pass, Hide never prompts but a second Reveal does, the QR tab opens first,
  * Share only works once revealed and always sends the key string together with its QR PNG whichever tab is
- * open, the copy follows the exported key type, and leaving the screen deletes the shared QR PNG.
+ * open, the copy follows the exported key type, and leaving ends the review.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class VKDetailVMTest {
@@ -281,19 +280,6 @@ class VKDetailVMTest {
         }
 
     @Test
-    fun sharingLeavesTheQrPngForTheReceivingApp() =
-        runTest(dispatcher) {
-            val deleteSharedQRImages = mockk<DeleteSharedQRImagesUseCase>(relaxed = true)
-            val vm = startedVm(biometricRepository = biometrics(true), deleteSharedQRImages = deleteSharedQRImages)
-            reveal(vm)
-
-            requireNotNull(vm.state.value).secondaryButton.onClick()
-            advanceUntilIdle()
-
-            verify(exactly = 0) { deleteSharedQRImages(any()) }
-        }
-
-    @Test
     fun relockHidesKeyAndRejectsStaleShareEvenAfterUnlock() =
         runTest(dispatcher) {
             val session = AppAccessSession().apply { unlock() }
@@ -489,22 +475,24 @@ class VKDetailVMTest {
     }
 
     @Test
-    fun leavingTheScreenDeletesTheViewingKeyQrPng() =
+    fun clearingDetailsEndsTheReviewAndRevokesItsOldShareAction() =
         runTest(dispatcher) {
-            val deleteSharedQRImages = mockk<DeleteSharedQRImagesUseCase>(relaxed = true)
+            val owner = MutableStateFlow(true)
             val share = mockk<ShareQRUseCase>(relaxed = true)
-            val vm = startedVm(shareQR = share, deleteSharedQRImages = deleteSharedQRImages)
+            val vm = startedVm(shareQR = share, ownerStillCurrent = owner)
             val store = ViewModelStore()
             ViewModelProvider.create(store, viewModelFactory { initializer { vm } })[VKDetailVM::class]
             reveal(vm)
-            requireNotNull(vm.state.value).secondaryButton.onClick()
+            val shareAction = requireNotNull(vm.state.value).secondaryButton.onClick
+            shareAction()
             advanceUntilIdle()
-            val prefix = io.mockk.slot<String>()
-            coVerify(exactly = 1) { share(any(), any(), any(), capture(prefix), any(), any()) }
 
             store.clear()
+            shareAction()
+            advanceUntilIdle()
 
-            verify(exactly = 1) { deleteSharedQRImages(prefix.captured) }
+            assertFalse(owner.value)
+            coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
         }
 
     @Test
@@ -560,7 +548,6 @@ class VKDetailVMTest {
         key: String? = KEY,
         biometricRepository: BiometricRepository = biometrics(succeeds = true),
         shareQR: ShareQRUseCase = mockk(relaxed = true),
-        deleteSharedQRImages: DeleteSharedQRImagesUseCase = mockk(relaxed = true),
         router: FakeNavigationRouter = FakeNavigationRouter(),
         appAccessSession: AppAccessSession = AppAccessSession().apply { unlock() },
         ownerStillCurrent: MutableStateFlow<Boolean> = MutableStateFlow(true),
@@ -578,7 +565,6 @@ class VKDetailVMTest {
                 args = VKDetailArgs(type, "review-id"),
                 getVK = getVK,
                 shareQR = shareQR,
-                deleteSharedQRImages = deleteSharedQRImages,
                 biometricRepository = biometricRepository,
                 navigationRouter = router,
                 appAccessSession = appAccessSession,

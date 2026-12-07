@@ -4,8 +4,9 @@ import android.content.Context
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
-import co.electriccoin.zcash.ui.isAtEntry
-import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.captureForegroundAction
+import co.electriccoin.zcash.ui.isAtActivation
+import co.electriccoin.zcash.ui.retainsVisit
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
@@ -45,15 +46,19 @@ class ExportPrivateDataUseCase(
         sourceFile: suspend () -> File,
     ): Boolean {
         val owner = selectedSpendableAccount()
-        val isForeground = { navigationRouter.isForegroundAtEntry(sourceEntryId) }
-        if (owner == null || !isForeground() || !export.tryLock()) return false
+        val originalVisit = sourceEntryId?.let { id ->
+            navigationRouter.activeEntry.value?.takeIf { it.id == id && it.hostResumed }
+        }
+        val ownsSource = sourceEntryId == null || originalVisit != null
+        if (owner == null || !ownsSource || !export.tryLock()) return false
         return try {
             val ownerPermit = walletActionAccess.capture(owner)
             val isAllowed = {
-                navigationRouter.isAtEntry(sourceEntryId) && ownerPermit?.invoke() == true &&
+                (originalVisit == null || navigationRouter.retainsVisit(originalVisit)) &&
+                    ownerPermit?.invoke() == true &&
                     selectedSpendableAccount()?.sdkAccount?.accountUuid == owner.sdkAccount.accountUuid
             }
-            isForeground() && isAllowed() && run {
+            navigationRouter.isAtActivation(originalVisit, continuousForeground = true) && isAllowed() && run {
                 biometricRepository.requestBiometrics(
                     BiometricRequest(
                         message = stringRes(
@@ -63,9 +68,13 @@ class ExportPrivateDataUseCase(
                     )
                 )
                 val resumed = sourceEntryId == null || navigationRouter.awaitForegroundAfterAuthentication(
-                    sourceEntryId, applicationStateProvider.isInForeground, walletActionAccess.changes, isAllowed
+                    sourceEntryId, applicationStateProvider.isInForeground, walletActionAccess.changes, isAllowed,
+                    expectedVisit = originalVisit,
                 )
-                resumed && isAllowed() && shareApprovedExport(sourceFile, isAllowed, isForeground)
+                val ownsChooserVisit = navigationRouter.captureForegroundAction(sourceEntryId)
+                resumed && ownsChooserVisit != null && shareApprovedExport(sourceFile) {
+                    isAllowed() && ownsChooserVisit()
+                }
             }
         } catch (_: BiometricsFailureException) {
             false
@@ -83,7 +92,6 @@ class ExportPrivateDataUseCase(
     private suspend fun shareApprovedExport(
         sourceFile: suspend () -> File,
         isAllowed: () -> Boolean,
-        isChooserAllowed: () -> Boolean,
     ): Boolean {
         var staged: File? = null
         var shared = false
@@ -109,7 +117,7 @@ class ExportPrivateDataUseCase(
             } ?: return false
             withContext(Dispatchers.Main.immediate) {
                 currentCoroutineContext().ensureActive()
-                if (isAllowed() && isChooserAllowed()) {
+                if (isAllowed()) {
                     context.startActivity(intent)
                     shared = true
                 }
