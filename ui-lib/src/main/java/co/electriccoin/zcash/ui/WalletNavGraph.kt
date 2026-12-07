@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavType
 import androidx.navigation.compose.composable
@@ -98,8 +99,7 @@ import co.electriccoin.zcash.ui.screen.heightinfo.HeightInfoScreen
 import co.electriccoin.zcash.ui.screen.home.AndroidHome
 import co.electriccoin.zcash.ui.screen.home.HomeArgs
 import co.electriccoin.zcash.ui.screen.home.backup.AndroidWalletBackupDetail
-import co.electriccoin.zcash.ui.screen.home.backup.AndroidWalletBackupInfo
-import co.electriccoin.zcash.ui.screen.home.backup.SeedBackupInfo
+import co.electriccoin.zcash.ui.screen.home.backup.walletBackupInfoDestination
 import co.electriccoin.zcash.ui.screen.home.backup.WalletBackupDetail
 import co.electriccoin.zcash.ui.screen.home.disconnected.AndroidWalletDisconnectedInfo
 import co.electriccoin.zcash.ui.screen.home.disconnected.WalletDisconnectedInfo
@@ -240,6 +240,7 @@ fun NavGraphBuilder.walletNavGraph(
     storageCheckViewModel: StorageCheckViewModel,
     walletViewModel: WalletViewModel,
     navigationRouter: NavigationRouter,
+    navController: NavController,
 ) {
     navigation<MainAppGraph>(startDestination = HomeArgs) {
         composable<HomeArgs> {
@@ -332,7 +333,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<InsufficientFundsArgs> { InsufficientFundsScreen() }
         dialogComposable<SeedInfo> { AndroidSeedInfo() }
         composable<WalletBackupDetail> { AndroidWalletBackupDetail(it.toRoute()) }
-        dialogComposable<SeedBackupInfo> { AndroidWalletBackupInfo() }
+        walletBackupInfoDestination(navController)
         dialogComposable<ShieldFundsInfo> { AndroidShieldFundsInfo() }
         dialogComposable<WalletDisconnectedInfo> { AndroidWalletDisconnectedInfo() }
         dialogComposable<WalletRestoringInfo> { AndroidWalletRestoringInfo() }
