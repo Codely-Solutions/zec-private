@@ -71501,48 +71501,50 @@ index 000000000..43fa72b62
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
-index 81540cc83..891eaf5a9 100644
+index 81540cc83..559fabc37 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCase.kt
 @@ -3,0 +4 @@ import android.content.Context
 +import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
-@@ -4,0 +6,2 @@ import cash.z.ecc.android.sdk.model.Zatoshi
+@@ -4,0 +6,3 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 +import cash.z.ecc.android.sdk.model.AccountUuid
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -5,0 +9,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -5,0 +10,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
-+import co.electriccoin.zcash.ui.isAtEntry
-+import co.electriccoin.zcash.ui.isForegroundAtEntry
++import co.electriccoin.zcash.ui.captureForegroundAction
++import co.electriccoin.zcash.ui.isAtActivation
++import co.electriccoin.zcash.ui.retainsVisit
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -7,0 +15,2 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+@@ -7,0 +17,2 @@ import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 +import co.electriccoin.zcash.ui.common.provider.WalletActionAccess
-@@ -11,0 +21 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
+@@ -11,0 +23 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
-@@ -12,0 +23,4 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+@@ -12,0 +25,4 @@ import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 +import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 +import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 +import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 +import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
-@@ -18,2 +31,0 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
+@@ -18,2 +33,0 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 -import co.electriccoin.zcash.ui.design.util.TickerLocation.HIDDEN
 -import co.electriccoin.zcash.ui.design.util.getString
-@@ -23,0 +36 @@ import co.electriccoin.zcash.ui.util.FileShareUtil.ZASHI_INTERNAL_DATA_MIME_TYPE
+@@ -23,0 +38 @@ import co.electriccoin.zcash.ui.util.FileShareUtil.ZASHI_INTERNAL_DATA_MIME_TYPE
 +import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
-@@ -25,0 +39,3 @@ import kotlinx.coroutines.withContext
+@@ -25,0 +41,3 @@ import kotlinx.coroutines.withContext
 +import kotlinx.coroutines.currentCoroutineContext
 +import kotlinx.coroutines.ensureActive
 +import java.io.BufferedWriter
-@@ -26,0 +43,2 @@ import java.io.File
+@@ -26,0 +45,2 @@ import java.io.File
 +import java.nio.file.Files
 +import java.time.Clock
-@@ -28 +45,0 @@ import java.time.Year
+@@ -28 +47,0 @@ import java.time.Year
 -import java.time.ZoneId
-@@ -38,0 +56,3 @@ class ExportTaxUseCase(
+@@ -38,0 +58,3 @@ class ExportTaxUseCase(
 +    private val biometricRepository: BiometricRepository,
 +    private val walletActionAccess: WalletActionAccess,
 +    private val applicationStateProvider: ApplicationStateProvider,
-@@ -40 +60,47 @@ class ExportTaxUseCase(
+@@ -40 +62,63 @@ class ExportTaxUseCase(
 -    suspend operator fun invoke() =
 +    internal var clock: Clock = Clock.systemUTC()
 +
@@ -71555,17 +71557,32 @@ index 81540cc83..891eaf5a9 100644
 +        sourceEntryId: String? = null,
 +        isAllowed: () -> Boolean,
 +    ) {
-+        if (!navigationRouter.isForegroundAtEntry(sourceEntryId) || !canHandOff(sourceEntryId, isAllowed)) return
++        val visit = sourceEntryId?.let { id ->
++            navigationRouter.activeEntry.value?.takeIf { it.id == id && it.hostResumed }
++        }
++        if ((sourceEntryId != null && visit == null) || !isAllowed()) return
 +        val ownerPermit = walletActionAccess.capture(approvedAccount)
-+        val stillAuthorized = { ownerPermit?.invoke() == true && isAllowed() }
-+        if (!navigationRouter.isForegroundAtEntry(sourceEntryId) || !canHandOff(sourceEntryId, stillAuthorized) ||
-+            !requestApproval()
-+        ) return
-+        val resumed = sourceEntryId == null || navigationRouter.awaitForegroundAfterAuthentication(
-+            sourceEntryId, applicationStateProvider.isInForeground, walletActionAccess.changes, stillAuthorized
++        val stillAuthorized = {
++            ownerPermit?.invoke() == true && isAllowed() && (visit == null || navigationRouter.retainsVisit(visit))
++        }
++        if (navigationRouter.isAtActivation(visit, continuousForeground = true) && stillAuthorized()) {
++            authenticateAndExport(approvedAccount, visit, stillAuthorized)
++        }
++    }
++
++    private suspend fun authenticateAndExport(
++        account: WalletAccount,
++        visit: ActiveNavigationEntry?,
++        isAllowed: () -> Boolean,
++    ) {
++        if (!requestApproval()) return
++        val resumed = visit == null || navigationRouter.awaitForegroundAfterAuthentication(
++            visit.id, applicationStateProvider.isInForeground, walletActionAccess.changes, isAllowed,
++            expectedVisit = visit,
 +        )
-+        if (resumed && canHandOff(sourceEntryId, stillAuthorized)) {
-+            exportApprovedAccount(approvedAccount, sourceEntryId, stillAuthorized)
++        val ownsChooserVisit = navigationRouter.captureForegroundAction(visit?.id)
++        if (resumed && ownsChooserVisit != null && isAllowed()) {
++            exportApprovedAccount(account, visit?.id, isAllowed, ownsChooserVisit)
 +        }
 +    }
 +
@@ -71590,8 +71607,9 @@ index 81540cc83..891eaf5a9 100644
 +        approvedAccount: WalletAccount,
 +        sourceEntryId: String?,
 +        isAllowed: () -> Boolean,
++        ownsChooserVisit: () -> Boolean,
 +    ) =
-@@ -42,8 +108,2 @@ class ExportTaxUseCase(
+@@ -42,8 +126,3 @@ class ExportTaxUseCase(
 -            val previousYear =
 -                Year
 -                    .now()
@@ -71600,17 +71618,18 @@ index 81540cc83..891eaf5a9 100644
 -                        val formatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy")
 -                        it.format(formatter)
 -                    }
-+            if (!isAllowed()) return@withContext
++            val canOpenChooser = { isAllowed() && ownsChooserVisit() }
++            if (!canOpenChooser()) return@withContext
 +            val previousYear = Year.now(clock).minusYears(1).value
-@@ -50,0 +111,2 @@ class ExportTaxUseCase(
+@@ -50,0 +130,2 @@ class ExportTaxUseCase(
 +            val directory = File(context.cacheDir, DeleteDiagnosticExportWorker.TAX_DIRECTORY).apply { mkdirs() }
 +            val staging = Files.createTempDirectory(directory.toPath(), "tax-").toFile()
-@@ -53,2 +115,2 @@ class ExportTaxUseCase(
+@@ -53,2 +134,2 @@ class ExportTaxUseCase(
 -                    context.cacheDir,
 -                    when (accountDataSource.getSelectedAccount()) {
 +                    staging,
 +                    when (approvedAccount) {
-@@ -73,6 +135,8 @@ class ExportTaxUseCase(
+@@ -73,6 +154,8 @@ class ExportTaxUseCase(
 -            writeCsvToFile(
 -                outputFile = outputFile,
 -                data = getCsvEntries()
@@ -71620,19 +71639,18 @@ index 81540cc83..891eaf5a9 100644
 +            var shared = false
 +            try {
 +                val entries = getCsvEntries(approvedAccount.sdkAccount.accountUuid, previousYear)
-+                if (!isAllowed()) return@withContext
++                if (!canOpenChooser()) return@withContext
 +                scheduleCleanup(staging)
 +                currentCoroutineContext().ensureActive()
-+                if (!isAllowed()) return@withContext
++                if (!canOpenChooser()) return@withContext
 +                writeCsvToFile(outputFile = outputFile, data = entries)
-@@ -89 +153,17 @@ class ExportTaxUseCase(
+@@ -89 +172,16 @@ class ExportTaxUseCase(
 -                context.startActivity(intent)
 +                withContext(Dispatchers.Main.immediate) handoff@{
-+                    if (!canHandOff(sourceEntryId, isAllowed)) return@handoff
-+                    check(accountDataSource.getSelectedAccount().sdkAccount.accountUuid ==
-+                        approvedAccount.sdkAccount.accountUuid)
-+                    if (!canHandOff(sourceEntryId, isAllowed) ||
-+                        !navigationRouter.isForegroundAtEntry(sourceEntryId)
++                    if (!canOpenChooser()) return@handoff
++                    val selected = accountDataSource.getSelectedAccount()
++                    if (selected.sdkAccount.accountUuid != approvedAccount.sdkAccount.accountUuid ||
++                        !canOpenChooser()
 +                    ) return@handoff
 +                    currentCoroutineContext().ensureActive()
 +                    context.startActivity(intent)
@@ -71644,45 +71662,41 @@ index 81540cc83..891eaf5a9 100644
 +                    outputFile.delete()
 +                    staging.delete()
 +                }
-@@ -92 +171,0 @@ class ExportTaxUseCase(
+@@ -92 +189,0 @@ class ExportTaxUseCase(
 -            navigationRouter.back()
-@@ -94,0 +174,3 @@ class ExportTaxUseCase(
-+    private fun canHandOff(sourceEntryId: String?, isAllowed: () -> Boolean) =
-+        navigationRouter.isAtEntry(sourceEntryId) && isAllowed()
-+
-@@ -100 +182 @@ class ExportTaxUseCase(
+@@ -100 +197 @@ class ExportTaxUseCase(
 -            writer.write(
 +            writer.writeCsvRow(
-@@ -110 +192 @@ class ExportTaxUseCase(
+@@ -110 +207 @@ class ExportTaxUseCase(
 -                ).joinToString(separator = CSV_SEPARATOR)
 +                )
-@@ -112 +193,0 @@ class ExportTaxUseCase(
+@@ -112 +208,0 @@ class ExportTaxUseCase(
 -            writer.newLine()
-@@ -115 +196 @@ class ExportTaxUseCase(
+@@ -115 +211 @@ class ExportTaxUseCase(
 -                writer.write(
 +                writer.writeCsvRow(
-@@ -125 +206 @@ class ExportTaxUseCase(
+@@ -125 +221 @@ class ExportTaxUseCase(
 -                    ).joinToString(separator = CSV_SEPARATOR)
 +                    )
-@@ -127 +207,0 @@ class ExportTaxUseCase(
+@@ -127 +222,0 @@ class ExportTaxUseCase(
 -                writer.newLine()
-@@ -129,2 +208,0 @@ class ExportTaxUseCase(
+@@ -129,2 +223,0 @@ class ExportTaxUseCase(
 -
 -            writer.flush()
-@@ -134 +212 @@ class ExportTaxUseCase(
+@@ -134 +227 @@ class ExportTaxUseCase(
 -    private suspend fun getCsvEntries() =
 +    private suspend fun getCsvEntries(accountUuid: AccountUuid, previousYear: Int) =
-@@ -136 +214 @@ class ExportTaxUseCase(
+@@ -136 +229 @@ class ExportTaxUseCase(
 -            .getTransactions()
 +            .getTransactions(accountUuid)
-@@ -138,4 +216,2 @@ class ExportTaxUseCase(
+@@ -138,4 +231,2 @@ class ExportTaxUseCase(
 -                val previousYear = Year.now().minusYears(1)
 -
 -                val date = transaction.timestamp?.atZone(ZoneId.of("UTC")) ?: return@mapNotNull null
 -                if (date.year != previousYear.value) return@mapNotNull null
 +                val date = transaction.timestamp?.atZone(ZoneOffset.UTC) ?: return@mapNotNull null
 +                if (date.year != previousYear) return@mapNotNull null
-@@ -156,8 +232,5 @@ class ExportTaxUseCase(
+@@ -156,8 +247,5 @@ class ExportTaxUseCase(
 -                        val fee = transaction.fee
 -
 -                        val sentQuantity =
@@ -71696,17 +71710,17 @@ index 81540cc83..891eaf5a9 100644
 +                        // The SDK reports a known wallet-internal pool crossing's net debit as its fee.
 +                        val fee = if (overview.poolCrossingValue != null) debit else transaction.fee ?: Zatoshi(0)
 +                        val sentQuantity = debit.takeIf { it > fee }?.minus(fee)
-@@ -169,3 +242,3 @@ class ExportTaxUseCase(
+@@ -169,3 +257,3 @@ class ExportTaxUseCase(
 -                            sentQuantity = sentQuantity.getString(context),
 -                            sentCurrency = CURRENCY_TICKER,
 -                            feeAmount = stringRes(fee ?: Zatoshi(0), HIDDEN).getString(context),
 +                            sentQuantity = sentQuantity?.toCsvQuantity().orEmpty(),
 +                            sentCurrency = CURRENCY_TICKER.takeIf { sentQuantity != null }.orEmpty(),
 +                            feeAmount = fee.toCsvQuantity(),
-@@ -185 +258 @@ class ExportTaxUseCase(
+@@ -185 +273 @@ class ExportTaxUseCase(
 -                            receivedQuantity = stringRes(transaction.amount, HIDDEN).getString(context),
 +                            receivedQuantity = transaction.amount.toCsvQuantity(),
-@@ -219 +292,15 @@ private data class CsvEntry(
+@@ -219 +307,15 @@ private data class CsvEntry(
 -private const val CSV_SEPARATOR = ","
 +private fun Zatoshi.toCsvQuantity(): String =
 +    convertZatoshiToZec(scale = ZEC_DECIMAL_PLACES).stripTrailingZeros().toPlainString()
@@ -125572,10 +125586,10 @@ index 000000000..e168f93b6
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt
 new file mode 100644
-index 000000000..7d6387291
+index 000000000..b96d3461a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportTaxUseCaseTest.kt
-@@ -0,0 +1,416 @@
+@@ -0,0 +1,451 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.BlockHeight
@@ -125860,6 +125874,35 @@ index 000000000..7d6387291
 +    }
 +
 +    @Test
++    fun returningToTheSameEntryDuringCredentialApprovalRefusesTheOldExport() = runTest {
++        val context = RuntimeEnvironment.getApplication()
++        val owner = EditAccountFixtures.zodl()
++        val visit = ActiveNavigationEntry("tax", null)
++        val active = MutableStateFlow<ActiveNavigationEntry?>(visit)
++        val router = mockk<NavigationRouter> { every { activeEntry } returns active }
++        val approval = CompletableDeferred<Unit>()
++        val biometrics = mockk<BiometricRepository> {
++            coEvery { requestBiometrics(any()) } coAnswers { approval.await() }
++        }
++        val transactions = mockk<TransactionRepository>()
++        val export = ExportTaxUseCase(
++            transactions, mockk(), mockk(), context, router, mockk(), biometrics,
++            testExportAuthorization(), testExportForeground(),
++        )
++
++        val pending = async { export(owner, visit.id) { true } }
++        runCurrent()
++        coVerify(exactly = 1) { biometrics.requestBiometrics(any()) }
++        active.value = ActiveNavigationEntry("scanner", null, routeActivation = 1)
++        active.value = visit.copy(routeActivation = 2, foregroundActivation = 2)
++        approval.complete(Unit)
++        pending.await()
++
++        coVerify(exactly = 0) { transactions.getTransactions(any()) }
++        assertNull(shadowOf(context).nextStartedActivity)
++    }
++
++    @Test
 +    fun failedRegistrationLeavesNoStagingDirectoryOrChooser() = runTest {
 +        val context = RuntimeEnvironment.getApplication()
 +        val account = EditAccountFixtures.zodl()
@@ -125932,6 +125975,12 @@ index 000000000..7d6387291
 +    fun stagedTaxReportCannotOpenTheChooserOverAnotherScreenOrInTheBackground() = runTest {
 +        assertStagedTaxChooserRefused(ActiveNavigationEntry("scanner", null))
 +        assertStagedTaxChooserRefused(ActiveNavigationEntry("tax", null, hostResumed = false))
++    }
++
++    @Test
++    fun stagedTaxReportCannotOpenTheChooserAfterReturningToTheSameEntry() = runTest {
++        assertStagedTaxChooserRefused(ActiveNavigationEntry("tax", null, foregroundActivation = 2))
++        assertStagedTaxChooserRefused(ActiveNavigationEntry("tax", null, routeActivation = 2, foregroundActivation = 2))
 +    }
 +
 +    private suspend fun TestScope.assertStagedTaxChooserRefused(afterStaging: ActiveNavigationEntry) {

@@ -4,11 +4,13 @@ import android.content.Context
 import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.awaitForegroundAfterAuthentication
-import co.electriccoin.zcash.ui.isAtEntry
-import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.captureForegroundAction
+import co.electriccoin.zcash.ui.isAtActivation
+import co.electriccoin.zcash.ui.retainsVisit
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -68,17 +70,32 @@ class ExportTaxUseCase(
         sourceEntryId: String? = null,
         isAllowed: () -> Boolean,
     ) {
-        if (!navigationRouter.isForegroundAtEntry(sourceEntryId) || !canHandOff(sourceEntryId, isAllowed)) return
+        val visit = sourceEntryId?.let { id ->
+            navigationRouter.activeEntry.value?.takeIf { it.id == id && it.hostResumed }
+        }
+        if ((sourceEntryId != null && visit == null) || !isAllowed()) return
         val ownerPermit = walletActionAccess.capture(approvedAccount)
-        val stillAuthorized = { ownerPermit?.invoke() == true && isAllowed() }
-        if (!navigationRouter.isForegroundAtEntry(sourceEntryId) || !canHandOff(sourceEntryId, stillAuthorized) ||
-            !requestApproval()
-        ) return
-        val resumed = sourceEntryId == null || navigationRouter.awaitForegroundAfterAuthentication(
-            sourceEntryId, applicationStateProvider.isInForeground, walletActionAccess.changes, stillAuthorized
+        val stillAuthorized = {
+            ownerPermit?.invoke() == true && isAllowed() && (visit == null || navigationRouter.retainsVisit(visit))
+        }
+        if (navigationRouter.isAtActivation(visit, continuousForeground = true) && stillAuthorized()) {
+            authenticateAndExport(approvedAccount, visit, stillAuthorized)
+        }
+    }
+
+    private suspend fun authenticateAndExport(
+        account: WalletAccount,
+        visit: ActiveNavigationEntry?,
+        isAllowed: () -> Boolean,
+    ) {
+        if (!requestApproval()) return
+        val resumed = visit == null || navigationRouter.awaitForegroundAfterAuthentication(
+            visit.id, applicationStateProvider.isInForeground, walletActionAccess.changes, isAllowed,
+            expectedVisit = visit,
         )
-        if (resumed && canHandOff(sourceEntryId, stillAuthorized)) {
-            exportApprovedAccount(approvedAccount, sourceEntryId, stillAuthorized)
+        val ownsChooserVisit = navigationRouter.captureForegroundAction(visit?.id)
+        if (resumed && ownsChooserVisit != null && isAllowed()) {
+            exportApprovedAccount(account, visit?.id, isAllowed, ownsChooserVisit)
         }
     }
 
@@ -103,9 +120,11 @@ class ExportTaxUseCase(
         approvedAccount: WalletAccount,
         sourceEntryId: String?,
         isAllowed: () -> Boolean,
+        ownsChooserVisit: () -> Boolean,
     ) =
         withContext(Dispatchers.IO) {
-            if (!isAllowed()) return@withContext
+            val canOpenChooser = { isAllowed() && ownsChooserVisit() }
+            if (!canOpenChooser()) return@withContext
             val previousYear = Year.now(clock).minusYears(1).value
 
             val directory = File(context.cacheDir, DeleteDiagnosticExportWorker.TAX_DIRECTORY).apply { mkdirs() }
@@ -135,10 +154,10 @@ class ExportTaxUseCase(
             var shared = false
             try {
                 val entries = getCsvEntries(approvedAccount.sdkAccount.accountUuid, previousYear)
-                if (!isAllowed()) return@withContext
+                if (!canOpenChooser()) return@withContext
                 scheduleCleanup(staging)
                 currentCoroutineContext().ensureActive()
-                if (!isAllowed()) return@withContext
+                if (!canOpenChooser()) return@withContext
                 writeCsvToFile(outputFile = outputFile, data = entries)
                 val intent =
                     FileShareUtil.newShareContentIntent(
@@ -151,11 +170,10 @@ class ExportTaxUseCase(
                     )
 
                 withContext(Dispatchers.Main.immediate) handoff@{
-                    if (!canHandOff(sourceEntryId, isAllowed)) return@handoff
-                    check(accountDataSource.getSelectedAccount().sdkAccount.accountUuid ==
-                        approvedAccount.sdkAccount.accountUuid)
-                    if (!canHandOff(sourceEntryId, isAllowed) ||
-                        !navigationRouter.isForegroundAtEntry(sourceEntryId)
+                    if (!canOpenChooser()) return@handoff
+                    val selected = accountDataSource.getSelectedAccount()
+                    if (selected.sdkAccount.accountUuid != approvedAccount.sdkAccount.accountUuid ||
+                        !canOpenChooser()
                     ) return@handoff
                     currentCoroutineContext().ensureActive()
                     context.startActivity(intent)
@@ -170,9 +188,6 @@ class ExportTaxUseCase(
             }
 
         }
-
-    private fun canHandOff(sourceEntryId: String?, isAllowed: () -> Boolean) =
-        navigationRouter.isAtEntry(sourceEntryId) && isAllowed()
 
     private fun writeCsvToFile(
         outputFile: File,

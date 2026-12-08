@@ -282,6 +282,35 @@ class ExportTaxUseCaseTest {
     }
 
     @Test
+    fun returningToTheSameEntryDuringCredentialApprovalRefusesTheOldExport() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val owner = EditAccountFixtures.zodl()
+        val visit = ActiveNavigationEntry("tax", null)
+        val active = MutableStateFlow<ActiveNavigationEntry?>(visit)
+        val router = mockk<NavigationRouter> { every { activeEntry } returns active }
+        val approval = CompletableDeferred<Unit>()
+        val biometrics = mockk<BiometricRepository> {
+            coEvery { requestBiometrics(any()) } coAnswers { approval.await() }
+        }
+        val transactions = mockk<TransactionRepository>()
+        val export = ExportTaxUseCase(
+            transactions, mockk(), mockk(), context, router, mockk(), biometrics,
+            testExportAuthorization(), testExportForeground(),
+        )
+
+        val pending = async { export(owner, visit.id) { true } }
+        runCurrent()
+        coVerify(exactly = 1) { biometrics.requestBiometrics(any()) }
+        active.value = ActiveNavigationEntry("scanner", null, routeActivation = 1)
+        active.value = visit.copy(routeActivation = 2, foregroundActivation = 2)
+        approval.complete(Unit)
+        pending.await()
+
+        coVerify(exactly = 0) { transactions.getTransactions(any()) }
+        assertNull(shadowOf(context).nextStartedActivity)
+    }
+
+    @Test
     fun failedRegistrationLeavesNoStagingDirectoryOrChooser() = runTest {
         val context = RuntimeEnvironment.getApplication()
         val account = EditAccountFixtures.zodl()
@@ -354,6 +383,12 @@ class ExportTaxUseCaseTest {
     fun stagedTaxReportCannotOpenTheChooserOverAnotherScreenOrInTheBackground() = runTest {
         assertStagedTaxChooserRefused(ActiveNavigationEntry("scanner", null))
         assertStagedTaxChooserRefused(ActiveNavigationEntry("tax", null, hostResumed = false))
+    }
+
+    @Test
+    fun stagedTaxReportCannotOpenTheChooserAfterReturningToTheSameEntry() = runTest {
+        assertStagedTaxChooserRefused(ActiveNavigationEntry("tax", null, foregroundActivation = 2))
+        assertStagedTaxChooserRefused(ActiveNavigationEntry("tax", null, routeActivation = 2, foregroundActivation = 2))
     }
 
     private suspend fun TestScope.assertStagedTaxChooserRefused(afterStaging: ActiveNavigationEntry) {
