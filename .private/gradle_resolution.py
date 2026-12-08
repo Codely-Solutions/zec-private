@@ -123,6 +123,9 @@ def rate_limited_before_tasks(log, metadata):
     if log.count(heading) != 1:
         return False
     failure, separator, _ = log.split(heading, 1)[1].partition('\n* Try:\n')
+    # Gradle's --profile advisory can be interleaved with the failure paragraph.
+    profile_advisory = 'A fine-grained performance profile is available: use the --scan option.'
+    failure = '\n'.join(line for line in failure.splitlines() if line != profile_advisory)
     summaries = re.findall(r'^[^ \t>\n].*$', failure, re.M)
     if (not separator or len(summaries) != 1
             or not summaries[0].startswith('A problem occurred configuring ')

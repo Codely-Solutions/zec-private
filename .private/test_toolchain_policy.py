@@ -220,6 +220,31 @@ class GradleResolutionTests(unittest.TestCase):
             self.assertTrue(resolution.rate_limited_before_tasks(
                 self.rate_limit(url), ROOT/'gradle/verification-metadata.xml'))
 
+    def test_release_profile_advisory_does_not_hide_the_original_rate_limit(self):
+        url = resolution.CENTRAL + (
+            'org/jetbrains/kotlin/kotlin-sam-with-receiver/2.4.21/kotlin-sam-with-receiver-2.4.21.pom'
+        )
+        log = ("* What went wrong:\n"
+               "A fine-grained performance profile is available: use the --scan option.\n"
+               "A problem occurred configuring project ':build-conventions-secant'.\n"
+               "> Could not resolve all artifacts for configuration 'classpath'.\n"
+               "   > Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.21.\n"
+               "     Required by:\n"
+               "         buildscript of project ':build-conventions-secant'\n"
+               "      > Repository MavenRepo is disabled due to earlier error below:\n"
+               "         > Could not resolve org.jetbrains.kotlin:kotlin-sam-with-receiver:2.4.21.\n"
+               f"            > Could not get resource '{url}'.\n"
+               f"               > Could not GET '{url}'.\n"
+               "                  > Received status code 429 from server: Too Many Requests\n"
+               "> There are 5 more failures with identical causes.\n"
+               "\n* Try:\n")
+        pins = ROOT / 'gradle/verification-metadata.xml'
+        self.assertTrue(resolution.rate_limited_before_tasks(log, pins))
+        for mixed in (log.replace('\n* Try:', '\nA second configuration failure occurred.\n* Try:'),
+                      log.replace('use the --scan option.', 'check a second build failure.')):
+            with self.subTest(mixed=mixed):
+                self.assertFalse(resolution.rate_limited_before_tasks(mixed, pins))
+
     def test_bridge_root_wrapper_requires_its_own_disabled_repository_rate_limit(self):
         url = resolution.CENTRAL + (
             'org/jetbrains/kotlin/kotlin-gradle-plugin/2.2.10/kotlin-gradle-plugin-2.2.10.pom'
