@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.DistributionDimension
@@ -186,6 +187,7 @@ class TaxExportFailureTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
         val export = mockk<ExportTaxUseCase> { coEvery { this@mockk(any(), "tax", any()) } returns Unit }
         val navigation = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("tax", null))
             every { custom(any()) } answers {
                 assertNull(firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(null))
             }

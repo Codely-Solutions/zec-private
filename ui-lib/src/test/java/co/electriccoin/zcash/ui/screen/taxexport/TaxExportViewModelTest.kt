@@ -6,6 +6,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.ZcashNetwork
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -15,6 +16,8 @@ import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+import co.electriccoin.zcash.ui.common.repository.BiometricRepository
+import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
@@ -26,6 +29,7 @@ import co.electriccoin.zcash.ui.design.util.getString
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.util.FileShareUtil
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -101,6 +105,57 @@ class TaxExportViewModelTest {
     @Test
     fun historyAndFilenameKeepTheSameUtcYearWhenTheReadCrossesNewYear() = runTest {
         assertDownloadSharesCsv(Change.YEAR_ROLLOVER)
+    }
+
+    @Test
+    fun oldDownloadCannotOpenCredentialsAfterTheExportVisitChanges() = runTest {
+        val context = RuntimeEnvironment.getApplication()
+        val owner = EditAccountFixtures.zodl()
+        val accounts = mockk<AccountDataSource> {
+            every { selectedAccount } returns MutableStateFlow(owner)
+        }
+        val entry = ActiveNavigationEntry("tax", null)
+        val entries = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val router = mockk<NavigationRouter> { every { activeEntry } returns entries }
+        val biometrics = mockk<BiometricRepository> {
+            coEvery { requestBiometrics(any()) } throws BiometricsCancelledException()
+        }
+        val export = ExportTaxUseCase(
+            mockk(), accounts, mockk(), context, router, mockk(), biometrics,
+            testExportAuthorization(), testExportForeground(),
+        )
+        val vm = TaxExportViewModel(
+            GetSelectedWalletAccountUseCase(accounts), export, router, AppAccessSession().apply { unlock() },
+            WalletWriteAccess(), sourceEntryId = entry.id,
+        )
+        backgroundScope.launch { vm.state.collect {} }
+        try {
+            runCurrent()
+            val old = vm.state.value.exportButton
+            assertTrue(old.isEnabled)
+            entries.value = entry.copy(hostResumed = false, foregroundActivation = 1)
+            entries.value = entry.copy(foregroundActivation = 2)
+            runCurrent()
+
+            old.onClick()
+            runCurrent()
+            coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
+
+            val covered = vm.state.value.exportButton
+            entries.value = ActiveNavigationEntry("settings", null, routeActivation = 1, foregroundActivation = 3)
+            entries.value = entry.copy(routeActivation = 2, foregroundActivation = 4)
+            runCurrent()
+            covered.onClick()
+            runCurrent()
+            coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
+
+            vm.state.value.exportButton.onClick()
+            runCurrent()
+            coVerify(exactly = 1) { biometrics.requestBiometrics(any()) }
+            assertNull(shadowOf(context).nextStartedActivity)
+        } finally {
+            vm.viewModelScope.cancel()
+        }
     }
 
     private enum class Change { NONE, LOCK, REUNLOCK, ACCOUNT, RESET, HANDOFF, YEAR_ROLLOVER }

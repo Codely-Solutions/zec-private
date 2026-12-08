@@ -4,10 +4,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
+import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -56,10 +59,13 @@ class TaxExportViewModel(
         .map(::Selection)
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val activeEntry = if (sourceEntryId == null) flowOf(null) else navigationRouter.activeEntry
+    private val exportOwner = combine(walletWriteAccess.version, activeEntry, ::Pair)
+
     val state: StateFlow<TaxExportState> =
-        combine(selectedAccount, exporting, failed, appAccessSession.grant, walletWriteAccess.version) {
-                selection, loading, error, grant, token ->
-            createState(selection?.account, loading, error) {
+        combine(selectedAccount, exporting, failed, appAccessSession.grant, exportOwner) {
+                selection, loading, error, grant, (token, visit) ->
+            createState(selection?.account, loading, error, visit) {
                 selectedAccount.value === selection && appAccessSession.permits(grant) &&
                     walletWriteAccess.permits(token)
             }
@@ -73,16 +79,21 @@ class TaxExportViewModel(
         selectedAccount: WalletAccount?,
         loading: Boolean = false,
         error: Boolean = false,
+        visit: ActiveNavigationEntry? = null,
         isAllowed: () -> Boolean = { false },
-    ) =
-        TaxExportState(
+    ): TaxExportState {
+        val canStart = {
+            isAllowed() && (sourceEntryId == null ||
+                visit?.id == sourceEntryId && navigationRouter.isAtActivation(visit, continuousForeground = true))
+        }
+        return TaxExportState(
             exportButton =
                 ButtonState(
                     text = stringRes(R.string.taxExport_download),
                     hapticFeedbackType = HapticFeedbackType.Confirm,
-                    isEnabled = !loading && selectedAccount != null && isAllowed(),
+                    isEnabled = !loading && selectedAccount != null && canStart(),
                     isLoading = loading,
-                    onClick = { selectedAccount?.let { onExportClick(it, isAllowed) } }
+                    onClick = { if (canStart()) selectedAccount?.let { onExportClick(it, isAllowed) } }
                 ),
             onBack = ::onBack,
             error = stringRes(R.string.taxExport_error).takeIf { error },
@@ -97,11 +108,12 @@ class TaxExportViewModel(
                     }
                 )
         )
+    }
 
     private fun onExportClick(selectedAccount: WalletAccount, isAllowed: () -> Boolean) {
         if (leaving || !isAllowed() || !exporting.compareAndSet(expect = false, update = true)) return
         failed.value = false
-        exportJob = viewModelScope.launch {
+        exportJob = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
                 exportTax(selectedAccount, sourceEntryId, isAllowed)
             } catch (cancelled: CancellationException) {
