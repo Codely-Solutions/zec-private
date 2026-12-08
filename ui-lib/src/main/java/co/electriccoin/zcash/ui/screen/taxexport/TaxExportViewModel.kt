@@ -72,7 +72,7 @@ class TaxExportViewModel(
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-                initialValue = createState(null)
+                initialValue = createState(null, visit = sourceEntryId?.let { navigationRouter.activeEntry.value })
             )
 
     private fun createState(
@@ -82,10 +82,11 @@ class TaxExportViewModel(
         visit: ActiveNavigationEntry? = null,
         isAllowed: () -> Boolean = { false },
     ): TaxExportState {
-        val canStart = {
-            isAllowed() && (sourceEntryId == null ||
-                visit?.id == sourceEntryId && navigationRouter.isAtActivation(visit, continuousForeground = true))
+        val isOriginalVisit = {
+            sourceEntryId == null ||
+                visit?.id == sourceEntryId && navigationRouter.isAtActivation(visit, continuousForeground = true)
         }
+        val canStart = { isAllowed() && isOriginalVisit() }
         return TaxExportState(
             exportButton =
                 ButtonState(
@@ -95,7 +96,7 @@ class TaxExportViewModel(
                     isLoading = loading,
                     onClick = { if (canStart()) selectedAccount?.let { onExportClick(it, isAllowed) } }
                 ),
-            onBack = ::onBack,
+            onBack = { onBack(isOriginalVisit) },
             error = stringRes(R.string.taxExport_error).takeIf { error },
             text =
                 stringRes(
@@ -126,12 +127,12 @@ class TaxExportViewModel(
         }
     }
 
-    private fun onBack() {
-        if (leaving) return
+    private fun onBack(isOriginalVisit: () -> Boolean) {
+        if (leaving || !isOriginalVisit()) return
         leaving = true
         exportJob?.cancel()
         viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            leaving = navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }
+            leaving = navigationRouter.commitFrom(sourceEntryId, isOriginalVisit) { NavigationCommand.Back }
         }
     }
 }

@@ -10,8 +10,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.sdk.type.fromResources
 import co.electriccoin.zcash.di.koinActivityViewModel
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.isAtActivation
+import co.electriccoin.zcash.ui.retainsVisit
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.compose.LocalActivity
@@ -36,11 +39,26 @@ internal fun dismissPrivateDataExport(
     navigationRouter.stageResultFrom(entryId) { NavigationCommand.Back }
 }
 
+internal suspend fun sharePrivateDataFromVisit(
+    navigationRouter: NavigationRouter,
+    origin: ActiveNavigationEntry?,
+    share: suspend () -> Boolean,
+) {
+    if (origin == null || !navigationRouter.isAtActivation(origin, continuousForeground = true)) return
+    if (share()) {
+        navigationRouter.stageResultFrom(origin.id, { navigationRouter.retainsVisit(origin) }) {
+            NavigationCommand.Back
+        }
+    }
+}
+
 @Composable
 internal fun WrapExportPrivateData(entryId: String) {
     val walletViewModel = koinActivityViewModel<WalletViewModel>()
     val synchronizer = walletViewModel.synchronizer.collectAsStateWithLifecycle().value
     val navigationRouter = koinInject<NavigationRouter>()
+    val origin = navigationRouter.activeEntry.collectAsStateWithLifecycle().value
+        ?.takeIf { it.id == entryId && it.hostResumed }
     val export = koinInject<ExportPrivateDataUseCase>()
     val accounts = koinInject<GetWalletAccountsUseCase>().observe().collectAsStateWithLifecycle().value
     val context = LocalActivity.current.applicationContext
@@ -61,10 +79,12 @@ internal fun WrapExportPrivateData(entryId: String) {
             onConfirm = {
                 scope.launch {
                     try {
-                        val shared = export(entryId) {
-                            File(synchronizer.getExistingDataDbFilePath(context, ZcashNetwork.fromResources(context)))
+                        sharePrivateDataFromVisit(navigationRouter, origin) {
+                            export(entryId) {
+                                val network = ZcashNetwork.fromResources(context)
+                                File(synchronizer.getExistingDataDbFilePath(context, network))
+                            }
                         }
-                        if (shared) navigationRouter.stageResultFrom(entryId) { NavigationCommand.Back }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Exception) {

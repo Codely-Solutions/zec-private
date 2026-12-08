@@ -85056,7 +85056,7 @@ index 433256056..49a09e41c 100644
 -    private fun onContinueInZec() = navigationRouter.back()
 +    private fun onContinueInZec() = navigationRouter.backFrom(sourceEntryId)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
-index e35c24d17..65b4ff89c 100644
+index e35c24d17..5032c1c54 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/exportdata/AndroidExportPrivateData.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.exportdata
@@ -85065,15 +85065,18 @@ index e35c24d17..65b4ff89c 100644
 +import androidx.compose.runtime.LaunchedEffect
 @@ -10 +9,0 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 -import cash.z.ecc.android.sdk.Synchronizer
-@@ -13,0 +13 @@ import co.electriccoin.zcash.di.koinActivityViewModel
+@@ -13,0 +13,2 @@ import co.electriccoin.zcash.di.koinActivityViewModel
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -14,0 +15 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -14,0 +16,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.isAtActivation
++import co.electriccoin.zcash.ui.retainsVisit
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -17 +18,2 @@ import co.electriccoin.zcash.ui.common.compose.LocalActivity
+@@ -17 +21,2 @@ import co.electriccoin.zcash.ui.common.compose.LocalActivity
 -import co.electriccoin.zcash.ui.common.model.VersionInfo
 +import co.electriccoin.zcash.ui.common.usecase.ExportPrivateDataUseCase
 +import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
-@@ -21,4 +23,3 @@ import co.electriccoin.zcash.ui.screen.exportdata.view.ExportPrivateData
+@@ -21,4 +26,3 @@ import co.electriccoin.zcash.ui.screen.exportdata.view.ExportPrivateData
 -import co.electriccoin.zcash.ui.util.FileShareUtil
 -import kotlinx.coroutines.channels.awaitClose
 -import kotlinx.coroutines.flow.Flow
@@ -85081,9 +85084,19 @@ index e35c24d17..65b4ff89c 100644
 +import kotlinx.coroutines.CancellationException
 +import kotlinx.coroutines.CoroutineScope
 +import kotlinx.coroutines.cancel
-@@ -26,0 +28,10 @@ import org.koin.compose.koinInject
+@@ -26,0 +31 @@ import org.koin.compose.koinInject
 +import java.io.File
-+
+@@ -28,10 +33,7 @@ import org.koin.compose.koinInject
+-@Composable
+-internal fun WrapExportPrivateData() {
+-    val walletViewModel = koinActivityViewModel<WalletViewModel>()
+-    val synchronizer = walletViewModel.synchronizer.collectAsStateWithLifecycle().value
+-    val navigationRouter = koinInject<NavigationRouter>()
+-    WrapExportPrivateData(
+-        goBack = { navigationRouter.back() },
+-        onShare = { navigationRouter.back() },
+-        synchronizer = synchronizer,
+-    )
 +internal fun dismissPrivateDataExport(
 +    scope: CoroutineScope,
 +    navigationRouter: NavigationRouter,
@@ -85091,33 +85104,40 @@ index e35c24d17..65b4ff89c 100644
 +) {
 +    scope.cancel()
 +    navigationRouter.stageResultFrom(entryId) { NavigationCommand.Back }
-+}
-@@ -29 +40 @@ import org.koin.compose.koinInject
--internal fun WrapExportPrivateData() {
-+internal fun WrapExportPrivateData(entryId: String) {
-@@ -33,14 +44,3 @@ internal fun WrapExportPrivateData() {
--    WrapExportPrivateData(
--        goBack = { navigationRouter.back() },
--        onShare = { navigationRouter.back() },
--        synchronizer = synchronizer,
--    )
--}
--
+@@ -40,5 +42,4 @@ internal fun WrapExportPrivateData() {
 -@Composable
 -internal fun WrapExportPrivateData(
 -    goBack: () -> Unit,
 -    onShare: () -> Unit,
 -    synchronizer: Synchronizer?,
--) {
++internal suspend fun sharePrivateDataFromVisit(
++    navigationRouter: NavigationRouter,
++    origin: ActiveNavigationEntry?,
++    share: suspend () -> Boolean,
+@@ -46,4 +47,5 @@ internal fun WrapExportPrivateData(
 -    val activity = LocalActivity.current
+-
+-    BackHandler {
+-        goBack()
++    if (origin == null || !navigationRouter.isAtActivation(origin, continuousForeground = true)) return
++    if (share()) {
++        navigationRouter.stageResultFrom(origin.id, { navigationRouter.retainsVisit(origin) }) {
++            NavigationCommand.Back
++        }
+@@ -50,0 +53,12 @@ internal fun WrapExportPrivateData(
++}
++
++@Composable
++internal fun WrapExportPrivateData(entryId: String) {
++    val walletViewModel = koinActivityViewModel<WalletViewModel>()
++    val synchronizer = walletViewModel.synchronizer.collectAsStateWithLifecycle().value
++    val navigationRouter = koinInject<NavigationRouter>()
++    val origin = navigationRouter.activeEntry.collectAsStateWithLifecycle().value
++        ?.takeIf { it.id == entryId && it.hostResumed }
 +    val export = koinInject<ExportPrivateDataUseCase>()
 +    val accounts = koinInject<GetWalletAccountsUseCase>().observe().collectAsStateWithLifecycle().value
 +    val context = LocalActivity.current.applicationContext
-@@ -48,8 +48,4 @@ internal fun WrapExportPrivateData(
--    BackHandler {
--        goBack()
--    }
--
+@@ -52,4 +66,4 @@ internal fun WrapExportPrivateData(
 -    if (synchronizer == null) {
 -        // TODO [#1146]: Consider moving CircularScreenProgressIndicator from Android layer to View layer
 -        // TODO [#1146]: Improve this by allowing screen composition and updating it after the data is available
@@ -85126,15 +85146,15 @@ index e35c24d17..65b4ff89c 100644
 +    val dismiss = { dismissPrivateDataExport(scope, navigationRouter, entryId) }
 +    BackHandler(onBack = dismiss)
 +    if (synchronizer == null || accounts == null) {
-@@ -56,0 +53,2 @@ internal fun WrapExportPrivateData(
+@@ -56,0 +71,2 @@ internal fun WrapExportPrivateData(
 +    } else if (accounts.firstOrNull { it.isSelected }?.isSpendable != true) {
 +        LaunchedEffect(entryId) { dismiss() }
-@@ -58,3 +56 @@ internal fun WrapExportPrivateData(
+@@ -58,3 +74 @@ internal fun WrapExportPrivateData(
 -        val snackbarHostState = remember { SnackbarHostState() }
 -        val scope = rememberCoroutineScope()
 -
 +        val snackbar = remember { SnackbarHostState() }
-@@ -62,5 +58,3 @@ internal fun WrapExportPrivateData(
+@@ -62,5 +76,3 @@ internal fun WrapExportPrivateData(
 -            snackbarHostState = snackbarHostState,
 -            onBack = goBack,
 -            onAgree = {
@@ -85143,7 +85163,7 @@ index e35c24d17..65b4ff89c 100644
 +            snackbarHostState = snackbar,
 +            onBack = dismiss,
 +            onAgree = {},
-@@ -69,7 +63,3 @@ internal fun WrapExportPrivateData(
+@@ -69,7 +81,6 @@ internal fun WrapExportPrivateData(
 -                    shareData(
 -                        context = activity.applicationContext,
 -                        synchronizer = synchronizer,
@@ -85152,15 +85172,17 @@ index e35c24d17..65b4ff89c 100644
 -                        if (shareResult) {
 -                            onShare()
 +                    try {
-+                        val shared = export(entryId) {
-+                            File(synchronizer.getExistingDataDbFilePath(context, ZcashNetwork.fromResources(context)))
-@@ -76,0 +67,5 @@ internal fun WrapExportPrivateData(
-+                        if (shared) navigationRouter.stageResultFrom(entryId) { NavigationCommand.Back }
++                        sharePrivateDataFromVisit(navigationRouter, origin) {
++                            export(entryId) {
++                                val network = ZcashNetwork.fromResources(context)
++                                File(synchronizer.getExistingDataDbFilePath(context, network))
++                            }
+@@ -76,0 +88,4 @@ internal fun WrapExportPrivateData(
 +                    } catch (e: CancellationException) {
 +                        throw e
 +                    } catch (_: Exception) {
 +                        snackbar.showSnackbar(context.getString(R.string.export_data_unable_to_share))
-@@ -83,34 +77,0 @@ internal fun WrapExportPrivateData(
+@@ -83,34 +97,0 @@ internal fun WrapExportPrivateData(
 -
 -fun shareData(
 -    context: Context,
@@ -96764,7 +96786,7 @@ index 4281c2cdb..64c077754 100644
 +        }
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt
-index 5b354b6fc..3c704dba5 100644
+index 5b354b6fc..8f144de1f 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModel.kt
 @@ -6,0 +7,2 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -96822,7 +96844,10 @@ index 5b354b6fc..3c704dba5 100644
 +                selectedAccount.value === selection && appAccessSession.permits(grant) &&
 +                    walletWriteAccess.permits(token)
 +            }
-@@ -40,2 +78,12 @@ class TaxExportViewModel(
+@@ -37 +75 @@ class TaxExportViewModel(
+-                initialValue = createState(null)
++                initialValue = createState(null, visit = sourceEntryId?.let { navigationRouter.activeEntry.value })
+@@ -40,2 +78,13 @@ class TaxExportViewModel(
 -    private fun createState(selectedAccount: WalletAccount?) =
 -        TaxExportState(
 +    private fun createState(
@@ -96832,21 +96857,24 @@ index 5b354b6fc..3c704dba5 100644
 +        visit: ActiveNavigationEntry? = null,
 +        isAllowed: () -> Boolean = { false },
 +    ): TaxExportState {
-+        val canStart = {
-+            isAllowed() && (sourceEntryId == null ||
-+                visit?.id == sourceEntryId && navigationRouter.isAtActivation(visit, continuousForeground = true))
++        val isOriginalVisit = {
++            sourceEntryId == null ||
++                visit?.id == sourceEntryId && navigationRouter.isAtActivation(visit, continuousForeground = true)
 +        }
++        val canStart = { isAllowed() && isOriginalVisit() }
 +        return TaxExportState(
-@@ -46 +94,3 @@ class TaxExportViewModel(
+@@ -46 +95,3 @@ class TaxExportViewModel(
 -                    onClick = ::onExportClick
 +                    isEnabled = !loading && selectedAccount != null && canStart(),
 +                    isLoading = loading,
 +                    onClick = { if (canStart()) selectedAccount?.let { onExportClick(it, isAllowed) } }
-@@ -48,0 +99 @@ class TaxExportViewModel(
+@@ -48 +99,2 @@ class TaxExportViewModel(
+-            onBack = ::onBack,
++            onBack = { onBack(isOriginalVisit) },
 +            error = stringRes(R.string.taxExport_error).takeIf { error },
-@@ -59,0 +111 @@ class TaxExportViewModel(
+@@ -59,0 +112 @@ class TaxExportViewModel(
 +    }
-@@ -61,3 +113,13 @@ class TaxExportViewModel(
+@@ -61,3 +114,13 @@ class TaxExportViewModel(
 -    private fun onExportClick() =
 -        viewModelScope.launch {
 -            exportTax()
@@ -96863,15 +96891,17 @@ index 5b354b6fc..3c704dba5 100644
 +            } finally {
 +                exporting.value = false
 +            }
-@@ -64,0 +127 @@ class TaxExportViewModel(
+@@ -64,0 +128 @@ class TaxExportViewModel(
 +    }
-@@ -67 +130,6 @@ class TaxExportViewModel(
+@@ -66,2 +130,7 @@ class TaxExportViewModel(
+-    private fun onBack() {
 -        navigationRouter.back()
-+        if (leaving) return
++    private fun onBack(isOriginalVisit: () -> Boolean) {
++        if (leaving || !isOriginalVisit()) return
 +        leaving = true
 +        exportJob?.cancel()
 +        viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
-+            leaving = navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }
++            leaving = navigationRouter.commitFrom(sourceEntryId, isOriginalVisit) { NavigationCommand.Back }
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/ThemeVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/theme/ThemeVM.kt
 index 378d19dd4..2bb6022de 100644
@@ -125205,10 +125235,10 @@ index 518ccc2f8..826a02d32 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCaseTest.kt
 new file mode 100644
-index 000000000..cfb0f0d04
+index 000000000..650c9f202
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/ExportPrivateDataUseCaseTest.kt
-@@ -0,0 +1,366 @@
+@@ -0,0 +1,393 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import android.content.Intent
@@ -125219,6 +125249,7 @@ index 000000000..cfb0f0d04
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.NavigationRouterImpl
++import co.electriccoin.zcash.ui.PendingNavigation
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -125229,6 +125260,7 @@ index 000000000..cfb0f0d04
 +import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 +import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 +import co.electriccoin.zcash.ui.screen.exportdata.dismissPrivateDataExport
++import co.electriccoin.zcash.ui.screen.exportdata.sharePrivateDataFromVisit
 +import io.mockk.coEvery
 +import io.mockk.coVerify
 +import io.mockk.every
@@ -125266,6 +125298,31 @@ index 000000000..cfb0f0d04
 +@RunWith(RobolectricTestRunner::class)
 +@Config(sdk = [34])
 +class ExportPrivateDataUseCaseTest {
++    @Test
++    fun onlyTheDisplayedVisitCanShareAndQueueTheChooserReturn() = runTest {
++        val original = ActiveNavigationEntry("diagnostics", null)
++        val entries = MutableStateFlow<ActiveNavigationEntry?>(original)
++        val pending = PendingNavigation()
++        val router = mockk<NavigationRouter> {
++            every { activeEntry } returns entries
++            every { pendingNavigation } returns pending
++        }
++        val current = original.copy(routeActivation = 1, foregroundActivation = 1)
++        entries.value = current
++        sharePrivateDataFromVisit(router, original) { error("Old confirmation must not start sharing") }
++        assertTrue(pending.commands.value.isEmpty())
++
++        sharePrivateDataFromVisit(router, current) {
++            entries.value = current.copy(hostResumed = false, foregroundActivation = 2)
++            true
++        }
++        val back = checkNotNull(pending.commands.value[current.id])
++        entries.value = current.copy(foregroundActivation = 3)
++        assertTrue(back.isStillAllowed())
++        entries.value = current.copy(routeActivation = 2, foregroundActivation = 4)
++        assertFalse(back.isStillAllowed())
++    }
++
 +    @Test
 +    fun unresolvedViewOnlyOrChangedAccountCannotReadTheDatabase() = runTest {
 +        val access = AppAccessSession().also { it.unlock() }
@@ -156149,10 +156206,10 @@ index 000000000..f21e97b56
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModelTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModelTest.kt
 new file mode 100644
-index 000000000..815818514
+index 000000000..700980073
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/taxexport/TaxExportViewModelTest.kt
-@@ -0,0 +1,301 @@
+@@ -0,0 +1,303 @@
 +package co.electriccoin.zcash.ui.screen.taxexport
 +
 +import android.content.Intent
@@ -156286,14 +156343,16 @@ index 000000000..815818514
 +        backgroundScope.launch { vm.state.collect {} }
 +        try {
 +            runCurrent()
-+            val old = vm.state.value.exportButton
-+            assertTrue(old.isEnabled)
++            val oldScreen = vm.state.value
++            assertTrue(oldScreen.exportButton.isEnabled)
 +            entries.value = entry.copy(hostResumed = false, foregroundActivation = 1)
 +            entries.value = entry.copy(foregroundActivation = 2)
 +            runCurrent()
 +
-+            old.onClick()
++            oldScreen.exportButton.onClick()
++            oldScreen.onBack()
 +            runCurrent()
++            verify(exactly = 0) { router.custom(any()) }
 +            coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
 +
 +            val covered = vm.state.value.exportButton

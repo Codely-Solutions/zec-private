@@ -8,6 +8,7 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationRouterImpl
+import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.ConfirmedAccountSelection
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
@@ -18,6 +19,7 @@ import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
 import co.electriccoin.zcash.ui.screen.exportdata.dismissPrivateDataExport
+import co.electriccoin.zcash.ui.screen.exportdata.sharePrivateDataFromVisit
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -55,6 +57,31 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class ExportPrivateDataUseCaseTest {
+    @Test
+    fun onlyTheDisplayedVisitCanShareAndQueueTheChooserReturn() = runTest {
+        val original = ActiveNavigationEntry("diagnostics", null)
+        val entries = MutableStateFlow<ActiveNavigationEntry?>(original)
+        val pending = PendingNavigation()
+        val router = mockk<NavigationRouter> {
+            every { activeEntry } returns entries
+            every { pendingNavigation } returns pending
+        }
+        val current = original.copy(routeActivation = 1, foregroundActivation = 1)
+        entries.value = current
+        sharePrivateDataFromVisit(router, original) { error("Old confirmation must not start sharing") }
+        assertTrue(pending.commands.value.isEmpty())
+
+        sharePrivateDataFromVisit(router, current) {
+            entries.value = current.copy(hostResumed = false, foregroundActivation = 2)
+            true
+        }
+        val back = checkNotNull(pending.commands.value[current.id])
+        entries.value = current.copy(foregroundActivation = 3)
+        assertTrue(back.isStillAllowed())
+        entries.value = current.copy(routeActivation = 2, foregroundActivation = 4)
+        assertFalse(back.isStillAllowed())
+    }
+
     @Test
     fun unresolvedViewOnlyOrChangedAccountCannotReadTheDatabase() = runTest {
         val access = AppAccessSession().also { it.unlock() }

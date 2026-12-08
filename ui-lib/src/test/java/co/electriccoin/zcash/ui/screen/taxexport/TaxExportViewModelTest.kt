@@ -131,14 +131,16 @@ class TaxExportViewModelTest {
         backgroundScope.launch { vm.state.collect {} }
         try {
             runCurrent()
-            val old = vm.state.value.exportButton
-            assertTrue(old.isEnabled)
+            val oldScreen = vm.state.value
+            assertTrue(oldScreen.exportButton.isEnabled)
             entries.value = entry.copy(hostResumed = false, foregroundActivation = 1)
             entries.value = entry.copy(foregroundActivation = 2)
             runCurrent()
 
-            old.onClick()
+            oldScreen.exportButton.onClick()
+            oldScreen.onBack()
             runCurrent()
+            verify(exactly = 0) { router.custom(any()) }
             coVerify(exactly = 0) { biometrics.requestBiometrics(any()) }
 
             val covered = vm.state.value.exportButton
