@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.screen.advancedsettings
 
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.migration.MigrationGate
@@ -81,7 +82,7 @@ class AdvancedSettingsViewOnlyVMTest {
     @Test
     fun unresolvedAccountsHideExportAndAStaleTapCannotOpenIt() = runTest {
         val accounts = MutableStateFlow<List<WalletAccount>?>(null)
-        val router = mockk<NavigationRouter>(relaxed = true)
+        val router = router()
         assertFalse(R.string.settings_exportPrivateData in titles(vm(accounts, router)))
 
         accounts.value = listOf(zodl(isSelected = true))
@@ -100,7 +101,7 @@ class AdvancedSettingsViewOnlyVMTest {
 
     private fun vm(
         accounts: MutableStateFlow<List<WalletAccount>?>,
-        router: NavigationRouter = mockk(relaxed = true),
+        router: NavigationRouter = router(),
     ) =
         AdvancedSettingsVM(
             getWalletRestoringState =
@@ -125,6 +126,10 @@ class AdvancedSettingsViewOnlyVMTest {
             migrationNavigator = mockk(relaxed = true),
             sourceEntryId = "advanced-settings",
         )
+
+    private fun router(): NavigationRouter = mockk(relaxed = true) {
+        every { activeEntry } returns MutableStateFlow(ActiveNavigationEntry("advanced-settings", null))
+    }
 
     private fun zodl(isSelected: Boolean) =
         ZodlAccount(

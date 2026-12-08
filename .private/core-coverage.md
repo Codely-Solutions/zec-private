@@ -113,7 +113,8 @@ storage, provider, navigation or SDK I/O at the stated ports; they establish no 
 
 | Boundary | Regression evidence |
 | --- | --- |
-| Tax CSV | `TaxExportViewModelTest`, `TaxExportFailureTest` and `ExportTaxUseCaseTest` exercise the actual export, selected account, original grant, wallet reset, staging cleanup, retention scheduling and chooser intent. |
+| Tax CSV and diagnostics | `TaxExportViewModelTest`, `TaxExportFailureTest`, `ExportTaxUseCaseTest` and `ExportPrivateDataUseCaseTest` cover selected account, original approval, retained actions, staging cleanup and chooser return. A refused dismissal cancels only the export job and leaves the screen usable. |
+| Settings and receive actions | `AdvancedSettingsVMTest`, `QrCodeVMTest` and `RequestVMTest` cover Tax navigation during restore and Copy or Share callbacks after a host pause or same-entry return. |
 | Restored navigation | `ReviewRestorationBoundaryTest` parcels real Compose and dialog navigator state. `RestoredWalletRoutesLayoutTest` exercises the real recovery surfaces and quote Back in the dialog host. Transaction Progress opens Activity with fresh repositories. Keystone and deposit recovery expose no signing or funding controls. |
 | Incoming tracking | `ORSwapConfirmationVMTest` composes the VM with the real tracking use case and external storage fixture. It checks the first acknowledgement, no repeat on Sent, replacement, refused-write retry, and Activity. Existing metadata file tests cover durable route conflicts and owner isolation. |
 | Funding and related shares | `ORSwapConfirmationVMTest` checks wall-clock rollback and elapsed expiry and refuses staged shares after relock, replacement or expiry. `QrCodeVMTest`, `RequestVMTest` and `ErrorReportHandoffTest` cover the bound Receive address, Request URI and general/sync reports. |

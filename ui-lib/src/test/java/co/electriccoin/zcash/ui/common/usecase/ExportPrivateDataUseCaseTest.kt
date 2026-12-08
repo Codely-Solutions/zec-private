@@ -27,11 +27,14 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -80,6 +83,9 @@ class ExportPrivateDataUseCaseTest {
         assertTrue(back.isStillAllowed())
         entries.value = current.copy(routeActivation = 2, foregroundActivation = 4)
         assertFalse(back.isStillAllowed())
+        val freshShare = backgroundScope.launch { kotlinx.coroutines.awaitCancellation() }
+        assertFalse(dismissPrivateDataExport(freshShare, router, current))
+        assertTrue(freshShare.isActive)
     }
 
     @Test
@@ -232,6 +238,7 @@ class ExportPrivateDataUseCaseTest {
             accounts, router, foregroundProvider(),
         )
         val source = File(application.cacheDir, "synthetic-dismissal.db").apply { writeText("synthetic diagnostics") }
+        val origin = checkNotNull(router.activeEntry.value)
         var staged: File? = null
         export.scheduleCleanup = { staged = it }
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
@@ -239,15 +246,19 @@ class ExportPrivateDataUseCaseTest {
         mockkStatic(FileProvider::class)
         Dispatchers.setMain(dispatcher)
         try {
+            val pending = scope.async(start = CoroutineStart.LAZY) { export(entry.id) { source } }
             every { FileProvider.getUriForFile(application, any(), any()) } answers {
                 assertTrue(checkNotNull(staged).exists())
-                dismissPrivateDataExport(scope, router, entry.id)
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    dismissPrivateDataExport(pending, router, origin)
+                }
                 Uri.parse("content://synthetic/export")
             }
-            val pending = scope.async { export(entry.id) { source } }
+            pending.start()
             pending.join()
 
             assertTrue(pending.isCancelled)
+            assertTrue(scope.isActive)
             assertEquals(entry.id, router.activeEntry.value?.id)
             assertFalse(checkNotNull(staged).exists())
             assertNull(shadowOf(application).nextStartedActivity)

@@ -189,6 +189,26 @@ class RequestVMTest {
         coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
     }
 
+    @Test
+    fun retainedRequestQrCannotStartSharingAfterReturningToTheSameEntry() = runTest {
+        val origin = ActiveNavigationEntry("request", null)
+        val entries = MutableStateFlow<ActiveNavigationEntry?>(origin)
+        val router = mockk<NavigationRouter> { every { activeEntry } returns entries }
+        val share = mockk<ShareQRUseCase>(relaxed = true)
+        val vm = startedRequest(EditAccountFixtures.zodl(), share, router = router, sourceEntryId = origin.id)
+        assertIs<RequestState.Memo>(vm.state.value).onDone()
+        val old = assertIs<RequestState.QrCode>(vm.state.value)
+        entries.value = ActiveNavigationEntry("contact", null, routeActivation = 1, foregroundActivation = 1)
+        entries.value = origin.copy(routeActivation = 2, foregroundActivation = 2)
+        testScheduler.runCurrent()
+        old.onQrCodeShare(mockk(), 1, old.request.qrCodeState.requestUri)
+        coVerify(exactly = 0) { share(any(), any(), any(), any(), any(), any()) }
+
+        val latest = assertIs<RequestState.QrCode>(vm.state.value)
+        latest.onQrCodeShare(mockk(), 1, latest.request.qrCodeState.requestUri)
+        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
+    }
+
     /** The icon of [account]'s memo stage, reached from the amount stage of a shielded request. */
     private fun TestScope.memoIcon(account: WalletAccount): ImageResource =
         assertIs<RequestState.Memo>(startedRequest(account).state.value).icon

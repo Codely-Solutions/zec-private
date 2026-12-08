@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -106,14 +107,16 @@ class RequestVM(
     private val selectedAccount =
         observeSelectedWalletAccount().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val activeEntry = if (sourceEntryId == null) flowOf(null) else navigationRouter.activeEntry
+
     internal val state =
         combine(
             request,
             step,
             exchangeRateRepository.state,
             combine(selectedAccount, appAccessSession.grant, walletWriteAccess.version, ::Triple),
-            observeAccountIcon.observeAll()
-        ) { draft, currentStep, exchangeRate, access, colors ->
+            combine(observeAccountIcon.observeAll(), activeEntry, ::Pair)
+        ) { draft, currentStep, exchangeRate, access, (colors, visit) ->
             val (account, grant, token) = access
             val addressType = ReceiveAddressType.fromOrdinal(addressTypeOrdinal)
             if (account == null) return@combine loadingState
@@ -183,7 +186,8 @@ class RequestVM(
                         walletAddress = walletAddress,
                         request = draft,
                         onQrCodeShare = share@{ _, _, uri ->
-                            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return@share
+                            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId, visit)
+                                ?: return@share
                             val permitted = {
                                 appAccessSession.permits(grant) && recipient.isCurrent() &&
                                     step.value === currentStep && uri.isNotBlank() &&

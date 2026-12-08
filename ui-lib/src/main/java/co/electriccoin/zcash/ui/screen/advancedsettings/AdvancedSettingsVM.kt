@@ -4,11 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.BuildConfig
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.discardResultFrom
-import co.electriccoin.zcash.ui.isAtEntry
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.screen.taxexport.TaxExport
 import co.electriccoin.zcash.ui.NavigationTargets
@@ -42,7 +43,7 @@ import kotlinx.coroutines.launch
 
 @Suppress("TooManyFunctions")
 class AdvancedSettingsVM(
-    getWalletRestoringState: GetWalletRestoringStateUseCase,
+    private val getWalletRestoringState: GetWalletRestoringStateUseCase,
     private val getWalletAccounts: GetWalletAccountsUseCase,
     private val navigationRouter: NavigationRouter,
     private val navigateToWalletBackup: NavigateToWalletBackupUseCase,
@@ -65,8 +66,9 @@ class AdvancedSettingsVM(
             getWalletRestoringState.observe(),
             getWalletAccounts.observe(),
             restartAvailable,
-        ) { walletState, accounts, isRestartAvailable ->
-            createState(walletState, accounts, isRestartAvailable)
+            navigationRouter.activeEntry,
+        ) { walletState, accounts, isRestartAvailable, visit ->
+            createState(walletState, accounts, isRestartAvailable, visit)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
@@ -75,6 +77,7 @@ class AdvancedSettingsVM(
                     getWalletRestoringState.observe().value,
                     getWalletAccounts.observe().value,
                     restartAvailable.value,
+                    navigationRouter.activeEntry.value,
                 )
         )
 
@@ -87,9 +90,14 @@ class AdvancedSettingsVM(
         walletRestoringState: WalletRestoringState,
         accounts: List<WalletAccount>?,
         isRestartAvailable: Boolean,
+        visit: ActiveNavigationEntry?,
     ): AdvancedSettingsState {
         val selectedAccount = accounts.orEmpty().firstOrNull { it.isSelected }
         val restoring = walletRestoringState == WalletRestoringState.RESTORING
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId, visit)
+        val canOpenTax = {
+            ownsVisit?.invoke() == true && getWalletRestoringState.observe().value != WalletRestoringState.RESTORING
+        }
         return AdvancedSettingsState(
             onBack = ::onBack,
             items =
@@ -120,7 +128,7 @@ class AdvancedSettingsVM(
                                 }
                             ),
                         isEnabled = !restoring,
-                        onClick = ::onTaxExportClick
+                        onClick = { if (!restoring) onTaxExportClick(canOpenTax) }
                     ),
                     ListItemState(
                         title = stringRes(R.string.settings_chooseServer),
@@ -171,9 +179,9 @@ class AdvancedSettingsVM(
 
     private fun onCrashReportingClick() = navigationRouter.forward(NavigationTargets.CRASH_REPORTING_OPT_IN)
 
-    private fun onTaxExportClick() {
-        if (navigationRouter.isAtEntry(sourceEntryId)) {
-            navigationRouter.stageResultFrom(sourceEntryId) {
+    private fun onTaxExportClick(canOpenTax: () -> Boolean) {
+        if (canOpenTax()) {
+            navigationRouter.stageResultFrom(sourceEntryId, canOpenTax) {
                 NavigationCommand.Forward(listOf(TaxExport))
             }
         }

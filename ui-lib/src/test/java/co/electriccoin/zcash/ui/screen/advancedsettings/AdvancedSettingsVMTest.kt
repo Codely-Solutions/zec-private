@@ -2,7 +2,9 @@ package co.electriccoin.zcash.ui.screen.advancedsettings
 
 import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.ui.BaseNavigationCommand
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.migration.MigrationGate
@@ -92,6 +94,32 @@ class AdvancedSettingsVMTest {
             assertFalse(vm.taxFileRow().isEnabled)
         }
 
+    @Test
+    fun theTaxRowRequiresItsOriginalVisitAndAnIdleRestore() = runTest(dispatcher) {
+        val router = FakeNavigationRouter()
+        val restore = MutableStateFlow(WalletRestoringState.SYNCING)
+        val vm = startedVm(router = router, restoring = restore)
+        val old = vm.taxFileRow()
+        val entry = checkNotNull(router.activeEntry.value)
+        router.activeEntry.value = entry.copy(foregroundActivation = 2)
+        advanceUntilIdle()
+
+        old.onClick?.invoke()
+        assertTrue(router.pendingNavigation.commands.value.isEmpty())
+        val current = vm.taxFileRow()
+        restore.value = WalletRestoringState.RESTORING
+        current.onClick?.invoke()
+        assertTrue(router.pendingNavigation.commands.value.isEmpty())
+        restore.value = WalletRestoringState.SYNCING
+        advanceUntilIdle()
+
+        vm.taxFileRow().onClick?.invoke()
+        val queued = checkNotNull(router.pendingNavigation.commands.value[entry.id])
+        assertTrue(queued.isStillAllowed())
+        restore.value = WalletRestoringState.RESTORING
+        assertFalse(queued.isStillAllowed())
+    }
+
     private fun AdvancedSettingsVM.exportViewingKeyRow() =
         state.value.items.single { it.title == stringRes(R.string.exportViewingKey_settingsItem) }
 
@@ -101,10 +129,11 @@ class AdvancedSettingsVMTest {
     private fun TestScope.startedVm(
         walletRestoringState: WalletRestoringState = WalletRestoringState.SYNCING,
         router: FakeNavigationRouter = FakeNavigationRouter(),
+        restoring: MutableStateFlow<WalletRestoringState> = MutableStateFlow(walletRestoringState),
     ): AdvancedSettingsVM {
         val getWalletRestoringState =
             mockk<GetWalletRestoringStateUseCase> {
-                every { observe() } returns MutableStateFlow(walletRestoringState)
+                every { observe() } returns restoring
             }
         val getWalletAccounts =
             mockk<GetWalletAccountsUseCase> {
@@ -136,6 +165,10 @@ class AdvancedSettingsVMTest {
 }
 
 private class FakeNavigationRouter : NavigationRouter {
+    override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(
+        ActiveNavigationEntry("advanced-settings", null),
+    )
+    override val pendingNavigation = PendingNavigation()
     var backCount = 0
         private set
     val forwardedRoutes = mutableListOf<Any>()

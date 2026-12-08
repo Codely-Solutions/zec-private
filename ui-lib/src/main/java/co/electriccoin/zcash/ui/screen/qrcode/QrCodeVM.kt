@@ -5,7 +5,6 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.WalletAddress
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.captureForegroundAction
-import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -26,6 +25,7 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -45,8 +45,12 @@ class QrCodeVM(
     private val selectedAccount =
         observeSelectedWalletAccount().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val activeEntry = if (sourceEntryId == null) flowOf(null) else navigationRouter.activeEntry
+
     internal val state =
-        combine(selectedAccount, appAccessSession.grant, walletWriteAccess.version) { account, grant, token ->
+        combine(selectedAccount, appAccessSession.grant, walletWriteAccess.version, activeEntry) {
+                account, grant, token, visit ->
+                val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId, visit)
                 val addressType = ReceiveAddressType.fromOrdinal(addressTypeOrdinal)
                 val walletAddress = account?.fromReceiveAddressType(addressType)
                 val hasAccess = appAccessSession.permits(grant) && walletWriteAccess.permits(token)
@@ -63,12 +67,12 @@ class QrCodeVM(
                     QrCodeState.Prepared(
                         walletAddress = walletAddress,
                         onAddressCopy = { address ->
-                            if (permitted(address) && navigationRouter.isForegroundAtEntry(sourceEntryId)) {
+                            if (permitted(address) && ownsVisit?.invoke() == true) {
                                 copyToClipboard(address)
                             }
                         },
                         onQrCodeShare = share@{ address ->
-                            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId) ?: return@share
+                            if (ownsVisit == null) return@share
                             viewModelScope.launch {
                                 if (!ownsVisit() || !permitted(address)) return@launch
                                 shareQR(
