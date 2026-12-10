@@ -100,7 +100,7 @@ class ScanGiftCardVMTest {
         runTest(dispatcher) {
             val env = Env()
 
-            env.vm.onPaste()
+            env.vm.state.value.onPaste()
             advanceUntilIdle()
 
             assertEquals(listOf<Any>(PasteGiftCardLinkArgs), env.router.forwardedRoutes)
@@ -143,7 +143,7 @@ class ScanGiftCardVMTest {
 
             env.vm.onScanned(LINK)
             advanceUntilIdle()
-            env.vm.onPaste()
+            env.vm.state.value.onPaste()
 
             assertEquals(1, env.router.redeemReplacingGiftCardScan().size)
             assertTrue(env.router.forwardedRoutes.isEmpty())
@@ -245,10 +245,53 @@ class ScanGiftCardVMTest {
             assertTrue(env.router.replacedFrom.isEmpty())
         }
 
+    @Test
+    fun staleGiftScannerActionsCannotNavigateDuringALaterVisit() =
+        runTest(dispatcher) {
+            for (paste in listOf(false, true)) {
+                val env = Env(sourceEntryId = "gift-scan")
+                val entry = requireNotNull(env.router.activeEntry.value)
+                env.router.deferOwnedDelivery = true
+                val state = env.vm.state.value
+                val first = if (paste) state.onPaste else state.onBack
+                first()
+                runCurrent()
+
+                env.router.activeEntry.value = entry.copy(foregroundActivation = entry.foregroundActivation + 1)
+                env.router.deliverOwnedCommands()
+                runCurrent()
+                first()
+                runCurrent()
+                env.router.deliverOwnedCommands()
+                assertEquals(0, env.router.backCount)
+                assertTrue(env.router.forwardedRoutes.isEmpty())
+
+                val current = env.vm.state.value
+                val action = if (paste) current.onPaste else current.onBack
+                action()
+                runCurrent()
+                env.access.lock()
+                env.access.unlock()
+                env.router.deliverOwnedCommands()
+                runCurrent()
+                assertEquals(0, env.router.backCount)
+                assertTrue(env.router.forwardedRoutes.isEmpty())
+
+                val latest = env.vm.state.value
+                (if (paste) latest.onPaste else latest.onBack)()
+                runCurrent()
+                env.router.deliverOwnedCommands()
+                runCurrent()
+                assertEquals(if (paste) 0 else 1, env.router.backCount)
+                assertEquals(if (paste) listOf<Any>(PasteGiftCardLinkArgs) else emptyList(), env.router.forwardedRoutes)
+            }
+        }
+
     private class Env(
         isFromExternalLink: Boolean = false,
         sourceEntryId: String? = null,
     ) {
+        val access = AppAccessSession().apply { unlock() }
         val store = GiftCardLinkStoreImpl()
         val router = RecordingNavigationRouter().apply {
             activeEntry.value = sourceEntryId?.let { ActiveNavigationEntry(it, "gift-scan") }
@@ -258,7 +301,7 @@ class ScanGiftCardVMTest {
                 args = ScanGiftCardArgs(isFromExternalLink = isFromExternalLink),
                 navigateToRedeemGiftCard = navigateToRedeemGiftCard(store, router),
                 navigationRouter = router,
-                appAccess = AppAccessSession().apply { unlock() },
+                appAccess = access,
                 sourceEntryId = sourceEntryId,
             )
     }

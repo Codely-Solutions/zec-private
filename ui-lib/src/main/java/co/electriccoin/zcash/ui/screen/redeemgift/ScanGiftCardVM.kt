@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.captureWalletScreenAction
 import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.walletScreenActionChanges
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.isAtEntry
 import co.electriccoin.zcash.ui.R
@@ -15,9 +17,9 @@ import co.electriccoin.zcash.ui.screen.scan.ImageToQrCodeResult
 import co.electriccoin.zcash.ui.screen.scan.ScannerInputOwner
 import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -28,22 +30,29 @@ class ScanGiftCardVM(
     args: ScanGiftCardArgs,
     private val navigateToRedeemGiftCard: NavigateToRedeemGiftCardUseCase,
     private val navigationRouter: NavigationRouter,
-    appAccess: AppAccessSession,
+    private val appAccess: AppAccessSession,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
     val inputOwner = sourceEntryId?.let { ScannerInputOwner(navigationRouter, appAccess, it) }
 
-    private val mutableState =
-        MutableStateFlow(
-            ScanGiftCardState(
-                validation = ScanValidationState.NONE,
-                invalidQrText = stringRes(R.string.redeemGift_scan_invalid),
-                infoText = if (args.isFromExternalLink) stringRes(R.string.redeemGift_scan_externalLink) else null,
-                onBack = ::onBack
-            )
-        )
+    private val validation = MutableStateFlow(ScanValidationState.NONE)
+    private val infoText = if (args.isFromExternalLink) stringRes(R.string.redeemGift_scan_externalLink) else null
 
-    val state: StateFlow<ScanGiftCardState> = mutableState.asStateFlow()
+    val state =
+        combine(validation, navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess)) { current, _ ->
+            scanState(current)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, scanState(validation.value))
+
+    private fun scanState(current: ScanValidationState): ScanGiftCardState {
+        val ownsVisit = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: { false }
+        return ScanGiftCardState(
+            validation = current,
+            invalidQrText = stringRes(R.string.redeemGift_scan_invalid),
+            infoText = infoText,
+            onBack = { onBack(ownsVisit) },
+            onPaste = { onPaste(ownsVisit) },
+        )
+    }
 
     private var hasBeenScannedSuccessfully = false
     private var isDelivering = false
@@ -57,12 +66,12 @@ class ScanGiftCardVM(
      * Opens the screen where the user pastes or types the gift card link; the scanner stays below it. Ignored once a
      * scanned link is taking the scanner's place.
      */
-    fun onPaste() {
+    private fun onPaste(ownsVisit: () -> Boolean) {
         viewModelScope.launch {
-            if (canAct) {
+            if (canAct && ownsVisit()) {
                 isDelivering = true
                 try {
-                    navigationRouter.commitFrom(sourceEntryId) {
+                    navigationRouter.commitFrom(sourceEntryId, ownsVisit) {
                         NavigationCommand.Forward(listOf(PasteGiftCardLinkArgs))
                     }
                 } finally {
@@ -87,8 +96,10 @@ class ScanGiftCardVM(
             }
         }
 
-    private fun onBack() {
-        viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
+    private fun onBack(ownsVisit: () -> Boolean) {
+        viewModelScope.launch {
+            if (ownsVisit()) navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }
+        }
     }
 
     private suspend fun handle(text: String, canDeliver: () -> Boolean) {
@@ -111,6 +122,7 @@ class ScanGiftCardVM(
         }
     }
 
-    private fun setValidation(validation: ScanValidationState) =
-        mutableState.update { it.copy(validation = validation) }
+    private fun setValidation(validation: ScanValidationState) {
+        this.validation.value = validation
+    }
 }

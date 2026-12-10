@@ -15,4 +15,5 @@ data class ScanGiftCardState(
     val invalidQrText: StringResource,
     val infoText: StringResource?,
     val onBack: () -> Unit,
+    val onPaste: () -> Unit,
 )

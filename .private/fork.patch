@@ -89538,7 +89538,7 @@ index 9a4ecd6d8..60fe0f026 100644
 -            onClick = ::onBack
 +            onClick = onClick
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt
-index d3630fb5f..17a498203 100644
+index d3630fb5f..7ffb8b283 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardScreen.kt
 @@ -22 +22 @@ import org.koin.core.parameter.parametersOf
@@ -89553,42 +89553,90 @@ index d3630fb5f..17a498203 100644
 +        onScan = { text, canDeliver -> vm.onScanned(text, canDeliver) },
 +        onImageScan = { image, canDeliver -> vm.onImageScanned(image, canDeliver) },
 +        inputOwner = vm.inputOwner,
+@@ -49 +50 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs) {
+-        onPaste = { vm.onPaste() },
++        onPaste = state.onPaste,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardState.kt
+index c9a639303..ad30c5c05 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardState.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardState.kt
+@@ -17,0 +18 @@ data class ScanGiftCardState(
++    val onPaste: () -> Unit,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVM.kt
-index 92e4fc544..2fa347507 100644
+index 92e4fc544..a6a213569 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVM.kt
-@@ -5,0 +6,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -5,0 +6,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.captureWalletScreenAction
 +import co.electriccoin.zcash.ui.commitFrom
++import co.electriccoin.zcash.ui.walletScreenActionChanges
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.isAtEntry
-@@ -10,0 +15 @@ import co.electriccoin.zcash.ui.screen.scan.ImageToQrCodeResult
+@@ -10,0 +17 @@ import co.electriccoin.zcash.ui.screen.scan.ImageToQrCodeResult
 +import co.electriccoin.zcash.ui.screen.scan.ScannerInputOwner
-@@ -20 +25 @@ import kotlinx.coroutines.launch
+@@ -13,3 +20,3 @@ import kotlinx.coroutines.flow.MutableStateFlow
+-import kotlinx.coroutines.flow.StateFlow
+-import kotlinx.coroutines.flow.asStateFlow
+-import kotlinx.coroutines.flow.update
++import kotlinx.coroutines.flow.SharingStarted
++import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.stateIn
+@@ -20 +27 @@ import kotlinx.coroutines.launch
 - * Every callback runs on the main thread without suspending, so they never interleave.
 + * The current scanner can admit one navigation while its delivery is pending.
-@@ -25,0 +31,2 @@ class ScanGiftCardVM(
-+    appAccess: AppAccessSession,
+@@ -25,0 +33,2 @@ class ScanGiftCardVM(
++    private val appAccess: AppAccessSession,
 +    private val sourceEntryId: String? = null,
-@@ -26,0 +34,2 @@ class ScanGiftCardVM(
+@@ -27,9 +36,4 @@ class ScanGiftCardVM(
+-    private val mutableState =
+-        MutableStateFlow(
+-            ScanGiftCardState(
+-                validation = ScanValidationState.NONE,
+-                invalidQrText = stringRes(R.string.redeemGift_scan_invalid),
+-                infoText = if (args.isFromExternalLink) stringRes(R.string.redeemGift_scan_externalLink) else null,
+-                onBack = ::onBack
+-            )
+-        )
 +    val inputOwner = sourceEntryId?.let { ScannerInputOwner(navigationRouter, appAccess, it) }
 +
-@@ -39,0 +49,3 @@ class ScanGiftCardVM(
++    private val validation = MutableStateFlow(ScanValidationState.NONE)
++    private val infoText = if (args.isFromExternalLink) stringRes(R.string.redeemGift_scan_externalLink) else null
+@@ -37 +41,15 @@ class ScanGiftCardVM(
+-    val state: StateFlow<ScanGiftCardState> = mutableState.asStateFlow()
++    val state =
++        combine(validation, navigationRouter.walletScreenActionChanges(sourceEntryId, appAccess)) { current, _ ->
++            scanState(current)
++        }.stateIn(viewModelScope, SharingStarted.Eagerly, scanState(validation.value))
++
++    private fun scanState(current: ScanValidationState): ScanGiftCardState {
++        val ownsVisit = navigationRouter.captureWalletScreenAction(sourceEntryId, appAccess) ?: { false }
++        return ScanGiftCardState(
++            validation = current,
++            invalidQrText = stringRes(R.string.redeemGift_scan_invalid),
++            infoText = infoText,
++            onBack = { onBack(ownsVisit) },
++            onPaste = { onPaste(ownsVisit) },
++        )
++    }
+@@ -39,0 +58,3 @@ class ScanGiftCardVM(
 +    private var isDelivering = false
 +    private val canAct get() =
 +        !hasBeenScannedSuccessfully && !isDelivering && navigationRouter.isAtEntry(sourceEntryId)
-@@ -41 +53,2 @@ class ScanGiftCardVM(
+@@ -41 +62,2 @@ class ScanGiftCardVM(
 -    fun onScanned(result: String) = viewModelScope.launch { handle(result) }
 +    fun onScanned(result: String, canDeliver: () -> Boolean = { true }) =
 +        viewModelScope.launch { handle(result, canDeliver) }
-@@ -48,2 +61,12 @@ class ScanGiftCardVM(
+@@ -47,3 +69,13 @@ class ScanGiftCardVM(
+-    fun onPaste() {
 -        if (hasBeenScannedSuccessfully) return
 -        navigationRouter.forward(PasteGiftCardLinkArgs)
++    private fun onPaste(ownsVisit: () -> Boolean) {
 +        viewModelScope.launch {
-+            if (canAct) {
++            if (canAct && ownsVisit()) {
 +                isDelivering = true
 +                try {
-+                    navigationRouter.commitFrom(sourceEntryId) {
++                    navigationRouter.commitFrom(sourceEntryId, ownsVisit) {
 +                        NavigationCommand.Forward(listOf(PasteGiftCardLinkArgs))
 +                    }
 +                } finally {
@@ -89596,24 +89644,26 @@ index 92e4fc544..2fa347507 100644
 +                }
 +            }
 +        }
-@@ -54 +77 @@ class ScanGiftCardVM(
+@@ -54 +86 @@ class ScanGiftCardVM(
 -            if (!hasBeenScannedSuccessfully) setValidation(ScanValidationState.INVALID)
 +            if (canAct) setValidation(ScanValidationState.INVALID)
-@@ -57 +80 @@ class ScanGiftCardVM(
+@@ -57 +89 @@ class ScanGiftCardVM(
 -    fun onImageScanned(result: ImageToQrCodeResult) =
 +    fun onImageScanned(result: ImageToQrCodeResult, canDeliver: () -> Boolean = { true }) =
-@@ -59 +82 @@ class ScanGiftCardVM(
+@@ -59 +91 @@ class ScanGiftCardVM(
 -            if (hasBeenScannedSuccessfully) return@launch
 +            if (!canAct || !canDeliver()) return@launch
-@@ -61 +84 @@ class ScanGiftCardVM(
+@@ -61 +93 @@ class ScanGiftCardVM(
 -                is ImageToQrCodeResult.SingleCode -> handle(result.text)
 +                is ImageToQrCodeResult.SingleCode -> handle(result.text, canDeliver)
-@@ -67 +90,3 @@ class ScanGiftCardVM(
+@@ -67 +99,5 @@ class ScanGiftCardVM(
 -    private fun onBack() = navigationRouter.back()
-+    private fun onBack() {
-+        viewModelScope.launch { navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back } }
++    private fun onBack(ownsVisit: () -> Boolean) {
++        viewModelScope.launch {
++            if (ownsVisit()) navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }
++        }
 +    }
-@@ -69,9 +94,2 @@ class ScanGiftCardVM(
+@@ -69,9 +105,2 @@ class ScanGiftCardVM(
 -    /**
 -     * Opens the redeem screen for [text] if it is a gift card link and no link was taken yet.
 -     *
@@ -89625,7 +89675,7 @@ index 92e4fc544..2fa347507 100644
 -        if (hasBeenScannedSuccessfully) return
 +    private suspend fun handle(text: String, canDeliver: () -> Boolean) {
 +        if (!canAct || !canDeliver()) return
-@@ -79,3 +97,12 @@ class ScanGiftCardVM(
+@@ -79,3 +108,12 @@ class ScanGiftCardVM(
 -            hasBeenScannedSuccessfully = true
 -            setValidation(ScanValidationState.VALID)
 -            navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(text.trim())
@@ -89641,6 +89691,12 @@ index 92e4fc544..2fa347507 100644
 +            } finally {
 +                isDelivering = false
 +            }
+@@ -87,2 +125,3 @@ class ScanGiftCardVM(
+-    private fun setValidation(validation: ScanValidationState) =
+-        mutableState.update { it.copy(validation = validation) }
++    private fun setValidation(validation: ScanValidationState) {
++        this.validation.value = validation
++    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreen.kt
 index de40f6796..ac5522e31 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreen.kt
@@ -147421,7 +147477,7 @@ index 1dec990ab..9daceacfe 100644
 +    ) = GetGiftCardDestinationAddressUseCase(provider, appAccess, walletAccess, WalletTransportAccess())
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt
-index 4ff11b7a6..37462569b 100644
+index 4ff11b7a6..00668dd69 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ScanGiftCardVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.redeemgift
@@ -147430,9 +147486,15 @@ index 4ff11b7a6..37462569b 100644
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 @@ -14,0 +17 @@ import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runCurrent
+@@ -100 +103 @@ class ScanGiftCardVMTest {
+-            env.vm.onPaste()
++            env.vm.state.value.onPaste()
 @@ -116,0 +120 @@ class ScanGiftCardVMTest {
 +            advanceUntilIdle()
-@@ -206,0 +211,37 @@ class ScanGiftCardVMTest {
+@@ -142 +146 @@ class ScanGiftCardVMTest {
+-            env.vm.onPaste()
++            env.vm.state.value.onPaste()
+@@ -206,0 +211,79 @@ class ScanGiftCardVMTest {
 +    @Test
 +    fun decodedGiftFromAReplacedInputVisitDoesNotOpenRedemption() =
 +        runTest(dispatcher) {
@@ -147470,19 +147532,63 @@ index 4ff11b7a6..37462569b 100644
 +            assertTrue(env.router.replacedFrom.isEmpty())
 +        }
 +
-@@ -208 +249,2 @@ class ScanGiftCardVMTest {
++    @Test
++    fun staleGiftScannerActionsCannotNavigateDuringALaterVisit() =
++        runTest(dispatcher) {
++            for (paste in listOf(false, true)) {
++                val env = Env(sourceEntryId = "gift-scan")
++                val entry = requireNotNull(env.router.activeEntry.value)
++                env.router.deferOwnedDelivery = true
++                val state = env.vm.state.value
++                val first = if (paste) state.onPaste else state.onBack
++                first()
++                runCurrent()
++
++                env.router.activeEntry.value = entry.copy(foregroundActivation = entry.foregroundActivation + 1)
++                env.router.deliverOwnedCommands()
++                runCurrent()
++                first()
++                runCurrent()
++                env.router.deliverOwnedCommands()
++                assertEquals(0, env.router.backCount)
++                assertTrue(env.router.forwardedRoutes.isEmpty())
++
++                val current = env.vm.state.value
++                val action = if (paste) current.onPaste else current.onBack
++                action()
++                runCurrent()
++                env.access.lock()
++                env.access.unlock()
++                env.router.deliverOwnedCommands()
++                runCurrent()
++                assertEquals(0, env.router.backCount)
++                assertTrue(env.router.forwardedRoutes.isEmpty())
++
++                val latest = env.vm.state.value
++                (if (paste) latest.onPaste else latest.onBack)()
++                runCurrent()
++                env.router.deliverOwnedCommands()
++                runCurrent()
++                assertEquals(if (paste) 0 else 1, env.router.backCount)
++                assertEquals(if (paste) listOf<Any>(PasteGiftCardLinkArgs) else emptyList(), env.router.forwardedRoutes)
++            }
++        }
++
+@@ -208 +291,2 @@ class ScanGiftCardVMTest {
 -        isFromExternalLink: Boolean = false
 +        isFromExternalLink: Boolean = false,
 +        sourceEntryId: String? = null,
-@@ -211 +253,3 @@ class ScanGiftCardVMTest {
+@@ -209,0 +294 @@ class ScanGiftCardVMTest {
++        val access = AppAccessSession().apply { unlock() }
+@@ -211 +296,3 @@ class ScanGiftCardVMTest {
 -        val router = RecordingNavigationRouter()
 +        val router = RecordingNavigationRouter().apply {
 +            activeEntry.value = sourceEntryId?.let { ActiveNavigationEntry(it, "gift-scan") }
 +        }
-@@ -216 +260,3 @@ class ScanGiftCardVMTest {
+@@ -216 +303,3 @@ class ScanGiftCardVMTest {
 -                navigationRouter = router
 +                navigationRouter = router,
-+                appAccess = AppAccessSession().apply { unlock() },
++                appAccess = access,
 +                sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt
 index fcda335bd..332a81980 100644

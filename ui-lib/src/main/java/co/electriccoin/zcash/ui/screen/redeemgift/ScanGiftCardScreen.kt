@@ -47,7 +47,7 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs, sourceEntryId: String) {
         },
         onScanStateChange = {},
         validationResult = state.validation,
-        onPaste = { vm.onPaste() },
+        onPaste = state.onPaste,
         invalidQrText = state.invalidQrText.getValue(),
         infoText = state.infoText?.getValue(),
     )
