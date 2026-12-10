@@ -487,6 +487,22 @@ def require_no_reservation(root, source, metadata):
             'This release already has a protected funding reservation')
 
 
+BUILD_PRODUCERS = (
+    ARTIFACT_JOBS[ARTIFACTS['production_id']],
+    ARTIFACT_JOBS[ARTIFACTS['core_id']],
+    ARTIFACT_JOBS[ARTIFACTS['quote_id']],
+)
+
+
+def cancelled_build_before_upload(history, role):
+    job = history.job(role, 1)
+    if job is None or job['conclusion'] != 'cancelled':
+        return False
+    uploads = [step['conclusion'] for step in job.get('steps', ())
+               if step['name'].startswith('Run actions/upload-artifact@')]
+    return uploads == ['skipped']
+
+
 def require_unused_build_rerun(history):
     require(history.run['run_attempt'] > 1, 'Expected an original APK-producing run with a build rerun')
     require(not history.contains(*WALLET_RECEIPTS), 'Build rerun already has wallet acceptance evidence')
@@ -504,7 +520,13 @@ def require_unused_build_rerun(history):
                     'Build rerun already entered wallet acceptance')
         publisher = history.job('publish', number)
         absent_cancelled_publisher = publisher is None and number < latest and attempt['conclusion'] == 'cancelled'
-        require(absent_cancelled_publisher or stopped_build_publisher(publisher),
+        cancelled_before_publisher = (
+            number == 1 and attempt['conclusion'] == 'cancelled'
+            and publisher is not None and publisher['conclusion'] == 'cancelled'
+            and publisher.get('steps') == []
+            and any(cancelled_build_before_upload(history, role) for role in BUILD_PRODUCERS)
+        )
+        require(absent_cancelled_publisher or cancelled_before_publisher or stopped_build_publisher(publisher),
                 'Build rerun does not prove signing and publication stopped')
 
 
@@ -681,19 +703,25 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         missing_core = state('hosted_core') == 'skipped'
         require(not same and (missing_core or original_preclaim or before_wallet),
                 'Original job did not reach the required boundary: wallet or qualified funded reuse')
-        require(publisher == 'skipped' and not history.contains(*WALLET_RECEIPTS),
+        publisher_stopped = publisher == 'skipped' or (after_build_rerun and initial['conclusion'] == 'cancelled'
+                                                        and publisher == 'cancelled')
+        require(publisher_stopped and not history.contains(*WALLET_RECEIPTS),
                 'Wallet recovery requires a stopped publisher and no previous wallet receipt')
         if missing_core and not original_preclaim:
             prefixes = tuple(hosted_release_job_names(history.run['path'], 'hosted_core /'))
             require(not any(job['name'].startswith(prefixes) for job in history.jobs[1]),
                     'Skipped-wallet recovery requires no previous wallet execution')
         if later_build:
-            require(after_build_rerun and not original_preclaim and initial['conclusion'] == 'failure'
-                    and run['conclusion'] in ('failure', 'success'),
-                    'Fresh wallet build rerun needs a failed run that never entered wallet acceptance')
-            if run['conclusion'] == 'success':
-                require(any(state(ARTIFACT_JOBS[ARTIFACTS[key]], attempt=1) == 'failure'
-                            for key in ('production_id', 'core_id', 'quote_id')),
+            require(after_build_rerun and not original_preclaim and run['conclusion'] in ('failure', 'success'),
+                    'Fresh wallet build rerun needs an interrupted run that never entered wallet acceptance')
+            if initial['conclusion'] == 'cancelled':
+                require(any(
+                    job['run_attempt'] > 1 and cancelled_build_before_upload(history, ARTIFACT_JOBS[ARTIFACTS[key]])
+                    for key, (_, job) in builds.items()
+                ), 'Rerun did not upload a replacement for an original APK build cancelled before upload')
+                state('publish', ('skipped',), attempt=run['run_attempt'])
+            elif run['conclusion'] == 'success':
+                require(any(state(role, attempt=1) == 'failure' for role in BUILD_PRODUCERS),
                         'Successful rerun did not recover a failed original APK producer')
                 state('publish', ('skipped',), attempt=run['run_attempt'])
             require(signing or os.environ.get('GITHUB_RUN_ATTEMPT') == '1',

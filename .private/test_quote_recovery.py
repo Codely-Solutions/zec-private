@@ -1755,6 +1755,72 @@ class QuoteRecoveryTests(unittest.TestCase):
                 else:
                     prior.assert_not_called()
 
+    def test_cancelled_unsigned_before_upload_can_recover_one_fresh_wallet_acceptance(self):
+        for case, diagnostic in (
+            ('ready', None),
+            ('signing', None),
+            ('without quote', None),
+            ('publisher entered', 'signing and publication stopped'),
+            ('publisher steps absent', 'signing and publication stopped'),
+            ('unsigned upload unknown', 'signing and publication stopped'),
+            ('wrong recovered producer', 'replacement for an original APK build'),
+            ('unproven rerun upload', 'one successful upload'),
+            ('wallet entered', 'wallet'),
+            ('reserved', 'protected funding reservation'),
+        ):
+            initial = dict(BUILD_JOBS, unsigned='cancelled', hosted_core='skipped', publish='cancelled')
+            if case == 'wallet entered':
+                initial[WALLET] = 'cancelled'
+            first = self.recovery_run(7, OLD, initial, (), conclusion='cancelled')
+            self.prove_rerun_uploads(first)
+            publisher = next(job for job in first[1] if job['name'] == 'build / publish')
+            publisher['steps'] = [{'name': 'Set up job'}] if case == 'publisher entered' else []
+            if case == 'publisher steps absent':
+                del publisher['steps']
+            unsigned = next(job for job in first[1] if job['name'] == 'build / unsigned')
+            unsigned['steps'] = [] if case == 'unsigned upload unknown' else [
+                dict(name='Run actions/upload-artifact@fixture', conclusion='skipped')
+            ]
+            quote = {QUOTE: 'success'} if case != 'without quote' else {}
+            producer_role = 'emulator' if case == 'wrong recovered producer' else 'unsigned'
+            second = self.rerun(first, {'admit_hosted': 'success', producer_role: 'success',
+                                       'publish': 'skipped', RESERVE: 'skipped', WALLET: 'skipped', **quote})
+            second[0]['conclusion'] = 'success' if quote else 'failure'
+            self.prove_rerun_uploads(second)
+            for job in second[1]:
+                if job['conclusion'] == 'skipped' or (case == 'unproven rerun upload' and
+                                                      job['name'] == 'build / unsigned'):
+                    job['steps'] = []
+            names = (*BUILD_ARTIFACTS, 'hosted-quote-receipt') if quote else BUILD_ARTIFACTS
+            _, _, artifacts = self.recovery_run(7, OLD, {}, names)
+            for artifact in artifacts:
+                if artifact['name'] in (ARTIFACTS['production_id'], 'hosted-quote-receipt'):
+                    artifact['created_at'] = '2026-11-22T08:10:00Z'
+            if case == 'wrong recovered producer':
+                unsigned['conclusion'] = 'success'
+                self.prove_rerun_uploads(first)
+                publisher['conclusion'] = 'skipped'
+                artifacts[0]['created_at'] = '2026-11-22T07:10:00Z'
+                artifacts[2]['created_at'] = '2026-11-22T08:10:00Z'
+            refs = [{'ref': 'refs/heads/testnet-claims/release-42'}] if case == 'reserved' else []
+            metadata = self.recovery_metadata(first, (*second[:2], artifacts), refs=refs)
+            with self.subTest(case=case), patch_environment(GITHUB_RUN_ATTEMPT='1'), \
+                    authorized_dispatch(), patch('quote_recovery.verify_delta'), \
+                    patch('release_inputs.version_code', return_value=42), \
+                    patch('funded_reuse.select', return_value=None):
+                if diagnostic:
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        resolve(Path('.'), SOURCE, MAIN, '7', metadata)
+                    continue
+                result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, signing=case == 'signing')
+                self.assertEqual(result['run_missing_core'], 'true')
+                self.assertEqual(result['production_id'], '71')
+                if quote:
+                    self.assertEqual(result['quote_receipt_id'], '74')
+                else:
+                    self.assertEqual(result['quote_before_claim'], 'true')
+                require_recovery_reservation_archive('7', '71', OLD, metadata, core_id='72', emulator_id='73')
+
     def test_cancelled_initial_build_uses_only_original_funded_evidence_with_proven_uploads(self):
         funded = {'core': {}}
         cases = (
