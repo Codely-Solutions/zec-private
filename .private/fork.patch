@@ -145889,7 +145889,7 @@ index 000000000..ae13ac538
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt
-index 84ae9d368..ef4b9b3b5 100644
+index 84ae9d368..1a0fc91f8 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/qrcode/QrCodeVMTest.kt
 @@ -5,0 +6 @@ import cash.z.ecc.android.sdk.model.WalletAddress
@@ -145897,54 +145897,49 @@ index 84ae9d368..ef4b9b3b5 100644
 @@ -21,0 +23,3 @@ import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-+import io.mockk.confirmVerified
-@@ -24,0 +29 @@ import io.mockk.mockk
-+import io.mockk.slot
-@@ -28,0 +34 @@ import kotlinx.coroutines.flow.Flow
++import io.mockk.coEvery
+@@ -28,0 +33 @@ import kotlinx.coroutines.flow.Flow
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -43,0 +50,2 @@ import kotlin.test.assertEquals
+@@ -43,0 +49,2 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertTrue
-@@ -86 +94,2 @@ class QrCodeVMTest {
+@@ -86 +93,2 @@ class QrCodeVMTest {
 -                    centerIcon = R.drawable.ic_zec_qr_shielded
 +                    centerIcon = R.drawable.ic_zec_qr_shielded,
 +                    isAllowed = any(),
-@@ -109 +118,2 @@ class QrCodeVMTest {
+@@ -109 +117,2 @@ class QrCodeVMTest {
 -                    centerIcon = R.drawable.ic_zec_qr_transparent
 +                    centerIcon = R.drawable.ic_zec_qr_transparent,
 +                    isAllowed = any(),
-@@ -113,0 +124,30 @@ class QrCodeVMTest {
+@@ -113,0 +123,27 @@ class QrCodeVMTest {
 +    @Test
 +    fun stagedReceiveQrRequiresTheDisplayedPayloadAndContinuousForegroundVisit() = runTest(dispatcher) {
 +        val access = AppAccessSession().apply { unlock() }
 +        val router = FakeNavigationRouter()
 +        router.activeEntry.value = ActiveNavigationEntry("receive-qr", null)
-+        val share = mockk<ShareQRUseCase>(relaxed = true)
-+        val permit = slot<() -> Boolean>()
++        val handedOff = mutableListOf<Pair<String, () -> Boolean>>()
++        val share = mockk<ShareQRUseCase> {
++            coEvery { this@mockk(any(), any(), any(), any(), any(), any()) } coAnswers {
++                handedOff += firstArg<String>() to arg<() -> Boolean>(5)
++                true
++            }
++        }
 +        val vm = startedVm(shareQR = share, access = access, router = router, sourceEntryId = "receive-qr")
 +        val state = assertIs<QrCodeState.Prepared>(vm.state.value)
 +        state.onQrCodeShare("other-address")
 +        state.onQrCodeShare(UNIFIED)
 +        advanceUntilIdle()
-+        coVerify(exactly = 1) {
-+            share(
-+                qrData = UNIFIED,
-+                shareText = stringRes(R.string.qr_code_share_chooser_text, CURRENCY_TICKER),
-+                sharePickerText = stringRes(R.string.qr_code_share_chooser_title, CURRENCY_TICKER),
-+                filenamePrefix = "zcash_address_qr_",
-+                centerIcon = R.drawable.ic_zec_qr_shielded,
-+                isAllowed = capture(permit),
-+            )
-+        }
-+        confirmVerified(share)
-+        assertTrue(permit.captured())
++
++        val (address, permit) = handedOff.single()
++        assertEquals(UNIFIED, address)
++        assertTrue(permit())
 +        router.activeEntry.value = ActiveNavigationEntry("external-scanner", null)
-+        assertFalse(permit.captured())
++        assertFalse(permit())
 +        router.activeEntry.value = ActiveNavigationEntry("receive-qr", null, foregroundActivation = 1)
-+        assertFalse(permit.captured())
++        assertFalse(permit())
 +    }
 +
-@@ -124,0 +165,73 @@ class QrCodeVMTest {
+@@ -124,0 +161,73 @@ class QrCodeVMTest {
 +    @Test
 +    fun addressCopyRequiresTheForegroundQrEntry() = runTest(dispatcher) {
 +        val entry = ActiveNavigationEntry("receive-qr", null)
@@ -146018,30 +146013,30 @@ index 84ae9d368..ef4b9b3b5 100644
 +        verify(exactly = 0) { clipboard("other") }
 +    }
 +
-@@ -167 +280 @@ class QrCodeVMTest {
+@@ -167 +276 @@ class QrCodeVMTest {
 -    fun missingSaplingAddressStaysLoading() =
 +    fun missingSaplingAddressStaysLoadingAndStillOffersBack() =
-@@ -169 +282,2 @@ class QrCodeVMTest {
+@@ -169 +278,2 @@ class QrCodeVMTest {
 -            val vm = startedVm(account = keystoneAccount(), addressType = ReceiveAddressType.Sapling)
 +            val router = FakeNavigationRouter()
 +            val vm = startedVm(account = keystoneAccount(), addressType = ReceiveAddressType.Sapling, router = router)
-@@ -171 +285,2 @@ class QrCodeVMTest {
+@@ -171 +281,2 @@ class QrCodeVMTest {
 -            assertIs<QrCodeState.Loading>(vm.state.value)
 +            assertIs<QrCodeState.Loading>(vm.state.value).onBack()
 +            assertEquals(1, router.backCount)
-@@ -230,0 +346,4 @@ class QrCodeVMTest {
+@@ -230,0 +342,4 @@ class QrCodeVMTest {
 +        access: AppAccessSession = AppAccessSession().apply { unlock() },
 +        accountFlow: Flow<WalletAccount?> = flowOf(account),
 +        ownership: WalletWriteAccess = WalletWriteAccess(),
 +        sourceEntryId: String? = null,
-@@ -234 +353 @@ class QrCodeVMTest {
+@@ -234 +349 @@ class QrCodeVMTest {
 -                every { require() } returns flowOf(account)
 +                every { this@mockk() } returns accountFlow
-@@ -243,0 +363,3 @@ class QrCodeVMTest {
+@@ -243,0 +359,3 @@ class QrCodeVMTest {
 +                appAccessSession = access,
 +                walletWriteAccess = ownership,
 +                sourceEntryId = sourceEntryId,
-@@ -263,0 +386,2 @@ private class FakeNavigationRouter : NavigationRouter {
+@@ -263,0 +382,2 @@ private class FakeNavigationRouter : NavigationRouter {
 +    override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt

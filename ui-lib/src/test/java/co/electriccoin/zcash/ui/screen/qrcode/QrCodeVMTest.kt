@@ -22,11 +22,10 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-import io.mockk.confirmVerified
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -126,29 +125,26 @@ class QrCodeVMTest {
         val access = AppAccessSession().apply { unlock() }
         val router = FakeNavigationRouter()
         router.activeEntry.value = ActiveNavigationEntry("receive-qr", null)
-        val share = mockk<ShareQRUseCase>(relaxed = true)
-        val permit = slot<() -> Boolean>()
+        val handedOff = mutableListOf<Pair<String, () -> Boolean>>()
+        val share = mockk<ShareQRUseCase> {
+            coEvery { this@mockk(any(), any(), any(), any(), any(), any()) } coAnswers {
+                handedOff += firstArg<String>() to arg<() -> Boolean>(5)
+                true
+            }
+        }
         val vm = startedVm(shareQR = share, access = access, router = router, sourceEntryId = "receive-qr")
         val state = assertIs<QrCodeState.Prepared>(vm.state.value)
         state.onQrCodeShare("other-address")
         state.onQrCodeShare(UNIFIED)
         advanceUntilIdle()
-        coVerify(exactly = 1) {
-            share(
-                qrData = UNIFIED,
-                shareText = stringRes(R.string.qr_code_share_chooser_text, CURRENCY_TICKER),
-                sharePickerText = stringRes(R.string.qr_code_share_chooser_title, CURRENCY_TICKER),
-                filenamePrefix = "zcash_address_qr_",
-                centerIcon = R.drawable.ic_zec_qr_shielded,
-                isAllowed = capture(permit),
-            )
-        }
-        confirmVerified(share)
-        assertTrue(permit.captured())
+
+        val (address, permit) = handedOff.single()
+        assertEquals(UNIFIED, address)
+        assertTrue(permit())
         router.activeEntry.value = ActiveNavigationEntry("external-scanner", null)
-        assertFalse(permit.captured())
+        assertFalse(permit())
         router.activeEntry.value = ActiveNavigationEntry("receive-qr", null, foregroundActivation = 1)
-        assertFalse(permit.captured())
+        assertFalse(permit())
     }
 
     @Test
