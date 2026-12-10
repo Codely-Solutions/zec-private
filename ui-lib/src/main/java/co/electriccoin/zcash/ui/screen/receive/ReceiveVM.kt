@@ -5,10 +5,13 @@ import androidx.lifecycle.viewModelScope
 import co.electriccoin.zcash.receive.ReceiveAction
 import co.electriccoin.zcash.receive.ReceiveAddresses
 import co.electriccoin.zcash.receive.ReceiveReceiver
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationTargets
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.captureForegroundAction
+import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.forwardFrom
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -29,7 +32,9 @@ import co.electriccoin.zcash.ui.screen.receive.info.TransparentAddressInfoArgs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 class ReceiveVM(
     observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
@@ -44,18 +49,19 @@ class ReceiveVM(
 ) : ViewModel() {
     private val expandedReceiver = MutableStateFlow(ReceiveReceiver.SHIELDED)
     private val selectedAccount = observeSelectedWalletAccount().stateIn(viewModelScope, SharingStarted.Eagerly, null)
-    private val loading = ReceiveState.Loading(::onBack)
+    private val visits = if (sourceEntryId == null) flowOf(null) else navigationRouter.activeEntry
+    private val actionOwners = combine(walletWriteAccess.version, appAccessSession.grant, visits, ::Triple)
 
     internal val state =
         combine(
             expandedReceiver,
             selectedAccount,
             observeAccountIcon.observeAll(),
-            walletWriteAccess.version,
-            appAccessSession.grant,
-        ) { expanded, account, colors, token, grant ->
+            actionOwners,
+        ) { expanded, account, colors, (token, grant, origin) ->
+            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId, origin)
             if (account == null || !appAccessSession.permits(grant) || !walletWriteAccess.permits(token)) {
-                return@combine loading
+                return@combine loading(ownsVisit)
             }
             val isSoftware = account is ZodlAccount
             val (shieldedTitle, transparentTitle) = addressTitles(account)
@@ -69,37 +75,52 @@ class ReceiveVM(
                 shieldedTitle = shieldedTitle,
                 transparentTitle = transparentTitle,
                 isSoftwareAccount = isSoftware,
-                onBack = ::onBack,
+                onBack = { ownsVisit?.let(::onBack) },
                 onAction = action@{ row, action ->
-                    val current = selectedAccount.value ?: return@action
                     val receiver = row.receiver.toAndroidType()
-                    if (!appAccessSession.permits(grant) || !walletWriteAccess.permits(token)) return@action
-                    if (current.sdkAccount.accountUuid != account.sdkAccount.accountUuid ||
-                        account.receiveAddress(receiver) != row.address ||
-                        current.receiveAddress(receiver) != row.address
-                    ) {
-                        return@action
+                    if (account.receiveAddress(receiver) != row.address) return@action
+                    val permits = {
+                        val current = selectedAccount.value
+                        val sameReceiver = current != null &&
+                            current.sdkAccount.accountUuid == account.sdkAccount.accountUuid &&
+                            current.receiveAddress(receiver) == row.address
+                        sameReceiver && ownsVisit?.invoke() == true &&
+                            appAccessSession.permits(grant) && walletWriteAccess.permits(token)
                     }
+                    if (!permits()) return@action
                     when (action) {
                         ReceiveAction.EXPAND -> expandedReceiver.value = row.receiver
-                        ReceiveAction.HELP -> onAddressInfoClick(row.receiver)
-                        ReceiveAction.COPY -> {
-                            if (row.isShielded && navigationRouter.isForegroundAtEntry(sourceEntryId)) {
-                                copyToClipboard(value = row.address)
-                            }
+                        ReceiveAction.HELP -> onAddressInfoClick(row.receiver, permits)
+                        ReceiveAction.COPY -> if (row.isShielded) copyToClipboard(value = row.address)
+                        ReceiveAction.QR -> navigationRouter.forwardFrom(sourceEntryId, permits) {
+                            "${NavigationTargets.QR_CODE}/${receiver.ordinal}"
                         }
-                        ReceiveAction.QR -> navigationRouter.forward("${NavigationTargets.QR_CODE}/${receiver.ordinal}")
-                        ReceiveAction.REQUEST -> navigateToRequestZec(receiver.ordinal)
+                        ReceiveAction.REQUEST -> onRequest(receiver, permits)
                     }
                 },
             )
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
-            initialValue = loading,
+            initialValue = loading(navigationRouter.captureForegroundAction(sourceEntryId)),
         )
 
-    private fun onBack() = navigationRouter.back()
+    private fun loading(ownsVisit: (() -> Boolean)?) = ReceiveState.Loading { ownsVisit?.let(::onBack) }
+
+    private fun onBack(ownsVisit: () -> Boolean) {
+        if (!ownsVisit()) return
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }
+        }
+    }
+
+    private fun onRequest(receiver: ReceiveAddressType, permits: () -> Boolean) {
+        if (sourceEntryId == null) {
+            navigateToRequestZec(receiver.ordinal)
+        } else {
+            viewModelScope.launch { navigateToRequestZec.openFrom(sourceEntryId, receiver.ordinal, permits) }
+        }
+    }
 
     private fun addressTitles(account: WalletAccount) =
         when (account) {
@@ -115,10 +136,12 @@ class ReceiveVM(
                     stringRes(R.string.accounts_zashi_transparentAddress)
         }
 
-    private fun onAddressInfoClick(receiver: ReceiveReceiver) {
-        when (receiver) {
-            ReceiveReceiver.SHIELDED -> navigationRouter.forward(ShieldedAddressInfoArgs)
-            ReceiveReceiver.TRANSPARENT -> navigationRouter.forward(TransparentAddressInfoArgs)
+    private fun onAddressInfoClick(receiver: ReceiveReceiver, permits: () -> Boolean) {
+        navigationRouter.forwardFrom(sourceEntryId, permits) {
+            when (receiver) {
+                ReceiveReceiver.SHIELDED -> ShieldedAddressInfoArgs
+                ReceiveReceiver.TRANSPARENT -> TransparentAddressInfoArgs
+            }
         }
     }
 }

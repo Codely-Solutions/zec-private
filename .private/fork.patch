@@ -88386,23 +88386,26 @@ index 625bf0a33..38b417162 100644
 +        override val onBack: () -> Unit,
 +    ) : ReceiveState
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVM.kt
-index 329b3718c..a6c648035 100644
+index 329b3718c..667049c87 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVM.kt
-@@ -5 +5,3 @@ import androidx.lifecycle.viewModelScope
+@@ -5 +5,4 @@ import androidx.lifecycle.viewModelScope
 -import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 +import co.electriccoin.zcash.receive.ReceiveAction
 +import co.electriccoin.zcash.receive.ReceiveAddresses
 +import co.electriccoin.zcash.receive.ReceiveReceiver
-@@ -8,0 +11,2 @@ import co.electriccoin.zcash.ui.R
-+import co.electriccoin.zcash.ui.isForegroundAtEntry
++import co.electriccoin.zcash.ui.NavigationCommand
+@@ -8,0 +12,4 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.captureForegroundAction
++import co.electriccoin.zcash.ui.commitFrom
++import co.electriccoin.zcash.ui.forwardFrom
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
-@@ -13,0 +18 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
+@@ -13,0 +21 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -19,2 +23,0 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
+@@ -19,2 +26,0 @@ import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 -import co.electriccoin.zcash.ui.design.component.IconButtonState
 -import co.electriccoin.zcash.ui.design.util.ImageResource
-@@ -23,7 +26 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -23,7 +29 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 -import co.electriccoin.zcash.ui.design.util.stringResByAddress
 -import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressState.ColorMode.DEFAULT
 -import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressState.ColorMode.HW_WALLET
@@ -88411,20 +88414,24 @@ index 329b3718c..a6c648035 100644
 -import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType.Transparent
 -import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType.Unified
 +import co.electriccoin.zcash.ui.screen.qrcode.ext.receiveAddress
-@@ -34 +30,0 @@ import kotlinx.coroutines.flow.SharingStarted
+@@ -34 +33,0 @@ import kotlinx.coroutines.flow.SharingStarted
 -import kotlinx.coroutines.flow.WhileSubscribed
-@@ -37 +32,0 @@ import kotlinx.coroutines.flow.stateIn
+@@ -35,0 +35 @@ import kotlinx.coroutines.flow.combine
++import kotlinx.coroutines.flow.flowOf
+@@ -37 +37 @@ import kotlinx.coroutines.flow.stateIn
 -import kotlinx.coroutines.flow.update
-@@ -45,0 +41,3 @@ class ReceiveVM(
++import kotlinx.coroutines.launch
+@@ -45,0 +46,3 @@ class ReceiveVM(
 +    private val appAccessSession: AppAccessSession,
 +    private val walletWriteAccess: WalletWriteAccess,
 +    private val sourceEntryId: String? = null,
-@@ -47 +45,3 @@ class ReceiveVM(
+@@ -47 +50,4 @@ class ReceiveVM(
 -    private val expandedIndex = MutableStateFlow(0)
 +    private val expandedReceiver = MutableStateFlow(ReceiveReceiver.SHIELDED)
 +    private val selectedAccount = observeSelectedWalletAccount().stateIn(viewModelScope, SharingStarted.Eagerly, null)
-+    private val loading = ReceiveState.Loading(::onBack)
-@@ -51,6 +51,14 @@ class ReceiveVM(
++    private val visits = if (sourceEntryId == null) flowOf(null) else navigationRouter.activeEntry
++    private val actionOwners = combine(walletWriteAccess.version, appAccessSession.grant, visits, ::Triple)
+@@ -51,6 +57,14 @@ class ReceiveVM(
 -            expandedIndex,
 -            observeSelectedWalletAccount.require(),
 -            observeAccountIcon.observeAll()
@@ -88434,18 +88441,18 @@ index 329b3718c..a6c648035 100644
 +            expandedReceiver,
 +            selectedAccount,
 +            observeAccountIcon.observeAll(),
-+            walletWriteAccess.version,
-+            appAccessSession.grant,
-+        ) { expanded, account, colors, token, grant ->
++            actionOwners,
++        ) { expanded, account, colors, (token, grant, origin) ->
++            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId, origin)
 +            if (account == null || !appAccessSession.permits(grant) || !walletWriteAccess.permits(token)) {
-+                return@combine loading
++                return@combine loading(ownsVisit)
 +            }
 +            val isSoftware = account is ZodlAccount
 +            val (shieldedTitle, transparentTitle) = addressTitles(account)
 +            ReceiveState.Ready(
 +                addresses = ReceiveAddresses(account.unifiedAddress, account.transparentAddress, expanded),
 +                icon = if (isSoftware) {
-@@ -60,78 +68,14 @@ class ReceiveVM(
+@@ -60,78 +74,15 @@ class ReceiveVM(
 -                }
 -            ReceiveState(
 -                items =
@@ -88528,17 +88535,18 @@ index 329b3718c..a6c648035 100644
 +                shieldedTitle = shieldedTitle,
 +                transparentTitle = transparentTitle,
 +                isSoftwareAccount = isSoftware,
-+                onBack = ::onBack,
++                onBack = { ownsVisit?.let(::onBack) },
 +                onAction = action@{ row, action ->
-+                    val current = selectedAccount.value ?: return@action
 +                    val receiver = row.receiver.toAndroidType()
-+                    if (!appAccessSession.permits(grant) || !walletWriteAccess.permits(token)) return@action
-+                    if (current.sdkAccount.accountUuid != account.sdkAccount.accountUuid ||
-+                        account.receiveAddress(receiver) != row.address ||
-+                        current.receiveAddress(receiver) != row.address
-+                    ) {
-+                        return@action
-@@ -139,31 +83,7 @@ class ReceiveVM(
++                    if (account.receiveAddress(receiver) != row.address) return@action
++                    val permits = {
++                        val current = selectedAccount.value
++                        val sameReceiver = current != null &&
++                            current.sdkAccount.accountUuid == account.sdkAccount.accountUuid &&
++                            current.receiveAddress(receiver) == row.address
++                        sameReceiver && ownsVisit?.invoke() == true &&
++                            appAccessSession.permits(grant) && walletWriteAccess.permits(token)
+@@ -139,31 +90,7 @@ class ReceiveVM(
 -                }
 -            },
 -        subtitle = stringResByAddress(value = address),
@@ -88570,40 +88578,50 @@ index 329b3718c..a6c648035 100644
 -                            is LedgerAccount -> R.drawable.ic_receive_ks_shielded_info
 -                            is ViewOnlyAccount -> R.drawable.ic_receive_ks_shielded_info
 -                            is ZodlAccount -> R.drawable.ic_receive_zashi_shielded_info
++                    if (!permits()) return@action
 +                    when (action) {
 +                        ReceiveAction.EXPAND -> expandedReceiver.value = row.receiver
-+                        ReceiveAction.HELP -> onAddressInfoClick(row.receiver)
-+                        ReceiveAction.COPY -> {
-+                            if (row.isShielded && navigationRouter.isForegroundAtEntry(sourceEntryId)) {
-+                                copyToClipboard(value = row.address)
-+                            }
-@@ -171,4 +91,2 @@ class ReceiveVM(
++                        ReceiveAction.HELP -> onAddressInfoClick(row.receiver, permits)
++                        ReceiveAction.COPY -> if (row.isShielded) copyToClipboard(value = row.address)
++                        ReceiveAction.QR -> navigationRouter.forwardFrom(sourceEntryId, permits) {
++                            "${NavigationTargets.QR_CODE}/${receiver.ordinal}"
+@@ -171,4 +98 @@ class ReceiveVM(
 -                    }
 -
 -                    Transparent -> {
 -                        R.drawable.ic_receive_zcash_info
-+                        ReceiveAction.QR -> navigationRouter.forward("${NavigationTargets.QR_CODE}/${receiver.ordinal}")
-+                        ReceiveAction.REQUEST -> navigateToRequestZec(receiver.ordinal)
-@@ -177 +94,0 @@ class ReceiveVM(
++                        ReceiveAction.REQUEST -> onRequest(receiver, permits)
+@@ -177 +100,0 @@ class ReceiveVM(
 -                onClick = { onAddressInfoClick(type) }
-@@ -179,6 +96,5 @@ class ReceiveVM(
+@@ -179 +102,5 @@ class ReceiveVM(
 -    )
--
--    private fun onRequestClick(addressType: ReceiveAddressType) = navigateToRequestZec(addressType.ordinal)
--
--    private fun onQrCodeClick(addressType: ReceiveAddressType) =
--        navigationRouter.forward("${NavigationTargets.QR_CODE}/${addressType.ordinal}")
 +        }.stateIn(
 +            scope = viewModelScope,
 +            started = SharingStarted.Eagerly,
-+            initialValue = loading,
++            initialValue = loading(navigationRouter.captureForegroundAction(sourceEntryId)),
 +        )
-@@ -186,3 +102 @@ class ReceiveVM(
+@@ -181 +108 @@ class ReceiveVM(
+-    private fun onRequestClick(addressType: ReceiveAddressType) = navigateToRequestZec(addressType.ordinal)
++    private fun loading(ownsVisit: (() -> Boolean)?) = ReceiveState.Loading { ownsVisit?.let(::onBack) }
+@@ -183,2 +110,6 @@ class ReceiveVM(
+-    private fun onQrCodeClick(addressType: ReceiveAddressType) =
+-        navigationRouter.forward("${NavigationTargets.QR_CODE}/${addressType.ordinal}")
++    private fun onBack(ownsVisit: () -> Boolean) {
++        if (!ownsVisit()) return
++        viewModelScope.launch {
++            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }
++        }
++    }
+@@ -186,2 +117,6 @@ class ReceiveVM(
 -    private fun onAddressClick(index: Int) {
 -        expandedIndex.update { index }
--    }
-+    private fun onBack() = navigationRouter.back()
-@@ -190,4 +104,13 @@ class ReceiveVM(
++    private fun onRequest(receiver: ReceiveAddressType, permits: () -> Boolean) {
++        if (sourceEntryId == null) {
++            navigateToRequestZec(receiver.ordinal)
++        } else {
++            viewModelScope.launch { navigateToRequestZec.openFrom(sourceEntryId, receiver.ordinal, permits) }
++        }
+@@ -190,4 +125,13 @@ class ReceiveVM(
 -    private fun onAddressInfoClick(type: ReceiveAddressType) {
 -        when (type) {
 -            Sapling,
@@ -88621,13 +88639,15 @@ index 329b3718c..a6c648035 100644
 +                stringRes(R.string.accounts_zashi_shieldedAddress) to
 +                    stringRes(R.string.accounts_zashi_transparentAddress)
 +        }
-@@ -195 +118,4 @@ class ReceiveVM(
+@@ -195 +139,6 @@ class ReceiveVM(
 -            Transparent -> navigationRouter.forward(TransparentAddressInfoArgs)
-+    private fun onAddressInfoClick(receiver: ReceiveReceiver) {
-+        when (receiver) {
-+            ReceiveReceiver.SHIELDED -> navigationRouter.forward(ShieldedAddressInfoArgs)
-+            ReceiveReceiver.TRANSPARENT -> navigationRouter.forward(TransparentAddressInfoArgs)
-@@ -198,0 +125,6 @@ class ReceiveVM(
++    private fun onAddressInfoClick(receiver: ReceiveReceiver, permits: () -> Boolean) {
++        navigationRouter.forwardFrom(sourceEntryId, permits) {
++            when (receiver) {
++                ReceiveReceiver.SHIELDED -> ShieldedAddressInfoArgs
++                ReceiveReceiver.TRANSPARENT -> TransparentAddressInfoArgs
++            }
+@@ -198,0 +148,6 @@ class ReceiveVM(
 +
 +private fun ReceiveReceiver.toAndroidType(): ReceiveAddressType =
 +    when (this) {
@@ -146157,7 +146177,7 @@ index 84ae9d368..1a0fc91f8 100644
 +    override val activeEntry = MutableStateFlow<ActiveNavigationEntry?>(null)
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt
-index 39f9284c9..a16299730 100644
+index 39f9284c9..1602b8b44 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/receive/ReceiveVMTest.kt
 @@ -4,0 +5,4 @@ import cash.z.ecc.android.sdk.model.AccountUuid
@@ -146179,12 +146199,14 @@ index 39f9284c9..a16299730 100644
 +import io.mockk.verify
 @@ -19,0 +28 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.Flow
-@@ -32 +41,3 @@ import kotlin.test.assertEquals
+@@ -25,0 +35 @@ import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
+@@ -32 +42,3 @@ import kotlin.test.assertEquals
 -import kotlin.test.assertNotNull
 +import kotlin.test.assertFalse
 +import kotlin.test.assertIs
 +import kotlin.test.assertTrue
-@@ -52,0 +64,8 @@ class ReceiveVMTest {
+@@ -52,0 +65,8 @@ class ReceiveVMTest {
 +    @Test
 +    fun anOrchardOnlyViewingAccountHasNoTransparentReceiveAction() = runTest {
 +        val state = ready(receiveVm(flowOf(EditAccountFixtures.viewOnly().copy(transparentAddress = null))))
@@ -146193,32 +146215,32 @@ index 39f9284c9..a16299730 100644
 +        assertEquals(VIEW_ONLY_SHIELDED, state.shieldedTitle)
 +    }
 +
-@@ -58 +77 @@ class ReceiveVMTest {
+@@ -58 +78 @@ class ReceiveVMTest {
 -            val items = items(EditAccountFixtures.viewOnly())
 +            val state = ready(receiveVm(flowOf(EditAccountFixtures.viewOnly())))
-@@ -60,2 +79,4 @@ class ReceiveVMTest {
+@@ -60,2 +80,4 @@ class ReceiveVMTest {
 -            assertEquals(List(2) { AccountIconFixtures.viewOnlyIcon(Color(PICKED)) }, items.map { it.icon })
 -            assertEquals(listOf(VIEW_ONLY_SHIELDED, VIEW_ONLY_TRANSPARENT), items.map { it.title })
 +            assertEquals(AccountIconFixtures.viewOnlyIcon(Color(PICKED)), state.icon)
 +            assertEquals(VIEW_ONLY_SHIELDED, state.shieldedTitle)
 +            assertEquals(VIEW_ONLY_TRANSPARENT, state.transparentTitle)
 +            assertFalse(state.isSoftwareAccount)
-@@ -65 +86 @@ class ReceiveVMTest {
+@@ -65 +87 @@ class ReceiveVMTest {
 -    fun theViewOnlyShieldedAddressUsesTheHardwareWalletStyleAndInfoIcon() =
 +    fun theZodlAccountKeepsTheZecIconEvenWithAColor() =
-@@ -67 +88 @@ class ReceiveVMTest {
+@@ -67 +89,3 @@ class ReceiveVMTest {
 -            val (shielded, transparent) = items(EditAccountFixtures.viewOnly())
 +            allMetadata.value = mapOf(EditAccountFixtures.zodlUuid to AccountIconFixtures.metadata(Color(PICKED)))
-@@ -69,4 +90,4 @@ class ReceiveVMTest {
++
++            val state = ready(receiveVm(flowOf(EditAccountFixtures.zodl())))
+@@ -69,4 +93,2 @@ class ReceiveVMTest {
 -            assertEquals(ColorMode.HW_WALLET, shielded.colorMode)
 -            assertEquals(R.drawable.ic_receive_ks_shielded_info, shielded.infoIconButton.icon)
 -            assertEquals(ColorMode.DEFAULT, transparent.colorMode)
 -            assertEquals(R.drawable.ic_receive_zcash_info, transparent.infoIconButton.icon)
-+            val state = ready(receiveVm(flowOf(EditAccountFixtures.zodl())))
-+
 +            assertEquals(imageRes(R.drawable.ic_zec_round_full), state.icon)
 +            assertTrue(state.isSoftwareAccount)
-@@ -76,3 +97,11 @@ class ReceiveVMTest {
+@@ -76,3 +98,47 @@ class ReceiveVMTest {
 -    fun theZodlAccountKeepsTheZecIconEvenWithAColor() =
 -        runTest {
 -            allMetadata.value = mapOf(EditAccountFixtures.zodlUuid to AccountIconFixtures.metadata(Color(PICKED)))
@@ -146233,18 +146255,14 @@ index 39f9284c9..a16299730 100644
 +        val vm = receiveVm(flowOf(account), clipboard = clipboard, navigation = navigation, request = request)
 +        val state = ready(vm)
 +        val (shielded, transparent) = state.addresses.rows()
-@@ -80 +109,6 @@ class ReceiveVMTest {
--            val items = items(EditAccountFixtures.zodl())
++
 +        state.onAction(shielded, ReceiveAction.COPY)
 +        state.onAction(transparent, ReceiveAction.COPY)
 +        state.onAction(shielded, ReceiveAction.QR)
 +        state.onAction(transparent, ReceiveAction.EXPAND)
 +        val expanded = ready(vm)
 +        expanded.onAction(expanded.addresses.rows().last(), ReceiveAction.REQUEST)
-@@ -82,3 +116,89 @@ class ReceiveVMTest {
--            assertEquals(List(2) { imageRes(R.drawable.ic_zec_round_full) }, items.map { it.icon })
--            assertEquals(ColorMode.ZASHI, items.first().colorMode)
--        }
++
 +        verify(exactly = 1) { clipboard(account.unifiedAddress) }
 +        verify(exactly = 0) { clipboard(transparent.address) }
 +        verify(exactly = 1) { navigation.forward("${NavigationTargets.QR_CODE}/${ReceiveAddressType.Unified.ordinal}") }
@@ -146273,14 +146291,17 @@ index 39f9284c9..a16299730 100644
 +        selected.value = EditAccountFixtures.viewOnly().copy(unifiedAddress = rotatedRow.address)
 +        assertEquals(rotatedRow.address, ready(vm).addresses.rows().first().address)
 +        rotatedState.onAction(rotatedRow, ReceiveAction.QR)
-+
+@@ -80 +146,6 @@ class ReceiveVMTest {
+-            val items = items(EditAccountFixtures.zodl())
 +        selected.value = original.copy(unifiedAddress = rotatedRow.address)
 +        access.lock()
 +        assertIs<ReceiveState.Loading>(vm.state.value)
 +        rotatedState.onAction(rotatedRow, ReceiveAction.COPY)
 +        access.unlock()
 +        rotatedState.onAction(rotatedRow, ReceiveAction.REQUEST)
-+
+@@ -82,2 +153,12 @@ class ReceiveVMTest {
+-            assertEquals(List(2) { imageRes(R.drawable.ic_zec_round_full) }, items.map { it.icon })
+-            assertEquals(ColorMode.ZASHI, items.first().colorMode)
 +        verify(exactly = 0) { clipboard(any()) }
 +        verify(exactly = 0) { navigation.forward(any<String>()) }
 +        verify(exactly = 0) { request(any()) }
@@ -146290,10 +146311,14 @@ index 39f9284c9..a16299730 100644
 +    fun addressCopyRequiresTheForegroundReceiveEntry() = runTest {
 +        val entry = ActiveNavigationEntry("receive", null)
 +        val route = MutableStateFlow<ActiveNavigationEntry?>(entry)
-+        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns route }
++        val router = mockk<NavigationRouter>(relaxed = true) {
++            every { activeEntry } returns route
++            every { pendingNavigation } returns null
+@@ -84,0 +166,72 @@ class ReceiveVMTest {
 +        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
 +        val account = EditAccountFixtures.zodl()
-+        val screen = ready(receiveVm(flowOf(account), clipboard = clipboard, navigation = router, entryId = entry.id))
++        val vm = receiveVm(flowOf(account), clipboard = clipboard, navigation = router, entryId = entry.id)
++        val screen = ready(vm)
 +        val row = screen.addresses.rows().first()
 +
 +        screen.onAction(row, ReceiveAction.COPY)
@@ -146301,8 +146326,36 @@ index 39f9284c9..a16299730 100644
 +        screen.onAction(row, ReceiveAction.COPY)
 +        route.value = ActiveNavigationEntry("qr", null)
 +        screen.onAction(row, ReceiveAction.COPY)
-+
++        route.value = entry.copy(routeActivation = 2, foregroundActivation = 2)
++        screen.onAction(row, ReceiveAction.COPY)
++        screen.onAction(row, ReceiveAction.QR)
 +        verify(exactly = 1) { clipboard(row.address) }
++        verify(exactly = 0) { router.custom(any()) }
++
++        runCurrent()
++        ready(vm).onAction(row, ReceiveAction.COPY)
++        ready(vm).onAction(row, ReceiveAction.QR)
++        verify(exactly = 2) { clipboard(row.address) }
++        verify(exactly = 1) { router.custom(any()) }
++    }
++
++    @Test
++    fun backWhileWaitingForTheAddressBelongsToTheDisplayedVisit() = runTest {
++        val entry = ActiveNavigationEntry("receive", null, foregroundActivation = 1)
++        val route = MutableStateFlow<ActiveNavigationEntry?>(entry)
++        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns route }
++        val vm = receiveVm(flowOf(null), navigation = router, entryId = entry.id)
++        val first = assertIs<ReceiveState.Loading>(vm.state.value)
++
++        route.value = entry.copy(foregroundActivation = 2)
++        runCurrent()
++        first.onBack()
++        runCurrent()
++        verify(exactly = 0) { router.custom(any()) }
++
++        assertIs<ReceiveState.Loading>(vm.state.value).onBack()
++        runCurrent()
++        verify(exactly = 1) { router.custom(any()) }
 +    }
 +
 +    @Test
@@ -146334,7 +146387,7 @@ index 39f9284c9..a16299730 100644
 +    }
 +
 +    private fun ready(vm: ReceiveVM): ReceiveState.Ready = assertIs<ReceiveState.Ready>(vm.state.value)
-@@ -86 +206,9 @@ class ReceiveVMTest {
+@@ -86 +239,9 @@ class ReceiveVMTest {
 -    private fun TestScope.items(account: WalletAccount): List<ReceiveAddressState> {
 +    private fun TestScope.receiveVm(
 +        selected: Flow<WalletAccount?>,
@@ -146345,21 +146398,21 @@ index 39f9284c9..a16299730 100644
 +        access: AppAccessSession = AppAccessSession().apply { unlock() },
 +        entryId: String? = null,
 +    ): ReceiveVM {
-@@ -91 +219 @@ class ReceiveVMTest {
+@@ -91 +252 @@ class ReceiveVMTest {
 -                        every { require() } returns flowOf(account)
 +                        every { this@mockk() } returns selected
-@@ -93,3 +221,3 @@ class ReceiveVMTest {
+@@ -93,3 +254,3 @@ class ReceiveVMTest {
 -                copyToClipboard = mockk(relaxed = true),
 -                navigationRouter = mockk(relaxed = true),
 -                navigateToRequestZec = mockk(relaxed = true),
 +                copyToClipboard = clipboard,
 +                navigationRouter = navigation,
 +                navigateToRequestZec = request,
-@@ -101,0 +230,3 @@ class ReceiveVMTest {
+@@ -101,0 +263,3 @@ class ReceiveVMTest {
 +                appAccessSession = access,
 +                walletWriteAccess = ownership,
 +                sourceEntryId = entryId,
-@@ -104 +235 @@ class ReceiveVMTest {
+@@ -104 +268 @@ class ReceiveVMTest {
 -        return assertNotNull(vm.state.value.items)
 +        return vm
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ExternalGiftCardLinkTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/ExternalGiftCardLinkTest.kt

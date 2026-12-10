@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
@@ -158,10 +159,14 @@ class ReceiveVMTest {
     fun addressCopyRequiresTheForegroundReceiveEntry() = runTest {
         val entry = ActiveNavigationEntry("receive", null)
         val route = MutableStateFlow<ActiveNavigationEntry?>(entry)
-        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns route }
+        val router = mockk<NavigationRouter>(relaxed = true) {
+            every { activeEntry } returns route
+            every { pendingNavigation } returns null
+        }
         val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
         val account = EditAccountFixtures.zodl()
-        val screen = ready(receiveVm(flowOf(account), clipboard = clipboard, navigation = router, entryId = entry.id))
+        val vm = receiveVm(flowOf(account), clipboard = clipboard, navigation = router, entryId = entry.id)
+        val screen = ready(vm)
         val row = screen.addresses.rows().first()
 
         screen.onAction(row, ReceiveAction.COPY)
@@ -169,8 +174,36 @@ class ReceiveVMTest {
         screen.onAction(row, ReceiveAction.COPY)
         route.value = ActiveNavigationEntry("qr", null)
         screen.onAction(row, ReceiveAction.COPY)
-
+        route.value = entry.copy(routeActivation = 2, foregroundActivation = 2)
+        screen.onAction(row, ReceiveAction.COPY)
+        screen.onAction(row, ReceiveAction.QR)
         verify(exactly = 1) { clipboard(row.address) }
+        verify(exactly = 0) { router.custom(any()) }
+
+        runCurrent()
+        ready(vm).onAction(row, ReceiveAction.COPY)
+        ready(vm).onAction(row, ReceiveAction.QR)
+        verify(exactly = 2) { clipboard(row.address) }
+        verify(exactly = 1) { router.custom(any()) }
+    }
+
+    @Test
+    fun backWhileWaitingForTheAddressBelongsToTheDisplayedVisit() = runTest {
+        val entry = ActiveNavigationEntry("receive", null, foregroundActivation = 1)
+        val route = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns route }
+        val vm = receiveVm(flowOf(null), navigation = router, entryId = entry.id)
+        val first = assertIs<ReceiveState.Loading>(vm.state.value)
+
+        route.value = entry.copy(foregroundActivation = 2)
+        runCurrent()
+        first.onBack()
+        runCurrent()
+        verify(exactly = 0) { router.custom(any()) }
+
+        assertIs<ReceiveState.Loading>(vm.state.value).onBack()
+        runCurrent()
+        verify(exactly = 1) { router.custom(any()) }
     }
 
     @Test
