@@ -189,8 +189,10 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
     if deadline <= start or idle_seconds <= 0:
         raise ValueError('Positive session and idle bounds required')
     src = root/'src'
-    subprocess.run(['git', '-c', 'core.autocrlf=false', 'clone', '--shared', '--quiet', '--no-checkout',
-                    str(source), str(src)], check=True, timeout=60)
+    # Git for Windows otherwise creates a transient symlink while probing a new checkout.
+    subprocess.run(['git', '-c', 'core.autocrlf=false', '-c', 'core.symlinks=false',
+                    'clone', '--shared', '--quiet', '--no-checkout', str(source), str(src)],
+                   check=True, timeout=60)
     (root/'outputs.gradle').write_text("allprojects { p -> p.layout.buildDirectory.set(new File(System.getenv('CODEX_GUARD_OUTPUT'), 'builds/' + (p.path == ':' ? 'root' : p.path.substring(1).replace(':','/')))) }\n")
     env = dict(os.environ, JAVA_HOME=str(manifest.get('jdk', JDK)), ANDROID_HOME=str(manifest.get('sdk', SDK)),
                ANDROID_SDK_ROOT=str(manifest.get('sdk', SDK)), GRADLE_USER_HOME=str(manifest.get('gradle_home', Path.home()/'.gradle')),
@@ -242,6 +244,8 @@ def execute(manifest, root, evidence, runner, clock=time.monotonic, sleep=time.s
             commit = pin(source, operation['source'])
             # Fetch admits later local commits while preserving the isolated build state.
             git(src, 'fetch', '--quiet', str(source), commit)
+            if '120000' in git(src, 'ls-tree', '-r', '--format=%(objectmode)', commit).splitlines():
+                raise ValueError('Guarded checkout does not support tracked symlinks')
             git(src, 'checkout', '--detach', '--quiet', commit)
             if git(src, 'status', '--porcelain', '--untracked-files=no'):
                 raise ValueError('Checkout contains tracked modifications')

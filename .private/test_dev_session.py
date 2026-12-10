@@ -400,6 +400,20 @@ class SessionTest(unittest.TestCase):
             with self.subTest(config=config), self.assertRaises(ValueError):
                 session.gradle(self.root, config, session.JDK)
 
+    def test_a_later_pin_with_a_tracked_symlink_is_refused_before_checkout(self):
+        blob = self.git('hash-object', '-w', 'value')
+        self.git('update-index', '--add', '--cacheinfo', '120000,' + blob + ',linked-value')
+        self.git('commit', '-m', 'stage a tracked symlink without materializing one')
+        unsafe = self.git('rev-parse', 'HEAD')
+        runner = mock.Mock(return_value=dict(exitCode=0))
+        with self.assertRaisesRegex(ValueError, 'tracked symlinks'):
+            self.run_session([self.operation(self.second), self.operation(unsafe)], runner)
+        runner.assert_called_once()
+        self.assertFalse((self.root/'src'/'linked-value').exists())
+        receipt = json.loads((self.evidence/'0002.json').read_text())
+        self.assertEqual(receipt['source'], unsafe)
+        self.assertFalse(receipt['accepted'])
+
     def test_tracked_mutation_stops_next_operation(self):
         def runner(command, cwd, *args, **kwargs):
             (cwd/'value').write_text('mutation')
