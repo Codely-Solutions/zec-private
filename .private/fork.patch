@@ -89879,7 +89879,7 @@ index 6b8fdedf6..b672fae2a 100644
 -                    enabled = state.request.amountState.isValid == true,
 +                    enabled = state.canContinue,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
-index d088550af..26a5e0653 100644
+index d088550af..39ad0346a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 @@ -5,0 +6 @@ import androidx.lifecycle.viewModelScope
@@ -90154,7 +90154,7 @@ index d088550af..26a5e0653 100644
 -                    ReceiveAddressType.Unified, ReceiveAddressType.Sapling -> stage.update { RequestStage.MEMO }
 +                    ReceiveAddressType.Transparent -> step.value = Step(RequestStage.AMOUNT)
 +                    ReceiveAddressType.Unified, ReceiveAddressType.Sapling -> step.value = Step(RequestStage.MEMO)
-@@ -340,22 +444,6 @@ class RequestVM(
+@@ -340,22 +444,10 @@ class RequestVM(
 -    private fun onClose() = navigationRouter.back()
 -
 -    private fun onAmountDone(conversion: FiatCurrencyConversion?) {
@@ -90180,10 +90180,14 @@ index d088550af..26a5e0653 100644
 +    private fun loadingState(
 +        ownsVisit: (() -> Boolean)?,
 +        loadingStep: Step,
-+    ): RequestState.Loading = RequestState.Loading {
-+        leave({ ownsVisit?.invoke() == true && step.value === loadingStep && state.value is RequestState.Loading })
++    ): RequestState.Loading {
++        lateinit var displayed: RequestState.Loading
++        displayed = RequestState.Loading {
++            leave({ ownsVisit?.invoke() == true && step.value === loadingStep && state.value === displayed })
++        }
++        return displayed
 +    }
-@@ -363 +451,6 @@ class RequestVM(
+@@ -363 +455,9 @@ class RequestVM(
 -            it.copy(memoState = MemoState.new(DEFAULT_MEMO, memoAmount))
 +    private fun leave(ownsVisit: () -> Boolean, onLeft: () -> Unit = {}) {
 +        if (!ownsVisit()) return
@@ -90191,33 +90195,33 @@ index d088550af..26a5e0653 100644
 +            navigationRouter.back()
 +            onLeft()
 +            return
-@@ -365 +458,8 @@ class RequestVM(
--        stage.update { RequestStage.MEMO }
++        }
 +        viewModelScope.launch {
 +            navigationRouter.commitFrom(sourceEntryId, ownsVisit, onCommitted = onLeft) { NavigationCommand.Back }
-+        }
-+    }
-+
+@@ -365 +464,0 @@ class RequestVM(
+-        stage.update { RequestStage.MEMO }
+@@ -368 +467,7 @@ class RequestVM(
+-    private fun onMemoDone(address: String, zip321BuildUriUseCase: Zip321BuildUriUseCase) {
 +    private fun onAmountDone(zecAmount: String) {
 +        request.update { it.copy(memoState = MemoState.new(DEFAULT_MEMO, zecAmount)) }
 +        step.value = Step(RequestStage.MEMO)
-@@ -368 +468,2 @@ class RequestVM(
--    private fun onMemoDone(address: String, zip321BuildUriUseCase: Zip321BuildUriUseCase) {
++    }
++
 +    private fun onMemoDone(recipient: Recipient, zip321BuildUriUseCase: Zip321BuildUriUseCase) {
 +        if (!request.value.memoState.isValid()) return
-@@ -375 +476 @@ class RequestVM(
+@@ -375 +480 @@ class RequestVM(
 -                                address = address,
 +                                address = recipient.address.address,
-@@ -385 +486 @@ class RequestVM(
+@@ -385 +490 @@ class RequestVM(
 -        stage.update { RequestStage.QR_CODE }
 +        step.value = Step(RequestStage.QR_CODE, recipient)
-@@ -389 +490 @@ class RequestVM(
+@@ -389 +494 @@ class RequestVM(
 -        address: String,
 +        recipient: Recipient,
-@@ -391 +492 @@ class RequestVM(
+@@ -391 +496 @@ class RequestVM(
 -        conversion: FiatCurrencyConversion?
 +        qrCodeAmount: String,
-@@ -394,18 +494,0 @@ class RequestVM(
+@@ -394,18 +498,0 @@ class RequestVM(
 -            val qrCodeAmount =
 -                when (it.amountState.currency) {
 -                    RequestCurrency.FIAT -> {
@@ -90236,36 +90240,36 @@ index d088550af..26a5e0653 100644
 -                        it.amountState.amount
 -                    }
 -                }
-@@ -417 +500 @@ class RequestVM(
+@@ -417 +504 @@ class RequestVM(
 -                                address = address,
 +                                address = recipient.address.address,
-@@ -428 +511 @@ class RequestVM(
+@@ -428 +515 @@ class RequestVM(
 -        stage.update { RequestStage.QR_CODE }
 +        step.value = Step(RequestStage.QR_CODE, recipient)
-@@ -434,2 +517,3 @@ class RequestVM(
+@@ -434,2 +521,3 @@ class RequestVM(
 -    ) = viewModelScope.launch {
 -        if (conversion == null) return@launch
 +    ) {
 +        val amount = request.value.amountState
 +        if (conversion == null || onSwitchTo == amount.currency) return
-@@ -448,4 +532,2 @@ class RequestVM(
+@@ -448,4 +536,2 @@ class RequestVM(
 -                        it.amountState.toZecString(
 -                            conversion,
 -                            application
 -                        )
 +                        it.amountState.validZecAmount(conversion)?.formatRequestZec(application)
 +                            ?: defaultAmount
-@@ -458 +540,3 @@ class RequestVM(
+@@ -458 +544,3 @@ class RequestVM(
 -                        it.amountState.copy(amount = defaultAmount, currency = onSwitchTo)
 +                        it.amountState.copy(
 +                            amount = defaultAmount, currency = onSwitchTo, fiatCurrency = conversion.fiatCurrency
 +                        )
-@@ -460 +544,3 @@ class RequestVM(
+@@ -460 +548,3 @@ class RequestVM(
 -                        it.amountState.copy(amount = newAmount, currency = onSwitchTo)
 +                        it.amountState.copy(
 +                            amount = newAmount, currency = onSwitchTo, fiatCurrency = conversion.fiatCurrency
 +                        )
-@@ -466 +552,3 @@ class RequestVM(
+@@ -466 +556,3 @@ class RequestVM(
 -    private fun onMemo(memoState: MemoState) = request.update { it.copy(memoState = memoState) }
 +    private fun onMemo(memoState: MemoState) = request.update {
 +        it.copy(memoState = MemoState.new(memoState.text, it.memoState.zecAmount))
@@ -147903,7 +147907,7 @@ index 000000000..f9c382acc
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt
-index 8a8f44aa3..cbbb17a41 100644
+index 8a8f44aa3..49c84d3e5 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt
 @@ -4,0 +5 @@ import androidx.compose.ui.graphics.Color
@@ -147934,7 +147938,7 @@ index 8a8f44aa3..cbbb17a41 100644
 @@ -35,0 +52,2 @@ import kotlin.test.assertIs
 +import kotlin.test.assertNull
 +import kotlin.test.assertTrue
-@@ -89,0 +108,206 @@ class RequestVMTest {
+@@ -89,0 +108,246 @@ class RequestVMTest {
 +    @Test
 +    fun aFinalizedQrKeepsItsOriginalAddressAcrossRotationAndRetiresOnOwnerChange() = runTest {
 +        val original = EditAccountFixtures.zodl().copy(unifiedAddress = "original-address")
@@ -148007,6 +148011,46 @@ index 8a8f44aa3..cbbb17a41 100644
 +        loading.onBack()
 +        testScheduler.runCurrent()
 +        verify(exactly = 1) { router.custom(any()) }
++    }
++
++    @Test
++    fun loadingBackCannotCloseADifferentLoadingStateInTheSameStep() = runTest {
++        val account = EditAccountFixtures.zodl()
++        val accounts = MutableStateFlow<WalletAccount?>(account)
++        val origin = ActiveNavigationEntry("request", null)
++        val entry = mockk<NavBackStackEntry> { every { id } returns origin.id }
++        val command = slot<(NavBackStackEntry?) -> NavigationCommand?>()
++        val router = mockk<NavigationRouter> {
++            every { activeEntry } returns MutableStateFlow<ActiveNavigationEntry?>(origin)
++            every { custom(capture(command)) } returns Unit
++        }
++        val vm = startedRequest(account, accounts = accounts, router = router, sourceEntryId = origin.id)
++        assertIs<RequestState.Memo>(vm.state.value).onBack()
++
++        accounts.value = null
++        val first = assertIs<RequestState.Loading>(vm.state.value)
++        first.onBack()
++        testScheduler.runCurrent()
++        val pending = assertIs<NavigationCommand.ForEntry>(command.captured(entry))
++        assertTrue(pending.isStillAllowed())
++
++        accounts.value = account
++        assertIs<RequestState.Amount>(vm.state.value)
++        accounts.value = null
++        val current = assertIs<RequestState.Loading>(vm.state.value)
++        assertFalse(pending.isStillAllowed())
++        assertNull(command.captured(entry))
++        first.onBack()
++        testScheduler.runCurrent()
++        verify(exactly = 1) { router.custom(any()) }
++
++        current.onBack()
++        testScheduler.runCurrent()
++        val latest = assertIs<NavigationCommand.ForEntry>(command.captured(entry))
++        assertTrue(latest.isStillAllowed())
++        assertEquals(NavigationCommand.Back, latest.buildCommand())
++        latest.acknowledge(true)
++        verify(exactly = 2) { router.custom(any()) }
 +    }
 +
 +    @Test
@@ -148141,7 +148185,7 @@ index 8a8f44aa3..cbbb17a41 100644
 +        verify(exactly = 1) { router.custom(any()) }
 +    }
 +
-@@ -91 +315,13 @@ class RequestVMTest {
+@@ -91 +355,13 @@ class RequestVMTest {
 -    private fun TestScope.memoIcon(account: WalletAccount): ImageResource {
 +    private fun TestScope.memoIcon(account: WalletAccount): ImageResource =
 +        assertIs<RequestState.Memo>(startedRequest(account).state.value).icon
@@ -148156,29 +148200,29 @@ index 8a8f44aa3..cbbb17a41 100644
 +        sourceEntryId: String? = null,
 +        rates: MutableStateFlow<ExchangeRateState> = MutableStateFlow(ExchangeRateState.OptedOut),
 +    ): RequestVM {
-@@ -98 +334 @@ class RequestVMTest {
+@@ -98 +374 @@ class RequestVMTest {
 -                        every { state } returns MutableStateFlow(ExchangeRateState.OptedOut)
 +                        every { state } returns rates
-@@ -101 +337,3 @@ class RequestVMTest {
+@@ -101 +377,3 @@ class RequestVMTest {
 -                zip321BuildUriUseCase = mockk(relaxed = true),
 +                zip321BuildUriUseCase = mockk<Zip321BuildUriUseCase> {
 +                    every { this@mockk(any<String>(), any<BigDecimal>(), any<String>()) } answers { encode(firstArg()) }
 +                },
-@@ -104 +342 @@ class RequestVMTest {
+@@ -104 +382 @@ class RequestVMTest {
 -                        every { require() } returns flowOf(account)
 +                        every { this@mockk() } returns accounts
-@@ -106,2 +344,2 @@ class RequestVMTest {
+@@ -106,2 +384,2 @@ class RequestVMTest {
 -                navigationRouter = mockk(relaxed = true),
 -                shareQR = mockk(relaxed = true),
 +                navigationRouter = router,
 +                shareQR = share,
-@@ -108,0 +347,3 @@ class RequestVMTest {
+@@ -108,0 +387,3 @@ class RequestVMTest {
 +                appAccessSession = access,
 +                walletWriteAccess = WalletWriteAccess(),
 +                sourceEntryId = sourceEntryId,
-@@ -111,0 +353 @@ class RequestVMTest {
+@@ -111,0 +393 @@ class RequestVMTest {
 +        assertIs<RequestState.Amount>(vm.state.value).onAmount(OnAmount.Number(1))
-@@ -114 +356 @@ class RequestVMTest {
+@@ -114 +396 @@ class RequestVMTest {
 -        return assertIs<RequestState.Memo>(vm.state.value).icon
 +        return vm
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt

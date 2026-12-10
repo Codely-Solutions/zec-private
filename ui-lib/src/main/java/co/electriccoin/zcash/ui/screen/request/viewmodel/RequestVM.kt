@@ -444,8 +444,12 @@ class RequestVM(
     private fun loadingState(
         ownsVisit: (() -> Boolean)?,
         loadingStep: Step,
-    ): RequestState.Loading = RequestState.Loading {
-        leave({ ownsVisit?.invoke() == true && step.value === loadingStep && state.value is RequestState.Loading })
+    ): RequestState.Loading {
+        lateinit var displayed: RequestState.Loading
+        displayed = RequestState.Loading {
+            leave({ ownsVisit?.invoke() == true && step.value === loadingStep && state.value === displayed })
+        }
+        return displayed
     }
 
     private fun leave(ownsVisit: () -> Boolean, onLeft: () -> Unit = {}) {

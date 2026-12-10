@@ -180,6 +180,46 @@ class RequestVMTest {
     }
 
     @Test
+    fun loadingBackCannotCloseADifferentLoadingStateInTheSameStep() = runTest {
+        val account = EditAccountFixtures.zodl()
+        val accounts = MutableStateFlow<WalletAccount?>(account)
+        val origin = ActiveNavigationEntry("request", null)
+        val entry = mockk<NavBackStackEntry> { every { id } returns origin.id }
+        val command = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        val router = mockk<NavigationRouter> {
+            every { activeEntry } returns MutableStateFlow<ActiveNavigationEntry?>(origin)
+            every { custom(capture(command)) } returns Unit
+        }
+        val vm = startedRequest(account, accounts = accounts, router = router, sourceEntryId = origin.id)
+        assertIs<RequestState.Memo>(vm.state.value).onBack()
+
+        accounts.value = null
+        val first = assertIs<RequestState.Loading>(vm.state.value)
+        first.onBack()
+        testScheduler.runCurrent()
+        val pending = assertIs<NavigationCommand.ForEntry>(command.captured(entry))
+        assertTrue(pending.isStillAllowed())
+
+        accounts.value = account
+        assertIs<RequestState.Amount>(vm.state.value)
+        accounts.value = null
+        val current = assertIs<RequestState.Loading>(vm.state.value)
+        assertFalse(pending.isStillAllowed())
+        assertNull(command.captured(entry))
+        first.onBack()
+        testScheduler.runCurrent()
+        verify(exactly = 1) { router.custom(any()) }
+
+        current.onBack()
+        testScheduler.runCurrent()
+        val latest = assertIs<NavigationCommand.ForEntry>(command.captured(entry))
+        assertTrue(latest.isStillAllowed())
+        assertEquals(NavigationCommand.Back, latest.buildCommand())
+        latest.acknowledge(true)
+        verify(exactly = 2) { router.custom(any()) }
+    }
+
+    @Test
     fun requestRateRefreshBelongsToTheCurrentVisitAndRate() = runTest {
         val origin = ActiveNavigationEntry("request", null)
         val entries = MutableStateFlow<ActiveNavigationEntry?>(origin)
