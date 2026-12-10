@@ -466,6 +466,8 @@ def require_recovery_reservation_archive(run_id, archive_id, controller, metadat
         require_unused_build_rerun(history)
         for record in archives:
             history.require_successful_upload(*record)
+        if history.attempt(1)['conclusion'] == 'cancelled':
+            require_cancelled_build_replacement(history, zip(BUILD_PRODUCERS, archives, strict=True))
 
 
 def require_funded_build_rerun(root, source, controller, history, metadata, prior, *, signing):
@@ -501,6 +503,13 @@ def cancelled_build_before_upload(history, role):
     uploads = [step['conclusion'] for step in job.get('steps', ())
                if step['name'].startswith('Run actions/upload-artifact@')]
     return uploads == ['skipped']
+
+
+def require_cancelled_build_replacement(history, producers):
+    require(any(job['run_attempt'] > 1 and cancelled_build_before_upload(history, role)
+                for role, (_, job) in producers),
+            'Rerun did not upload a replacement for an original APK build cancelled before upload')
+    history.state('publish', ('skipped',), attempt=history.run['run_attempt'])
 
 
 def require_unused_build_rerun(history):
@@ -626,6 +635,10 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         for record in builds.values():
             history.require_successful_upload(*record)
         prior_funded = select(source, original, metadata, root=root)
+        if initial['conclusion'] == 'cancelled' and (prior_funded is None or publisher == 'cancelled'):
+            require_cancelled_build_replacement(
+                history, ((ARTIFACT_JOBS[ARTIFACTS[key]], record) for key, record in builds.items()),
+            )
     funded_build_rerun = prior_funded is not None
     fresh_build_rerun = False
     outputs = {'original_controller': original, **{key: value[0] for key, value in builds.items()}}
@@ -714,13 +727,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         if later_build:
             require(after_build_rerun and not original_preclaim and run['conclusion'] in ('failure', 'success'),
                     'Fresh wallet build rerun needs an interrupted run that never entered wallet acceptance')
-            if initial['conclusion'] == 'cancelled':
-                require(any(
-                    job['run_attempt'] > 1 and cancelled_build_before_upload(history, ARTIFACT_JOBS[ARTIFACTS[key]])
-                    for key, (_, job) in builds.items()
-                ), 'Rerun did not upload a replacement for an original APK build cancelled before upload')
-                state('publish', ('skipped',), attempt=run['run_attempt'])
-            elif run['conclusion'] == 'success':
+            if initial['conclusion'] == 'failure' and run['conclusion'] == 'success':
                 require(any(state(role, attempt=1) == 'failure' for role in BUILD_PRODUCERS),
                         'Successful rerun did not recover a failed original APK producer')
                 state('publish', ('skipped',), attempt=run['run_attempt'])

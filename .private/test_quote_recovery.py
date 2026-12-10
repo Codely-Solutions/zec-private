@@ -1759,6 +1759,8 @@ class QuoteRecoveryTests(unittest.TestCase):
         for case, diagnostic in (
             ('ready', None),
             ('signing', None),
+            ('funded ready', None),
+            ('funded latest publisher failed', 'build / publish'),
             ('without quote', None),
             ('publisher entered', 'signing and publication stopped'),
             ('publisher steps absent', 'signing and publication stopped'),
@@ -1802,18 +1804,25 @@ class QuoteRecoveryTests(unittest.TestCase):
                 publisher['conclusion'] = 'skipped'
                 artifacts[0]['created_at'] = '2026-11-22T07:10:00Z'
                 artifacts[2]['created_at'] = '2026-11-22T08:10:00Z'
+            if case == 'funded latest publisher failed':
+                late = next(job for job in second[1] if job['name'] == 'build / publish')
+                late.update(conclusion='failure', steps=[
+                    dict(name='Sign and verify the validated APK', conclusion='skipped'),
+                    dict(name='Publish the signed APK and checksum', conclusion='skipped'),
+                ])
             refs = [{'ref': 'refs/heads/testnet-claims/release-42'}] if case == 'reserved' else []
             metadata = self.recovery_metadata(first, (*second[:2], artifacts), refs=refs)
+            funded = {'core': {}} if case.startswith('funded ') else None
             with self.subTest(case=case), patch_environment(GITHUB_RUN_ATTEMPT='1'), \
                     authorized_dispatch(), patch('quote_recovery.verify_delta'), \
                     patch('release_inputs.version_code', return_value=42), \
-                    patch('funded_reuse.select', return_value=None):
+                    patch('funded_reuse.select', return_value=funded):
                 if diagnostic:
                     with self.assertRaisesRegex(ValueError, diagnostic):
                         resolve(Path('.'), SOURCE, MAIN, '7', metadata)
                     continue
                 result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, signing=case == 'signing')
-                self.assertEqual(result['run_missing_core'], 'true')
+                self.assertEqual(result['reuse_funded' if funded else 'run_missing_core'], 'true')
                 self.assertEqual(result['production_id'], '71')
                 if quote:
                     self.assertEqual(result['quote_receipt_id'], '74')
