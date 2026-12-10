@@ -3,6 +3,8 @@ package co.electriccoin.zcash.ui.common.usecase
 import android.content.Context
 import cash.z.ecc.android.sdk.InternalTestingApi
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.model.PersistableWallet
+import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.migration.BuildConfig
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
@@ -43,10 +45,11 @@ class GetOrchardMigrationSdkUseCase(
     private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
     private val accountDataSource: AccountDataSource,
     private val gateBypassStorage: MigrationGateBypassStorageProvider,
+    private val transportGate: WalletSdkTransportGate,
 ) {
     /** Resolves the SDK for the currently selected wallet account. */
     suspend operator fun invoke(): OrchardMigrationSdk =
-        buildFor(getSelectedWalletAccount())
+        checkNotNull(buildFor(getSelectedWalletAccount())) { "Wallet transport is not ready" }
 
     /**
      * Like [invoke], but distinguishes WHY the SDK is unavailable so self-rechaining workers can
@@ -54,12 +57,14 @@ class GetOrchardMigrationSdkUseCase(
      * a worker retrying forever for an account that no longer exists is a zombie).
      */
     suspend fun lookup(accountKeyId: String): MigrationSdkLookup {
-        persistableWalletProvider.getPersistableWallet()
+        val generation = persistableWalletProvider.readGeneration.value
+        val wallet = persistableWalletProvider.getPersistableWallet()
             ?: return MigrationSdkLookup.Gone // the wallet itself was deleted
+        if (!transportGate.isVerified(generation)) return MigrationSdkLookup.NotReady
         val accounts = accountDataSource.allAccounts.value
         if (accounts.isNullOrEmpty()) return MigrationSdkLookup.NotReady // boot race — accounts not loaded yet
         val account = accounts.findByAccountKeyId(accountKeyId) ?: return MigrationSdkLookup.Gone
-        val sdk = buildFor(account)
+        val sdk = buildFor(wallet, account, generation) ?: return MigrationSdkLookup.NotReady
         return MigrationSdkLookup.Ready(sdk)
     }
 
@@ -82,9 +87,21 @@ class GetOrchardMigrationSdkUseCase(
     internal suspend fun fromHydratedAccounts(accountKeyId: String): OrchardMigrationSdk? =
         accountDataSource.allAccounts.value?.findByAccountKeyId(accountKeyId)?.let { buildFor(it) }
 
+    private suspend fun buildFor(account: WalletAccount): OrchardMigrationSdk? {
+        val generation = persistableWalletProvider.readGeneration.value
+        if (!transportGate.isVerified(generation)) return null
+        return persistableWalletProvider.getPersistableWallet()?.let { buildFor(it, account, generation) }
+    }
+
     @OptIn(InternalTestingApi::class)
-    private suspend fun buildFor(account: WalletAccount): OrchardMigrationSdk {
-        val wallet = persistableWalletProvider.requirePersistableWallet()
+    private suspend fun buildFor(
+        wallet: PersistableWallet,
+        account: WalletAccount,
+        readGeneration: Long,
+    ): OrchardMigrationSdk? {
+        if (readGeneration != persistableWalletProvider.readGeneration.value ||
+            !transportGate.isVerified(readGeneration)
+        ) return null
         return OrchardMigrationSdk
             .new(
                 appContext = context,

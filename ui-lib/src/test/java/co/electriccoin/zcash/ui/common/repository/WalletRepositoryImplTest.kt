@@ -10,6 +10,8 @@ import cash.z.ecc.android.sdk.model.SeedPhrase
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.configuration.model.map.Configuration
+import co.electriccoin.zcash.global.WalletSdkTransportGate
+import co.electriccoin.zcash.global.WalletSdkTransportRead
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
@@ -637,6 +639,41 @@ class WalletRepositoryImplTest {
             coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
         }
 
+    @Test
+    fun readableWalletWithUnavailableTorChoiceCanRetryOrEnterAuthenticatedRecovery() = runTest {
+        val generation = MutableStateFlow(0L)
+        val wallet = mockk<PersistableWallet>(relaxed = true)
+        val walletProvider = mockk<PersistableWalletProvider> {
+            every { readGeneration } returns generation
+            every { availabilityRead } returns generation.map {
+                StoredWalletAvailabilityRead(it, StoredWalletAvailability.PRESENT)
+            }
+            every { retryRead() } answers { generation.value++ }
+            coEvery { getPersistableWallet() } returns wallet
+        }
+        val readiness = MutableStateFlow<WalletSdkTransportRead?>(null)
+        val gate = mockk<WalletSdkTransportGate> { every { this@mockk.readiness } returns readiness }
+        val (repository, _) = newRepository(
+            onboardingState = OnboardingState.READY,
+            initialWallet = wallet,
+            persistableWalletProviderOverride = walletProvider,
+            transportGate = gate,
+        )
+        repository.useTestScope(testScheduler)
+
+        readiness.value = WalletSdkTransportRead(0L, verified = false)
+        assertEquals(SecretState.UNAVAILABLE, repository.secretState.first { it != SecretState.LOADING })
+        assertTrue(repository.canResetUnavailableWallet())
+
+        repository.retryWalletRead { true }
+        assertEquals(1L, generation.value)
+        assertFalse(repository.canResetUnavailableWallet())
+        readiness.value = WalletSdkTransportRead(1L, verified = true, choice = false)
+        assertEquals(SecretState.READY, repository.secretState.first { it == SecretState.READY })
+        assertFalse(repository.canResetUnavailableWallet())
+        coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
+    }
+
     /**
      * Replaces the repository's production scope with one driven by the test's scheduler, and
      * registers both for cancellation in [tearDown] so no test leaves a live scope behind.
@@ -652,6 +689,7 @@ class WalletRepositoryImplTest {
         engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
         setupMode: WalletInitMode? = null,
         storedOnboarding: String = onboardingState.toNumber().toString(),
+        transportGate: WalletSdkTransportGate? = null,
     ): Pair<WalletRepositoryImpl, TestHarness> {
         val events = mutableListOf<String>()
 
@@ -723,6 +761,7 @@ class WalletRepositoryImplTest {
                 resetProgressStore = resetProgress,
                 walletWriteAccess = WalletWriteAccess(resetProgress),
                 addressBookStorageProvider = contacts,
+                transportGate = transportGate,
             )
 
         scopes += repository.scope

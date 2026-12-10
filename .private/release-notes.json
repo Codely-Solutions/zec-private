@@ -145,5 +145,9 @@
     "Let users retry an eligible failed migration transfer over Tor without switching it to a direct connection.",
     "Keep contacts tied to the wallet that owns them and set aside old contacts whose owner cannot be verified.",
     "Keep wallet recovery, pending setup and Reset behind app access. Wait until the app can show prompts from external payment or gift-card links."
+  ],
+  "v3.19.0-private.45": [
+    "Show wallet recovery when the saved Tor setting cannot be read. Retry the setting or unlock to use Reset, with the existing options to keep encrypted contacts and wallet information.",
+    "Wait for a readable Tor setting before starting the wallet connection or opening the SDK for a new scheduled migration check."
   ]
 }

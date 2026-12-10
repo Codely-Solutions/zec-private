@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletBackupFlagStorageProvider
 import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
+import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.ui.common.viewmodel.SecretState
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
 import co.electriccoin.zcash.ui.preference.observeStoredOnboardingState
@@ -111,6 +112,7 @@ class WalletRepositoryImpl(
     private val resetProgressStore: ResetProgressStore,
     private val walletWriteAccess: WalletWriteAccess,
     private val addressBookStorageProvider: AddressBookStorageProvider,
+    private val transportGate: WalletSdkTransportGate? = null,
 ) : WalletRepository {
     /**
      * Scope the repository's `stateIn`-shared flows run on. Captured by those flows at
@@ -155,8 +157,22 @@ class WalletRepositoryImpl(
             }.map { Triple(generation, completedReset, it) }
     }
 
+    private val walletWithTransport = combine(
+        persistableWalletProvider.availabilityRead,
+        transportGate?.readiness ?: flowOf(null),
+    ) { read, transport ->
+        val current = persistableWalletProvider.readGeneration.value
+        val availability = when {
+            transportGate == null || read.availability != StoredWalletAvailability.PRESENT -> read.availability
+            transport?.generation != current -> StoredWalletAvailability.CHECKING
+            !transport.verified -> StoredWalletAvailability.UNAVAILABLE
+            else -> StoredWalletAvailability.PRESENT
+        }
+        read.copy(availability = availability)
+    }
+
     private val onboardingWithWallet = combine(
-        onboardingState, persistableWalletProvider.availabilityRead, onboardingBeforeCommit,
+        onboardingState, walletWithTransport, onboardingBeforeCommit,
         walletWriteAccess.resetCompletions, walletWriteAccess.setupVersion,
     ) { (generation, observedReset, state), read, pending, completedReset, setupVersion ->
         val onboarding = pending?.takeIf { it.first == setupVersion }?.second ?: state.getOrNull()

@@ -32,6 +32,8 @@ import org.json.JSONObject
 interface PersistableWalletProvider {
     val persistableWallet: Flow<PersistableWallet?>
     val sdkWallet: Flow<PersistableWallet?> get() = persistableWallet
+    val sdkWalletReads: Flow<WalletSdkRead>
+        get() = sdkWallet.map { WalletSdkRead(readGeneration.value, it) }
     val availabilityRead: Flow<StoredWalletAvailabilityRead>
         get() = persistableWallet.map { wallet ->
             val availability = if (wallet == null) StoredWalletAvailability.ABSENT else StoredWalletAvailability.PRESENT
@@ -55,6 +57,8 @@ interface PersistableWalletProvider {
 }
 
 private val initialWalletReadGeneration = MutableStateFlow(0L).asStateFlow()
+
+data class WalletSdkRead(val generation: Long, val wallet: PersistableWallet?)
 
 data class StoredWalletAvailabilityRead(val generation: Long?, val availability: StoredWalletAvailability)
 
@@ -116,13 +120,19 @@ class PersistableWalletProviderImpl(
             }.map { state -> Triple(generation, reset, state == OnboardingState.READY) }
         }
 
-    override val sdkWallet = combine(
+    override val sdkWalletReads = combine(
         records, readyOnboarding, walletWriteAccess.setupPublicationPending, walletWriteAccess.onboardingCommitPending,
     ) { (recordGeneration, record), (stateGeneration, reset, ready), storingRecord, storingReady ->
         val current = stateGeneration == readRequests.value && recordGeneration == stateGeneration &&
             reset == walletWriteAccess.resetCompletions.value
-        record.getOrNull()?.wallet?.takeIf { current && ready && !storingRecord && !storingReady }?.normalizedSeed()
-    }.buffer(0).distinctUntilChanged(::sameSdkWalletInput)
+        val wallet =
+            record.getOrNull()?.wallet?.takeIf { current && ready && !storingRecord && !storingReady }?.normalizedSeed()
+        WalletSdkRead(recordGeneration, wallet)
+    }.buffer(0).distinctUntilChanged { earlier, later ->
+        earlier.generation == later.generation && sameSdkWalletInput(earlier.wallet, later.wallet)
+    }
+
+    override val sdkWallet = sdkWalletReads.map { it.wallet }.distinctUntilChanged(::sameSdkWalletInput)
 
     override fun retryRead() {
         readRequests.update { it + 1 }

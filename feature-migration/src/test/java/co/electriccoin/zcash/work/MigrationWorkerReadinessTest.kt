@@ -7,6 +7,7 @@ import androidx.work.Data
 import androidx.work.ListenableWorker.Result
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
@@ -57,12 +58,16 @@ class MigrationWorkerReadinessTest {
             every { getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE) } returns prefs
         }
         val wallet = mockk<PersistableWalletProvider> {
+            every { readGeneration } returns MutableStateFlow(0L)
             coEvery { getPersistableWallet() } returns mockk()
         }
         val accounts = mockk<AccountDataSource> {
             every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
         }
-        val resolver = GetOrchardMigrationSdkUseCase(context, wallet, mockk(), accounts, mockk())
+        val transport = mockk<WalletSdkTransportGate> {
+            every { isVerified(0L) } returns true
+        }
+        val resolver = GetOrchardMigrationSdkUseCase(context, wallet, mockk(), accounts, mockk(), transport)
         val drive = mockk<MigrationDriveOnce>()
         val notifier = mockk<MigrationNotifier>(relaxed = true)
         val parameters = mockk<WorkerParameters>(relaxed = true) {
@@ -88,6 +93,12 @@ class MigrationWorkerReadinessTest {
             MigrationTransferDueReceiver().onReceive(context, alarm)
             verify(exactly = 1) { notifier.notifyMigrationStepDue(owner) }
             verify(exactly = 0) { notifier.cancelStepDue(owner) }
+
+            every { transport.isVerified(0L) } returns false
+            every { accounts.allAccounts } returns MutableStateFlow(listOf(mockk<WalletAccount>()))
+            assertEquals(Result.retry(), MigrationWorker(context, parameters).doWork())
+            coVerify(exactly = 0) { drive.run(any(), any(), any(), any(), any()) }
+            verify(exactly = 0) { notifier.cancel(owner) }
 
             coEvery { wallet.getPersistableWallet() } returns null
             assertEquals(Result.success(), MigrationWorker(context, parameters).doWork())

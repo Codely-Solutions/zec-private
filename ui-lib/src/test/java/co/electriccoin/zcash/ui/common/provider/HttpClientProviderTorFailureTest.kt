@@ -1,8 +1,12 @@
 package co.electriccoin.zcash.ui.common.provider
 
 import cash.z.ecc.android.sdk.Synchronizer
+import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
+import co.electriccoin.zcash.preference.api.PreferenceProvider
+import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import io.ktor.client.engine.okhttp.OkHttp
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -36,6 +40,35 @@ class HttpClientProviderTorFailureTest {
             coEvery { synchronizerProvider.getSynchronizer() } throws failure
             assertTorFailure(synchronizerProvider, failure)
         }
+
+    @Test
+    fun unreadableStoredTorValueDoesNotBecomeADirectRoute() = runTest {
+        val torKey = PreferenceKey("is_tor_Enabled")
+        val preferenceStore = mockk<PreferenceProvider>()
+        val preferences = mockk<EncryptedPreferenceProvider>()
+        coEvery { preferences() } returns preferenceStore
+        coEvery { preferenceStore.getString(torKey) } throws SecurityException("Test setting unavailable")
+        val preference = IsTorEnabledStorageProviderImpl(preferences)
+        val synchronizerProvider = mockk<SynchronizerProvider>()
+        val client = HttpClientProviderImpl(synchronizerProvider, preference)
+
+        mockkObject(OkHttp)
+        try {
+            every { OkHttp.create(any()) } throws AssertionError("Direct HTTP engine is forbidden in this test")
+            assertFailsWith<SecurityException> { client.create() }
+            verify(exactly = 0) { OkHttp.create(any()) }
+            coVerify(exactly = 0) { synchronizerProvider.getSynchronizer() }
+
+            coEvery { preferenceStore.getString(torKey) } returns null
+            assertEquals(null, preference.get())
+            coEvery { preferenceStore.getString(torKey) } returns "false"
+            assertEquals(false, preference.get())
+            coEvery { preferenceStore.getString(torKey) } returns "true"
+            assertEquals(true, preference.get())
+        } finally {
+            unmockkObject(OkHttp)
+        }
+    }
 
     private suspend fun assertTorFailure(
         synchronizerProvider: SynchronizerProvider,
