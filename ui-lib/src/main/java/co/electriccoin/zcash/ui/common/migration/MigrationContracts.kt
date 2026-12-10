@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.migration
 
 import android.content.Intent
 import androidx.navigation.NavGraphBuilder
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.common.repository.MigrationHomeMessage
 import co.electriccoin.zcash.ui.screen.home.HomeMessageState
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +50,7 @@ interface MigrationGate {
  * every SYNCED transition; the implementation no-ops when no migration plan is active.
  */
 interface MigrationSyncedHook {
-    suspend fun onSynced()
+    suspend fun onSynced(isCurrentEngine: () -> Boolean)
 }
 
 /** App-shell entry points (MainActivity, RootNavGraph, DebugVM). */
@@ -60,8 +61,20 @@ interface MigrationAppHooks {
      */
     fun handleIntent(intent: Intent, scope: CoroutineScope): Boolean
 
-    /** App-open / foreground migration catch-up (recovery routing + lane revival). */
-    suspend fun checkRecovery()
+    val notificationChanges: Flow<Unit>
+
+    suspend fun presentNotification(
+        canPresent: () -> Boolean,
+        navigate: suspend (NavigationCommand.ReplaceAll, () -> Boolean) -> Boolean,
+    )
+
+    /** Presents the selected account's recovery from the authorized foreground entry. */
+    suspend fun checkRecovery(
+        canPresent: () -> Boolean,
+        navigate: suspend (NavigationCommand.ReplaceAll, () -> Boolean) -> Boolean,
+    )
+
+    suspend fun repairScheduledWork()
 
     /**
      * Cancels all scheduled migration work — both lanes, the due alarm and any shown migration

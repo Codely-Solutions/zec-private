@@ -5,19 +5,31 @@ import cash.z.ecc.android.sdk.model.FirstClassByteArray
 import cash.z.ecc.android.sdk.model.TransactionSubmitResult
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.common.model.SubmitResult
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import co.electriccoin.zcash.ui.util.CloseableScopeHolderImpl
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.test.assertIs
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -685,6 +697,84 @@ class MultiEndpointTransactionSubmitterTest {
 
                 override fun error(message: () -> String) = Unit
             }
+    }
+}
+
+class ResetMultiEndpointTransactionSubmitterTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun resetReleasesWaitingEngineWithoutEnteringTheSdk() = runTest {
+        val pending = MutableStateFlow(false)
+        val transport = WalletTransportAccess(mockk { every { isPending } returns pending })
+        val waiting = CompletableDeferred<Unit>()
+        val engine = CompletableDeferred<Unit>()
+        val lookup = launch {
+            val result = transport.whileOperating {
+                transport.awaitWalletEngine {
+                    waiting.complete(Unit)
+                    engine.await()
+                }
+            }
+            assertNull(result)
+        }
+        waiting.await()
+        pending.value = true
+        val reset = launch { transport.drainForReset() }
+        runCurrent()
+        assertTrue(lookup.isCompleted)
+        assertTrue(reset.isCompleted)
+        assertFalse(engine.isCompleted)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun resetDrainsTheNativeEndpointAfterTheFirstResultReturns() = runTest {
+        val pending = MutableStateFlow(false)
+        val resetState = mockk<ResetProgressStore> { every { isPending } returns pending }
+        val transport = WalletTransportAccess(resetState)
+        val slowEntered = CompletableDeferred<Unit>()
+        val completeSlow = CompletableDeferred<Unit>()
+        val transaction = CreatedTransaction(
+            txId = FirstClassByteArray(byteArrayOf(11)),
+            raw = FirstClassByteArray(byteArrayOf(11, 11)),
+            expiryHeight = null,
+        )
+        try {
+            val results = transport.whileOperating { lease ->
+                MultiEndpointTransactionSubmitter(
+                    closeableScopeHolder = CloseableScopeHolderImpl(backgroundScope),
+                    gracePeriod = 100.milliseconds,
+                    logger = RecordingLogger(),
+                    onDrained = lease.retainUntilDrain(),
+                ) { _, target ->
+                    if (target.host == "slow.example.com") {
+                        slowEntered.complete(Unit)
+                        withContext(NonCancellable) { completeSlow.await() }
+                    }
+                    TransactionSubmitResult.Success(transaction.txId)
+                }.submitTransactions(
+                    listOf(transaction),
+                    listOf(
+                        LightWalletEndpoint(host = "slow.example.com", port = 443, isSecure = true),
+                        LightWalletEndpoint(host = "fast.example.com", port = 443, isSecure = true),
+                    ),
+                    "[MultiSubmitResetTest]",
+                )
+            }
+            slowEntered.await()
+            assertEquals(listOf(TransactionSubmitResult.Success(transaction.txId)), results)
+
+            pending.value = true
+            val reset = launch { transport.drainForReset() }
+            advanceTimeBy(100.milliseconds)
+            runCurrent()
+            assertFalse(reset.isCompleted)
+            assertFailsWith<IllegalStateException> {
+                transport.whileOperating<Unit> { error("Unexpected submission") }
+            }
+        } finally {
+            completeSlow.complete(Unit)
+        }
     }
 }
 

@@ -24,10 +24,13 @@ import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.MigrationUpgradeNoticeStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.IOException
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -99,68 +102,80 @@ class MigrationDriveOnce(
         accountKeyId: String,
         allowForcedBroadcastWindow: Boolean = false,
         driveByLiveLoop: Boolean = false,
+        permitsWake: () -> Boolean = { true },
     ): DriveOnceResult {
         if (!DRIVE_LOCK.tryLock()) {
             migrationLog("MigrationDriveOnce: another drive is in progress — skipping, short retry.")
             return DriveOnceResult.LockBusy(SKIP_RETRY_DELAY)
         }
         liveLoopActive = driveByLiveLoop
-        try {
-            // This IS a run — stamp the heartbeat regardless of which caller drove it, so the
-            // dead-man's-switch alarm (MigrationTransferDueReceiver) never fires a spurious
-            // "step due" notification just because the WORKER specifically didn't fire (the live
-            // driver may have driven this account forward instead).
-            MigrationWorkerHeartbeat.stampRun(applicationContext, accountKeyId)
+        return try {
+            if (isResetPending() || !permitsWake()) {
+                DriveOnceResult.Terminal
+            } else {
+                // This IS a run — stamp the heartbeat regardless of which caller drove it, so the
+                // dead-man's-switch alarm (MigrationTransferDueReceiver) never fires a spurious
+                // "step due" notification just because the WORKER specifically didn't fire (the live
+                // driver may have driven this account forward instead).
+                MigrationWorkerHeartbeat.stampRun(applicationContext, accountKeyId)
 
-            val result = sdk.nextStep()
-            if (result == null) {
-                migrationLog("MigrationDriveOnce: no migration in progress — nothing to do.")
-                return DriveOnceResult.Terminal
-            }
-            val step = result.step
-            migrationLog("MigrationDriveOnce: run start account=$accountKeyId step=$step")
-            return when (step) {
-                MigrationAdvanceStep.Complete -> {
-                    handleCompleteStep(sdk, accountKeyId) { completeRun(accountKeyId) }
-                }
-
-                is MigrationAdvanceStep.Rebuild -> {
-                    rebuildRun(sdk, accountKeyId, step.transferId)
-                    DriveOnceResult.Terminal
-                }
-
-                MigrationAdvanceStep.Replan -> {
-                    replanRun(sdk, accountKeyId)
-                    DriveOnceResult.Terminal
-                }
-
-                is MigrationAdvanceStep.Prove -> {
-                    syncRun(sdk, accountKeyId, allowForcedBroadcastWindow)
-                }
-
-                MigrationAdvanceStep.Reevaluate -> {
-                    syncRun(sdk, accountKeyId, allowForcedBroadcastWindow)
-                }
-
-                is MigrationAdvanceStep.Broadcast -> {
-                    broadcastRun(sdk, accountKeyId, step.transferId, allowForcedBroadcastWindow)
-                }
-
-                MigrationAdvanceStep.Waiting -> {
-                    waitingRun(sdk, accountKeyId)
-                }
-
-                is MigrationAdvanceStep.PausedForNetworkUpgrade -> {
-                    waitingRun(sdk, accountKeyId)
-                }
-
-                is MigrationAdvanceStep.InterruptedByNetworkUpgrade -> {
-                    interruptedRun(sdk, accountKeyId, step.activationHeight)
-                    DriveOnceResult.Terminal
-                }
+                runNextStep(sdk, accountKeyId, allowForcedBroadcastWindow)
             }
         } finally {
             DRIVE_LOCK.unlock()
+        }
+    }
+
+    private suspend fun runNextStep(
+        sdk: OrchardMigrationSdk,
+        accountKeyId: String,
+        allowForcedBroadcastWindow: Boolean,
+    ): DriveOnceResult {
+        val step = sdk.nextStep()?.step
+        step?.let { migrationLog("MigrationDriveOnce: run start account=$accountKeyId step=$it") }
+        return when (step) {
+            null -> {
+                migrationLog("MigrationDriveOnce: no migration in progress — nothing to do.")
+                DriveOnceResult.Terminal
+            }
+            MigrationAdvanceStep.Complete -> {
+                handleCompleteStep(sdk, accountKeyId) { completeRun(accountKeyId) }
+            }
+
+            is MigrationAdvanceStep.Rebuild -> {
+                rebuildRun(sdk, accountKeyId, step.transferId)
+                DriveOnceResult.Terminal
+            }
+
+            MigrationAdvanceStep.Replan -> {
+                replanRun(sdk, accountKeyId)
+                DriveOnceResult.Terminal
+            }
+
+            is MigrationAdvanceStep.Prove -> {
+                syncRun(sdk, accountKeyId, allowForcedBroadcastWindow)
+            }
+
+            MigrationAdvanceStep.Reevaluate -> {
+                syncRun(sdk, accountKeyId, allowForcedBroadcastWindow)
+            }
+
+            is MigrationAdvanceStep.Broadcast -> {
+                broadcastRun(sdk, accountKeyId, step.transferId, allowForcedBroadcastWindow)
+            }
+
+            MigrationAdvanceStep.Waiting -> {
+                waitingRun(sdk, accountKeyId)
+            }
+
+            is MigrationAdvanceStep.PausedForNetworkUpgrade -> {
+                waitingRun(sdk, accountKeyId)
+            }
+
+            is MigrationAdvanceStep.InterruptedByNetworkUpgrade -> {
+                interruptedRun(sdk, accountKeyId, step.activationHeight)
+                DriveOnceResult.Terminal
+            }
         }
     }
 
@@ -178,11 +193,18 @@ class MigrationDriveOnce(
             return null
         }
         try {
-            return block()
+            return if (isResetPending()) null else block()
         } finally {
             DRIVE_LOCK.unlock()
         }
     }
+
+    internal fun isResetPending(): Boolean = ResetProgressStore.hasPendingMarker(applicationContext)
+
+    internal suspend fun <T> withIdleDrive(block: suspend () -> T): T? =
+        DRIVE_LOCK.withLock { if (isResetPending()) null else block() }
+
+    internal suspend fun awaitIdle() = DRIVE_LOCK.withLock { Unit }
 
     /**
      * The engine answers `nextStep` at the SCANNED tip, which can lag wall clock by hours in a
@@ -507,7 +529,7 @@ class MigrationDriveOnce(
                 // Single post-send engine read for every decision below (review L5).
                 val postStates = sdk.getMigrationTransferStates()
                 val anyUnsent = postStates?.transfers?.any { !it.isSent } == true
-                if (anyUnsent) {
+                val followUp = if (anyUnsent) {
                     // Prep fast-track: whole ready prep batches go back-to-back — no send spacing
                     // between preparations (one logical tree, in-pool, nothing to de-correlate).
                     // CROSSINGS take the opposite rule: never two sends closer than the privacy
@@ -549,6 +571,15 @@ class MigrationDriveOnce(
                     migrationLog("MigrationDriveOnce: all transfers sent — completion sweep armed.")
                     DriveOnceResult.ReArmed(delay)
                 }
+                // The successful native result and its next wake survive an auxiliary preference failure.
+                try {
+                    if (pendingMigrationTorFailureStorageProvider.get(accountKeyId)) {
+                        pendingMigrationTorFailureStorageProvider.store(accountKeyId, false)
+                    }
+                } catch (_: IOException) {
+                    migrationLog("MigrationDriveOnce: could not clear the completed Tor retry marker.")
+                }
+                followUp
             }
 
             is TransferResult.NetworkError -> {

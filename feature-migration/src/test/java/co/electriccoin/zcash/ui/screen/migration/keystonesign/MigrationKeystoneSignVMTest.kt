@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.migration.keystonesign
 
+import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.MigrationSchedule
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
@@ -15,14 +16,19 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
-import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.screen.migration.keystonescan.MigrationKeystoneScanArgs
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -33,6 +39,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.reflect.KClass
 import kotlin.test.AfterTest
@@ -485,6 +492,84 @@ class MigrationKeystoneSignVMTest {
         }
 
     @Test
+    fun rejectingDuringNativePreparationStopsTheNextSdkOperation() = runTest {
+        val admitted = CompletableDeferred<Unit>()
+        val finishPreparation = CompletableDeferred<Unit>()
+        val sdk = fakeSdk()
+        coEvery { sdk.createUnsignedPreparationPczts(any()) } coAnswers {
+            withContext(NonCancellable) {
+                admitted.complete(Unit)
+                finishPreparation.await()
+                emptyList()
+            }
+        }
+        val schedule = schedule()
+        val pendingSchedule = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule) }
+        val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val router = FakeNavigationRouter()
+        val vm = vm(sdk, pendingSchedule, pendingPczts, router)
+        val collectJob = launch { vm.state.collect {} }
+        admitted.await()
+        advanceUntilIdle()
+
+        assertNotNull(vm.state.value).onBack()
+        finishPreparation.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { sdk.createUnsignedTransferPczts(any()) }
+        assertNull(pendingSchedule.peek(testAccountKeyId))
+        assertNull(pendingPczts.get(testAccountKeyId))
+        assertNull(vm.failureSheet.value)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun clearingTheViewModelDuringNativePreparationStopsTheNextSdkOperation() = runTest {
+        val admitted = CompletableDeferred<Unit>()
+        val finishPreparation = CompletableDeferred<Unit>()
+        val sdk = fakeSdk()
+        coEvery { sdk.createUnsignedPreparationPczts(any()) } coAnswers {
+            admitted.complete(Unit)
+            finishPreparation.await()
+            emptyList()
+        }
+        val schedule = schedule()
+        val pendingSchedule = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule) }
+        val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val vm = vm(sdk, pendingSchedule, pendingPczts, FakeNavigationRouter())
+        admitted.await()
+
+        vm.viewModelScope.cancel()
+        finishPreparation.complete(Unit)
+        advanceUntilIdle()
+
+        coVerify(exactly = 0) { sdk.createUnsignedTransferPczts(any()) }
+        assertTrue(pendingSchedule.peek(testAccountKeyId) === schedule)
+        assertNull(pendingPczts.get(testAccountKeyId))
+    }
+
+    @Test
+    fun oldQrActionsLeaveTheReplacementRoundAndRouteUntouched() = runTest {
+        val pendingSchedule = PendingMigrationScheduleRepositoryImpl().apply { set(testAccountKeyId, schedule()) }
+        val pendingPczts = PendingKeystoneMigrationPcztsRepositoryImpl()
+        val router = FakeNavigationRouter()
+        val vm = vm(fakeSdk(), pendingSchedule, pendingPczts, router)
+        val collectJob = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        val displayed = assertNotNull(vm.state.value)
+        val replacement = schedule().copy(proposalHandle = 99)
+        pendingSchedule.set(testAccountKeyId, replacement)
+
+        displayed.positiveButton.onClick()
+        displayed.onBack()
+
+        assertTrue(pendingSchedule.peek(testAccountKeyId) === replacement)
+        assertEquals(0, router.backCount)
+        assertTrue(router.forwardedRoutes.isEmpty())
+        collectJob.cancel()
+    }
+
+    @Test
     fun negativeButtonClickAlsoCallsOnReject() =
         runTest {
             val sdk = fakeSdk()
@@ -636,10 +721,7 @@ class MigrationKeystoneSignVMTest {
                 MigrationKeystoneSignVM(
                     args = MigrationKeystoneSignArgs(mode = MigrationMode.AUTOMATIC),
                     getSelectedWalletAccount = testGetSelectedWalletAccount,
-                    getOrchardMigrationSdk =
-                        mockk {
-                            coEvery { this@mockk() } throws IllegalStateException("no wallet available")
-                        },
+                    migrationWrites = migrationWrites { error("no wallet available") },
                     pendingSchedule = pendingSchedule,
                     pendingKeystonePczts = pendingPczts,
                     navigationRouter = router,
@@ -690,14 +772,22 @@ class MigrationKeystoneSignVMTest {
     ) = MigrationKeystoneSignVM(
         args = MigrationKeystoneSignArgs(mode = mode),
         getSelectedWalletAccount = testGetSelectedWalletAccount,
-        getOrchardMigrationSdk =
-            mockk<GetOrchardMigrationSdkUseCase> {
-                coEvery { this@mockk() } returns sdk
-            },
+        migrationWrites = migrationWrites { sdk },
         pendingSchedule = pendingSchedule,
         pendingKeystonePczts = pendingPczts,
         navigationRouter = router,
     )
+
+    private fun migrationWrites(loadSdk: () -> OrchardMigrationSdk): MigrationWalletWrites = mockk {
+        val owner = MigrationWriteOwner(testAccountKeyId, 0, 0)
+        every { captureSelected() } returns owner
+        every { currentAccount(owner) } returns mockk(relaxed = true)
+        coEvery { mutate<Triple<List<String>, Int, Int>>(owner, any()) } coAnswers {
+            withContext(NonCancellable) {
+                secondArg<suspend (OrchardMigrationSdk) -> Triple<List<String>, Int, Int>>().invoke(loadSdk())
+            }
+        }
+    }
 
     private class FakeNavigationRouter : NavigationRouter {
         val forwardedRoutes = mutableListOf<Any>()

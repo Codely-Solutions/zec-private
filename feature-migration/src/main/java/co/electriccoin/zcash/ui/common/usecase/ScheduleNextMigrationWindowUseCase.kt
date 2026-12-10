@@ -19,10 +19,14 @@ class ScheduleNextMigrationWindowUseCase(
     private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
 ) {
     suspend operator fun invoke() {
-        val next = getMigrationSnapshot()?.nextPending ?: return
         val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+        schedule(accountKeyId) { true }
+    }
+
+    internal suspend fun schedule(accountKeyId: String, canSchedule: () -> Boolean) {
+        val next = getMigrationSnapshot(accountKeyId)?.nextPending ?: return
         val delay = delayUntil(next.scheduledAt.epochSeconds)
-        migrationScheduler.schedule(accountKeyId, delay)
+        if (canSchedule()) migrationScheduler.schedule(accountKeyId, delay)
     }
 
     private fun delayUntil(epochSeconds: Long): Duration {

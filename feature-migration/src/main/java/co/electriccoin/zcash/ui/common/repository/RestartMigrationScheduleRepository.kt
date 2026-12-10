@@ -1,7 +1,9 @@
 package co.electriccoin.zcash.ui.common.repository
 
 import cash.z.ecc.android.sdk.MigrationSchedule
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 
 /**
  * Transient, in-memory handoff of the [MigrationSchedule] returned by
@@ -34,15 +36,22 @@ interface RestartMigrationScheduleRepository {
     fun consume(accountKeyId: String): MigrationSchedule?
 }
 
-class RestartMigrationScheduleRepositoryImpl : RestartMigrationScheduleRepository {
-    private val pending = MutableStateFlow<Pair<String, MigrationSchedule>?>(null)
+class RestartMigrationScheduleRepositoryImpl(
+    private val writes: WalletWriteAccess,
+) : RestartMigrationScheduleRepository {
+    private data class Pending(val accountKeyId: String, val walletGeneration: Long, val schedule: MigrationSchedule)
+
+    private val pending = MutableStateFlow<Pending?>(null)
 
     override fun set(accountKeyId: String, schedule: MigrationSchedule) {
-        pending.value = accountKeyId to schedule
+        val generation = writes.token()
+        if (writes.permits(generation)) pending.value = Pending(accountKeyId, generation, schedule)
     }
 
     override fun consume(accountKeyId: String): MigrationSchedule? {
-        val current = pending.value.also { pending.value = null } ?: return null
-        return if (current.first == accountKeyId) current.second else null
+        val current = pending.getAndUpdate { null } ?: return null
+        return current.schedule.takeIf {
+            current.accountKeyId == accountKeyId && writes.permits(current.walletGeneration)
+        }
     }
 }

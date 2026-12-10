@@ -1,12 +1,13 @@
 package co.electriccoin.zcash.ui.screen.deletewallet
 
-import cash.z.ecc.android.sdk.CloseableSynchronizer
-import cash.z.ecc.android.sdk.WalletCoordinator
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.datasource.GiftWalletRestartRequiredException
 import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
-import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.SdkPreferencesRestartRequiredException
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
@@ -15,15 +16,20 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 import co.electriccoin.zcash.ui.common.repository.GiftCardRepository
 import co.electriccoin.zcash.ui.common.repository.HomeMessageCacheRepository
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
+import co.electriccoin.zcash.ui.common.usecase.DeleteLegacySharedExportsUseCase
+import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.internal.closeQuietly
 import kotlin.time.Duration.Companion.seconds
 
 class ResetZashiUseCase(
-    private val walletCoordinator: WalletCoordinator,
-    private val synchronizerProvider: SynchronizerProvider,
+    private val resetWalletSdkData: ResetWalletSdkDataUseCase,
     private val standardPreferenceProvider: StandardPreferenceProvider,
     private val encryptedPreferenceProvider: EncryptedPreferenceProvider,
     private val homeMessageCacheRepository: HomeMessageCacheRepository,
@@ -32,26 +38,104 @@ class ResetZashiUseCase(
     private val metadataRepository: MetadataRepository,
     private val migrationAppHooks: MigrationAppHooks,
     private val giftCardRepository: GiftCardRepository,
+    private val progressStore: ResetProgressStore,
+    private val deleteSharedQRImages: DeleteSharedQRImagesUseCase,
+    private val deleteLegacySharedExports: DeleteLegacySharedExportsUseCase,
+    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
+    private val walletTransport: WalletTransportAccess = WalletTransportAccess(progressStore),
 ) {
-    @Suppress("TooGenericExceptionCaught", "ThrowsCount")
-    suspend operator fun invoke(keepFiles: Boolean) {
+    private val resetMutex = Mutex()
+    private val running = MutableStateFlow(false)
+    private val pendingFailure = MutableStateFlow<PendingResetFailure?>(null)
+    val isRunning = running.asStateFlow()
+    val isPending = progressStore.isPending
+    internal val failedAttempt = pendingFailure.asStateFlow()
+
+    internal fun dismissFailure(failure: PendingResetFailure) = pendingFailure.compareAndSet(failure, null)
+
+    @Suppress("TooGenericExceptionCaught", "ReturnCount")
+    suspend operator fun invoke(
+        keepFiles: Boolean,
+        permitsNewReset: () -> Boolean = { true },
+        awaitConfirmationHost: suspend () -> Boolean = { true },
+    ) {
+        if (!permitsNewReset()) return
+        if (!resetMutex.tryLock()) return
+        running.value = true
+        pendingFailure.value = null
         try {
-            requestBiometrics()
-            // Migration workers are self-rechaining OneTimeWork — a wallet wipe that leaves them
-            // scheduled produces zombie retries against a wallet that no longer exists (Milan,
-            // 2026-07-30). Cancel while the accounts are still resolvable.
-            migrationAppHooks.cancelMigrationWork()
-            giftCardRepository.closeAllSessions()
-            deleteLocalFiles(keepFiles)
-            closeSynchronizer()
-            clearSDK()
-            clearSharedPrefs()
-            clearInMemoryData()
+            val stage = runCatchingRecoverable { progressStore.getStage() }
+                .onFailure(::reportPendingFailure)
+                .getOrThrow()
+            if (stage == null) {
+                if (!permitsNewReset()) return
+                requestBiometrics()
+                if (!awaitConfirmationHost()) return
+            }
+
+            // The pending screen can replace the initiating screen. Finish each confirmed attempt
+            // even if that transition cancels the first view model.
+            withContext(NonCancellable) {
+                if (!permitsNewReset()) return@withContext
+                runCatchingRecoverable {
+                    progressStore.store(stage ?: if (keepFiles) ResetStage.ERASE_SDK else ResetStage.DELETE_LOCAL_FILES)
+                    prepareReset(keepFiles, stage)
+                    if (stage != ResetStage.CLEAR_PREFERENCES) {
+                        progressStore.suppressSdkInput()
+                        resetWalletSdkData()
+                    }
+                    progressStore.store(ResetStage.CLEAR_PREFERENCES)
+                    clearSharedPrefs()
+                    resetWalletSdkData.confirmSdkPreferencesAfterClear()
+                    check(encryptedPreferenceProvider.purgeQuarantine()) {
+                        "Could not remove encrypted preference quarantine"
+                    }
+                    homeMessageCacheRepository.reset()
+                    progressStore.store(null)
+                    walletWriteAccess.finishReset()
+                }.onFailure(::reportPendingFailure).getOrThrow()
+            }
         } catch (_: BiometricsFailureException) {
-            // do nothing
+            // Wait for another confirmation.
         } catch (_: BiometricsCancelledException) {
-            // do nothing
+            // Wait for another confirmation.
+        } finally {
+            if (!progressStore.isPending.value) giftCardRepository.resumeSessions()
+            running.value = false
+            resetMutex.unlock()
         }
+    }
+
+    internal class PendingResetFailure(val requiresRestart: Boolean)
+
+    private fun reportPendingFailure(cause: Throwable) {
+        if (isPending.value) {
+            pendingFailure.value = PendingResetFailure(
+                requiresRestart = cause is GiftWalletRestartRequiredException ||
+                    cause is SdkPreferencesRestartRequiredException,
+            )
+        }
+    }
+
+    private suspend fun prepareReset(keepFiles: Boolean, stage: ResetStage?) {
+        val prepared = withTimeoutOrNull(PREPARE_RESET_TIMEOUT) {
+            walletWriteAccess.beginReset()
+            if (stage != ResetStage.CLEAR_PREFERENCES) migrationAppHooks.cancelMigrationWork()
+            giftCardRepository.quiesceForWalletReset()
+            walletTransport.drainForReset()
+            deleteSharedQRImages.deleteViewingKeyImages()
+            deleteLegacySharedExports()
+            if (stage == ResetStage.DELETE_LOCAL_FILES || (stage == null && !keepFiles)) {
+                addressBookRepository.delete()
+                metadataRepository.delete()
+                progressStore.store(ResetStage.ERASE_SDK)
+            } else {
+                // A device-wide legacy book has no evidence that binds it to the next wallet.
+                addressBookRepository.quarantineUnboundLegacyContacts()
+            }
+            true
+        }
+        check(prepared == true) { "Timed out preparing wallet reset" }
     }
 
     private suspend fun requestBiometrics() {
@@ -66,40 +150,12 @@ class ResetZashiUseCase(
         )
     }
 
-    /**
-     * Waits for a synchronizer to close, bounded by [CLOSE_SYNCHRONIZER_TIMEOUT]. A latched seed
-     * mismatch ([WalletCoordinator.isSeedMismatch]) keeps [SynchronizerProvider.getSynchronizer]'s
-     * underlying flow null forever, which would otherwise hang this step indefinitely after
-     * [deleteLocalFiles] already ran. When no synchronizer materializes in time, this is a no-op —
-     * [clearSDK]'s lockout-aware erase still handles teardown of any lingering SDK state.
-     */
-    private suspend fun closeSynchronizer() {
-        withTimeoutOrNull(CLOSE_SYNCHRONIZER_TIMEOUT) { synchronizerProvider.getSynchronizer() }
-            ?.let { (it as CloseableSynchronizer).closeQuietly() }
-    }
-
-    private fun deleteLocalFiles(keepFiles: Boolean) {
-        if (!keepFiles) {
-            addressBookRepository.delete()
-            metadataRepository.delete()
-        }
-    }
-
-    private suspend fun clearSDK() {
-        walletCoordinator.deleteSdkDataFlow().first()
-    }
-
     private suspend fun clearSharedPrefs() {
-        standardPreferenceProvider().clearPreferences()
-        encryptedPreferenceProvider().clearPreferences()
-        encryptedPreferenceProvider.purgeQuarantine()
-    }
-
-    private fun clearInMemoryData() {
-        homeMessageCacheRepository.reset()
+        check(encryptedPreferenceProvider.clearForWalletReset()) { "Could not clear encrypted wallet preferences" }
+        check(standardPreferenceProvider().clearPreferences()) { "Could not clear wallet settings" }
     }
 
     companion object {
-        private val CLOSE_SYNCHRONIZER_TIMEOUT = 5.seconds
+        private val PREPARE_RESET_TIMEOUT = 30.seconds
     }
 }

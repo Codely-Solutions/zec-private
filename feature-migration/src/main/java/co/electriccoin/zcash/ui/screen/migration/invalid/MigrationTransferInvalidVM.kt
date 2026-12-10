@@ -15,13 +15,13 @@ import co.electriccoin.zcash.ui.common.model.migration.toMigrationRangeText
 import co.electriccoin.zcash.ui.common.model.migration.toUiKind
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.stateIn
-import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewArgs
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
@@ -32,7 +32,7 @@ import kotlin.time.Clock
 
 class MigrationTransferInvalidVM(
     private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
-    private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
+    private val writes: MigrationWalletWrites,
     private val getMigrationSnapshot: GetMigrationSnapshotUseCase,
     private val restartMigrationScheduleRepository: RestartMigrationScheduleRepository,
     private val navigationRouter: NavigationRouter,
@@ -47,21 +47,26 @@ class MigrationTransferInvalidVM(
     // snapshot is read alongside it (same load pass) so affectedTransferIndices() correlates by
     // the transfer's stable engine id.
     private data class RecoveryInfo(
+        val owner: MigrationWriteOwner?,
         val reason: AttentionReason?,
         val snapshot: LiveMigrationSnapshot?
     )
 
-    private val recoveryInfo = MutableStateFlow(RecoveryInfo(null, null))
+    private val recoveryInfo = MutableStateFlow(RecoveryInfo(null, null, null))
 
     init {
         loadLce.execute {
-            val sdk = getOrchardMigrationSdk()
+            val owner = writes.captureSelected() ?: return@execute
+            val sdk = getOrchardMigrationSdk(owner.accountKey) ?: return@execute
             // getMigrationStateUnreconciled(), not getMigrationState(): this screen only reads,
             // never mutates (2026-08-07 read/write-separation design), and RequiresAttention's
             // reason doesn't depend on the mark-mined promotion pass — this screen is only
             // reachable after the state was already observed as RequiresAttention elsewhere.
             val reason = (sdk.getMigrationStateUnreconciled() as? MigrationState.RequiresAttention)?.reason
-            recoveryInfo.value = RecoveryInfo(reason, getMigrationSnapshot())
+            val snapshot = getMigrationSnapshot(owner.accountKey)
+            if (writes.currentAccount(owner) != null) {
+                recoveryInfo.value = RecoveryInfo(owner, reason, snapshot)
+            }
         }
     }
 
@@ -96,22 +101,33 @@ class MigrationTransferInvalidVM(
             totalCount = total,
             remainingCount = affectedIndices.size.takeIf { it > 0 } ?: (total - completed),
             invalidRange = stringRes(rangeText),
-            onContinue = ::onContinue,
+            onContinue = { onContinue(info) },
             onBack = ::onBack,
         )
     }
 
-    private fun onContinue() =
+    private fun onContinue(info: RecoveryInfo) =
         restartLce.execute {
-            val sdk = getOrchardMigrationSdk()
+            val owner = info.owner ?: return@execute
+            val reason = info.reason ?: return@execute
+            if (info !== recoveryInfo.value) return@execute
+            val outcome = writes.mutate(owner, prepare = { sdk ->
+                val currentReason = (sdk.getMigrationStateUnreconciled() as? MigrationState.RequiresAttention)?.reason
+                Unit.takeIf { reason == currentReason }
+            }) { sdk, _ ->
+                val restarted = sdk.restartCurrentMigrationStep()
+                if (restarted is MigrationRestartOutcome.Replanned && writes.currentAccount(owner) != null) {
+                    restartMigrationScheduleRepository.set(owner.accountKey, restarted.schedule)
+                }
+                restarted
+            } ?: return@execute
+            if (writes.currentAccount(owner) == null) return@execute
             // restartCurrentMigrationStep()'s own doc requires its returned schedule to go through the
             // normal user confirmation flow rather than being discarded — hand it to MigrationReviewVM
             // instead of letting it independently re-propose (see RestartMigrationScheduleRepository's
             // doc for why this is a separate slot from the Keystone sign/scan hand-off).
-            when (val outcome = sdk.restartCurrentMigrationStep()) {
+            when (outcome) {
                 is MigrationRestartOutcome.Replanned -> {
-                    val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-                    restartMigrationScheduleRepository.set(accountKeyId, outcome.schedule)
                     navigationRouter.replace(MigrationReviewArgs(MigrationMode.AUTOMATIC))
                 }
 

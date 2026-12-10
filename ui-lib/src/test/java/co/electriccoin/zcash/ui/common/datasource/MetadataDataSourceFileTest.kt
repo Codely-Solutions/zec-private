@@ -56,7 +56,8 @@ class MetadataDataSourceFileTest {
             context =
                 mockk<Context> {
                     every { filesDir } returns this@MetadataDataSourceFileTest.filesDir
-                }
+                },
+            directorySync = {},
         )
     private val metadataProvider =
         MetadataProviderImpl(
@@ -132,7 +133,7 @@ class MetadataDataSourceFileTest {
             File(metadataDir, "$canonicalName.tmp").writeText("partial")
             File(metadataDir, "unrelated").writeText("other")
 
-            dataSource.delete(key)
+            dataSource.delete()
             runCurrent()
 
             assertEquals(listOf("unrelated"), fileNames())

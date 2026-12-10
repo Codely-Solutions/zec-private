@@ -2,4 +2,7 @@
 <resources>
     <string name="wallet_initialization_failed">Wallet setup could not finish. Try again to continue the same setup.</string>
     <string name="wallet_initialization_retry">Try again</string>
+    <string name="wallet_initialization_continue">Continue wallet setup</string>
+    <string name="wallet_store_unavailable_title">Wallet could not open</string>
+    <string name="wallet_store_unavailable_message">The stored wallet could not be read. Try again or contact support.</string>
 </resources>

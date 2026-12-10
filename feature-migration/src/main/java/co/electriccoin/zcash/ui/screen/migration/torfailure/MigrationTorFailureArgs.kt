@@ -13,6 +13,7 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.Spacer
 import co.electriccoin.zcash.ui.design.component.ZashiButton
@@ -39,7 +39,9 @@ import co.electriccoin.zcash.ui.design.theme.typography.ZashiTypography
 import co.electriccoin.zcash.ui.design.util.getValue
 import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlinx.serialization.Serializable
-import org.koin.androidx.compose.koinViewModel
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.NavigationCommand
+import org.koin.compose.koinInject
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 @Serializable
@@ -47,10 +49,11 @@ data object MigrationTorFailureArgs
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MigrationTorFailureScreen() {
-    val vm = koinViewModel<MigrationTorFailureVM>()
-    val state by vm.state.collectAsStateWithLifecycle()
-    MigrationTorFailureView(state)
+fun MigrationTorFailureScreen(sourceEntryId: String) {
+    val router = koinInject<NavigationRouter>()
+    LaunchedEffect(sourceEntryId) {
+        router.custom { entry -> NavigationCommand.Back.takeIf { entry?.id == sourceEntryId } }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -3,8 +3,15 @@ package co.electriccoin.zcash.ui
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import co.electriccoin.zcash.ui.common.compose.LocalActivity
 import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
@@ -22,6 +29,12 @@ import co.electriccoin.zcash.ui.design.animation.ScreenAnimation.popEnterTransit
 import co.electriccoin.zcash.ui.design.animation.ScreenAnimation.popExitTransition
 import co.electriccoin.zcash.ui.design.util.LocalNavController
 import co.electriccoin.zcash.ui.screen.warning.viewmodel.StorageCheckViewModel
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
+import co.electriccoin.zcash.ui.screen.deletewallet.ResumeWalletReset
+import co.electriccoin.zcash.ui.screen.deletewallet.UnavailableWalletRecovery
+import co.electriccoin.zcash.ui.screen.home.HomeArgs
+import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
@@ -39,7 +52,27 @@ fun RootNavGraph(
     secretState: SecretState,
     walletViewModel: WalletViewModel,
     storageCheckViewModel: StorageCheckViewModel = koinViewModel(),
+    hasAppAccess: () -> Boolean,
 ) {
+    val reset = koinInject<ResetProgressStore>()
+    val isResetPending by reset.isPending.collectAsStateWithLifecycle()
+    when {
+        isResetPending -> ResumeWalletReset { hasAppAccess() && reset.isPending.value }
+        secretState == SecretState.UNAVAILABLE -> UnavailableWalletRecovery(walletViewModel, reset, hasAppAccess)
+        secretState != SecretState.LOADING -> WalletNavHost(
+            secretState, walletViewModel, storageCheckViewModel, hasAppAccess
+        )
+    }
+}
+
+@Composable
+private fun WalletNavHost(
+    secretState: SecretState,
+    walletViewModel: WalletViewModel,
+    storageCheckViewModel: StorageCheckViewModel,
+    hasAppAccess: () -> Boolean,
+) {
+    val currentAccess = rememberUpdatedState(hasAppAccess)
     val keyboardManager = LocalKeyboardManager.current
     val navigationRouter = koinInject<NavigationRouter>()
     val applicationStateProvider = koinInject<ApplicationStateProvider>()
@@ -50,7 +83,7 @@ fun RootNavGraph(
     val navigateToRedeemGiftCard = koinInject<NavigateToRedeemGiftCardUseCase>()
     val navController = LocalNavController.current
     val activity = LocalActivity.current
-    val navigator: Navigator =
+    val navigator =
         remember(
             activity,
             navController,
@@ -71,6 +104,7 @@ fun RootNavGraph(
 
     LaunchedEffect(navigationRouter) {
         navigationRouter.observePipeline().collect {
+            if (!currentAccess.value()) return@collect
             when (it) {
                 is CustomNavigationCommand -> navigator.executeCommand(it)
                 is NavigationCommand -> navigator.executeCommand(it)
@@ -90,7 +124,8 @@ fun RootNavGraph(
         this.onboardingNavGraph(
             activity = activity,
             navigationRouter = navigationRouter,
-            walletViewModel = walletViewModel
+            walletViewModel = walletViewModel,
+            hasAppAccess = { currentAccess.value() },
         )
 
         this.walletNavGraph(
@@ -102,32 +137,12 @@ fun RootNavGraph(
     }
 
     LaunchedEffect(secretState, navController) {
-        if (secretState == SecretState.READY &&
-            navController.currentDestination?.parent?.route != MainAppGraph::class.qualifiedName
-        ) {
-            keyboardManager.close()
-            navController.navigate(MainAppGraph) {
-                popUpTo(OnboardingGraph) {
-                    inclusive = true
-                }
-            }
-            // Same pattern as MainActivity.handleMigrationIntent — Home always lands on the
-            // back stack first, then we redirect on top of it if a migration transfer needs
-            // attention. isSyncBlocked() (fed into the synchronizer directly) already stopped
-            // sync regardless of whether this redirect lands — this is routing only.
-            migrationAppHooks.checkRecovery()
-        } else if (
-            secretState == SecretState.NONE &&
-            navController.currentDestination?.parent?.route != OnboardingGraph::class.qualifiedName
-        ) {
-            keyboardManager.close()
-            navController.navigate(OnboardingGraph) {
-                popUpTo(MainAppGraph) {
-                    inclusive = true
-                }
-            }
-        }
+        if (!currentAccess.value()) return@LaunchedEffect
+        navController.showWalletRoot(secretState) { keyboardManager.close() }
     }
+
+    ObserveForegroundMigration(secretState, migrationAppHooks, navigator, currentAccess.value)
+    ObserveExternalPaymentScan(secretState, navigator, currentAccess.value)
 
     LaunchedEffect(secretState, navController) {
         if (secretState != SecretState.READY) return@LaunchedEffect
@@ -135,7 +150,76 @@ fun RootNavGraph(
             it.destination.parent?.route == MainAppGraph::class.qualifiedName
         }
         giftCardLinkStore.isInAppScanRequested.filter { it }.collect {
-            navigateToRedeemGiftCard.openRequestedInAppScan()
+            if (currentAccess.value()) navigateToRedeemGiftCard.openRequestedInAppScan()
+        }
+    }
+}
+
+@Composable
+private fun ObserveExternalPaymentScan(
+    secretState: SecretState,
+    navigator: NavigatorImpl,
+    hasAppAccess: () -> Boolean,
+) {
+    val requests = koinInject<ExternalPaymentScanRequest>()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val navController = LocalNavController.current
+    val currentAccess = rememberUpdatedState(hasAppAccess)
+    LaunchedEffect(secretState, lifecycle, navController, navigator, requests) {
+        val target = if (secretState == SecretState.READY) MainAppGraph::class else OnboardingGraph::class
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            combine(requests.changes, navController.currentBackStackEntryFlow) { _, _ -> Unit }.collect {
+                val canPresent = {
+                    currentAccess.value() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        navController.currentDestination?.parent?.route == target.qualifiedName &&
+                        (secretState != SecretState.INCOMPLETE || navController.hasInterruptedSetupRoot())
+                }
+                requests.present(canPresent) { command, allowed ->
+                    navController.currentDestination?.hasRoute<ThirdPartyScan>() == true ||
+                        navigator.executeWhen(command, allowed)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ObserveForegroundMigration(
+    secretState: SecretState,
+    hooks: MigrationAppHooks,
+    navigator: NavigatorImpl,
+    hasAppAccess: () -> Boolean,
+) {
+    val navController = LocalNavController.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val currentAccess = rememberUpdatedState(hasAppAccess)
+    LaunchedEffect(secretState, navController, lifecycle, navigator, hooks) {
+        if (secretState != SecretState.READY) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val home = navController.currentBackStackEntryFlow.first {
+                it.destination.hasRoute<HomeArgs>()
+            }
+            val accessAtStart = currentAccess.value
+            hooks.checkRecovery(
+                canPresent = {
+                    accessAtStart() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                        navController.currentBackStackEntry === home
+                },
+                navigate = navigator::executeWhen,
+            )
+        }
+    }
+    LaunchedEffect(secretState, navController, lifecycle, navigator, hooks) {
+        if (secretState != SecretState.READY) return@LaunchedEffect
+        val canPresent = {
+            currentAccess.value() && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                navController.currentDestination?.parent?.route == MainAppGraph::class.qualifiedName
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            navController.currentBackStackEntryFlow.first {
+                it.destination.parent?.route == MainAppGraph::class.qualifiedName
+            }
+            hooks.notificationChanges.collect { hooks.presentNotification(canPresent, navigator::executeWhen) }
         }
     }
 }

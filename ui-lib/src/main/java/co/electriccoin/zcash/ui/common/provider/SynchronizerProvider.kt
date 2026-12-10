@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -50,6 +51,8 @@ interface SynchronizerProvider {
 
     suspend fun getVotingWalletDbPath(): String
 
+    fun isCurrentSynchronizer(engine: Synchronizer): Boolean = synchronizer.value === engine
+
     fun resetSynchronizer()
 }
 
@@ -62,6 +65,7 @@ class SynchronizerProviderImpl(
     // crashes startup with a StackOverflowError (caught on-emulator 2026-07-28). Resolved at
     // first hook fire instead, when the graph is fully built.
     private val migrationSyncedHook: Lazy<MigrationSyncedHook>,
+    private val walletProvisioning: WalletProvisioning,
 ) : SynchronizerProvider {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
@@ -100,14 +104,27 @@ class SynchronizerProviderImpl(
             )
 
     init {
+        scope.launch(Dispatchers.IO) {
+            synchronizer.flatMapLatest { engine ->
+                engine?.accountsFlow?.filterNotNull()?.map { engine to it } ?: emptyFlow()
+            }.collectLatest { (engine, accounts) ->
+                runCatchingRecoverable {
+                    walletProvisioning.confirm(engine, accounts, walletCoordinator.keySource) {
+                        walletCoordinator.synchronizer.value === engine
+                    }
+                }.onFailure { Twig.warn { "Wallet provisioning confirmation is still pending" } }
+            }
+        }
         scope.launch {
             synchronizer
-                .flatMapLatest { s -> s?.status ?: emptyFlow() }
+                .flatMapLatest { engine -> engine?.status?.map { engine to it } ?: emptyFlow() }
                 .distinctUntilChanged()
-                .collect { status ->
-                    if (status == Synchronizer.Status.SYNCED) {
-                        runCatching { migrationSyncedHook.value.onSynced() }
-                            .onFailure { Twig.warn { "MIGRATION_DIAG foreground SYNCED hook: ${it.message}" } }
+                .collect { (engine, status) ->
+                    if (status == Synchronizer.Status.SYNCED && walletCoordinator.synchronizer.value === engine) {
+                        runCatching {
+                            migrationSyncedHook.value.onSynced { walletCoordinator.synchronizer.value === engine }
+                        }
+                            .onFailure { Twig.warn { "Migration sync hook failed (${it.javaClass.simpleName})" } }
                     }
                 }
         }
@@ -131,6 +148,8 @@ class SynchronizerProviderImpl(
 
     override suspend fun getVotingWalletDbPath(): String =
         getSynchronizer().getWalletDbPathForVoting()
+
+    override fun isCurrentSynchronizer(engine: Synchronizer) = walletCoordinator.synchronizer.value === engine
 
     override fun resetSynchronizer() {
         walletCoordinator.resetSynchronizer()

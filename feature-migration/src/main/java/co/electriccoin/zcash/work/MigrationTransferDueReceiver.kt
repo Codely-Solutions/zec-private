@@ -18,8 +18,7 @@ import org.koin.core.component.inject
  * opens the app, which re-kicks the worker; the worker's own next run start cancels the
  * notification again.
  *
- * Deliberately does the absolute minimum: two SharedPreferences reads — no network, no wallet DB,
- * no Synchronizer — so it can run under the exact conditions that killed the worker.
+ * Reads the durable Reset marker and the worker heartbeat without using the network or wallet database.
  */
 class MigrationTransferDueReceiver :
     BroadcastReceiver(),
@@ -33,23 +32,32 @@ class MigrationTransferDueReceiver :
             return
         }
 
+        val wakeId = intent.getStringExtra(MigrationDueAlarmScheduler.EXTRA_WAKE_ID)
+        MigrationScheduler.whileWalletWorkAvailable(context) {
+            if (wakeId == MigrationWorkerHeartbeat.wakeId(context, accountKeyId)) {
+                notifyIfLate(context, accountKeyId)
+            }
+        }
+    }
+
+    private fun notifyIfLate(context: Context, accountKeyId: String) {
         val expectedRunAt = MigrationWorkerHeartbeat.nextWakeAt(context, accountKeyId)
         val lastRunAt = MigrationWorkerHeartbeat.lastRunAt(context, accountKeyId)
-        if (expectedRunAt == null) {
-            migrationLog("MigrationStepDueReceiver: no expected run recorded — no-op.")
-            return
+        val lateMarginMs = MigrationScheduler.WORKER_LATE_MARGIN.inWholeMilliseconds
+        when {
+            expectedRunAt == null -> migrationLog("MigrationStepDueReceiver: no expected run recorded — no-op.")
+            System.currentTimeMillis() - expectedRunAt < lateMarginMs -> Unit
+            lastRunAt != null && lastRunAt >= expectedRunAt - RUN_TOLERANCE_MILLIS -> {
+                migrationLog("MigrationStepDueReceiver: worker ran on time ($lastRunAt, expected=$expectedRunAt).")
+            }
+            else -> {
+                migrationLog(
+                    "MigrationStepDueReceiver: worker MISSED its run (expected=$expectedRunAt, " +
+                        "lastRunAt=$lastRunAt) — raising the step-due fallback notification."
+                )
+                migrationNotifier.notifyMigrationStepDue(accountKeyId)
+            }
         }
-        if (lastRunAt != null && lastRunAt >= expectedRunAt - RUN_TOLERANCE_MILLIS) {
-            migrationLog(
-                "MigrationStepDueReceiver: worker ran on time (lastRunAt=$lastRunAt, expected=$expectedRunAt) — no-op."
-            )
-            return
-        }
-        migrationLog(
-            "MigrationStepDueReceiver: worker MISSED its run (expected=$expectedRunAt, " +
-                "lastRunAt=$lastRunAt) — raising the step-due fallback notification."
-        )
-        migrationNotifier.notifyMigrationStepDue(accountKeyId)
     }
 
     private companion object {

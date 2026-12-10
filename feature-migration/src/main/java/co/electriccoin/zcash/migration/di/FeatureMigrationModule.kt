@@ -48,6 +48,8 @@ import co.electriccoin.zcash.ui.common.usecase.MigrationHomeMessageSourceImpl
 import co.electriccoin.zcash.ui.common.usecase.ObserveMigrationLiveReadoutUseCase
 import co.electriccoin.zcash.ui.common.usecase.OnMigrationSyncCompletedUseCase
 import co.electriccoin.zcash.ui.common.usecase.RestartMigrationUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.RetryMigrationTorUseCase
 import co.electriccoin.zcash.ui.common.usecase.ScheduleNextMigrationWindowUseCase
 import co.electriccoin.zcash.ui.screen.migration.battery.MigrationBatteryVM
 import co.electriccoin.zcash.ui.screen.migration.complete.MigrationCompleteVM
@@ -60,6 +62,7 @@ import co.electriccoin.zcash.ui.screen.migration.lockexplainer.MigrationLockExpl
 import co.electriccoin.zcash.ui.screen.migration.notification.MigrationNotificationVM
 import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyVM
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressVM
+import co.electriccoin.zcash.ui.screen.migration.progress.MigrationTorRecovery
 import co.electriccoin.zcash.ui.screen.migration.restart.MigrationRestartVM
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewVM
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledVM
@@ -73,6 +76,7 @@ import co.electriccoin.zcash.work.MigrationLiveDriverImpl
 import co.electriccoin.zcash.work.MigrationScheduler
 import org.koin.core.module.dsl.factoryOf
 import org.koin.core.module.dsl.singleOf
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import org.koin.core.module.dsl.viewModelOf
 import org.koin.dsl.bind
 import org.koin.dsl.module
@@ -130,18 +134,17 @@ val featureMigrationModule =
         factoryOf(::LockOrchardBalanceUseCase)
         factoryOf(::GetMigrationPrivacyOrReviewDestinationUseCase)
         factoryOf(::GetMigrationGateInfoUseCase)
-        // Explicit factory: the defaulted isWorkerActive lambda must use its Kotlin default —
-        // factoryOf resolves ALL constructor params via Koin and dies on the Function1
-        // (NoDefinitionFoundException at startup, caught on-emulator 2026-07-28).
-        factory {
+        // Reset and foreground recovery share one drain. The explicit binding keeps the default worker adapters.
+        single {
             CheckMigrationRecoveryUseCase(
                 getOrchardMigrationSdk = get(),
                 persistableWalletProvider = get(),
-                navigationRouter = get(),
                 pendingMigrationTorFailureStorageProvider = get(),
                 accountDataSource = get(),
                 context = get(),
                 migrationLiveDriver = get(),
+                migrationTor = get(),
+                resetPending = get<ResetProgressStore>().isPending,
             )
         }
         factoryOf(::FinalizeMigrationScheduleUseCase)
@@ -149,10 +152,13 @@ val featureMigrationModule =
         factoryOf(::ScheduleNextMigrationWindowUseCase)
         factoryOf(::OnMigrationSyncCompletedUseCase)
         factoryOf(::RestartMigrationUseCase)
+        factoryOf(::MigrationWalletWrites)
+        factoryOf(::RetryMigrationTorUseCase)
 
         // View models
         viewModelOf(::MigrationSetupVM)
         viewModelOf(::MigrationHowItWorksVM)
+        factoryOf(::MigrationTorRecovery)
         viewModelOf(::MigrationProgressVM)
         viewModelOf(::MigrationReviewVM)
         viewModelOf(::MigrationKeystoneSignVM)

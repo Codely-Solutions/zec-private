@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.MigrationSchedule
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.Synchronizer
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.model.migration.estimatedSecondsBetweenHeights
@@ -9,6 +11,14 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationScheduler
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -60,37 +70,64 @@ class FinalizeMigrationScheduleUseCase(
         mode: MigrationMode,
         startLiveDriverImmediately: Boolean = true,
     ) {
-        // Measured block rate — the 75s constant grossly overestimates on the bursty testnet,
-        // scheduling the first worker run far past the real due heights.
         val sdk = getOrchardMigrationSdk()
-        val secondsPerBlock = sdk.estimatedSecondsPerBlock()
         val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-        logCommittedBoundaries()
+        finalizeCommittedSchedule(sched, sdk, accountKeyId, awaitAnchorEngine(), startLiveDriverImmediately) { true }
+    }
+
+    /** Wait outside the migration write locks, so Reset can proceed while a new engine prepares. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    internal suspend fun awaitAnchorEngine(): Synchronizer = checkNotNull(withTimeoutOrNull(ANCHOR_ENGINE_WAIT) {
+        synchronizerProvider.synchronizer.flatMapLatest { engine ->
+            if (engine == null) emptyFlow() else engine.status.filter { it in ANCHOR_ENGINE_STATES }.map { engine }
+        }.first(synchronizerProvider::isCurrentSynchronizer)
+    }) { "Waiting for the wallet connection before scheduling the migration" }
+
+    internal fun requireRunningAnchorEngine(engine: Synchronizer) {
+        requireAnchorEngine(engine)
+        // Both pinned synchronizers expose their continuously updated status as a StateFlow.
+        val status = (engine.status as? StateFlow<Synchronizer.Status>)?.value
+        check(status in ANCHOR_ENGINE_STATES) { "Wait for the wallet connection to resume migration" }
+    }
+
+    private fun requireAnchorEngine(engine: Synchronizer) {
+        check(synchronizerProvider.isCurrentSynchronizer(engine)) { "The migration wallet connection changed" }
+    }
+
+    internal suspend fun finalizeCommittedSchedule(
+        sched: MigrationSchedule,
+        sdk: OrchardMigrationSdk,
+        accountKeyId: String,
+        engine: Synchronizer,
+        startLiveDriverImmediately: Boolean,
+        ownsPlan: () -> Boolean,
+    ) {
+        // Establish the new anchor floor before a worker starts processing the first transfer.
+        check(ownsPlan()) { "The migration wallet changed" }
+        requireAnchorEngine(engine)
+        check(engine.restartSyncSession()) { "The migration wallet connection did not restart" }
+        migrationLog("FinalizeMigrationSchedule: restarted the sync session for anchor retention.")
+        // The measured block rate keeps the first worker near the scheduled height.
+        val secondsPerBlock = sdk.estimatedSecondsPerBlock()
+        logCommittedBoundaries(sdk)
         val tipHeight =
             sched.transfers.minOfOrNull { it.anchorHeight }
                 ?: (sched.preparations.minOfOrNull { it.broadcastHeight } ?: 0L)
-        migrationScheduler.schedule(
-            accountKeyId,
-            delayUntilFirstStep(
-                sched = sched,
-                secondsPerBlock = secondsPerBlock,
-                tipHeight = tipHeight,
-                nu7ActivationHeight = sdk.nu7ActivationHeight,
-                rateHeight = rateReferenceHeight(sdk.estimatedChainTip(), tipHeight),
-            )
+        val delay = delayUntilFirstStep(
+            sched = sched,
+            secondsPerBlock = secondsPerBlock,
+            tipHeight = tipHeight,
+            nu7ActivationHeight = sdk.nu7ActivationHeight,
+            rateHeight = rateReferenceHeight(sdk.estimatedChainTip(), tipHeight),
         )
-        // The engine's anchor-retention floor is session-scoped and was computed BEFORE this plan
-        // existed — restart the sync session now, before the chain crosses the plan's first
-        // boundary, or that boundary's checkpoint is never created and its transfer can never be
-        // proved (see Synchronizer.restartSyncSession; observed live as a permanent
-        // AnchorNotFound on the plan's first bucket).
-        val restarted = synchronizerProvider.getSynchronizerOrNull()?.restartSyncSession() ?: false
-        migrationLog("FinalizeMigrationSchedule: sync-session restart for anchor retention — restarted=$restarted")
+        check(ownsPlan()) { "The migration wallet changed" }
+        requireAnchorEngine(engine)
+        migrationScheduler.scheduleAndAwait(accountKeyId, delay)
         // Must come AFTER the sync-session restart above, never before: starting the live driver
         // first risks it entering syncRun (syncToTip) concurrently with the anchor-retention
         // restart, the exact mechanism that exists to prevent a permanent AnchorNotFound on the
         // plan's first bucket.
-        if (startLiveDriverImmediately) {
+        if (startLiveDriverImmediately && ownsPlan() && synchronizerProvider.isCurrentSynchronizer(engine)) {
             migrationLiveDriver.startIfNotRunning(accountKeyId)
         } else {
             migrationLog(
@@ -113,8 +150,8 @@ class FinalizeMigrationScheduleUseCase(
      * index — ZIP 318 shuffles the two orderings apart). Best-effort: a failed/absent read logs a
      * single warning and is otherwise silent, never blocking the commit's scheduling/navigation.
      */
-    private suspend fun logCommittedBoundaries() {
-        val states = runCatching { getOrchardMigrationSdk().getMigrationTransferStates() }.getOrNull()
+    private suspend fun logCommittedBoundaries(sdk: OrchardMigrationSdk) {
+        val states = runCatching { sdk.getMigrationTransferStates() }.getOrNull()
         if (states == null) {
             migrationLog("committedPlan(app): no live transfer states available post-commit")
             return
@@ -171,5 +208,11 @@ class FinalizeMigrationScheduleUseCase(
         val remaining =
             estimatedSecondsBetweenHeights(tipHeight, earliest, secondsPerBlock, nu7ActivationHeight, rateHeight)
         return if (remaining <= 0) 0.seconds else remaining.seconds
+    }
+
+    companion object {
+        private val ANCHOR_ENGINE_WAIT = 5.seconds
+        // The SDK also reports DISCONNECTED after terminal setup failure.
+        private val ANCHOR_ENGINE_STATES = setOf(Synchronizer.Status.SYNCING, Synchronizer.Status.SYNCED)
     }
 }

@@ -5,6 +5,7 @@ import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretFixture
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -90,7 +91,7 @@ class ValidateSwapABContactAddressUseCaseTest {
         every { addressBookRepository.contacts } returns contacts
         assertEquals(ContactAddressValidationResult.Invalid, validate(legacy.address, btc))
         assertEquals(listOf(legacy), contacts.value)
-        verify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-        verify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
+        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
     }
 }

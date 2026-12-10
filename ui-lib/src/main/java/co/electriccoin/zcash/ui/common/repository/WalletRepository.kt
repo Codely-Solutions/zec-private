@@ -3,7 +3,6 @@ package co.electriccoin.zcash.ui.common.repository
 import android.app.Application
 import androidx.annotation.RestrictTo
 import androidx.annotation.VisibleForTesting
-import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.WalletInitMode
 import cash.z.ecc.android.sdk.model.BlockHeight
 import cash.z.ecc.android.sdk.model.FastestServersResult
@@ -13,22 +12,28 @@ import cash.z.ecc.android.sdk.model.ZcashNetwork
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import cash.z.ecc.sdk.type.fromResources
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
-import co.electriccoin.zcash.crash.android.GlobalCrashReporter
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 import co.electriccoin.zcash.ui.common.model.FastestServersState
 import co.electriccoin.zcash.ui.common.model.OnboardingState
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
+import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
 import co.electriccoin.zcash.ui.common.provider.IsIronwoodAnnouncementShownStorageProvider
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
-import co.electriccoin.zcash.ui.common.provider.SdkEncryptedPreferenceRecoveryProvider
+import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailability
+import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailabilityRead
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.provider.hasInactiveSdkWalletData
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletBackupFlagStorageProvider
 import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
 import co.electriccoin.zcash.ui.common.viewmodel.SecretState
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
+import co.electriccoin.zcash.ui.preference.observeStoredOnboardingState
+import co.electriccoin.zcash.ui.preference.readStoredOnboardingState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -42,8 +47,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
@@ -69,6 +74,7 @@ interface WalletRepository {
     val walletRestoringState: StateFlow<WalletRestoringState>
 
     fun createNewWallet()
+    fun continueWalletSetup() = Unit
 
     suspend fun markIronwoodAnnouncementShown()
 
@@ -81,6 +87,10 @@ interface WalletRepository {
     suspend fun updateWalletEndpoint(endpoint: LightWalletEndpoint)
 
     fun init()
+
+    fun canResetUnavailableWallet(): Boolean = false
+
+    suspend fun retryWalletRead(canRetry: () -> Boolean) = Unit
 
     fun refreshFastestServers()
 }
@@ -98,7 +108,9 @@ class WalletRepositoryImpl(
     private val walletRestoringStateProvider: WalletRestoringStateProvider,
     private val walletBackupFlagStorageProvider: WalletBackupFlagStorageProvider,
     private val isIronwoodAnnouncementShownStorageProvider: IsIronwoodAnnouncementShownStorageProvider,
-    private val sdkEncryptedPreferenceRecoveryProvider: SdkEncryptedPreferenceRecoveryProvider,
+    private val resetProgressStore: ResetProgressStore,
+    private val walletWriteAccess: WalletWriteAccess,
+    private val addressBookStorageProvider: AddressBookStorageProvider,
 ) : WalletRepository {
     /**
      * Scope the repository's `stateIn`-shared flows run on. Captured by those flows at
@@ -108,18 +120,18 @@ class WalletRepositoryImpl(
     @VisibleForTesting
     internal val sharingScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    /**
-     * Serializes the startup self-heal ([init]) against wallet creation and restore, so the erase
-     * in [resetOnboardingIfWalletMissing] can never interleave with a wallet those paths are in
-     * the middle of storing.
-     */
+    // Serializes startup repair and initialization against their original wallet.
     private val walletMutation = Mutex()
 
     private val initialization = MutableStateFlow(WalletInitializationState.IDLE)
+    private val recordWrittenBySetup = MutableStateFlow<Long?>(null)
+    private val onboardingBeforeCommit = MutableStateFlow<Pair<Long, OnboardingState>?>(null)
     override val walletInitialization = initialization.asStateFlow()
 
     // Keep the accepted operation across failures, including failures after the wallet was stored.
     private var acceptedInitialization: (suspend (PersistableWallet?) -> Unit)? = null
+    private var acceptedSetupVersion: Long? = null
+    private var acceptedContinue = false
 
     /**
      * Scope the repository's fire-and-forget jobs run on. A test seam: unit tests replace it
@@ -131,55 +143,65 @@ class WalletRepositoryImpl(
 
     private val refreshFastestServersRequest = MutableSharedFlow<Unit>()
 
-    private val onboardingState =
-        flow {
-            emitAll(
-                StandardPreferenceKeys.ONBOARDING_STATE.observe(standardPreferenceProvider()).map { persistedNumber ->
-                    OnboardingState.fromNumber(persistedNumber)
-                }
-            )
-        }
-
-    /**
-     * The encrypted wallet store is only awaited when [onboardingState] already claims a wallet
-     * exists; a fresh install with the flag at its default has nothing to read there, so its
-     * splash screen must not wait on the Keystore for [persistableWalletProvider]'s flow to first
-     * emit.
-     */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val onboardingWithWallet: Flow<Pair<OnboardingState, Boolean>> =
-        onboardingState.flatMapLatest { state ->
-            if (state == OnboardingState.READY) {
-                persistableWalletProvider.persistableWallet.map { state to (it != null) }
-            } else {
-                flowOf(state to false)
-            }
-        }
+    private val onboardingState = combine(
+        persistableWalletProvider.readGeneration, walletWriteAccess.resetCompletions, ::Pair,
+    ).flatMapLatest { (generation, completedReset) ->
+        flow { emitAll(standardPreferenceProvider().observeStoredOnboardingState()) }
+            .map { Result.success(it) }
+            .catch { failure ->
+                if (failure !is Exception || failure is CancellationException) throw failure
+                emit(Result.failure(failure))
+            }.map { Triple(generation, completedReset, it) }
+    }
 
-    /**
-     * READY additionally requires a stored wallet ([resolveSecretState]), because the plain
-     * onboarding flag and the encrypted wallet store can diverge when the encrypted store is
-     * recreated after provable corruption (MOB-1836). This flow never catches: a transient
-     * Keystore failure surfacing here is left to crash the sharing coroutine, the same terminal
-     * outcome the app already reaches today via [co.electriccoin.zcash.ui.common.provider.SynchronizerProvider]
-     * collecting the same underlying store, rather than misrouting an intact-but-unreadable store
-     * to onboarding.
-     */
+    private val onboardingWithWallet = combine(
+        onboardingState, persistableWalletProvider.availabilityRead, onboardingBeforeCommit,
+        walletWriteAccess.resetCompletions, walletWriteAccess.setupVersion,
+    ) { (generation, observedReset, state), read, pending, completedReset, setupVersion ->
+        val onboarding = pending?.takeIf { it.first == setupVersion }?.second ?: state.getOrNull()
+        val canRepairMetadata = state.isSuccess && read.availability == StoredWalletAvailability.PRESENT
+        val currentRead = persistableWalletProvider.readGeneration.value
+        val observedWallet = read.generation ?: currentRead
+        val availability = when {
+            generation != currentRead || observedWallet != currentRead || observedReset != completedReset ->
+                StoredWalletAvailability.CHECKING
+            onboarding == null ->
+                if (canRepairMetadata) StoredWalletAvailability.PRESENT else StoredWalletAvailability.UNAVAILABLE
+            read.availability == StoredWalletAvailability.ABSENT && hasWalletWithoutRecord(onboarding) ->
+                StoredWalletAvailability.UNAVAILABLE
+            else -> read.availability
+        }
+        (onboarding ?: OnboardingState.NEEDS_WARN) to StoredWalletAvailabilityRead(generation, availability)
+    }.stateIn(
+            sharingScope,
+            SharingStarted.Eagerly,
+            OnboardingState.NONE to StoredWalletAvailabilityRead(null, StoredWalletAvailability.CHECKING),
+        )
+
     override val secretState: StateFlow<SecretState> =
         combine(
             configurationRepository.configurationFlow,
-            onboardingWithWallet
-        ) { config, (onboardingState, hasWallet) ->
-            resolveSecretState(
-                isConfigurationLoaded = config != null,
-                onboardingState = onboardingState,
-                hasWallet = hasWallet
-            )
+            onboardingWithWallet,
+            recordWrittenBySetup,
+            walletWriteAccess.setupVersion,
+        ) { config, (onboarding, read), recordOwner, setupVersion ->
+            when (read.availability) {
+                StoredWalletAvailability.CHECKING -> SecretState.LOADING
+                StoredWalletAvailability.UNAVAILABLE -> SecretState.UNAVAILABLE
+                else -> resolveSecretState(
+                    isConfigurationLoaded = config != null,
+                    onboardingState = onboarding,
+                    hasWallet = read.availability == StoredWalletAvailability.PRESENT,
+                    storedByCurrentSetup = recordOwner == setupVersion,
+                )
+            }
         }.stateIn(
             scope = sharingScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            initialValue = SecretState.LOADING
+            initialValue = SecretState.LOADING,
         )
+
 
     override val isIronwoodAnnouncementShown: StateFlow<Boolean?> =
         isIronwoodAnnouncementShownStorageProvider
@@ -252,91 +274,72 @@ class WalletRepositoryImpl(
             )
 
     @Suppress("TooGenericExceptionCaught")
+    override fun canResetUnavailableWallet(): Boolean {
+        val (_, read) = onboardingWithWallet.value
+        return read.availability == StoredWalletAvailability.UNAVAILABLE &&
+            read.generation == persistableWalletProvider.readGeneration.value && !resetProgressStore.isPending.value
+    }
+
+    override suspend fun retryWalletRead(canRetry: () -> Boolean) {
+        val restarted = walletWriteAccess.withWalletReadRetry(walletWriteAccess.token()) {
+            if (!canRetry()) return@withWalletReadRetry false
+            persistableWalletProvider.retryRead()
+            true
+        }
+        if (restarted == true) init()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
     override fun init() {
         scope.launch {
             try {
                 walletMutation.withLock {
+                    if (resetProgressStore.isPending.value) return@withLock
+                    val version = persistableWalletProvider.writeVersion
                     val wallet = persistableWalletProvider.getPersistableWallet()
-                    val onboarding = onboardingState.first()
-                    migrateDecommissionedEndpointIfNeeded(wallet)
-                    resetOnboardingIfWalletMissing(wallet = wallet, onboardingState = onboarding)
+                    if (!resetProgressStore.isPending.value) migrateDecommissionedEndpointIfNeeded(wallet, version)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                Twig.error(e) { "Startup wallet consistency checks failed; will retry on next launch" }
+                Twig.error { "Startup wallet consistency check failed: ${e.javaClass.simpleName}" }
             }
         }
     }
 
-    private suspend fun migrateDecommissionedEndpointIfNeeded(wallet: PersistableWallet?) {
+    private suspend fun migrateDecommissionedEndpointIfNeeded(wallet: PersistableWallet?, version: Long) {
         if (wallet == null) return
         if (wallet.endpoint.host in lightWalletEndpointProvider.getDecommissionedHosts()) {
-            persistWalletInternal(wallet.copy(endpoint = lightWalletEndpointProvider.getDefaultEndpoint()))
+            persistableWalletProvider.storeIfCurrent(
+                wallet, wallet.copy(endpoint = lightWalletEndpointProvider.getDefaultEndpoint()), version,
+            )
         }
     }
 
-    /**
-     * Self-heals a wallet-less READY state (MOB-1836): the onboarding flag and the encrypted
-     * wallet store live in separate preference files and can diverge when the encrypted store is
-     * recreated after provable corruption. The onboarding flag is written back to NONE first, so a
-     * Create/Restore the user completes while the SDK-store repair or the erase below is still
-     * running cannot be clobbered by this write landing afterwards. The SDK's own encrypted store
-     * is then repaired the same way (MOB-1836): it shares this app's Keystore master key but has
-     * no corruption recovery of its own. Finally, any stale SDK databases are erased directly,
-     * since no synchronizer exists yet at this point to route through the usual delete-and-restore
-     * paths.
-     *
-     * [wallet] and [onboardingState] are both read by [init] under [walletMutation], which
-     * [createNewWallet] and [restoreWallet] hold too, so neither can interleave with this. The
-     * wallet is nevertheless re-read immediately before the erase: that erase destroys databases
-     * for good, and a wallet stored outside those two paths while the SDK secret store was being
-     * repaired must not be erased under it.
-     *
-     * A failed erase is reported to [GlobalCrashReporter] as well as logged: "the erase failed and
-     * we carried on anyway" leaves exactly the half-reset state MOB-1836 was reported for, and a
-     * log line alone never reaches us from a user's device.
-     */
-    private suspend fun resetOnboardingIfWalletMissing(
-        wallet: PersistableWallet?,
-        onboardingState: OnboardingState
-    ) {
-        if (wallet != null || onboardingState != OnboardingState.READY) return
+    private fun hasWalletWithoutRecord(onboarding: OnboardingState): Boolean =
+        onboarding != OnboardingState.NONE || hasInactiveSdkWalletData(
+            application, ZcashNetwork.fromResources(application),
+        )
 
-        Twig.warn { "Onboarding state is READY but no wallet is stored; returning to onboarding" }
-        persistOnboardingStateInternal(OnboardingState.NONE)
-
-        runCatching { sdkEncryptedPreferenceRecoveryProvider.ensureReadable() }
-            .onFailure { Twig.error(it) { "Repairing the SDK secret store failed; continuing" } }
-
-        if (persistableWalletProvider.getPersistableWallet() != null) {
-            Twig.warn { "A wallet was stored while self-healing; keeping its data instead of erasing" }
-            return
-        }
-
-        runCatching { Synchronizer.erase(application, ZcashNetwork.fromResources(application)) }
-            .onFailure {
-                Twig.error(it) { "Erasing stale wallet data failed; continuing" }
-                GlobalCrashReporter.reportCaughtException(it)
-            }
-    }
 
     override suspend fun updateWalletEndpoint(endpoint: LightWalletEndpoint) {
+        val version = persistableWalletProvider.writeVersion
         val selectedWallet = persistableWalletProvider.getPersistableWallet() ?: return
         val selectedEndpoint = selectedWallet.endpoint
         if (selectedEndpoint == endpoint) return
-        persistWalletInternal(selectedWallet.copy(endpoint = endpoint))
+        persistableWalletProvider.storeIfCurrent(selectedWallet, selectedWallet.copy(endpoint = endpoint), version)
     }
 
     private suspend fun persistWalletInternal(persistableWallet: PersistableWallet) {
+        recordWrittenBySetup.value = walletWriteAccess.setupAdmissionVersion
         persistableWalletProvider.store(persistableWallet)
     }
 
     override fun createNewWallet() {
         var candidate: PersistableWallet? = null
         initializeWallet { stored ->
-            if (candidate == null && stored != null) {
-                finishExistingWalletInitialization(stored)
-                return@initializeWallet
-            }
+            requireMatchingSetup(stored, candidate)
+            addressBookStorageProvider.quarantineUnboundLegacyFile()
             val zcashNetwork = ZcashNetwork.fromResources(application)
             val newWallet =
                 candidate ?: PersistableWallet.new(
@@ -352,15 +355,30 @@ class WalletRepositoryImpl(
         }
     }
 
+    override fun continueWalletSetup() {
+        initializeWallet(continuing = true) { stored ->
+            if (stored == null) throw WalletSetupConflictException()
+            finishExistingWalletInitialization(stored)
+        }
+    }
+
     override suspend fun markIronwoodAnnouncementShown() {
         isIronwoodAnnouncementShownStorageProvider.store(true)
     }
 
     private suspend fun persistOnboardingStateInternal(onboardingState: OnboardingState) {
-        StandardPreferenceKeys.ONBOARDING_STATE.putValue(
-            preferenceProvider = standardPreferenceProvider(),
-            newValue = onboardingState.toNumber()
-        )
+        val version = walletWriteAccess.setupAdmissionVersion
+        checkNotNull(version)
+        val preferences = standardPreferenceProvider()
+        val previous = onboardingBeforeCommit.value?.takeIf { it.first == version }?.second
+            ?: preferences.readStoredOnboardingState() ?: OnboardingState.NEEDS_WARN
+        onboardingBeforeCommit.value = version to previous
+        walletWriteAccess.commitOnboarding {
+            check(preferences.putStringWithRollbackIfAllowed(
+                StandardPreferenceKeys.ONBOARDING_STATE.key, onboardingState.toNumber().toString(),
+            ) { walletWriteAccess.setupAdmissionVersion == version }) { "Wallet setup state was not committed" }
+        }
+        onboardingBeforeCommit.value = null
     }
 
     override fun refreshFastestServers() {
@@ -378,10 +396,8 @@ class WalletRepositoryImpl(
     ) {
         var candidate: PersistableWallet? = null
         initializeWallet { stored ->
-            if (candidate == null && stored != null) {
-                finishExistingWalletInitialization(stored)
-                return@initializeWallet
-            }
+            requireMatchingSetup(stored, candidate)
+            addressBookStorageProvider.quarantineUnboundLegacyFile()
             val restoredWallet =
                 candidate ?: PersistableWallet(
                     network = network,
@@ -400,34 +416,54 @@ class WalletRepositoryImpl(
     }
 
     private suspend fun finishExistingWalletInitialization(wallet: PersistableWallet) {
-        // A process can stop between the encrypted wallet write and onboarding metadata. Its seed already owns
-        // this setup. Resume conservatively as a restore and preserve the existing backup flag.
-        persistWalletInternal(wallet.copy(walletInitMode = WalletInitMode.RestoreWallet))
-        walletRestoringStateProvider.store(WalletRestoringState.RESTORING)
-        restoreTimestampDataSource.getOrCreate()
+        val setupMode = persistableWalletProvider.getSetupMode()
+        val mode = setupMode ?: WalletInitMode.RestoreWallet
+        recordWrittenBySetup.value = walletWriteAccess.setupAdmissionVersion
+        val birthday = if (mode == WalletInitMode.RestoreWallet) {
+            wallet.birthday ?: wallet.network.saplingActivationHeight
+        } else wallet.birthday
+        persistableWalletProvider.storeForRecovery(wallet.copy(walletInitMode = mode, birthday = birthday), setupMode)
+        if (mode == WalletInitMode.NewWallet) {
+            walletRestoringStateProvider.store(WalletRestoringState.INITIATING)
+        } else {
+            walletRestoringStateProvider.store(WalletRestoringState.RESTORING)
+            if (setupMode == WalletInitMode.RestoreWallet) walletBackupFlagStorageProvider.store(true)
+            restoreTimestampDataSource.getOrCreate()
+        }
         persistOnboardingStateInternal(OnboardingState.READY)
     }
 
     @Suppress("TooGenericExceptionCaught")
-    private fun initializeWallet(operation: suspend (PersistableWallet?) -> Unit) {
+    private fun initializeWallet(
+        continuing: Boolean = false,
+        operation: suspend (PersistableWallet?) -> Unit,
+    ) {
+        val setupVersion = walletWriteAccess.setupAdmissionVersion ?: return
         val previous = initialization.value
         if (previous == WalletInitializationState.RUNNING ||
             !initialization.compareAndSet(previous, WalletInitializationState.RUNNING)
         ) return
 
-        val accepted = acceptedInitialization ?: operation.also { acceptedInitialization = it }
+        val previousOperation = acceptedInitialization?.takeIf {
+            acceptedSetupVersion == setupVersion && acceptedContinue == continuing
+        }
+        val accepted = previousOperation ?: operation
+        acceptedInitialization = accepted
+        acceptedSetupVersion = setupVersion
+        acceptedContinue = continuing
         var failed = false
         scope.launch {
             try {
-                walletMutation.withLock {
-                    val stored = persistableWalletProvider.getPersistableWallet()
-                    if (onboardingState.first() != OnboardingState.READY || stored == null) {
-                        accepted(stored)
-                    }
-                    acceptedInitialization = null
+                walletWriteAccess.withWalletSetup(setupVersion) {
+                    walletMutation.withLock { runAcceptedSetup(continuing, accepted) }
                 }
+                acceptedInitialization = null
+                acceptedSetupVersion = null
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: WalletSetupConflictException) {
+                acceptedInitialization = null
+                acceptedSetupVersion = null
             } catch (_: Exception) {
                 // SDK/storage exceptions can contain sensitive material; expose only a generic failure.
                 Twig.error { "Wallet initialization failed; the accepted operation can be retried" }
@@ -439,7 +475,29 @@ class WalletRepositoryImpl(
                 if (failed || it != null) WalletInitializationState.FAILED else WalletInitializationState.IDLE
         }
     }
+
+    private suspend fun runAcceptedSetup(continuing: Boolean, accepted: suspend (PersistableWallet?) -> Unit) {
+        val stored = persistableWalletProvider.getPersistableWallet()
+        val onboarding = standardPreferenceProvider().readStoredOnboardingState()
+        val needsRecovery = if (onboarding == null) {
+            !continuing || stored == null
+        } else {
+            stored == null && hasWalletWithoutRecord(onboarding)
+        }
+        check(!resetProgressStore.isPending.value && !needsRecovery) { "Wallet recovery must finish before setup" }
+        val pendingReady = onboardingBeforeCommit.value?.first == walletWriteAccess.setupVersion.value
+        if (onboarding != OnboardingState.READY || stored == null || pendingReady) accepted(stored)
+    }
 }
+
+private fun PersistableWallet.hasSameSetupIdentity(other: PersistableWallet): Boolean =
+    this == other || (network == other.network && seedPhrase == other.seedPhrase && birthday == other.birthday)
+
+private fun requireMatchingSetup(stored: PersistableWallet?, accepted: PersistableWallet?) {
+    if (stored != null && accepted?.hasSameSetupIdentity(stored) != true) throw WalletSetupConflictException()
+}
+
+private class WalletSetupConflictException : IllegalStateException("Continue the stored wallet setup")
 
 enum class WalletInitializationState {
     IDLE,
@@ -452,19 +510,19 @@ enum class WalletInitializationState {
  * separate preference files and can diverge when the encrypted store is recreated after provable
  * corruption (MOB-1836).
  *
- * Every other [OnboardingState] resolves to [SecretState.NONE], a stored wallet notwithstanding.
- * [OnboardingState.NEEDS_WARN] and [OnboardingState.NEEDS_BACKUP] are ordinals of an earlier
- * onboarding flow that nothing writes any more — [WalletRepositoryImpl] only ever persists
- * [OnboardingState.NONE] or [OnboardingState.READY] — and both mean onboarding never ran to
- * completion, so routing a wallet found under them back to onboarding is the intended outcome.
+ * Setup can keep its original in-process grant after storing a wallet. A new grant over a partial
+ * record requires authentication, and a missing record from an earlier setup requires recovery.
  */
 internal fun resolveSecretState(
     isConfigurationLoaded: Boolean,
     onboardingState: OnboardingState,
     hasWallet: Boolean,
+    storedByCurrentSetup: Boolean = false,
 ): SecretState =
     when {
         !isConfigurationLoaded -> SecretState.LOADING
         onboardingState == OnboardingState.READY && hasWallet -> SecretState.READY
+        hasWallet -> if (storedByCurrentSetup) SecretState.SETTING_UP else SecretState.INCOMPLETE
+        onboardingState != OnboardingState.NONE -> SecretState.UNAVAILABLE
         else -> SecretState.NONE
     }

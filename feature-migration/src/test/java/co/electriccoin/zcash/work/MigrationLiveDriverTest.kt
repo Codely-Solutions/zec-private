@@ -3,26 +3,81 @@ package co.electriccoin.zcash.work
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationLiveDriverTest {
+    @Test
+    fun resetWaitsForTheEnteredDriveAndBlocksNewStarts() =
+        runTest {
+            var resetPending = false
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val driveOnce =
+                mockk<MigrationDriveOnce> {
+                    every { isResetPending() } answers { resetPending }
+                    coEvery { run(any(), any(), any(), any(), any()) } coAnswers {
+                        withContext(NonCancellable) {
+                            entered.complete(Unit)
+                            release.await()
+                        }
+                        DriveOnceResult.Terminal
+                    }
+                }
+            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+            val sdkLookups = mutableListOf<String>()
+            val driver =
+                MigrationLiveDriverImpl(
+                    migrationDriveOnce = driveOnce,
+                    getOrchardMigrationSdk = { account ->
+                        sdkLookups += account
+                        sdk
+                    },
+                    migrationTransferStateRepository = mockk(relaxed = true),
+                    scope = this,
+                )
+
+            driver.startIfNotRunning("first")
+            entered.await()
+            resetPending = true
+            val stopping = launch { driver.stopAll() }
+            try {
+                driver.startIfNotRunning("second")
+                runCurrent()
+                assertFalse(stopping.isCompleted)
+                assertTrue(sdkLookups.all { it == "first" })
+                coVerify(exactly = 1) { driveOnce.run(any(), any(), any(), any(), any()) }
+            } finally {
+                release.complete(Unit)
+            }
+            stopping.join()
+        }
+
     @Test
     fun `starting twice for the same account only ever runs one loop`() =
         runTest {
             var runCallCount = 0
             val driveOnce =
                 mockk<MigrationDriveOnce> {
-                    coEvery { run(any(), any(), any(), any()) } coAnswers {
+                    every { isResetPending() } returns false
+                    coEvery { run(any(), any(), any(), any(), any()) } coAnswers {
                         runCallCount++
                         DriveOnceResult.Terminal // stops the loop on the very first call
                     }
@@ -53,7 +108,8 @@ class MigrationLiveDriverTest {
             var runCallCount = 0
             val driveOnce =
                 mockk<MigrationDriveOnce> {
-                    coEvery { run(any(), any(), any(), any()) } coAnswers {
+                    every { isResetPending() } returns false
+                    coEvery { run(any(), any(), any(), any(), any()) } coAnswers {
                         runCallCount++
                         if (runCallCount < 3) DriveOnceResult.ReArmed(90.seconds) else DriveOnceResult.Terminal
                     }
@@ -83,7 +139,8 @@ class MigrationLiveDriverTest {
             var runCallCount = 0
             val driveOnce =
                 mockk<MigrationDriveOnce> {
-                    coEvery { run(any(), any(), any(), any()) } coAnswers {
+                    every { isResetPending() } returns false
+                    coEvery { run(any(), any(), any(), any(), any()) } coAnswers {
                         runCallCount++
                         // 0 seconds is exactly what nextWake's floorless privacy-gap term can
                         // return — the loop must not spin on this.
@@ -119,7 +176,8 @@ class MigrationLiveDriverTest {
             var runCallCount = 0
             val driveOnce =
                 mockk<MigrationDriveOnce> {
-                    coEvery { run(any(), any(), any(), any()) } coAnswers {
+                    every { isResetPending() } returns false
+                    coEvery { run(any(), any(), any(), any(), any()) } coAnswers {
                         runCallCount++
                         // A deliberate short constant (e.g. PREP_FAST_TRACK_REARM) opts out of the
                         // anti-spin floor — the loop must honor that and chain back-to-back.
@@ -158,7 +216,8 @@ class MigrationLiveDriverTest {
             var runCallCount = 0
             val driveOnce =
                 mockk<MigrationDriveOnce> {
-                    coEvery { run(any(), any(), any(), any()) } coAnswers {
+                    every { isResetPending() } returns false
+                    coEvery { run(any(), any(), any(), any(), any()) } coAnswers {
                         runCallCount++
                         if (runCallCount < 2) DriveOnceResult.LockBusy(5.seconds) else DriveOnceResult.Terminal
                     }
@@ -184,7 +243,8 @@ class MigrationLiveDriverTest {
             var runCallCount = 0
             val driveOnce =
                 mockk<MigrationDriveOnce> {
-                    coEvery { run(any(), any(), any(), any()) } coAnswers {
+                    every { isResetPending() } returns false
+                    coEvery { run(any(), any(), any(), any(), any()) } coAnswers {
                         runCallCount++
                         when (runCallCount) {
                             1 -> DriveOnceResult.LockBusy(5.seconds)
@@ -226,7 +286,8 @@ class MigrationLiveDriverTest {
             val callOrder = mutableListOf<String>()
             val driveOnce =
                 mockk<MigrationDriveOnce> {
-                    coEvery { run(any(), any(), any(), any()) } coAnswers {
+                    every { isResetPending() } returns false
+                    coEvery { run(any(), any(), any(), any(), any()) } coAnswers {
                         callOrder.add("run")
                         DriveOnceResult.Terminal
                     }
@@ -260,7 +321,8 @@ class MigrationLiveDriverTest {
             var runCallCount = 0
             val driveOnce =
                 mockk<MigrationDriveOnce> {
-                    coEvery { run(any(), any(), any(), any()) } coAnswers {
+                    every { isResetPending() } returns false
+                    coEvery { run(any(), any(), any(), any(), any()) } coAnswers {
                         runCallCount++
                         if (runCallCount < 3) DriveOnceResult.ReArmed(1.seconds) else DriveOnceResult.Terminal
                     }
@@ -297,7 +359,8 @@ class MigrationLiveDriverTest {
             var runCallCount = 0
             val driveOnce =
                 mockk<MigrationDriveOnce> {
-                    coEvery { run(any(), any(), any(), any()) } coAnswers {
+                    every { isResetPending() } returns false
+                    coEvery { run(any(), any(), any(), any(), any()) } coAnswers {
                         runCallCount++
                         // 250s is comfortably more than 4x the 60s staleness-refresh interval, and
                         // ends the loop right after — Terminal itself never triggers a periodic

@@ -689,6 +689,7 @@ class GiftCardDataSourceImplTest {
 
             coVerify(exactly = 1) { redeemer.close() }
             coVerify(exactly = 0) { replacementRedeemer.close() }
+            verify(exactly = 1) { GiftCardRedeemers.new(any(), any(), any(), any(), any(), any()) }
             verify(exactly = 1) { parsedCard.wipe() }
             assertFailsWith<GiftCardException.UnknownHandle> { dataSource.check(handle) }
         }

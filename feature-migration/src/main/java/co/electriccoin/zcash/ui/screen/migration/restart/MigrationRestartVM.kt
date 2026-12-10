@@ -108,8 +108,7 @@ class MigrationRestartVM(
     private fun onConfirmRestart() {
         confirmationDialogFlow.value = null
         restartLce.execute {
-            restartMigration()
-            navigationRouter.back()
+            if (restartMigration()) navigationRouter.back()
         }
     }
 }

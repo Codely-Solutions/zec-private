@@ -29,7 +29,7 @@ import kotlin.time.Duration
 class MigrationDueAlarmScheduler(
     private val context: Context
 ) {
-    fun schedule(accountKeyId: String, delay: Duration) {
+    fun schedule(accountKeyId: String, delay: Duration, wakeId: String) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
         if (alarmManager == null) {
             migrationLog("MigrationDueAlarmScheduler: AlarmManager unavailable — skipping.")
@@ -37,7 +37,7 @@ class MigrationDueAlarmScheduler(
         }
         val triggerAtMillis = System.currentTimeMillis() + delay.inWholeMilliseconds
         migrationLog("MigrationDueAlarmScheduler: arming ready-to-send alarm for $accountKeyId in $delay")
-        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent(accountKeyId))
+        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent(accountKeyId, wakeId))
     }
 
     fun cancel(accountKeyId: String) {
@@ -45,10 +45,11 @@ class MigrationDueAlarmScheduler(
         alarmManager.cancel(pendingIntent(accountKeyId))
     }
 
-    private fun pendingIntent(accountKeyId: String): PendingIntent {
+    private fun pendingIntent(accountKeyId: String, wakeId: String? = null): PendingIntent {
         val intent =
             Intent(context, MigrationTransferDueReceiver::class.java).apply {
                 putExtra(EXTRA_ACCOUNT_KEY_ID, accountKeyId)
+                wakeId?.let { putExtra(EXTRA_WAKE_ID, it) }
             }
         return PendingIntent.getBroadcast(
             context,
@@ -60,6 +61,7 @@ class MigrationDueAlarmScheduler(
 
     companion object {
         const val EXTRA_ACCOUNT_KEY_ID = "co.electriccoin.zcash.migration.account_key_id"
+        const val EXTRA_WAKE_ID = "co.electriccoin.zcash.migration.wake_id"
 
         // Per-account request code = base + accountIdOffset(...) (offset range 0..0xFFFF). Hex base,
         // same self-documenting scheme as MigrationNotifier's request-code bases (0x10_0000/0x20_0000),

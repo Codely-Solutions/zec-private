@@ -30,8 +30,10 @@ package co.electriccoin.zcash.di
 import android.content.Context
 import co.electriccoin.zcash.migration.di.featureMigrationModule
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.provider.ApplicationStateProvider
 import co.electriccoin.zcash.ui.common.provider.HasLockedOrchardDustStorageProvider
@@ -42,6 +44,7 @@ import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvid
 import co.electriccoin.zcash.ui.common.provider.MigrationUpgradeNoticeStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
@@ -77,6 +80,7 @@ import co.electriccoin.zcash.ui.screen.migration.lockexplainer.MigrationLockExpl
 import co.electriccoin.zcash.ui.screen.migration.notification.MigrationNotificationVM
 import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyArgs
 import co.electriccoin.zcash.ui.screen.migration.privacy.MigrationPrivacyVM
+import co.electriccoin.zcash.ui.screen.migration.progress.MigrationAccountProgressArgs
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressVM
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewArgs
 import co.electriccoin.zcash.ui.screen.migration.review.MigrationReviewVM
@@ -94,6 +98,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.koin.core.KoinApplication
+import org.koin.core.parameter.parametersOf
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import kotlin.test.AfterTest
@@ -134,6 +139,8 @@ class MigrationKoinGraphSmokeTest {
 
                 // NavigationRouter
                 single<NavigationRouter> { mockk(relaxed = true) }
+                single { AppAccessSession() }
+                single { WalletWriteAccess() }
 
                 // UseCases
                 factory { mockk<ErrorMapperUseCase>(relaxed = true) }
@@ -160,6 +167,7 @@ class MigrationKoinGraphSmokeTest {
                 single<BiometricRepository> { mockk(relaxed = true) }
 
                 // DataSources
+                single<AccountDataSource> { mockk(relaxed = true) }
                 single<ZashiSpendingKeyDataSource> { mockk(relaxed = true) }
                 single<ProposalDataSource> { mockk(relaxed = true) }
 
@@ -224,7 +232,7 @@ class MigrationKoinGraphSmokeTest {
      */
     @Test
     fun migrationProgressVM_resolvesFromKoin() {
-        koin.koin.get<MigrationProgressVM>()
+        koin.koin.get<MigrationProgressVM> { parametersOf(MigrationAccountProgressArgs()) }
     }
 
     @Test

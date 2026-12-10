@@ -18,6 +18,8 @@ import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepositoryImpl
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepositoryImpl
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.screen.migration.scheduled.MigrationScheduledArgs
 import io.mockk.coEvery
@@ -226,7 +228,15 @@ class MigrationKeystoneScanVMTest {
         router: FakeNavigationRouter,
     ) = MigrationKeystoneScanVM(
         args = MigrationKeystoneScanArgs(mode = MigrationMode.IMMEDIATE),
-        getOrchardMigrationSdk = mockk<GetOrchardMigrationSdkUseCase> { coEvery { this@mockk() } returns sdk },
+        getOrchardMigrationSdk = mockk<GetOrchardMigrationSdkUseCase> {
+            coEvery { fromHydratedAccounts(testAccountKeyId) } returns sdk
+        },
+        migrationWrites = mockk<MigrationWalletWrites> {
+            val owner = MigrationWriteOwner(testAccountKeyId, 0, 0)
+            every { captureSelected() } returns owner
+            every { currentAccount(owner) } returns mockk(relaxed = true)
+            coEvery { updateForOwner(owner, any()) } coAnswers { secondArg<suspend () -> Boolean>().invoke() }
+        },
         getSelectedWalletAccount = testGetSelectedWalletAccount,
         pendingSchedule = pendingSchedule,
         pendingKeystonePczts = pendingPczts,

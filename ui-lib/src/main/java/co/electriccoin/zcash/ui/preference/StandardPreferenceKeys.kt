@@ -1,9 +1,11 @@
 package co.electriccoin.zcash.ui.preference
 
+import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.BooleanPreferenceDefault
 import co.electriccoin.zcash.preference.model.entry.IntegerPreferenceDefault
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.common.model.OnboardingState
+import kotlinx.coroutines.flow.map
 
 object StandardPreferenceKeys {
     /**
@@ -32,3 +34,11 @@ object StandardPreferenceKeys {
             false
         )
 }
+
+internal suspend fun PreferenceProvider.readStoredOnboardingState(): OnboardingState? {
+    val raw = getString(StandardPreferenceKeys.ONBOARDING_STATE.key) ?: return OnboardingState.NONE
+    return raw.toIntOrNull()?.let { OnboardingState.entries.getOrNull(it) }
+}
+
+internal fun PreferenceProvider.observeStoredOnboardingState() =
+    observe(StandardPreferenceKeys.ONBOARDING_STATE.key).map { readStoredOnboardingState() }

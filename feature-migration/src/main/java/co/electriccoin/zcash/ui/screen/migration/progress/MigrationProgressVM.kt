@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import java.math.BigDecimal
 import java.math.MathContext
 import kotlin.time.Clock
@@ -43,13 +44,17 @@ import kotlin.time.Instant
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 class MigrationProgressVM(
+    private val owner: MigrationAccountProgressArgs,
     private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
     private val observeMigrationLiveReadout: ObserveMigrationLiveReadoutUseCase,
     private val navigationRouter: NavigationRouter,
     private val exchangeRateRepository: ExchangeRateRepository,
     private val errorStateMapper: ErrorMapperUseCase,
+    private val torRecovery: MigrationTorRecovery,
 ) : ViewModel() {
     private val sendLce = mutableLce<Unit>()
+
+    fun onResumed(resumed: Boolean) = torRecovery.onResumed(resumed)
 
     val state: StateFlow<LceState<MigrationProgressState>> =
         combine(
@@ -61,7 +66,9 @@ class MigrationProgressVM(
             // row labels, migrationProgressSubtitle) keeps refreshing without a separate ticker
             // element here.
             liveReadoutFlow(),
-        ) { rate, readout ->
+            torRecovery.pending,
+            torRecovery.foreground,
+        ) { rate, (accountKeyId, readout), torFailed, visit ->
             // Everything on this screen derives LIVE from the engine's persisted states — no plan
             // cache to diverge, and no app-side "overdue"/countdown: each row renders purely from
             // the engine's per-transaction status (decision with the product owner 2026-07-31). The measured
@@ -77,7 +84,10 @@ class MigrationProgressVM(
                     secondsPerBlock = secondsPerBlock,
                     nowEpochSeconds = Clock.System.now().epochSeconds,
                     nu7ActivationHeight = readout.nu7ActivationHeight,
-                )?.let { createState(it, rate) }
+                )?.let {
+                    val action = torRecovery.action(accountKeyId, liveStates.transfers, torFailed, visit, sendLce)
+                    createState(it, rate).copy(torRecovery = action)
+                }
         }.withLce(sendLce, errorStateMapper::mapToState)
             .stateIn(this)
 
@@ -92,10 +102,10 @@ class MigrationProgressVM(
     // instead of two near-identical private copies; see that use case's own kdoc for the full
     // rationale). This wrapper only resolves the account-scoped key each time the flow is
     // (re)collected.
-    private fun liveReadoutFlow(): Flow<MigrationLiveReadout?> =
+    private fun liveReadoutFlow(): Flow<Pair<String, MigrationLiveReadout?>> =
         flow {
-            val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-            emitAll(observeMigrationLiveReadout(accountKeyId))
+            val accountKeyId = owner.accountKeyId ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+            emitAll(observeMigrationLiveReadout(accountKeyId).map { accountKeyId to it })
         }
 
     fun navigateBack() = navigationRouter.back()

@@ -47,7 +47,7 @@ class MigrationRestartVMTest {
     @Test
     fun nextOpensConfirmationAndConfirmRunsUseCaseAndNavigatesBack() =
         runTest {
-            val restart = mockk<RestartMigrationUseCase>(relaxed = true)
+            val restart = mockk<RestartMigrationUseCase> { coEvery { this@mockk() } returns true }
             val router = mockk<NavigationRouter>(relaxed = true)
             val vm =
                 MigrationRestartVM(
@@ -84,6 +84,29 @@ class MigrationRestartVMTest {
             advanceUntilIdle()
             coVerify { restart.invoke() }
             verify { router.back() }
+        }
+
+    @Test
+    fun aRefusedRestartKeepsTheScreenOpen() =
+        runTest {
+            val restart = mockk<RestartMigrationUseCase> { coEvery { this@mockk() } returns false }
+            val router = mockk<NavigationRouter>(relaxed = true)
+            val vm =
+                MigrationRestartVM(
+                    restartMigration = restart,
+                    getMigrationSnapshot = fakeSnapshot(completed = 7, total = 11),
+                    getOrchardBalance = fakeBalance(Zatoshi(307_000_000)),
+                    navigationRouter = router,
+                    errorStateMapper = fakeErrorMapper(),
+                )
+
+            requireNotNull(vm.state.first { !it.isLoading }.content).nextButton.onClick()
+            val withDialog = vm.state.first { it.content?.confirmationDialog != null }
+            requireNotNull(withDialog.content?.confirmationDialog).primaryAction.onClick()
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) { restart() }
+            verify(exactly = 0) { router.back() }
         }
 
     private fun fakeSnapshot(
