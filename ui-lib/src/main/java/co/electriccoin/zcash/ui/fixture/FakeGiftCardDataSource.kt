@@ -75,6 +75,8 @@ class FakeGiftCardDataSource(
         closed += handle
     }
 
+    override suspend fun awaitPendingCloses() = Unit
+
     override suspend fun findStoredCardWallets(): List<StoredCardWallet> = storedWallets
 
     override suspend fun eraseCardWallet(wallet: StoredCardWallet) {

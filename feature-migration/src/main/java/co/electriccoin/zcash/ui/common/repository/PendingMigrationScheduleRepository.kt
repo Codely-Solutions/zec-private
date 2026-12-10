@@ -46,6 +46,8 @@ interface PendingMigrationScheduleRepository {
      */
     fun peek(accountKeyId: String): MigrationSchedule?
 
+    fun clearIfCurrent(accountKeyId: String, schedule: MigrationSchedule): Boolean
+
     fun clear()
 }
 
@@ -71,6 +73,11 @@ class PendingMigrationScheduleRepositoryImpl : PendingMigrationScheduleRepositor
     override fun peek(accountKeyId: String): MigrationSchedule? {
         val current = pending.value ?: return null
         return if (current.first == accountKeyId) current.second else null
+    }
+
+    override fun clearIfCurrent(accountKeyId: String, schedule: MigrationSchedule): Boolean {
+        val current = pending.value ?: return false
+        return current.first == accountKeyId && current.second === schedule && pending.compareAndSet(current, null)
     }
 
     override fun clear() {

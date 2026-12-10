@@ -3,10 +3,13 @@ package co.electriccoin.zcash.ui.screen.migration.review
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import cash.z.ecc.android.sdk.MigrationSchedule
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.ext.convertZatoshiToZec
 import cash.z.ecc.android.sdk.model.Proposal
+import cash.z.ecc.android.sdk.model.UnifiedSpendingKey
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationRouter
@@ -33,7 +36,6 @@ import co.electriccoin.zcash.ui.common.model.migration.rateReferenceHeight
 import co.electriccoin.zcash.ui.common.model.mutableLce
 import co.electriccoin.zcash.ui.common.model.requireSpendable
 import co.electriccoin.zcash.ui.common.model.stateIn
-import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
@@ -49,6 +51,8 @@ import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
@@ -87,6 +91,7 @@ class MigrationReviewVM(
     private val keystoneProposalRepository: KeystoneProposalRepository,
     private val submitProposal: SubmitProposalUseCase,
     private val synchronizerProvider: SynchronizerProvider,
+    private val migrationWrites: MigrationWalletWrites,
 ) : ViewModel() {
     // proposeImmediateMigration() now returns an ordinary send-max Proposal (bypassing the
     // migration engine entirely — see OrchardMigrationSdk's kdoc), which carries no amount or
@@ -134,6 +139,8 @@ class MigrationReviewVM(
     private val confirmLce = mutableLce<Unit>()
     private val isKeystoneAccount = getSelectedWalletAccount.observe().map { it is KeystoneAccount }
     private val failure = MutableStateFlow<TransferResult?>(null)
+    private var ownerOfAutomaticReview: MigrationWriteOwner? = null
+    private var committedSchedule: MigrationSchedule? = null
 
     init {
         proposeLce.execute {
@@ -142,6 +149,10 @@ class MigrationReviewVM(
             // now emits, so a slow Review load is attributable to a SPECIFIC call, and — via the
             // matching SDK-side lines — to either real mutex contention (queued behind a named
             // operation) or the Rust computation itself simply taking that long.
+            if (args.mode == MigrationMode.AUTOMATIC) {
+                getSelectedWalletAccount().requireSpendable()
+                ownerOfAutomaticReview = checkNotNull(migrationWrites.captureSelected()) { "Migration wallet changed" }
+            }
             val initStartMs = SystemClock.elapsedRealtime()
             migrationLog("MIGRATION_DIAG ReviewVM: propose start (mode=${args.mode})")
             val sdk = getOrchardMigrationSdk()
@@ -168,7 +179,9 @@ class MigrationReviewVM(
                         // doc: the two calls compute independent guesses over the same balance that
                         // aren't guaranteed to agree). Falls back to a fresh proposal for every
                         // ordinary, non-recovery entry into this screen.
-                        val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+                        val owner = checkNotNull(ownerOfAutomaticReview)
+                        checkNotNull(migrationWrites.currentAccount(owner)) { "Migration wallet changed" }
+                        val accountKeyId = owner.accountKey
                         val reused = restartMigrationScheduleRepository.consume(accountKeyId)
                         val schedule =
                             reused ?: run {
@@ -210,6 +223,7 @@ class MigrationReviewVM(
                             "MIGRATION_DIAG ReviewVM: estimatedSecondsPerBlock done in " +
                                 "${SystemClock.elapsedRealtime() - t0}ms"
                         )
+                        checkNotNull(migrationWrites.currentAccount(owner)) { "Migration wallet changed" }
                         logProposedPlan(schedule)
                         ReviewProposal.Automatic(schedule, keystoneRunCount)
                     }
@@ -367,6 +381,9 @@ class MigrationReviewVM(
 
     private fun onConfirmAutomatic(sched: MigrationSchedule) =
         confirmLce.execute {
+            val owner = checkNotNull(ownerOfAutomaticReview) { "Review a migration plan before confirming" }
+            val account = checkNotNull(migrationWrites.currentAccount(owner)) { "Migration wallet changed" }
+            account.requireSpendable()
             try {
                 biometricRepository.requestBiometrics(
                     request =
@@ -383,94 +400,100 @@ class MigrationReviewVM(
             } catch (_: BiometricsCancelledException) {
                 return@execute
             }
-            confirmAutomatic(sched)
+            confirmAutomatic(sched, owner)
         }
 
-    private suspend fun confirmAutomatic(sched: MigrationSchedule) {
-        if (getSelectedWalletAccount() is LedgerAccount) {
-            throw AccountOperationUnsupportedException.ledger()
-        }
-        getSelectedWalletAccount().requireSpendable()
-        if (getSelectedWalletAccount() is KeystoneAccount) {
-            // Keystone can't sign in-process — hand the unsigned schedule off to the QR
-            // sign/scan detour; FinalizeMigrationScheduleUseCase runs after a successful scan
-            // instead (MigrationKeystoneScanVM), not here.
-            val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-            pendingMigrationScheduleRepository.set(accountKeyId, sched)
-            navigationRouter.forward(MigrationKeystoneSignArgs(mode = args.mode))
-            return
-        }
-        val sdk = getOrchardMigrationSdk()
-        // Note-split is the first step of this confirm action (design spec §7) — a schedule with
-        // more than one denomination proposed against raw, unsplit notes exhausts the wallet's
-        // balance on the first transfer, leaving every subsequent transfer InsufficientFunds. Per
-        // spec §3 the split is a fully shielded self-send and needs no sync-decoupling delay, so
-        // proceeding straight to signAndStoreMigrationSchedule below is safe. Under the crate's
-        // sign-now/prove-later pipeline that call now signs successfully immediately even though
-        // the split's own output isn't mined/witnessed yet.
-        //
-        // `sched` was proposed at screen init, before any split — proposeMigrationTransfers()'s
-        // denomination guess and prepareNoteSplit()'s own (independent) guess over the same
-        // balance are not guaranteed to agree. Reusing the stale `sched` here could schedule a
-        // transfer for a denomination the split never actually mints, which then silently falls
-        // back to an unrelated already-existing note — one the split's own "sweep everything"
-        // construction may already be consuming as one of its own inputs (a real double-spend
-        // found live on testnet). Re-deriving the schedule from the split's own realized output
-        // plan makes every crossing value provably match a note this split actually produces.
-        val scheduleToSign =
-            if (sdk.isNoteSplitNeeded()) {
-                val proposal = sdk.prepareNoteSplit()
-                // Derive the from-split schedule BEFORE submitting the split, not after: submitNoteSplit()
-                // signs the split through the SDK's commit_or_reuse, which clears the in-memory
-                // migration-plan cache that `proposal.proposalHandle` points at once it commits. Calling
-                // proposeMigrationTransfersFromSplit() afterwards then throws "No pending migration
-                // proposal for this account — call propose/prepare first", because the plan the handle
-                // identifies is already gone. Reading the schedule first (the cache is still populated by
-                // prepareNoteSplit()) mirrors MigrationKeystoneSignVM, which likewise derives the
-                // from-split schedule before its first commit.
-                val scheduleFromSplit = sdk.proposeMigrationTransfersFromSplit(proposal)
-                // No write-ahead persistence needed anymore: the engine's own committed state IS
-                // the recovery signal — if the app dies between the commit below and finalize,
-                // re-entry sees engine InProgress and every screen renders live from it.
-                val splitResult = sdk.submitNoteSplit(proposal, zashiSpendingKeyDataSource.getZashiSpendingKey())
-                if (splitResult !is TransferResult.Success) {
-                    failure.value = splitResult
-                    return
-                }
-                // Classify zip318_kind (PREPARATION) immediately — this broadcast's raw bytes are
-                // already stored locally, so without this the normal enhancement queue would skip
-                // it forever and the Activity row would stay "Sent" instead of "Note split"/
-                // "Migrated". See MigrationDriveOnce.handleExecuted's identical call for transfers.
-                synchronizerProvider.getSynchronizerOrNull()?.enhanceTransaction(splitResult.txId)
-                scheduleFromSplit
+    private suspend fun confirmAutomatic(schedule: MigrationSchedule, owner: MigrationWriteOwner) {
+        val account = checkNotNull(migrationWrites.currentAccount(owner)) { "Migration wallet changed" }
+        if (account is LedgerAccount) throw AccountOperationUnsupportedException.ledger()
+        val anchorEngine = if (account is KeystoneAccount) null else finalizeMigrationSchedule.awaitAnchorEngine()
+        val finished = migrationWrites.mutate(owner) { sdk ->
+            if (account is KeystoneAccount) {
+                pendingMigrationScheduleRepository.set(owner.accountKey, schedule)
+                true
             } else {
-                sched
+                confirmSoftwarePlan(sdk, schedule, owner, checkNotNull(anchorEngine))
             }
-        try {
-            sdk.signAndStoreMigrationSchedule(scheduleToSign, zashiSpendingKeyDataSource.getZashiSpendingKey())
-            // startLiveDriverImmediately=false (MOB-1669): matches iOS's commitSoftware, which
-            // also never eagerly starts a drive loop right after signAndStoreMigrationSchedule —
-            // see FinalizeMigrationScheduleUseCase's doc.
-            finalizeMigrationSchedule(scheduleToSign, args.mode, startLiveDriverImmediately = false)
-            navigationRouter.forward(MigrationScheduledArgs)
-        } catch (e: RuntimeException) {
-            val retryable =
-                e.message?.contains("StalePlan") == true ||
-                    e.message?.contains("BoundaryCheckpointMissing") == true
-            if (!retryable) throw e
-            // StalePlan: the plan is a planning-time snapshot of wallet note indices; any note
-            // received or changed between this screen's propose and the commit (the bursty
-            // testnet syncs continuously) shifts them and the engine correctly refuses with
-            // "must be re-planned". Same balance, fresh draw — re-propose once and commit that.
-            // Retrying the SAME cached schedule can never succeed (observed live: six identical
-            // StalePlan failures from the retry button). BoundaryCheckpointMissing: the commit
-            // drew an anchor boundary onto a grid height with no retained checkpoint (pre-
-            // always-on-retention scan history) — a fresh draw lands on retained boundaries.
-            migrationLog("MigrationReview: StalePlan on commit — re-proposing once and retrying")
-            val fresh = sdk.proposeMigrationTransfers()
-            sdk.signAndStoreMigrationSchedule(fresh, zashiSpendingKeyDataSource.getZashiSpendingKey())
-            finalizeMigrationSchedule(fresh, args.mode, startLiveDriverImmediately = false)
-            navigationRouter.forward(MigrationScheduledArgs)
+        }
+        if (finished == true && migrationWrites.currentAccount(owner) != null) {
+            if (account is KeystoneAccount) navigationRouter.forward(MigrationKeystoneSignArgs(mode = args.mode))
+            else navigationRouter.forward(MigrationScheduledArgs)
+        }
+    }
+
+    private suspend fun confirmSoftwarePlan(
+        sdk: OrchardMigrationSdk,
+        reviewed: MigrationSchedule,
+        owner: MigrationWriteOwner,
+        engine: Synchronizer,
+    ): Boolean {
+        val ready = committedSchedule ?: commitSoftwarePlan(sdk, reviewed, owner, engine) ?: return false
+        committedSchedule = ready
+        val ownsPlan = { migrationWrites.currentAccount(owner) != null }
+        val canFinish = ownsPlan()
+        if (canFinish) {
+            finalizeMigrationSchedule.finalizeCommittedSchedule(ready, sdk, owner.accountKey, engine, false, ownsPlan)
+        }
+        return canFinish
+    }
+
+    private suspend fun commitSoftwarePlan(
+        sdk: OrchardMigrationSdk,
+        reviewed: MigrationSchedule,
+        owner: MigrationWriteOwner,
+        engine: Synchronizer,
+    ): MigrationSchedule? {
+        val spendingKey = zashiSpendingKeyDataSource.getZashiSpendingKey()
+        val requiresSplit = sdk.isNoteSplitNeeded()
+        finalizeMigrationSchedule.requireRunningAnchorEngine(engine)
+        val schedule = if (requiresSplit) {
+            val split = sdk.prepareNoteSplit()
+            // The split consumes its proposal handle, so derive this schedule first.
+            val fromSplit = sdk.proposeMigrationTransfersFromSplit(split)
+            if (migrationWrites.currentAccount(owner) == null) return null
+            finalizeMigrationSchedule.requireRunningAnchorEngine(engine)
+            val result = sdk.submitNoteSplit(split, spendingKey)
+            if (result !is TransferResult.Success) {
+                failure.value = result
+                null
+            } else {
+                synchronizerProvider.synchronizer.value?.enhanceTransaction(result.txId)
+                fromSplit
+            }
+        } else {
+            reviewed
+        }
+        return schedule?.let { signMigrationPlan(sdk, it, owner, spendingKey) }
+    }
+
+    private suspend fun signMigrationPlan(
+        sdk: OrchardMigrationSdk,
+        schedule: MigrationSchedule,
+        owner: MigrationWriteOwner,
+        spendingKey: UnifiedSpendingKey,
+    ): MigrationSchedule? {
+        if (migrationWrites.currentAccount(owner) == null) return null
+        return runCatching { sdk.signAndStoreMigrationSchedule(schedule, spendingKey) }.fold(
+            onSuccess = { schedule },
+            onFailure = { failure ->
+                val needsReplan = failure is RuntimeException && failure.message?.let {
+                    it.contains("StalePlan") || it.contains("BoundaryCheckpointMissing")
+                } == true
+                if (!needsReplan) throw failure
+                replanWhileOwned(sdk, owner, spendingKey)
+            },
+        )
+    }
+
+    private suspend fun replanWhileOwned(
+        sdk: OrchardMigrationSdk,
+        owner: MigrationWriteOwner,
+        spendingKey: UnifiedSpendingKey,
+    ): MigrationSchedule? {
+        if (migrationWrites.currentAccount(owner) == null) return null
+        val fresh = sdk.proposeMigrationTransfers()
+        return fresh.takeIf { migrationWrites.currentAccount(owner) != null }?.also {
+            sdk.signAndStoreMigrationSchedule(it, spendingKey)
         }
     }
 

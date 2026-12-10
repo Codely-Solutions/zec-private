@@ -6,10 +6,13 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import co.electriccoin.zcash.migration.BuildConfig
 import co.electriccoin.zcash.migration.migrationLog
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
+import kotlinx.coroutines.guava.await
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.toJavaDuration
@@ -36,12 +39,20 @@ class MigrationScheduler(
     private val migrationDueAlarmScheduler = MigrationDueAlarmScheduler(context)
 
     fun schedule(accountKeyId: String, delay: Duration) {
+        enqueue(accountKeyId, delay)
+    }
+
+    internal suspend fun scheduleAndAwait(accountKeyId: String, delay: Duration) {
+        val operation = checkNotNull(enqueue(accountKeyId, delay)) { "Migration scheduling is paused" }
+        operation.result.await()
+    }
+
+    private fun enqueue(accountKeyId: String, delay: Duration): Operation? = synchronized(walletWorkGate) {
+        if (ResetProgressStore.hasPendingMarker(context)) return@synchronized null
         migrationLog("MigrationScheduler: scheduling next migration transfer for $accountKeyId in $delay")
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            workId(accountKeyId),
-            ExistingWorkPolicy.REPLACE,
-            newWorkRequest(accountKeyId, delay)
-        )
+        val request = newWorkRequest(accountKeyId, delay)
+        val operation = WorkManager.getInstance(context)
+            .enqueueUniqueWork(workId(accountKeyId), ExistingWorkPolicy.REPLACE, request)
         // Dead-man's switch: record when this run is EXPECTED, and arm the fallback alarm a late
         // margin past it — the alarm firing means the worker had its chance and did not run
         // (Doze/OEM kill/background restriction); MigrationTransferDueReceiver then raises the
@@ -50,18 +61,56 @@ class MigrationScheduler(
             context,
             accountKeyId,
             System.currentTimeMillis() + delay.inWholeMilliseconds,
+            request.id.toString(),
         )
-        migrationDueAlarmScheduler.schedule(accountKeyId, delay + WORKER_LATE_MARGIN)
+        migrationDueAlarmScheduler.schedule(accountKeyId, delay + WORKER_LATE_MARGIN, request.id.toString())
+        operation
     }
 
-    fun cancel(accountKeyId: String) {
+    fun cancel(accountKeyId: String) = synchronized(walletWorkGate) {
+        accountWakeVersions[accountKeyId] = ++wakeClock
         migrationLog("MigrationScheduler: cancelling the migration work chain for $accountKeyId")
         WorkManager.getInstance(context).cancelUniqueWork(workId(accountKeyId))
         migrationDueAlarmScheduler.cancel(accountKeyId)
         MigrationWorkerHeartbeat.clear(context, accountKeyId)
     }
 
+    suspend fun cancelWalletWorkAndWait() {
+        val cancellation = synchronized(walletWorkGate) {
+            walletWakeVersion = ++wakeClock
+            accountWakeVersions.clear()
+            WorkManager.getInstance(context).cancelAllWorkByTag(MigrationWorker::class.java.name)
+        }
+        cancellation.result.await()
+    }
+
     companion object {
+        private val walletWorkGate = Any()
+        private var wakeClock = 0L
+        private var walletWakeVersion = 0L
+        private val accountWakeVersions = mutableMapOf<String, Long>()
+
+        internal fun captureWalletWake(context: Context): Long? = synchronized(walletWorkGate) {
+            walletWakeVersion.takeUnless { ResetProgressStore.hasPendingMarker(context) }
+        }
+
+        internal fun captureAccountWake(context: Context, key: String, wallet: Long): MigrationWakeOwner? =
+            synchronized(walletWorkGate) {
+                if (wallet != walletWakeVersion || ResetProgressStore.hasPendingMarker(context)) null
+                else MigrationWakeOwner(key, wallet, accountWakeVersions[key] ?: walletWakeVersion)
+            }
+
+        internal fun whileWalletWorkAvailable(
+            context: Context,
+            owner: MigrationWakeOwner? = null,
+            action: () -> Unit,
+        ): Boolean = synchronized(walletWorkGate) {
+            val matches = owner == null || owner.wallet == walletWakeVersion &&
+                owner.account == (accountWakeVersions[owner.key] ?: walletWakeVersion)
+            if (!matches || ResetProgressStore.hasPendingMarker(context)) return@synchronized false
+            action()
+            true
+        }
         /**
          * How long past the expected worker run the fallback alarm waits before concluding the
          * worker is dead — absorbs ordinary WorkManager dispatch slack without false alarms.
@@ -91,3 +140,5 @@ class MigrationScheduler(
             }
     }
 }
+
+internal data class MigrationWakeOwner(val key: String, val wallet: Long, val account: Long)

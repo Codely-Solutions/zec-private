@@ -31,7 +31,12 @@ class NavigatorImpl(
     private val isOledEnabledStorageProvider: IsOledEnabledStorageProvider,
 ) : Navigator {
     override suspend fun executeCommand(command: NavigationCommand) {
+        executeWhen(command) { true }
+    }
+
+    internal suspend fun executeWhen(command: NavigationCommand, canNavigate: () -> Boolean): Boolean {
         keyboardManager.close()
+        if (!canNavigate()) return false
 
         when (command) {
             is NavigationCommand.Forward -> forward(command)
@@ -42,6 +47,7 @@ class NavigatorImpl(
             is NavigationCommand.BackTo -> backTo(command)
             NavigationCommand.BackToRoot -> backToRoot()
         }
+        return true
     }
 
     override suspend fun executeCommand(command: CustomNavigationCommand) {

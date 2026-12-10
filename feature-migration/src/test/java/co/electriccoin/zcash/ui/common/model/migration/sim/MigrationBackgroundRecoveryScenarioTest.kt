@@ -11,14 +11,18 @@ import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.usecase.CheckMigrationRecoveryUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.MigrationWorkerRunState
+import co.electriccoin.zcash.ui.screen.home.HomeArgs
+import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
 import java.util.UUID
-import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -35,8 +39,7 @@ import kotlin.test.assertTrue
  *    the worker were absent) and does NOT auto-navigate (Task 6: only a pending Tor failure
  *    auto-navigates on app-open).
  *  - A completed migration with no saved plan skips reconciliation entirely.
- *  - A worker merely SCHEDULED for later (armed, not yet due) is accelerated to run now — the
- *    app-open forward-progress trigger, for users with no reliable background execution.
+ *  - A worker scheduled for later keeps its scheduled wake and relies on the live driver for acceleration.
  *
  * Scope note: `getWorkerRunState`/`scheduleNow` are injected specifically so this file's
  * reconciliation/acceleration assertions don't need a real WorkManager-initialised `Context`
@@ -44,6 +47,9 @@ import kotlin.test.assertTrue
  * unit-test `Context` mock); this file drives them against the FakeSdk-derived InProgress state.
  */
 class MigrationBackgroundRecoveryScenarioTest {
+    @get:Rule
+    val walletStorage = TemporaryFolder()
+
     // A single test account so accountDataSource.getAllAccounts() has exactly one account for the
     // driver-start/worker-revival loop to iterate — mirrors CheckMigrationRecoveryUseCaseTest.
     private val testSdkAccount =
@@ -54,12 +60,8 @@ class MigrationBackgroundRecoveryScenarioTest {
         mockk(relaxed = true) {
             every { sdkAccount } returns testSdkAccount
             every { isSpendable } returns true
+            every { isSelected } returns true
         }
-
-    @BeforeTest
-    fun resetThrottle() {
-        CheckMigrationRecoveryUseCase.resetRunThrottleForTests()
-    }
 
     private companion object {
         const val ANCHOR: Long = 4_000_000L
@@ -105,33 +107,40 @@ class MigrationBackgroundRecoveryScenarioTest {
         getWorkerRunState: suspend (String) -> MigrationWorkerRunState = { MigrationWorkerRunState.RUNNING },
         scheduleNow: suspend (String) -> Unit = {},
         migrationLiveDriver: MigrationLiveDriver = mockk(relaxed = true),
-    ) = CheckMigrationRecoveryUseCase(
-        getOrchardMigrationSdk =
-            mockk<GetOrchardMigrationSdkUseCase> {
-                coEvery { this@mockk() } returns driver.sdk
-                // Explicit-account overload — used by the driver-start/worker-revival loop, which
-                // now enumerates accountDataSource.getAllAccounts() instead of only the selected
-                // account.
-                coEvery { this@mockk(any()) } returns driver.sdk
+    ): suspend () -> Unit {
+        val checkRecovery = CheckMigrationRecoveryUseCase(
+            migrationTor = mockk { coEvery { this@mockk.get(any<String>()) } returns true },
+            getOrchardMigrationSdk =
+                mockk<GetOrchardMigrationSdkUseCase> {
+                    coEvery { fromHydratedAccounts(any()) } returns driver.sdk
+                },
+            persistableWalletProvider =
+                mockk<PersistableWalletProvider>(relaxed = true) {
+                    coEvery { getPersistableWallet() } returns mockk(relaxed = true)
+                },
+            pendingMigrationTorFailureStorageProvider =
+                mockk<PendingMigrationTorFailureStorageProvider> {
+                    coEvery { this@mockk.get(any()) } returns pendingMigrationTorFailure
+                },
+            accountDataSource =
+                mockk<AccountDataSource>(relaxed = true) {
+                    coEvery { getAllAccounts() } returns listOf(testWalletAccount)
+                    every { allAccounts } returns MutableStateFlow(listOf(testWalletAccount))
+                },
+            context = mockk<Context>(relaxed = true) {
+                every { noBackupFilesDir } returns walletStorage.root
             },
-        persistableWalletProvider =
-            mockk<PersistableWalletProvider>(relaxed = true) {
-                coEvery { getPersistableWallet() } returns mockk(relaxed = true)
-            },
-        navigationRouter = navigationRouter,
-        pendingMigrationTorFailureStorageProvider =
-            mockk<PendingMigrationTorFailureStorageProvider> {
-                coEvery { get() } returns pendingMigrationTorFailure
-            },
-        accountDataSource =
-            mockk<AccountDataSource>(relaxed = true) {
-                coEvery { getAllAccounts() } returns listOf(testWalletAccount)
-            },
-        context = mockk<Context>(relaxed = true),
-        getWorkerRunState = getWorkerRunState,
-        scheduleNow = scheduleNow,
-        migrationLiveDriver = migrationLiveDriver,
-    )
+            getWorkerRunState = getWorkerRunState,
+            scheduleNow = scheduleNow,
+            migrationLiveDriver = migrationLiveDriver,
+        )
+        return {
+            checkRecovery({ true }) {
+                navigationRouter.replaceAll(HomeArgs, MigrationProgressArgs)
+                true
+            }
+        }
+    }
 
     @Test
     fun `healthy in-progress migration consults the worker-active check and does not auto-navigate`() =

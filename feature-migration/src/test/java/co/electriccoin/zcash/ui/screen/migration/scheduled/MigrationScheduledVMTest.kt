@@ -1,7 +1,10 @@
 package co.electriccoin.zcash.ui.screen.migration.scheduled
 
 import androidx.navigation.NavBackStackEntry
+import cash.z.ecc.android.sdk.MigrationBlocker
 import cash.z.ecc.android.sdk.MigrationSchedule
+import cash.z.ecc.android.sdk.MigrationTransferState
+import cash.z.ecc.android.sdk.MigrationTransferStates
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.TransferProposal
 import cash.z.ecc.android.sdk.TransferResult
@@ -21,6 +24,8 @@ import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -138,7 +143,9 @@ class MigrationScheduledVMTest {
                             )
                         )
                     }
-            val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+            val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+                coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(11)
+            }
             val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
             val vm =
                 vm(
@@ -154,13 +161,15 @@ class MigrationScheduledVMTest {
             coVerify(exactly = 1) { sdk.storeSignedSchedulePczts(any()) }
             // MOB-1669: the post-Keystone-scan path opts out of eagerly starting the live driver
             // here — see FinalizeMigrationScheduleUseCase's doc for why.
-            coVerify(exactly = 1) { finalize(any(), any(), startLiveDriverImmediately = false) }
+            coVerify(exactly = 1) {
+                finalize.finalizeCommittedSchedule(any(), sdk, testAccountKeyId, any(), false, any())
+            }
             assertNull(pendingSchedule.get(testAccountKeyId))
             assertNull(pendingPczts.get(testAccountKeyId))
         }
 
     @Test
-    fun failedNoteSplitStoreShowsRetryableFailureSheet() =
+    fun noteSplitWaitsForTheEngineAfterReadingTorAndRemainsRetryable() =
         runTest {
             val pendingSchedule =
                 PendingMigrationScheduleRepositoryImpl()
@@ -181,10 +190,15 @@ class MigrationScheduledVMTest {
                     }
             val sdk =
                 mockk<OrchardMigrationSdk>(relaxed = true) {
+                    coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(4, isTransfer = false)
                     coEvery { storeSignedNoteSplitPczt(any(), any()) } returns
                         TransferResult.NetworkError(retryable = true)
                 }
-            val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
+            var engineRunning = true
+            var disconnectWhenReadingTor = true
+            val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true) {
+                every { requireRunningAnchorEngine(any()) } answers { check(engineRunning) }
+            }
             val vm =
                 vm(
                     pendingSchedule = pendingSchedule,
@@ -193,14 +207,25 @@ class MigrationScheduledVMTest {
                     finalizeMigrationSchedule = finalize,
                     // Relaxed mockk can't safely default a generic suspend fun's return type
                     // (throws ClassCastException on unstubbed call) — stub explicitly.
-                    isMigrationTorEnabledStorageProvider =
-                        mockk { coEvery { get() } returns false },
+                    isMigrationTorEnabledStorageProvider = mockk {
+                        coEvery { get() } answers {
+                            if (disconnectWhenReadingTor) engineRunning = false
+                            false
+                        }
+                    },
                 )
 
             advanceUntilIdle()
 
+            coVerify(exactly = 0) { sdk.storeSignedNoteSplitPczt(any(), any()) }
+            engineRunning = true
+            disconnectWhenReadingTor = false
+            assertNotNull(vm.failureSheet.value).onRetry?.invoke()
+            advanceUntilIdle()
+
             assertNotNull(vm.failureSheet.value)
-            coVerify(exactly = 0) { finalize(any(), any()) }
+            coVerify(exactly = 1) { sdk.storeSignedNoteSplitPczt(any(), any()) }
+            coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any(), any()) }
             // Still pending — a retry should be able to pick this back up.
             assertNotNull(pendingSchedule.get(testAccountKeyId))
             assertNotNull(pendingPczts.get(testAccountKeyId))
@@ -234,6 +259,7 @@ class MigrationScheduledVMTest {
                     }
             val sdk =
                 mockk<OrchardMigrationSdk>(relaxed = true) {
+                    coEvery { getMigrationTransferStates() } returns stepsAwaitingSignature(11)
                     coEvery { storeSignedSchedulePczts(any()) } throws RuntimeException("database is locked")
                 }
             val finalize = mockk<FinalizeMigrationScheduleUseCase>(relaxed = true)
@@ -249,7 +275,7 @@ class MigrationScheduledVMTest {
 
             assertNotNull(vm.failureSheet.value)
             assertTrue(vm.isFinalizing.value)
-            coVerify(exactly = 0) { finalize(any(), any()) }
+            coVerify(exactly = 0) { finalize.finalizeCommittedSchedule(any(), any(), any(), any(), any(), any()) }
             // Still pending — a retry should be able to pick this back up.
             assertNotNull(pendingSchedule.get(testAccountKeyId))
             assertNotNull(pendingPczts.get(testAccountKeyId))
@@ -282,13 +308,36 @@ class MigrationScheduledVMTest {
         errorStateMapper = errorStateMapper,
         isBackgroundExecutionAvailableProvider = isBackgroundExecutionAvailable,
         getSelectedWalletAccount = getSelectedWalletAccount,
-        getOrchardMigrationSdk = getOrchardMigrationSdk,
+        migrationWrites = mockk<MigrationWalletWrites> {
+            val owner = MigrationWriteOwner(testAccountKeyId, 0, 0)
+            every { captureSelected() } returns owner
+            every { currentAccount(owner) } returns mockk(relaxed = true)
+            coEvery { mutate<Any>(owner, any()) } coAnswers {
+                secondArg<suspend (OrchardMigrationSdk) -> Any>().invoke(getOrchardMigrationSdk())
+            }
+        },
         pendingSchedule = pendingSchedule,
         pendingKeystonePczts = pendingKeystonePczts,
         finalizeMigrationSchedule = finalizeMigrationSchedule,
         isMigrationTorEnabledStorageProvider = isMigrationTorEnabledStorageProvider,
         synchronizerProvider = synchronizerProvider,
     )
+
+    private fun stepsAwaitingSignature(id: Long, isTransfer: Boolean = true) =
+        MigrationTransferStates(
+            tipHeight = 100L,
+            transfers = listOf(MigrationTransferState(
+                id = id,
+                isTransfer = isTransfer,
+                isSent = false,
+                isProved = false,
+                scheduledHeight = 200L,
+                anchorBoundaryHeight = null,
+                blocker = MigrationBlocker.SIGNATURE,
+                prepLayer = if (isTransfer) null else 0,
+                prepIndex = if (isTransfer) null else 0,
+            )),
+        )
 
     private fun schedule() =
         MigrationSchedule(

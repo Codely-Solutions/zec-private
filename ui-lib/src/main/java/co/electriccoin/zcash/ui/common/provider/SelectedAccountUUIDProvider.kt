@@ -6,13 +6,16 @@ import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceDefault
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 interface SelectedAccountUUIDProvider {
     val uuid: Flow<AccountUuid?>
+    val revision: Long get() = 0
 
     suspend fun getUUID(): AccountUuid?
 
@@ -25,6 +28,8 @@ class SelectedAccountUUIDProviderImpl(
     private val encryptedPreferenceProvider: EncryptedPreferenceProvider
 ) : SelectedAccountUUIDProvider {
     private val default = SelectedAccountUUIDPreferenceDefault()
+    private val changes = MutableStateFlow(0L)
+    override val revision get() = changes.value
 
     override val uuid: Flow<AccountUuid?> =
         flow {
@@ -35,10 +40,12 @@ class SelectedAccountUUIDProviderImpl(
 
     override suspend fun setUUID(uuid: AccountUuid) {
         default.putValue(encryptedPreferenceProvider(), uuid)
+        changes.update { it + 1 }
     }
 
     override suspend fun clearUUID() {
         default.putValue(encryptedPreferenceProvider(), null)
+        changes.update { it + 1 }
     }
 }
 

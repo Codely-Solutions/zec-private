@@ -20,6 +20,8 @@ import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
@@ -379,7 +381,7 @@ class MigrationReviewPlanShapeTest {
                 },
             getSelectedWalletAccount =
                 mockk<GetSelectedWalletAccountUseCase> {
-                    coEvery { this@mockk() } returns mockk<ZodlAccount>(relaxed = true)
+                    coEvery { this@mockk() } returns mockk<ZodlAccount> { every { isSpendable } returns true }
                     every { observe() } returns flowOf(mockk<ZodlAccount>(relaxed = true))
                 },
             getOrchardBalance =
@@ -393,6 +395,11 @@ class MigrationReviewPlanShapeTest {
             keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true),
             submitProposal = mockk<SubmitProposalUseCase>(relaxed = true),
             synchronizerProvider = mockk<SynchronizerProvider>(relaxed = true),
+            migrationWrites = mockk<MigrationWalletWrites> {
+                val owner = MigrationWriteOwner("reviewed-account", 0, 0)
+                every { captureSelected() } returns owner
+                every { currentAccount(owner) } returns mockk<ZodlAccount>(relaxed = true)
+            },
         )
     }
 

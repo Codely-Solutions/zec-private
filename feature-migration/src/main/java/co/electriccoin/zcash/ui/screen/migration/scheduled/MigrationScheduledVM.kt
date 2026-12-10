@@ -2,7 +2,12 @@ package co.electriccoin.zcash.ui.screen.migration.scheduled
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cash.z.ecc.android.sdk.MigrationBlocker
+import cash.z.ecc.android.sdk.MigrationSchedule
+import cash.z.ecc.android.sdk.MigrationTransferState
 import cash.z.ecc.android.sdk.NetworkPrivacyOptions
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferResult
 import cash.z.ecc.android.sdk.model.Pczt
 import cash.z.ecc.android.sdk.model.Zatoshi
@@ -10,7 +15,6 @@ import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.LceState
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
-import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.model.migration.MigrationTransferFailureState
 import co.electriccoin.zcash.ui.common.model.migration.formatMigrationDuration
 import co.electriccoin.zcash.ui.common.model.migration.migrationFailureMessage
@@ -21,13 +25,16 @@ import co.electriccoin.zcash.ui.common.model.withLce
 import co.electriccoin.zcash.ui.common.provider.IsBackgroundExecutionAvailableProvider
 import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPczts
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
-import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,7 +52,7 @@ class MigrationScheduledVM(
     private val errorStateMapper: ErrorMapperUseCase,
     private val isBackgroundExecutionAvailableProvider: IsBackgroundExecutionAvailableProvider,
     private val getSelectedWalletAccount: GetSelectedWalletAccountUseCase,
-    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
+    private val migrationWrites: MigrationWalletWrites,
     private val pendingSchedule: PendingMigrationScheduleRepository,
     private val pendingKeystonePczts: PendingKeystoneMigrationPcztsRepository,
     private val finalizeMigrationSchedule: FinalizeMigrationScheduleUseCase,
@@ -53,6 +60,7 @@ class MigrationScheduledVM(
     private val synchronizerProvider: SynchronizerProvider,
 ) : ViewModel() {
     private val loadLce = mutableLce<LiveMigrationSnapshot?>()
+    private var origin: MigrationWriteOwner? = null
 
     // True while a completed Keystone batch's accumulated signatures are still being applied,
     // stored, and finalized — the last leg of that flow (Tor submit, schedule storage) has no
@@ -72,66 +80,22 @@ class MigrationScheduledVM(
 
     private suspend fun finalizeIfPendingKeystoneBatch() {
         try {
-            val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
-            val sched = pendingSchedule.get(accountKeyId)
+            val accountKeyId = origin?.accountKey ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+            val schedule = pendingSchedule.get(accountKeyId)
             val pending = pendingKeystonePczts.get(accountKeyId)
-            if (sched == null || pending == null) {
-                // Hot-wallet (Zashi) path — FinalizeMigrationScheduleUseCase already ran before
-                // navigating here, so the schedule is already committed. Nothing left to do.
+            if (schedule == null || pending == null) {
                 isFinalizing.value = false
                 return
             }
-            val sdk = getOrchardMigrationSdk()
-            val splitSignedPczt = pending.accumulatedSplitSigned
-            if (splitSignedPczt != null) {
-                val useTor = isMigrationTorEnabledStorageProvider.get()
-                val splitResult =
-                    sdk.storeSignedNoteSplitPczt(
-                        Pczt(splitSignedPczt),
-                        NetworkPrivacyOptions(useTor = useTor),
-                    )
-                if (splitResult !is TransferResult.Success) {
-                    failureSheet.update {
-                        MigrationTransferFailureState(
-                            message = migrationFailureMessage(splitResult),
-                            onRetry = {
-                                failureSheet.value = null
-                                viewModelScope.launch { finalizeIfPendingKeystoneBatch() }
-                            },
-                            onDismiss = { failureSheet.value = null },
-                        )
-                    }
-                    return
-                }
-                // Classify zip318_kind (PREPARATION) immediately — this broadcast's raw bytes are
-                // already stored locally, so without this the normal enhancement queue would skip
-                // it forever and the Activity row would stay "Sent" instead of "Note
-                // split"/"Migrated". See MigrationDriveOnce.handleExecuted's identical call for
-                // transfers.
-                synchronizerProvider.getSynchronizerOrNull()?.enhanceTransaction(splitResult.txId)
-            }
-            // Kind-agnostic per-id signature application — extra PREPARATIONS of the note-split
-            // tree go through the same call as the transfers.
-            sdk.storeSignedSchedulePczts(
-                (pending.accumulatedPrepSigned + pending.accumulatedTransferSigned)
-                    .map { (id, bytes) -> id to Pczt(bytes) }
-            )
-            migrationLog(
-                "MigrationScheduled: stored ${pending.accumulatedPrepSigned.size} signed prep + " +
-                    "${pending.accumulatedTransferSigned.size} signed transfer PCZT(s) " +
-                    "(split=${splitSignedPczt != null}) — finalizing the schedule"
-            )
-            // Mode doesn't affect this use case's behavior (only routes IMMEDIATE vs AUTOMATIC
-            // before it), and MigrationScheduledArgs is only ever reached on the AUTOMATIC path.
-            // startLiveDriverImmediately=false (MOB-1669): a large Keystone batch's whole
-            // prove-ready note-split set would otherwise run through one blocking
-            // finalizeReadyTransfers call in the live driver's very first iteration, right as
-            // this Keystone ceremony finishes. The already-armed migrationScheduler job still
-            // drives this plan forward — just not synchronously forced open here.
-            finalizeMigrationSchedule(sched, MigrationMode.AUTOMATIC, startLiveDriverImmediately = false)
-            pendingSchedule.clear()
-            pendingKeystonePczts.clear()
-            isFinalizing.value = false
+            val owner = origin ?: checkNotNull(migrationWrites.captureSelected()?.takeIf {
+                it.accountKey == accountKeyId
+            }) { "Migration wallet changed" }
+            origin = owner
+            val anchorEngine = finalizeMigrationSchedule.awaitAnchorEngine()
+            val failure = checkNotNull(migrationWrites.mutate(owner) { sdk ->
+                commitSignedBatch(sdk, schedule, pending, owner, anchorEngine)
+            }) { "Migration wallet changed" }
+            failure.result?.let { showFinalizationError(migrationFailureMessage(it)) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -141,19 +105,85 @@ class MigrationScheduledVM(
             // it as a retryable failure instead — isFinalizing deliberately stays true, so the
             // screen keeps showing its loading state underneath the sheet rather than racing the
             // snapshot flow against a schedule that was never finalized.
-            migrationLog("MigrationScheduled: finalizeIfPendingKeystoneBatch failed: $e")
-            failureSheet.update {
-                MigrationTransferFailureState(
-                    message = stringRes(DesignR.string.migrationScheduled_finalizeErrorMessage),
-                    onRetry = {
-                        failureSheet.value = null
-                        viewModelScope.launch { finalizeIfPendingKeystoneBatch() }
-                    },
-                    onDismiss = { failureSheet.value = null },
-                )
-            }
+            migrationLog("MigrationScheduled: finalization failed (${e.javaClass.simpleName})")
+            showFinalizationError(stringRes(DesignR.string.migrationScheduled_finalizeErrorMessage))
         }
     }
+
+    private suspend fun commitSignedBatch(
+        sdk: OrchardMigrationSdk,
+        schedule: MigrationSchedule,
+        pending: PendingKeystoneMigrationPczts,
+        owner: MigrationWriteOwner,
+        engine: Synchronizer,
+    ): BatchResult {
+        val accountKeyId = owner.accountKey
+        val sameBatch = {
+            migrationWrites.currentAccount(owner) != null && pendingSchedule.get(accountKeyId) === schedule &&
+                pendingKeystonePczts.get(accountKeyId) === pending
+        }
+        val states = checkNotNull(sdk.getMigrationTransferStates()) { "Migration state is unavailable" }.transfers
+        val signed = pending.accumulatedPrepSigned + pending.accumulatedTransferSigned
+        check(pending.prepUnsignedPczts.map { it.first } == pending.accumulatedPrepSigned.map { it.first })
+        check(pending.transferUnsignedPczts.map { it.first } == pending.accumulatedTransferSigned.map { it.first })
+        val remaining = signed.mapNotNull { (id, bytes) ->
+            val step = checkNotNull(states.singleOrNull { it.id == id }) { "Reviewed migration step unavailable" }
+            if (step.needsSignature()) id to Pczt(bytes) else null
+        }
+        check(sameBatch()) { "Migration signing round changed" }
+        finalizeMigrationSchedule.requireRunningAnchorEngine(engine)
+        if (remaining.isNotEmpty()) sdk.storeSignedSchedulePczts(remaining)
+        val split = storeSplitIfUnsigned(sdk, pending, states, engine, sameBatch)
+        if (split != null && split !is TransferResult.Success) return BatchResult(split)
+        check(sameBatch()) { "Migration signing round changed" }
+        finalizeMigrationSchedule.finalizeCommittedSchedule(schedule, sdk, accountKeyId, engine, false, sameBatch)
+        if (sameBatch()) {
+            pendingSchedule.clear()
+            pendingKeystonePczts.clear()
+            isFinalizing.value = false
+        }
+        return BatchResult(null)
+    }
+
+    private suspend fun storeSplitIfUnsigned(
+        sdk: OrchardMigrationSdk,
+        pending: PendingKeystoneMigrationPczts,
+        states: List<MigrationTransferState>,
+        engine: Synchronizer,
+        sameBatch: () -> Boolean,
+    ): TransferResult? {
+        val signed = pending.splitUnsignedPczt?.let {
+            checkNotNull(pending.accumulatedSplitSigned) { "Incomplete Keystone signature round" }
+        } ?: return null
+        val split = checkNotNull(states.singleOrNull { !it.isTransfer && it.prepLayer == 0 && it.prepIndex == 0 }) {
+            "Reviewed note split unavailable"
+        }
+        return if (split.needsSignature()) {
+            val useTor = isMigrationTorEnabledStorageProvider.get()
+            check(sameBatch()) { "Migration signing round changed" }
+            finalizeMigrationSchedule.requireRunningAnchorEngine(engine)
+            sdk.storeSignedNoteSplitPczt(Pczt(signed), NetworkPrivacyOptions(useTor = useTor)).also { result ->
+                if (result is TransferResult.Success) {
+                    synchronizerProvider.synchronizer.value?.enhanceTransaction(result.txId)
+                }
+            }
+        } else null
+    }
+
+    private fun showFinalizationError(message: StringResource) {
+        failureSheet.update {
+            MigrationTransferFailureState(
+                message = message,
+                onRetry = {
+                    failureSheet.value = null
+                    viewModelScope.launch { finalizeIfPendingKeystoneBatch() }
+                },
+                onDismiss = { failureSheet.value = null },
+            )
+        }
+    }
+
+    private data class BatchResult(val result: TransferResult?)
 
     val state: StateFlow<LceState<MigrationScheduledState>> =
         loadLce.state
@@ -189,3 +219,14 @@ class MigrationScheduledVM(
 
     private fun onDone() = navigationRouter.backToRoot()
 }
+
+private fun MigrationTransferState.needsSignature(): Boolean =
+    when (blocker) {
+        MigrationBlocker.SIGNATURE -> true
+        MigrationBlocker.DEPENDENCIES, MigrationBlocker.SCHEDULE, MigrationBlocker.ANCHOR_BOUNDARY -> false
+        null -> {
+            check(isSent || isProved || ready) { "Reviewed migration step cannot be reconciled" }
+            false
+        }
+        else -> error("Reviewed migration step cannot be reconciled")
+    }

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.annotation.Keep
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.migration.migrationLog
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
@@ -36,6 +37,7 @@ class MigrationWorker(
     private val migrationDriveOnce: MigrationDriveOnce by inject()
 
     override suspend fun doWork(): Result {
+        val wallet = MigrationScheduler.captureWalletWake(applicationContext) ?: return Result.success()
         val accountKeyId =
             inputData.getString(MigrationScheduler.KEY_ACCOUNT_KEY_ID)
                 ?: getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId().also {
@@ -45,44 +47,55 @@ class MigrationWorker(
                     )
                 }
 
-        migrationNotifier.cancelStepDue(accountKeyId)
+        val owner = MigrationScheduler.captureAccountWake(applicationContext, accountKeyId, wallet)
+            ?: return Result.success()
+        val canStart = MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {}
+        if (!canStart) return Result.success()
+        return drive(accountKeyId, owner)
+    }
 
-        val sdk =
-            when (val lookup = getOrchardMigrationSdk.lookup(accountKeyId)) {
-                is MigrationSdkLookup.Ready -> {
-                    lookup.sdk
+    private suspend fun drive(accountKeyId: String, owner: MigrationWakeOwner): Result {
+        return when (val lookup = getOrchardMigrationSdk.lookup(accountKeyId)) {
+            is MigrationSdkLookup.Ready -> {
+                val canDrive = MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {
+                    migrationNotifier.cancelStepDue(accountKeyId)
                 }
-
-                MigrationSdkLookup.NotReady -> {
-                    // A not-yet-initialized wallet right after an app update/reboot must not
-                    // silently consume (and thereby kill) the self-rechaining loop — retry until
-                    // the SDK is reachable. Stamp the heartbeat here too so the dead-man's-switch
-                    // (MigrationTransferDueReceiver) sees the worker as alive-but-waiting instead
-                    // of mistaking this in-flight WorkManager backoff for a missed run.
-                    migrationLog("Worker: SDK not ready — retrying via WorkManager backoff.")
-                    MigrationWorkerHeartbeat.stampRun(applicationContext, accountKeyId)
-                    return Result.retry()
-                }
-
-                MigrationSdkLookup.Gone -> {
-                    // Kill switch: the wallet was deleted or this (Keystone) account disconnected.
-                    // Retrying would zombie-loop forever for an owner that no longer exists.
-                    migrationLog("Worker: account/wallet gone — cancelling the migration work chain.")
-                    MigrationScheduler(applicationContext).cancel(accountKeyId)
-                    migrationNotifier.cancel(accountKeyId)
-                    return Result.success()
-                }
+                if (canDrive) driveReady(lookup.sdk, accountKeyId, owner)
+                Result.success()
             }
 
-        when (val result = migrationDriveOnce.run(sdk, accountKeyId)) {
+            MigrationSdkLookup.NotReady -> {
+                // Keep the fallback active while account hydration prevents the worker from driving.
+                migrationLog("Worker: SDK not ready — retrying via WorkManager backoff.")
+                val canRetry = MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {}
+                if (canRetry) Result.retry() else Result.success()
+            }
+
+            MigrationSdkLookup.Gone -> {
+                // A deleted wallet or disconnected account ends its own worker chain.
+                migrationLog("Worker: account/wallet gone — cancelling the migration work chain.")
+                MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {
+                    MigrationScheduler(applicationContext).cancel(accountKeyId)
+                    migrationNotifier.cancelStepDue(accountKeyId)
+                    migrationNotifier.cancel(accountKeyId)
+                }
+                Result.success()
+            }
+        }
+    }
+
+    private suspend fun driveReady(sdk: OrchardMigrationSdk, accountKeyId: String, owner: MigrationWakeOwner) {
+        val current = { MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {} }
+        when (val result = migrationDriveOnce.run(sdk, accountKeyId, permitsWake = current)) {
             is DriveOnceResult.ReArmed -> {
                 // Already re-armed the WorkManager chain inside run() — nothing more to do.
             }
 
             is DriveOnceResult.LockBusy -> {
-                // No step ran, so nothing re-armed the chain — this call must, or a lost lock
-                // race silently kills the durable background path.
-                MigrationScheduler(applicationContext).schedule(accountKeyId, result.retryDelay)
+                // Preserve the chain if this worker lost the drive lock before running a step.
+                MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {
+                    MigrationScheduler(applicationContext).schedule(accountKeyId, result.retryDelay)
+                }
             }
 
             DriveOnceResult.Terminal -> {
@@ -90,6 +103,5 @@ class MigrationWorker(
                 // here, matching today's behavior exactly.
             }
         }
-        return Result.success()
     }
 }

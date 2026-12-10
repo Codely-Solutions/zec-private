@@ -279,7 +279,6 @@ class MigrationCompleteVM(
     private fun onLockBalance() =
         lockLce.execute {
             lockOrchardBalance()
-            hasLockedOrchardDustStorageProvider.store(true)
         }
 
     // The "?" in the top bar opens the lock explainer purely as information about what locking does.
