@@ -16,6 +16,8 @@ Use `publish` after the user authorizes releasing the reviewed change. Publish a
 
 If preparation or recovery changes the SHA, compare the replacement with the approved change and inspect the intervening controller diff. Carry approval forward for the same reviewed release after routine build fixes, version preparation or rebasing onto a compatible controller. Record the comparison, bind the new dispatch to its exact SHA and run the required checks. Get fresh approval if the release scope changes materially, signing or acceptance safeguards change, or the user expressly limits approval to a particular SHA.
 
+If GitHub returns an ambiguous dispatch result, inspect the current workflow queue, public release and version reservation before retrying. When the default dispatch fails before GitHub creates a run, use a supported version of the same REST dispatch endpoint with the exact reviewed inputs. A 204 response can arrive before the run is visible. Bind the resulting run to the candidate and controller through admission before issuing another request.
+
 ## Release recovery
 
 Identify the last verified stage and keep the original run, candidate SHA and artifact IDs. Use the original artifacts while their digests and provenance still match.

@@ -209,6 +209,47 @@ class RequestVMTest {
         coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), any()) }
     }
 
+    @Test
+    fun retainedRequestActionsCannotEditAdvanceOrCloseAReopenedScreen() = runTest {
+        val origin = ActiveNavigationEntry("request", null, foregroundActivation = 1)
+        val entries = MutableStateFlow<ActiveNavigationEntry?>(origin)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns entries }
+        val access = AppAccessSession().apply { unlock() }
+        val vm = startedRequest(EditAccountFixtures.zodl(), access = access, router = router, sourceEntryId = origin.id)
+        val firstMemo = assertIs<RequestState.Memo>(vm.state.value)
+        firstMemo.onBack()
+        testScheduler.runCurrent()
+        val priorAmount = assertIs<RequestState.Amount>(vm.state.value)
+        val original = priorAmount.request.amountState
+
+        entries.value = ActiveNavigationEntry("other", null, routeActivation = 1, foregroundActivation = 1)
+        entries.value = origin.copy(routeActivation = 2, foregroundActivation = 2)
+        testScheduler.runCurrent()
+        priorAmount.onAmount(OnAmount.Number(9))
+        priorAmount.onDone()
+        priorAmount.onBack()
+        assertEquals(original, assertIs<RequestState.Amount>(vm.state.value).request.amountState)
+        verify(exactly = 0) { router.custom(any()) }
+
+        assertIs<RequestState.Amount>(vm.state.value).onDone()
+        testScheduler.runCurrent()
+        val memo = assertIs<RequestState.Memo>(vm.state.value)
+        access.lock()
+        access.unlock()
+        testScheduler.runCurrent()
+        memo.onDone()
+        memo.onBack()
+        assertIs<RequestState.Memo>(vm.state.value).onDone()
+        val priorQr = assertIs<RequestState.QrCode>(vm.state.value)
+        entries.value = origin.copy(routeActivation = 3, foregroundActivation = 3)
+        testScheduler.runCurrent()
+        priorQr.onClose()
+        verify(exactly = 0) { router.custom(any()) }
+        assertIs<RequestState.QrCode>(vm.state.value).onClose()
+        testScheduler.runCurrent()
+        verify(exactly = 1) { router.custom(any()) }
+    }
+
     /** The icon of [account]'s memo stage, reached from the amount stage of a shielded request. */
     private fun TestScope.memoIcon(account: WalletAccount): ImageResource =
         assertIs<RequestState.Memo>(startedRequest(account).state.value).icon

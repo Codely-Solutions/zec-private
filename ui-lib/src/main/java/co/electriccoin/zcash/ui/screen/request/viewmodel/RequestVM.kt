@@ -8,8 +8,10 @@ import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.spackle.Twig
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.captureForegroundAction
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -28,6 +30,7 @@ import co.electriccoin.zcash.ui.design.util.StringResource.Companion.NUMBER_FORM
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.qrcode.ext.fromReceiveAddressType
+import co.electriccoin.zcash.ui.screen.qrcode.ext.receiveAddress
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.screen.request.ext.toBigDecimalLocalized
 import co.electriccoin.zcash.ui.screen.request.model.AmountState
@@ -102,7 +105,6 @@ class RequestVM(
     private data class Recipient(val address: WalletAddress, val owner: AccountUuid, val wallet: Long)
 
     private val step = MutableStateFlow(Step(RequestStage.AMOUNT))
-    private val loadingState = RequestState.Loading { navigationRouter.back() }
 
     private val selectedAccount =
         observeSelectedWalletAccount().stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -119,15 +121,28 @@ class RequestVM(
         ) { draft, currentStep, exchangeRate, access, (colors, visit) ->
             val (account, grant, token) = access
             val addressType = ReceiveAddressType.fromOrdinal(addressTypeOrdinal)
-            if (account == null) return@combine loadingState
+            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId, visit)
+            if (account == null || !appAccessSession.permits(grant) || !walletWriteAccess.permits(token)) {
+                return@combine loadingState(ownsVisit)
+            }
             val savedRecipient = currentStep.recipient
             if (savedRecipient != null && !savedRecipient.isCurrent()) {
                 step.compareAndSet(currentStep, Step(RequestStage.AMOUNT))
-                return@combine loadingState
+                return@combine loadingState(ownsVisit)
             }
             val walletAddress = savedRecipient?.address ?: account.fromReceiveAddressType(addressType)
-                ?: return@combine loadingState
+                ?: return@combine loadingState(ownsVisit)
             val recipient = savedRecipient ?: Recipient(walletAddress, account.sdkAccount.accountUuid, token)
+            val ownsStep = {
+                ownsVisit?.invoke() == true && appAccessSession.permits(grant) && step.value === currentStep
+            }
+            val permitsEdit = {
+                val current = selectedAccount.value
+                val sameAccount = current?.sdkAccount?.accountUuid == recipient.owner
+                val sameAddress = savedRecipient != null ||
+                    current?.receiveAddress(addressType) == recipient.address.address
+                ownsStep() && sameAccount && sameAddress && walletWriteAccess.permits(recipient.wallet)
+            }
 
             when (currentStep.stage) {
                 RequestStage.AMOUNT -> {
@@ -139,16 +154,16 @@ class RequestVM(
                         exchangeRateState = rate,
                         zcashCurrency = getZcashCurrency(),
                         onAmount = { edit ->
-                            if (step.value === currentStep) onAmount(edit)
+                            if (permitsEdit()) onAmount(edit)
                         },
                         onSwitch = { currency ->
-                            if (step.value === currentStep && request.value.amountState == amount) {
+                            if (permitsEdit() && request.value.amountState == amount) {
                                 onSwitch(currentConversion(amount), currency)
                             }
                         },
-                        onBack = { if (step.value === currentStep) onBack() },
+                        onBack = { onBack(currentStep, ownsStep) },
                     ) {
-                        if (step.value === currentStep && recipient.isCurrent()) {
+                        if (permitsEdit()) {
                             onNextClick(recipient, zip321BuildUriUseCase, amount, zecAmount)
                         }
                     }
@@ -164,13 +179,13 @@ class RequestVM(
                             },
                         walletAddress = walletAddress,
                         request = draft,
-                        onMemo = { if (step.value === currentStep) onMemo(it) },
+                        onMemo = { if (permitsEdit()) onMemo(it) },
                         onDone = {
-                            if (step.value === currentStep && recipient.isCurrent()) {
+                            if (permitsEdit()) {
                                 onMemoDone(recipient, zip321BuildUriUseCase)
                             }
                         },
-                        onBack = { if (step.value === currentStep) onBack() },
+                        onBack = { onBack(currentStep, ownsStep) },
                         zcashCurrency = getZcashCurrency(),
                     )
                 }
@@ -185,17 +200,14 @@ class RequestVM(
                             },
                         walletAddress = walletAddress,
                         request = draft,
-                        onQrCodeShare = share@{ _, _, uri ->
-                            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId, visit)
-                                ?: return@share
+                        onQrCodeShare = { _, _, uri ->
                             val permitted = {
-                                appAccessSession.permits(grant) && recipient.isCurrent() &&
-                                    step.value === currentStep && uri.isNotBlank() &&
+                                permitsEdit() && uri.isNotBlank() &&
                                     request.value.qrCodeState === draft.qrCodeState &&
                                     uri == draft.qrCodeState.requestUri
                             }
                             viewModelScope.launch {
-                                if (!ownsVisit() || !permitted()) return@launch
+                                if (!permitted()) return@launch
                                 shareQR(
                                     qrData = uri,
                                     shareText = stringRes(R.string.request_qr_code_share_chooser_text, CURRENCY_TICKER),
@@ -208,12 +220,12 @@ class RequestVM(
                                         } else {
                                             R.drawable.ic_zec_qr_shielded
                                         },
-                                    isAllowed = { ownsVisit() && permitted() },
+                                    isAllowed = permitted,
                                 )
                             }
                         },
-                        onBack = { if (step.value === currentStep) onBack() },
-                        onClose = { if (step.value === currentStep) onClose() },
+                        onBack = { onBack(currentStep, ownsStep) },
+                        onClose = { leave(ownsStep) { step.value = Step(RequestStage.AMOUNT) } },
                         zcashCurrency = getZcashCurrency(),
                     )
                 }
@@ -221,7 +233,7 @@ class RequestVM(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            initialValue = loadingState
+            initialValue = loadingState(navigationRouter.captureForegroundAction(sourceEntryId))
         )
 
     private fun onNextClick(
@@ -401,11 +413,10 @@ class RequestVM(
             } ?: boundAmount
     }
 
-    internal fun onBack() {
-        when (step.value.stage) {
-            RequestStage.AMOUNT -> {
-                navigationRouter.back()
-            }
+    private fun onBack(currentStep: Step, ownsStep: () -> Boolean) {
+        if (!ownsStep()) return
+        when (currentStep.stage) {
+            RequestStage.AMOUNT -> leave(ownsStep)
 
             RequestStage.MEMO -> {
                 step.value = Step(RequestStage.AMOUNT)
@@ -420,9 +431,18 @@ class RequestVM(
         }
     }
 
-    private fun onClose() {
-        step.value = Step(RequestStage.AMOUNT)
-        navigationRouter.back()
+    private fun loadingState(ownsVisit: (() -> Boolean)?) = RequestState.Loading { ownsVisit?.let { leave(it) } }
+
+    private fun leave(ownsVisit: () -> Boolean, onLeft: () -> Unit = {}) {
+        if (!ownsVisit()) return
+        if (sourceEntryId == null) {
+            navigationRouter.back()
+            onLeft()
+            return
+        }
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId, ownsVisit, onCommitted = onLeft) { NavigationCommand.Back }
+        }
     }
 
     private fun onAmountDone(zecAmount: String) {

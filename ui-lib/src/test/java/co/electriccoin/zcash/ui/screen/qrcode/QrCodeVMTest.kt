@@ -293,6 +293,24 @@ class QrCodeVMTest {
             assertEquals(1, router.backCount)
         }
 
+    @Test
+    fun retainedAddressQrCannotCloseANewForegroundVisit() = runTest(dispatcher) {
+        val origin = ActiveNavigationEntry("qr", null, foregroundActivation = 1)
+        val entries = MutableStateFlow<ActiveNavigationEntry?>(origin)
+        val router = mockk<NavigationRouter>(relaxed = true) { every { activeEntry } returns entries }
+        val vm = startedVm(router = router, sourceEntryId = origin.id)
+        val old = assertIs<QrCodeState.Prepared>(vm.state.value)
+        entries.value = origin.copy(foregroundActivation = 2)
+        advanceUntilIdle()
+        old.onBack()
+        advanceUntilIdle()
+        verify(exactly = 0) { router.custom(any()) }
+
+        assertIs<QrCodeState.Prepared>(vm.state.value).onBack()
+        advanceUntilIdle()
+        verify(exactly = 1) { router.custom(any()) }
+    }
+
     private fun zashiAccount() =
         ZodlAccount(
             sdkAccount = mockk<Account>(relaxed = true),
@@ -337,7 +355,7 @@ class QrCodeVMTest {
         addressType: ReceiveAddressType = ReceiveAddressType.Unified,
         copyToClipboard: CopyToClipboardUseCase = mockk(relaxed = true),
         shareQR: ShareQRUseCase = mockk(relaxed = true),
-        router: FakeNavigationRouter = FakeNavigationRouter(),
+        router: NavigationRouter = FakeNavigationRouter(),
         viewOnlyContent: ViewOnlyContent = mockk(relaxed = true),
         access: AppAccessSession = AppAccessSession().apply { unlock() },
         accountFlow: Flow<WalletAccount?> = flowOf(account),

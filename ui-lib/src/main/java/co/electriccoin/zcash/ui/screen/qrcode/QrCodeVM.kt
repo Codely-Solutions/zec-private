@@ -3,8 +3,10 @@ package co.electriccoin.zcash.ui.screen.qrcode
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.WalletAddress
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.captureForegroundAction
+import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
@@ -40,8 +42,6 @@ class QrCodeVM(
     private val walletWriteAccess: WalletWriteAccess,
     private val sourceEntryId: String? = null,
 ) : ViewModel() {
-    private val loading = QrCodeState.Loading(::onBack)
-
     private val selectedAccount =
         observeSelectedWalletAccount().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -56,7 +56,7 @@ class QrCodeVM(
                 val hasAccess = appAccessSession.permits(grant) && walletWriteAccess.permits(token)
 
                 if (account == null || walletAddress == null || !hasAccess) {
-                    loading
+                    loading(ownsVisit)
                 } else {
                     val permitted = { address: String ->
                         val current = selectedAccount.value
@@ -90,17 +90,28 @@ class QrCodeVM(
                                 )
                             }
                         },
-                        onBack = ::onBack,
+                        onBack = { onBack { ownsVisit?.invoke() == true && appAccessSession.permits(grant) } },
                         title = addressTitle(account, walletAddress)
                     )
                 }
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.Eagerly,
-                initialValue = loading
+                initialValue = loading(navigationRouter.captureForegroundAction(sourceEntryId))
             )
 
-    private fun onBack() = navigationRouter.back()
+    private fun loading(ownsVisit: (() -> Boolean)?) = QrCodeState.Loading { ownsVisit?.let(::onBack) }
+
+    private fun onBack(ownsVisit: () -> Boolean) {
+        if (!ownsVisit()) return
+        if (sourceEntryId == null) {
+            navigationRouter.back()
+            return
+        }
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }
+        }
+    }
 
     private fun addressTitle(account: WalletAccount, walletAddress: WalletAddress): StringResource =
         when (walletAddress) {
