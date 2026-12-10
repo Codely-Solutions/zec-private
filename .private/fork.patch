@@ -92402,16 +92402,22 @@ index 000000000..be776c7e0
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt
-index fc595044a..e8b152868 100644
+index fc595044a..9c370621a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/AndroidThirdPartyScan.kt
-@@ -8,0 +9 @@ import org.koin.androidx.compose.koinViewModel
+@@ -5 +4,0 @@ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.getValue
+@@ -8,0 +8 @@ import org.koin.androidx.compose.koinViewModel
 +import org.koin.core.parameter.parametersOf
-@@ -11,2 +12,2 @@ import org.koin.androidx.compose.koinViewModel
+@@ -11,4 +11,4 @@ import org.koin.androidx.compose.koinViewModel
 -fun AndroidThirdPartyScan() {
 -    val vm = koinViewModel<ThirdPartyScanViewModel>()
+-    val state by vm.state.collectAsStateWithLifecycle()
+-    BackHandler { state.onBack() }
 +fun AndroidThirdPartyScan(sourceEntryId: String, walletRoutesAllowed: Boolean) {
 +    val vm = koinViewModel<ThirdPartyScanViewModel> { parametersOf(sourceEntryId, walletRoutesAllowed) }
++    val state = vm.state.collectAsStateWithLifecycle().value
++    BackHandler(onBack = state.onBack)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/ThirdPartyScanViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/ThirdPartyScanViewModel.kt
 index 163e29c1e..7a30206bb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/scan/thirdparty/ThirdPartyScanViewModel.kt
@@ -135476,6 +135482,133 @@ index 000000000..d111ace9b
 +
 +    fun encoded(bytes: ByteArray): String = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/WalletScreenBackDeliveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/WalletScreenBackDeliveryTest.kt
+new file mode 100644
+index 000000000..1eabe7797
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/WalletScreenBackDeliveryTest.kt
+@@ -0,0 +1,121 @@
++package co.electriccoin.zcash.ui.screen
++
++import androidx.activity.OnBackPressedDispatcher
++import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkScreen
++import co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkState
++import co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkVM
++import co.electriccoin.zcash.ui.screen.scan.thirdparty.AndroidThirdPartyScan
++import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScanState
++import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScanViewModel
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
++import kotlinx.coroutines.flow.FlowCollector
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.StateFlow
++import org.junit.Assert.assertEquals
++import org.junit.Rule
++import org.junit.Test
++import org.junit.rules.ExternalResource
++import org.junit.runner.RunWith
++import org.koin.compose.KoinIsolatedContext
++import org.koin.core.KoinApplication
++import org.koin.core.module.dsl.viewModel
++import org.koin.dsl.koinApplication
++import org.koin.dsl.module
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.annotation.Config
++import java.util.concurrent.atomic.AtomicReference
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "w360dp-h780dp")
++class WalletScreenBackDeliveryTest {
++    private var context: KoinApplication? = null
++    private val actions = mutableListOf<String>()
++    private val displayedBack: () -> Unit = { actions += "displayed" }
++    private val nextBack: () -> Unit = { actions += "new visit" }
++
++    @get:Rule(order = 0)
++    val closeContext = object : ExternalResource() {
++        override fun after() {
++            context?.close()
++        }
++    }
++
++    @get:Rule(order = 1)
++    val compose = createComposeRule()
++
++    @Test
++    fun systemBackUsesDisplayedGiftPasteAction() {
++        val initial = PasteGiftCardLinkState.preview.copy(onBack = displayedBack)
++        val states = CollectedState(MutableStateFlow(initial))
++        val paste = mockk<PasteGiftCardLinkVM>(relaxUnitFun = true) {
++            every { state } returns states
++        }
++        val koin = koinApplication { modules(module { viewModel { paste } }) }
++        assertBackAcrossFrame(koin, states, initial.copy(onBack = nextBack)) {
++            PasteGiftCardLinkScreen("gift-paste")
++        }
++    }
++
++    @Test
++    fun systemBackUsesDisplayedWarningAction() {
++        val initial = ThirdPartyScanState(onScanClick = {}, onBack = displayedBack)
++        val states = CollectedState(MutableStateFlow(initial))
++        val warning = mockk<ThirdPartyScanViewModel>(relaxUnitFun = true) {
++            every { state } returns states
++        }
++        val koin = koinApplication { modules(module { viewModel { warning } }) }
++        assertBackAcrossFrame(koin, states, initial.copy(onBack = nextBack)) {
++            AndroidThirdPartyScan("qr-warning", walletRoutesAllowed = true)
++        }
++    }
++
++    private fun <T> assertBackAcrossFrame(
++        koin: KoinApplication,
++        states: CollectedState<T>,
++        replacement: T,
++        screen: @Composable () -> Unit,
++    ) {
++        context = koin
++        lateinit var back: OnBackPressedDispatcher
++        compose.setContent {
++            KoinIsolatedContext(koin) {
++                ZcashTheme {
++                    back = requireNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
++                    screen()
++                }
++            }
++        }
++        compose.waitForIdle()
++        compose.mainClock.autoAdvance = false
++
++        compose.runOnUiThread { states.set(replacement) }
++        compose.waitUntil { states.delivered.get() === replacement }
++        compose.runOnUiThread { back.onBackPressed() }
++        assertEquals(listOf("displayed"), actions)
++
++        compose.mainClock.autoAdvance = true
++        compose.runOnIdle { back.onBackPressed() }
++        assertEquals(listOf("displayed", "new visit"), actions)
++    }
++
++    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
++    private class CollectedState<T>(private val source: MutableStateFlow<T>) : StateFlow<T> by source {
++        val delivered = AtomicReference<T>()
++
++        fun set(value: T) {
++            source.value = value
++        }
++
++        override suspend fun collect(collector: FlowCollector<T>): Nothing =
++            source.collect { value ->
++                collector.emit(value)
++                delivered.set(value)
++            }
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
 index 708658383..39e15a6fc 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/AccountListVMTest.kt
@@ -147613,94 +147746,6 @@ index 4ff11b7a6..00668dd69 100644
 +                navigationRouter = router,
 +                appAccess = access,
 +                sourceEntryId = sourceEntryId,
-diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreenBackTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreenBackTest.kt
-new file mode 100644
-index 000000000..8721699c5
---- /dev/null
-+++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkScreenBackTest.kt
-@@ -0,0 +1,82 @@
-+package co.electriccoin.zcash.ui.screen.redeemgift.paste
-+
-+import androidx.activity.OnBackPressedDispatcher
-+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
-+import androidx.compose.ui.test.junit4.v2.createComposeRule
-+import co.electriccoin.zcash.ui.design.theme.ZcashTheme
-+import io.mockk.every
-+import io.mockk.mockk
-+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
-+import kotlinx.coroutines.flow.FlowCollector
-+import kotlinx.coroutines.flow.MutableStateFlow
-+import kotlinx.coroutines.flow.StateFlow
-+import org.junit.Assert.assertEquals
-+import org.junit.Rule
-+import org.junit.Test
-+import org.junit.rules.ExternalResource
-+import org.junit.runner.RunWith
-+import org.koin.compose.KoinIsolatedContext
-+import org.koin.core.module.dsl.viewModel
-+import org.koin.dsl.koinApplication
-+import org.koin.dsl.module
-+import org.robolectric.RobolectricTestRunner
-+import org.robolectric.annotation.Config
-+import java.util.concurrent.atomic.AtomicReference
-+
-+@RunWith(RobolectricTestRunner::class)
-+@Config(sdk = [34], qualifiers = "w360dp-h780dp")
-+class PasteGiftCardLinkScreenBackTest {
-+    private val actions = mutableListOf<String>()
-+    private val states = MutableStateFlow(PasteGiftCardLinkState.preview.copy(onBack = { actions += "displayed" }))
-+    private val delivered = AtomicReference<PasteGiftCardLinkState>()
-+
-+    @OptIn(ExperimentalForInheritanceCoroutinesApi::class)
-+    private val observedStates = object : StateFlow<PasteGiftCardLinkState> by states {
-+        override suspend fun collect(collector: FlowCollector<PasteGiftCardLinkState>): Nothing =
-+            states.collect { value ->
-+                collector.emit(value)
-+                delivered.set(value)
-+            }
-+    }
-+    private val pasteVm = mockk<PasteGiftCardLinkVM>(relaxUnitFun = true) {
-+        every { state } returns observedStates
-+    }
-+    private val context = koinApplication {
-+        modules(module { viewModel { pasteVm } })
-+    }
-+
-+    @get:Rule(order = 0)
-+    val closeContext = object : ExternalResource() {
-+        override fun after() {
-+            context.close()
-+        }
-+    }
-+
-+    @get:Rule(order = 1)
-+    val compose = createComposeRule()
-+
-+    @Test
-+    fun systemBackUsesTheComposedActionUntilTheNextVisitIsDisplayed() {
-+        lateinit var back: OnBackPressedDispatcher
-+        compose.setContent {
-+            KoinIsolatedContext(context) {
-+                ZcashTheme {
-+                    back = requireNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
-+                    PasteGiftCardLinkScreen("gift-paste")
-+                }
-+            }
-+        }
-+        compose.waitForIdle()
-+        compose.mainClock.autoAdvance = false
-+
-+        val replacement = states.value.copy(onBack = { actions += "new visit" })
-+        compose.runOnUiThread { states.value = replacement }
-+        compose.waitUntil { delivered.get() === replacement }
-+        compose.runOnUiThread { back.onBackPressed() }
-+        assertEquals(listOf("displayed"), actions)
-+
-+        compose.mainClock.autoAdvance = true
-+        compose.runOnIdle { back.onBackPressed() }
-+        assertEquals(listOf("displayed", "new visit"), actions)
-+    }
-+}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt
 index fcda335bd..332a81980 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/redeemgift/paste/PasteGiftCardLinkVMTest.kt
