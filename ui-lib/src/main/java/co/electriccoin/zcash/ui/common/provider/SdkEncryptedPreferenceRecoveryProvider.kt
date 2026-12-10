@@ -18,8 +18,24 @@ interface SdkEncryptedPreferenceRecoveryProvider {
 internal class SdkEncryptedPreferenceRecoveryProviderImpl(
     private val context: Context
 ) : SdkEncryptedPreferenceRecoveryProvider {
-    override suspend fun ensureReadable() =
-        AndroidPreferenceProvider.ensureEncryptedReadable(context, SDK_ENCRYPTED_PREFERENCES_FILENAME)
+    @Volatile private var restartRequired = false
+
+    override suspend fun ensureReadable() {
+        if (restartRequired) throw SdkPreferencesRestartRequiredException()
+        val repair = runCatching {
+            AndroidPreferenceProvider.ensureEncryptedReadable(context, SDK_ENCRYPTED_PREFERENCES_FILENAME) {
+                restartRequired = true
+            }
+        }
+        val failure = repair.exceptionOrNull()
+        if (failure is Error) throw failure
+        // Cached preference wrappers still hold their original keysets until process restart.
+        if (restartRequired) throw SdkPreferencesRestartRequiredException(failure)
+        repair.getOrThrow()
+    }
 }
+
+internal class SdkPreferencesRestartRequiredException(cause: Throwable? = null) :
+    IllegalStateException("Restart to finish wallet Reset", cause)
 
 private const val SDK_ENCRYPTED_PREFERENCES_FILENAME = "cash.z.ecc.android.sdk.encrypted"

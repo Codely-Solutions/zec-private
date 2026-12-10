@@ -61,7 +61,7 @@ class ResetWalletReviewProbesTest {
         assertFailsWith<IllegalStateException> { fixture.reset(keepFiles = false) }
         assertEquals(ResetStage.ERASE_SDK, fixture.progressStore().getStage())
         coVerify(exactly = 0) { fixture.standardPrefs.clearPreferences() }
-        coVerify(exactly = 0) { fixture.encryptedPrefs.clearPreferences() }
+        coVerify(exactly = 0) { fixture.encryptedPrefs.clearForWalletReset() }
 
         coEvery { fixture.sdkData() } returns Unit
         fixture.newReset()(keepFiles = true)
@@ -69,7 +69,7 @@ class ResetWalletReviewProbesTest {
         coVerify(exactly = 1) { fixture.addressBookRepository.delete() }
         coVerify(exactly = 1) { fixture.metadataRepository.delete() }
         coVerify(exactly = 1) { fixture.standardPrefs.clearPreferences() }
-        coVerify(exactly = 1) { fixture.encryptedPrefs.clearPreferences() }
+        coVerify(exactly = 1) { fixture.encryptedPrefs.clearForWalletReset() }
         assertNull(fixture.progressStore().getStage())
     }
 
@@ -88,13 +88,13 @@ class ResetWalletReviewProbesTest {
             withTimeout(10.seconds) { metadataStarted.await() }
             coVerify(exactly = 1) { fixture.addressBookRepository.delete() }
             coVerify(exactly = 0) { fixture.sdkData() }
-            coVerify(exactly = 0) { fixture.encryptedPrefs.clearPreferences() }
+            coVerify(exactly = 0) { fixture.encryptedPrefs.clearForWalletReset() }
         } finally {
             allowDeletion.complete(Unit)
         }
         operation.join()
 
-        coVerify(exactly = 1) { fixture.encryptedPrefs.clearPreferences() }
+        coVerify(exactly = 1) { fixture.encryptedPrefs.clearForWalletReset() }
     }
 
     @Test
@@ -105,7 +105,7 @@ class ResetWalletReviewProbesTest {
         assertFailsWith<IOException> { fixture.reset(keepFiles = false) }
         coVerify(exactly = 0) { fixture.sdkData() }
         assertEquals(ResetStage.DELETE_LOCAL_FILES, fixture.progressStore().getStage())
-        coVerify(exactly = 0) { fixture.encryptedPrefs.clearPreferences() }
+        coVerify(exactly = 0) { fixture.encryptedPrefs.clearForWalletReset() }
 
         coEvery { fixture.metadataRepository.delete() } returns Unit
         val resumed = fixture.newReset()
@@ -120,11 +120,11 @@ class ResetWalletReviewProbesTest {
     @Test
     fun preferencesCanRetryAfterRestartWithoutRequiringSdkOrWalletKeys() = runBlocking {
         val fixture = Fixture()
-        coEvery { fixture.encryptedPrefs.clearPreferences() } returns false
+        coEvery { fixture.encryptedPrefs.clearForWalletReset() } returns false
         assertFailsWith<IllegalStateException> { fixture.reset(keepFiles = true) }
         coVerify(exactly = 0) { fixture.standardPrefs.clearPreferences() }
 
-        coEvery { fixture.encryptedPrefs.clearPreferences() } returns true
+        coEvery { fixture.encryptedPrefs.clearForWalletReset() } returns true
         coEvery { fixture.standardPrefs.clearPreferences() } returns false
         assertFailsWith<IllegalStateException> { fixture.newReset()(keepFiles = false) }
 
@@ -214,7 +214,7 @@ class ResetWalletReviewProbesTest {
         coVerify(exactly = 0) { unavailableAccount.getZashiAccount() }
         coVerify(exactly = 0) { keys.getAddressBookKey() }
         coVerify(exactly = 1) { fixture.sdkData() }
-        coVerify(exactly = 1) { fixture.encryptedPrefs.clearPreferences() }
+        coVerify(exactly = 1) { fixture.encryptedPrefs.clearForWalletReset() }
         assertNull(fixture.progressStore().getStage())
     }
 
@@ -277,15 +277,12 @@ class ResetWalletReviewProbesTest {
         val standardPrefs = mockk<PreferenceProvider> {
             coEvery { clearPreferences() } returns true
         }
-        val encryptedPrefs = mockk<PreferenceProvider> {
-            coEvery { clearPreferences() } returns true
+        val encryptedPrefs = mockk<EncryptedPreferenceProvider> {
+            coEvery { clearForWalletReset() } returns true
+            coEvery { purgeQuarantine() } returns true
         }
         private val standardProvider = mockk<StandardPreferenceProvider> {
             coEvery { this@mockk.invoke() } returns standardPrefs
-        }
-        private val encryptedProvider = mockk<EncryptedPreferenceProvider> {
-            coEvery { this@mockk.invoke() } returns encryptedPrefs
-            coEvery { purgeQuarantine() } returns true
         }
         val addressBookRepository = mockk<AddressBookRepository>(relaxed = true)
         val metadataRepository = mockk<MetadataRepository>(relaxed = true)
@@ -318,7 +315,7 @@ class ResetWalletReviewProbesTest {
         fun newReset(repository: AddressBookRepository = addressBookRepository) = ResetZashiUseCase(
             resetWalletSdkData = sdkData,
             standardPreferenceProvider = standardProvider,
-            encryptedPreferenceProvider = encryptedProvider,
+            encryptedPreferenceProvider = encryptedPrefs,
             homeMessageCacheRepository = mockk(relaxed = true),
             biometricRepository = mockk(relaxed = true),
             addressBookRepository = repository,

@@ -49,4 +49,13 @@ class ResetWalletSdkDataUseCase(
         }
         check(erased == true) { "Could not confirm SDK wallet data erasure" }
     }
+
+    /** A cold app preference reopen can repair their shared key while Reset is still pending. */
+    internal suspend fun confirmSdkPreferencesAfterClear() {
+        val confirmed = withTimeoutOrNull(5.seconds) {
+            progressStore.withMigrationInputStopped { preferenceRecovery.ensureReadable() }
+            true
+        }
+        check(confirmed == true) { "Could not confirm access to wallet SDK preferences after Reset" }
+    }
 }

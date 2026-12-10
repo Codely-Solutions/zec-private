@@ -518,6 +518,7 @@ class ResetWalletWriteOwnershipTest {
         )
         private val encryptedProvider = mockk<EncryptedPreferenceProvider> {
             coEvery { this@mockk.invoke() } returns androidPreferences
+            coEvery { clearForWalletReset() } coAnswers { androidPreferences.clearPreferences() }
             coEvery { purgeQuarantine() } returns true
         }
         private val prefs: PreferenceProvider = AndroidPreferenceProvider(

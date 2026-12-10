@@ -5,8 +5,9 @@ import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.GiftWalletRestartRequiredException
 import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
-import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+import co.electriccoin.zcash.ui.common.provider.SdkPreferencesRestartRequiredException
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
@@ -85,6 +86,10 @@ class ResetZashiUseCase(
                     }
                     progressStore.store(ResetStage.CLEAR_PREFERENCES)
                     clearSharedPrefs()
+                    resetWalletSdkData.confirmSdkPreferencesAfterClear()
+                    check(encryptedPreferenceProvider.purgeQuarantine()) {
+                        "Could not remove encrypted preference quarantine"
+                    }
                     homeMessageCacheRepository.reset()
                     progressStore.store(null)
                     walletWriteAccess.finishReset()
@@ -105,7 +110,10 @@ class ResetZashiUseCase(
 
     private fun reportPendingFailure(cause: Throwable) {
         if (isPending.value) {
-            pendingFailure.value = PendingResetFailure(requiresRestart = cause is GiftWalletRestartRequiredException)
+            pendingFailure.value = PendingResetFailure(
+                requiresRestart = cause is GiftWalletRestartRequiredException ||
+                    cause is SdkPreferencesRestartRequiredException,
+            )
         }
     }
 
@@ -143,9 +151,7 @@ class ResetZashiUseCase(
     }
 
     private suspend fun clearSharedPrefs() {
-        val encryptedPreferences = encryptedPreferenceProvider()
-        check(encryptedPreferenceProvider.purgeQuarantine()) { "Could not remove encrypted preference quarantine" }
-        check(encryptedPreferences.clearPreferences()) { "Could not clear encrypted wallet preferences" }
+        check(encryptedPreferenceProvider.clearForWalletReset()) { "Could not clear encrypted wallet preferences" }
         check(standardPreferenceProvider().clearPreferences()) { "Could not clear wallet settings" }
     }
 

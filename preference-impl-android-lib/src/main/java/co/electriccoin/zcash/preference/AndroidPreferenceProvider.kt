@@ -202,6 +202,34 @@ class AndroidPreferenceProvider(
             }
         }
 
+    /** Clear wallet entries after authorized Reset, preserving the loaded AndroidX keysets. */
+    @SuppressLint("ApplySharedPref")
+    internal suspend fun clearEncryptedForReset(rawPreferences: () -> SharedPreferences): Boolean =
+        withContext(dispatcher) {
+            mutex.withLock {
+                try {
+                    // AndroidX clear() decrypts every entry before removing it. Reset does not
+                    // need to read those values, and unreadable entries must not block erasure.
+                    clearEncryptedValues(rawPreferences())
+                } finally {
+                    clearRevision.update { it + 1 }
+                }
+            }
+        }
+
+    @SuppressLint("ApplySharedPref")
+    private fun clearEncryptedValues(preferences: SharedPreferences): Boolean {
+        val entries = preferences.all
+        // AndroidX reserves these two entries for the EncryptedSharedPreferences keysets.
+        // Keeping both lets the current provider write new values that remain readable on restart.
+        check(ENCRYPTED_KEYSETS.all { (entries[it] as? String)?.isNotBlank() == true }) {
+            "The encrypted wallet keysets are unavailable"
+        }
+        val editor = preferences.edit()
+        (entries.keys - ENCRYPTED_KEYSETS).forEach { editor.remove(it) }
+        return editor.commit() && preferences.all == entries.filterKeys(ENCRYPTED_KEYSETS::contains)
+    }
+
     override fun observe(key: PreferenceKey): Flow<String?> =
         callbackFlow {
             val listener =
@@ -233,6 +261,11 @@ class AndroidPreferenceProvider(
     }
 
     companion object Factory : AndroidPreferenceFactory by AndroidPreferenceFactoryImpl() {
+        private val ENCRYPTED_KEYSETS = setOf(
+            "__androidx_security_crypto_encrypted_prefs_key_keyset__",
+            "__androidx_security_crypto_encrypted_prefs_value_keyset__",
+        )
+
         // A failed disk commit can already have changed Android's in-memory value.
         private fun SharedPreferences.Editor.commitOrThrow() {
             if (!commit()) throw IOException("Preference write could not be persisted")
@@ -255,8 +288,10 @@ interface AndroidPreferenceFactory {
      * [AndroidPreferenceProvider] — and therefore no second serializing dispatcher — is ever
      * created for a file the SDK opens itself. The ordering that makes that safe is the caller's
      * to keep. Run it before SDK initialization or after withdrawing the wallet from the SDK.
+     * [beforeMasterKeyChange] lets the caller stop using loaded primitives when recovery replaces
+     * the shared Android Keystore alias.
      */
-    suspend fun ensureEncryptedReadable(context: Context, filename: String)
+    suspend fun ensureEncryptedReadable(context: Context, filename: String, beforeMasterKeyChange: () -> Unit)
 }
 
 /**
@@ -291,8 +326,12 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
             AndroidPreferenceProvider(sharedPreferences, dispatcher)
         }
 
-    override suspend fun ensureEncryptedReadable(context: Context, filename: String) {
-        withContext(Dispatchers.IO) { openEncrypted(context, filename, checkContents = true) }
+    override suspend fun ensureEncryptedReadable(
+        context: Context,
+        filename: String,
+        beforeMasterKeyChange: () -> Unit,
+    ) {
+        withContext(Dispatchers.IO) { openEncrypted(context, filename, true, beforeMasterKeyChange) }
     }
 
     /**
@@ -311,6 +350,7 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
         context: Context,
         filename: String,
         checkContents: Boolean = false,
+        beforeMasterKeyChange: () -> Unit = {},
     ): SharedPreferences {
         val marker = recreatedMarkerFile(quarantineDirectory(context), filename)
 
@@ -322,7 +362,9 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
                     if (checkContents) it.all
                 }
             },
-            quarantine = { cause -> quarantineCorruptedEncryptedPreferences(context, filename, cause) },
+            quarantine = { cause ->
+                quarantineCorruptedEncryptedPreferences(context, filename, cause, beforeMasterKeyChange)
+            },
         ).also { marker.delete() }
     }
 
@@ -376,7 +418,8 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
     private fun quarantineCorruptedEncryptedPreferences(
         context: Context,
         filename: String,
-        cause: Exception
+        cause: Exception,
+        beforeMasterKeyChange: () -> Unit,
     ) {
         val sharedPrefsDir = sharedPreferencesDirectory(context)
         val quarantineDir = quarantineDirectory(context)
@@ -397,6 +440,7 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
         }
 
         if (isMasterKeyFailure(cause)) {
+            beforeMasterKeyChange()
             runCatching { androidKeyStore().deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS) }
         }
     }

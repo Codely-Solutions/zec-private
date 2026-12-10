@@ -333,7 +333,10 @@ class GiftCardResetTest : GiftCardDataSourceTestFixture() {
         private val addressBook = mockk<AddressBookRepository>(relaxed = true)
         private val metadata = mockk<MetadataRepository>(relaxed = true)
         private val standardPrefs = mockk<PreferenceProvider> { coEvery { clearPreferences() } returns true }
-        private val encryptedPrefs = mockk<PreferenceProvider> { coEvery { clearPreferences() } returns true }
+        private val encryptedPrefs = mockk<EncryptedPreferenceProvider> {
+            coEvery { clearForWalletReset() } returns true
+            coEvery { purgeQuarantine() } returns true
+        }
         val progressStore = mockk<ResetProgressStore>(relaxed = true) {
             every { isPending } returns pending
             coEvery { getStage() } coAnswers { stage.value }
@@ -345,10 +348,7 @@ class GiftCardResetTest : GiftCardDataSourceTestFixture() {
             standardPreferenceProvider = mockk<StandardPreferenceProvider> {
                 coEvery { this@mockk.invoke() } returns standardPrefs
             },
-            encryptedPreferenceProvider = mockk<EncryptedPreferenceProvider> {
-                coEvery { this@mockk.invoke() } returns encryptedPrefs
-                coEvery { purgeQuarantine() } returns true
-            },
+            encryptedPreferenceProvider = encryptedPrefs,
             homeMessageCacheRepository = mockk(relaxed = true),
             biometricRepository = mockk(relaxed = true),
             addressBookRepository = addressBook,
@@ -369,7 +369,7 @@ class GiftCardResetTest : GiftCardDataSourceTestFixture() {
             coVerify(exactly = 0) { addressBook.delete() }
             coVerify(exactly = 0) { metadata.delete() }
             coVerify(exactly = 0) { standardPrefs.clearPreferences() }
-            coVerify(exactly = 0) { encryptedPrefs.clearPreferences() }
+            coVerify(exactly = 0) { encryptedPrefs.clearForWalletReset() }
         }
 
         private fun recordStage(value: ResetStage?) {

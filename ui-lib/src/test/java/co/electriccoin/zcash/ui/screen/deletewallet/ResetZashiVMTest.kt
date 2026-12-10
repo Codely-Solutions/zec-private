@@ -74,7 +74,9 @@ class ResetZashiVMTest {
 
     private val navigation = mockk<NavigationRouter>(relaxed = true)
     private val appAccess = AppAccessSession().apply { unlock() }
-    private val sdkData = mockk<ResetWalletSdkDataUseCase>()
+    private val sdkData = mockk<ResetWalletSdkDataUseCase> {
+        coEvery { confirmSdkPreferencesAfterClear() } returns Unit
+    }
     private val biometrics = mockk<BiometricRepository>(relaxed = true)
     private val contacts = mockk<AddressBookRepository>(relaxed = true)
     private val metadata = mockk<MetadataRepository>(relaxed = true)
@@ -491,7 +493,7 @@ class ResetZashiVMTest {
                 coEvery { this@mockk.invoke() } returns preferences
             },
             encryptedPreferenceProvider = mockk<EncryptedPreferenceProvider> {
-                coEvery { this@mockk.invoke() } returns preferences
+                coEvery { clearForWalletReset() } returns true
                 coEvery { purgeQuarantine() } returns true
             },
             homeMessageCacheRepository = mockk(relaxed = true),

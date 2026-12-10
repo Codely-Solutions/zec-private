@@ -46181,7 +46181,7 @@ index 245c01c78..24b627df4 100644
 @@ -3 +2,0 @@ plugins {
 -    kotlin("android")
 diff --git a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt b/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt
-index 482d6da57..13b73f8bb 100644
+index 482d6da57..1d0781714 100644
 --- a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt
 +++ b/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/AndroidPreferenceProvider.kt
 @@ -18 +18 @@ import kotlinx.coroutines.flow.Flow
@@ -46279,14 +46279,10 @@ index 482d6da57..13b73f8bb 100644
 +    override suspend fun getStringSnapshot(keys: Set<PreferenceKey>): Map<PreferenceKey, String?> =
 +        withContext(dispatcher) {
 +            mutex.withLock { keys.associateWith { sharedPreferences.getString(it.key, null) } }
-@@ -132,7 +194,9 @@ class AndroidPreferenceProvider(
+@@ -132,3 +194,10 @@ class AndroidPreferenceProvider(
 -            val editor = sharedPreferences.edit()
 -
 -            editor.clear()
--
--            clearPipeline.emit(Unit)
--
--            return@withContext editor.commit()
 +            mutex.withLock {
 +                try {
 +                    sharedPreferences.edit().clear().commit()
@@ -46296,53 +46292,127 @@ index 482d6da57..13b73f8bb 100644
 +                    clearRevision.update { it + 1 }
 +                }
 +            }
-@@ -151 +215 @@ class AndroidPreferenceProvider(
++        }
+@@ -136 +205,14 @@ class AndroidPreferenceProvider(
+-            clearPipeline.emit(Unit)
++    /** Clear wallet entries after authorized Reset, preserving the loaded AndroidX keysets. */
++    @SuppressLint("ApplySharedPref")
++    internal suspend fun clearEncryptedForReset(rawPreferences: () -> SharedPreferences): Boolean =
++        withContext(dispatcher) {
++            mutex.withLock {
++                try {
++                    // AndroidX clear() decrypts every entry before removing it. Reset does not
++                    // need to read those values, and unreadable entries must not block erasure.
++                    clearEncryptedValues(rawPreferences())
++                } finally {
++                    clearRevision.update { it + 1 }
++                }
++            }
++        }
+@@ -138 +220,7 @@ class AndroidPreferenceProvider(
+-            return@withContext editor.commit()
++    @SuppressLint("ApplySharedPref")
++    private fun clearEncryptedValues(preferences: SharedPreferences): Boolean {
++        val entries = preferences.all
++        // AndroidX reserves these two entries for the EncryptedSharedPreferences keysets.
++        // Keeping both lets the current provider write new values that remain readable on restart.
++        check(ENCRYPTED_KEYSETS.all { (entries[it] as? String)?.isNotBlank() == true }) {
++            "The encrypted wallet keysets are unavailable"
+@@ -139,0 +228,4 @@ class AndroidPreferenceProvider(
++        val editor = preferences.edit()
++        (entries.keys - ENCRYPTED_KEYSETS).forEach { editor.remove(it) }
++        return editor.commit() && preferences.all == entries.filterKeys(ENCRYPTED_KEYSETS::contains)
++    }
+@@ -151 +243 @@ class AndroidPreferenceProvider(
 -                clearPipeline.collect {
 +                clearRevision.collect {
-@@ -156,3 +219,0 @@ class AndroidPreferenceProvider(
+@@ -156,3 +247,0 @@ class AndroidPreferenceProvider(
 -            // Kickstart the emissions
 -            trySend(Unit)
 -
-@@ -168,5 +229,3 @@ class AndroidPreferenceProvider(
+@@ -168 +257,5 @@ class AndroidPreferenceProvider(
 -            val editor = sharedPreferences.edit()
--
--            editor.remove(key.key)
--
--            editor.commit()
 +            mutex.withLock {
 +                sharedPreferences.edit().remove(key.key).commitOrThrow()
 +            }
-@@ -176 +235,6 @@ class AndroidPreferenceProvider(
--    companion object Factory : AndroidPreferenceFactory by AndroidPreferenceFactoryImpl()
++        }
++    }
+@@ -170 +263,5 @@ class AndroidPreferenceProvider(
+-            editor.remove(key.key)
 +    companion object Factory : AndroidPreferenceFactory by AndroidPreferenceFactoryImpl() {
++        private val ENCRYPTED_KEYSETS = setOf(
++            "__androidx_security_crypto_encrypted_prefs_key_keyset__",
++            "__androidx_security_crypto_encrypted_prefs_value_keyset__",
++        )
+@@ -172 +269,3 @@ class AndroidPreferenceProvider(
+-            editor.commit()
 +        // A failed disk commit can already have changed Android's in-memory value.
 +        private fun SharedPreferences.Editor.commitOrThrow() {
 +            if (!commit()) throw IOException("Preference write could not be persisted")
-+        }
-+    }
-@@ -193,4 +257 @@ interface AndroidPreferenceFactory {
+@@ -175,2 +273,0 @@ class AndroidPreferenceProvider(
+-
+-    companion object Factory : AndroidPreferenceFactory by AndroidPreferenceFactoryImpl()
+@@ -193,4 +290,3 @@ interface AndroidPreferenceFactory {
 -     * to keep: this must complete before anything else opens [filename]. The app's only caller,
 -     * the wallet-less self-heal in `WalletRepositoryImpl.init`, awaits it before
 -     * `Synchronizer.erase` and runs only on the path where no wallet is stored, so no synchronizer
 -     * exists yet to be holding the SDK store open.
 +     * to keep. Run it before SDK initialization or after withdrawing the wallet from the SDK.
-@@ -198 +259 @@ interface AndroidPreferenceFactory {
++     * [beforeMasterKeyChange] lets the caller stop using loaded primitives when recovery replaces
++     * the shared Android Keystore alias.
+@@ -198 +294 @@ interface AndroidPreferenceFactory {
 -    suspend fun ensureEncryptedReadable(context: Context, filename: String) = Unit
-+    suspend fun ensureEncryptedReadable(context: Context, filename: String)
-@@ -234 +295 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
++    suspend fun ensureEncryptedReadable(context: Context, filename: String, beforeMasterKeyChange: () -> Unit)
+@@ -233,2 +329,6 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+-    override suspend fun ensureEncryptedReadable(context: Context, filename: String) {
 -        withContext(Dispatchers.IO) { openEncrypted(context, filename) }
-+        withContext(Dispatchers.IO) { openEncrypted(context, filename, checkContents = true) }
-@@ -251 +312,2 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
++    override suspend fun ensureEncryptedReadable(
++        context: Context,
++        filename: String,
++        beforeMasterKeyChange: () -> Unit,
++    ) {
++        withContext(Dispatchers.IO) { openEncrypted(context, filename, true, beforeMasterKeyChange) }
+@@ -251 +351,3 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 -        filename: String
 +        filename: String,
 +        checkContents: Boolean = false,
-@@ -258 +320,5 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
++        beforeMasterKeyChange: () -> Unit = {},
+@@ -258,2 +360,8 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
 -            create = { createEncryptedSharedPreferences(context, filename) },
+-            quarantine = { cause -> quarantineCorruptedEncryptedPreferences(context, filename, cause) },
 +            create = {
 +                createEncryptedSharedPreferences(context, filename).also {
 +                    if (checkContents) it.all
 +                }
 +            },
++            quarantine = { cause ->
++                quarantineCorruptedEncryptedPreferences(context, filename, cause, beforeMasterKeyChange)
++            },
+@@ -313 +421,2 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
+-        cause: Exception
++        cause: Exception,
++        beforeMasterKeyChange: () -> Unit,
+@@ -333,0 +443 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
++            beforeMasterKeyChange()
+diff --git a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/EncryptedPreferenceProvider.kt b/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/EncryptedPreferenceProvider.kt
+index f1543c1fb..0498d8a21 100644
+--- a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/EncryptedPreferenceProvider.kt
++++ b/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/EncryptedPreferenceProvider.kt
+@@ -10 +10,8 @@ class EncryptedPreferenceProvider(
+-        AndroidPreferenceProvider.newEncrypted(context, "co.electriccoin.zcash.encrypted")
++        AndroidPreferenceProvider.newEncrypted(context, WALLET_PREFERENCES)
++
++    suspend fun clearForWalletReset(): Boolean {
++        val provider = this() as AndroidPreferenceProvider
++        return provider.clearEncryptedForReset {
++            context.getSharedPreferences(WALLET_PREFERENCES, Context.MODE_PRIVATE)
++        }
++    }
+@@ -12,0 +20,4 @@ class EncryptedPreferenceProvider(
++
++    private companion object {
++        const val WALLET_PREFERENCES = "co.electriccoin.zcash.encrypted"
++    }
 diff --git a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/EncryptedPreferenceQuarantine.kt b/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/EncryptedPreferenceQuarantine.kt
 index cea420a26..2b2438bad 100644
 --- a/preference-impl-android-lib/src/main/java/co/electriccoin/zcash/preference/EncryptedPreferenceQuarantine.kt
@@ -46657,6 +46727,80 @@ index 000000000..a0c0616b4
 +                else -> error("Unexpected preferences method")
 +            }
 +        } as SharedPreferences
++    }
++}
+diff --git a/preference-impl-android-lib/src/test/java/co/electriccoin/zcash/preference/CorruptEncryptedResetTest.kt b/preference-impl-android-lib/src/test/java/co/electriccoin/zcash/preference/CorruptEncryptedResetTest.kt
+new file mode 100644
+index 000000000..19483e65f
+--- /dev/null
++++ b/preference-impl-android-lib/src/test/java/co/electriccoin/zcash/preference/CorruptEncryptedResetTest.kt
+@@ -0,0 +1,68 @@
++package co.electriccoin.zcash.preference
++
++import android.content.SharedPreferences
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.runTest
++import java.lang.reflect.Proxy
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertTrue
++
++class CorruptEncryptedResetTest {
++    @Test
++    fun deterministicValueCorruptionClearsOnlyWalletEntriesUsingTheLoadedKeysets() = runTest {
++        val keysets = mapOf(
++            "__androidx_security_crypto_encrypted_prefs_key_keyset__" to "loaded-key-keyset",
++            "__androidx_security_crypto_encrypted_prefs_value_keyset__" to "loaded-value-keyset",
++        )
++        val entries = (keysets + mapOf("synthetic-wallet" to "bad-value", "other-wallet-data" to "other-value"))
++            .toMutableMap()
++        val encrypted = preferences { name, _ -> error("Reset must not read encrypted values: $name") }
++        val raw = preferences { name, _ ->
++            when (name) {
++                "getAll" -> entries.toMap()
++                "edit" -> editor(entries)
++                else -> error("Unexpected raw preference operation")
++            }
++        }
++        val provider = AndroidPreferenceProvider(encrypted, StandardTestDispatcher(testScheduler))
++
++        assertTrue(provider.clearEncryptedForReset { raw })
++        assertEquals(keysets, entries)
++        assertTrue(provider.clearEncryptedForReset { raw })
++        assertEquals(keysets, entries)
++    }
++
++    @Test
++    fun incompleteKeysetsLeaveTheRawStoreUntouched() = runTest {
++        val encrypted = preferences { name, _ -> error("Unexpected encrypted operation: $name") }
++        val entries = mapOf("synthetic-wallet" to "kept-until-keysets-are-available")
++        val raw = preferences { name, _ ->
++            check(name == "getAll")
++            entries
++        }
++        val provider = AndroidPreferenceProvider(encrypted, StandardTestDispatcher(testScheduler))
++
++        assertFailsWith<IllegalStateException> { provider.clearEncryptedForReset { raw } }
++    }
++
++    private fun preferences(call: (String, Array<out Any?>?) -> Any?): SharedPreferences = Proxy.newProxyInstance(
++        SharedPreferences::class.java.classLoader,
++        arrayOf(SharedPreferences::class.java),
++    ) { _, method, args -> call(method.name, args) } as SharedPreferences
++
++    private fun editor(entries: MutableMap<String, String>): SharedPreferences.Editor {
++        val removals = mutableSetOf<String>()
++        return Proxy.newProxyInstance(
++            SharedPreferences.Editor::class.java.classLoader,
++            arrayOf(SharedPreferences.Editor::class.java),
++        ) { proxy, method, args ->
++            when (method.name) {
++                "remove" -> proxy.also { removals += checkNotNull(args)[0] as String }
++                "commit" -> true.also { removals.forEach(entries::remove) }
++                else -> error("Unexpected raw editor operation")
++            }
++        } as SharedPreferences.Editor
 +    }
 +}
 diff --git a/receive-ui-lib/build.gradle.kts b/receive-ui-lib/build.gradle.kts
@@ -65008,6 +65152,32 @@ index 000000000..8ab8b95c7
 +        return marketDecimal(amountText)
 +    }
 +}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SdkEncryptedPreferenceRecoveryProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SdkEncryptedPreferenceRecoveryProvider.kt
+index 70f6f06e3..47028b00f 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SdkEncryptedPreferenceRecoveryProvider.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SdkEncryptedPreferenceRecoveryProvider.kt
+@@ -21,2 +21,15 @@ internal class SdkEncryptedPreferenceRecoveryProviderImpl(
+-    override suspend fun ensureReadable() =
+-        AndroidPreferenceProvider.ensureEncryptedReadable(context, SDK_ENCRYPTED_PREFERENCES_FILENAME)
++    @Volatile private var restartRequired = false
++
++    override suspend fun ensureReadable() {
++        if (restartRequired) throw SdkPreferencesRestartRequiredException()
++        val repair = runCatching {
++            AndroidPreferenceProvider.ensureEncryptedReadable(context, SDK_ENCRYPTED_PREFERENCES_FILENAME) {
++                restartRequired = true
++            }
++        }
++        val failure = repair.exceptionOrNull()
++        if (failure is Error) throw failure
++        // Cached preference wrappers still hold their original keysets until process restart.
++        if (restartRequired) throw SdkPreferencesRestartRequiredException(failure)
++        repair.getOrThrow()
++    }
+@@ -24,0 +38,3 @@ internal class SdkEncryptedPreferenceRecoveryProviderImpl(
++internal class SdkPreferencesRestartRequiredException(cause: Throwable? = null) :
++    IllegalStateException("Restart to finish wallet Reset", cause)
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SelectedAccountUUIDProvider.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SelectedAccountUUIDProvider.kt
 index cb28fbc1d..a52fa9e91 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/provider/SelectedAccountUUIDProvider.kt
@@ -82177,10 +82347,10 @@ index 000000000..9482b4616
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletSdkDataUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletSdkDataUseCase.kt
 new file mode 100644
-index 000000000..872817693
+index 000000000..da92b4334
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletSdkDataUseCase.kt
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,61 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.content.Context
@@ -82231,6 +82401,15 @@ index 000000000..872817693
 +            true
 +        }
 +        check(erased == true) { "Could not confirm SDK wallet data erasure" }
++    }
++
++    /** A cold app preference reopen can repair their shared key while Reset is still pending. */
++    internal suspend fun confirmSdkPreferencesAfterClear() {
++        val confirmed = withTimeoutOrNull(5.seconds) {
++            progressStore.withMigrationInputStopped { preferenceRecovery.ensureReadable() }
++            true
++        }
++        check(confirmed == true) { "Could not confirm access to wallet SDK preferences after Reset" }
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiScreen.kt
@@ -82342,7 +82521,7 @@ index d50537e7f..b25ce7683 100644
 +    val isPending: Boolean = false,
 +    val requiresRestart: Boolean = false,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt
-index eb47e1885..d0af9d4d3 100644
+index eb47e1885..b25d72705 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiUseCase.kt
 @@ -3,2 +2,0 @@ package co.electriccoin.zcash.ui.screen.deletewallet
@@ -82350,37 +82529,38 @@ index eb47e1885..d0af9d4d3 100644
 -import cash.z.ecc.android.sdk.WalletCoordinator
 @@ -7,0 +6 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.datasource.GiftWalletRestartRequiredException
-@@ -9 +8,2 @@ import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
+@@ -9 +8,3 @@ import co.electriccoin.zcash.ui.common.migration.MigrationAppHooks
 -import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
++import co.electriccoin.zcash.ui.common.provider.SdkPreferencesRestartRequiredException
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
-@@ -15 +14,0 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
++import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
+@@ -15 +15,0 @@ import co.electriccoin.zcash.ui.common.repository.BiometricsFailureException
 -import co.electriccoin.zcash.ui.common.repository.FlexaRepository
-@@ -18,0 +18,3 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+@@ -18,0 +19,3 @@ import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 +import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 +import co.electriccoin.zcash.ui.common.usecase.DeleteLegacySharedExportsUseCase
 +import co.electriccoin.zcash.ui.common.usecase.DeleteSharedQRImagesUseCase
-@@ -20 +22,5 @@ import co.electriccoin.zcash.ui.design.util.stringRes
+@@ -20 +23,5 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 -import kotlinx.coroutines.flow.first
 +import kotlinx.coroutines.NonCancellable
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.asStateFlow
 +import kotlinx.coroutines.sync.Mutex
 +import kotlinx.coroutines.withContext
-@@ -22 +27,0 @@ import kotlinx.coroutines.withTimeoutOrNull
+@@ -22 +28,0 @@ import kotlinx.coroutines.withTimeoutOrNull
 -import okhttp3.internal.closeQuietly
-@@ -26,3 +31 @@ class ResetZashiUseCase(
+@@ -26,3 +32 @@ class ResetZashiUseCase(
 -    private val walletCoordinator: WalletCoordinator,
 -    private val flexaRepository: FlexaRepository,
 -    private val synchronizerProvider: SynchronizerProvider,
 +    private val resetWalletSdkData: ResetWalletSdkDataUseCase,
-@@ -36,0 +40,5 @@ class ResetZashiUseCase(
+@@ -36,0 +41,5 @@ class ResetZashiUseCase(
 +    private val progressStore: ResetProgressStore,
 +    private val deleteSharedQRImages: DeleteSharedQRImagesUseCase,
 +    private val deleteLegacySharedExports: DeleteLegacySharedExportsUseCase,
 +    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 +    private val walletTransport: WalletTransportAccess = WalletTransportAccess(resetProgress = progressStore),
-@@ -38,2 +46,19 @@ class ResetZashiUseCase(
+@@ -38,2 +47,19 @@ class ResetZashiUseCase(
 -    @Suppress("TooGenericExceptionCaught", "ThrowsCount")
 -    suspend operator fun invoke(keepFiles: Boolean) {
 +    private val resetMutex = Mutex()
@@ -82402,7 +82582,7 @@ index eb47e1885..d0af9d4d3 100644
 +        if (!resetMutex.tryLock()) return
 +        running.value = true
 +        pendingFailure.value = null
-@@ -41,12 +66,27 @@ class ResetZashiUseCase(
+@@ -41,12 +67,31 @@ class ResetZashiUseCase(
 -            requestBiometrics()
 -            // Migration workers are self-rechaining OneTimeWork — a wallet wipe that leaves them
 -            // scheduled produces zombie retries against a wallet that no longer exists (Milan,
@@ -82437,15 +82617,19 @@ index eb47e1885..d0af9d4d3 100644
 +                    }
 +                    progressStore.store(ResetStage.CLEAR_PREFERENCES)
 +                    clearSharedPrefs()
++                    resetWalletSdkData.confirmSdkPreferencesAfterClear()
++                    check(encryptedPreferenceProvider.purgeQuarantine()) {
++                        "Could not remove encrypted preference quarantine"
++                    }
 +                    homeMessageCacheRepository.reset()
 +                    progressStore.store(null)
 +                    walletWriteAccess.finishReset()
 +                }.onFailure(::reportPendingFailure).getOrThrow()
 +            }
-@@ -54 +94 @@ class ResetZashiUseCase(
+@@ -54 +99 @@ class ResetZashiUseCase(
 -            // do nothing
 +            // Wait for another confirmation.
-@@ -56 +96,33 @@ class ResetZashiUseCase(
+@@ -56 +101,36 @@ class ResetZashiUseCase(
 -            // do nothing
 +            // Wait for another confirmation.
 +        } finally {
@@ -82459,7 +82643,10 @@ index eb47e1885..d0af9d4d3 100644
 +
 +    private fun reportPendingFailure(cause: Throwable) {
 +        if (isPending.value) {
-+            pendingFailure.value = PendingResetFailure(requiresRestart = cause is GiftWalletRestartRequiredException)
++            pendingFailure.value = PendingResetFailure(
++                requiresRestart = cause is GiftWalletRestartRequiredException ||
++                    cause is SdkPreferencesRestartRequiredException,
++            )
 +        }
 +    }
 +
@@ -82480,9 +82667,9 @@ index eb47e1885..d0af9d4d3 100644
 +                addressBookRepository.quarantineUnboundLegacyContacts()
 +            }
 +            true
-@@ -57,0 +130 @@ class ResetZashiUseCase(
+@@ -57,0 +138 @@ class ResetZashiUseCase(
 +        check(prepared == true) { "Timed out preparing wallet reset" }
-@@ -72,23 +144,0 @@ class ResetZashiUseCase(
+@@ -72,23 +152,0 @@ class ResetZashiUseCase(
 -    /**
 -     * Waits for a synchronizer to close, bounded by [CLOSE_SYNCHRONIZER_TIMEOUT]. A latched seed
 -     * mismatch ([WalletCoordinator.isSeedMismatch]) keeps [SynchronizerProvider.getSynchronizer]'s
@@ -82506,7 +82693,7 @@ index eb47e1885..d0af9d4d3 100644
 -        walletCoordinator.deleteSdkDataFlow().first()
 -    }
 -
-@@ -96,7 +146,4 @@ class ResetZashiUseCase(
+@@ -96,7 +154,2 @@ class ResetZashiUseCase(
 -        standardPreferenceProvider().clearPreferences()
 -        encryptedPreferenceProvider().clearPreferences()
 -        encryptedPreferenceProvider.purgeQuarantine()
@@ -82514,11 +82701,9 @@ index eb47e1885..d0af9d4d3 100644
 -
 -    private fun clearInMemoryData() {
 -        homeMessageCacheRepository.reset()
-+        val encryptedPreferences = encryptedPreferenceProvider()
-+        check(encryptedPreferenceProvider.purgeQuarantine()) { "Could not remove encrypted preference quarantine" }
-+        check(encryptedPreferences.clearPreferences()) { "Could not clear encrypted wallet preferences" }
++        check(encryptedPreferenceProvider.clearForWalletReset()) { "Could not clear encrypted wallet preferences" }
 +        check(standardPreferenceProvider().clearPreferences()) { "Could not clear wallet settings" }
-@@ -106 +153 @@ class ResetZashiUseCase(
+@@ -106 +159 @@ class ResetZashiUseCase(
 -        private val CLOSE_SYNCHRONIZER_TIMEOUT = 5.seconds
 +        private val PREPARE_RESET_TIMEOUT = 30.seconds
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVM.kt
@@ -110535,7 +110720,7 @@ index 000000000..21091c93d
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardResetTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardResetTest.kt
 new file mode 100644
-index 000000000..7b9952491
+index 000000000..ba48879a0
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/GiftCardResetTest.kt
 @@ -0,0 +1,380 @@
@@ -110874,7 +111059,10 @@ index 000000000..7b9952491
 +        private val addressBook = mockk<AddressBookRepository>(relaxed = true)
 +        private val metadata = mockk<MetadataRepository>(relaxed = true)
 +        private val standardPrefs = mockk<PreferenceProvider> { coEvery { clearPreferences() } returns true }
-+        private val encryptedPrefs = mockk<PreferenceProvider> { coEvery { clearPreferences() } returns true }
++        private val encryptedPrefs = mockk<EncryptedPreferenceProvider> {
++            coEvery { clearForWalletReset() } returns true
++            coEvery { purgeQuarantine() } returns true
++        }
 +        val progressStore = mockk<ResetProgressStore>(relaxed = true) {
 +            every { isPending } returns pending
 +            coEvery { getStage() } coAnswers { stage.value }
@@ -110886,10 +111074,7 @@ index 000000000..7b9952491
 +            standardPreferenceProvider = mockk<StandardPreferenceProvider> {
 +                coEvery { this@mockk.invoke() } returns standardPrefs
 +            },
-+            encryptedPreferenceProvider = mockk<EncryptedPreferenceProvider> {
-+                coEvery { this@mockk.invoke() } returns encryptedPrefs
-+                coEvery { purgeQuarantine() } returns true
-+            },
++            encryptedPreferenceProvider = encryptedPrefs,
 +            homeMessageCacheRepository = mockk(relaxed = true),
 +            biometricRepository = mockk(relaxed = true),
 +            addressBookRepository = addressBook,
@@ -110910,7 +111095,7 @@ index 000000000..7b9952491
 +            coVerify(exactly = 0) { addressBook.delete() }
 +            coVerify(exactly = 0) { metadata.delete() }
 +            coVerify(exactly = 0) { standardPrefs.clearPreferences() }
-+            coVerify(exactly = 0) { encryptedPrefs.clearPreferences() }
++            coVerify(exactly = 0) { encryptedPrefs.clearForWalletReset() }
 +        }
 +
 +        private fun recordStage(value: ResetStage?) {
@@ -119054,6 +119239,80 @@ index 000000000..11bcf733f
 +            }
 +            assertSame(cancelled, thrown)
 +        }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SdkEncryptedPreferenceRecoveryProviderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SdkEncryptedPreferenceRecoveryProviderTest.kt
+new file mode 100644
+index 000000000..6bff904ee
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SdkEncryptedPreferenceRecoveryProviderTest.kt
+@@ -0,0 +1,68 @@
++package co.electriccoin.zcash.ui.common.provider
++
++import android.content.Context
++import co.electriccoin.zcash.preference.AndroidPreferenceProvider
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.mockk
++import io.mockk.mockkObject
++import io.mockk.unmockkObject
++import kotlinx.coroutines.test.runTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++
++class SdkEncryptedPreferenceRecoveryProviderTest {
++    @Test
++    fun repairWithoutAKeyChangeAllowsResetToContinue() = runTest {
++        val context = mockk<Context>()
++        mockkObject(AndroidPreferenceProvider)
++        try {
++            coEvery { AndroidPreferenceProvider.ensureEncryptedReadable(context, any(), any()) } returns Unit
++
++            SdkEncryptedPreferenceRecoveryProviderImpl(context).ensureReadable()
++
++            coVerify(exactly = 1) { AndroidPreferenceProvider.ensureEncryptedReadable(context, any(), any()) }
++        } finally {
++            unmockkObject(AndroidPreferenceProvider)
++        }
++    }
++
++    @Test
++    fun aKeyChangeBlocksEverySameProcessRetryEvenIfRepairReturns() = runTest {
++        val context = mockk<Context>()
++        mockkObject(AndroidPreferenceProvider)
++        try {
++            coEvery { AndroidPreferenceProvider.ensureEncryptedReadable(context, any(), any()) } coAnswers {
++                thirdArg<() -> Unit>().invoke()
++            }
++            val provider = SdkEncryptedPreferenceRecoveryProviderImpl(context)
++
++            repeat(2) { assertFailsWith<SdkPreferencesRestartRequiredException> { provider.ensureReadable() } }
++
++            coVerify(exactly = 1) { AndroidPreferenceProvider.ensureEncryptedReadable(context, any(), any()) }
++        } finally {
++            unmockkObject(AndroidPreferenceProvider)
++        }
++    }
++
++    @Test
++    fun aRepairFailureAfterAKeyChangeStillRequiresRestart() = runTest {
++        val context = mockk<Context>()
++        mockkObject(AndroidPreferenceProvider)
++        try {
++            coEvery { AndroidPreferenceProvider.ensureEncryptedReadable(context, any(), any()) } coAnswers {
++                thirdArg<() -> Unit>().invoke()
++                throw SecurityException("Synthetic failure after a key change")
++            }
++
++            val error = assertFailsWith<SdkPreferencesRestartRequiredException> {
++                SdkEncryptedPreferenceRecoveryProviderImpl(context).ensureReadable()
++            }
++
++            assertEquals("Synthetic failure after a key change", error.cause?.message)
++        } finally {
++            unmockkObject(AndroidPreferenceProvider)
++        }
++    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SelectedAccountUUIDProviderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/provider/SelectedAccountUUIDProviderTest.kt
 new file mode 100644
@@ -137949,12 +138208,87 @@ index 000000000..a863df9a5
 +        }
 +    }
 +}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetPreferenceRepairOrderTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetPreferenceRepairOrderTest.kt
+new file mode 100644
+index 000000000..dfe7d1e8d
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetPreferenceRepairOrderTest.kt
+@@ -0,0 +1,69 @@
++package co.electriccoin.zcash.ui.screen.deletewallet
++
++import android.content.Context
++import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
++import co.electriccoin.zcash.preference.StandardPreferenceProvider
++import co.electriccoin.zcash.ui.common.provider.SdkPreferencesRestartRequiredException
++import io.mockk.coEvery
++import io.mockk.coVerify
++import io.mockk.coVerifyOrder
++import io.mockk.every
++import io.mockk.mockk
++import kotlinx.coroutines.test.runTest
++import org.junit.Rule
++import org.junit.rules.TemporaryFolder
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFailsWith
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++class ResetPreferenceRepairOrderTest {
++    @get:Rule val directory = TemporaryFolder()
++
++    @Test
++    fun coldResetKeepsTheMarkerUntilSdkRepairAndQuarantineCleanupFinish() = runTest {
++        val context = mockk<Context> { every { noBackupFilesDir } returns directory.root }
++        val marker = ResetProgressStore(context, directorySync = {})
++        marker.store(ResetStage.CLEAR_PREFERENCES)
++        val sdk = mockk<ResetWalletSdkDataUseCase>(relaxed = true)
++        val encrypted = mockk<EncryptedPreferenceProvider> {
++            coEvery { clearForWalletReset() } returns true
++            coEvery { purgeQuarantine() } returns true
++        }
++        val standard = mockk<StandardPreferenceProvider> {
++            coEvery { this@mockk() } returns mockk { coEvery { clearPreferences() } returns true }
++        }
++        val reset = ResetZashiUseCase(
++            resetWalletSdkData = sdk,
++            standardPreferenceProvider = standard,
++            encryptedPreferenceProvider = encrypted,
++            homeMessageCacheRepository = mockk(relaxed = true),
++            biometricRepository = mockk(),
++            addressBookRepository = mockk(relaxed = true),
++            metadataRepository = mockk(relaxed = true),
++            migrationAppHooks = mockk(relaxed = true),
++            giftCardRepository = mockk(relaxed = true),
++            progressStore = marker,
++            deleteSharedQRImages = mockk(relaxed = true),
++            deleteLegacySharedExports = mockk(relaxed = true),
++        )
++        coEvery { sdk.confirmSdkPreferencesAfterClear() } throws SdkPreferencesRestartRequiredException()
++
++        assertFailsWith<SdkPreferencesRestartRequiredException> { reset(keepFiles = true) }
++        assertEquals(ResetStage.CLEAR_PREFERENCES, marker.getStage())
++        assertTrue(reset.failedAttempt.value?.requiresRestart == true)
++        coVerify(exactly = 0) { encrypted.purgeQuarantine() }
++
++        coEvery { sdk.confirmSdkPreferencesAfterClear() } coAnswers { assertTrue(marker.isPending.value) }
++        reset(keepFiles = true)
++
++        coVerifyOrder {
++            encrypted.clearForWalletReset()
++            sdk.confirmSdkPreferencesAfterClear()
++            encrypted.purgeQuarantine()
++        }
++        coVerify(exactly = 0) { sdk() }
++        assertFalse(marker.isPending.value)
++    }
++}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletReviewProbesTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletReviewProbesTest.kt
 new file mode 100644
-index 000000000..b162d029c
+index 000000000..65c77f57d
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletReviewProbesTest.kt
-@@ -0,0 +1,334 @@
+@@ -0,0 +1,331 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.content.Context
@@ -138018,7 +138352,7 @@ index 000000000..b162d029c
 +        assertFailsWith<IllegalStateException> { fixture.reset(keepFiles = false) }
 +        assertEquals(ResetStage.ERASE_SDK, fixture.progressStore().getStage())
 +        coVerify(exactly = 0) { fixture.standardPrefs.clearPreferences() }
-+        coVerify(exactly = 0) { fixture.encryptedPrefs.clearPreferences() }
++        coVerify(exactly = 0) { fixture.encryptedPrefs.clearForWalletReset() }
 +
 +        coEvery { fixture.sdkData() } returns Unit
 +        fixture.newReset()(keepFiles = true)
@@ -138026,7 +138360,7 @@ index 000000000..b162d029c
 +        coVerify(exactly = 1) { fixture.addressBookRepository.delete() }
 +        coVerify(exactly = 1) { fixture.metadataRepository.delete() }
 +        coVerify(exactly = 1) { fixture.standardPrefs.clearPreferences() }
-+        coVerify(exactly = 1) { fixture.encryptedPrefs.clearPreferences() }
++        coVerify(exactly = 1) { fixture.encryptedPrefs.clearForWalletReset() }
 +        assertNull(fixture.progressStore().getStage())
 +    }
 +
@@ -138045,13 +138379,13 @@ index 000000000..b162d029c
 +            withTimeout(10.seconds) { metadataStarted.await() }
 +            coVerify(exactly = 1) { fixture.addressBookRepository.delete() }
 +            coVerify(exactly = 0) { fixture.sdkData() }
-+            coVerify(exactly = 0) { fixture.encryptedPrefs.clearPreferences() }
++            coVerify(exactly = 0) { fixture.encryptedPrefs.clearForWalletReset() }
 +        } finally {
 +            allowDeletion.complete(Unit)
 +        }
 +        operation.join()
 +
-+        coVerify(exactly = 1) { fixture.encryptedPrefs.clearPreferences() }
++        coVerify(exactly = 1) { fixture.encryptedPrefs.clearForWalletReset() }
 +    }
 +
 +    @Test
@@ -138062,7 +138396,7 @@ index 000000000..b162d029c
 +        assertFailsWith<IOException> { fixture.reset(keepFiles = false) }
 +        coVerify(exactly = 0) { fixture.sdkData() }
 +        assertEquals(ResetStage.DELETE_LOCAL_FILES, fixture.progressStore().getStage())
-+        coVerify(exactly = 0) { fixture.encryptedPrefs.clearPreferences() }
++        coVerify(exactly = 0) { fixture.encryptedPrefs.clearForWalletReset() }
 +
 +        coEvery { fixture.metadataRepository.delete() } returns Unit
 +        val resumed = fixture.newReset()
@@ -138077,11 +138411,11 @@ index 000000000..b162d029c
 +    @Test
 +    fun preferencesCanRetryAfterRestartWithoutRequiringSdkOrWalletKeys() = runBlocking {
 +        val fixture = Fixture()
-+        coEvery { fixture.encryptedPrefs.clearPreferences() } returns false
++        coEvery { fixture.encryptedPrefs.clearForWalletReset() } returns false
 +        assertFailsWith<IllegalStateException> { fixture.reset(keepFiles = true) }
 +        coVerify(exactly = 0) { fixture.standardPrefs.clearPreferences() }
 +
-+        coEvery { fixture.encryptedPrefs.clearPreferences() } returns true
++        coEvery { fixture.encryptedPrefs.clearForWalletReset() } returns true
 +        coEvery { fixture.standardPrefs.clearPreferences() } returns false
 +        assertFailsWith<IllegalStateException> { fixture.newReset()(keepFiles = false) }
 +
@@ -138171,7 +138505,7 @@ index 000000000..b162d029c
 +        coVerify(exactly = 0) { unavailableAccount.getZashiAccount() }
 +        coVerify(exactly = 0) { keys.getAddressBookKey() }
 +        coVerify(exactly = 1) { fixture.sdkData() }
-+        coVerify(exactly = 1) { fixture.encryptedPrefs.clearPreferences() }
++        coVerify(exactly = 1) { fixture.encryptedPrefs.clearForWalletReset() }
 +        assertNull(fixture.progressStore().getStage())
 +    }
 +
@@ -138234,15 +138568,12 @@ index 000000000..b162d029c
 +        val standardPrefs = mockk<PreferenceProvider> {
 +            coEvery { clearPreferences() } returns true
 +        }
-+        val encryptedPrefs = mockk<PreferenceProvider> {
-+            coEvery { clearPreferences() } returns true
++        val encryptedPrefs = mockk<EncryptedPreferenceProvider> {
++            coEvery { clearForWalletReset() } returns true
++            coEvery { purgeQuarantine() } returns true
 +        }
 +        private val standardProvider = mockk<StandardPreferenceProvider> {
 +            coEvery { this@mockk.invoke() } returns standardPrefs
-+        }
-+        private val encryptedProvider = mockk<EncryptedPreferenceProvider> {
-+            coEvery { this@mockk.invoke() } returns encryptedPrefs
-+            coEvery { purgeQuarantine() } returns true
 +        }
 +        val addressBookRepository = mockk<AddressBookRepository>(relaxed = true)
 +        val metadataRepository = mockk<MetadataRepository>(relaxed = true)
@@ -138275,7 +138606,7 @@ index 000000000..b162d029c
 +        fun newReset(repository: AddressBookRepository = addressBookRepository) = ResetZashiUseCase(
 +            resetWalletSdkData = sdkData,
 +            standardPreferenceProvider = standardProvider,
-+            encryptedPreferenceProvider = encryptedProvider,
++            encryptedPreferenceProvider = encryptedPrefs,
 +            homeMessageCacheRepository = mockk(relaxed = true),
 +            biometricRepository = mockk(relaxed = true),
 +            addressBookRepository = repository,
@@ -138595,10 +138926,10 @@ index 000000000..56b4262f6
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt
 new file mode 100644
-index 000000000..be6f712f8
+index 000000000..04883cbc3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletWriteOwnershipTest.kt
-@@ -0,0 +1,645 @@
+@@ -0,0 +1,646 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.app.Application
@@ -139119,6 +139450,7 @@ index 000000000..be6f712f8
 +        )
 +        private val encryptedProvider = mockk<EncryptedPreferenceProvider> {
 +            coEvery { this@mockk.invoke() } returns androidPreferences
++            coEvery { clearForWalletReset() } coAnswers { androidPreferences.clearPreferences() }
 +            coEvery { purgeQuarantine() } returns true
 +        }
 +        private val prefs: PreferenceProvider = AndroidPreferenceProvider(
@@ -139246,10 +139578,10 @@ index 000000000..be6f712f8
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVMTest.kt
 new file mode 100644
-index 000000000..9c2b4cc20
+index 000000000..1583b3220
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetZashiVMTest.kt
-@@ -0,0 +1,516 @@
+@@ -0,0 +1,518 @@
 +package co.electriccoin.zcash.ui.screen.deletewallet
 +
 +import android.content.Context
@@ -139326,7 +139658,9 @@ index 000000000..9c2b4cc20
 +
 +    private val navigation = mockk<NavigationRouter>(relaxed = true)
 +    private val appAccess = AppAccessSession().apply { unlock() }
-+    private val sdkData = mockk<ResetWalletSdkDataUseCase>()
++    private val sdkData = mockk<ResetWalletSdkDataUseCase> {
++        coEvery { confirmSdkPreferencesAfterClear() } returns Unit
++    }
 +    private val biometrics = mockk<BiometricRepository>(relaxed = true)
 +    private val contacts = mockk<AddressBookRepository>(relaxed = true)
 +    private val metadata = mockk<MetadataRepository>(relaxed = true)
@@ -139743,7 +140077,7 @@ index 000000000..9c2b4cc20
 +                coEvery { this@mockk.invoke() } returns preferences
 +            },
 +            encryptedPreferenceProvider = mockk<EncryptedPreferenceProvider> {
-+                coEvery { this@mockk.invoke() } returns preferences
++                coEvery { clearForWalletReset() } returns true
 +                coEvery { purgeQuarantine() } returns true
 +            },
 +            homeMessageCacheRepository = mockk(relaxed = true),
