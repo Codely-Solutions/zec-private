@@ -75,6 +75,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+// Setup actions share this repository and its initialization lock.
+@Suppress("TooManyFunctions")
 interface WalletRepository {
     val walletInitialization: StateFlow<WalletInitializationState>
 
@@ -108,6 +110,13 @@ interface WalletRepository {
         enableTor: Boolean = false,
         canStart: () -> Boolean = { true },
     ): Deferred<Unit>
+
+    fun abandonUnwrittenRestore(
+        network: ZcashNetwork,
+        seedPhrase: SeedPhrase,
+        birthday: BlockHeight,
+        enableTor: Boolean,
+    ) = Unit
 
     fun init()
 
@@ -528,6 +537,23 @@ class WalletRepositoryImpl(
         }
     }
 
+    override fun abandonUnwrittenRestore(
+        network: ZcashNetwork,
+        seedPhrase: SeedPhrase,
+        birthday: BlockHeight,
+        enableTor: Boolean,
+    ) = synchronized(initializationLock) {
+        retirePreviousSetup()
+        val accepted = acceptedInitialization
+        val failed = activeInitialization == null && initialization.value == WalletInitializationState.FAILED
+        val request = WalletInitializationRequest.Restore(network, seedPhrase, birthday, enableTor)
+        val sameUnwrittenRestore = accepted?.let { it.request == request && !it.seedWriteEntered } == true
+        if (failed && sameUnwrittenRestore) {
+            acceptedInitialization = null
+            initialization.value = WalletInitializationState.IDLE
+        }
+    }
+
     private suspend fun finishExistingWalletInitialization(
         wallet: PersistableWallet,
         version: Long,
@@ -673,9 +699,13 @@ class WalletRepositoryImpl(
         val operation: suspend WalletInitializationOperation.(PersistableWallet?, Long) -> Unit,
     ) {
         var attempt = 0
+        var seedWriteEntered = false
+            private set
         private var seedWriteAcknowledged = false
 
         suspend fun commitSeed(wallet: PersistableWallet, stored: PersistableWallet?) {
+            // A write that fails to acknowledge can still leave a wallet on disk or in memory.
+            seedWriteEntered = true
             storedByCurrentSetup.value = setupVersion
             if (stored == null) {
                 persistableWalletProvider.store(wallet)

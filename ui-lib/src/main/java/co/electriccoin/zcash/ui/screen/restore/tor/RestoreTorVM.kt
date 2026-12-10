@@ -98,10 +98,19 @@ class RestoreTorVM(
             reopening.update { it + 1 }
             return
         }
+        val attemptedTor = lastAttemptTor
+        val attemptedSeed = attemptedTor?.let { seedEntry.restoreSession.resolve(args.sessionId) }
         dismissal = viewModelScope.launch {
             val left = navigationRouter.commitFrom(
                 sourceEntryId,
-                isStillAllowed = { ownsVisit() && canLeave() && canDismiss() }
+                isStillAllowed = { ownsVisit() && canLeave() && canDismiss() },
+                onCommitted = {
+                    if (attemptedTor != null && attemptedSeed != null) {
+                        restoreWallet.abandonUnwrittenRestore(
+                            attemptedSeed, BlockHeight.new(args.blockHeight), attemptedTor,
+                        )
+                    }
+                },
             ) { NavigationCommand.Back }
             if (!left) reopening.update { it + 1 }
         }
@@ -151,6 +160,7 @@ class RestoreTorVM(
             if (seed == null) {
                 navigationRouter.backTo(RestoreSeedArgs::class)
             } else {
+                val priorAttemptTor = lastAttemptTor
                 try {
                     lastAttemptTor = enableTor
                     restoreWallet(
@@ -161,6 +171,7 @@ class RestoreTorVM(
                     )
                     seedEntry.completeRestore(args.sessionId)
                 } catch (e: WalletInitializationConflictException) {
+                    lastAttemptTor = priorAttemptTor
                     if (!canStart()) return@execute
                     throw e
                 }

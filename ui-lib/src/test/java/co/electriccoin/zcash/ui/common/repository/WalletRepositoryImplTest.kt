@@ -457,6 +457,10 @@ class WalletRepositoryImplTest {
             advanceUntilIdle()
             val accepted = walletProvider.requirePersistableWallet()
             repository.walletInitialization.first { it == WalletInitializationState.FAILED }
+            repository.abandonUnwrittenRestore(
+                accepted.network, accepted.seedPhrase, checkNotNull(accepted.birthday), false,
+            )
+            assertEquals(WalletInitializationState.FAILED, repository.walletInitialization.value)
             assertEquals("0", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
             coVerify(exactly = 0) { harness.backupProvider.store(any()) }
 
@@ -497,6 +501,34 @@ class WalletRepositoryImplTest {
             repository.walletInitialization.first { it == WalletInitializationState.IDLE }
             verify(exactly = 2) { contacts.quarantineUnboundLegacyFile() }
         }
+    }
+
+    @Test
+    fun cancelingAFailedRestoreBeforeAnySeedWriteLetsTheUserChangeTheRequest() = runTest {
+        val contacts = mockk<AddressBookStorageProvider> {
+            every { quarantineUnboundLegacyFile() } throws IOException("Synthetic pre-write setup failure")
+        }
+        val (repository, harness) = newRepository(OnboardingState.NONE, null, addressBookStorage = contacts)
+        repository.useTestScope(testScheduler)
+        val network = ZcashNetwork.Testnet
+        val seed = SeedPhrase.new(WalletFixture.Alice.seedPhrase)
+        val birthday = WalletFixture.Alice.getBirthday(network)
+
+        assertFailsWith<IllegalStateException> {
+            repository.restoreWallet(network, seed, birthday, enableTor = true).await()
+        }
+        repository.abandonUnwrittenRestore(network, seed, birthday, false)
+        assertFailsWith<WalletInitializationConflictException> {
+            repository.restoreWallet(network, seed, birthday, enableTor = false).await()
+        }
+
+        repository.abandonUnwrittenRestore(network, seed, birthday, true)
+        assertNull(harness.walletProvider.getPersistableWallet())
+        every { contacts.quarantineUnboundLegacyFile() } returns Unit
+        val corrected = BlockHeight.new(birthday.value + 1)
+        repository.restoreWallet(network, seed, corrected, false).await()
+
+        assertEquals(corrected, harness.walletProvider.requirePersistableWallet().birthday)
     }
 
     @Test

@@ -217,6 +217,54 @@ class RestoreTorVMTest {
     }
 
     @Test
+    fun onlyAcknowledgedBackAbandonsTheOriginalFailedIntentAfterAConflict() = runVmTest {
+        val seed = enteredSeed()
+        val args = enterBirthday(seed)
+        val phrase = assertNotNull(seed.restoreSession.resolve(args.sessionId))
+        val network = ZcashNetwork.fromResources(context)
+        val height = BlockHeight.new(birthday)
+        val entry = mockk<NavBackStackEntry> { every { id } returns "restore-tor-entry" }
+        val origin = ActiveNavigationEntry(entry.id, null, foregroundActivation = 1)
+        every { navigation.activeEntry } returns MutableStateFlow<ActiveNavigationEntry?>(origin)
+        lateinit var back: NavigationCommand.ForEntry
+        every { navigation.custom(any()) } answers {
+            back = assertIs<NavigationCommand.ForEntry>(firstArg<(NavBackStackEntry?) -> NavigationCommand?>()(entry))
+        }
+        every { repository.restoreWallet(network, phrase, height, false, any()) } returns
+            CompletableDeferred<Unit>().apply { completeExceptionally(IllegalStateException("Synthetic failure")) }
+        every { repository.restoreWallet(network, phrase, height, true, any()) } returns
+            CompletableDeferred<Unit>().apply { completeExceptionally(WalletInitializationConflictException()) }
+        every { repository.abandonUnwrittenRestore(any(), any(), any(), any()) } returns Unit
+        val vm = tor(seed, args, sourceEntryId = entry.id)
+        assertNotNull(vm.bindSetupOwner(vm.state.value) { true }.content).primary.onClick()
+        val failed = vm.state.first { it.error != null }
+        assertIs<LceError.BottomSheet>(vm.bindSetupOwner(failed) { true }.error).state.onBack()
+        val cleared = vm.state.first { it.error == null && !it.isLoading }
+        val form = assertNotNull(vm.bindSetupOwner(cleared) { true }.content)
+        form.checkbox.onClick()
+        form.primary.onClick()
+        val conflict = vm.state.first { it.error != null }
+        val close = assertIs<LceError.BottomSheet>(vm.bindSetupOwner(conflict) { true }.error).state.primaryAction
+        assertEquals(stringRes(R.string.general_close), close.text)
+        close.onClick()
+        val reopened = vm.state.first { it.error == null && !it.isLoading }
+        val cancel = assertNotNull(vm.bindSetupOwner(reopened) { true }.content).secondary.onClick
+
+        cancel()
+        runCurrent()
+        back.acknowledge(false)
+        runCurrent()
+        verify(exactly = 0) { repository.abandonUnwrittenRestore(any(), any(), any(), any()) }
+
+        cancel()
+        runCurrent()
+        back.acknowledge(true)
+        runCurrent()
+        verify(exactly = 1) { repository.abandonUnwrittenRestore(network, phrase, height, false) }
+        assertSame(phrase, seed.restoreSession.resolve(args.sessionId))
+    }
+
+    @Test
     fun changedTorChoiceCannotRepeatARejectedRestoreFromTheErrorSheet() = runVmTest {
         val seed = enteredSeed()
         val args = enterBirthday(seed)

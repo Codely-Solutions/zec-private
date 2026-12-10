@@ -11,6 +11,10 @@ class RestoreWalletUseCase(
     private val walletRepository: WalletRepository,
     private val context: Context,
 ) {
+    fun abandonUnwrittenRestore(seed: SeedPhrase, birthday: BlockHeight, enableTor: Boolean) {
+        walletRepository.abandonUnwrittenRestore(ZcashNetwork.fromResources(context), seed, birthday, enableTor)
+    }
+
     suspend operator fun invoke(
         seedPhrase: SeedPhrase,
         enableTor: Boolean,
