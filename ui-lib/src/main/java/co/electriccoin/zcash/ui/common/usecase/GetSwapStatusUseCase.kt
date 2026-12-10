@@ -113,6 +113,7 @@ class GetSwapStatusUseCase(
                         donationPreferences?.recordSuccessfulSettlement(saved)
                         val fundingUntil = result.fundingDeadline(requestStartedAt)
                         fundingExpiry?.cancelAndJoin()
+                        check(canRequest()) { "Swap status refresh is no longer active" }
                         data.update {
                             it.copy(
                                 status = result,
@@ -135,13 +136,7 @@ class GetSwapStatusUseCase(
                         throw e
                     } catch (e: Exception) {
                         fundingExpiry?.cancel()
-                        if (!canRequest()) {
-                            data.value = SwapQuoteStatusData(isLoading = false, error = e)
-                            break
-                        }
-                        data.update { it.copy(isFundingWindowOpen = false) }
-                        val latest = savedAfterFailure(expectedMetadata, e)
-                        data.update { it.withRefreshFailure(e, latest) }
+                        if (!reportRefreshFailure(data, expectedMetadata, e, canRequest)) break
                     }
                     delay(30.seconds)
                 }
@@ -182,15 +177,27 @@ class GetSwapStatusUseCase(
         }
     }
 
-    private suspend fun savedAfterFailure(
+    private suspend fun reportRefreshFailure(
+        data: MutableStateFlow<SwapQuoteStatusData>,
         expected: TransactionSwapMetadata,
         error: Exception,
-    ): TransactionSwapMetadata? =
-        if (error is SwapRefreshNotSavedException) {
-            error.savedMetadata
-        } else {
-            runCatchingRecoverable { metadataRepository.reloadSwapMetadata(expected) }.getOrNull()
+        canRequest: () -> Boolean,
+    ): Boolean {
+        if (canRequest()) {
+            data.update { it.copy(isFundingWindowOpen = false) }
+            val latest = if (error is SwapRefreshNotSavedException) {
+                error.savedMetadata
+            } else {
+                runCatchingRecoverable { metadataRepository.reloadSwapMetadata(expected) }.getOrNull()
+            }
+            if (canRequest()) {
+                data.update { it.withRefreshFailure(error, latest) }
+                return true
+            }
         }
+        data.value = SwapQuoteStatusData(isLoading = false, error = error)
+        return false
+    }
 
     private suspend fun refresh(
         depositAddress: String,

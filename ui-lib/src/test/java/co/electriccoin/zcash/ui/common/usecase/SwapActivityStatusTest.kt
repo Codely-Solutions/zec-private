@@ -545,6 +545,73 @@ class SwapActivityStatusTest {
         coVerify(exactly = 0) { metadata.updateSwap(any(), any()) }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun accountChangeDuringSavedRefundWriteClearsTheOldObserver() =
+        selectionChangeDuringStatusPersistence(providerFails = false)
+
+    @Test
+    fun accountChangeDuringRefundRecoveryReadClearsTheOldObserver() =
+        selectionChangeDuringStatusPersistence(providerFails = true)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun selectionChangeDuringStatusPersistence(providerFails: Boolean) = runTest {
+        val pending = swap(SwapStatus.PENDING)
+        val refunded = pending.copy(recordedStatus = SwapStatus.REFUNDED)
+        val remote = mockk<SwapQuoteStatus> {
+            every { status } returns SwapStatus.REFUNDED
+            every { originAsset } returns SwapAssetTestFixture.zecAsset()
+            every { destinationAsset } returns SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc")
+        }
+        val selected = mockk<WalletAccount> {
+            every { sdkAccount } returns owner.sdkAccount
+            every { isSelected } returns true
+        }
+        val accounts = mockk<AccountDataSource> { every { allAccounts } returns MutableStateFlow(listOf(selected)) }
+        var currentSelection = true
+        val preference = mockk<SelectedAccountUUIDProvider> {
+            coEvery { captureSelection() } returns SelectedAccountSelection(owner.sdkAccount.accountUuid, 0)
+            every { isCurrent(any()) } answers { currentSelection }
+        }
+        val ioStarted = CompletableDeferred<Unit>()
+        val ioFinished = CompletableDeferred<Unit>()
+        val metadata = mockk<MetadataRepository> {
+            coEvery { getSwapMetadata(deposit, owner) } returns pending
+            coEvery { updateSwap(pending, remote) } coAnswers {
+                ioStarted.complete(Unit)
+                ioFinished.await()
+                refunded
+            }
+            coEvery { reloadSwapMetadata(pending) } coAnswers {
+                ioStarted.complete(Unit)
+                ioFinished.await()
+                refunded
+            }
+        }
+        val swaps = mockk<SwapRepository> {
+            coEvery { checkSwapStatus(pending, any()) } answers {
+                check(!providerFails) { "Fixture provider unavailable" }
+                remote
+            }
+        }
+        val useCase = GetSwapStatusUseCase(metadata, swaps, accounts = accounts, accountSelection = preference)
+        val observations = mutableListOf<SwapQuoteStatusData>()
+        backgroundScope.launch { useCase.observeForAccount(deposit, owner).collect { observations += it } }
+        ioStarted.await()
+        runCurrent()
+        assertEquals(pending, observations.last().savedMetadata)
+
+        currentSelection = false
+        ioFinished.complete(Unit)
+        runCurrent()
+        assertNull(observations.last().status)
+        assertNull(observations.last().savedMetadata)
+        assertFalse(observations.last().isFundingWindowOpen)
+        assertNotNull(observations.last().error)
+        coVerify(exactly = if (providerFails) 0 else 1) { metadata.updateSwap(pending, remote) }
+        coVerify(exactly = if (providerFails) 1 else 0) { metadata.reloadSwapMetadata(pending) }
+    }
+
     @Test
     fun anExistingTransactionRowGainsAPollIdentityWhenItsSavedSwapAppears() {
         val initial = activity(confirmed, null)

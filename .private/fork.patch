@@ -73148,7 +73148,7 @@ index f37946f70..11382bc0e 100644
 +        )
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
-index a33c847ad..71744c3d9 100644
+index a33c847ad..ec4986941 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetSwapStatusUseCase.kt
 @@ -2,0 +3,7 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -73234,7 +73234,7 @@ index a33c847ad..71744c3d9 100644
 +                data.update { it.copy(savedMetadata = expectedMetadata) }
 +
 +                var fundingExpiry: Job? = null
-@@ -46,9 +111,5 @@ class GetSwapStatusUseCase(
+@@ -46,9 +111,6 @@ class GetSwapStatusUseCase(
 -                        val result = swapRepository.checkSwapStatus(expectedMetadata)
 -                        metadataRepository.updateSwap(
 -                            depositAddress = depositAddress,
@@ -73249,34 +73249,29 @@ index a33c847ad..71744c3d9 100644
 +                        donationPreferences?.recordSuccessfulSettlement(saved)
 +                        val fundingUntil = result.fundingDeadline(requestStartedAt)
 +                        fundingExpiry?.cancelAndJoin()
-@@ -57,0 +119 @@ class GetSwapStatusUseCase(
++                        check(canRequest()) { "Swap status refresh is no longer active" }
+@@ -57,0 +120 @@ class GetSwapStatusUseCase(
 +                                savedMetadata = saved,
-@@ -59 +121,2 @@ class GetSwapStatusUseCase(
+@@ -59 +122,2 @@ class GetSwapStatusUseCase(
 -                                error = null
 +                                error = null,
 +                                isFundingWindowOpen = isFundingWindowOpen(fundingUntil),
-@@ -61,0 +125,6 @@ class GetSwapStatusUseCase(
+@@ -61,0 +126,6 @@ class GetSwapStatusUseCase(
 +                        fundingExpiry = fundingUntil?.let { deadline ->
 +                            launch {
 +                                waitForFundingExpiry(deadline)
 +                                data.update { it.copy(isFundingWindowOpen = false) }
 +                            }
 +                        }
-@@ -64,0 +134,2 @@ class GetSwapStatusUseCase(
+@@ -64,0 +135,2 @@ class GetSwapStatusUseCase(
 +                    } catch (e: CancellationException) {
 +                        throw e
-@@ -66,2 +137,8 @@ class GetSwapStatusUseCase(
+@@ -66,2 +138,2 @@ class GetSwapStatusUseCase(
 -                        data.update { it.copy(isLoading = false, error = e) }
 -                        break
 +                        fundingExpiry?.cancel()
-+                        if (!canRequest()) {
-+                            data.value = SwapQuoteStatusData(isLoading = false, error = e)
-+                            break
-+                        }
-+                        data.update { it.copy(isFundingWindowOpen = false) }
-+                        val latest = savedAfterFailure(expectedMetadata, e)
-+                        data.update { it.withRefreshFailure(e, latest) }
-@@ -74,0 +152,111 @@ class GetSwapStatusUseCase(
++                        if (!reportRefreshFailure(data, expectedMetadata, e, canRequest)) break
+@@ -74,0 +147,123 @@ class GetSwapStatusUseCase(
 +
 +    private suspend fun requestAdmission(
 +        generation: Long,
@@ -73310,15 +73305,27 @@ index a33c847ad..71744c3d9 100644
 +        }
 +    }
 +
-+    private suspend fun savedAfterFailure(
++    private suspend fun reportRefreshFailure(
++        data: MutableStateFlow<SwapQuoteStatusData>,
 +        expected: TransactionSwapMetadata,
 +        error: Exception,
-+    ): TransactionSwapMetadata? =
-+        if (error is SwapRefreshNotSavedException) {
-+            error.savedMetadata
-+        } else {
-+            runCatchingRecoverable { metadataRepository.reloadSwapMetadata(expected) }.getOrNull()
++        canRequest: () -> Boolean,
++    ): Boolean {
++        if (canRequest()) {
++            data.update { it.copy(isFundingWindowOpen = false) }
++            val latest = if (error is SwapRefreshNotSavedException) {
++                error.savedMetadata
++            } else {
++                runCatchingRecoverable { metadataRepository.reloadSwapMetadata(expected) }.getOrNull()
++            }
++            if (canRequest()) {
++                data.update { it.withRefreshFailure(error, latest) }
++                return true
++            }
 +        }
++        data.value = SwapQuoteStatusData(isLoading = false, error = error)
++        return false
++    }
 +
 +    private suspend fun refresh(
 +        depositAddress: String,
@@ -73388,10 +73395,10 @@ index a33c847ad..71744c3d9 100644
 +
 +private fun DonationPreferences.recordSuccessfulSettlement(saved: TransactionSwapMetadata) {
 +    if (saved.status == SwapStatus.SUCCESS) recordSuccessfulTransaction()
-@@ -80,0 +269,2 @@ data class SwapQuoteStatusData(
+@@ -80,0 +276,2 @@ data class SwapQuoteStatusData(
 +    val savedMetadata: TransactionSwapMetadata? = null,
 +    val isFundingWindowOpen: Boolean = false,
-@@ -83,0 +274,28 @@ data class SwapQuoteStatusData(
+@@ -83,0 +281,28 @@ data class SwapQuoteStatusData(
 +
 +    internal fun withRefreshFailure(error: Exception, latest: TransactionSwapMetadata?): SwapQuoteStatusData =
 +        copy(
@@ -133432,10 +133439,10 @@ index 2c3089d4f..244e2218c 100644
 -    private inline fun <reified T : WalletAccount> spendable(): T = mockk<T> { every { isSpendable } returns true }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
 new file mode 100644
-index 000000000..e679b3986
+index 000000000..af7cf021f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
-@@ -0,0 +1,586 @@
+@@ -0,0 +1,653 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import cash.z.ecc.android.sdk.model.AccountUuid
@@ -133981,6 +133988,73 @@ index 000000000..e679b3986
 +        runCurrent()
 +        assertNull(observations.last().savedMetadata)
 +        coVerify(exactly = 0) { metadata.updateSwap(any(), any()) }
++    }
++
++    @OptIn(ExperimentalCoroutinesApi::class)
++    @Test
++    fun accountChangeDuringSavedRefundWriteClearsTheOldObserver() =
++        selectionChangeDuringStatusPersistence(providerFails = false)
++
++    @Test
++    fun accountChangeDuringRefundRecoveryReadClearsTheOldObserver() =
++        selectionChangeDuringStatusPersistence(providerFails = true)
++
++    @OptIn(ExperimentalCoroutinesApi::class)
++    private fun selectionChangeDuringStatusPersistence(providerFails: Boolean) = runTest {
++        val pending = swap(SwapStatus.PENDING)
++        val refunded = pending.copy(recordedStatus = SwapStatus.REFUNDED)
++        val remote = mockk<SwapQuoteStatus> {
++            every { status } returns SwapStatus.REFUNDED
++            every { originAsset } returns SwapAssetTestFixture.zecAsset()
++            every { destinationAsset } returns SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc")
++        }
++        val selected = mockk<WalletAccount> {
++            every { sdkAccount } returns owner.sdkAccount
++            every { isSelected } returns true
++        }
++        val accounts = mockk<AccountDataSource> { every { allAccounts } returns MutableStateFlow(listOf(selected)) }
++        var currentSelection = true
++        val preference = mockk<SelectedAccountUUIDProvider> {
++            coEvery { captureSelection() } returns SelectedAccountSelection(owner.sdkAccount.accountUuid, 0)
++            every { isCurrent(any()) } answers { currentSelection }
++        }
++        val ioStarted = CompletableDeferred<Unit>()
++        val ioFinished = CompletableDeferred<Unit>()
++        val metadata = mockk<MetadataRepository> {
++            coEvery { getSwapMetadata(deposit, owner) } returns pending
++            coEvery { updateSwap(pending, remote) } coAnswers {
++                ioStarted.complete(Unit)
++                ioFinished.await()
++                refunded
++            }
++            coEvery { reloadSwapMetadata(pending) } coAnswers {
++                ioStarted.complete(Unit)
++                ioFinished.await()
++                refunded
++            }
++        }
++        val swaps = mockk<SwapRepository> {
++            coEvery { checkSwapStatus(pending, any()) } answers {
++                check(!providerFails) { "Fixture provider unavailable" }
++                remote
++            }
++        }
++        val useCase = GetSwapStatusUseCase(metadata, swaps, accounts = accounts, accountSelection = preference)
++        val observations = mutableListOf<SwapQuoteStatusData>()
++        backgroundScope.launch { useCase.observeForAccount(deposit, owner).collect { observations += it } }
++        ioStarted.await()
++        runCurrent()
++        assertEquals(pending, observations.last().savedMetadata)
++
++        currentSelection = false
++        ioFinished.complete(Unit)
++        runCurrent()
++        assertNull(observations.last().status)
++        assertNull(observations.last().savedMetadata)
++        assertFalse(observations.last().isFundingWindowOpen)
++        assertNotNull(observations.last().error)
++        coVerify(exactly = if (providerFails) 0 else 1) { metadata.updateSwap(pending, remote) }
++        coVerify(exactly = if (providerFails) 1 else 0) { metadata.reloadSwapMetadata(pending) }
 +    }
 +
 +    @Test
