@@ -65,20 +65,15 @@ class GetOrchardMigrationSdkUseCase(
         }
 
     /**
-     * Like [invoke], but distinguishes WHY the SDK is unavailable so self-rechaining workers can
-     * tell a boot race (retry) from a deleted wallet / disconnected account (kill the chain —
-     * a worker retrying forever for an account that no longer exists is a zombie).
+     * Workers retry until the wallet and accounts can be read. A hydrated account list can confirm
+     * that the migration owner is gone. Explicit wallet reset owns cancellation of all wallet work.
      */
     @Suppress("TooGenericExceptionCaught") // Workers retry temporary storage and native SDK acquisition errors.
     suspend fun lookup(accountKeyId: String): MigrationSdkLookup {
         if (MigrationAccountRetirement.blocks(accountKeyId)) return MigrationSdkLookup.RemovalManaged
         val result = try {
             val wallet = persistableWalletProvider.getPersistableWallet(requireSdkAdmission = true)
-            when {
-                wallet != null -> lookupPersistedAccount(accountKeyId, wallet)
-                persistableWalletProvider.getPersistableWallet() == null -> MigrationSdkLookup.Gone
-                else -> MigrationSdkLookup.NotReady
-            }
+            wallet?.let { lookupPersistedAccount(accountKeyId, it) } ?: MigrationSdkLookup.NotReady
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -165,7 +160,7 @@ sealed interface MigrationSdkLookup {
     /** Account removal owns stop and rollback; the worker must leave its wake record intact. */
     data object RemovalManaged : MigrationSdkLookup
 
-    /** The wallet or this account no longer exists — migration work must cancel itself. */
+    /** The loaded wallet account list no longer includes this owner. */
     data object Gone : MigrationSdkLookup
 
     /** Persistence/SDK not reachable yet (typically right after an app update/reboot) — retry. */

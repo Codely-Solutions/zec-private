@@ -87,7 +87,7 @@ class MigrationWorker(
     private fun stopMissingAccount(accountKeyId: String): Result {
         MigrationAccountRetirement.admit(accountKeyId) {
             migrationNotifier.cancelStepDue(accountKeyId)
-            migrationLog("Worker: account/wallet gone — cancelling the migration work chain.")
+            migrationLog("Worker: account gone — cancelling the migration work chain.")
             MigrationScheduler(applicationContext).cancel(accountKeyId)
             migrationNotifier.cancel(accountKeyId)
         } ?: return retryWhileRemoving(accountKeyId)

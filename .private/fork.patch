@@ -9740,7 +9740,7 @@ index 083dceaa4..653cd719a 100644
 +    transfers.sortedBy { it.id }.map { it.copy(ready = false, action = null, blocker = null) }
 +
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
-index 218b10420..6b0c7b8bd 100644
+index 218b10420..ae9552ed5 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/GetOrchardMigrationSdkUseCase.kt
 @@ -5,0 +6 @@ import cash.z.ecc.android.sdk.OrchardMigrationSdk
@@ -9769,9 +9769,15 @@ index 218b10420..6b0c7b8bd 100644
 +            }
 +            buildFor(account, wallet)
 +        }
-@@ -55,0 +72 @@ class GetOrchardMigrationSdkUseCase(
+@@ -52,3 +68,2 @@ class GetOrchardMigrationSdkUseCase(
+-     * Like [invoke], but distinguishes WHY the SDK is unavailable so self-rechaining workers can
+-     * tell a boot race (retry) from a deleted wallet / disconnected account (kill the chain —
+-     * a worker retrying forever for an account that no longer exists is a zombie).
++     * Workers retry until the wallet and accounts can be read. A hydrated account list can confirm
++     * that the migration owner is gone. Explicit wallet reset owns cancellation of all wallet work.
+@@ -55,0 +71 @@ class GetOrchardMigrationSdkUseCase(
 +    @Suppress("TooGenericExceptionCaught") // Workers retry temporary storage and native SDK acquisition errors.
-@@ -57,7 +74,25 @@ class GetOrchardMigrationSdkUseCase(
+@@ -57,7 +73,21 @@ class GetOrchardMigrationSdkUseCase(
 -        persistableWalletProvider.getPersistableWallet()
 -            ?: return MigrationSdkLookup.Gone // the wallet itself was deleted
 -        val accounts = runCatching { accountDataSource.getAllAccounts() }.getOrNull()
@@ -9782,11 +9788,7 @@ index 218b10420..6b0c7b8bd 100644
 +        if (MigrationAccountRetirement.blocks(accountKeyId)) return MigrationSdkLookup.RemovalManaged
 +        val result = try {
 +            val wallet = persistableWalletProvider.getPersistableWallet(requireSdkAdmission = true)
-+            when {
-+                wallet != null -> lookupPersistedAccount(accountKeyId, wallet)
-+                persistableWalletProvider.getPersistableWallet() == null -> MigrationSdkLookup.Gone
-+                else -> MigrationSdkLookup.NotReady
-+            }
++            wallet?.let { lookupPersistedAccount(accountKeyId, it) } ?: MigrationSdkLookup.NotReady
 +        } catch (e: CancellationException) {
 +            throw e
 +        } catch (e: Exception) {
@@ -9804,10 +9806,10 @@ index 218b10420..6b0c7b8bd 100644
 +            account == null -> MigrationSdkLookup.Gone
 +            else -> MigrationSdkLookup.Ready(buildFor(account, wallet))
 +        }
-@@ -69 +104 @@ class GetOrchardMigrationSdkUseCase(
+@@ -69 +99 @@ class GetOrchardMigrationSdkUseCase(
 -     * exists or there is no persisted wallet. [lookup] is the boot-race-aware alternative for
 +     * exists or wallet admission is closed. [lookup] is the boot-race-aware alternative for
-@@ -73,5 +108,20 @@ class GetOrchardMigrationSdkUseCase(
+@@ -73,5 +103,20 @@ class GetOrchardMigrationSdkUseCase(
 -    suspend operator fun invoke(accountKeyId: String): OrchardMigrationSdk? {
 -        val account =
 -            accountDataSource.getAllAccounts().findByAccountKeyId(accountKeyId) ?: run {
@@ -9833,23 +9835,25 @@ index 218b10420..6b0c7b8bd 100644
 +            persistableWalletProvider.getPersistableWallet(requireSdkAdmission = true)?.let { wallet ->
 +                val sdk = buildFor(account, wallet)
 +                MigrationAccountRetirement.admit(accountKeyId) { sdk }
-@@ -79 +129 @@ class GetOrchardMigrationSdkUseCase(
+@@ -79 +124 @@ class GetOrchardMigrationSdkUseCase(
 -        return buildFor(account)
 +        }
-@@ -83,2 +133,4 @@ class GetOrchardMigrationSdkUseCase(
+@@ -83,2 +128,4 @@ class GetOrchardMigrationSdkUseCase(
 -    private suspend fun buildFor(account: WalletAccount): OrchardMigrationSdk {
 -        val wallet = persistableWalletProvider.requirePersistableWallet()
 +    private suspend fun buildFor(account: WalletAccount, wallet: PersistableWallet): OrchardMigrationSdk {
 +        val endpoint = endpoints.effectiveEndpoint(wallet.endpoint)
 +        // Verify wallet transport admission here while keeping the migration's saved route.
 +        walletTor.get()
-@@ -89 +141 @@ class GetOrchardMigrationSdkUseCase(
+@@ -89 +136 @@ class GetOrchardMigrationSdkUseCase(
 -                lightWalletEndpoint = wallet.endpoint,
 +                lightWalletEndpoint = endpoint,
-@@ -112,0 +165,3 @@ sealed interface MigrationSdkLookup {
+@@ -113 +160,4 @@ sealed interface MigrationSdkLookup {
+-    /** The wallet or this account no longer exists — migration work must cancel itself. */
 +    /** Account removal owns stop and rollback; the worker must leave its wake record intact. */
 +    data object RemovalManaged : MigrationSdkLookup
 +
++    /** The loaded wallet account list no longer includes this owner. */
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/LockOrchardBalanceUseCase.kt b/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/LockOrchardBalanceUseCase.kt
 index c2045aa9b..eb3451c3b 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/ui/common/usecase/LockOrchardBalanceUseCase.kt
@@ -17436,7 +17440,7 @@ index 000000000..929bd09aa
 +    }
 +}
 diff --git a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt
-index d7cac7de3..1c3fe6a1a 100644
+index d7cac7de3..f4cd38182 100644
 --- a/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt
 +++ b/feature-migration/src/main/java/co/electriccoin/zcash/work/MigrationWorker.kt
 @@ -6,0 +7 @@ import androidx.work.WorkerParameters
@@ -17551,7 +17555,7 @@ index d7cac7de3..1c3fe6a1a 100644
 +    private fun stopMissingAccount(accountKeyId: String): Result {
 +        MigrationAccountRetirement.admit(accountKeyId) {
 +            migrationNotifier.cancelStepDue(accountKeyId)
-+            migrationLog("Worker: account/wallet gone — cancelling the migration work chain.")
++            migrationLog("Worker: account gone — cancelling the migration work chain.")
 +            MigrationScheduler(applicationContext).cancel(accountKeyId)
 +            migrationNotifier.cancel(accountKeyId)
 +        } ?: return retryWhileRemoving(accountKeyId)
@@ -28214,10 +28218,10 @@ index 3058ae187..a2f0537b2 100644
 +            // MigrationWorker.doWork() acknowledges NextWake before returning success. SUCCESS
 diff --git a/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerOwnershipTest.kt b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerOwnershipTest.kt
 new file mode 100644
-index 000000000..4571f6263
+index 000000000..52ab0c3e3
 --- /dev/null
 +++ b/feature-migration/src/test/java/co/electriccoin/zcash/work/MigrationWorkerOwnershipTest.kt
-@@ -0,0 +1,579 @@
+@@ -0,0 +1,615 @@
 +package co.electriccoin.zcash.work
 +
 +import co.electriccoin.zcash.ui.common.usecase.fixtureSubmissionTransport
@@ -28235,8 +28239,15 @@ index 000000000..4571f6263
 +import cash.z.ecc.android.sdk.MigrationAdvanceStep
 +import cash.z.ecc.android.sdk.MigrationState
 +import cash.z.ecc.android.sdk.OrchardMigrationSdk
++import cash.z.ecc.android.sdk.fixture.AccountFixture
++import cash.z.ecc.android.sdk.model.PersistableWallet
++import cash.z.ecc.android.sdk.model.ZcashNetwork
++import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
++import co.electriccoin.zcash.ui.common.model.toStorageKeyId
++import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
++import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 +import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 +import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 +import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
@@ -28674,8 +28685,9 @@ index 000000000..4571f6263
 +        mockk { every { this@mockk.result } returns result }
 +
 +    @Test
-+    fun workerRetriesAnUnavailableSdkAndRechecksEngineStateAfterAnInterruptedDrive() = runTest {
-+        val owner = "recovering-worker-owner"
++    fun workerKeepsItsWakeUntilTheWalletReturnsAndRetriesAnInterruptedDrive() = runTest {
++        val account = AccountFixture.new(accountUuid = UUID.fromString("00000000-0000-0000-0000-000000000056"))
++        val owner = account.accountUuid.toStorageKeyId()
 +        val requestId = UUID.fromString("00000000-0000-0000-0000-000000000055")
 +        val editor = mockk<SharedPreferences.Editor>(relaxed = true)
 +        val prefs = mockk<SharedPreferences>(relaxed = true) { every { edit() } returns editor }
@@ -28690,11 +28702,23 @@ index 000000000..4571f6263
 +            every { runAttemptCount } returns attempt
 +        })
 +        val sdk = mockk<OrchardMigrationSdk>()
-+        val resolver = mockk<GetOrchardMigrationSdkUseCase> {
-+            coEvery { lookup(owner) } returnsMany listOf(
-+                MigrationSdkLookup.NotReady, MigrationSdkLookup.Ready(sdk), MigrationSdkLookup.Ready(sdk),
-+            )
++        val endpoint = LightWalletEndpoint("migration-wallet-fixture.invalid", 443, true)
++        val candidate = mockk<PersistableWallet> {
++            every { network } returns ZcashNetwork.Mainnet
++            every { this@mockk.endpoint } returns endpoint
 +        }
++        var readable = false
++        val wallet = mockk<PersistableWalletProvider> {
++            coEvery { getPersistableWallet(requireSdkAdmission = true) } answers { candidate.takeIf { readable } }
++            coEvery { getPersistableWallet() } answers { candidate.takeIf { readable } }
++        }
++        val accountModel = mockk<WalletAccount> { every { sdkAccount } returns account }
++        val accounts = mockk<AccountDataSource> {
++            every { allAccounts } returns MutableStateFlow(listOf(accountModel))
++        }
++        val endpoints = mockk<LightWalletEndpointProvider> { every { getDecommissionedHosts() } returns emptySet() }
++        val tor = mockk<IsTorEnabledStorageProvider> { coEvery { get() } returns true }
++        val resolver = GetOrchardMigrationSdkUseCase(context, wallet, mockk(), accounts, mockk(), endpoints, tor)
 +        val drive = mockk<MigrationDriveOnce> {
 +            coEvery { run(sdk, owner) } throws IOException("SDK state temporarily unavailable") andThen
 +                DriveOnceResult.Terminal
@@ -28709,33 +28733,49 @@ index 000000000..4571f6263
 +                single { notifier }
 +            })
 +        }
++        val manager = mockk<WorkManager>(relaxed = true)
++        mockkObject(OrchardMigrationSdk.Companion, WorkManager.Companion)
 +        try {
++            every { WorkManager.getInstance(context) } returns manager
++            coEvery {
++                OrchardMigrationSdk.new(context, ZcashNetwork.Mainnet, endpoint, account.accountUuid)
++            } returns sdk
 +            assertEquals(Result.retry(), worker(0).doWork())
++            coVerify(exactly = 0) { OrchardMigrationSdk.new(any(), any(), any(), any()) }
 +            coVerify(exactly = 0) { drive.run(any(), any()) }
++            verify(exactly = 0) { manager.cancelUniqueWork(MigrationScheduler.workId(owner)) }
++            verify(exactly = 0) { notifier.cancel(owner) }
 +            verify(exactly = 1) { editor.putString("next_wake_request_$owner", "$requestId:1") }
++            readable = true
 +            assertEquals(Result.retry(), worker(1).doWork())
 +            verify(exactly = 1) { editor.putString("next_wake_request_$owner", "$requestId:2") }
 +            assertEquals(Result.success(), worker(2).doWork())
 +            verify(exactly = 0) { editor.putString("next_wake_request_$owner", "$requestId:3") }
-+            coVerify(exactly = 3) { resolver.lookup(owner) }
++            coVerify(exactly = 3) { wallet.getPersistableWallet(requireSdkAdmission = true) }
++            coVerify(exactly = 0) { wallet.getPersistableWallet() }
++            coVerify(exactly = 2) {
++                OrchardMigrationSdk.new(context, ZcashNetwork.Mainnet, endpoint, account.accountUuid)
++            }
 +            coVerify(exactly = 2) { drive.run(sdk, owner) }
 +        } finally {
++            unmockkObject(OrchardMigrationSdk.Companion, WorkManager.Companion)
 +            stopKoin()
 +        }
 +    }
 +
 +    @Test
-+    fun resolverDistinguishesFailedStorageReadConfirmedAbsenceAndCancellation() = runTest {
++    fun resolverDistinguishesUnavailableWalletFromCancellation() = runTest {
 +        val wallet = mockk<PersistableWalletProvider> {
-+            coEvery { getPersistableWallet(requireSdkAdmission = true) } returns null
-+            coEvery { getPersistableWallet() } throws IOException("Wallet store temporarily unavailable") andThen null
++            coEvery { getPersistableWallet(requireSdkAdmission = true) } throws
++                IOException("Wallet store temporarily unavailable") andThen null
 +        }
 +        val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), mockk(), mockk(), mockk(), mockk())
 +        val owner = "temporarily-unavailable-owner"
 +
 +        assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(owner))
-+        assertEquals(MigrationSdkLookup.Gone, resolver.lookup(owner))
-+        coEvery { wallet.getPersistableWallet() } throws CancellationException("reset started")
++        assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(owner))
++        coEvery { wallet.getPersistableWallet(requireSdkAdmission = true) } throws
++            CancellationException("reset started")
 +        assertFailsWith<CancellationException> { resolver.lookup(owner) }
 +    }
 +

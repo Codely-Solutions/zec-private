@@ -15,8 +15,15 @@ import cash.z.ecc.android.sdk.MigrationAdvanceResult
 import cash.z.ecc.android.sdk.MigrationAdvanceStep
 import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
+import cash.z.ecc.android.sdk.fixture.AccountFixture
+import cash.z.ecc.android.sdk.model.PersistableWallet
+import cash.z.ecc.android.sdk.model.ZcashNetwork
+import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.provider.IsTorEnabledStorageProvider
+import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
@@ -454,8 +461,9 @@ class MigrationWorkerOwnershipTest {
         mockk { every { this@mockk.result } returns result }
 
     @Test
-    fun workerRetriesAnUnavailableSdkAndRechecksEngineStateAfterAnInterruptedDrive() = runTest {
-        val owner = "recovering-worker-owner"
+    fun workerKeepsItsWakeUntilTheWalletReturnsAndRetriesAnInterruptedDrive() = runTest {
+        val account = AccountFixture.new(accountUuid = UUID.fromString("00000000-0000-0000-0000-000000000056"))
+        val owner = account.accountUuid.toStorageKeyId()
         val requestId = UUID.fromString("00000000-0000-0000-0000-000000000055")
         val editor = mockk<SharedPreferences.Editor>(relaxed = true)
         val prefs = mockk<SharedPreferences>(relaxed = true) { every { edit() } returns editor }
@@ -470,11 +478,23 @@ class MigrationWorkerOwnershipTest {
             every { runAttemptCount } returns attempt
         })
         val sdk = mockk<OrchardMigrationSdk>()
-        val resolver = mockk<GetOrchardMigrationSdkUseCase> {
-            coEvery { lookup(owner) } returnsMany listOf(
-                MigrationSdkLookup.NotReady, MigrationSdkLookup.Ready(sdk), MigrationSdkLookup.Ready(sdk),
-            )
+        val endpoint = LightWalletEndpoint("migration-wallet-fixture.invalid", 443, true)
+        val candidate = mockk<PersistableWallet> {
+            every { network } returns ZcashNetwork.Mainnet
+            every { this@mockk.endpoint } returns endpoint
         }
+        var readable = false
+        val wallet = mockk<PersistableWalletProvider> {
+            coEvery { getPersistableWallet(requireSdkAdmission = true) } answers { candidate.takeIf { readable } }
+            coEvery { getPersistableWallet() } answers { candidate.takeIf { readable } }
+        }
+        val accountModel = mockk<WalletAccount> { every { sdkAccount } returns account }
+        val accounts = mockk<AccountDataSource> {
+            every { allAccounts } returns MutableStateFlow(listOf(accountModel))
+        }
+        val endpoints = mockk<LightWalletEndpointProvider> { every { getDecommissionedHosts() } returns emptySet() }
+        val tor = mockk<IsTorEnabledStorageProvider> { coEvery { get() } returns true }
+        val resolver = GetOrchardMigrationSdkUseCase(context, wallet, mockk(), accounts, mockk(), endpoints, tor)
         val drive = mockk<MigrationDriveOnce> {
             coEvery { run(sdk, owner) } throws IOException("SDK state temporarily unavailable") andThen
                 DriveOnceResult.Terminal
@@ -489,33 +509,49 @@ class MigrationWorkerOwnershipTest {
                 single { notifier }
             })
         }
+        val manager = mockk<WorkManager>(relaxed = true)
+        mockkObject(OrchardMigrationSdk.Companion, WorkManager.Companion)
         try {
+            every { WorkManager.getInstance(context) } returns manager
+            coEvery {
+                OrchardMigrationSdk.new(context, ZcashNetwork.Mainnet, endpoint, account.accountUuid)
+            } returns sdk
             assertEquals(Result.retry(), worker(0).doWork())
+            coVerify(exactly = 0) { OrchardMigrationSdk.new(any(), any(), any(), any()) }
             coVerify(exactly = 0) { drive.run(any(), any()) }
+            verify(exactly = 0) { manager.cancelUniqueWork(MigrationScheduler.workId(owner)) }
+            verify(exactly = 0) { notifier.cancel(owner) }
             verify(exactly = 1) { editor.putString("next_wake_request_$owner", "$requestId:1") }
+            readable = true
             assertEquals(Result.retry(), worker(1).doWork())
             verify(exactly = 1) { editor.putString("next_wake_request_$owner", "$requestId:2") }
             assertEquals(Result.success(), worker(2).doWork())
             verify(exactly = 0) { editor.putString("next_wake_request_$owner", "$requestId:3") }
-            coVerify(exactly = 3) { resolver.lookup(owner) }
+            coVerify(exactly = 3) { wallet.getPersistableWallet(requireSdkAdmission = true) }
+            coVerify(exactly = 0) { wallet.getPersistableWallet() }
+            coVerify(exactly = 2) {
+                OrchardMigrationSdk.new(context, ZcashNetwork.Mainnet, endpoint, account.accountUuid)
+            }
             coVerify(exactly = 2) { drive.run(sdk, owner) }
         } finally {
+            unmockkObject(OrchardMigrationSdk.Companion, WorkManager.Companion)
             stopKoin()
         }
     }
 
     @Test
-    fun resolverDistinguishesFailedStorageReadConfirmedAbsenceAndCancellation() = runTest {
+    fun resolverDistinguishesUnavailableWalletFromCancellation() = runTest {
         val wallet = mockk<PersistableWalletProvider> {
-            coEvery { getPersistableWallet(requireSdkAdmission = true) } returns null
-            coEvery { getPersistableWallet() } throws IOException("Wallet store temporarily unavailable") andThen null
+            coEvery { getPersistableWallet(requireSdkAdmission = true) } throws
+                IOException("Wallet store temporarily unavailable") andThen null
         }
         val resolver = GetOrchardMigrationSdkUseCase(mockk(), wallet, mockk(), mockk(), mockk(), mockk(), mockk())
         val owner = "temporarily-unavailable-owner"
 
         assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(owner))
-        assertEquals(MigrationSdkLookup.Gone, resolver.lookup(owner))
-        coEvery { wallet.getPersistableWallet() } throws CancellationException("reset started")
+        assertEquals(MigrationSdkLookup.NotReady, resolver.lookup(owner))
+        coEvery { wallet.getPersistableWallet(requireSdkAdmission = true) } throws
+            CancellationException("reset started")
         assertFailsWith<CancellationException> { resolver.lookup(owner) }
     }
 
