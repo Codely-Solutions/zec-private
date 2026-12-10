@@ -241,7 +241,7 @@ class DebugVM(
         viewModelScope.launch {
             val nowForced = !DebugForceBackgroundExecutionUnavailable.isForced(context)
             DebugForceBackgroundExecutionUnavailable.set(context, nowForced)
-            migrationAppHooks.checkRecovery()
+            migrationAppHooks.repairScheduledWork()
             navigationRouter.forward(
                 DebugTextArgs(
                     title = "Migration: toggle 'no background execution'",

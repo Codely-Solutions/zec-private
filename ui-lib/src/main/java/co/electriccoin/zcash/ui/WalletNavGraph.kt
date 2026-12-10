@@ -264,7 +264,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<AdvancedSettingsArgs> { AdvancedSettingsScreen() }
         composable<ChooseServerArgs> { ChooseServerScreen() }
         composable<WalletBackup> { AndroidWalletBackup(it.toRoute()) }
-        composable<ResetZashiArgs> { ResetZashiScreen() }
+        composable<ResetZashiArgs> { ResetZashiScreen(it) }
         composable<AboutArgs> { AboutScreen() }
         composable<co.electriccoin.zcash.ui.screen.donation.DonationArgs> {
             co.electriccoin.zcash.ui.screen.donation.DonationScreen(it.toRoute())

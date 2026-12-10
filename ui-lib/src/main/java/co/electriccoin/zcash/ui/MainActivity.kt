@@ -43,6 +43,7 @@ import co.electriccoin.zcash.ui.design.component.Override
 import co.electriccoin.zcash.ui.design.theme.ZcashTheme
 import co.electriccoin.zcash.ui.screen.ScreenTimeoutVM
 import co.electriccoin.zcash.ui.screen.authentication.AuthenticationUseCase
+import co.electriccoin.zcash.ui.screen.authentication.AppAccessBoundary
 import co.electriccoin.zcash.ui.screen.authentication.RETRY_TRIGGER_DELAY
 import co.electriccoin.zcash.ui.screen.authentication.WrapAuthentication
 import co.electriccoin.zcash.ui.screen.authentication.view.AnimationConstants
@@ -81,6 +82,7 @@ class MainActivity : FragmentActivity() {
 
     private val migrationAppHooks: MigrationAppHooks by inject()
     private val handleExternalLink: HandleExternalLinkUseCase by inject()
+    private val externalPaymentScan: ExternalPaymentScanRequest by inject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,8 +96,14 @@ class MainActivity : FragmentActivity() {
 
         monitorForBackgroundSync()
 
+        externalPaymentScan.restore(savedInstanceState?.getBoolean(PENDING_PAYMENT_SCAN) == true)
         handleViewIntent(intent, isRecreated = savedInstanceState != null)
         handleMigrationIntent(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(PENDING_PAYMENT_SCAN, externalPaymentScan.changes.value)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -107,18 +115,18 @@ class MainActivity : FragmentActivity() {
 
     /**
      * Links from outside the app are never used as they are: `zcash:` URIs go to the third party scan screen and gift
-     * card app links to the gift card scanner, both asking the user to scan the code with the app instead. A gift
-     * card link is then dropped from the intent: it is not trusted, and it carries a spending secret that must not
-     * stay around in the activity's intent.
+     * card app links to the gift card scanner, both asking the user to scan the code with the app instead.
+     * Drop the recognized URI from the intent after keeping only the scanner request.
      */
     private fun handleViewIntent(
         intent: Intent,
         isRecreated: Boolean
     ) {
+        if (intent.action != Intent.ACTION_VIEW) return
         val data = intent.data ?: return
         val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-        val isGiftCardLink = handleExternalLink(host = data.host, isRedelivery = isRecreated || isFromHistory)
-        if (isGiftCardLink) {
+        val consumed = handleExternalLink(data.scheme, data.host, isRedelivery = isRecreated || isFromHistory)
+        if (consumed) {
             intent.data = null
         }
     }
@@ -128,16 +136,8 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         Twig.debug { "Activity state: Start" }
         authenticationViewModel.runAuthenticationRequiredCheck()
-        checkMigrationRecoveryOnStart()
         super.onStart()
-    }
-
-    // RootNavGraph's secretState-driven redirect only re-fires when secretState changes
-    // identity, so it won't catch "a transfer became overdue while backgrounded, already
-    // unlocked." onStart() fires on every foreground transition and catches that case —
-    // isSyncBlocked() has already stopped sync regardless, this is routing only.
-    private fun checkMigrationRecoveryOnStart() {
-        lifecycleScope.launch { migrationAppHooks.checkRecovery() }
+        lifecycleScope.launch { migrationAppHooks.repairScheduledWork() }
     }
 
     override fun onStop() {
@@ -212,8 +212,13 @@ class MainActivity : FragmentActivity() {
                             .semantics { testTagsAsResourceId = true }
                     ) {
                         BindCompLocalProvider {
-                            MainContent()
-                            AuthenticationForAppAccess()
+                            val session = authenticationViewModel.appAccessSession
+                            AppAccessBoundary(
+                                session = session,
+                                lockedContent = { AuthenticationForAppAccess() },
+                            ) { grant ->
+                                MainContent { session.permits(grant) }
+                            }
                             ScreenTimeoutHandle()
                         }
                     }
@@ -237,7 +242,7 @@ class MainActivity : FragmentActivity() {
                 delay = AnimationConstants.INITIAL_DELAY.milliseconds,
                 showAuthLogo = authFailed,
                 onRetry = {
-                    authenticationViewModel.resetAuthenticationResult()
+                    authenticationViewModel.resetAppAccessResult()
                     authenticationViewModel.authenticate(
                         activity = this,
                         initialAuthSystemWindowDelay = RETRY_TRIGGER_DELAY.milliseconds,
@@ -269,11 +274,7 @@ class MainActivity : FragmentActivity() {
                 // Note that the Welcome animation is part of its logic
                 WrapAuthentication(
                     onSuccess = {
-                        lifecycleScope.launch {
-                            // Wait until the welcome animation finishes, then mark it as presented to the user
-                            delay((AnimationConstants.durationOnly()).milliseconds)
-                            authenticationViewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
-                        }
+                        authenticationViewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
                     },
                     onCancel = {
                         authenticationViewModel.setAuthFailed()
@@ -293,9 +294,9 @@ class MainActivity : FragmentActivity() {
     }
 
     @Composable
-    private fun MainContent() {
+    private fun MainContent(hasAppAccess: () -> Boolean) {
         val secretState by walletViewModel.secretState.collectAsStateWithLifecycle()
-        RootNavGraph(secretState, walletViewModel, storageCheckViewModel)
+        RootNavGraph(secretState, walletViewModel, storageCheckViewModel, hasAppAccess)
     }
 
     @Composable
@@ -333,6 +334,7 @@ class MainActivity : FragmentActivity() {
     }
 
     companion object {
+        private const val PENDING_PAYMENT_SCAN = "pending_payment_scan"
         @VisibleForTesting
         internal val SPLASH_SCREEN_DELAY = 0.seconds
     }

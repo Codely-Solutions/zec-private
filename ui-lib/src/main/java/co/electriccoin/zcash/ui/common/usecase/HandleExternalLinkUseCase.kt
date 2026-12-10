@@ -1,6 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.ExternalPaymentScanRequest
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStore
 import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 
@@ -14,25 +14,30 @@ import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
  */
 class HandleExternalLinkUseCase(
     private val giftCardLinkStore: GiftCardLinkStore,
-    private val navigationRouter: NavigationRouter,
+    private val paymentScan: ExternalPaymentScanRequest,
 ) {
     /**
-     * @param host the link's host, which is all that is needed to route it.
+     * @param scheme the manifest-recognized URI scheme.
+     * @param host the public hostname used to recognize a gift link.
      * @param isRedelivery whether the intent is one that was already handled (a recreated activity, a relaunch from
      * recents).
-     * @return whether the link was a gift card link, which the caller must then drop from the intent.
+     * @return whether to drop the recognized URI from the intent.
      */
     operator fun invoke(
+        scheme: String?,
         host: String?,
         isRedelivery: Boolean
-    ): Boolean =
-        if (host.equals(GIFT_CARD_HOST, ignoreCase = true)) {
-            if (!isRedelivery) giftCardLinkStore.requestInAppScan()
-            true
-        } else {
-            navigationRouter.forward(ThirdPartyScan)
-            false
+    ): Boolean {
+        val gift = scheme.equals("https", ignoreCase = true) && host.equals(GIFT_CARD_HOST, ignoreCase = true)
+        val payment = scheme.equals("zcash", ignoreCase = true)
+        if (!isRedelivery) {
+            when {
+                gift -> giftCardLinkStore.requestInAppScan()
+                payment -> paymentScan.request()
+            }
         }
+        return gift || payment
+    }
 
     companion object {
         /** Must match the app link intent filter in the app module's manifest. */

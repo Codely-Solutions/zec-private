@@ -13,6 +13,8 @@ import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.isMigrationPausedUntilNetworkUpgrade
 import co.electriccoin.zcash.ui.common.usecase.isMigrationWalletTipUnavailable
@@ -36,6 +38,7 @@ class MigrationKeystoneScanVM(
     private val pendingSchedule: PendingMigrationScheduleRepository,
     private val pendingKeystonePczts: PendingKeystoneMigrationPcztsRepository,
     private val navigationRouter: NavigationRouter,
+    private val migrationWrites: MigrationWalletWrites,
 ) : ViewModel() {
     val validationState = MutableStateFlow(ScanValidationState.NONE)
 
@@ -51,6 +54,7 @@ class MigrationKeystoneScanVM(
 
     private var isProcessing = false
     private var hasResetDecoder = false
+    private var origin: MigrationWriteOwner? = null
 
     // "cypherpunk" 3.0.2 is the first Keystone firmware that supports migration batch signing at
     // all — older firmware either can't sign the batch correctly or won't report a version, and
@@ -62,7 +66,8 @@ class MigrationKeystoneScanVM(
         isProcessing = true
         viewModelScope.launch {
             try {
-                val accountKeyId = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+                val owner = origin ?: captureOwner().also { origin = it }
+                val accountKeyId = owner.accountKey
                 val sched = pendingSchedule.get(accountKeyId)
                 val pending = pendingKeystonePczts.get(accountKeyId)
                 if (sched == null || pending == null) {
@@ -71,7 +76,8 @@ class MigrationKeystoneScanVM(
                     navigationRouter.back()
                     return@launch
                 }
-                val sdk = getOrchardMigrationSdk()
+                val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(accountKeyId))
+                check(migrationWrites.currentAccount(owner) != null) { "Migration wallet changed" }
                 if (!hasResetDecoder) {
                     sdk.resetKeystoneSignBatchDecoder()
                     hasResetDecoder = true
@@ -166,59 +172,28 @@ class MigrationKeystoneScanVM(
                         transferCount = pending.transferUnsignedPczts.size,
                         budget = roundBudget,
                     )
-                if (pending.roundIndex + 1 < totalRounds) {
-                    // More rounds remain — carry the accumulated signatures forward and hand off to a
-                    // fresh sign-screen instance for the next round. replace() keeps the back stack at
-                    // a constant depth regardless of how many rounds a large migration needs.
-                    //
-                    // isProcessing deliberately stays true from here on: the Keystone device doesn't
-                    // rotate/clear its response QR after being scanned, and ImageAnalysis keeps
-                    // re-decoding that still-visible frame every frame. navigationRouter.replace()
-                    // isn't synchronous, so without this guard a re-entrant onScanned during the
-                    // transition would re-fetch `pending` with roundIndex already advanced past this
-                    // round, hand keystoneBatchRoundSlice an out-of-range index, and silently apply the
-                    // real signature against an all-empty slice — or on the last round, crash Rust's
-                    // apply_batch_signatures with "expected 0" for a response that still carries one.
-                    // This VM instance is being navigated away from either way, so it should never
-                    // process another scan.
-                    pendingKeystonePczts.set(
-                        accountKeyId,
-                        pending.copy(
-                            roundIndex = pending.roundIndex + 1,
-                            accumulatedSplitSigned = accumulatedSplitSigned,
-                            accumulatedPrepSigned = accumulatedPrepSigned,
-                            accumulatedTransferSigned = accumulatedTransferSigned,
-                        )
-                    )
-                    migrationLog(
-                        "KeystoneScan: round ${pending.roundIndex} done — handing off to round " +
-                            "${pending.roundIndex + 1} of $totalRounds"
-                    )
-                    navigationRouter.replace(MigrationKeystoneSignArgs(args.mode))
+                val signedRound = pending.copy(
+                    roundIndex = pending.roundIndex + 1,
+                    accumulatedSplitSigned = accumulatedSplitSigned,
+                    accumulatedPrepSigned = accumulatedPrepSigned,
+                    accumulatedTransferSigned = accumulatedTransferSigned,
+                )
+                val accepted = migrationWrites.updateForOwner(owner) {
+                    val matches = pendingSchedule.get(accountKeyId) === sched &&
+                        pendingKeystonePczts.get(accountKeyId) === pending
+                    if (matches) pendingKeystonePczts.set(accountKeyId, signedRound)
+                    matches
+                }
+                if (!accepted || migrationWrites.currentAccount(owner) == null) {
+                    isProcessing = false
                     return@launch
                 }
-
-                // Last (or only) round — persist the FULL accumulated signed set (not just this
-                // round's slice) and hand off to MigrationScheduledVM, which performs the actual
-                // network/JNI work (Tor submit, schedule storage, finalize) while rendering its own
-                // loading state — this screen has no more feedback to give once scanning is done.
-                //
-                // isProcessing deliberately stays true — see the comment above the other hand-off
-                // branch; the same still-visible-QR re-entrancy is what produced the "expected 0"
-                // crash this guard exists to prevent.
-                pendingKeystonePczts.set(
-                    accountKeyId,
-                    pending.copy(
-                        roundIndex = pending.roundIndex + 1,
-                        accumulatedSplitSigned = accumulatedSplitSigned,
-                        accumulatedPrepSigned = accumulatedPrepSigned,
-                        accumulatedTransferSigned = accumulatedTransferSigned,
-                    )
-                )
-                migrationLog(
-                    "KeystoneScan: round ${pending.roundIndex} (final) done — handing off to MigrationScheduledVM"
-                )
-                navigationRouter.forward(MigrationScheduledArgs)
+                // Keep frames paused while the accepted round hands off to the next screen.
+                if (signedRound.roundIndex < totalRounds) {
+                    navigationRouter.replace(MigrationKeystoneSignArgs(args.mode))
+                } else {
+                    navigationRouter.forward(MigrationScheduledArgs)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -227,7 +202,7 @@ class MigrationKeystoneScanVM(
                 // is holding a hardware device expecting the app to still be there. Leave
                 // isProcessing false so the still-visible QR can be rescanned instead of forcing a
                 // full restart of the batch.
-                migrationLog("MigrationKeystoneScanVM: onScanned failed: $e")
+                migrationLog("MigrationKeystoneScanVM: scan failed (${e.javaClass.simpleName})")
                 isProcessing = false
                 failureSheet.update {
                     MigrationTransferFailureState(
@@ -253,6 +228,13 @@ class MigrationKeystoneScanVM(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun captureOwner(): MigrationWriteOwner {
+        val selectedKey = getSelectedWalletAccount().sdkAccount.accountUuid.toStorageKeyId()
+        return checkNotNull(migrationWrites.captureSelected()?.takeIf { it.accountKey == selectedKey }) {
+            "Migration wallet changed"
         }
     }
 

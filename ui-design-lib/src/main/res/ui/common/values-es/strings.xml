@@ -278,8 +278,9 @@
     <string name="delete_wallet_text_2">Restablecer la aplicación ZEC Private eliminará la base de datos y los datos en
         caché de la aplicación, además de desconectar todas las billeteras de hardware conectadas.</string>
     <string name="deleteWallet_message4">Una vez que restablezcas ZEC Private, la única forma de acceder a tus fondos será mediante un proceso de restauración de billetera que requiere tu Frase de Recuperación de ZEC Private y la Altura de Cumpleaños de la Billetera.</string>
-    <string name="deleteWallet_metadataWarn1">Conserva la copia de seguridad cifrada de los metadatos, que incluye contactos, notas, marcadores y detalles de intercambios/pagos.</string>
-    <string name="deleteWallet_metadataWarn2">Estos datos no se podrán recuperar durante la restauración.</string>
+    <string name="deleteWallet_metadataWarn1">Conservar la copia cifrada de los metadatos en este dispositivo</string>
+    <string name="deleteWallet_metadataWarn2">Desactivar esta opción elimina las copias locales de todas las billeteras. Las copias de Android se conservan por separado.</string>
+    <string name="deleteWallet_metadataRestore">Si restauras la misma billetera en este dispositivo, puedes recuperar contactos, notas, marcadores y detalles de intercambios y pagos.</string>
     <string name="deleteWallet_sheet_msg">Restablecer la app no se puede deshacer. Necesitarás restaurar tu billetera usando tu frase secreta de recuperación.</string>
     <string name="deleteWallet_actionButtonTitle">Restablecer ZEC Private</string>
     <string name="delete_wallet_failed">Error al eliminar la billetera. Inténtalo nuevamente, por favor.</string>
@@ -1175,6 +1176,7 @@
     <string name="migrationCustomServerTor_switchServer">Cambiar servidor</string>
 
     <string name="migrationTorFailure_title">No se pudo conectar a Tor</string>
+    <string name="migrationProgress_retryOverTor">Reintentar con Tor</string>
     <string name="migrationTorFailure_body">No pudimos establecer una conexión Tor. Puedes continuar sin la protección de Tor, o cancelar e intentarlo de nuevo.</string>
     <string name="migrationTorFailure_riskBody">Sin Tor, tu dirección IP queda expuesta al servidor y podría vincularse con los montos de la migración.</string>
 

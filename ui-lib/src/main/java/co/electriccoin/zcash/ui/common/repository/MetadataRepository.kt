@@ -21,9 +21,11 @@ import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
 import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
 import co.electriccoin.zcash.ui.design.util.combineToFlow
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -41,6 +43,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -127,7 +130,7 @@ interface MetadataRepository {
     /** Stores [color] as [account]'s icon colour and returns whether it was saved; see [flipTxBookmark]. */
     suspend fun setAccountColor(account: WalletAccount, color: Color): Boolean
 
-    fun delete()
+    suspend fun delete()
 }
 
 @Suppress("TooManyFunctions")
@@ -136,7 +139,8 @@ class MetadataRepositoryImpl(
     private val metadataDataSource: MetadataDataSource,
     private val metadataKeyStorageProvider: MetadataKeyStorageProvider,
     private val persistableWalletProvider: PersistableWalletProvider,
-    private val simpleSwapAssetProvider: SimpleSwapAssetProvider
+    private val simpleSwapAssetProvider: SimpleSwapAssetProvider,
+    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) : MetadataRepository {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
@@ -149,12 +153,14 @@ class MetadataRepositoryImpl(
         accountDataSource.allAccounts
             .filterNotNull()
             .distinctUntilChangedBy { accounts -> accounts.map { it.sdkAccount.accountUuid } }
-            .flatMapLatest { accounts ->
+            .combine(walletWriteAccess.version) { accounts, version -> accounts to version }
+            .flatMapLatest { (accounts, version) ->
+                if (!walletWriteAccess.permits(version)) return@flatMapLatest flowOf(emptyMap())
                 val previous = metadata.value
                 accounts
                     .map { account ->
                         val uuid = account.sdkAccount.accountUuid
-                        observeMetadata(account, initial = previous[uuid]).map { uuid to it }
+                        observeMetadata(account, initial = previous[uuid], version = version).map { uuid to it }
                     }.combineToFlow()
                     .map { entries -> entries.mapNotNull { (uuid, content) -> content?.let { uuid to it } }.toMap() }
             }.stateIn(
@@ -314,39 +320,30 @@ class MetadataRepositoryImpl(
      * entry; then the content as it changes, without the data source's leading null. A failure is
      * logged and keeps the last content.
      */
-    private fun observeMetadata(account: WalletAccount, initial: MetadataV3?): Flow<MetadataV3?> =
+    private fun observeMetadata(account: WalletAccount, initial: MetadataV3?, version: Long): Flow<MetadataV3?> =
         flow {
+            val key = walletWriteAccess.write(version) { getMetadataKey(account) } ?: return@flow
             emit(initial)
-            emitAll(metadataDataSource.observe(getMetadataKey(account)).dropWhile { it == null })
-        }.catch { e -> Twig.error(e) { "Unable to read Metadata" } }
+            emitAll(metadataDataSource.observe(key, version).dropWhile { it == null })
+        }.catch { e -> Twig.error { "Unable to read metadata: ${e.javaClass.simpleName}" } }
 
     override suspend fun setAccountColor(account: WalletAccount, color: Color): Boolean =
         updateMetadataAndAwait(account) { metadataDataSource.setAccountColor(color = color, key = it) }
 
-    @Suppress("TooGenericExceptionCaught")
-    override fun delete() {
-        scope.launch {
-            mutex.withLock {
-                accountDataSource.getAllAccounts().forEach {
-                    try {
-                        val key = getMetadataKey(it)
-                        metadataDataSource.delete(key)
-                    } catch (e: Exception) {
-                        Twig.error(e) { "Unable to delete Metadata" }
-                    }
-                }
-            }
-        }
-    }
+    override suspend fun delete() = mutex.withLock { metadataDataSource.delete() }
 
     private fun updateMetadata(block: suspend (MetadataKey) -> Boolean) {
-        scope.launch { updateMetadataLocked(block = block) }
+        val version = walletWriteAccess.token()
+        scope.launch { updateMetadataLocked(version, block = block) }
     }
 
     private suspend fun updateMetadataAndAwait(
         account: WalletAccount? = null,
         block: suspend (MetadataKey) -> Boolean
-    ): Boolean = scope.async { updateMetadataLocked(account, block) }.await()
+    ): Boolean {
+        val version = walletWriteAccess.token()
+        return scope.async { updateMetadataLocked(version, account, block) }.await()
+    }
 
     /**
      * Runs [block] for [account]'s key, the selected account's without one, and returns whether the
@@ -354,20 +351,25 @@ class MetadataRepositoryImpl(
      */
     @Suppress("TooGenericExceptionCaught")
     private suspend fun updateMetadataLocked(
+        version: Long,
         account: WalletAccount? = null,
         block: suspend (MetadataKey) -> Boolean
-    ): Boolean =
-        mutex.withLock {
-            try {
-                val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount())
-                block(key).also { isSaved ->
-                    if (!isSaved) Twig.error { "Unable to update Metadata, the change was not saved" }
+    ): Boolean = try {
+        val owner = account ?: accountDataSource.getSelectedAccount()
+        walletWriteAccess.write(version) {
+            mutex.withLock {
+                if (!walletWriteAccess.permits(version)) return@withLock false
+                block(getMetadataKey(owner)).also { isSaved ->
+                    if (!isSaved) Twig.error { "Unable to save metadata" }
                 }
-            } catch (e: Exception) {
-                Twig.error(e) { "Unable to update Metadata" }
-                false
             }
-        }
+        } ?: false
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Twig.error { "Unable to update metadata: ${e.javaClass.simpleName}" }
+        false
+    }
 
     /**
      * [account]'s key from the key storage, read without a lock; or derived from the seed and, for

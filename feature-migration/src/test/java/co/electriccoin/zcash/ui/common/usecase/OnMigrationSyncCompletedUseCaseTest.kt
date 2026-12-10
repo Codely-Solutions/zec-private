@@ -1,16 +1,25 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import cash.z.ecc.android.sdk.MigrationState
 import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.provider.LastNetworkActivityStorageProvider
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationScheduler
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertFalse
 
 class OnMigrationSyncCompletedUseCaseTest {
     private fun useCase(
@@ -18,22 +27,60 @@ class OnMigrationSyncCompletedUseCaseTest {
         lastNetworkActivity: LastNetworkActivityStorageProvider = mockk(relaxed = true),
         migrationNotifier: MigrationNotifier = mockk(relaxed = true),
         migrationScheduler: MigrationScheduler = mockk(relaxed = true),
+        wallet: WalletWriteAccess = WalletWriteAccess(),
+        resetPending: () -> Boolean = { false },
     ) = OnMigrationSyncCompletedUseCase(
         getOrchardMigrationSdk =
             mockk<GetOrchardMigrationSdkUseCase> {
-                coEvery { this@mockk(any()) } returns sdk
+                coEvery { fromHydratedAccounts(any()) } returns sdk
             },
         lastNetworkActivity = lastNetworkActivity,
         migrationNotifier = migrationNotifier,
         migrationScheduler = migrationScheduler,
         context = mockk(relaxed = true),
+        walletWriteAccess = wallet,
+        drive = mockk {
+            every { isResetPending() } answers { resetPending() }
+            coEvery { withIdleDrive<Any?>(any()) } coAnswers { firstArg<suspend () -> Any?>().invoke() }
+        },
     )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun resetDrainsTheFirstNativeReadAndRetiresTheRestOfTheHook() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } coAnswers {
+                entered.complete(Unit)
+                finish.await()
+                MigrationState.InProgress(mockk(relaxed = true))
+            }
+        }
+        val wallet = WalletWriteAccess()
+        var pending = false
+        val hook = useCase(sdk, wallet = wallet, resetPending = { pending })
+        val reconciling = launch { hook("synthetic-owner") }
+        entered.await()
+        pending = true
+        val resetting = launch { wallet.beginReset() }
+        runCurrent()
+        assertFalse(resetting.isCompleted)
+        finish.complete(Unit)
+        reconciling.join()
+        resetting.join()
+        coVerify(exactly = 0) { sdk.finalizeReadyTransfers() }
+        coVerify(exactly = 0) { sdk.reconcileInvalidations() }
+    }
 
     @Test
     fun happyPathCallsFinalizeThenReconcileThenStamp() =
         runTest {
             val sdk =
                 mockk<OrchardMigrationSdk>(relaxed = true) {
+                    coEvery { getMigrationStateUnreconciled() } returnsMany listOf(
+                        MigrationState.InProgress(mockk(relaxed = true)), MigrationState.Complete,
+                    )
                     coEvery { finalizeReadyTransfers() } returns 0
                     coEvery { reconcileInvalidations() } returns false
                 }
@@ -62,6 +109,7 @@ class OnMigrationSyncCompletedUseCaseTest {
         runTest {
             val sdk =
                 mockk<OrchardMigrationSdk>(relaxed = true) {
+                    coEvery { getMigrationStateUnreconciled() } returns MigrationState.InProgress(mockk(relaxed = true))
                     coEvery { finalizeReadyTransfers() } returns 0
                     coEvery { reconcileInvalidations() } returns true
                 }

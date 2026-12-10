@@ -31,9 +31,12 @@ import co.electriccoin.zcash.ui.common.provider.IsServerSelectionAutomaticProvid
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.WalletTransportAccess
 import java.math.BigDecimal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 import org.zecdev.zip321.ZIP321
 import org.zecdev.zip321.parser.ParserContext
 
@@ -107,6 +110,7 @@ class ProposalDataSourceImpl(
     private val lightWalletEndpointProvider: LightWalletEndpointProvider,
     private val isServerSelectionAutomaticProvider: IsServerSelectionAutomaticProvider,
     private val persistableWalletProvider: PersistableWalletProvider,
+    private val walletTransport: WalletTransportAccess = WalletTransportAccess(),
 ) : ProposalDataSource {
     override suspend fun createProposal(account: WalletAccount, send: ZecSend): RegularTransactionProposal =
         withContext(Dispatchers.IO) {
@@ -285,50 +289,57 @@ class ProposalDataSourceImpl(
         block: suspend (Synchronizer) -> List<CreatedTransaction>
     ): SubmitResult =
         withContext(Dispatchers.IO) {
-            val synchronizer = synchronizerProvider.getSynchronizer()
-            val transactions = block(synchronizer)
+            walletTransport.whileOperating { lease ->
+                val synchronizer = checkNotNull(withTimeoutOrNull(SUBMISSION_SYNC_TIMEOUT) {
+                    walletTransport.awaitWalletEngine { synchronizerProvider.getSynchronizer() }
+                }) { "Wallet synchronizer is unavailable" }
+                val transactions = block(synchronizer)
 
-            if (transactions.isEmpty()) {
-                return@withContext SubmitResult.Failure(
-                    txIds = emptyList(),
-                    code = MULTI_SUBMIT_EMPTY_TRANSACTION_CODE,
-                    description = MULTI_SUBMIT_EMPTY_TRANSACTION_DESCRIPTION
-                )
+                if (transactions.isEmpty()) {
+                    return@whileOperating SubmitResult.Failure(
+                        txIds = emptyList(),
+                        code = MULTI_SUBMIT_EMPTY_TRANSACTION_CODE,
+                        description = MULTI_SUBMIT_EMPTY_TRANSACTION_DESCRIPTION
+                    )
+                }
+
+                val endpoints = getSubmissionEndpoints()
+                Twig.info {
+                    "$logTag Created ${transactions.size} transaction(s); submitting to ${endpoints.size} endpoint(s)."
+                }
+
+                val submitResults =
+                    submitCreatedTransactions(
+                        synchronizer = synchronizer,
+                        transactions = transactions,
+                        endpoints = endpoints,
+                        logTag = logTag,
+                        lease = lease,
+                    )
+
+                Twig.debug { "Internal transaction submit results: $submitResults" }
+
+                val result = submitResults.toSubmitResult()
+
+                if (synchronizer is SdkSynchronizer) {
+                    synchronizer.refreshTransactions()
+                    synchronizer.refreshAllBalances()
+                }
+
+                Twig.debug { "Transaction submit result: $result" }
+                result
             }
-
-            val endpoints = getSubmissionEndpoints()
-            Twig.info {
-                "$logTag Created ${transactions.size} transaction(s); submitting to ${endpoints.size} endpoint(s)."
-            }
-
-            val submitResults =
-                submitCreatedTransactions(
-                    synchronizer = synchronizer,
-                    transactions = transactions,
-                    endpoints = endpoints,
-                    logTag = logTag
-                )
-
-            Twig.debug { "Internal transaction submit results: $submitResults" }
-
-            val result = submitResults.toSubmitResult()
-
-            if (synchronizer is SdkSynchronizer) {
-                synchronizer.refreshTransactions()
-                synchronizer.refreshAllBalances()
-            }
-
-            Twig.debug { "Transaction submit result: $result" }
-            result
         }
 
     private suspend fun submitCreatedTransactions(
         synchronizer: Synchronizer,
         transactions: List<CreatedTransaction>,
         endpoints: List<LightWalletEndpoint>,
-        logTag: String
+        logTag: String,
+        lease: WalletTransportAccess.Lease,
     ): List<TransactionSubmitResult> =
         MultiEndpointTransactionSubmitter(
+            onDrained = lease.retainUntilDrain(),
             submit = { transaction, endpoint ->
                 synchronizer.broadcaster.submit(transaction, endpoint)
             }
@@ -544,6 +555,7 @@ data class MigrationSweepTransactionProposal(
     override val proposal: Proposal,
 ) : TransactionProposal
 
+private val SUBMISSION_SYNC_TIMEOUT = 8.seconds
 private const val DEFAULT_SHIELDING_THRESHOLD = 100000L
 private const val MULTI_SUBMIT_TAG = "[MultiSubmit]"
 private const val MULTI_SUBMIT_PCZT_TAG = "[MultiSubmit/PCZT]"

@@ -134,5 +134,15 @@
   ],
   "v3.19.0-private.43": [
     "Show a Close button on the backup information sheet while wallet data loads, so you can return to the wallet."
+  ],
+  "v3.19.0-private.44": [
+    "Preserve local wallet data when the app cannot open its saved wallet or detects a seed mismatch. Onboarding offers a recovery path instead of erasing native wallet data.",
+    "Continue an interrupted wallet creation or restore after unlocking the app. The app retains the original seed, birthday and setup mode until the matching wallet account opens.",
+    "Make authenticated Reset work when the wallet cannot open. Keep the selected encrypted contacts and wallet information backup, or remove it when requested. An interrupted Reset can resume on the next app start.",
+    "Ask for an app restart if Reset repairs a shared encryption key. Wallet setup stays unavailable until Reset finishes with the new key.",
+    "Preserve migration plans during recovery. Keep migration signing and retry actions tied to the reviewed account, and wait for the wallet connection before starting a new migration.",
+    "Let users retry an eligible failed migration transfer over Tor without switching it to a direct connection.",
+    "Keep contacts tied to the wallet that owns them and set aside old contacts whose owner cannot be verified.",
+    "Keep wallet recovery, pending setup and Reset behind app access. Wait until the app can show prompts from external payment or gift-card links."
   ]
 }

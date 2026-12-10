@@ -1,20 +1,28 @@
 package co.electriccoin.zcash.ui.common.datasource
 
-import co.electriccoin.zcash.spackle.Twig
-import co.electriccoin.zcash.spackle.io.deleteSuspend
 import co.electriccoin.zcash.ui.common.model.AddressBook
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
+import co.electriccoin.zcash.ui.common.provider.ADDRESS_BOOK_TEMP_FILE_SUFFIX
 import co.electriccoin.zcash.ui.common.provider.AddressBookProvider
 import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
+import co.electriccoin.zcash.ui.common.provider.DirectorySync
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.serialization.addressbook.AddressBookKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -39,26 +47,49 @@ interface AddressBookDataSource {
     suspend fun deleteContact(addressBookContact: AddressBookContact, key: AddressBookKey)
 
     suspend fun delete(key: AddressBookKey)
+
+    suspend fun quarantineUnboundLegacyContacts()
+
+    suspend fun deleteAll()
 }
 
+@Suppress("TooManyFunctions")
 class AddressBookDataSourceImpl(
     private val addressBookStorageProvider: AddressBookStorageProvider,
-    private val addressBookProvider: AddressBookProvider
+    private val addressBookProvider: AddressBookProvider,
+    private val directorySync: DirectorySync,
+    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) : AddressBookDataSource {
     private val mutex = Mutex()
 
-    private val abUpdatePipeline = MutableSharedFlow<Pair<AddressBookKey, AddressBook?>>()
+    private val revision = MutableStateFlow(0L)
+    private var legacyDirectorySynced = false
 
-    override fun observe(key: AddressBookKey) =
-        flow {
-            emit(null)
-            mutex.withLock { emit(getAddressBookInternal(key)) }
-            abUpdatePipeline.collect { (newKey, newAddressBook) ->
-                if (key.key.equalsSecretBytes(newKey.key)) {
-                    emit(newAddressBook)
-                }
+    override fun observe(key: AddressBookKey): Flow<AddressBook?> {
+        val token = walletWriteAccess.token()
+        return revision
+            .map<Long, AddressBook?> {
+                walletWriteAccess.write(token) { mutex.withLock { getAddressBookInternal(key) } }
             }
-        }.distinctUntilChanged()
+            .onStart { emit(null) }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.IO)
+    }
+
+    override suspend fun deleteAll() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            addressBookStorageProvider.deleteStorageFiles()
+            legacyDirectorySynced = true
+            revision.update { it + 1 }
+        }
+    }
+
+    override suspend fun quarantineUnboundLegacyContacts() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            addressBookStorageProvider.quarantineUnboundLegacyFile()
+            legacyDirectorySynced = true
+        }
+    }
 
     override suspend fun saveContact(
         name: String,
@@ -66,13 +97,8 @@ class AddressBookDataSourceImpl(
         chain: String?,
         key: AddressBookKey
     ) = updateAB(key) { contacts ->
-        contacts +
-            AddressBookContact(
-                name = name.trim(),
-                address = address.trim(),
-                chain = chain?.trim()?.takeIf { it.isNotEmpty() },
-                lastUpdated = getTimestampNow(),
-            )
+        val replacement = newContact(name, address, chain)
+        if (contacts.any { it.hasSameDetails(replacement) }) contacts else contacts + replacement
     }
 
     override suspend fun updateContact(
@@ -82,17 +108,15 @@ class AddressBookDataSourceImpl(
         chain: String?,
         key: AddressBookKey
     ) = updateAB(key) { contacts ->
-        contacts.apply {
-            set(
-                indexOf(contact),
-                AddressBookContact(
-                    name = name.trim(),
-                    address = address.trim(),
-                    chain = chain?.trim()?.takeIf { it.isNotEmpty() },
-                    lastUpdated = getTimestampNow(),
-                )
-            )
+        val replacement = newContact(name, address, chain)
+        val index = contacts.indexOf(contact)
+        if (index >= 0) {
+            contacts[index] = replacement
+        } else {
+            // A retry after directory sync failed can find the replacement already on disk.
+            check(contacts.any { it.hasSameDetails(replacement) }) { "Contact changed before it could be updated" }
         }
+        contacts
     }
 
     override suspend fun deleteContact(addressBookContact: AddressBookContact, key: AddressBookKey) =
@@ -101,58 +125,58 @@ class AddressBookDataSourceImpl(
     override suspend fun delete(key: AddressBookKey) {
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                addressBookStorageProvider.getStorageFile(key)?.delete()
-                abUpdatePipeline.emit(key to null)
+                val target = addressBookStorageProvider.getStorageTarget(key)
+                Files.deleteIfExists(target.toPath())
+                Files.deleteIfExists(File(target.parentFile, target.name + ADDRESS_BOOK_TEMP_FILE_SUFFIX).toPath())
+                directorySync.sync(checkNotNull(target.parentFile))
+                retireLegacy(addressBookStorageProvider.getLegacyUnencryptedStorageTarget())
+                revision.update { it + 1 }
             }
         }
     }
 
-    @Suppress("ReturnCount")
-    private suspend fun getAddressBookInternal(addressBookKey: AddressBookKey): AddressBook {
-        suspend fun readLocalFileToAddressBook(addressBookKey: AddressBookKey): AddressBook? {
-            val encryptedFile = runCatching { addressBookStorageProvider.getStorageFile(addressBookKey) }.getOrNull()
-            val unencryptedFile =
-                runCatching { addressBookStorageProvider.getLegacyUnencryptedStorageFile() }.getOrNull()
-
-            return when {
-                encryptedFile != null -> {
-                    runCatching {
-                        addressBookProvider
-                            .readAddressBookFromFile(encryptedFile, addressBookKey)
-                            .also { unencryptedFile?.deleteSuspend() }
-                    }.onFailure { e -> Twig.warn(e) { "Failed to decrypt address book" } }.getOrNull()
-                }
-
-                unencryptedFile != null -> {
-                    addressBookProvider
-                        .readLegacyUnencryptedAddressBookFromFile(unencryptedFile)
-                        .also { unencryptedAddressBook ->
-                            writeToLocalStorage(unencryptedAddressBook, addressBookKey)
-                            unencryptedFile.deleteSuspend()
-                        }
-                }
-
-                else -> {
-                    null
+    private fun getAddressBookInternal(addressBookKey: AddressBookKey): AddressBook {
+        val encrypted = addressBookStorageProvider.getStorageFile(addressBookKey)
+        val legacy = addressBookStorageProvider.getLegacyUnencryptedStorageTarget()
+        val hasLegacy = !Files.notExists(legacy.toPath(), LinkOption.NOFOLLOW_LINKS)
+        return when {
+            encrypted != null -> addressBookProvider.readAddressBookFromFile(encrypted, addressBookKey).also { book ->
+                // The authenticated replacement must contain the complete legacy book before unlinking it.
+                val legacyMatches = hasLegacy && runCatchingRecoverable {
+                    addressBookProvider.readLegacyUnencryptedAddressBookFromFile(legacy)
+                }.getOrNull() == book
+                if (legacyMatches) {
+                    directorySync.sync(checkNotNull(encrypted.parentFile))
+                    retireLegacy(legacy)
+                } else if (!hasLegacy && !legacyDirectorySynced) {
+                    // An earlier unlink may have landed without the legacy directory flush.
+                    syncLegacyDirectory(legacy)
                 }
             }
-        }
-
-        return withContext(Dispatchers.IO) {
-            var addressBook = readLocalFileToAddressBook(addressBookKey)
-            if (addressBook == null) {
-                addressBook = AddressBook(lastUpdated = getTimestampNow(), contacts = emptyList())
-                writeToLocalStorage(addressBook, addressBookKey)
+            hasLegacy -> {
+                val book = addressBookProvider.readLegacyUnencryptedAddressBookFromFile(legacy)
+                writeToLocalStorage(book, addressBookKey)
+                retireLegacy(legacy)
+                book
             }
-            addressBook
+            else -> AddressBook(lastUpdated = getTimestampNow(), contacts = emptyList())
         }
+    }
+
+    private fun retireLegacy(file: File) {
+        legacyDirectorySynced = false
+        Files.deleteIfExists(file.toPath())
+        syncLegacyDirectory(file)
+    }
+
+    private fun syncLegacyDirectory(file: File) {
+        directorySync.sync(checkNotNull(file.parentFile))
+        legacyDirectorySynced = true
     }
 
     private fun writeToLocalStorage(addressBook: AddressBook, key: AddressBookKey) {
-        runCatching {
-            val file = addressBookStorageProvider.getOrCreateStorageFile(key)
-            addressBookProvider.writeAddressBookToFile(file, addressBook, key)
-        }.onFailure { e -> Twig.warn(e) { "Failed to write address book" } }
+        val target = addressBookStorageProvider.getStorageTarget(key)
+        addressBookProvider.writeAddressBookToFile(target, addressBook, key)
     }
 
     private suspend fun updateAB(
@@ -167,10 +191,21 @@ class AddressBookDataSourceImpl(
                     contacts = transform(addressBook.contacts.toMutableList()).toList(),
                 )
             writeToLocalStorage(newAddressBook, key)
-            abUpdatePipeline.emit(key to newAddressBook)
+            revision.update { it + 1 }
         }
     }
-
-    private fun getTimestampNow(): Instant =
-        Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds())
 }
+
+private fun newContact(name: String, address: String, chain: String?) =
+    AddressBookContact(
+        name = name.trim(),
+        address = address.trim(),
+        chain = chain?.trim()?.takeIf { it.isNotEmpty() },
+        lastUpdated = getTimestampNow(),
+    )
+
+private fun AddressBookContact.hasSameDetails(other: AddressBookContact) =
+    name == other.name && address == other.address && chain == other.chain
+
+private fun getTimestampNow(): Instant =
+    Instant.fromEpochMilliseconds(Clock.System.now().toEpochMilliseconds())

@@ -11,11 +11,14 @@ import co.electriccoin.zcash.ui.common.model.GiftCardSession
 import co.electriccoin.zcash.ui.common.model.GiftCardStatus
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -28,6 +31,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration
@@ -97,6 +101,10 @@ interface GiftCardRepository {
      * its card wallet is erased after it. For when the wallet the cards are redeemed into is deleted.
      */
     fun closeAllSessions()
+
+    suspend fun quiesceForWalletReset()
+
+    fun resumeSessions()
 
     /**
      * Erases the card wallets that a session did not get to erase, e.g. because the process died. Card wallets of
@@ -177,6 +185,11 @@ class GiftCardRepositoryImpl(
     private val links = mutableMapOf<String, MutableStateFlow<Session>>()
 
     private var sweepJob: Job? = null
+    private val sessionJobs = mutableSetOf<Job>()
+    private var shutdownJob: Deferred<Unit>? = null
+    private var isResetting = false
+
+    private val sessionsBlocked get() = isResetting || shutdownJob?.isCompleted == false
 
     override fun isGiftCardLink(value: String): Boolean = GiftCardLinkPrefixes.matches(value)
 
@@ -199,11 +212,11 @@ class GiftCardRepositoryImpl(
                 canRecheckQuietly && session.handle != null -> {
                     session.pollJob?.cancel()
                     session.update { it.copy(phase = phase.withRechecking(true)) }
-                    session.workJob = scope.launch { check(session, isQuiet = true) }
+                    session.workJob = launchSessionJobLocked { check(session, isQuiet = true) }
                 }
 
                 canStartOver || canRecheckQuietly -> {
-                    session.workJob = scope.launch { start(session) }
+                    session.workJob = launchSessionJobLocked { start(session) }
                 }
             }
         }
@@ -218,7 +231,7 @@ class GiftCardRepositoryImpl(
                 idleSessionLocked(linkId)?.takeIf { it.state.value.phase is GiftCardPhase.Ready } ?: return
             session.pollJob?.cancel()
             session.update { it.copy(phase = GiftCardPhase.Redeeming) }
-            session.redeemJob = scope.launch { redeem(session, toAddress) }
+            session.redeemJob = launchSessionJobLocked { redeem(session, toAddress) }
         }
     }
 
@@ -242,26 +255,69 @@ class GiftCardRepositoryImpl(
     override suspend fun sweepOrphanedCardWallets() {
         val job =
             synchronized(lock) {
+                if (sessionsBlocked) return
                 sweepJob ?: scope.launch { sweep() }.also { sweepJob = it }
             }
         job.join()
+    }
+
+    override suspend fun quiesceForWalletReset() {
+        val shutdown = synchronized(lock) {
+            isResetting = true
+            shutdownJob?.takeUnless { it.isCompleted } ?: beginShutdownLocked().also { shutdownJob = it }
+        }
+        shutdown.await()
+        giftCardDataSource.awaitPendingCloses()
+        giftCardDataSource.findStoredCardWallets().forEach { giftCardDataSource.eraseCardWallet(it) }
+        check(giftCardDataSource.findStoredCardWallets().isEmpty()) { "Could not erase gift card wallets" }
+    }
+
+    override fun resumeSessions() {
+        synchronized(lock) { isResetting = false }
+    }
+
+    private fun beginShutdownLocked(): Deferred<Unit> {
+        val sessions = links.values.map { it.value }.distinct()
+        links.clear()
+        sessions.forEach { session ->
+            session.idleJob?.cancel()
+            session.workJob?.cancel()
+            session.pollJob?.cancel()
+            if (session.redeemJob?.isCompleted != false) closeCardLocked(session)
+        }
+        val jobs = sessionJobs + listOfNotNull(sweepJob)
+        return scope.async {
+            jobs.joinAll()
+            synchronized(lock) { sessions.forEach(::closeCardLocked) }
+        }
     }
 
     /**
      * The live session of [linkId] when no check or redemption of it is running. Call with [lock] held.
      */
     private fun idleSessionLocked(linkId: String): Session? =
-        links[linkId]?.value?.takeIf { !it.isClosed && !it.isBusyLocked() }
+        links[linkId]?.value?.takeIf { !sessionsBlocked && !it.isClosed && !it.isBusyLocked() }
 
     private fun link(linkId: String): MutableStateFlow<Session> =
         synchronized(lock) {
+            if (sessionsBlocked) {
+                giftCardLinkStore.take(linkId)
+                return MutableStateFlow(Session(emptySet()).apply { update { it.copy(phase = LINK_UNAVAILABLE) } })
+            }
             links.getOrPut(linkId) {
                 val session = Session(linkIds = setOf(linkId))
                 session.link = giftCardLinkStore.take(linkId)
-                session.workJob = scope.launch { start(session) }
-                session.idleJob = scope.launch { closeWhenIdle(session) }
+                session.workJob = launchSessionJobLocked { start(session) }
+                session.idleJob = launchSessionJobLocked { closeWhenIdle(session) }
                 MutableStateFlow(session)
             }
+        }
+
+    private fun launchSessionJobLocked(block: suspend () -> Unit): Job =
+        scope.launch(start = CoroutineStart.LAZY) { block() }.also { job ->
+            sessionJobs += job
+            job.invokeOnCompletion { synchronized(lock) { sessionJobs.remove(job) } }
+            job.start()
         }
 
     /**
@@ -377,7 +433,7 @@ class GiftCardRepositoryImpl(
             session.update { it.copy(phase = phase) }
             if (phase is GiftCardPhase.Pending) {
                 session.pollJob?.cancel()
-                session.pollJob = scope.launch { pollWhilePending(session) }
+                session.pollJob = launchSessionJobLocked { pollWhilePending(session) }
             }
         }
     }

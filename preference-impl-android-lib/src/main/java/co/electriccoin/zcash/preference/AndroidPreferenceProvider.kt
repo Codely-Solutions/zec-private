@@ -15,16 +15,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.CharConversionException
 import java.io.IOException
+import java.nio.file.Files
 import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.KeyStoreException
@@ -45,11 +47,12 @@ import kotlin.time.Duration.Companion.milliseconds
  * [sharedPreferences]; EncryptedSharedPreferences are not thread-safe, so every operation is
  * confined to it.
  */
+@Suppress("TooManyFunctions") // One provider serializes ordinary and compensating preference writes.
 class AndroidPreferenceProvider(
     private val sharedPreferences: SharedPreferences,
     private val dispatcher: CoroutineDispatcher
 ) : PreferenceProvider {
-    private val clearPipeline = MutableSharedFlow<Unit>()
+    private val clearRevision = MutableStateFlow(0L)
 
     private val mutex = Mutex()
 
@@ -74,6 +77,48 @@ class AndroidPreferenceProvider(
         }
     }
 
+    override suspend fun putStringWithRollback(key: PreferenceKey, value: String?) =
+        putStringsWithRollback(mapOf(key to value))
+
+    override suspend fun putStringWithRollbackIfAllowed(
+        key: PreferenceKey,
+        value: String?,
+        canCommit: () -> Boolean,
+    ): Boolean = commitWithRollback(mapOf(key to value), canCommit)
+
+    override suspend fun putStringsWithRollback(values: Map<PreferenceKey, String?>) {
+        commitWithRollback(values) { true }
+    }
+
+    @SuppressLint("ApplySharedPref")
+    private suspend fun commitWithRollback(values: Map<PreferenceKey, String?>, canCommit: () -> Boolean) =
+        withContext(dispatcher) {
+            mutex.withLock {
+                val previous = values.keys.associateWith { sharedPreferences.getString(it.key, null) }
+                try {
+                    commitStrings(values, canCommit)
+                } catch (failure: IOException) {
+                    // Android publishes to memory before committing. Restore the previous value before
+                    // readers or another editor can use the unacknowledged update.
+                    try {
+                        commitStrings(previous)
+                    } catch (rollbackFailure: IOException) {
+                        failure.addSuppressed(rollbackFailure)
+                    }
+                    throw failure
+                }
+            }
+        }
+
+    @SuppressLint("ApplySharedPref")
+    private fun commitStrings(values: Map<PreferenceKey, String?>, canCommit: () -> Boolean = { true }): Boolean {
+        val editor = sharedPreferences.edit()
+        values.forEach { (key, value) -> editor.putString(key.key, value) }
+        if (!canCommit()) return false
+        editor.commitOrThrow()
+        return true
+    }
+
     @SuppressLint("ApplySharedPref")
     override suspend fun putStringSet(
         key: PreferenceKey,
@@ -90,11 +135,16 @@ class AndroidPreferenceProvider(
         }
     }
 
+    override suspend fun putLong(key: PreferenceKey, value: Long?) {
+        putLongIfAllowed(key, value) { true }
+    }
+
     @SuppressLint("ApplySharedPref")
-    override suspend fun putLong(
+    override suspend fun putLongIfAllowed(
         key: PreferenceKey,
-        value: Long?
-    ) = withContext(dispatcher) {
+        value: Long?,
+        canCommit: () -> Boolean,
+    ): Boolean = withContext(dispatcher) {
         mutex.withLock {
             val editor = sharedPreferences.edit()
 
@@ -103,8 +153,9 @@ class AndroidPreferenceProvider(
             } else {
                 editor.remove(key.key)
             }
+            if (!canCommit()) return@withLock false
             editor.commitOrThrow()
-            Unit
+            true
         }
     }
 
@@ -119,7 +170,12 @@ class AndroidPreferenceProvider(
 
     override suspend fun getString(key: PreferenceKey) =
         withContext(dispatcher) {
-            sharedPreferences.getString(key.key, null)
+            mutex.withLock { sharedPreferences.getString(key.key, null) }
+        }
+
+    override suspend fun getStringSnapshot(keys: Set<PreferenceKey>): Map<PreferenceKey, String?> =
+        withContext(dispatcher) {
+            mutex.withLock { keys.associateWith { sharedPreferences.getString(it.key, null) } }
         }
 
     override suspend fun getStringSet(key: PreferenceKey): Set<String>? =
@@ -130,14 +186,44 @@ class AndroidPreferenceProvider(
     @SuppressLint("ApplySharedPref")
     override suspend fun clearPreferences() =
         withContext(dispatcher) {
-            val editor = sharedPreferences.edit()
-
-            editor.clear()
-
-            clearPipeline.emit(Unit)
-
-            return@withContext editor.commit()
+            mutex.withLock {
+                try {
+                    sharedPreferences.edit().clear().commit()
+                } finally {
+                    // AndroidX does not notify key listeners for clear-only editors. Even a failed
+                    // disk commit can change Android's in-memory preferences.
+                    clearRevision.update { it + 1 }
+                }
+            }
         }
+
+    /** Clear wallet entries after authorized Reset, preserving the loaded AndroidX keysets. */
+    @SuppressLint("ApplySharedPref")
+    internal suspend fun clearEncryptedForReset(rawPreferences: () -> SharedPreferences): Boolean =
+        withContext(dispatcher) {
+            mutex.withLock {
+                try {
+                    // AndroidX clear() decrypts every entry before removing it. Reset does not
+                    // need to read those values, and unreadable entries must not block erasure.
+                    clearEncryptedValues(rawPreferences())
+                } finally {
+                    clearRevision.update { it + 1 }
+                }
+            }
+        }
+
+    @SuppressLint("ApplySharedPref")
+    private fun clearEncryptedValues(preferences: SharedPreferences): Boolean {
+        val entries = preferences.all
+        // AndroidX reserves these two entries for the EncryptedSharedPreferences keysets.
+        // Keeping both lets the current provider write new values that remain readable on restart.
+        check(ENCRYPTED_KEYSETS.all { (entries[it] as? String)?.isNotBlank() == true }) {
+            "The encrypted wallet keysets are unavailable"
+        }
+        val editor = preferences.edit()
+        (entries.keys - ENCRYPTED_KEYSETS).forEach { editor.remove(it) }
+        return editor.commit() && preferences.all == entries.filterKeys(ENCRYPTED_KEYSETS::contains)
+    }
 
     override fun observe(key: PreferenceKey): Flow<String?> =
         callbackFlow {
@@ -149,13 +235,10 @@ class AndroidPreferenceProvider(
             sharedPreferences.registerOnSharedPreferenceChangeListener(listener)
 
             this.launch {
-                clearPipeline.collect {
+                clearRevision.collect {
                     send(Unit)
                 }
             }
-
-            // Kickstart the emissions
-            trySend(Unit)
 
             awaitClose {
                 sharedPreferences.unregisterOnSharedPreferenceChangeListener(listener)
@@ -166,15 +249,18 @@ class AndroidPreferenceProvider(
     @SuppressLint("ApplySharedPref")
     override suspend fun remove(key: PreferenceKey) {
         withContext(dispatcher) {
-            val editor = sharedPreferences.edit()
-
-            editor.remove(key.key)
-
-            editor.commitOrThrow()
+            mutex.withLock {
+                sharedPreferences.edit().remove(key.key).commitOrThrow()
+            }
         }
     }
 
     companion object Factory : AndroidPreferenceFactory by AndroidPreferenceFactoryImpl() {
+        private val ENCRYPTED_KEYSETS = setOf(
+            "__androidx_security_crypto_encrypted_prefs_key_keyset__",
+            "__androidx_security_crypto_encrypted_prefs_value_keyset__",
+        )
+
         // A failed disk commit can already have changed Android's in-memory value.
         private fun SharedPreferences.Editor.commitOrThrow() {
             if (!commit()) throw IOException("Preference write could not be persisted")
@@ -196,12 +282,11 @@ interface AndroidPreferenceFactory {
      * Caching no provider is deliberate: the opened store is never handed out, so no second
      * [AndroidPreferenceProvider] — and therefore no second serializing dispatcher — is ever
      * created for a file the SDK opens itself. The ordering that makes that safe is the caller's
-     * to keep: this must complete before anything else opens [filename]. The app's only caller,
-     * the wallet-less self-heal in `WalletRepositoryImpl.init`, awaits it before
-     * `Synchronizer.erase` and runs only on the path where no wallet is stored, so no synchronizer
-     * exists yet to be holding the SDK store open.
+     * to keep. Run it before SDK initialization or after withdrawing the wallet from the SDK.
+     * [beforeMasterKeyChange] lets the caller stop using loaded primitives when recovery replaces
+     * the shared Android Keystore alias.
      */
-    suspend fun ensureEncryptedReadable(context: Context, filename: String) = Unit
+    suspend fun ensureEncryptedReadable(context: Context, filename: String, beforeMasterKeyChange: () -> Unit)
 }
 
 /**
@@ -236,8 +321,12 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
             AndroidPreferenceProvider(sharedPreferences, dispatcher)
         }
 
-    override suspend fun ensureEncryptedReadable(context: Context, filename: String) {
-        withContext(Dispatchers.IO) { openEncrypted(context, filename) }
+    override suspend fun ensureEncryptedReadable(
+        context: Context,
+        filename: String,
+        beforeMasterKeyChange: () -> Unit,
+    ) {
+        withContext(Dispatchers.IO) { openEncrypted(context, filename, true, beforeMasterKeyChange) }
     }
 
     /**
@@ -254,15 +343,23 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
      */
     private suspend fun openEncrypted(
         context: Context,
-        filename: String
+        filename: String,
+        checkContents: Boolean = false,
+        beforeMasterKeyChange: () -> Unit = {},
     ): SharedPreferences {
         val marker = recreatedMarkerFile(quarantineDirectory(context), filename)
 
         return createEncryptedPreferencesWithRecovery(
             filename = filename,
             isRecreateAllowed = !marker.exists(),
-            create = { createEncryptedSharedPreferences(context, filename) },
-            quarantine = { cause -> quarantineCorruptedEncryptedPreferences(context, filename, cause) },
+            create = {
+                createEncryptedSharedPreferences(context, filename).also {
+                    if (checkContents) it.all
+                }
+            },
+            quarantine = { cause ->
+                quarantineCorruptedEncryptedPreferences(context, filename, cause, beforeMasterKeyChange)
+            },
         ).also { marker.delete() }
     }
 
@@ -316,7 +413,8 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
     private fun quarantineCorruptedEncryptedPreferences(
         context: Context,
         filename: String,
-        cause: Exception
+        cause: Exception,
+        beforeMasterKeyChange: () -> Unit,
     ) {
         val sharedPrefsDir = sharedPreferencesDirectory(context)
         val quarantineDir = quarantineDirectory(context)
@@ -337,6 +435,7 @@ private class AndroidPreferenceFactoryImpl : AndroidPreferenceFactory {
         }
 
         if (isMasterKeyFailure(cause)) {
+            beforeMasterKeyChange()
             runCatching { androidKeyStore().deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS) }
         }
     }

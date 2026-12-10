@@ -46,6 +46,8 @@ interface MigrationLiveDriver {
      * time — not a hard guarantee for every call site.
      */
     fun stop(accountKeyId: String)
+
+    suspend fun stopAll()
 }
 
 class MigrationLiveDriverImpl(
@@ -69,7 +71,8 @@ class MigrationLiveDriverImpl(
      */
     private val runningJobs = ConcurrentHashMap<String, Job>()
 
-    override fun startIfNotRunning(accountKeyId: String) {
+    override fun startIfNotRunning(accountKeyId: String): Unit = synchronized(runningJobs) {
+        if (migrationDriveOnce.isResetPending()) return@synchronized
         val candidate = scope.launch(start = CoroutineStart.LAZY) { loop(accountKeyId) }
         val existing = runningJobs.putIfAbsent(accountKeyId, candidate)
         if (existing == null) {
@@ -97,6 +100,12 @@ class MigrationLiveDriverImpl(
 
     override fun stop(accountKeyId: String) {
         runningJobs[accountKeyId]?.cancel()
+    }
+
+    override suspend fun stopAll() {
+        val jobs = synchronized(runningJobs) { runningJobs.values.toList() }
+        jobs.forEach { it.cancel() }
+        jobs.forEach { it.join() }
     }
 
     private suspend fun loop(accountKeyId: String) {

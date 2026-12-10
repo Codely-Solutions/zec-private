@@ -25,6 +25,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.design.component.BlankBgScaffold
 import co.electriccoin.zcash.ui.design.component.ButtonState
@@ -52,11 +56,28 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.common.LceRenderer
 import co.electriccoin.zcash.ui.screen.migration.component.MigrationPreparationDetailsBottomSheet
 import org.koin.androidx.compose.koinViewModel
+import org.koin.core.parameter.parametersOf
 import co.electriccoin.zcash.ui.design.R as DesignR
 
 @Composable
-fun MigrationProgressScreen() {
-    val vm = koinViewModel<MigrationProgressVM>()
+@OptIn(ExperimentalMaterial3Api::class)
+fun MigrationProgressScreen(owner: MigrationAccountProgressArgs = MigrationAccountProgressArgs()) {
+    val vm = koinViewModel<MigrationProgressVM> { parametersOf(owner) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(vm, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> vm.onResumed(true)
+                Lifecycle.Event.ON_PAUSE -> vm.onResumed(false)
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            vm.onResumed(false)
+        }
+    }
     val state by vm.state.collectAsStateWithLifecycle()
     BackHandler { state.content?.onBack?.invoke() ?: vm.navigateBack() }
     LceRenderer(
@@ -176,20 +197,8 @@ fun MigrationProgressView(state: MigrationProgressState) {
 
             Spacer(Modifier.weight(1f))
 
-            // No Send-now / Re-schedule buttons: the engine drives execution and the foreground
-            // pass sends silently while this screen is open — the screen is a pure live status
-            // view now. The only button is "Got it" on completion; genuine attention states
-            // (expired / unprovable anchor) surface via the home banner → reschedule flow.
             Spacer(Modifier.height(28.dp))
-
-            if (state.isComplete) {
-                state.onDone?.let { done ->
-                    ZashiButton(
-                        state = ButtonState(text = stringRes(DesignR.string.migration_common_gotIt), onClick = done),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
+            MigrationProgressActions(state)
         }
     }
     MigrationPreparationDetailsBottomSheet(
@@ -198,6 +207,21 @@ fun MigrationProgressView(state: MigrationProgressState) {
                 ?.takeIf { isShowingPreparationDetails }
                 ?.copy(onDismiss = { isShowingPreparationDetails = false }),
     )
+}
+
+@Composable
+private fun MigrationProgressActions(state: MigrationProgressState) {
+    state.torRecovery?.let { recovery ->
+        ZashiButton(state = recovery, modifier = Modifier.fillMaxWidth())
+    }
+    if (state.isComplete) {
+        state.onDone?.let { done ->
+            ZashiButton(
+                state = ButtonState(text = stringRes(DesignR.string.migration_common_gotIt), onClick = done),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 /**

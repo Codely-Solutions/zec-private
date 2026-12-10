@@ -1,15 +1,18 @@
 package co.electriccoin.zcash.ui.screen.deletewallet
 
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.LceError
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -40,9 +43,12 @@ class ResetErrorLifecycleTest {
         val attemptThree = CompletableDeferred<Unit>()
         val outcomes = listOf(attemptOne, attemptTwo, attemptThree).iterator()
         val reset = mockk<ResetZashiUseCase>()
-        coEvery { reset(keepFiles = true) } coAnswers { outcomes.next().await() }
+        every { reset.isPending } returns MutableStateFlow(false)
+        every { reset.isRunning } returns MutableStateFlow(false)
+        every { reset.failedAttempt } returns MutableStateFlow(null)
+        coEvery { reset(keepFiles = true, any(), any()) } coAnswers { outcomes.next().await() }
         val errors = ErrorMapperUseCase(mockk(relaxed = true), mockk(relaxed = true))
-        val vm = ResetZashiVM(mockk(relaxed = true), reset, errors)
+        val vm = ResetZashiVM(mockk(relaxed = true), reset, errors, AppAccessSession().apply { unlock() })
 
         try {
             assertNotNull(vm.state.value.content).buttonState.onClick()
@@ -62,7 +68,7 @@ class ResetErrorLifecycleTest {
             val current = assertIs<LceError.BottomSheet>(vm.state.value.error).state
             assertSame(second.primaryAction.onClick, current.primaryAction.onClick)
             assertSame(second.onBack, current.onBack)
-            coVerify(exactly = 2) { reset(keepFiles = true) }
+            coVerify(exactly = 2) { reset(keepFiles = true, any(), any()) }
 
             second.primaryAction.onClick()
             vm.state.first { it.isLoading && it.error == null }
@@ -70,7 +76,34 @@ class ResetErrorLifecycleTest {
             val completed = vm.state.first { !it.isLoading }
             assertNull(completed.error)
             assertEquals(true, completed.content?.checkboxState?.isChecked)
-            coVerify(exactly = 3) { reset(keepFiles = true) }
+            coVerify(exactly = 3) { reset(keepFiles = true, any(), any()) }
+        } finally {
+            vm.viewModelScope.cancel()
+        }
+    }
+
+    @Test
+    fun pendingScreenAndFailureButtonsKeepTheirOriginalGrant() = runTest {
+        val failure = ResetZashiUseCase.PendingResetFailure(requiresRestart = false)
+        val reset = mockk<ResetZashiUseCase>()
+        every { reset.isPending } returns MutableStateFlow(true)
+        every { reset.isRunning } returns MutableStateFlow(false)
+        every { reset.failedAttempt } returns MutableStateFlow(failure)
+        every { reset.dismissFailure(failure) } returns true
+        val access = AppAccessSession().apply { unlock() }
+        val grant = assertNotNull(access.capture())
+        val errors = ErrorMapperUseCase(mockk(relaxed = true), mockk(relaxed = true))
+        val vm = ResetZashiVM(mockk(relaxed = true), reset, errors, access)
+        val checkout = vm.bindRecovery(assertNotNull(vm.state.value.content), grant, { grant() }, {})
+        val error = assertIs<LceError.BottomSheet>(vm.pendingError(failure, grant) { grant() }).state
+
+        try {
+            access.lock()
+            access.unlock()
+            checkout.buttonState.onClick()
+            error.primaryAction.onClick()
+            runCurrent()
+            coVerify(exactly = 0) { reset(any(), any(), any()) }
         } finally {
             vm.viewModelScope.cancel()
         }

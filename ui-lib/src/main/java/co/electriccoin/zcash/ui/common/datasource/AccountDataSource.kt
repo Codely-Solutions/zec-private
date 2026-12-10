@@ -26,6 +26,7 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.LedgerAccountBindingProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.SelectedAccountUUIDProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.retainWhileWalletExists
@@ -77,6 +78,10 @@ interface AccountDataSource {
     suspend fun getSelectedAccount(): WalletAccount
 
     suspend fun getZashiAccount(): ZodlAccount
+
+    val selectionRevision: Long get() = 0
+
+    suspend fun isCommittedSelection(account: WalletAccount): Boolean
 
     suspend fun selectAccount(account: Account)
 
@@ -143,6 +148,7 @@ class AccountDataSourceImpl(
     private val ledgerAccountBindingProvider: LedgerAccountBindingProvider,
     private val viewOnlyContent: ViewOnlyContent,
     private val context: Context,
+    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) : AccountDataSource {
     private val log = loggableNot("AccountDataSource")
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -221,10 +227,24 @@ class AccountDataSourceImpl(
 
     override suspend fun getZashiAccount() = withContext(Dispatchers.IO) { zashiAccount.filterNotNull().first() }
 
-    override suspend fun selectAccount(account: Account) =
-        withContext(Dispatchers.IO) {
-            selectedAccountUUIDProvider.setUUID(account.accountUuid)
+    override val selectionRevision get() = selectedAccountUUIDProvider.revision
+
+    override suspend fun isCommittedSelection(account: WalletAccount): Boolean {
+        val rows = allAccounts.value.orEmpty()
+        val id = account.sdkAccount.accountUuid
+        val stored = selectedAccountUUIDProvider.getUUID()?.takeIf { uuid ->
+            rows.any { it.sdkAccount.accountUuid == uuid }
         }
+        return rows.any { it.sdkAccount.accountUuid == id } &&
+            (rows.size == 1 || stored == id || stored == null && !isOrchardOnlyAccount(account.sdkAccount))
+    }
+
+    override suspend fun selectAccount(account: Account) {
+        val version = walletWriteAccess.token()
+        withContext(Dispatchers.IO) {
+            walletWriteAccess.write(version) { selectedAccountUUIDProvider.setUUID(account.accountUuid) }
+        }
+    }
 
     override suspend fun selectAccount(account: WalletAccount) = selectAccount(account.sdkAccount)
 

@@ -199,6 +199,8 @@ private class FakeAccountDataSource(
 
     override suspend fun getZashiAccount(): ZodlAccount = error("unsupported")
 
+    override suspend fun isCommittedSelection(account: WalletAccount) = account == selected.value
+
     override suspend fun selectAccount(account: cash.z.ecc.android.sdk.model.Account) = error("unsupported")
 
     override suspend fun selectAccount(account: WalletAccount) = error("unsupported")

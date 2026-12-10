@@ -1,6 +1,8 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -25,12 +27,27 @@ class MigrationHandoffAccountGuardTest {
 
     @Test
     fun restartScheduleConsumeReturnsNullForDifferentAccount() {
-        val repo = RestartMigrationScheduleRepositoryImpl()
+        val repo = RestartMigrationScheduleRepositoryImpl(WalletWriteAccess())
         val schedule = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
         repo.set("accountA", schedule)
         assertNull(repo.consume("accountB"))
         // mismatched consume clears — value is also gone for the right account
         assertNull(repo.consume("accountA"))
+    }
+
+    @Test
+    fun restoredAccountCannotConsumeARestartScheduleFromThePriorWalletGeneration() = runTest {
+        val writes = WalletWriteAccess()
+        val repo = RestartMigrationScheduleRepositoryImpl(writes)
+        val schedule = mockk<cash.z.ecc.android.sdk.MigrationSchedule>()
+        repo.set("accountA", schedule)
+        writes.beginReset()
+        writes.finishReset()
+        writes.replaceWallet { }
+
+        assertNull(repo.consume("accountA"))
+        repo.set("accountA", schedule)
+        assertSame(schedule, repo.consume("accountA"))
     }
 
     @Test

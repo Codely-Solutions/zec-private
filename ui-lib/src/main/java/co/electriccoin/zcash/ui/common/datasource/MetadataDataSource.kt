@@ -17,6 +17,7 @@ import co.electriccoin.zcash.ui.common.model.metadata.SwapMetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
 import co.electriccoin.zcash.ui.common.provider.MetadataProvider
 import co.electriccoin.zcash.ui.common.provider.MetadataStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.serialization.UnknownEncryptionVersionException
@@ -48,8 +49,11 @@ import kotlin.time.Duration.Companion.milliseconds
  * Every update returns whether the change was written to disk. A false result means the edit was
  * not saved, because the storage is read-only for this read or the write failed.
  */
+@Suppress("TooManyFunctions")
 interface MetadataDataSource {
     fun observe(key: MetadataKey): Flow<MetadataV3?>
+
+    fun observe(key: MetadataKey, version: Long): Flow<MetadataV3?> = observe(key)
 
     suspend fun flipTxAsBookmarked(txId: String, key: MetadataKey): Boolean
 
@@ -97,7 +101,7 @@ interface MetadataDataSource {
     /** Stores [color] as the account's icon colour. */
     suspend fun setAccountColor(color: Color, key: MetadataKey): Boolean
 
-    suspend fun delete(key: MetadataKey)
+    suspend fun delete()
 }
 
 /**
@@ -113,10 +117,11 @@ class MetadataDataSourceImpl(
     private val metadataProvider: MetadataProvider,
     private val simpleSwapAssetProvider: SimpleSwapAssetProvider,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) : MetadataDataSource {
     private val mutex = Mutex()
 
-    private val metadataUpdatePipeline = MutableSharedFlow<Pair<MetadataKey, MetadataV3?>>()
+    private val metadataUpdatePipeline = MutableSharedFlow<Pair<MetadataKey?, MetadataV3?>>()
 
     /**
      * Non-canonical and set-aside files that failed to decode, remembered for the process lifetime:
@@ -143,19 +148,27 @@ class MetadataDataSourceImpl(
      * under the same [mutex] as the read, and every update is published under it, so none is lost
      * or replayed between the two.
      */
-    override fun observe(key: MetadataKey): Flow<MetadataV3?> =
+    override fun observe(key: MetadataKey): Flow<MetadataV3?> = observe(key, walletWriteAccess.token())
+
+    override fun observe(key: MetadataKey, version: Long): Flow<MetadataV3?> =
         channelFlow {
             val updates = Channel<MetadataV3?>(Channel.UNLIMITED)
             send(null)
             val initial =
-                mutex.withLock {
-                    launch(start = CoroutineStart.UNDISPATCHED) {
-                        metadataUpdatePipeline.collect { (k, m) -> if (k.isSameAs(key)) updates.send(m) }
+                walletWriteAccess.write(version) {
+                    mutex.withLock {
+                        launch(start = CoroutineStart.UNDISPATCHED) {
+                            metadataUpdatePipeline.collect { (k, m) ->
+                                if (k == null || k.isSameAs(key)) updates.send(m)
+                            }
+                        }
+                        getMetadataInternal(key)
                     }
-                    getMetadataInternal(key)
-                }
+                } ?: return@channelFlow
             send(initial)
-            for (update in updates) send(update)
+            for (update in updates) {
+                if (update == null || walletWriteAccess.permits(version)) send(update)
+            }
         }.distinctUntilChanged()
 
     override suspend fun flipTxAsBookmarked(txId: String, key: MetadataKey) =
@@ -333,11 +346,13 @@ class MetadataDataSourceImpl(
             }
         }
 
-    override suspend fun delete(key: MetadataKey) =
+    override suspend fun delete() =
         withContext(ioDispatcher) {
             mutex.withLock {
-                metadataStorageProvider.deleteStorageFiles(key)
-                metadataUpdatePipeline.emit(key to null)
+                metadataStorageProvider.deleteStorageFiles()
+                undecodableFiles.clear()
+                mergedFiles.clear()
+                metadataUpdatePipeline.emit(null to null)
             }
         }
 
