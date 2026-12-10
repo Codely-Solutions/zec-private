@@ -878,6 +878,53 @@ class PublishMetadataTest(unittest.TestCase):
             self.assertNotIn('--clobber', cli.call_args.args)
             api.assert_called_once_with('releases/43', method='PATCH', data={'draft': False, 'make_latest': 'true'})
 
+    def test_superseded_controller_cannot_delete_or_upload_draft_assets(self):
+        controller = 'b' * 40
+        replaced = 'd' * 40
+        payload = b'unsigned synthetic fixture'
+        proof = dict(release_tag='v3.19.0-private.31', source_sha='a' * 40, versionCode=3234034,
+                     apk_sha256=hashlib.sha256(payload).hexdigest())
+        for stage in ('before-placeholder-delete', 'after-first-upload'):
+            draft = self.draft(proof)
+            completed_draft = dict(draft, assets=self.assets(proof))
+            if stage == 'before-placeholder-delete':
+                draft['assets'] = [dict(id=3, name=publish.CHECKSUM, state='starter', size=0)]
+            protected_main = controller
+            mutations = []
+
+            def verify_tag(*_args, **_kwargs):
+                nonlocal protected_main
+                if stage == 'before-placeholder-delete':
+                    protected_main = replaced
+                return {'type': 'commit', 'sha': proof['source_sha']}
+
+            def run(*args):
+                nonlocal protected_main
+                if args[0] == 'git':
+                    return controller
+                mutations.append(args)
+                if stage == 'after-first-upload':
+                    protected_main = replaced
+
+            with self.subTest(stage=stage), tempfile.TemporaryDirectory() as scratch, \
+                    patch_environment({'GITHUB_REF': 'refs/heads/main'}), \
+                    patch.object(publish, 'release_for_tag', side_effect=[draft, completed_draft]), \
+                    patch.object(publish, 'verify_release_identity'), \
+                    patch.object(publish, 'require_advancing_version'), \
+                    patch.object(publish, 'require_publication_baseline'), \
+                    patch.object(publish, 'verify_tag', side_effect=verify_tag), \
+                    patch.object(publish, 'current_main', side_effect=lambda: protected_main), \
+                    patch.object(publish, 'run', side_effect=run), \
+                    patch.object(publish, 'release_api') as api:
+                dist = Path(scratch)
+                (dist / publish.APK).write_bytes(payload)
+                with self.assertRaisesRegex(RuntimeError, 'Main changed since validation began'):
+                    publish.expose_release(proof, dist, controller=controller, existing=draft)
+                expected = [('gh', 'release', 'upload', proof['release_tag'], str(dist / publish.APK),
+                             '--repo', publish.REPO)] if stage == 'after-first-upload' else []
+                self.assertEqual(mutations, expected)
+                api.assert_not_called()
+
     def test_draft_stays_private_when_main_advances_during_baseline_verification(self):
         proof = dict(release_tag='v3.19.0-private.31', source_sha='a' * 40, versionCode=3234034,
                      apk_sha256='c' * 64)

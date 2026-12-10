@@ -594,9 +594,11 @@ def expose_release(proof, dist, *, controller, existing=None, attestation_id=Non
     for asset in current['assets']:
         if asset['name'] not in assets:
             require(type(asset['id']) is int and asset['id'] > 0, 'Unexpected draft asset ID')
+            require_current_controller(controller)
             run('gh', 'api', '-X', 'DELETE', f'repos/{REPO}/releases/assets/{asset["id"]}')
     for name in (APK, CHECKSUM):
         if name not in assets:
+            require_current_controller(controller)
             run('gh', 'release', 'upload', tag, str(dist / name), '--repo', REPO)
 
     final = release_for_tag(tag)
