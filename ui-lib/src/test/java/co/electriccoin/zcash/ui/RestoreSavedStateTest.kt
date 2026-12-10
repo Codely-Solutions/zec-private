@@ -4,7 +4,9 @@ import android.os.Parcel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.ComposeNavigator
+import androidx.navigation.compose.DialogNavigator
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.dialog
 import androidx.navigation.createGraph
 import androidx.navigation.navigation
 import androidx.navigation.toRoute
@@ -12,6 +14,7 @@ import cash.z.ecc.android.bip39.Mnemonics
 import cash.z.ecc.android.sdk.model.SeedPhrase
 import co.electriccoin.zcash.ui.common.viewmodel.SecretState
 import co.electriccoin.zcash.ui.design.KeyboardManager
+import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 import co.electriccoin.zcash.ui.screen.onboarding.Onboarding
 import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
 import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
@@ -21,6 +24,10 @@ import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSession
 import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
 import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 import io.mockk.mockk
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -135,8 +142,46 @@ class RestoreSavedStateTest {
         assertTrue(controller.currentDestination?.hasRoute<Onboarding>() == true)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aPaymentLinkWaitsForRestoreAndDoesNotPopTheTorDialog() = runTest {
+        val controller = newController().apply { graph = onboardingGraph(this) }
+        val form = RestoreTorArgs("restore-session", BLOCK_HEIGHT)
+        controller.navigate(RestoreSeedArgs)
+        controller.navigate(form)
+        val queue = LaunchNavigationRequests()
+        val navigator = NavigatorImpl(mockk(), controller, mockk<KeyboardManager>(relaxed = true))
+        val errors = mockk<NavigateToErrorUseCase>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            queue.deliverOnChanges(
+                navController = controller,
+                walletReady = false,
+                hasAppAccess = { true },
+                navigate = navigator::executeLaunchCommand,
+                errors = errors,
+            )
+        }
+
+        queue.requestThirdPartyScan()
+        runCurrent()
+        assertEquals(form, controller.currentBackStackEntry?.toRoute<RestoreTorArgs>())
+        assertEquals(1, queue.changes.value.size)
+
+        assertTrue(controller.popBackStack())
+        runCurrent()
+        assertTrue(controller.currentDestination?.hasRoute<RestoreSeedArgs>() == true)
+        assertEquals(1, queue.changes.value.size)
+
+        assertTrue(controller.popBackStack())
+        runCurrent()
+        assertTrue(controller.currentDestination?.hasRoute<ThirdPartyScan>() == true)
+        assertTrue(controller.previousBackStackEntry?.destination?.hasRoute<Onboarding>() == true)
+        assertTrue(queue.changes.value.isEmpty())
+    }
+
     private fun newController() = NavHostController(RuntimeEnvironment.getApplication()).apply {
         navigatorProvider.addNavigator(ComposeNavigator())
+        navigatorProvider.addNavigator(DialogNavigator())
     }
 
     private fun restoreGraph(controller: NavHostController) =
@@ -153,7 +198,7 @@ class RestoreSavedStateTest {
             navigation<OnboardingGraph>(startDestination = Onboarding) {
                 composable<Onboarding> { }
                 composable<RestoreSeedArgs> { }
-                composable<RestoreTorArgs> { }
+                dialog<RestoreTorArgs> { }
                 composable<ThirdPartyScan> { }
             }
         }

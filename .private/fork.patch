@@ -57067,7 +57067,7 @@ index 36840dcc5..d2a958358 100644
 +    if (!popBackStack(RestoreSeedArgs, inclusive = false)) {
 +        navigate(RestoreSeedArgs) { popUpTo<Onboarding>() }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
-index a93926c57..b4341525b 100644
+index a93926c57..6d7100a20 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 @@ -4,0 +5 @@ import androidx.compose.runtime.Composable
@@ -57262,7 +57262,7 @@ index a93926c57..b4341525b 100644
 +        if (resetRedirect) return@LaunchedEffect
 +        navController.showWalletRoot(secretState) { keyboardManager.close() }
 +        if (secretState == SecretState.READY) migrationAppHooks.checkRecovery()
-@@ -135,4 +193,72 @@ fun RootNavGraph(
+@@ -135,4 +193,71 @@ fun RootNavGraph(
 -    LaunchedEffect(secretState, navController) {
 -        if (secretState != SecretState.READY) return@LaunchedEffect
 -        navController.currentBackStackEntryFlow.first {
@@ -57333,13 +57333,12 @@ index a93926c57..b4341525b 100644
 +                navController,
 +                walletReady,
 +                hasAppAccess = {
-+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && appAccess.value() &&
-+                        (secretState != SecretState.INCOMPLETE || navController.hasInterruptedSetupRoot())
++                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && appAccess.value()
 +                },
 +                navigate = navigator::executeLaunchCommand,
 +                errors = errors,
 +            )
-@@ -140,2 +266,37 @@ fun RootNavGraph(
+@@ -140,2 +265,38 @@ fun RootNavGraph(
 -        giftCardLinkStore.isInAppScanRequested.filter { it }.collect {
 -            navigateToRedeemGiftCard.openRequestedInAppScan()
 +    }
@@ -57356,7 +57355,8 @@ index a93926c57..b4341525b 100644
 +        deliver(
 +            walletReady,
 +            hasAppAccess = {
-+                hasAppAccess() && !navController.hasSeedRecoveryDestination(errors)
++                hasAppAccess() && (walletReady || navController.hasInterruptedSetupRoot()) &&
++                    !navController.hasSeedRecoveryDestination(errors)
 +            },
 +            canPresentRecovery = { navController.currentBackStackEntry?.destination?.hasRoute<HomeArgs>() == true },
 +            navigate = navigate,
@@ -107405,17 +107405,19 @@ index 000000000..220d4aa13
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreSavedStateTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreSavedStateTest.kt
 new file mode 100644
-index 000000000..4aae47ff6
+index 000000000..8ffcf8f9e
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreSavedStateTest.kt
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,209 @@
 +package co.electriccoin.zcash.ui
 +
 +import android.os.Parcel
 +import androidx.navigation.NavHostController
 +import androidx.navigation.NavDestination.Companion.hasRoute
 +import androidx.navigation.compose.ComposeNavigator
++import androidx.navigation.compose.DialogNavigator
 +import androidx.navigation.compose.composable
++import androidx.navigation.compose.dialog
 +import androidx.navigation.createGraph
 +import androidx.navigation.navigation
 +import androidx.navigation.toRoute
@@ -107423,6 +107425,7 @@ index 000000000..4aae47ff6
 +import cash.z.ecc.android.sdk.model.SeedPhrase
 +import co.electriccoin.zcash.ui.common.viewmodel.SecretState
 +import co.electriccoin.zcash.ui.design.KeyboardManager
++import co.electriccoin.zcash.ui.screen.error.NavigateToErrorUseCase
 +import co.electriccoin.zcash.ui.screen.onboarding.Onboarding
 +import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
 +import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
@@ -107432,6 +107435,10 @@ index 000000000..4aae47ff6
 +import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
 +import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
 +import io.mockk.mockk
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.test.UnconfinedTestDispatcher
++import kotlinx.coroutines.test.runCurrent
 +import kotlinx.coroutines.test.runTest
 +import org.junit.Test
 +import org.junit.runner.RunWith
@@ -107546,8 +107553,46 @@ index 000000000..4aae47ff6
 +        assertTrue(controller.currentDestination?.hasRoute<Onboarding>() == true)
 +    }
 +
++    @OptIn(ExperimentalCoroutinesApi::class)
++    @Test
++    fun aPaymentLinkWaitsForRestoreAndDoesNotPopTheTorDialog() = runTest {
++        val controller = newController().apply { graph = onboardingGraph(this) }
++        val form = RestoreTorArgs("restore-session", BLOCK_HEIGHT)
++        controller.navigate(RestoreSeedArgs)
++        controller.navigate(form)
++        val queue = LaunchNavigationRequests()
++        val navigator = NavigatorImpl(mockk(), controller, mockk<KeyboardManager>(relaxed = true))
++        val errors = mockk<NavigateToErrorUseCase>()
++        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
++            queue.deliverOnChanges(
++                navController = controller,
++                walletReady = false,
++                hasAppAccess = { true },
++                navigate = navigator::executeLaunchCommand,
++                errors = errors,
++            )
++        }
++
++        queue.requestThirdPartyScan()
++        runCurrent()
++        assertEquals(form, controller.currentBackStackEntry?.toRoute<RestoreTorArgs>())
++        assertEquals(1, queue.changes.value.size)
++
++        assertTrue(controller.popBackStack())
++        runCurrent()
++        assertTrue(controller.currentDestination?.hasRoute<RestoreSeedArgs>() == true)
++        assertEquals(1, queue.changes.value.size)
++
++        assertTrue(controller.popBackStack())
++        runCurrent()
++        assertTrue(controller.currentDestination?.hasRoute<ThirdPartyScan>() == true)
++        assertTrue(controller.previousBackStackEntry?.destination?.hasRoute<Onboarding>() == true)
++        assertTrue(queue.changes.value.isEmpty())
++    }
++
 +    private fun newController() = NavHostController(RuntimeEnvironment.getApplication()).apply {
 +        navigatorProvider.addNavigator(ComposeNavigator())
++        navigatorProvider.addNavigator(DialogNavigator())
 +    }
 +
 +    private fun restoreGraph(controller: NavHostController) =
@@ -107564,7 +107609,7 @@ index 000000000..4aae47ff6
 +            navigation<OnboardingGraph>(startDestination = Onboarding) {
 +                composable<Onboarding> { }
 +                composable<RestoreSeedArgs> { }
-+                composable<RestoreTorArgs> { }
++                dialog<RestoreTorArgs> { }
 +                composable<ThirdPartyScan> { }
 +            }
 +        }

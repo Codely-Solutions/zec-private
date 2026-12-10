@@ -256,8 +256,7 @@ private fun CollectLaunchRequests(
                 navController,
                 walletReady,
                 hasAppAccess = {
-                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && appAccess.value() &&
-                        (secretState != SecretState.INCOMPLETE || navController.hasInterruptedSetupRoot())
+                    lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && appAccess.value()
                 },
                 navigate = navigator::executeLaunchCommand,
                 errors = errors,
@@ -277,7 +276,8 @@ internal suspend fun LaunchNavigationRequests.deliverOnChanges(
         deliver(
             walletReady,
             hasAppAccess = {
-                hasAppAccess() && !navController.hasSeedRecoveryDestination(errors)
+                hasAppAccess() && (walletReady || navController.hasInterruptedSetupRoot()) &&
+                    !navController.hasSeedRecoveryDestination(errors)
             },
             canPresentRecovery = { navController.currentBackStackEntry?.destination?.hasRoute<HomeArgs>() == true },
             navigate = navigate,
