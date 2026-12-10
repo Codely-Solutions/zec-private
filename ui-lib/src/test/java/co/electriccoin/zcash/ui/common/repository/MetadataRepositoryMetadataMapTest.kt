@@ -14,8 +14,10 @@ import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 import co.electriccoin.zcash.ui.common.model.metadata.SwapsMetadataV3
 import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -23,6 +25,7 @@ import io.mockk.unmockkAll
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -42,6 +45,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -70,7 +74,7 @@ class MetadataRepositoryMetadataMapTest {
 
     private val metadataDataSource =
         mockk<MetadataDataSource>(relaxed = true) {
-            every { observe(any()) } answers {
+            every { observe(any(), 0L) } answers {
                 val key = firstArg<MetadataKey>()
                 flow {
                     emit(null)
@@ -137,7 +141,7 @@ class MetadataRepositoryMetadataMapTest {
                 delay(DERIVATION_MILLIS)
                 mockk()
             }
-            every { metadataDataSource.observe(any()) } returns flowOf(null, metadata(null))
+            every { metadataDataSource.observe(any(), 0L) } returns flowOf(null, metadata(null))
             val repository = repository(keyStorage)
             accounts.value = listOf(first, second)
 
@@ -173,18 +177,52 @@ class MetadataRepositoryMetadataMapTest {
             deriving.await()
             record(repository)
             val read =
-                withContext(Dispatchers.Default) {
-                    withTimeout(LOCK_FREE_READ_TIMEOUT) { repository.metadata.first { FIRST_UUID in it } }
+                try {
+                    withContext(Dispatchers.Default) {
+                        withTimeout(LOCK_FREE_READ_TIMEOUT) { repository.metadata.first { FIRST_UUID in it } }
+                    }
+                } finally {
+                    release.complete(Unit)
                 }
-            release.complete(Unit)
 
             assertEquals(contentsOf(FIRST_UUID), read)
         }
 
     @Test
+    fun resetInvalidatesAnInProgressKeyDerivationBeforeItCanPersist() =
+        runTest {
+            val deriving = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val gate = WalletWriteAccess()
+            val keyStorage =
+                mockk<MetadataKeyStorageProvider>(relaxed = true) {
+                    coEvery { get(SECOND_UUID) } returns null
+                }
+            mockkObject(MetadataKey.Companion)
+            coEvery { MetadataKey.derive(any(), any(), any(), any()) } coAnswers {
+                deriving.complete(Unit)
+                release.await()
+                keys.getValue(SECOND_UUID)
+            }
+            val repository = repository(keyStorage, gate)
+            val write = async { repository.setAccountColor(second, Color(SECOND_COLOR)) }
+            deriving.await()
+
+            try {
+                withContext(Dispatchers.Default) { withTimeout(LOCK_FREE_READ_TIMEOUT) { gate.beginReset() } }
+            } finally {
+                release.complete(Unit)
+            }
+
+            assertFalse(write.await())
+            coVerify(exactly = 0) { keyStorage.store(any(), any()) }
+            coVerify(exactly = 0) { metadataDataSource.setAccountColor(any(), any()) }
+        }
+
+    @Test
     fun oneAccountsFailingReadKeepsEveryOtherEntry() =
         runTest {
-            every { metadataDataSource.observe(keys.getValue(SECOND_UUID)) } returns
+            every { metadataDataSource.observe(keys.getValue(SECOND_UUID), 0L) } returns
                 flow {
                     emit(null)
                     throw IOException("unreadable")
@@ -225,7 +263,10 @@ class MetadataRepositoryMetadataMapTest {
             coEvery { provider.get(any()) } answers { keys.getValue(firstArg()) }
         }
 
-    private fun repository(keyStorage: MetadataKeyStorageProvider) =
+    private fun repository(
+        keyStorage: MetadataKeyStorageProvider,
+        walletWriteAccess: WalletWriteAccess = WalletWriteAccess()
+    ) =
         MetadataRepositoryImpl(
             accountDataSource =
                 mockk<AccountDataSource> {
@@ -240,7 +281,8 @@ class MetadataRepositoryMetadataMapTest {
                 mockk<PersistableWalletProvider> {
                     coEvery { requirePersistableWallet() } returns mockk(relaxed = true)
                 },
-            simpleSwapAssetProvider = mockk(relaxed = true)
+            simpleSwapAssetProvider = mockk(relaxed = true),
+            walletWriteAccess = walletWriteAccess
         )
 
     private inline fun <reified T : WalletAccount> account(uuid: AccountUuid) =

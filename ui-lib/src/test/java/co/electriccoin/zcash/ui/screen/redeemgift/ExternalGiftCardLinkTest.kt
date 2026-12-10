@@ -1,5 +1,7 @@
 package co.electriccoin.zcash.ui.screen.redeemgift
 
+import co.electriccoin.zcash.ui.ExternalPaymentScanRequest
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStore
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
 import co.electriccoin.zcash.ui.common.repository.GiftCardRepository
@@ -10,6 +12,7 @@ import io.mockk.confirmVerified
 import io.mockk.mockk
 import io.mockk.spyk
 import io.mockk.verify
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -26,10 +29,10 @@ class ExternalGiftCardLinkTest {
         val store = spyk(GiftCardLinkStoreImpl())
         val giftCardRepository = mockk<GiftCardRepository>()
         val router = RecordingNavigationRouter()
-        val handleExternalLink = HandleExternalLinkUseCase(store, router)
+        val handleExternalLink = HandleExternalLinkUseCase(store, ExternalPaymentScanRequest())
         val navigateToRedeemGiftCard = NavigateToRedeemGiftCardUseCase(giftCardRepository, store, router)
 
-        assertTrue(handleExternalLink(host = "gift.zodl.com", isRedelivery = false))
+        assertTrue(handleExternalLink("https", "gift.zodl.com", isRedelivery = false))
         assertTrue(router.forwardedRoutes.isEmpty())
         assertTrue(store.isInAppScanRequested.value)
 
@@ -47,41 +50,56 @@ class ExternalGiftCardLinkTest {
     fun hostIsMatchedIgnoringCase() {
         val store = GiftCardLinkStoreImpl()
 
-        assertTrue(HandleExternalLinkUseCase(store, RecordingNavigationRouter())("GIFT.ZODL.COM", isRedelivery = false))
+        assertTrue(HandleExternalLinkUseCase(store, ExternalPaymentScanRequest())("HTTPS", "GIFT.ZODL.COM", false))
         assertTrue(store.isInAppScanRequested.value)
     }
 
     @Test
     fun redeliveredGiftLinkDoesNotAskAgain() {
         val store = GiftCardLinkStoreImpl()
-        val router = RecordingNavigationRouter()
+        val payment = ExternalPaymentScanRequest()
 
-        assertTrue(HandleExternalLinkUseCase(store, router)(host = "gift.zodl.com", isRedelivery = true))
+        assertTrue(HandleExternalLinkUseCase(store, payment)("https", "gift.zodl.com", isRedelivery = true))
 
         assertFalse(store.isInAppScanRequested.value)
-        assertTrue(router.forwardedRoutes.isEmpty())
+        assertFalse(payment.changes.value)
     }
 
     @Test
-    fun zcashUriStillGoesToTheThirdPartyScanScreen() {
+    fun lockedPaymentLinkOpensTheThirdPartyScanOnceAfterUnlock() = runTest {
         val store = mockk<GiftCardLinkStore>()
-        val router = RecordingNavigationRouter()
+        val scan = ExternalPaymentScanRequest()
+        val handler = HandleExternalLinkUseCase(store, scan)
+        val delivered = mutableListOf<NavigationCommand>()
 
-        assertFalse(HandleExternalLinkUseCase(store, router)(host = null, isRedelivery = false))
-
-        assertEquals(listOf<Any>(ThirdPartyScan), router.forwardedRoutes)
+        assertTrue(handler("zcash", null, isRedelivery = false))
+        scan.present({ false }) { _, _ -> error("Locked host must not navigate") }
+        assertTrue(scan.changes.value)
+        scan.present({ true }) { _, _ -> false }
+        assertTrue(scan.changes.value)
+        repeat(2) {
+            scan.present({ true }) { command, allowed ->
+                assertTrue(allowed())
+                delivered += command
+                true
+            }
+        }
+        assertEquals<List<NavigationCommand>>(listOf(NavigationCommand.Forward(listOf(ThirdPartyScan))), delivered)
+        assertFalse(scan.changes.value)
+        assertTrue(handler("zcash", null, isRedelivery = true))
+        assertFalse(scan.changes.value)
         confirmVerified(store)
     }
 
     @Test
     fun otherHostsAreNotTreatedAsGiftLinks() {
         val store = GiftCardLinkStoreImpl()
-        val router = RecordingNavigationRouter()
+        val payment = ExternalPaymentScanRequest()
 
-        assertFalse(HandleExternalLinkUseCase(store, router)("gift.zodl.com.evil.example", isRedelivery = false))
+        assertFalse(HandleExternalLinkUseCase(store, payment)("https", "gift.zodl.com.evil.example", false))
 
         assertFalse(store.isInAppScanRequested.value)
-        assertEquals(listOf<Any>(ThirdPartyScan), router.forwardedRoutes)
+        assertFalse(payment.changes.value)
     }
 
     @Test

@@ -6,6 +6,7 @@ import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.spackle.AndroidApiVersion
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.GetMonotonicTimeProvider
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
 import co.electriccoin.zcash.ui.fixture.VersionInfoFixture
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -30,6 +32,8 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
@@ -37,8 +41,8 @@ import kotlin.time.Duration.Companion.minutes
  * Regression coverage for MOB-1447: opening the app before any wallet has been created or
  * restored must never surface the app-access authentication prompt.
  *
- * [WalletViewModel.secretState] starts at [SecretState.LOADING] and only resolves to
- * [SecretState.NONE] or [SecretState.READY] once preferences and configuration finish loading.
+ * [WalletViewModel.secretState] starts at [SecretState.LOADING] and settles once the encrypted
+ * wallet, onboarding preference and configuration finish loading.
  * [AuthenticationViewModel.appAccessAuthenticationResultState] must defer to
  * [AuthenticationUIState.Initial] while that resolution is pending, instead of racing ahead to
  * [AuthenticationUIState.Required] and triggering a biometric prompt that a moment later turns
@@ -167,6 +171,9 @@ class AuthenticationViewModelTest {
             val (viewModel, _, setMonotonicTimeMillis) = newViewModel(secretState = SecretState.READY)
             viewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
             viewModel.setWelcomeAnimationDisplayed()
+            advanceUntilIdle()
+            val session = viewModel.appAccessSession
+            val initialGrant = assertNotNull(session.grant.value)
 
             setMonotonicTimeMillis(0L)
             viewModel.onEnteredBackground()
@@ -174,8 +181,65 @@ class AuthenticationViewModelTest {
             setMonotonicTimeMillis(16.minutes.inWholeMilliseconds)
             viewModel.runAuthenticationRequiredCheck()
 
+            assertNull(session.grant.value)
+            assertFalse(session.permits(initialGrant))
             assertEquals(AuthenticationUIState.Initial, viewModel.appAccessAuthentication.value)
             assertTrue(viewModel.showWelcomeAnimation.value)
+
+            advanceUntilIdle()
+            assertEquals(AuthenticationUIState.Required, viewModel.appAccessAuthenticationResultState.value)
+            assertNull(session.grant.value)
+
+            viewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
+            advanceUntilIdle()
+            assertNotNull(session.grant.value)
+            assertFalse(session.permits(initialGrant))
+        }
+
+    @Test
+    fun relockingDuringStoredSetupRequiresNewAppAccess() = runTest {
+        val (viewModel, secretState, setMonotonicTimeMillis) = newViewModel(
+            secretState = SecretState.NONE,
+            isAppAccessAuthenticationPreference = "true",
+        )
+        viewModel.setWelcomeAnimationDisplayed()
+        advanceUntilIdle()
+        val access = viewModel.appAccessSession
+        val firstRunGrant = assertNotNull(access.grant.value)
+
+        secretState.value = SecretState.SETTING_UP
+        advanceUntilIdle()
+        assertTrue(access.permits(firstRunGrant))
+
+        setMonotonicTimeMillis(0)
+        viewModel.onEnteredBackground()
+        setMonotonicTimeMillis(16.minutes.inWholeMilliseconds)
+        viewModel.runAuthenticationRequiredCheck()
+        advanceUntilIdle()
+
+        assertEquals(AuthenticationUIState.Required, viewModel.appAccessAuthenticationResultState.value)
+        assertNull(access.grant.value)
+        viewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
+        advanceUntilIdle()
+        assertNotNull(access.grant.value)
+        assertFalse(access.permits(firstRunGrant))
+    }
+
+    @Test
+    fun cancellationLeavesAppAccessRevokedUntilSuccessfulRetry() =
+        runTest {
+            val (viewModel, _) = newViewModel(secretState = SecretState.READY)
+            advanceUntilIdle()
+            assertEquals(AuthenticationUIState.Required, viewModel.appAccessAuthenticationResultState.value)
+
+            viewModel.appAccessResult.value = AuthenticationResult.Canceled
+            viewModel.setAuthFailed()
+            advanceUntilIdle()
+            assertNull(viewModel.appAccessSession.grant.value)
+
+            viewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
+            advanceUntilIdle()
+            assertNotNull(viewModel.appAccessSession.grant.value)
         }
 
     @Test
@@ -189,10 +253,44 @@ class AuthenticationViewModelTest {
             assertEquals(AuthenticationUIState.Successful, viewModel.appAccessAuthentication.value)
         }
 
+    @Test
+    fun unavailableWalletRevokesFirstRunGrantAndRequiresConfiguredAppAccess() = runTest {
+        val (viewModel, secretState, _) = newViewModel(
+            secretState = SecretState.NONE,
+            isAppAccessAuthenticationPreference = "true",
+        )
+        viewModel.setWelcomeAnimationDisplayed()
+        advanceUntilIdle()
+        assertNotNull(viewModel.appAccessSession.grant.value)
+
+        secretState.value = SecretState.UNAVAILABLE
+        advanceUntilIdle()
+
+        assertEquals(AuthenticationUIState.Required, viewModel.appAccessAuthenticationResultState.value)
+        assertNull(viewModel.appAccessSession.grant.value)
+    }
+
+    @Test
+    fun pendingResetRequiresAppAccessBeforeWalletHydrates() = runTest {
+        val (viewModel, _, _) = newViewModel(
+            secretState = SecretState.LOADING,
+            isAppAccessAuthenticationPreference = "true",
+            pendingReset = true,
+        )
+        advanceUntilIdle()
+
+        assertEquals(AuthenticationUIState.Required, viewModel.appAccessAuthenticationResultState.value)
+        assertNull(viewModel.appAccessSession.grant.value)
+        viewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
+        advanceUntilIdle()
+        assertNotNull(viewModel.appAccessSession.grant.value)
+    }
+
     private fun newViewModel(
         secretState: SecretState,
         isAppAccessAuthenticationPreference: String? = null,
-        isRunningUnderTestService: Boolean = false
+        isRunningUnderTestService: Boolean = false,
+        pendingReset: Boolean = false,
     ): Triple<AuthenticationViewModel, MutableStateFlow<SecretState>, (Long) -> Unit> {
         val secretStateFlow = MutableStateFlow(secretState)
         val walletViewModel = mockk<WalletViewModel>()
@@ -216,7 +314,11 @@ class AuthenticationViewModelTest {
                 getMonotonicTime = getMonotonicTime,
                 getVersionInfo = getVersionInfo,
                 standardPreferenceProvider = standardPreferenceProvider,
-                walletViewModel = walletViewModel
+                walletViewModel = walletViewModel,
+                appAccessSession = AppAccessSession(),
+                resetProgressStore = mockk<ResetProgressStore> {
+                    every { isPending } returns MutableStateFlow(pendingReset)
+                },
             )
 
         return Triple(viewModel, secretStateFlow) { monotonicTimeMillis = it }

@@ -27,9 +27,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import cash.z.ecc.android.sdk.exception.GiftCardException as SdkGiftCardException
 import cash.z.ecc.android.sdk.model.GiftCardOrigin as SdkGiftCardOrigin
 
@@ -84,6 +89,8 @@ interface GiftCardDataSource {
      */
     fun close(handle: GiftCardHandle)
 
+    suspend fun awaitPendingCloses()
+
     /**
      * The card wallets whose data is stored on the device, on every network, whether or not a card is held for them.
      */
@@ -133,6 +140,7 @@ data class StoredCardWallet(
  * caller's scope is cancelled; the SDK cancels an in-flight check and serializes the close after any in-flight
  * redemption on the same redeemer.
  */
+@Suppress("TooManyFunctions") // Closure and admission share ownership of the SDK gift wallet.
 class GiftCardDataSourceImpl(
     private val application: Application,
     private val persistableWalletProvider: PersistableWalletProvider,
@@ -148,6 +156,8 @@ class GiftCardDataSourceImpl(
 
     /** The latest close of each alias' card wallet, so that a new redeemer for the alias can wait for it. */
     private val closeJobs = mutableMapOf<String, Job>()
+    private val closedWallets = mutableSetOf<StoredCardWallet>()
+    private var closeFailed = false
 
     override suspend fun parse(link: String): ParsedGiftCard {
         val wallet = persistableWalletProvider.getPersistableWallet() ?: throw GiftCardException.NotAvailable()
@@ -158,7 +168,8 @@ class GiftCardDataSourceImpl(
                 throw e.toAppException()
             }
         if (card.network != wallet.network) throw GiftCardException.WrongNetwork()
-        val redeemer = newRedeemer(card, wallet.network, wallet.endpoint)
+        val isTorEnabled = isTorEnabledStorageProvider.get() == true
+        val redeemer = newRedeemer(card, wallet.network, wallet.endpoint, isTorEnabled)
 
         val handle = GiftCardHandle(UUID.randomUUID().toString())
         val held = HeldCard(card = card, network = wallet.network, endpoint = wallet.endpoint, redeemer = redeemer)
@@ -256,8 +267,27 @@ class GiftCardDataSourceImpl(
 
     override fun close(handle: GiftCardHandle) {
         synchronized(lock) {
-            cards.remove(handle)?.let { closeLocked(it.redeemer, wipe = it.card) }
+            cards.remove(handle)?.let { closeLocked(it.redeemer, it.network, wipe = it.card) }
         }
+    }
+
+    override suspend fun awaitPendingCloses() {
+        val erased = withTimeoutOrNull(30.seconds) {
+            synchronized(lock) { closeJobs.values.toList() }.joinAll()
+            val wallets = synchronized(lock) {
+                if (closeFailed) throw GiftWalletRestartRequiredException()
+                closedWallets.toList()
+            }
+            for ((network, entries) in wallets.groupBy { it.network }) {
+                val aliases = entries.map { it.alias }.toSet()
+                while (GiftCardRedeemers.storedAliases(application, network).any(aliases::contains)) {
+                    delay(100.milliseconds)
+                }
+            }
+            synchronized(lock) { closedWallets.removeAll(wallets.toSet()) }
+            true
+        }
+        if (erased != true) throw GiftWalletRestartRequiredException()
     }
 
     override suspend fun findStoredCardWallets(): List<StoredCardWallet> =
@@ -276,13 +306,13 @@ class GiftCardDataSourceImpl(
      * A redeemer whose card wallet connects as the main synchronizer does: over Tor exactly when the user's Tor
      * setting is on (an unset setting means off, as for the main synchronizer). Read at creation, like the endpoint.
      */
-    private suspend fun newRedeemer(
+    private fun newRedeemer(
         card: GiftCard,
         network: ZcashNetwork,
-        endpoint: LightWalletEndpoint
-    ): GiftCardRedeemer {
-        val isTorEnabled = isTorEnabledStorageProvider.get() == true
-        return try {
+        endpoint: LightWalletEndpoint,
+        isTorEnabled: Boolean
+    ): GiftCardRedeemer =
+        try {
             GiftCardRedeemers.new(
                 context = application,
                 card = card,
@@ -293,7 +323,6 @@ class GiftCardDataSourceImpl(
         } catch (e: SdkGiftCardException.NetworkMismatch) {
             throw GiftCardException.WrongNetwork(e)
         }
-    }
 
     /**
      * Drops the card wallet that holds an unsubmitted redemption and starts over with a fresh redeemer for the same
@@ -306,20 +335,19 @@ class GiftCardDataSourceImpl(
         handle: GiftCardHandle,
         held: HeldCard
     ) {
-        val fresh =
-            try {
-                newRedeemer(held.card, held.network, held.endpoint)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Twig.error { "Replacing a gift card redeemer failed: ${e::class.simpleName}" }
-                return
+        try {
+            val isTorEnabled = isTorEnabledStorageProvider.get() == true
+            synchronized(lock) {
+                if (cards[handle] !== held) return
+                val fresh = newRedeemer(held.card, held.network, held.endpoint, isTorEnabled)
+                closeLocked(held.redeemer, held.network, wipe = null)
+                held.priorClose = closeJobs[fresh.alias]
+                held.redeemer = fresh
             }
-        synchronized(lock) {
-            if (cards[handle] !== held) return
-            closeLocked(held.redeemer, wipe = null)
-            held.priorClose = closeJobs[fresh.alias]
-            held.redeemer = fresh
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Twig.error { "Replacing a gift card redeemer failed: ${e::class.simpleName}" }
         }
     }
 
@@ -330,16 +358,23 @@ class GiftCardDataSourceImpl(
     @Suppress("TooGenericExceptionCaught")
     private fun closeLocked(
         redeemer: GiftCardRedeemer,
+        network: ZcashNetwork,
         wipe: GiftCard?
     ) {
         val alias = redeemer.alias
+        closedWallets += StoredCardWallet(network, alias)
         val previous = closeJobs[alias]
         val job =
             scope.launch {
                 previous?.join()
                 try {
-                    redeemer.close()
+                    val closed = withTimeoutOrNull(28.seconds) {
+                        redeemer.close()
+                        true
+                    }
+                    if (closed != true) throw GiftWalletRestartRequiredException()
                 } catch (e: Exception) {
+                    synchronized(lock) { closeFailed = true }
                     Twig.error { "Closing a gift card wallet failed: ${e::class.simpleName}" }
                 } finally {
                     wipe?.wipe()
@@ -362,6 +397,8 @@ class GiftCardDataSourceImpl(
         var priorClose: Job? = null
     }
 }
+
+internal class GiftWalletRestartRequiredException : IllegalStateException("Gift card wallet close requires a restart")
 
 /**
  * The memo on the redeem transaction: the localized "Gift Card" [label], followed by the card's [message] when it

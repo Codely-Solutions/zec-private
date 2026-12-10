@@ -64,8 +64,8 @@ class MetadataRepositorySelectedAccountTest {
                 },
             metadataDataSource =
                 mockk<MetadataDataSource>(relaxed = true) {
-                    every { observe(firstKey) } returns firstMetadata
-                    every { observe(secondKey) } returns secondMetadata
+                    every { observe(firstKey, 0L) } returns firstMetadata
+                    every { observe(secondKey, 0L) } returns secondMetadata
                 },
             metadataKeyStorageProvider =
                 mockk<MetadataKeyStorageProvider> {

@@ -84,8 +84,8 @@ class MetadataRepositoryAccountColorTest {
     @Test
     fun theMapHoldsEveryAccountsMetadataReadUnderItsOwnKey() =
         runTest {
-            every { metadataDataSource.observe(selectedKey) } returns flowOf(null, metadata(null))
-            every { metadataDataSource.observe(viewOnlyKey) } returns flowOf(null, metadata(Color(PICKED)))
+            every { metadataDataSource.observe(selectedKey, 0L) } returns flowOf(null, metadata(null))
+            every { metadataDataSource.observe(viewOnlyKey, 0L) } returns flowOf(null, metadata(Color(PICKED)))
 
             assertEquals(
                 mapOf(SELECTED_UUID to metadata(null), VIEW_ONLY_UUID to metadata(Color(PICKED))),
@@ -97,8 +97,8 @@ class MetadataRepositoryAccountColorTest {
     fun anAccountsColorFollowsAWrite() =
         runTest {
             val stored = MutableStateFlow<MetadataV3?>(metadata(null))
-            every { metadataDataSource.observe(selectedKey) } returns flowOf(null)
-            every { metadataDataSource.observe(viewOnlyKey) } returns stored
+            every { metadataDataSource.observe(selectedKey, 0L) } returns flowOf(null)
+            every { metadataDataSource.observe(viewOnlyKey, 0L) } returns stored
             coEvery { metadataDataSource.setAccountColor(any(), viewOnlyKey) } answers {
                 stored.value = metadata(Color(PICKED))
                 true

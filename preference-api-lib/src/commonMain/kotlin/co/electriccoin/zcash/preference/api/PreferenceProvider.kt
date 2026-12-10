@@ -3,6 +3,7 @@ package co.electriccoin.zcash.preference.api
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import kotlinx.coroutines.flow.Flow
 
+@Suppress("TooManyFunctions") // Keep acknowledged string writes with the existing preference I/O contract.
 interface PreferenceProvider {
     suspend fun hasKey(key: PreferenceKey): Boolean
 
@@ -10,6 +11,23 @@ interface PreferenceProvider {
         key: PreferenceKey,
         value: String?
     )
+
+    /**
+     * Writes a string and retains the previous visible value on failure. The default delegates to
+     * [putString], so providers whose cache can publish before acknowledgement must override this.
+     */
+    suspend fun putStringWithRollback(key: PreferenceKey, value: String?) = putString(key, value)
+
+    /** Acknowledge a write only if its owner still permits it at commit admission. */
+    suspend fun putStringWithRollbackIfAllowed(key: PreferenceKey, value: String?, canCommit: () -> Boolean): Boolean {
+        if (!canCommit()) return false
+        putStringWithRollback(key, value)
+        return true
+    }
+
+    /** Acknowledges one commit for all values and restores the previous visible values on failure. */
+    suspend fun putStringsWithRollback(values: Map<PreferenceKey, String?>): Unit =
+        throw UnsupportedOperationException("This preference provider does not support grouped writes")
 
     suspend fun putStringSet(
         key: PreferenceKey,
@@ -21,9 +39,20 @@ interface PreferenceProvider {
         value: Long?
     )
 
+    /** Checks write ownership when the provider is ready to commit. */
+    suspend fun putLongIfAllowed(key: PreferenceKey, value: Long?, canCommit: () -> Boolean): Boolean {
+        if (!canCommit()) return false
+        putLong(key, value)
+        return true
+    }
+
     suspend fun getLong(key: PreferenceKey): Long?
 
     suspend fun getString(key: PreferenceKey): String?
+
+    /** Reads all requested values from the same preference state. */
+    suspend fun getStringSnapshot(keys: Set<PreferenceKey>): Map<PreferenceKey, String?> =
+        throw UnsupportedOperationException("This preference provider does not support grouped reads")
 
     suspend fun getStringSet(key: PreferenceKey): Set<String>?
 

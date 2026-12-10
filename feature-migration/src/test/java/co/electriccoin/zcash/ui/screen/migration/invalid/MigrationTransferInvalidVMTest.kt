@@ -11,29 +11,36 @@ import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationSnapshot
 import co.electriccoin.zcash.ui.common.model.migration.LiveMigrationTransfer
 import co.electriccoin.zcash.ui.common.model.migration.MigrationAttentionKind
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
-import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.screen.migration.setup.MigrationSetupArgs
+import co.electriccoin.zcash.work.MigrationDriveOnce
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import java.util.UUID
@@ -42,6 +49,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -223,9 +231,42 @@ class MigrationTransferInvalidVMTest {
         }
 
     private fun invokeOnContinue(vm: MigrationTransferInvalidVM) {
-        val method = MigrationTransferInvalidVM::class.java.getDeclaredMethod("onContinue")
-        method.isAccessible = true
-        method.invoke(vm)
+        checkNotNull(vm.state.value.content).onContinue()
+    }
+
+    @Test
+    fun resetDrainsAnAdmittedReplanAndSuppressesItsLateNavigation() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { getMigrationStateUnreconciled() } returns
+                MigrationState.RequiresAttention(AttentionReason.TransferExpired)
+            coEvery { restartCurrentMigrationStep() } coAnswers {
+                started.complete(Unit)
+                finish.await()
+                MigrationRestartOutcome.Replanned(mockk<MigrationSchedule>())
+            }
+        }
+        val writes = WalletWriteAccess()
+        val restartRepo = mockk<RestartMigrationScheduleRepository>(relaxed = true)
+        val router = FakeNavigationRouter()
+        val vm = vm(snapshot(emptyList()), mockk { coEvery { this@mockk() } returns sdk }, restartRepo, router, writes)
+        val collector = launch { vm.state.collect {} }
+        runCurrent()
+        invokeOnContinue(vm)
+        started.await()
+
+        val reset = launch { writes.beginReset() }
+        runCurrent()
+        assertFalse(reset.isCompleted)
+        finish.complete(Unit)
+        reset.join()
+        runCurrent()
+
+        coVerify(exactly = 1) { sdk.restartCurrentMigrationStep() }
+        coVerify(exactly = 0) { restartRepo.set(any(), any()) }
+        assertEquals(emptyList(), router.replacedRoutes)
+        collector.cancel()
     }
 
     private fun vm(
@@ -233,6 +274,7 @@ class MigrationTransferInvalidVMTest {
         getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
         restartMigrationScheduleRepository: RestartMigrationScheduleRepository = mockk(relaxed = true),
         router: NavigationRouter = FakeNavigationRouter(),
+        walletWrites: WalletWriteAccess = WalletWriteAccess(),
     ): MigrationTransferInvalidVM {
         val fakeAccount =
             AccountFixture.new(
@@ -241,17 +283,29 @@ class MigrationTransferInvalidVMTest {
         val walletAccount: WalletAccount =
             mockk(relaxed = true) {
                 every { sdkAccount } returns fakeAccount
+                every { isSelected } returns true
             }
-        val getSelectedWalletAccount =
-            mockk<GetSelectedWalletAccountUseCase> {
-                coEvery { this@mockk() } returns walletAccount
+        val owner = fakeAccount.accountUuid.toStorageKeyId()
+        val accountDataSource = mockk<AccountDataSource> {
+            every { allAccounts } returns MutableStateFlow(listOf(walletAccount))
+            every { selectionRevision } returns 0L
+            coEvery { isCommittedSelection(walletAccount) } returns true
+        }
+        val sdkLookup = mockk<GetOrchardMigrationSdkUseCase> {
+            coEvery { this@mockk(owner) } coAnswers { getOrchardMigrationSdk() }
+            coEvery { fromHydratedAccounts(owner) } coAnswers { getOrchardMigrationSdk() }
+        }
+        val drive = mockk<MigrationDriveOnce>(relaxed = true) {
+            coEvery { withIdleDrive<MigrationRestartOutcome?>(any()) } coAnswers {
+                firstArg<suspend () -> MigrationRestartOutcome?>()()
             }
+        }
         return MigrationTransferInvalidVM(
-            getOrchardMigrationSdk = getOrchardMigrationSdk,
-            getSelectedWalletAccount = getSelectedWalletAccount,
+            getOrchardMigrationSdk = sdkLookup,
+            writes = MigrationWalletWrites(accountDataSource, sdkLookup, walletWrites, drive),
             getMigrationSnapshot =
                 mockk<GetMigrationSnapshotUseCase> {
-                    coEvery { this@mockk(null) } returns snapshot
+                    coEvery { this@mockk(owner) } returns snapshot
                 },
             restartMigrationScheduleRepository = restartMigrationScheduleRepository,
             navigationRouter = router,

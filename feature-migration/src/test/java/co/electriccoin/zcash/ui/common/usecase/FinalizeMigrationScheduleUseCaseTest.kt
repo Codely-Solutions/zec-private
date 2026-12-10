@@ -1,19 +1,30 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.MigrationSchedule
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.PreparationStep
+import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.TransferProposal
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.work.MigrationScheduler
 import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.coVerifyOrder
+import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.time.Duration.Companion.seconds
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class FinalizeMigrationScheduleUseCaseTest {
     private fun schedule() =
         MigrationSchedule(
@@ -31,15 +42,32 @@ class FinalizeMigrationScheduleUseCaseTest {
             proposalHandle = 0L,
         )
 
-    private fun useCase(scheduler: MigrationScheduler = mockk(relaxed = true)) =
+    private fun mockEngine(
+        restarted: Boolean = true,
+        statuses: StateFlow<Synchronizer.Status> = MutableStateFlow(Synchronizer.Status.SYNCING),
+    ): Synchronizer = mockk {
+        every { status } returns statuses
+        coEvery { restartSyncSession() } returns restarted
+    }
+
+    private fun useCase(
+        scheduler: MigrationScheduler = mockk(relaxed = true),
+        engine: Synchronizer = mockEngine(),
+        engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(engine),
+        actual: () -> Synchronizer? = { engines.value },
+        sdk: OrchardMigrationSdk = mockk(relaxed = true),
+    ) =
         FinalizeMigrationScheduleUseCase(
             migrationScheduler = scheduler,
-            getOrchardMigrationSdk = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true),
+            getOrchardMigrationSdk = mockk<GetOrchardMigrationSdkUseCase> { coEvery { this@mockk() } returns sdk },
             getSelectedWalletAccount =
                 mockk<GetSelectedWalletAccountUseCase> {
                     coEvery { this@mockk() } returns mockk<ZodlAccount>(relaxed = true)
                 },
-            synchronizerProvider = mockk(relaxed = true),
+            synchronizerProvider = mockk {
+                every { synchronizer } returns engines
+                every { isCurrentSynchronizer(any()) } answers { firstArg<Synchronizer>() === actual() }
+            },
             migrationLiveDriver = mockk(relaxed = true),
         )
 
@@ -51,10 +79,119 @@ class FinalizeMigrationScheduleUseCaseTest {
             // persisted app-side anymore — the engine's committed state is the only record.
             val scheduler = mockk<MigrationScheduler>(relaxed = true)
 
-            useCase(scheduler)(schedule(), MigrationMode.AUTOMATIC)
+            val engine = mockEngine()
+            useCase(scheduler, engine)(schedule(), MigrationMode.AUTOMATIC)
 
-            verify(exactly = 1) { scheduler.schedule(any(), any()) }
+            coVerifyOrder {
+                engine.restartSyncSession()
+                scheduler.scheduleAndAwait(any(), any())
+            }
         }
+
+    @Test
+    fun refusedAnchorRestartKeepsCommittedPlanRetryable() = runTest {
+        val engine = mockEngine(restarted = false)
+        val scheduler = mockk<MigrationScheduler>(relaxed = true)
+
+        assertFailsWith<IllegalStateException> { useCase(scheduler, engine)(schedule(), MigrationMode.AUTOMATIC) }
+
+        coVerify(exactly = 1) { engine.restartSyncSession() }
+        coVerify(exactly = 0) { scheduler.scheduleAndAwait(any(), any()) }
+    }
+
+    @Test
+    fun disconnectedEngineIsNotReadyForMigrationWrites() = runTest {
+        val statuses = MutableStateFlow(Synchronizer.Status.DISCONNECTED)
+        val engine = mockEngine(statuses = statuses)
+        val scheduler = mockk<MigrationScheduler>(relaxed = true)
+
+        assertFailsWith<IllegalStateException> { useCase(scheduler, engine).awaitAnchorEngine() }
+
+        coVerify(exactly = 0) { engine.restartSyncSession() }
+        coVerify(exactly = 0) { scheduler.scheduleAndAwait(any(), any()) }
+    }
+
+    @Test
+    fun engineLosingReadinessBeforeAdmissionCanRetryWithoutRebindingItsPlan() = runTest {
+        val statuses = MutableStateFlow(Synchronizer.Status.SYNCED)
+        val engine = mockEngine(statuses = statuses)
+        val finalize = useCase(engine = engine)
+        assertEquals(engine, finalize.awaitAnchorEngine())
+
+        statuses.value = Synchronizer.Status.DISCONNECTED
+        assertFailsWith<IllegalStateException> { finalize.requireRunningAnchorEngine(engine) }
+        coVerify(exactly = 0) { engine.restartSyncSession() }
+
+        statuses.value = Synchronizer.Status.SYNCING
+        finalize.requireRunningAnchorEngine(engine)
+    }
+
+    @Test
+    fun waitsForTheCurrentEngineBeforeArmingTheCommittedPlan() = runTest {
+        val scheduler = mockk<MigrationScheduler>(relaxed = true)
+        val statuses = MutableStateFlow(Synchronizer.Status.INITIALIZING)
+        val engine = mockEngine(statuses = statuses)
+        val engines = MutableStateFlow<Synchronizer?>(null)
+        val pending = async { useCase(scheduler, engines = engines)(schedule(), MigrationMode.AUTOMATIC) }
+        runCurrent()
+
+        coVerify(exactly = 0) { scheduler.scheduleAndAwait(any(), any()) }
+        engines.value = engine
+        runCurrent()
+        coVerify(exactly = 0) { engine.restartSyncSession() }
+        statuses.value = Synchronizer.Status.SYNCED
+        pending.await()
+        coVerifyOrder {
+            engine.restartSyncSession()
+            scheduler.scheduleAndAwait(any(), any())
+        }
+    }
+
+    @Test
+    fun anUnavailableEngineLeavesFinalizationRetryableWithoutAnUnboundedWait() = runTest {
+        val scheduler = mockk<MigrationScheduler>(relaxed = true)
+        val engines = MutableStateFlow<Synchronizer?>(null)
+
+        assertFailsWith<IllegalStateException> {
+            useCase(scheduler, engines = engines)(schedule(), MigrationMode.AUTOMATIC)
+        }
+        coVerify(exactly = 0) { scheduler.scheduleAndAwait(any(), any()) }
+    }
+
+    @Test
+    fun replacedEngineCannotEnqueueAfterSuspendingSdkRead() = runTest {
+        val engine = mockEngine()
+        val replacement = mockEngine()
+        var actual = engine
+        val scheduler = mockk<MigrationScheduler>(relaxed = true)
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true) {
+            coEvery { getMigrationTransferStates() } coAnswers {
+                actual = replacement
+                null
+            }
+        }
+
+        assertFailsWith<IllegalStateException> {
+            useCase(scheduler, engine, actual = { actual }, sdk = sdk)(schedule(), MigrationMode.AUTOMATIC)
+        }
+
+        coVerify(exactly = 1) { engine.restartSyncSession() }
+        coVerify(exactly = 0) { scheduler.scheduleAndAwait(any(), any()) }
+    }
+
+    @Test
+    fun revokedOwnerCannotRestartEngine() = runTest {
+        val engine = mockEngine()
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val scheduler = mockk<MigrationScheduler>(relaxed = true)
+
+        assertFailsWith<IllegalStateException> {
+            useCase(scheduler, engine).finalizeCommittedSchedule(schedule(), sdk, "owner", engine, false) { false }
+        }
+
+        coVerify(exactly = 0) { engine.restartSyncSession() }
+        coVerify(exactly = 0) { scheduler.scheduleAndAwait(any(), any()) }
+    }
 
     @Test
     fun `delay targets earliest step including preparations`() {

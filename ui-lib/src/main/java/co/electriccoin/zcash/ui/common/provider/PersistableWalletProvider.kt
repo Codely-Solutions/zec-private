@@ -1,64 +1,249 @@
 package co.electriccoin.zcash.ui.common.provider
 
+import cash.z.ecc.android.sdk.WalletInitMode
 import cash.z.ecc.android.sdk.model.PersistableWallet
 import co.electriccoin.zcash.preference.EncryptedPreferenceProvider
+import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceDefault
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
+import co.electriccoin.zcash.ui.common.model.OnboardingState
+import co.electriccoin.zcash.ui.preference.observeStoredOnboardingState
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 
 interface PersistableWalletProvider {
     val persistableWallet: Flow<PersistableWallet?>
+    val sdkWallet: Flow<PersistableWallet?> get() = persistableWallet
+    val availabilityRead: Flow<StoredWalletAvailabilityRead>
+        get() = persistableWallet.map { wallet ->
+            val availability = if (wallet == null) StoredWalletAvailability.ABSENT else StoredWalletAvailability.PRESENT
+            StoredWalletAvailabilityRead(null, availability)
+        }
+    val readGeneration: StateFlow<Long> get() = initialWalletReadGeneration
+    val writeVersion: Long get() = 0
+
+    fun retryRead() = Unit
 
     suspend fun store(persistableWallet: PersistableWallet)
+    suspend fun getSetupMode(): WalletInitMode? = null
+    suspend fun storeForRecovery(wallet: PersistableWallet, setupMode: WalletInitMode?) = store(wallet)
+
+    suspend fun storeIfCurrent(expected: PersistableWallet, replacement: PersistableWallet, version: Long): Boolean =
+        false
 
     suspend fun getPersistableWallet(): PersistableWallet?
 
     suspend fun requirePersistableWallet(): PersistableWallet
 }
 
-class PersistableWalletProviderImpl(
-    preferenceHolder: EncryptedPreferenceProvider
-) : PersistableWalletProvider {
-    private val persistableWalletStorageProvider = PersistableWalletStorageProviderImpl(preferenceHolder)
+private val initialWalletReadGeneration = MutableStateFlow(0L).asStateFlow()
 
-    override val persistableWallet: Flow<PersistableWallet?> =
-        persistableWalletStorageProvider
-            .observe()
-            .map { wallet ->
-                wallet?.copy(
-                    seedPhrase = wallet.seedPhrase.copy(split = wallet.seedPhrase.split.map { it.trim() })
-                )
-            }
+data class StoredWalletAvailabilityRead(val generation: Long?, val availability: StoredWalletAvailability)
 
-    override suspend fun store(persistableWallet: PersistableWallet) {
-        persistableWalletStorageProvider.store(persistableWallet)
-    }
-
-    override suspend fun getPersistableWallet() = persistableWalletStorageProvider.get()
-
-    override suspend fun requirePersistableWallet() = checkNotNull(persistableWalletStorageProvider.get())
+enum class StoredWalletAvailability {
+    CHECKING,
+    PRESENT,
+    ABSENT,
+    UNAVAILABLE,
 }
 
-private interface PersistableWalletStorageProvider : NullableStorageProvider<PersistableWallet>
+class PersistableWalletProviderImpl(
+    preferenceHolder: EncryptedPreferenceProvider,
+    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
+    resetProgressStore: ResetProgressStore? = null,
+    private val standardPreferences: StandardPreferenceProvider,
+) : PersistableWalletProvider {
+    private val storage = PersistableWalletStorageProviderImpl(preferenceHolder)
+    private val readsSuppressed = resetProgressStore?.isSdkInputSuppressed
+    private val readRequests = MutableStateFlow(0L)
+    override val readGeneration = readRequests.asStateFlow()
+    override val writeVersion get() = walletWriteAccess.token()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val records = combine(readsSuppressed ?: flowOf(false), readRequests, ::Pair)
+        .flatMapLatest { (suppressed, generation) ->
+            val read = if (suppressed) flowOf(Result.success(null)) else {
+                storage.observe().map { Result.success(it) }.catch { failure ->
+                    if (failure !is Exception || failure is CancellationException) throw failure
+                    emit(Result.failure(failure))
+                }
+            }
+            read.map { generation to it }
+        }
+        .buffer(0)
+
+    override val availabilityRead = combine(records, readRequests) { (generation, result), _ ->
+        val availability = when {
+            generation != readRequests.value -> StoredWalletAvailability.CHECKING
+            result.isFailure -> StoredWalletAvailability.UNAVAILABLE
+            result.getOrNull() != null -> StoredWalletAvailability.PRESENT
+            else -> StoredWalletAvailability.ABSENT
+        }
+        StoredWalletAvailabilityRead(generation, availability)
+    }.distinctUntilChanged()
+
+    override val persistableWallet: Flow<PersistableWallet?> =
+        combine(records, walletWriteAccess.setupPublicationPending) { (generation, read), publishing ->
+            read.takeIf { generation == readRequests.value && !publishing }
+        }.filterNotNull().map { read ->
+            read.getOrNull()?.wallet?.normalizedSeed()
+        }.distinctUntilChanged()
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val readyOnboarding = combine(readRequests, walletWriteAccess.resetCompletions, ::Pair)
+        .flatMapLatest { (generation, reset) ->
+            flow { emitAll(standardPreferences().observeStoredOnboardingState()) }.catch { failure ->
+                if (failure !is Exception || failure is CancellationException) throw failure
+                emit(null)
+            }.map { state -> Triple(generation, reset, state == OnboardingState.READY) }
+        }
+
+    override val sdkWallet = combine(
+        records, readyOnboarding, walletWriteAccess.setupPublicationPending, walletWriteAccess.onboardingCommitPending,
+    ) { (recordGeneration, record), (stateGeneration, reset, ready), storingRecord, storingReady ->
+        val current = stateGeneration == readRequests.value && recordGeneration == stateGeneration &&
+            reset == walletWriteAccess.resetCompletions.value
+        record.getOrNull()?.wallet?.takeIf { current && ready && !storingRecord && !storingReady }?.normalizedSeed()
+    }.buffer(0).distinctUntilChanged(::sameSdkWalletInput)
+
+    override fun retryRead() {
+        readRequests.update { it + 1 }
+    }
+
+    override suspend fun store(persistableWallet: PersistableWallet) {
+        walletWriteAccess.replaceWallet {
+            storage.store(WalletRecord(persistableWallet, persistableWallet.walletInitMode.pendingMode()))
+        }
+    }
+
+    override suspend fun getSetupMode() = storage.get()?.setupMode
+
+    override suspend fun storeForRecovery(wallet: PersistableWallet, setupMode: WalletInitMode?) {
+        walletWriteAccess.replaceWallet { storage.store(WalletRecord(wallet, setupMode)) }
+    }
+
+    override suspend fun storeIfCurrent(
+        expected: PersistableWallet,
+        replacement: PersistableWallet,
+        version: Long,
+    ): Boolean = walletWriteAccess.write(version) {
+        val current = storage.get()
+        if (current == null || !sameSdkWalletInput(current.wallet, expected)) return@write false
+        val mergedWallet = replacement.copy(walletInitMode = current.wallet.walletInitMode)
+        storage.storeIfAllowed(current.copy(wallet = mergedWallet)) { walletWriteAccess.permits(version) }
+    } ?: false
+
+    override suspend fun getPersistableWallet() =
+        if (readsSuppressed?.value == true) null else storage.get()?.wallet
+
+    internal suspend fun markProvisioned(
+        expected: PersistableWallet,
+        generation: Long,
+        isCurrentEngine: () -> Boolean,
+    ) {
+        walletWriteAccess.withSdkRecovery(generation) {
+            walletWriteAccess.write(generation) {
+                val record = storage.get() ?: return@write
+                val current = record.wallet
+                if (current == expected && current.walletInitMode == expected.walletInitMode && isCurrentEngine()) {
+                    val completed = record.copy(wallet = current.copy(walletInitMode = WalletInitMode.ExistingWallet))
+                    storage.storeIfAllowed(completed) {
+                        walletWriteAccess.permits(generation) && isCurrentEngine()
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun requirePersistableWallet() = checkNotNull(getPersistableWallet())
+}
+
+private interface PersistableWalletStorageProvider : NullableStorageProvider<WalletRecord>
 
 private class PersistableWalletStorageProviderImpl(
     override val preferenceHolder: EncryptedPreferenceProvider,
-) : BaseNullableStorageProvider<PersistableWallet>(),
+) : BaseNullableStorageProvider<WalletRecord>(),
     PersistableWalletStorageProvider {
     override val default = PersistableWalletPreferenceDefault(PreferenceKey("persistable_wallet"))
+
+    suspend fun storeIfAllowed(record: WalletRecord, canCommit: () -> Boolean) =
+        preferenceHolder().putStringWithRollbackIfAllowed(default.key, record.encode(), canCommit)
 }
 
 private class PersistableWalletPreferenceDefault(
     override val key: PreferenceKey
-) : PreferenceDefault<PersistableWallet?> {
+) : PreferenceDefault<WalletRecord?> {
     override suspend fun getValue(preferenceProvider: PreferenceProvider) =
-        preferenceProvider.getString(key)?.let { PersistableWallet.from(JSONObject(it)) }
+        preferenceProvider.getString(key)?.let { stored ->
+            runCatchingRecoverable {
+                val payload = JSONObject(stored)
+                val mode = payload.setupMode(WALLET_PROVISIONING) ?: WalletInitMode.ExistingWallet
+                WalletRecord(
+                    PersistableWallet.from(payload).copy(walletInitMode = mode), payload.setupMode(WALLET_SETUP),
+                )
+            }.getOrElse {
+                // Parse errors can include decrypted wallet fields.
+                throw IllegalStateException("Could not read the stored wallet record")
+            }
+        }
 
     override suspend fun putValue(
         preferenceProvider: PreferenceProvider,
-        newValue: PersistableWallet?
-    ) = preferenceProvider.putString(key, newValue?.toJson()?.toString())
+        newValue: WalletRecord?
+    ) = preferenceProvider.putStringWithRollback(key, newValue?.encode())
 }
+
+private const val WALLET_SETUP = "app_wallet_setup"
+private const val WALLET_PROVISIONING = "app_wallet_provisioning"
+
+private data class WalletRecord(val wallet: PersistableWallet, val setupMode: WalletInitMode?) {
+    fun encode(): String = wallet.toJson().apply {
+        put(WALLET_PROVISIONING, wallet.walletInitMode.setupValue())
+        put(WALLET_SETUP, setupMode.setupValue())
+    }.toString()
+}
+
+private fun JSONObject.setupMode(field: String): WalletInitMode? = when (opt(field)) {
+    "new" -> WalletInitMode.NewWallet
+    "restore" -> WalletInitMode.RestoreWallet
+    null -> null
+    else -> error("Unsupported stored wallet setup mode")
+}
+
+private fun WalletInitMode.pendingMode(): WalletInitMode? = takeUnless { it == WalletInitMode.ExistingWallet }
+
+private fun WalletInitMode?.setupValue(): String? = when (this) {
+    WalletInitMode.NewWallet -> "new"
+    WalletInitMode.RestoreWallet -> "restore"
+    WalletInitMode.ExistingWallet, null -> null
+}
+
+private fun PersistableWallet.normalizedSeed(): PersistableWallet =
+    copy(seedPhrase = seedPhrase.copy(split = seedPhrase.split.map { it.trim() }))
+
+internal fun sameSdkWalletInput(first: PersistableWallet?, second: PersistableWallet?): Boolean =
+    if (first == null || second == null) {
+        first == second
+    } else {
+        // Retiring a completed mode only changes the next cold start. Keep its live SDK engine.
+        first.network == second.network && first.seedPhrase == second.seedPhrase &&
+            first.birthday == second.birthday && first.endpoint == second.endpoint
+    }

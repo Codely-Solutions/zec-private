@@ -1,0 +1,102 @@
+package co.electriccoin.zcash.work
+
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import androidx.work.Data
+import androidx.work.ListenableWorker.Result
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
+import co.electriccoin.zcash.ui.common.model.WalletAccount
+import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
+import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class MigrationWorkerReadinessTest {
+    @get:Rule
+    val storage = TemporaryFolder()
+
+    @Test
+    fun coldWorkerKeepsTheReminderUntilTheOwnerIsGone() = runTest {
+        val owner = "cold-start-fixture-owner"
+        val wake = "scheduled-wake"
+        val scheduledAt = System.currentTimeMillis() - 300_000L
+        var lastRun = -1L
+        val editor = mockk<SharedPreferences.Editor>(relaxed = true) {
+            every { putLong("last_run_at_$owner", any()) } answers {
+                lastRun = secondArg()
+                this@mockk
+            }
+        }
+        val prefs = mockk<SharedPreferences> {
+            every { edit() } returns editor
+            every { getLong("next_wake_at_$owner", -1L) } returns scheduledAt
+            every { getLong("last_run_at_$owner", -1L) } answers { lastRun }
+            every { getString("wake_id_$owner", null) } returns wake
+        }
+        val context = mockk<Context>(relaxed = true) {
+            every { noBackupFilesDir } returns storage.root
+            every { getSystemService(Context.ALARM_SERVICE) } returns null
+            every { getSharedPreferences("migration_worker_heartbeat", Context.MODE_PRIVATE) } returns prefs
+        }
+        val wallet = mockk<PersistableWalletProvider> {
+            coEvery { getPersistableWallet() } returns mockk()
+        }
+        val accounts = mockk<AccountDataSource> {
+            every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(null)
+        }
+        val resolver = GetOrchardMigrationSdkUseCase(context, wallet, mockk(), accounts, mockk())
+        val drive = mockk<MigrationDriveOnce>()
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        val parameters = mockk<WorkerParameters>(relaxed = true) {
+            every { inputData } returns Data.Builder().putString(MigrationScheduler.KEY_ACCOUNT_KEY_ID, owner).build()
+        }
+        val alarm = mockk<Intent> {
+            every { getStringExtra(MigrationDueAlarmScheduler.EXTRA_ACCOUNT_KEY_ID) } returns owner
+            every { getStringExtra(MigrationDueAlarmScheduler.EXTRA_WAKE_ID) } returns wake
+        }
+        val workManager = mockk<WorkManager>(relaxed = true)
+        startKoin {
+            modules(module {
+                single { resolver }
+                single { drive }
+                single { notifier }
+            })
+        }
+        mockkObject(WorkManager.Companion)
+        try {
+            every { WorkManager.getInstance(context) } returns workManager
+            assertEquals(Result.retry(), MigrationWorker(context, parameters).doWork())
+            coVerify(exactly = 0) { drive.run(any(), any(), any(), any(), any()) }
+            MigrationTransferDueReceiver().onReceive(context, alarm)
+            verify(exactly = 1) { notifier.notifyMigrationStepDue(owner) }
+            verify(exactly = 0) { notifier.cancelStepDue(owner) }
+
+            coEvery { wallet.getPersistableWallet() } returns null
+            assertEquals(Result.success(), MigrationWorker(context, parameters).doWork())
+            verify(exactly = 1) { workManager.cancelUniqueWork(MigrationScheduler.workId(owner)) }
+            verify(exactly = 1) { notifier.cancelStepDue(owner) }
+            verify(exactly = 1) { notifier.cancel(owner) }
+        } finally {
+            unmockkObject(WorkManager.Companion)
+            stopKoin()
+        }
+    }
+}

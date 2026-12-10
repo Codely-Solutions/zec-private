@@ -15,6 +15,8 @@ import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDeci
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.ScheduleNextMigrationWindowUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
@@ -315,7 +317,7 @@ class MigrationSendingVMTest {
         router: FakeNavigationRouter,
         getMigrationSnapshot: GetMigrationSnapshotUseCase =
             mockk {
-                coEvery { this@mockk(null) } returns null
+                coEvery { this@mockk("sending-account") } returns null
             },
         torDecisionRepository: PendingMigrationTorFailureDecisionRepository =
             mockk {
@@ -331,7 +333,7 @@ class MigrationSendingVMTest {
     ) = MigrationSendingVM(
         getOrchardMigrationSdk =
             mockk<GetOrchardMigrationSdkUseCase> {
-                coEvery { this@mockk() } returns sdk
+                coEvery { fromHydratedAccounts(any()) } returns sdk
             },
         getMigrationSnapshot = getMigrationSnapshot,
         scheduleNextMigrationWindow = mockk<ScheduleNextMigrationWindowUseCase>(relaxed = true),
@@ -344,6 +346,12 @@ class MigrationSendingVMTest {
         pendingMigrationTorFailureDecisionRepository = torDecisionRepository,
         pendingMigrationTorFailureStorageProvider = pendingMigrationTorFailureStorageProvider,
         migrationDriveOnce = migrationDriveOnce,
+        migrationWrites = mockk<MigrationWalletWrites> {
+            val owner = MigrationWriteOwner("sending-account", 0, 0)
+            every { captureSelected() } returns owner
+            every { currentAccount(owner) } returns mockk(relaxed = true)
+            coEvery { updateForOwner(owner, any()) } coAnswers { secondArg<suspend () -> Boolean>().invoke() }
+        },
     )
 
     private class FakeNavigationRouter : NavigationRouter {

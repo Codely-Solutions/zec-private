@@ -33,6 +33,7 @@ internal interface MultiEndpointTransactionSubmitter {
             timeoutDrain: Duration = 2.seconds,
             gracePeriod: Duration = 5.seconds,
             logger: MultiEndpointTransactionSubmitterLogger = TwigMultiEndpointTransactionSubmitterLogger,
+            onDrained: (() -> Unit)? = null,
             submit: suspend (CreatedTransaction, LightWalletEndpoint) -> TransactionSubmitResult
         ): MultiEndpointTransactionSubmitter =
             MultiEndpointTransactionSubmitterImpl(
@@ -42,7 +43,11 @@ internal interface MultiEndpointTransactionSubmitter {
                 gracePeriod = gracePeriod,
                 logger = logger,
                 submit = submit
-            )
+            ).also { worker ->
+                onDrained?.let { complete ->
+                    checkNotNull(worker.scope.coroutineContext[Job]).invokeOnCompletion { complete() }
+                }
+            }
     }
 }
 

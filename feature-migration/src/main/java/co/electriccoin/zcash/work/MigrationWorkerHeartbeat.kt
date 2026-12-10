@@ -16,9 +16,24 @@ import androidx.core.content.edit
  * engine-owned); plain prefs (not encrypted) on purpose: two wall-clock instants, no secrets.
  */
 object MigrationWorkerHeartbeat {
-    fun stampScheduled(context: Context, accountKeyId: String, dueAtEpochMillis: Long) {
-        prefs(context).edit { putLong(KEY_NEXT_WAKE + accountKeyId, dueAtEpochMillis) }
+    internal fun accountKeyIds(context: Context): Set<String> =
+        prefs(context).all.keys.mapNotNull { key ->
+            when {
+                key.startsWith(KEY_NEXT_WAKE) -> key.removePrefix(KEY_NEXT_WAKE)
+                key.startsWith(KEY_LAST_RUN) -> key.removePrefix(KEY_LAST_RUN)
+                else -> null
+            }?.takeIf { it.isNotEmpty() }
+        }.toSet()
+
+    fun stampScheduled(context: Context, accountKeyId: String, dueAtEpochMillis: Long, wakeId: String) {
+        prefs(context).edit {
+            putLong(KEY_NEXT_WAKE + accountKeyId, dueAtEpochMillis)
+            putString(KEY_WAKE_ID + accountKeyId, wakeId)
+        }
     }
+
+    fun wakeId(context: Context, accountKeyId: String): String? =
+        prefs(context).getString(KEY_WAKE_ID + accountKeyId, null)
 
     fun stampRun(context: Context, accountKeyId: String) {
         prefs(context).edit { putLong(KEY_LAST_RUN + accountKeyId, System.currentTimeMillis()) }
@@ -34,6 +49,7 @@ object MigrationWorkerHeartbeat {
         prefs(context).edit {
             remove(KEY_NEXT_WAKE + accountKeyId)
             remove(KEY_LAST_RUN + accountKeyId)
+            remove(KEY_WAKE_ID + accountKeyId)
         }
     }
 
@@ -42,4 +58,5 @@ object MigrationWorkerHeartbeat {
 
     private const val KEY_NEXT_WAKE = "next_wake_at_"
     private const val KEY_LAST_RUN = "last_run_at_"
+    private const val KEY_WAKE_ID = "wake_id_"
 }

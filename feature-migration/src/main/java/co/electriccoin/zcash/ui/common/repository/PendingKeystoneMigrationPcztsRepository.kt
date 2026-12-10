@@ -50,6 +50,8 @@ interface PendingKeystoneMigrationPcztsRepository {
 
     fun get(accountKeyId: String): PendingKeystoneMigrationPczts?
 
+    fun clearIfCurrent(accountKeyId: String, pczts: PendingKeystoneMigrationPczts): Boolean
+
     fun clear()
 }
 
@@ -63,6 +65,11 @@ class PendingKeystoneMigrationPcztsRepositoryImpl : PendingKeystoneMigrationPczt
     override fun get(accountKeyId: String): PendingKeystoneMigrationPczts? {
         val current = pending.value ?: return null
         return if (current.first == accountKeyId) current.second else null
+    }
+
+    override fun clearIfCurrent(accountKeyId: String, pczts: PendingKeystoneMigrationPczts): Boolean {
+        val current = pending.value ?: return false
+        return current.first == accountKeyId && current.second === pczts && pending.compareAndSet(current, null)
     }
 
     override fun clear() {

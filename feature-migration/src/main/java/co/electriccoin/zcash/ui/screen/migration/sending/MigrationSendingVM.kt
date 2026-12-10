@@ -19,6 +19,8 @@ import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorag
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationTorFailureDecisionRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.ScheduleNextMigrationWindowUseCase
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
@@ -27,6 +29,8 @@ import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
 import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureArgs
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,9 +51,11 @@ class MigrationSendingVM(
     private val pendingMigrationTorFailureDecisionRepository: PendingMigrationTorFailureDecisionRepository,
     private val pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider,
     private val migrationDriveOnce: MigrationDriveOnce,
+    private val migrationWrites: MigrationWalletWrites,
 ) : ViewModel() {
     private val sendLce = mutableLce<Unit>()
     private val failure = MutableStateFlow<SendFailure?>(null)
+    private var origin: MigrationWriteOwner? = null
 
     private sealed interface SendFailure {
         data class Engine(
@@ -70,7 +76,7 @@ class MigrationSendingVM(
             .filterNotNull()
             .onEach { useTor ->
                 pendingMigrationTorFailureDecisionRepository.clear()
-                sendLce.execute { sendOnce(useTor) }
+                submit(useTor)
             }.launchIn(viewModelScope)
         // If a Tor-failure decision is already sitting here at construction time (e.g. this VM was
         // recreated while one was pending), the collector above fires on its very first emission
@@ -114,98 +120,68 @@ class MigrationSendingVM(
         }.withLce(sendLce, errorStateMapper::mapToState)
             .stateIn(this)
 
-    private fun send() = sendLce.execute { sendOnce(useTor = isMigrationTorEnabledStorageProvider.get()) }
+    private fun send() = submit(null)
+
+    private fun submit(torOverride: Boolean?) = sendLce.execute {
+        val owner = origin ?: checkNotNull(migrationWrites.captureSelected()) { "Migration wallet is unavailable" }
+        origin = owner
+        if (migrationWrites.currentAccount(owner) != null) {
+            sendOnce(owner, torOverride ?: isMigrationTorEnabledStorageProvider.get())
+        }
+    }
 
     fun onBack() = navigationRouter.back()
 
-    private suspend fun sendOnce(useTor: Boolean) {
-        val sdk = getOrchardMigrationSdk()
-        // The engine-mutating send lives entirely under DRIVE_LOCK (via withExclusiveAccess) so it
-        // can never race MigrationWorker/MigrationLiveDriver's own executeNextPendingTransfer call
-        // for the same transfer (2026-08-06 DRIVE_LOCK bypass fix). Lock acquisition itself retries
-        // on the SAME budget the readiness loop already used (no new retry concept) — once acquired,
-        // the whole readiness loop runs under the one lock acquisition (not re-acquired per attempt),
-        // so a background broadcast can't land in a gap between this screen's own attempts.
-        var acquired = false
-        var outcome: TransferAttemptOutcome? = null
-        var lockAttempt = 0
-        while (!acquired && lockAttempt < SEND_MAX_ATTEMPTS) {
-            if (lockAttempt > 0) delay(SEND_RETRY_DELAY_MS)
-            val result =
-                migrationDriveOnce.withExclusiveAccess {
-                    acquired = true
-                    sendReadinessLoop(sdk, useTor)
-                }
-            if (result != null) outcome = result
-            lockAttempt++
-        }
-        if (!acquired) {
-            // Never got exclusive access — a background step held the lock for the whole retry
-            // budget. Same handling as the pre-existing "not ready yet" path below: no send was
-            // attempted, so this can't be a Tor failure.
-            pendingMigrationTorFailureStorageProvider.store(false)
-            failure.value = SendFailure.NotReady
-            return
-        }
-        // Everything below is a read, a WorkManager enqueue, or app-state/navigation — none of it
-        // mutates the engine's send state, so it stays outside the lock (avoids needless LockBusy
-        // churn against the worker/live-driver for callers that don't need to be excluded).
-        when (val o = outcome) {
-            is TransferAttemptOutcome.Executed -> {
-                when (val r = o.result) {
-                    is TransferResult.Success -> {
-                        // The one unambiguous "problem resolved" signal — clears a pending background Tor
-                        // failure (see PendingMigrationTorFailureStorageProvider) so app-open reconciliation
-                        // stops re-routing through this screen. Left `true` on every other outcome
-                        // (including a renewed Tor failure below), so it keeps re-surfacing until an actual
-                        // successful send happens. A no-op if nothing was pending.
-                        pendingMigrationTorFailureStorageProvider.store(false)
-                        // Re-arms the next window for a resumed/manually-confirmed transfer in a
-                        // multi-transfer AUTOMATIC plan; no-ops once the plan is already complete.
-                        scheduleNextMigrationWindow()
-                        // Completion straight from the engine — no cache write-through needed, the
-                        // banner reads the same live states.
-                        val snapshot = getMigrationSnapshot()
-                        if (snapshot?.isComplete == true) {
-                            // This was the plan's last transfer — one Migration Complete screen covers
-                            // both this (foreground, just confirmed) and the background-completion case
-                            // (CheckMigrationRecoveryUseCase, on next app open), rather than two.
-                            navigationRouter.forward(MigrationCompleteArgs())
-                        } else {
-                            navigationRouter.forward(MigrationSuccessArgs(r.txId.txIdString()))
-                        }
-                    }
-
-                    // A NetworkError whose failure is specifically Tor-attributable is routed to its own
-                    // sheet (offering "continue without Tor") instead of the generic "Couldn't Send" one,
-                    // since the fix (drop Tor) differs from a real network outage.
-                    is TransferResult.NetworkError -> {
-                        if (r.isTorFailure) {
-                            navigationRouter.forward(MigrationTorFailureArgs)
-                        } else {
-                            failure.value = SendFailure.Engine(r)
-                        }
-                    }
-
-                    else -> {
-                        failure.value = SendFailure.Engine(r)
-                    }
-                }
-            }
-
-            // NothingDue or AwaitingProof after max attempts: the transfer isn't ready yet — no
-            // send was even attempted, so this can't be (another) Tor failure. Clear a pending
-            // Tor-failure flag here too (CheckMigrationRecoveryUseCase already checks this before
-            // routing here, but a user can also reach this screen by other means): otherwise it
-            // would survive to keep re-triggering the app-open Sending redirect for a transfer
-            // that was never going to attempt a network send in the first place.
-            // The foreground sync + Lane A hook will prove it; the user can retry later.
-            else -> {
-                pendingMigrationTorFailureStorageProvider.store(false)
-                failure.value = SendFailure.NotReady
-            }
+    private suspend fun sendOnce(owner: MigrationWriteOwner, useTor: Boolean) {
+        val outcome = findReadyTransfer(owner, useTor)
+        if (migrationWrites.currentAccount(owner) != null) {
+            presentSendOutcome(owner, outcome)
         }
     }
+
+    private suspend fun findReadyTransfer(owner: MigrationWriteOwner, useTor: Boolean): TransferAttemptOutcome? {
+        val sdk = checkNotNull(getOrchardMigrationSdk.fromHydratedAccounts(owner.accountKey))
+        // Let one foreground send hold the same drive lock as background proving and broadcast.
+        for (attempt in 0 until SEND_MAX_ATTEMPTS) {
+            if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
+            if (migrationWrites.currentAccount(owner) == null) break
+            val attemptResult = migrationDriveOnce.withExclusiveAccess {
+                LockedSendOutcome(sendReadinessLoop(sdk, owner, useTor))
+            }
+            if (attemptResult != null) return attemptResult.outcome
+        }
+        return null
+    }
+
+    private suspend fun presentSendOutcome(owner: MigrationWriteOwner, outcome: TransferAttemptOutcome?) {
+        when (val result = (outcome as? TransferAttemptOutcome.Executed)?.result) {
+            null -> {
+                clearTorFailure(owner)
+                failure.value = SendFailure.NotReady
+            }
+            is TransferResult.Success -> finishSuccessfulSend(owner, result)
+            is TransferResult.NetworkError -> {
+                if (result.isTorFailure) navigationRouter.forward(MigrationTorFailureArgs)
+                else failure.value = SendFailure.Engine(result)
+            }
+            else -> failure.value = SendFailure.Engine(result)
+        }
+    }
+
+    private suspend fun finishSuccessfulSend(owner: MigrationWriteOwner, result: TransferResult.Success) {
+        clearTorFailure(owner)
+        val canPresent = { migrationWrites.currentAccount(owner) != null }
+        scheduleNextMigrationWindow.schedule(owner.accountKey, canPresent)
+        if (!canPresent()) return
+        val snapshot = getMigrationSnapshot(owner.accountKey)
+        if (canPresent()) {
+            val destination = if (snapshot?.isComplete == true) MigrationCompleteArgs()
+            else MigrationSuccessArgs(result.txId.txIdString())
+            navigationRouter.forward(destination)
+        }
+    }
+
+    private data class LockedSendOutcome(val outcome: TransferAttemptOutcome?)
 
     /**
      * The original readiness/retry loop, unchanged — runs entirely inside the caller's
@@ -214,6 +190,7 @@ class MigrationSendingVM(
      */
     private suspend fun sendReadinessLoop(
         sdk: OrchardMigrationSdk,
+        owner: MigrationWriteOwner,
         useTor: Boolean,
     ): TransferAttemptOutcome? {
         var outcome: TransferAttemptOutcome? = null
@@ -226,13 +203,27 @@ class MigrationSendingVM(
             attempt < SEND_MAX_ATTEMPTS
         ) {
             if (attempt > 0) delay(SEND_RETRY_DELAY_MS)
+            val caller = currentCoroutineContext()
             withContext(NonCancellable) {
-                outcome = sdk.executeNextPendingTransfer(NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true)
-                migrationLog("SendingVM: attempt=${attempt + 1} outcome=$outcome")
+                caller.ensureActive()
+                if (migrationWrites.currentAccount(owner) != null) {
+                    outcome = sdk.executeNextPendingTransfer(
+                        NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true,
+                    )
+                    migrationLog("SendingVM: attempt=${attempt + 1} outcome=$outcome")
+                }
             }
+            if (migrationWrites.currentAccount(owner) == null) break
             attempt++
         }
         return outcome
+    }
+
+    private suspend fun clearTorFailure(owner: MigrationWriteOwner) {
+        migrationWrites.updateForOwner(owner) {
+            pendingMigrationTorFailureStorageProvider.store(false)
+            true
+        }
     }
 
     companion object {

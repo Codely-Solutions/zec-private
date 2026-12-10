@@ -60,7 +60,8 @@ private fun OnboardingComposablePreview() {
 fun Onboarding(
     onImportWallet: () -> Unit,
     onCreateWallet: () -> Unit,
-    initialization: WalletInitializationState = WalletInitializationState.IDLE
+    initialization: WalletInitializationState = WalletInitializationState.IDLE,
+    continueWalletSetup: (() -> Unit)? = null,
 ) {
     Scaffold { paddingValues ->
         Box(
@@ -85,6 +86,7 @@ fun Onboarding(
         ) {
             OnboardingMainContent(
                 initialization = initialization,
+                continueWalletSetup = continueWalletSetup,
                 onImportWallet = onImportWallet,
                 onCreateWallet = onCreateWallet,
                 modifier =
@@ -105,6 +107,7 @@ private fun OnboardingMainContent(
     onImportWallet: () -> Unit,
     onCreateWallet: () -> Unit,
     initialization: WalletInitializationState,
+    continueWalletSetup: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -154,24 +157,25 @@ private fun OnboardingMainContent(
             Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacingMd))
         }
 
-        ZashiButton(
-            modifier = Modifier.fillMaxWidth().testTag(OnboardingTags.RESTORE_EXISTING_WALLET),
-            text = stringResource(R.string.plainOnboarding_button_restoreWallet),
-            onClick = onImportWallet,
-            enabled = initialization == WalletInitializationState.IDLE,
-            colors = ZashiButtonDefaults.tertiaryColors()
-        )
+        if (continueWalletSetup == null) {
+            ZashiButton(
+                modifier = Modifier.fillMaxWidth().testTag(OnboardingTags.RESTORE_EXISTING_WALLET),
+                text = stringResource(R.string.plainOnboarding_button_restoreWallet),
+                onClick = onImportWallet,
+                enabled = initialization == WalletInitializationState.IDLE,
+                colors = ZashiButtonDefaults.tertiaryColors()
+            )
+            Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacingMd))
+        }
 
-        Spacer(modifier = Modifier.height(ZashiDimensions.Spacing.spacingMd))
-
         ZashiButton(
-            onClick = onCreateWallet,
+            onClick = continueWalletSetup ?: onCreateWallet,
             isLoading = initialization == WalletInitializationState.RUNNING,
             text = stringResource(
-                if (initialization == WalletInitializationState.FAILED) {
-                    R.string.wallet_initialization_retry
-                } else {
-                    R.string.plainOnboarding_button_createNewWallet
+                when {
+                    initialization == WalletInitializationState.FAILED -> R.string.wallet_initialization_retry
+                    continueWalletSetup != null -> R.string.wallet_initialization_continue
+                    else -> R.string.plainOnboarding_button_createNewWallet
                 }
             ),
             modifier = Modifier.fillMaxWidth().testTag(OnboardingTags.CREATE_NEW_WALLET),

@@ -1,7 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
-import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
@@ -19,8 +18,6 @@ import co.electriccoin.zcash.work.MigrationScheduler
  * when nothing is scheduled.
  */
 class RestartMigrationUseCase(
-    private val accountDataSource: AccountDataSource,
-    private val getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase,
     private val migrationScheduler: MigrationScheduler,
     private val pendingMigrationTorFailureStorageProvider: PendingMigrationTorFailureStorageProvider,
     private val restartMigrationScheduleRepository: RestartMigrationScheduleRepository,
@@ -28,17 +25,22 @@ class RestartMigrationUseCase(
     private val migrationNotifier: MigrationNotifier,
     private val migrationLiveDriver: MigrationLiveDriver,
     private val migrationTransferStateRepository: MigrationTransferStateRepository,
+    private val writes: MigrationWalletWrites,
 ) {
-    suspend operator fun invoke() {
-        val accountKeyId =
-            accountDataSource
-                .getSelectedAccount()
-                .sdkAccount.accountUuid
-                .toStorageKeyId()
+    suspend operator fun invoke(): Boolean {
+        val owner = writes.captureSelected() ?: return false
+        return writes.mutate(owner) { sdk ->
+            clearCommittedPlan(owner.accountKey, sdk)
+            true
+        }
+            ?: false
+    }
+
+    private suspend fun clearCommittedPlan(accountKeyId: String, sdk: OrchardMigrationSdk) {
         // clearMigration() (SDK, 2026-08-07) now delegates to zcash_client_sqlite's real
         // cancel_migration primitive (PR #2926) instead of the old manual status-only swap to
         // Failed — the account genuinely reads back NotStarted afterward, not RequiresAttention.
-        getOrchardMigrationSdk().clearMigration()
+        sdk.clearMigration()
         // Cancel the self-rechaining background worker chain for a run that no longer exists.
         // Cascades to the dead-man's-switch alarm (MigrationDueAlarmScheduler) and the worker
         // heartbeat too — see MigrationScheduler.cancel()'s own kdoc.

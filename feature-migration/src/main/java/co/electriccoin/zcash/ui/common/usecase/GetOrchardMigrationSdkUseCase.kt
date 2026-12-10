@@ -56,7 +56,7 @@ class GetOrchardMigrationSdkUseCase(
     suspend fun lookup(accountKeyId: String): MigrationSdkLookup {
         persistableWalletProvider.getPersistableWallet()
             ?: return MigrationSdkLookup.Gone // the wallet itself was deleted
-        val accounts = runCatching { accountDataSource.getAllAccounts() }.getOrNull()
+        val accounts = accountDataSource.allAccounts.value
         if (accounts.isNullOrEmpty()) return MigrationSdkLookup.NotReady // boot race — accounts not loaded yet
         val account = accounts.findByAccountKeyId(accountKeyId) ?: return MigrationSdkLookup.Gone
         val sdk = buildFor(account)
@@ -78,6 +78,9 @@ class GetOrchardMigrationSdkUseCase(
             }
         return buildFor(account)
     }
+
+    internal suspend fun fromHydratedAccounts(accountKeyId: String): OrchardMigrationSdk? =
+        accountDataSource.allAccounts.value?.findByAccountKeyId(accountKeyId)?.let { buildFor(it) }
 
     @OptIn(InternalTestingApi::class)
     private suspend fun buildFor(account: WalletAccount): OrchardMigrationSdk {

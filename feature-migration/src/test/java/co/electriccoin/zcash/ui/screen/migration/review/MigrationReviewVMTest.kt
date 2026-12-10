@@ -33,6 +33,8 @@ import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
@@ -286,6 +288,7 @@ class MigrationReviewVMTest {
                     mode = MigrationMode.AUTOMATIC,
                 )
 
+            advanceUntilIdle()
             invokeOnConfirmAutomatic(vm, scheduleFromSplit)
             advanceUntilIdle()
 
@@ -330,7 +333,7 @@ class MigrationReviewVMTest {
      * itself: no note split is prepared or submitted and nothing is signed.
      */
     @Test
-    fun automaticConfirmOnAViewOnlyAccountIsRefusedWithoutProposing() =
+    fun automaticReviewOnAViewOnlyAccountIsRefusedWithoutProposing() =
         runTest {
             val router = FakeNavigationRouter()
             val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
@@ -344,13 +347,9 @@ class MigrationReviewVMTest {
                     mode = MigrationMode.AUTOMATIC,
                 )
 
-            invokeOnConfirmAutomatic(
-                vm,
-                MigrationSchedule(transfers = emptyList(), estimatedDurationHours = 1, proposalHandle = 0L)
-            )
             advanceUntilIdle()
 
-            assertRefusedAsViewOnly(vm)
+            assertRefusedAsViewOnly(vm, "proposeLce")
             coVerify(exactly = 0) { sdk.isNoteSplitNeeded() }
             coVerify(exactly = 0) { sdk.prepareNoteSplit() }
             coVerify(exactly = 0) { sdk.proposeMigrationTransfersFromSplit(any()) }
@@ -368,11 +367,11 @@ class MigrationReviewVMTest {
         }
     }
 
-    /** The confirm action ended in the view-only refusal, read from the VM's private confirm LCE. */
-    private fun assertRefusedAsViewOnly(vm: MigrationReviewVM) {
+    /** Reads the action's refusal before the flow maps it to presentation text. */
+    private fun assertRefusedAsViewOnly(vm: MigrationReviewVM, field: String = "confirmLce") {
         val confirmLce =
             MigrationReviewVM::class.java
-                .getDeclaredField("confirmLce")
+                .getDeclaredField(field)
                 .apply { isAccessible = true }
                 .get(vm) as MutableLce<*>
         val error = assertNotNull(confirmLce.state.value.error)
@@ -451,6 +450,14 @@ class MigrationReviewVMTest {
         keystoneProposalRepository = keystoneProposalRepository,
         submitProposal = submitProposal,
         synchronizerProvider = synchronizerProvider,
+        migrationWrites = mockk<MigrationWalletWrites> {
+            val owner = MigrationWriteOwner("reviewed-account", 0, 0)
+            every { captureSelected() } returns owner
+            every { currentAccount(owner) } returns spendable<ZodlAccount>()
+            coEvery { mutate<Boolean>(owner, any()) } coAnswers {
+                secondArg<suspend (OrchardMigrationSdk) -> Boolean>().invoke(getOrchardMigrationSdk())
+            }
+        },
     )
 
     private class FakeNavigationRouter : NavigationRouter {

@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="wallet_initialization_continue">Continuar la configuración de la billetera</string>
     <string name="wallet_initialization_failed">No se pudo terminar la configuración de la billetera. Inténtalo de nuevo para continuar con la misma configuración.</string>
     <string name="wallet_initialization_retry">Intentar de nuevo</string>
+    <string name="wallet_store_unavailable_title">No se pudo abrir la billetera</string>
+    <string name="wallet_store_unavailable_message">No se pudo leer la billetera guardada. Inténtalo de nuevo o contacta con Soporte.</string>
 </resources>

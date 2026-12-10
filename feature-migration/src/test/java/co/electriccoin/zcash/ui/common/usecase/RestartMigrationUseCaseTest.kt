@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import cash.z.ecc.android.sdk.OrchardMigrationSdk
 import cash.z.ecc.android.sdk.fixture.AccountFixture
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -7,9 +8,11 @@ import co.electriccoin.zcash.ui.common.model.migration.sim.FakeOrchardMigrationS
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.MigrationNotifier
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.repository.MigrationTransferStateRepository
 import co.electriccoin.zcash.ui.common.repository.PendingKeystoneMigrationPcztsRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
+import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationLiveDriver
 import co.electriccoin.zcash.work.MigrationScheduler
 import io.mockk.coEvery
@@ -17,17 +20,149 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import java.util.UUID
 import kotlin.test.Test
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RestartMigrationUseCaseTest {
+    private fun idleDrive() = mockk<MigrationDriveOnce>(relaxed = true) {
+        coEvery { withIdleDrive<Boolean?>(any()) } coAnswers { firstArg<suspend () -> Boolean?>()() }
+    }
+
+    private fun writes(
+        accounts: AccountDataSource,
+        key: String,
+        sdk: OrchardMigrationSdk,
+        wallet: WalletWriteAccess = WalletWriteAccess(),
+    ) = MigrationWalletWrites(
+        accounts, mockk { coEvery { fromHydratedAccounts(key) } returns sdk }, wallet, idleDrive(),
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun resetDrainsAnAdmittedRestartBeforeLeavingTheWallet() = runTest {
+        val selected = account(UUID.fromString("00000000-0000-0000-0000-0000000000a3"))
+        val accountKeyId = selected.sdkAccount.accountUuid.toStorageKeyId()
+        val sdkEntered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val sdk = mockk<OrchardMigrationSdk> {
+            coEvery { clearMigration() } coAnswers {
+                sdkEntered.complete(Unit)
+                release.await()
+            }
+        }
+        val dataSource = mockk<AccountDataSource> {
+            every { allAccounts } returns MutableStateFlow(listOf(selected))
+            every { selectionRevision } returns 0L
+            coEvery { isCommittedSelection(selected) } returns true
+        }
+        val wallet = WalletWriteAccess()
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        val useCase = RestartMigrationUseCase(
+            migrationScheduler = mockk(relaxed = true),
+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+            restartMigrationScheduleRepository = mockk(relaxed = true),
+            pendingKeystoneMigrationPcztsRepository = mockk(relaxed = true),
+            migrationNotifier = notifier,
+            migrationLiveDriver = mockk(relaxed = true),
+            migrationTransferStateRepository = mockk(relaxed = true),
+            writes = writes(dataSource, accountKeyId, sdk, wallet),
+        )
+
+        val restart = async { useCase() }
+        sdkEntered.await()
+        val reset = async { wallet.beginReset() }
+        runCurrent()
+        assertFalse(reset.isCompleted)
+        assertFalse(useCase())
+        release.complete(Unit)
+        assertTrue(restart.await())
+        reset.await()
+
+        coVerify(exactly = 1) { sdk.clearMigration() }
+        verify(exactly = 1) { notifier.cancel(accountKeyId) }
+    }
+
+    @Test
+    fun changedAccountDuringSdkLookupPreventsTheOldRestart() = runTest {
+        val original = account(UUID.fromString("00000000-0000-0000-0000-0000000000a4"))
+        val replacement = account(UUID.fromString("00000000-0000-0000-0000-0000000000a5"))
+        val accountKey = original.sdkAccount.accountUuid.toStorageKeyId()
+        val accounts = MutableStateFlow(listOf(original))
+        val dataSource = mockk<AccountDataSource> {
+            every { allAccounts } returns accounts
+            every { selectionRevision } returns 0L
+            coEvery { isCommittedSelection(original) } returns true
+        }
+        val resolving = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val lookup = mockk<GetOrchardMigrationSdkUseCase> {
+            coEvery { fromHydratedAccounts(accountKey) } coAnswers {
+                resolving.complete(Unit)
+                release.await()
+                sdk
+            }
+        }
+        val notifier = mockk<MigrationNotifier>(relaxed = true)
+        val restart = RestartMigrationUseCase(
+            migrationScheduler = mockk(relaxed = true),
+            pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
+            restartMigrationScheduleRepository = mockk(relaxed = true),
+            pendingKeystoneMigrationPcztsRepository = mockk(relaxed = true),
+            migrationNotifier = notifier,
+            migrationLiveDriver = mockk(relaxed = true),
+            migrationTransferStateRepository = mockk(relaxed = true),
+            writes = MigrationWalletWrites(dataSource, lookup, WalletWriteAccess(), idleDrive()),
+        )
+        val result = async { restart() }
+        resolving.await()
+        accounts.value = listOf(replacement)
+        release.complete(Unit)
+
+        assertFalse(result.await())
+        coVerify(exactly = 0) { sdk.clearMigration() }
+        verify(exactly = 0) { notifier.cancel(any()) }
+    }
+
+    @Test
+    fun restartWriteUsesAuthoritativeSelectionAndRejectsAnOldCapturedRevision() = runTest {
+        val shown = account(UUID.fromString("00000000-0000-0000-0000-0000000000a6"))
+        val key = shown.sdkAccount.accountUuid.toStorageKeyId()
+        var revision = 0L
+        var committedSelection = false
+        val dataSource = mockk<AccountDataSource> {
+            every { allAccounts } returns MutableStateFlow(listOf(shown))
+            every { selectionRevision } answers { revision }
+            coEvery { isCommittedSelection(shown) } answers { committedSelection }
+        }
+        val sdk = mockk<OrchardMigrationSdk>()
+        val access = writes(dataSource, key, sdk)
+        val previous = checkNotNull(access.captureSelected())
+
+        assertNull(access.mutate<Boolean>(previous) { error("Stale projected selection entered native work") })
+        committedSelection = true
+        revision += 2
+        assertNull(access.mutate<Boolean>(previous) { error("Superseded selection revision entered native work") })
+
+        val current = checkNotNull(access.captureSelected())
+        assertTrue(access.mutate(current) { it === sdk } == true)
+    }
+
     /** Matches [co.electriccoin.zcash.ui.common.provider.MigrationTorPreferenceAccountScopingTest]'s
      *  own `account()` helper: a minimal [WalletAccount] stub with a stable, distinct accountUuid. */
     private fun account(uuid: UUID): WalletAccount =
         mockk(relaxed = true) {
             every { sdkAccount } returns AccountFixture.new(accountUuid = uuid)
+            every { isSelected } returns true
         }
 
     @Test
@@ -52,7 +187,9 @@ class RestartMigrationUseCaseTest {
 
             val accountDataSource =
                 mockk<AccountDataSource> {
-                    coEvery { getSelectedAccount() } returns selected
+                    every { allAccounts } returns MutableStateFlow(listOf(selected))
+                    every { selectionRevision } returns 0L
+                    coEvery { isCommittedSelection(selected) } returns true
                 }
             val scheduler = mockk<MigrationScheduler>(relaxed = true)
             val torFailure = mockk<PendingMigrationTorFailureStorageProvider>(relaxed = true)
@@ -64,11 +201,6 @@ class RestartMigrationUseCaseTest {
 
             val useCase =
                 RestartMigrationUseCase(
-                    accountDataSource = accountDataSource,
-                    getOrchardMigrationSdk =
-                        mockk<GetOrchardMigrationSdkUseCase> {
-                            coEvery { this@mockk() } returns fakeSdk
-                        },
                     migrationScheduler = scheduler,
                     pendingMigrationTorFailureStorageProvider = torFailure,
                     restartMigrationScheduleRepository = restartSchedule,
@@ -76,6 +208,7 @@ class RestartMigrationUseCaseTest {
                     migrationNotifier = notifier,
                     migrationLiveDriver = liveDriver,
                     migrationTransferStateRepository = transferStateRepository,
+                    writes = writes(accountDataSource, accountKeyId, fakeSdk),
                 )
 
             useCase()
@@ -105,7 +238,9 @@ class RestartMigrationUseCaseTest {
             val fakeSdk = FakeOrchardMigrationSdk()
             val accountDataSource =
                 mockk<AccountDataSource> {
-                    coEvery { getSelectedAccount() } returns selected
+                    every { allAccounts } returns MutableStateFlow(listOf(selected))
+                    every { selectionRevision } returns 0L
+                    coEvery { isCommittedSelection(selected) } returns true
                 }
             val liveDriver = mockk<MigrationLiveDriver>(relaxed = true)
             val transferStateRepository = mockk<MigrationTransferStateRepository>(relaxed = true)
@@ -115,11 +250,6 @@ class RestartMigrationUseCaseTest {
 
             val useCase =
                 RestartMigrationUseCase(
-                    accountDataSource = accountDataSource,
-                    getOrchardMigrationSdk =
-                        mockk<GetOrchardMigrationSdkUseCase> {
-                            coEvery { this@mockk() } returns fakeSdk
-                        },
                     migrationScheduler = mockk(relaxed = true),
                     pendingMigrationTorFailureStorageProvider = mockk(relaxed = true),
                     restartMigrationScheduleRepository = mockk(relaxed = true),
@@ -127,6 +257,7 @@ class RestartMigrationUseCaseTest {
                     migrationNotifier = mockk(relaxed = true),
                     migrationLiveDriver = liveDriver,
                     migrationTransferStateRepository = transferStateRepository,
+                    writes = writes(accountDataSource, accountKeyId, fakeSdk),
                 )
 
             useCase()

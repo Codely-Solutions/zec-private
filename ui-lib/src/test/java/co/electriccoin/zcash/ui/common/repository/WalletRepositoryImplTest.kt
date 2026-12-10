@@ -10,29 +10,31 @@ import cash.z.ecc.android.sdk.model.SeedPhrase
 import cash.z.ecc.android.sdk.model.ZcashNetwork
 import co.electriccoin.lightwallet.client.model.LightWalletEndpoint
 import co.electriccoin.zcash.configuration.model.map.Configuration
-import co.electriccoin.zcash.crash.android.GlobalCrashReporter
 import co.electriccoin.zcash.preference.StandardPreferenceProvider
 import co.electriccoin.zcash.preference.api.PreferenceProvider
 import co.electriccoin.zcash.preference.model.entry.PreferenceKey
 import co.electriccoin.zcash.ui.common.datasource.RestoreTimestampDataSource
 import co.electriccoin.zcash.ui.common.model.OnboardingState
 import co.electriccoin.zcash.ui.common.model.WalletRestoringState
+import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
 import co.electriccoin.zcash.ui.common.provider.IsIronwoodAnnouncementShownStorageProvider
 import co.electriccoin.zcash.ui.common.provider.LightWalletEndpointProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
-import co.electriccoin.zcash.ui.common.provider.SdkEncryptedPreferenceRecoveryProvider
+import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailability
+import co.electriccoin.zcash.ui.common.provider.StoredWalletAvailabilityRead
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.WalletBackupFlagStorageProvider
 import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.viewmodel.SecretState
 import co.electriccoin.zcash.ui.preference.StandardPreferenceKeys
+import co.electriccoin.zcash.ui.screen.deletewallet.ResetProgressStore
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkAll
-import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -50,6 +52,7 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
@@ -62,8 +65,8 @@ import kotlin.test.assertTrue
 /**
  * Regression coverage for MOB-1836: the onboarding flag ([OnboardingState]) and the stored wallet
  * live in separate preference files and can diverge when the encrypted store is recreated after
- * provable corruption. [resolveSecretState] and [WalletRepositoryImpl.init]'s self-heal must keep
- * a wallet-less app from ever presenting [SecretState.READY].
+ * provable corruption. [resolveSecretState] and [WalletRepositoryImpl.init] keep a wallet-less app
+ * out of READY and preserve its SDK data for explicit recovery.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WalletRepositoryImplTest {
@@ -148,20 +151,21 @@ class WalletRepositoryImplTest {
     @Test
     fun `resolveSecretState combines the onboarding flag and wallet presence`() {
         assertEquals(SecretState.READY, resolveSecretState(true, OnboardingState.READY, true))
-        assertEquals(SecretState.NONE, resolveSecretState(true, OnboardingState.READY, false))
+        assertEquals(SecretState.UNAVAILABLE, resolveSecretState(true, OnboardingState.READY, false))
         assertEquals(SecretState.NONE, resolveSecretState(true, OnboardingState.NONE, false))
-        assertEquals(SecretState.NONE, resolveSecretState(true, OnboardingState.NONE, true))
-        assertEquals(SecretState.NONE, resolveSecretState(true, OnboardingState.NEEDS_WARN, true))
-        assertEquals(SecretState.NONE, resolveSecretState(true, OnboardingState.NEEDS_BACKUP, true))
+        assertEquals(SecretState.INCOMPLETE, resolveSecretState(true, OnboardingState.NONE, true))
+        assertEquals(SecretState.INCOMPLETE, resolveSecretState(true, OnboardingState.NEEDS_WARN, true))
+        assertEquals(SecretState.INCOMPLETE, resolveSecretState(true, OnboardingState.NEEDS_BACKUP, true))
+        assertEquals(SecretState.SETTING_UP, resolveSecretState(true, OnboardingState.NONE, true, true))
         assertEquals(SecretState.LOADING, resolveSecretState(false, OnboardingState.READY, true))
     }
 
     @Test
-    fun secretStateFlowResolvesNoneWhenWalletIsMissing() =
+    fun missingStoredWalletRequiresRecovery() =
         runTest {
             val (repository, _) = newRepository(onboardingState = OnboardingState.READY, initialWallet = null)
 
-            assertEquals(SecretState.NONE, repository.secretState.first { it != SecretState.LOADING })
+            assertEquals(SecretState.UNAVAILABLE, repository.secretState.first { it != SecretState.LOADING })
         }
 
     @Test
@@ -174,22 +178,22 @@ class WalletRepositoryImplTest {
         }
 
     @Test
-    fun secretStateDoesNotWaitOnTheWalletStoreWhenFlagIsNotReady() =
-        runTest {
-            val neverEmittingWalletProvider =
-                mockk<PersistableWalletProvider> {
-                    every { persistableWallet } returns MutableSharedFlow()
-                }
-
-            val (repository, _) =
-                newRepository(
-                    onboardingState = OnboardingState.NONE,
-                    initialWallet = null,
-                    persistableWalletProviderOverride = neverEmittingWalletProvider,
-                )
-
-            assertEquals(SecretState.NONE, repository.secretState.first { it != SecretState.LOADING })
+    fun incompleteOnboardingWaitsForTheWalletRecordRead() = runTest {
+        val reads = MutableStateFlow(StoredWalletAvailabilityRead(null, StoredWalletAvailability.CHECKING))
+        val walletProvider = mockk<PersistableWalletProvider> {
+            every { readGeneration } returns MutableStateFlow(0L)
+            every { availabilityRead } returns reads
         }
+        val (repository, _) = newRepository(
+            OnboardingState.NONE, null, persistableWalletProviderOverride = walletProvider,
+        )
+        backgroundScope.launch { repository.secretState.collect {} }
+        runCurrent()
+        assertEquals(SecretState.LOADING, repository.secretState.value)
+
+        reads.value = StoredWalletAvailabilityRead(null, StoredWalletAvailability.PRESENT)
+        assertEquals(SecretState.INCOMPLETE, repository.secretState.first { it != SecretState.LOADING })
+    }
 
     @Test
     fun createNewWalletStoresWalletBeforeMarkingOnboardingReady() =
@@ -217,26 +221,79 @@ class WalletRepositoryImplTest {
         }
 
     @Test
-    fun repositoryRecreationWithUnfinishedOnboardingPreservesTheStoredWallet() =
+    fun continueAfterRepositoryRecreationPreservesTheStoredWallet() =
         runTest {
             val storedWallet = fixtureWallet()
             val (repository, harness) = newRepository(OnboardingState.NONE, storedWallet)
             repository.useTestScope(testScheduler)
 
-            repository.createNewWallet()
+            assertEquals(SecretState.INCOMPLETE, repository.secretState.first { it != SecretState.LOADING })
+            repository.continueWalletSetup()
             advanceUntilIdle()
 
             val recovered = harness.walletProvider.requirePersistableWallet()
             assertTrue(recovered.seedPhrase == storedWallet.seedPhrase)
             assertEquals(storedWallet.network, recovered.network)
             assertEquals(WalletInitMode.RestoreWallet, recovered.walletInitMode)
+            io.mockk.verify(exactly = 0) { harness.contacts.quarantineUnboundLegacyFile() }
             assertEquals(listOf("wallet", "restoring=RESTORING", "onboarding=3"), harness.events)
             coVerify(exactly = 0) { PersistableWallet.new(any(), any(), any(), any()) }
             coVerify(exactly = 0) { harness.backupProvider.store(any()) }
         }
 
     @Test
-    fun restoreAfterRepositoryRecreationKeepsExistingWalletInsteadOfIncomingWallet() =
+    fun invalidOnboardingWithAStoredWalletRequiresExplicitContinue() = runTest {
+        val wallet = fixtureWallet()
+        val (repository, harness) = newRepository(
+            OnboardingState.NONE, wallet, storedOnboarding = "invalid",
+        )
+        repository.useTestScope(testScheduler)
+        assertEquals(SecretState.INCOMPLETE, repository.secretState.first { it != SecretState.LOADING })
+
+        repository.createNewWallet()
+        advanceUntilIdle()
+        assertEquals(emptyList(), harness.events)
+
+        repository.continueWalletSetup()
+        advanceUntilIdle()
+        assertEquals(wallet.seedPhrase, harness.walletProvider.requirePersistableWallet().seedPhrase)
+        assertEquals("3", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
+        coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
+    }
+
+    @Test
+    fun continueInterruptedNewSetupDoesNotMarkTheSeedBackedUp() = runTest {
+        val wallet = fixtureWallet()
+        val (repository, harness) = newRepository(OnboardingState.NONE, wallet, setupMode = WalletInitMode.NewWallet)
+        repository.useTestScope(testScheduler)
+
+        repository.continueWalletSetup()
+        advanceUntilIdle()
+
+        assertEquals(wallet.seedPhrase, harness.walletProvider.requirePersistableWallet().seedPhrase)
+        assertEquals(wallet.birthday, harness.walletProvider.requirePersistableWallet().birthday)
+        assertEquals(listOf("wallet", "restoring=INITIATING", "onboarding=3"), harness.events)
+        coVerify(exactly = 0) { harness.backupProvider.store(any()) }
+    }
+
+    @Test
+    fun continueInterruptedRestorePreservesItsBackupAcknowledgement() = runTest {
+        val wallet = fixtureWallet()
+        val (repository, harness) =
+            newRepository(OnboardingState.NONE, wallet, setupMode = WalletInitMode.RestoreWallet)
+        repository.useTestScope(testScheduler)
+
+        repository.continueWalletSetup()
+        advanceUntilIdle()
+
+        assertEquals(wallet.seedPhrase, harness.walletProvider.requirePersistableWallet().seedPhrase)
+        assertEquals(wallet.birthday, harness.walletProvider.requirePersistableWallet().birthday)
+        assertEquals(listOf("wallet", "restoring=RESTORING", "onboarding=3"), harness.events)
+        coVerify(exactly = 1) { harness.backupProvider.store(true) }
+    }
+
+    @Test
+    fun restoreAfterRepositoryRecreationRequiresExplicitContinue() =
         runTest {
             val storedWallet = fixtureWallet()
             val (repository, harness) = newRepository(OnboardingState.NONE, storedWallet)
@@ -252,6 +309,10 @@ class WalletRepositoryImplTest {
             val recovered = harness.walletProvider.requirePersistableWallet()
             assertTrue(recovered.seedPhrase == storedWallet.seedPhrase)
             assertEquals(ZcashNetwork.Testnet, recovered.network)
+            assertEquals(emptyList(), harness.events)
+            repository.continueWalletSetup()
+            advanceUntilIdle()
+            assertEquals(listOf("wallet", "restoring=RESTORING", "onboarding=3"), harness.events)
             coVerify(exactly = 0) { harness.backupProvider.store(any()) }
             coVerify(exactly = 0) { PersistableWallet.new(any(), any(), any(), any()) }
         }
@@ -263,12 +324,12 @@ class WalletRepositoryImplTest {
             val (repository, harness) = newRepository(OnboardingState.NONE, storedWallet)
             repository.useTestScope(testScheduler)
             coEvery { harness.restoringProvider.store(any()) } throws IllegalStateException("test failure")
-            repository.createNewWallet()
+            repository.continueWalletSetup()
             advanceUntilIdle()
             assertEquals(WalletInitializationState.FAILED, repository.walletInitialization.value)
 
             coEvery { harness.restoringProvider.store(any()) } returns Unit
-            repository.restoreFixture()
+            repository.continueWalletSetup()
             advanceUntilIdle()
             assertTrue(harness.walletProvider.requirePersistableWallet().seedPhrase == storedWallet.seedPhrase)
             assertEquals(WalletInitializationState.IDLE, repository.walletInitialization.value)
@@ -327,7 +388,7 @@ class WalletRepositoryImplTest {
             advanceUntilIdle()
 
             assertEquals(WalletInitializationState.FAILED, repository.walletInitialization.value)
-            assertEquals(SecretState.NONE, repository.secretState.first { it != SecretState.LOADING })
+            assertEquals(SecretState.SETTING_UP, repository.secretState.first { it != SecretState.LOADING })
             assertEquals("0", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
             coVerify(exactly = 0) { harness.restoringProvider.store(any()) }
             val accepted = walletProvider.requirePersistableWallet()
@@ -465,31 +526,19 @@ class WalletRepositoryImplTest {
         }
 
     @Test
-    fun pendingCreationWaitsForStartupRecoveryWithoutQueueingDuplicates() =
-        runTest {
-            val recoveryStarted = CompletableDeferred<Unit>()
-            val finishRecovery = CompletableDeferred<Unit>()
-            val (repository, harness) = newRepository(OnboardingState.READY, null)
-            coEvery { harness.recoveryProvider.ensureReadable() } coAnswers {
-                recoveryStarted.complete(Unit)
-                finishRecovery.await()
-            }
-            repository.useTestScope(testScheduler)
-            repository.init()
-            runCurrent()
-            recoveryStarted.await()
+    fun incompleteRecoveryPreventsReplacementWhenThePriorWalletIsMissing() = runTest {
+        val (repository, harness) = newRepository(OnboardingState.READY, null)
+        repository.useTestScope(testScheduler)
+        repository.init()
+        repeat(3) { repository.createNewWallet() }
+        advanceUntilIdle()
 
-            repeat(3) { repository.createNewWallet() }
-            runCurrent()
-            assertEquals(WalletInitializationState.RUNNING, repository.walletInitialization.value)
-            assertEquals(0, harness.events.count { it == "wallet" })
-
-            finishRecovery.complete(Unit)
-            advanceUntilIdle()
-            assertEquals(
-                listOf("onboarding=0", "erase", "wallet", "restoring=INITIATING", "onboarding=3"), harness.events
-            )
-        }
+        assertEquals(WalletInitializationState.FAILED, repository.walletInitialization.value)
+        assertEquals(SecretState.UNAVAILABLE, repository.secretState.first { it != SecretState.LOADING })
+        assertEquals(emptyList(), harness.events)
+        coVerify(exactly = 0) { PersistableWallet.new(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
+    }
 
     private fun WalletRepositoryImpl.restoreFixture() =
         restoreWallet(
@@ -499,7 +548,7 @@ class WalletRepositoryImplTest {
         )
 
     @Test
-    fun initResetsOnboardingAndErasesSdkDataWhenWalletIsMissing() =
+    fun initPreservesOnboardingAndSdkDataWhenTheWalletRecordIsMissing() =
         runTest {
             val (repository, harness) = newRepository(onboardingState = OnboardingState.READY, initialWallet = null)
             repository.useTestScope(testScheduler)
@@ -507,7 +556,9 @@ class WalletRepositoryImplTest {
             repository.init()
             advanceUntilIdle()
 
-            assertEquals(listOf("onboarding=0", "sdkRepair", "erase"), harness.events)
+            assertEquals("3", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
+            assertEquals(emptyList(), harness.events)
+            coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
         }
 
     @Test
@@ -538,7 +589,7 @@ class WalletRepositoryImplTest {
         }
 
     @Test
-    fun initSkipsEraseWhenAWalletIsStoredWhileSelfHealing() =
+    fun initPreservesAnAccountDuringRecordPublication() =
         runTest {
             val (repository, harness) =
                 newRepository(
@@ -552,23 +603,20 @@ class WalletRepositoryImplTest {
             repository.init()
             advanceUntilIdle()
 
-            assertEquals(listOf("onboarding=0", "sdkRepair"), harness.events)
+            assertEquals("3", harness.fakePrefs.getString(StandardPreferenceKeys.ONBOARDING_STATE.key))
+            assertEquals(emptyList(), harness.events)
             coVerify(exactly = 0) { Synchronizer.erase(any(), any(), any()) }
         }
 
-    /**
-     * The fail-safe hinge of the whole self-heal: "no wallet" must only ever mean "the store said
-     * there is no wallet", never "reading the store failed". Nothing in
-     * `PersistableWalletProviderImpl.getPersistableWallet` catches, so a read failure propagates
-     * out of [WalletRepositoryImpl.init] today — this pins that against a future well-meaning
-     * `runCatching` turning an unreadable store into a reset to onboarding and an erase.
-     */
     @Test
     fun initNeitherResetsOnboardingNorErasesWhenTheWalletReadFails() =
         runTest {
             val failingWalletProvider =
                 mockk<PersistableWalletProvider> {
+                    every { readGeneration } returns MutableStateFlow(0L)
                     every { persistableWallet } returns MutableSharedFlow()
+                    every { availabilityRead } returns
+                        flowOf(StoredWalletAvailabilityRead(null, StoredWalletAvailability.UNAVAILABLE))
                 }
             coEvery { failingWalletProvider.getPersistableWallet() } throws
                 IllegalStateException("encrypted preferences unreadable")
@@ -590,28 +638,6 @@ class WalletRepositoryImplTest {
         }
 
     /**
-     * "The erase failed and we carried on anyway" is the half-reset state MOB-1836 was reported
-     * for, so it has to reach crash reporting rather than only a log line on the user's device.
-     */
-    @Test
-    fun initReportsAFailedEraseToCrashReporting() =
-        runTest {
-            mockkObject(GlobalCrashReporter)
-            every { GlobalCrashReporter.reportCaughtException(any()) } returns Unit
-
-            val (repository, harness) = newRepository(onboardingState = OnboardingState.READY, initialWallet = null)
-            val eraseFailure = RuntimeException("erasing the SDK databases failed")
-            coEvery { Synchronizer.erase(any(), any(), any()) } throws eraseFailure
-            repository.useTestScope(testScheduler)
-
-            repository.init()
-            advanceUntilIdle()
-
-            assertEquals(listOf("onboarding=0", "sdkRepair"), harness.events)
-            verify(exactly = 1) { GlobalCrashReporter.reportCaughtException(eraseFailure) }
-        }
-
-    /**
      * Replaces the repository's production scope with one driven by the test's scheduler, and
      * registers both for cancellation in [tearDown] so no test leaves a live scope behind.
      */
@@ -624,6 +650,8 @@ class WalletRepositoryImplTest {
         initialWallet: PersistableWallet?,
         persistableWalletProviderOverride: PersistableWalletProvider? = null,
         engines: MutableStateFlow<Synchronizer?> = MutableStateFlow(null),
+        setupMode: WalletInitMode? = null,
+        storedOnboarding: String = onboardingState.toNumber().toString(),
     ): Pair<WalletRepositoryImpl, TestHarness> {
         val events = mutableListOf<String>()
 
@@ -637,7 +665,12 @@ class WalletRepositoryImplTest {
                 every { configurationFlow } returns MutableStateFlow<Configuration?>(mockk())
             }
 
-        val application = mockk<Application>(relaxed = true)
+        val sdkFixtureRoot = File("synthetic-sdk-fixture")
+        val application = mockk<Application>(relaxed = true) {
+            every { noBackupFilesDir } returns sdkFixtureRoot
+            every { dataDir } returns sdkFixtureRoot
+            every { getDatabasePath(any()) } answers { File(sdkFixtureRoot, firstArg<String>()) }
+        }
 
         val lightWalletEndpointProvider =
             mockk<LightWalletEndpointProvider> {
@@ -647,7 +680,7 @@ class WalletRepositoryImplTest {
             }
 
         val persistableWalletProvider =
-            persistableWalletProviderOverride ?: FakePersistableWalletProvider(initialWallet, events)
+            persistableWalletProviderOverride ?: FakePersistableWalletProvider(initialWallet, events, setupMode)
 
         val synchronizerProvider =
             mockk<SynchronizerProvider>(relaxed = true) {
@@ -655,6 +688,7 @@ class WalletRepositoryImplTest {
             }
 
         val fakePrefs = RecordingPreferenceProvider(events)
+        fakePrefs.seed(StandardPreferenceKeys.ONBOARDING_STATE.key, storedOnboarding)
         val standardPreferenceProvider = mockk<StandardPreferenceProvider>()
         coEvery { standardPreferenceProvider() } returns fakePrefs
 
@@ -671,8 +705,8 @@ class WalletRepositoryImplTest {
                 every { observe() } returns flowOf(null)
             }
 
-        val sdkEncryptedPreferenceRecoveryProvider = mockk<SdkEncryptedPreferenceRecoveryProvider>()
-        coEvery { sdkEncryptedPreferenceRecoveryProvider.ensureReadable() } coAnswers { events += "sdkRepair" }
+        val resetProgress = ResetProgressStore(application, directorySync = {})
+        val contacts = mockk<AddressBookStorageProvider>(relaxed = true)
 
         val repository =
             WalletRepositoryImpl(
@@ -686,17 +720,17 @@ class WalletRepositoryImplTest {
                 walletRestoringStateProvider = walletRestoringStateProvider,
                 walletBackupFlagStorageProvider = walletBackupFlagStorageProvider,
                 isIronwoodAnnouncementShownStorageProvider = isIronwoodAnnouncementShownStorageProvider,
-                sdkEncryptedPreferenceRecoveryProvider = sdkEncryptedPreferenceRecoveryProvider,
+                resetProgressStore = resetProgress,
+                walletWriteAccess = WalletWriteAccess(resetProgress),
+                addressBookStorageProvider = contacts,
             )
-
-        fakePrefs.seed(StandardPreferenceKeys.ONBOARDING_STATE.key, onboardingState.toNumber().toString())
 
         scopes += repository.scope
         scopes += repository.sharingScope
 
         return repository to TestHarness(
             events, fakePrefs, persistableWalletProvider, walletRestoringStateProvider,
-            sdkEncryptedPreferenceRecoveryProvider, walletBackupFlagStorageProvider
+            walletBackupFlagStorageProvider, contacts,
         )
     }
 
@@ -705,8 +739,8 @@ class WalletRepositoryImplTest {
         val fakePrefs: RecordingPreferenceProvider,
         val walletProvider: PersistableWalletProvider,
         val restoringProvider: WalletRestoringStateProvider,
-        val recoveryProvider: SdkEncryptedPreferenceRecoveryProvider,
         val backupProvider: WalletBackupFlagStorageProvider,
+        val contacts: AddressBookStorageProvider,
     )
 }
 
@@ -718,10 +752,13 @@ class WalletRepositoryImplTest {
  */
 private class FakePersistableWalletProvider(
     initial: PersistableWallet?,
-    private val events: MutableList<String>
+    private val events: MutableList<String>,
+    private val setupMode: WalletInitMode?,
 ) : PersistableWalletProvider {
     private val walletFlow = MutableStateFlow(initial)
     var failWrites = false
+
+    override suspend fun getSetupMode() = setupMode
 
     override val persistableWallet: Flow<PersistableWallet?> = walletFlow
 
@@ -739,8 +776,7 @@ private class FakePersistableWalletProvider(
 
 /**
  * Reports no wallet on the first read and a stored wallet on every read after it, which is the
- * shape of the self-heal race: [WalletRepositoryImpl.init] sees an empty encrypted store, and by
- * the time the erase would run a wallet has been stored under it. The erase must not happen.
+ * shape of a wallet record published while startup is reading. Startup must preserve the SDK.
  */
 private class WalletStoredAfterFirstReadProvider(
     private val storedLater: PersistableWallet

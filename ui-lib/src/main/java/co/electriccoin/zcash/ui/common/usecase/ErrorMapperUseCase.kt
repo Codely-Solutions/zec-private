@@ -56,6 +56,7 @@ class ErrorMapperUseCase(
         secondaryStyle: ButtonStyle? = null,
         isSupportFirst: Boolean = false,
         @DrawableRes icon: Int? = null,
+        blankSupportAllowed: (() -> Boolean)? = null,
     ): LceError.BottomSheet {
         val unsupported = (error.cause as? AccountOperationUnsupportedException)?.kind?.errorCopy(viewOnlyContent)
         val isMigrationPaused = error.cause.isMigrationPausedUntilNetworkUpgrade()
@@ -103,6 +104,7 @@ class ErrorMapperUseCase(
             secondaryStyle = secondaryStyle,
             isSupportFirst = isSupportFirst,
             icon = icon,
+            blankSupportAllowed = blankSupportAllowed,
         )
     }
 
@@ -114,6 +116,7 @@ class ErrorMapperUseCase(
         secondaryStyle: ButtonStyle?,
         isSupportFirst: Boolean,
         @DrawableRes icon: Int?,
+        blankSupportAllowed: (() -> Boolean)?,
     ) = LceError.BottomSheet(
         ZashiConfirmationState.error(
             title = title,
@@ -126,8 +129,11 @@ class ErrorMapperUseCase(
             onBack = error.dismiss,
             onSecondary = {
                 error.dismiss()
-                scope.launch {
-                    sendEmail(error.cause as? Exception ?: Exception(error.cause.message, error.cause))
+                when {
+                    blankSupportAllowed != null -> sendEmail.sendBlankSupport(blankSupportAllowed)
+                    else -> scope.launch {
+                        sendEmail(error.cause as? Exception ?: Exception(error.cause.message, error.cause))
+                    }
                 }
             },
         )

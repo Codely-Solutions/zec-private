@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.AddressBookKeyStorageProvider
 import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
 import co.electriccoin.zcash.ui.common.provider.PersistableWalletProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.serialization.addressbook.AddressBookKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +19,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
@@ -25,7 +27,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.shareIn
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.seconds
@@ -39,7 +40,7 @@ interface AddressBookRepository {
      * @throws GiftCardContactNotAllowedException when [address] is, or may contain, a gift card link or key; nothing
      * is saved then
      */
-    fun saveContact(
+    suspend fun saveContact(
         name: String,
         address: String,
         chain: String?,
@@ -51,18 +52,20 @@ interface AddressBookRepository {
      * @throws GiftCardContactNotAllowedException when [address] is, or may contain, a gift card link or key; nothing
      * is saved then
      */
-    fun updateContact(
+    suspend fun updateContact(
         contact: EnhancedABContact,
         name: String,
         address: String,
         chain: String?,
     )
 
-    fun deleteContact(contact: EnhancedABContact)
+    suspend fun deleteContact(contact: EnhancedABContact)
 
     fun observeContactByAddress(address: String): Flow<EnhancedABContact?>
 
-    fun delete()
+    suspend fun quarantineUnboundLegacyContacts()
+
+    suspend fun delete()
 }
 
 /**
@@ -93,7 +96,8 @@ class AddressBookRepositoryImpl(
     private val addressBookKeyStorageProvider: AddressBookKeyStorageProvider,
     private val accountDataSource: AccountDataSource,
     private val persistableWalletProvider: PersistableWalletProvider,
-    private val blockchainProvider: BlockchainProvider
+    private val blockchainProvider: BlockchainProvider,
+    private val walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 ) : AddressBookRepository {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
@@ -105,9 +109,14 @@ class AddressBookRepositoryImpl(
         accountDataSource
             .zashiAccount
             .distinctUntilChangedBy { it?.sdkAccount?.accountUuid }
-            .map { getAddressBookKey(it ?: return@map null) }
+            .combine(walletWriteAccess.version) { account, _ -> account }
+            .map { account ->
+                val token = walletWriteAccess.token()
+                val key = getAddressBookKey(account ?: return@map null, token)
+                walletWriteAccess.write(token) { addressBookDataSource.observe(key) }
+            }
             .distinctUntilChanged()
-            .flatMapLatest { if (it == null) flowOf(null) else addressBookDataSource.observe(it) }
+            .flatMapLatest { it ?: flowOf(null) }
             .retryWhen { _, attempt ->
                 delay(attempt.coerceAtMost(3).seconds)
                 true
@@ -128,7 +137,7 @@ class AddressBookRepositoryImpl(
                 }
             }.distinctUntilChanged()
 
-    override fun saveContact(
+    override suspend fun saveContact(
         name: String,
         address: String,
         chain: String?,
@@ -145,7 +154,7 @@ class AddressBookRepositoryImpl(
         }
     }
 
-    override fun updateContact(
+    override suspend fun updateContact(
         contact: EnhancedABContact,
         name: String,
         address: String,
@@ -163,7 +172,7 @@ class AddressBookRepositoryImpl(
         }
     }
 
-    override fun deleteContact(contact: EnhancedABContact) =
+    override suspend fun deleteContact(contact: EnhancedABContact) =
         updateAB {
             addressBookDataSource.deleteContact(
                 addressBookContact = contact.contact,
@@ -178,37 +187,28 @@ class AddressBookRepositoryImpl(
                 it.find { contact -> contact.address == address }
             }.distinctUntilChanged()
 
-    @Suppress("TooGenericExceptionCaught")
-    override fun delete() {
-        scope.launch {
-            mutex.withLock {
-                try {
-                    val account = accountDataSource.getZashiAccount()
-                    val key = getAddressBookKey(account)
-                    addressBookDataSource.delete(key)
-                } catch (e: Exception) {
-                    Twig.error(e) { "Unable to delete Address Book" }
-                }
-            }
+    override suspend fun delete() {
+        mutex.withLock {
+            addressBookDataSource.deleteAll()
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
-    private fun updateAB(block: suspend (AddressBookKey) -> Unit) {
-        scope.launch {
-            mutex.withLock {
-                try {
-                    val selectedAccount = accountDataSource.getZashiAccount()
-                    val key = getAddressBookKey(selectedAccount)
-                    block(key)
-                } catch (e: Exception) {
-                    Twig.error(e) { "Unable to update Address Book" }
-                }
-            }
+    override suspend fun quarantineUnboundLegacyContacts() = mutex.withLock {
+        addressBookDataSource.quarantineUnboundLegacyContacts()
+    }
+
+    private suspend fun updateAB(block: suspend (AddressBookKey) -> Unit) {
+        val token = walletWriteAccess.token()
+        val selectedAccount = accountDataSource.getZashiAccount()
+        val key = getAddressBookKey(selectedAccount, token)
+        mutex.withLock {
+            checkNotNull(walletWriteAccess.write(token) {
+                block(key)
+            }) { "Wallet changed before the contact could be saved" }
         }
     }
 
-    private suspend fun getAddressBookKey(zashiAccount: ZodlAccount): AddressBookKey {
+    private suspend fun getAddressBookKey(zashiAccount: ZodlAccount, token: Long): AddressBookKey {
         val key = addressBookKeyStorageProvider.getAddressBookKey()
 
         return if (key != null) {
@@ -221,7 +221,9 @@ class AddressBookRepositoryImpl(
                     network = persistableWallet.network,
                     account = zashiAccount
                 )
-            addressBookKeyStorageProvider.storeAddressBookKey(newKey)
+            checkNotNull(walletWriteAccess.write(token) {
+                addressBookKeyStorageProvider.storeAddressBookKey(newKey)
+            }) { "Wallet changed before its contact key could be saved" }
             newKey
         }
     }

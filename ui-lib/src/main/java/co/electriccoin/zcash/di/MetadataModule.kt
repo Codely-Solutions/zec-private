@@ -25,14 +25,15 @@ val metadataModule =
         singleOf(::MetadataSerializer)
         singleOf(::MetadataEncryptorImpl) bind MetadataEncryptor::class
         factoryOf(::MetadataKeyStorageProviderImpl) bind MetadataKeyStorageProvider::class
-        factory { MetadataStorageProviderImpl(context = get()) } bind MetadataStorageProvider::class
+        factory<MetadataStorageProvider> { MetadataStorageProviderImpl(context = get(), directorySync = get()) }
         factoryOf(::OsDirectorySync) bind DirectorySync::class
         factoryOf(::MetadataProviderImpl) bind MetadataProvider::class
         single {
             MetadataDataSourceImpl(
                 metadataStorageProvider = get(),
                 metadataProvider = get(),
-                simpleSwapAssetProvider = get()
+                simpleSwapAssetProvider = get(),
+                walletWriteAccess = get(),
             )
         } bind MetadataDataSource::class
         singleOf(::MetadataRepositoryImpl) bind MetadataRepository::class
