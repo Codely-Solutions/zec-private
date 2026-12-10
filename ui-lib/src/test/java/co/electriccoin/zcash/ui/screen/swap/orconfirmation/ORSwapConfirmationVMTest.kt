@@ -175,6 +175,39 @@ class ORSwapConfirmationVMTest {
     }
 
     @Test
+    fun depositCopyAndShareStayWithTheVisitThatDisplayedThem() = runTest(dispatcher) {
+        val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val share = mockk<ShareQRUseCase>(relaxed = true)
+        val entry = ActiveNavigationEntry("deposit", "Deposit")
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val router = mockk<NavigationRouter> { every { activeEntry } returns active }
+        val vm = startedVm(copyToClipboard = copy, shareQR = share, router = router, sourceEntryId = entry.id)
+        val original = requireNotNull(vm.state.value)
+
+        active.value = ActiveNavigationEntry("help", "Deposit help")
+        runCurrent()
+        active.value = entry.copy(routeActivation = 2, foregroundActivation = 2)
+        runCurrent()
+        original.copyButton.onClick()
+        original.onAmountClick()
+        original.shareButton.onClick()
+        runCurrent()
+
+        verify(exactly = 0) { copy(any<String>()) }
+        coVerify(exactly = 0) { share(DEPOSIT_ADDRESS, any(), any(), "swap_deposit_address_", null, any()) }
+
+        val rendered = requireNotNull(vm.state.value)
+        rendered.copyButton.onClick()
+        rendered.onAmountClick()
+        rendered.shareButton.onClick()
+        runCurrent()
+
+        verify(exactly = 1) { copy(DEPOSIT_ADDRESS) }
+        verify(exactly = 1) { copy(AMOUNT_IN.toPlainString()) }
+        coVerify(exactly = 1) { share(DEPOSIT_ADDRESS, any(), any(), "swap_deposit_address_", null, any()) }
+    }
+
+    @Test
     fun depositInstructionsKeepTheExactAmountWhenQuoteFiatIsUnavailable() = runTest(dispatcher) {
         val quote = depositQuote(Instant.parse("2100-01-01T00:00:00Z"), amountInUsd = BigDecimal.ZERO)
         val quotes = MutableStateFlow<SwapQuoteData?>(SwapQuoteData.Success(quote))
@@ -287,7 +320,7 @@ class ORSwapConfirmationVMTest {
     }
 
     @Test
-    fun aStagedDepositQrRequiresTheSameUnexpiredQuote() = runTest(dispatcher) {
+    fun aStagedDepositQrRequiresTheSameVisitAndUnexpiredQuote() = runTest(dispatcher) {
         StageChange.entries.forEach { assertStagedShare(it) }
     }
 
@@ -305,6 +338,9 @@ class ORSwapConfirmationVMTest {
         val deadline = Instant.parse("2100-01-01T00:00:00Z")
         val clock = AtomicReference(deadline - 1.milliseconds)
         val access = AppAccessSession().apply { unlock() }
+        val entry = ActiveNavigationEntry("deposit", "Deposit")
+        val active = MutableStateFlow<ActiveNavigationEntry?>(entry)
+        val router = mockk<NavigationRouter> { every { activeEntry } returns active }
         val shared = CompletableDeferred<Boolean>()
         val bitmap = mockk<Bitmap> {
             every { compress(any(), any(), any()) } answers {
@@ -316,6 +352,10 @@ class ORSwapConfirmationVMTest {
                     StageChange.RELOCK -> {
                         access.lock()
                         access.unlock()
+                    }
+                    StageChange.RETURN -> {
+                        active.value = ActiveNavigationEntry("help", "Deposit help")
+                        active.value = entry.copy(routeActivation = 2, foregroundActivation = 2)
                     }
                     StageChange.NONE -> Unit
                 }
@@ -346,6 +386,7 @@ class ORSwapConfirmationVMTest {
             }
             val vm = startedVm(
                 shareQR = share, quotes = quotes, deadline = deadline, clock = stagingClock, access = access,
+                router = router, sourceEntryId = entry.id,
             )
             requireNotNull(vm.state.value).shareButton.onClick()
 
@@ -402,7 +443,7 @@ class ORSwapConfirmationVMTest {
         return vm
     }
 
-    private enum class StageChange { CLEAR, REPLACE, EXPIRE, RELOCK, NONE }
+    private enum class StageChange { CLEAR, REPLACE, EXPIRE, RELOCK, RETURN, NONE }
 
     private fun trackingStorage(vararg results: Boolean) = mockk<MetadataRepository> {
         coEvery { getSwapMetadata(any(), any()) } returns null

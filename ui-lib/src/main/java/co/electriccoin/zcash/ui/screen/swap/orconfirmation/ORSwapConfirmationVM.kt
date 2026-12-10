@@ -8,8 +8,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.isAtEntry
-import co.electriccoin.zcash.ui.isForegroundAtEntry
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.forwardFrom
@@ -39,6 +38,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -46,7 +46,6 @@ import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.transformLatest
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -72,6 +71,7 @@ class ORSwapConfirmationVM(
     val dialogState = _dialogState.asStateFlow()
 
     private val retryTracking = MutableStateFlow(0)
+    private val visits = if (sourceEntryId == null) flowOf(null) else navigationRouter.activeEntry
     private val _saving = MutableStateFlow(
         (swapRepository.quote.value as? SwapQuoteData.Success)?.let(::isCurrent) == true
     )
@@ -112,14 +112,14 @@ class ORSwapConfirmationVM(
                 }
             }) { acknowledgement, _ -> acknowledgement }
             .combine(appAccessSession.grant, ::Pair)
-            .map { (acknowledgement, grant) ->
-                val publication = acknowledgement?.publication ?: return@map null
-                if (!isCurrent(publication)) return@map null
+            .combine(visits) { (acknowledgement, grant), origin ->
+                val publication = acknowledgement?.publication ?: return@combine null
+                if (!isCurrent(publication)) return@combine null
                 val quote = publication.quote
                 val fundingEnabled = canFund(publication)
-                val canCopy = {
-                    navigationRouter.isForegroundAtEntry(sourceEntryId) &&
-                        appAccessSession.permits(grant) && canFund(publication)
+                val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId, origin)
+                val ownsFundingAction = {
+                    ownsVisit?.invoke() == true && appAccessSession.permits(grant) && canFund(publication)
                 }
                 ORSwapConfirmationState(
                     fundingEnabled = fundingEnabled,
@@ -140,7 +140,7 @@ class ORSwapConfirmationVM(
                     amount = stringResByNumber(quote.amountInFormatted),
                     amountFiat = quoteFiatAmount(quote.amountInUsd),
                     onAmountClick = {
-                        if (canCopy()) copyToClipboard(quote.amountInFormatted.toPlainString())
+                        if (ownsFundingAction()) copyToClipboard(quote.amountInFormatted.toPlainString())
                     },
                     qr = quote.depositAddress.address,
                     address = stringResByAddress(quote.depositAddress.address),
@@ -148,13 +148,13 @@ class ORSwapConfirmationVM(
                         BigIconButtonState(
                             text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
                             icon = R.drawable.ic_copy,
-                            onClick = { if (canCopy()) copyToClipboard(quote.depositAddress.address) }
+                            onClick = { if (ownsFundingAction()) copyToClipboard(quote.depositAddress.address) }
                         ),
                     shareButton =
                         BigIconButtonState(
                             text = stringRes(co.electriccoin.zcash.ui.design.R.string.swapToZec_shareQR),
                             icon = R.drawable.ic_qr_code_other,
-                            onClick = { onShareClick(publication, grant) }
+                            onClick = { onShareClick(publication, ownsFundingAction) }
                         ),
                     footer =
                         styledStringResource(
@@ -260,11 +260,8 @@ class ORSwapConfirmationVM(
 
     private fun onShareClick(
         publication: SwapQuoteData.Success,
-        grant: AppAccessSession.Grant?,
+        isAllowed: () -> Boolean,
     ) = viewModelScope.launch {
-        val isAllowed = {
-            navigationRouter.isAtEntry(sourceEntryId) && appAccessSession.permits(grant) && canFund(publication)
-        }
         if (!isAllowed()) return@launch
         val quote = publication.quote
         shareQR(
@@ -279,9 +276,7 @@ class ORSwapConfirmationVM(
                 ),
             sharePickerText = stringRes("Swap Deposit Address"),
             filenamePrefix = "swap_deposit_address_",
-            isAllowed = {
-                navigationRouter.isForegroundAtEntry(sourceEntryId) && isAllowed()
-            },
+            isAllowed = isAllowed,
         )
     }
 }
