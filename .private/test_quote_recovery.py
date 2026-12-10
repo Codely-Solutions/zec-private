@@ -1835,6 +1835,7 @@ class QuoteRecoveryTests(unittest.TestCase):
         cases = (
             ('unchanged funded evidence', {'hosted_core': 'skipped'}, funded, None),
             ('no first wallet group', {}, funded, None),
+            ('no original unsigned upload proof', {}, funded, 'replacement for an original APK build'),
             ('new funded evidence after an absent group', {}, {'core': {'run': 9}},
              'retain the original funded evidence'),
             ('missing successful upload', {}, funded, 'one successful upload'),
@@ -1844,6 +1845,9 @@ class QuoteRecoveryTests(unittest.TestCase):
         for label, initial_states, current, error in cases:
             original = self.recovery_run(7, OLD, dict(BUILD_JOBS, unsigned='cancelled', **initial_states),
                                         (), conclusion='cancelled')
+            if label != 'no original unsigned upload proof':
+                unsigned = next(job for job in original[1] if job['name'] == 'build / unsigned')
+                unsigned['steps'] = [dict(name='Run actions/upload-artifact@fixture', conclusion='skipped')]
             later = self.rerun(original, dict(BUILD_JOBS, publish='skipped', **{
                 QUOTE: 'success', RESERVE: 'skipped', WALLET: 'skipped',
             }))

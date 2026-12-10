@@ -635,7 +635,7 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
         for record in builds.values():
             history.require_successful_upload(*record)
         prior_funded = select(source, original, metadata, root=root)
-        if initial['conclusion'] == 'cancelled' and (prior_funded is None or publisher == 'cancelled'):
+        if initial['conclusion'] == 'cancelled':
             require_cancelled_build_replacement(
                 history, ((ARTIFACT_JOBS[ARTIFACTS[key]], record) for key, record in builds.items()),
             )
