@@ -89879,7 +89879,7 @@ index 6b8fdedf6..b672fae2a 100644
 -                    enabled = state.request.amountState.isValid == true,
 +                    enabled = state.canContinue,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
-index d088550af..f72cdcb94 100644
+index d088550af..26a5e0653 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVM.kt
 @@ -5,0 +6 @@ import androidx.lifecycle.viewModelScope
@@ -89945,15 +89945,15 @@ index d088550af..f72cdcb94 100644
 +            val addressType = ReceiveAddressType.fromOrdinal(addressTypeOrdinal)
 +            val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId, visit)
 +            if (account == null || !appAccessSession.permits(grant) || !walletWriteAccess.permits(token)) {
-+                return@combine loadingState(ownsVisit)
++                return@combine loadingState(ownsVisit, currentStep)
 +            }
 +            val savedRecipient = currentStep.recipient
 +            if (savedRecipient != null && !savedRecipient.isCurrent()) {
 +                step.compareAndSet(currentStep, Step(RequestStage.AMOUNT))
-+                return@combine loadingState(ownsVisit)
++                return@combine loadingState(ownsVisit, currentStep)
 +            }
 +            val walletAddress = savedRecipient?.address ?: account.fromReceiveAddressType(addressType)
-+                ?: return@combine loadingState(ownsVisit)
++                ?: return@combine loadingState(ownsVisit, currentStep)
 +            val recipient = savedRecipient ?: Recipient(walletAddress, account.sdkAccount.accountUuid, token)
 +            val ownsStep = {
 +                ownsVisit?.invoke() == true && appAccessSession.permits(grant) && step.value === currentStep
@@ -89967,16 +89967,26 @@ index d088550af..f72cdcb94 100644
 +            }
 +
 +            when (currentStep.stage) {
-@@ -103,0 +149,3 @@ class RequestVM(
+@@ -103,0 +149,13 @@ class RequestVM(
 +                    val amount = draft.amountState
 +                    val rate = displayRate(amount, exchangeRate)
++                    val boundRate =
++                        (rate as? ExchangeRateState.Data)?.let { data ->
++                            data.copy(
++                                onRefresh = {
++                                    if (permitsEdit() && exchangeRateRepository.state.value === exchangeRate) {
++                                        data.onRefresh()
++                                    }
++                                }
++                            )
++                        } ?: rate
 +                    val zecAmount = amount.validZecAmount(resolveExchangeRateValue(rate))
-@@ -105,2 +153,2 @@ class RequestVM(
+@@ -105,2 +163,2 @@ class RequestVM(
 -                        request = request,
 -                        exchangeRateState = exchangeRateUsd,
 +                        request = draft,
-+                        exchangeRateState = rate,
-@@ -108,4 +156,14 @@ class RequestVM(
++                        exchangeRateState = boundRate,
+@@ -108,4 +166,14 @@ class RequestVM(
 -                        onAmount = { onAmount(resolveExchangeRateValue(exchangeRateUsd), it) },
 -                        onSwitch = { onSwitch(resolveExchangeRateValue(exchangeRateUsd), it) },
 -                        onBack = { onBack() },
@@ -89995,7 +90005,7 @@ index d088550af..f72cdcb94 100644
 +                            onNextClick(recipient, zip321BuildUriUseCase, amount, zecAmount)
 +                        }
 +                    }
-@@ -123,4 +181,8 @@ class RequestVM(
+@@ -123,4 +191,8 @@ class RequestVM(
 -                        request = request,
 -                        onMemo = { onMemo(it) },
 -                        onDone = { onMemoDone(walletAddress.address, zip321BuildUriUseCase) },
@@ -90008,37 +90018,37 @@ index d088550af..f72cdcb94 100644
 +                            }
 +                        },
 +                        onBack = { onBack(currentStep, ownsStep) },
-@@ -140 +202 @@ class RequestVM(
+@@ -140 +212 @@ class RequestVM(
 -                        request = request,
 +                        request = draft,
-@@ -141,0 +204,5 @@ class RequestVM(
+@@ -141,0 +214,5 @@ class RequestVM(
 +                            val permitted = {
 +                                permitsEdit() && uri.isNotBlank() &&
 +                                    request.value.qrCodeState === draft.qrCodeState &&
 +                                    uri == draft.qrCodeState.requestUri
 +                            }
-@@ -142,0 +210 @@ class RequestVM(
+@@ -142,0 +220 @@ class RequestVM(
 +                                if (!permitted()) return@launch
-@@ -154 +222,2 @@ class RequestVM(
+@@ -154 +232,2 @@ class RequestVM(
 -                                        }
 +                                        },
 +                                    isAllowed = permitted,
-@@ -158,2 +227,2 @@ class RequestVM(
+@@ -158,2 +237,2 @@ class RequestVM(
 -                        onBack = ::onBack,
 -                        onClose = ::onClose,
 +                        onBack = { onBack(currentStep, ownsStep) },
 +                        onClose = { leave(ownsStep) { step.value = Step(RequestStage.AMOUNT) } },
-@@ -167 +236 @@ class RequestVM(
+@@ -167 +246 @@ class RequestVM(
 -            initialValue = RequestState.Loading
-+            initialValue = loadingState(navigationRouter.captureForegroundAction(sourceEntryId))
-@@ -171 +240 @@ class RequestVM(
++            initialValue = loadingState(navigationRouter.captureForegroundAction(sourceEntryId), step.value)
+@@ -171 +250 @@ class RequestVM(
 -        walletAddress: WalletAddress,
 +        recipient: Recipient,
-@@ -173 +242,2 @@ class RequestVM(
+@@ -173 +252,2 @@ class RequestVM(
 -        exchangeRateUsd: ExchangeRateState
 +        displayedAmount: AmountState,
 +        displayedZecAmount: BigDecimal?,
-@@ -175 +245,8 @@ class RequestVM(
+@@ -175 +255,8 @@ class RequestVM(
 -        when (walletAddress) {
 +        val amount = request.value.amountState
 +        val represented = displayedZecAmount ?: return
@@ -90048,16 +90058,16 @@ index d088550af..f72cdcb94 100644
 +            RequestCurrency.FIAT -> represented.formatRequestZec(application)
 +        }
 +        when (recipient.address) {
-@@ -178 +255 @@ class RequestVM(
+@@ -178 +265 @@ class RequestVM(
 -                    walletAddress.address,
 +                    recipient,
-@@ -180 +257 @@ class RequestVM(
+@@ -180 +267 @@ class RequestVM(
 -                    resolveExchangeRateValue(exchangeRateUsd)
 +                    zecAmount
-@@ -185 +262 @@ class RequestVM(
+@@ -185 +272 @@ class RequestVM(
 -                onAmountDone(resolveExchangeRateValue(exchangeRateUsd))
 +                onAmountDone(zecAmount)
-@@ -194,10 +271,2 @@ class RequestVM(
+@@ -194,10 +281,2 @@ class RequestVM(
 -    private fun resolveExchangeRateValue(exchangeRateUsd: ExchangeRateState): FiatCurrencyConversion? =
 -        when (exchangeRateUsd) {
 -            is ExchangeRateState.Data -> {
@@ -90070,7 +90080,7 @@ index d088550af..f72cdcb94 100644
 -            }
 +    private fun Recipient.isCurrent(): Boolean =
 +        selectedAccount.value?.sdkAccount?.accountUuid == owner && walletWriteAccess.permits(wallet)
-@@ -205,5 +274,24 @@ class RequestVM(
+@@ -205,5 +284,24 @@ class RequestVM(
 -            else -> {
 -                // Should not happen as the conversion rate related use cases should not be available
 -                Twig.error { "Unexpected screen state" }
@@ -90100,15 +90110,15 @@ index d088550af..f72cdcb94 100644
 +                currencyConversion = conversion?.takeIf { it.fiatCurrency == currency },
 +                isStale = data.expectedCurrency == currency && data.isRateExpired(),
 +            )
-@@ -210,0 +299 @@ class RequestVM(
+@@ -210,0 +309 @@ class RequestVM(
 +    }
-@@ -212 +301,2 @@ class RequestVM(
+@@ -212 +311,2 @@ class RequestVM(
 -    private fun onAmount(conversion: FiatCurrencyConversion?, onAmount: OnAmount) {
 +    private fun onAmount(onAmount: OnAmount) {
 +        val conversion = currentConversion(request.value.amountState)
-@@ -234,0 +325 @@ class RequestVM(
+@@ -234,0 +335 @@ class RequestVM(
 +                                fiatCurrency = it.amountState.fiatCurrency,
-@@ -303,2 +394,6 @@ class RequestVM(
+@@ -303,2 +404,6 @@ class RequestVM(
 -        // Check for max Zcash supply
 -        return newAmount.amount
 +        val boundAmount = newAmount.copy(fiatCurrency = request.value.amountState.fiatCurrency)
@@ -90117,16 +90127,16 @@ index d088550af..f72cdcb94 100644
 +            (conversion == null || conversion.fiatCurrency != boundAmount.fiatCurrency)
 +        ) return boundAmount
 +        return boundAmount.amount
-@@ -314 +409 @@ class RequestVM(
+@@ -314 +419 @@ class RequestVM(
 -                    newAmount.copy(amount = request.value.amountState.amount)
 +                    boundAmount.copy(amount = request.value.amountState.amount)
-@@ -316 +411 @@ class RequestVM(
+@@ -316 +421 @@ class RequestVM(
 -                    newAmount
 +                    boundAmount
-@@ -318 +413 @@ class RequestVM(
+@@ -318 +423 @@ class RequestVM(
 -            } ?: newAmount
 +            } ?: boundAmount
-@@ -321,5 +416,4 @@ class RequestVM(
+@@ -321,5 +426,4 @@ class RequestVM(
 -    internal fun onBack() {
 -        when (stage.value) {
 -            RequestStage.AMOUNT -> {
@@ -90136,18 +90146,17 @@ index d088550af..f72cdcb94 100644
 +        if (!ownsStep()) return
 +        when (currentStep.stage) {
 +            RequestStage.AMOUNT -> leave(ownsStep)
-@@ -328 +422 @@ class RequestVM(
+@@ -328 +432 @@ class RequestVM(
 -                stage.update { RequestStage.AMOUNT }
 +                step.value = Step(RequestStage.AMOUNT)
-@@ -333,2 +427,2 @@ class RequestVM(
+@@ -333,2 +437,2 @@ class RequestVM(
 -                    ReceiveAddressType.Transparent -> stage.update { RequestStage.AMOUNT }
 -                    ReceiveAddressType.Unified, ReceiveAddressType.Sapling -> stage.update { RequestStage.MEMO }
 +                    ReceiveAddressType.Transparent -> step.value = Step(RequestStage.AMOUNT)
 +                    ReceiveAddressType.Unified, ReceiveAddressType.Sapling -> step.value = Step(RequestStage.MEMO)
-@@ -340 +434 @@ class RequestVM(
+@@ -340,22 +444,6 @@ class RequestVM(
 -    private fun onClose() = navigationRouter.back()
-+    private fun loadingState(ownsVisit: (() -> Boolean)?) = RequestState.Loading { ownsVisit?.let { leave(it) } }
-@@ -342,22 +436,9 @@ class RequestVM(
+-
 -    private fun onAmountDone(conversion: FiatCurrencyConversion?) {
 -        request.update {
 -            val memoAmount =
@@ -90168,7 +90177,13 @@ index d088550af..f72cdcb94 100644
 -                        it.amountState.amount
 -                    }
 -                }
--
++    private fun loadingState(
++        ownsVisit: (() -> Boolean)?,
++        loadingStep: Step,
++    ): RequestState.Loading = RequestState.Loading {
++        leave({ ownsVisit?.invoke() == true && step.value === loadingStep && state.value is RequestState.Loading })
++    }
+@@ -363 +451,6 @@ class RequestVM(
 -            it.copy(memoState = MemoState.new(DEFAULT_MEMO, memoAmount))
 +    private fun leave(ownsVisit: () -> Boolean, onLeft: () -> Unit = {}) {
 +        if (!ownsVisit()) return
@@ -90176,33 +90191,33 @@ index d088550af..f72cdcb94 100644
 +            navigationRouter.back()
 +            onLeft()
 +            return
-+        }
+@@ -365 +458,8 @@ class RequestVM(
+-        stage.update { RequestStage.MEMO }
 +        viewModelScope.launch {
 +            navigationRouter.commitFrom(sourceEntryId, ownsVisit, onCommitted = onLeft) { NavigationCommand.Back }
-@@ -365 +445,0 @@ class RequestVM(
--        stage.update { RequestStage.MEMO }
-@@ -368 +448,7 @@ class RequestVM(
--    private fun onMemoDone(address: String, zip321BuildUriUseCase: Zip321BuildUriUseCase) {
++        }
++    }
++
 +    private fun onAmountDone(zecAmount: String) {
 +        request.update { it.copy(memoState = MemoState.new(DEFAULT_MEMO, zecAmount)) }
 +        step.value = Step(RequestStage.MEMO)
-+    }
-+
+@@ -368 +468,2 @@ class RequestVM(
+-    private fun onMemoDone(address: String, zip321BuildUriUseCase: Zip321BuildUriUseCase) {
 +    private fun onMemoDone(recipient: Recipient, zip321BuildUriUseCase: Zip321BuildUriUseCase) {
 +        if (!request.value.memoState.isValid()) return
-@@ -375 +461 @@ class RequestVM(
+@@ -375 +476 @@ class RequestVM(
 -                                address = address,
 +                                address = recipient.address.address,
-@@ -385 +471 @@ class RequestVM(
+@@ -385 +486 @@ class RequestVM(
 -        stage.update { RequestStage.QR_CODE }
 +        step.value = Step(RequestStage.QR_CODE, recipient)
-@@ -389 +475 @@ class RequestVM(
+@@ -389 +490 @@ class RequestVM(
 -        address: String,
 +        recipient: Recipient,
-@@ -391 +477 @@ class RequestVM(
+@@ -391 +492 @@ class RequestVM(
 -        conversion: FiatCurrencyConversion?
 +        qrCodeAmount: String,
-@@ -394,18 +479,0 @@ class RequestVM(
+@@ -394,18 +494,0 @@ class RequestVM(
 -            val qrCodeAmount =
 -                when (it.amountState.currency) {
 -                    RequestCurrency.FIAT -> {
@@ -90221,36 +90236,36 @@ index d088550af..f72cdcb94 100644
 -                        it.amountState.amount
 -                    }
 -                }
-@@ -417 +485 @@ class RequestVM(
+@@ -417 +500 @@ class RequestVM(
 -                                address = address,
 +                                address = recipient.address.address,
-@@ -428 +496 @@ class RequestVM(
+@@ -428 +511 @@ class RequestVM(
 -        stage.update { RequestStage.QR_CODE }
 +        step.value = Step(RequestStage.QR_CODE, recipient)
-@@ -434,2 +502,3 @@ class RequestVM(
+@@ -434,2 +517,3 @@ class RequestVM(
 -    ) = viewModelScope.launch {
 -        if (conversion == null) return@launch
 +    ) {
 +        val amount = request.value.amountState
 +        if (conversion == null || onSwitchTo == amount.currency) return
-@@ -448,4 +517,2 @@ class RequestVM(
+@@ -448,4 +532,2 @@ class RequestVM(
 -                        it.amountState.toZecString(
 -                            conversion,
 -                            application
 -                        )
 +                        it.amountState.validZecAmount(conversion)?.formatRequestZec(application)
 +                            ?: defaultAmount
-@@ -458 +525,3 @@ class RequestVM(
+@@ -458 +540,3 @@ class RequestVM(
 -                        it.amountState.copy(amount = defaultAmount, currency = onSwitchTo)
 +                        it.amountState.copy(
 +                            amount = defaultAmount, currency = onSwitchTo, fiatCurrency = conversion.fiatCurrency
 +                        )
-@@ -460 +529,3 @@ class RequestVM(
+@@ -460 +544,3 @@ class RequestVM(
 -                        it.amountState.copy(amount = newAmount, currency = onSwitchTo)
 +                        it.amountState.copy(
 +                            amount = newAmount, currency = onSwitchTo, fiatCurrency = conversion.fiatCurrency
 +                        )
-@@ -466 +537,3 @@ class RequestVM(
+@@ -466 +552,3 @@ class RequestVM(
 -    private fun onMemo(memoState: MemoState) = request.update { it.copy(memoState = memoState) }
 +    private fun onMemo(memoState: MemoState) = request.update {
 +        it.copy(memoState = MemoState.new(memoState.text, it.memoState.zecAmount))
@@ -147843,33 +147858,38 @@ index 000000000..f9c382acc
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt
-index 8a8f44aa3..2c581a760 100644
+index 8a8f44aa3..cbbb17a41 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/request/viewmodel/RequestVMTest.kt
-@@ -5,0 +6,2 @@ import cash.z.ecc.android.sdk.model.AccountUuid
+@@ -4,0 +5 @@ import androidx.compose.ui.graphics.Color
++import androidx.navigation.NavBackStackEntry
+@@ -5,0 +7,3 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
-@@ -13,0 +16,2 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCa
+@@ -13,0 +18,2 @@ import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCa
 +import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 +import co.electriccoin.zcash.ui.common.usecase.Zip321BuildUriUseCase
-@@ -17,0 +22 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
+@@ -17,0 +24 @@ import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 +import co.electriccoin.zcash.ui.screen.request.model.OnAmount
-@@ -18,0 +24,4 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
+@@ -18,0 +26,4 @@ import co.electriccoin.zcash.ui.screen.request.model.RequestState
 +import co.electriccoin.zcash.ui.common.model.AppAccessSession
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 +import io.mockk.coEvery
 +import io.mockk.coVerify
-@@ -20,0 +30 @@ import io.mockk.mockk
+@@ -20,0 +32,2 @@ import io.mockk.mockk
++import io.mockk.slot
 +import io.mockk.verify
-@@ -22,0 +33 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -22,0 +36 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.Flow
-@@ -30,0 +42 @@ import kotlinx.coroutines.test.setMain
+@@ -30,0 +45 @@ import kotlinx.coroutines.test.setMain
 +import java.math.BigDecimal
-@@ -34,0 +47 @@ import kotlin.test.assertEquals
+@@ -34,0 +50 @@ import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
-@@ -35,0 +49 @@ import kotlin.test.assertIs
+@@ -35,0 +52,2 @@ import kotlin.test.assertIs
++import kotlin.test.assertNull
 +import kotlin.test.assertTrue
-@@ -89,0 +104,149 @@ class RequestVMTest {
+@@ -89,0 +108,206 @@ class RequestVMTest {
 +    @Test
 +    fun aFinalizedQrKeepsItsOriginalAddressAcrossRotationAndRetiresOnOwnerChange() = runTest {
 +        val original = EditAccountFixtures.zodl().copy(unifiedAddress = "original-address")
@@ -147910,6 +147930,63 @@ index 8a8f44aa3..2c581a760 100644
 +        assertIs<RequestState.Loading>(vm.state.value).onBack()
 +
 +        verify(exactly = 1) { router.back() }
++    }
++
++    @Test
++    fun aQueuedLoadingBackCannotLeaveWhenTheSameVisitHasAdvanced() = runTest {
++        val account = EditAccountFixtures.zodl()
++        val accounts = MutableStateFlow<WalletAccount?>(account)
++        val origin = ActiveNavigationEntry("request", null)
++        val navigationEntry = mockk<NavBackStackEntry> { every { id } returns origin.id }
++        val command = slot<(NavBackStackEntry?) -> NavigationCommand?>()
++        val router = mockk<NavigationRouter> {
++            every { activeEntry } returns MutableStateFlow<ActiveNavigationEntry?>(origin)
++            every { custom(capture(command)) } returns Unit
++        }
++        val vm = startedRequest(account, accounts = accounts, router = router, sourceEntryId = origin.id)
++        assertIs<RequestState.Memo>(vm.state.value).onBack()
++        accounts.value = null
++        val loading = assertIs<RequestState.Loading>(vm.state.value)
++        loading.onBack()
++        testScheduler.runCurrent()
++        val pending = assertIs<NavigationCommand.ForEntry>(command.captured(navigationEntry))
++        assertTrue(pending.isStillAllowed())
++        assertEquals(NavigationCommand.Back, pending.buildCommand())
++
++        accounts.value = account
++        assertIs<RequestState.Amount>(vm.state.value).onAmount(OnAmount.Number(2))
++        assertIs<RequestState.Amount>(vm.state.value).onDone()
++        assertIs<RequestState.Memo>(vm.state.value)
++        assertFalse(pending.isStillAllowed())
++        assertNull(command.captured(navigationEntry))
++        loading.onBack()
++        testScheduler.runCurrent()
++        verify(exactly = 1) { router.custom(any()) }
++    }
++
++    @Test
++    fun requestRateRefreshBelongsToTheCurrentVisitAndRate() = runTest {
++        val origin = ActiveNavigationEntry("request", null)
++        val entries = MutableStateFlow<ActiveNavigationEntry?>(origin)
++        val router = mockk<NavigationRouter> { every { activeEntry } returns entries }
++        var refreshes = 0
++        val rate = ExchangeRateState.Data(isLoading = false, onRefresh = { refreshes++ })
++        val rates = MutableStateFlow<ExchangeRateState>(rate)
++        val vm = startedRequest(EditAccountFixtures.zodl(), router = router, sourceEntryId = origin.id, rates = rates)
++        assertIs<RequestState.Memo>(vm.state.value).onBack()
++        val stale = assertIs<ExchangeRateState.Data>(assertIs<RequestState.Amount>(vm.state.value).exchangeRateState)
++        stale.onRefresh()
++        assertEquals(1, refreshes)
++
++        entries.value = origin.copy(foregroundActivation = 1)
++        stale.onRefresh()
++        val renewed = assertIs<ExchangeRateState.Data>(assertIs<RequestState.Amount>(vm.state.value).exchangeRateState)
++        renewed.onRefresh()
++        assertEquals(2, refreshes)
++
++        rates.value = rate.copy(isLoading = true)
++        renewed.onRefresh()
++        assertEquals(2, refreshes)
 +    }
 +
 +    @Test
@@ -148019,7 +148096,7 @@ index 8a8f44aa3..2c581a760 100644
 +        verify(exactly = 1) { router.custom(any()) }
 +    }
 +
-@@ -91 +254,12 @@ class RequestVMTest {
+@@ -91 +315,13 @@ class RequestVMTest {
 -    private fun TestScope.memoIcon(account: WalletAccount): ImageResource {
 +    private fun TestScope.memoIcon(account: WalletAccount): ImageResource =
 +        assertIs<RequestState.Memo>(startedRequest(account).state.value).icon
@@ -148032,27 +148109,31 @@ index 8a8f44aa3..2c581a760 100644
 +        encode: (String) -> String = { "zcash:fixture" },
 +        router: NavigationRouter = mockk(relaxed = true),
 +        sourceEntryId: String? = null,
++        rates: MutableStateFlow<ExchangeRateState> = MutableStateFlow(ExchangeRateState.OptedOut),
 +    ): RequestVM {
-@@ -101 +275,3 @@ class RequestVMTest {
+@@ -98 +334 @@ class RequestVMTest {
+-                        every { state } returns MutableStateFlow(ExchangeRateState.OptedOut)
++                        every { state } returns rates
+@@ -101 +337,3 @@ class RequestVMTest {
 -                zip321BuildUriUseCase = mockk(relaxed = true),
 +                zip321BuildUriUseCase = mockk<Zip321BuildUriUseCase> {
 +                    every { this@mockk(any<String>(), any<BigDecimal>(), any<String>()) } answers { encode(firstArg()) }
 +                },
-@@ -104 +280 @@ class RequestVMTest {
+@@ -104 +342 @@ class RequestVMTest {
 -                        every { require() } returns flowOf(account)
 +                        every { this@mockk() } returns accounts
-@@ -106,2 +282,2 @@ class RequestVMTest {
+@@ -106,2 +344,2 @@ class RequestVMTest {
 -                navigationRouter = mockk(relaxed = true),
 -                shareQR = mockk(relaxed = true),
 +                navigationRouter = router,
 +                shareQR = share,
-@@ -108,0 +285,3 @@ class RequestVMTest {
+@@ -108,0 +347,3 @@ class RequestVMTest {
 +                appAccessSession = access,
 +                walletWriteAccess = WalletWriteAccess(),
 +                sourceEntryId = sourceEntryId,
-@@ -111,0 +291 @@ class RequestVMTest {
+@@ -111,0 +353 @@ class RequestVMTest {
 +        assertIs<RequestState.Amount>(vm.state.value).onAmount(OnAmount.Number(1))
-@@ -114 +294 @@ class RequestVMTest {
+@@ -114 +356 @@ class RequestVMTest {
 -        return assertIs<RequestState.Memo>(vm.state.value).icon
 +        return vm
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightBoundaryReviewTest.kt

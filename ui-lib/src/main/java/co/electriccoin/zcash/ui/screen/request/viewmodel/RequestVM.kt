@@ -123,15 +123,15 @@ class RequestVM(
             val addressType = ReceiveAddressType.fromOrdinal(addressTypeOrdinal)
             val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId, visit)
             if (account == null || !appAccessSession.permits(grant) || !walletWriteAccess.permits(token)) {
-                return@combine loadingState(ownsVisit)
+                return@combine loadingState(ownsVisit, currentStep)
             }
             val savedRecipient = currentStep.recipient
             if (savedRecipient != null && !savedRecipient.isCurrent()) {
                 step.compareAndSet(currentStep, Step(RequestStage.AMOUNT))
-                return@combine loadingState(ownsVisit)
+                return@combine loadingState(ownsVisit, currentStep)
             }
             val walletAddress = savedRecipient?.address ?: account.fromReceiveAddressType(addressType)
-                ?: return@combine loadingState(ownsVisit)
+                ?: return@combine loadingState(ownsVisit, currentStep)
             val recipient = savedRecipient ?: Recipient(walletAddress, account.sdkAccount.accountUuid, token)
             val ownsStep = {
                 ownsVisit?.invoke() == true && appAccessSession.permits(grant) && step.value === currentStep
@@ -148,10 +148,20 @@ class RequestVM(
                 RequestStage.AMOUNT -> {
                     val amount = draft.amountState
                     val rate = displayRate(amount, exchangeRate)
+                    val boundRate =
+                        (rate as? ExchangeRateState.Data)?.let { data ->
+                            data.copy(
+                                onRefresh = {
+                                    if (permitsEdit() && exchangeRateRepository.state.value === exchangeRate) {
+                                        data.onRefresh()
+                                    }
+                                }
+                            )
+                        } ?: rate
                     val zecAmount = amount.validZecAmount(resolveExchangeRateValue(rate))
                     RequestState.Amount(
                         request = draft,
-                        exchangeRateState = rate,
+                        exchangeRateState = boundRate,
                         zcashCurrency = getZcashCurrency(),
                         onAmount = { edit ->
                             if (permitsEdit()) onAmount(edit)
@@ -233,7 +243,7 @@ class RequestVM(
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            initialValue = loadingState(navigationRouter.captureForegroundAction(sourceEntryId))
+            initialValue = loadingState(navigationRouter.captureForegroundAction(sourceEntryId), step.value)
         )
 
     private fun onNextClick(
@@ -431,7 +441,12 @@ class RequestVM(
         }
     }
 
-    private fun loadingState(ownsVisit: (() -> Boolean)?) = RequestState.Loading { ownsVisit?.let { leave(it) } }
+    private fun loadingState(
+        ownsVisit: (() -> Boolean)?,
+        loadingStep: Step,
+    ): RequestState.Loading = RequestState.Loading {
+        leave({ ownsVisit?.invoke() == true && step.value === loadingStep && state.value is RequestState.Loading })
+    }
 
     private fun leave(ownsVisit: () -> Boolean, onLeft: () -> Unit = {}) {
         if (!ownsVisit()) return

@@ -2,8 +2,10 @@ package co.electriccoin.zcash.ui.screen.request.viewmodel
 
 import android.app.Application
 import androidx.compose.ui.graphics.Color
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -27,6 +29,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -46,6 +49,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -141,6 +145,63 @@ class RequestVMTest {
         assertIs<RequestState.Loading>(vm.state.value).onBack()
 
         verify(exactly = 1) { router.back() }
+    }
+
+    @Test
+    fun aQueuedLoadingBackCannotLeaveWhenTheSameVisitHasAdvanced() = runTest {
+        val account = EditAccountFixtures.zodl()
+        val accounts = MutableStateFlow<WalletAccount?>(account)
+        val origin = ActiveNavigationEntry("request", null)
+        val navigationEntry = mockk<NavBackStackEntry> { every { id } returns origin.id }
+        val command = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        val router = mockk<NavigationRouter> {
+            every { activeEntry } returns MutableStateFlow<ActiveNavigationEntry?>(origin)
+            every { custom(capture(command)) } returns Unit
+        }
+        val vm = startedRequest(account, accounts = accounts, router = router, sourceEntryId = origin.id)
+        assertIs<RequestState.Memo>(vm.state.value).onBack()
+        accounts.value = null
+        val loading = assertIs<RequestState.Loading>(vm.state.value)
+        loading.onBack()
+        testScheduler.runCurrent()
+        val pending = assertIs<NavigationCommand.ForEntry>(command.captured(navigationEntry))
+        assertTrue(pending.isStillAllowed())
+        assertEquals(NavigationCommand.Back, pending.buildCommand())
+
+        accounts.value = account
+        assertIs<RequestState.Amount>(vm.state.value).onAmount(OnAmount.Number(2))
+        assertIs<RequestState.Amount>(vm.state.value).onDone()
+        assertIs<RequestState.Memo>(vm.state.value)
+        assertFalse(pending.isStillAllowed())
+        assertNull(command.captured(navigationEntry))
+        loading.onBack()
+        testScheduler.runCurrent()
+        verify(exactly = 1) { router.custom(any()) }
+    }
+
+    @Test
+    fun requestRateRefreshBelongsToTheCurrentVisitAndRate() = runTest {
+        val origin = ActiveNavigationEntry("request", null)
+        val entries = MutableStateFlow<ActiveNavigationEntry?>(origin)
+        val router = mockk<NavigationRouter> { every { activeEntry } returns entries }
+        var refreshes = 0
+        val rate = ExchangeRateState.Data(isLoading = false, onRefresh = { refreshes++ })
+        val rates = MutableStateFlow<ExchangeRateState>(rate)
+        val vm = startedRequest(EditAccountFixtures.zodl(), router = router, sourceEntryId = origin.id, rates = rates)
+        assertIs<RequestState.Memo>(vm.state.value).onBack()
+        val stale = assertIs<ExchangeRateState.Data>(assertIs<RequestState.Amount>(vm.state.value).exchangeRateState)
+        stale.onRefresh()
+        assertEquals(1, refreshes)
+
+        entries.value = origin.copy(foregroundActivation = 1)
+        stale.onRefresh()
+        val renewed = assertIs<ExchangeRateState.Data>(assertIs<RequestState.Amount>(vm.state.value).exchangeRateState)
+        renewed.onRefresh()
+        assertEquals(2, refreshes)
+
+        rates.value = rate.copy(isLoading = true)
+        renewed.onRefresh()
+        assertEquals(2, refreshes)
     }
 
     @Test
@@ -262,6 +323,7 @@ class RequestVMTest {
         encode: (String) -> String = { "zcash:fixture" },
         router: NavigationRouter = mockk(relaxed = true),
         sourceEntryId: String? = null,
+        rates: MutableStateFlow<ExchangeRateState> = MutableStateFlow(ExchangeRateState.OptedOut),
     ): RequestVM {
         val vm =
             RequestVM(
@@ -269,7 +331,7 @@ class RequestVMTest {
                 application = mockk<Application> { every { getString(any()) } returns "0" },
                 exchangeRateRepository =
                     mockk<ExchangeRateRepository> {
-                        every { state } returns MutableStateFlow(ExchangeRateState.OptedOut)
+                        every { state } returns rates
                     },
                 getZcashCurrency = mockk(relaxed = true),
                 zip321BuildUriUseCase = mockk<Zip321BuildUriUseCase> {
