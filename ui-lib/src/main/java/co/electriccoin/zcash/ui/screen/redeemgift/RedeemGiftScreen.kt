@@ -2,7 +2,6 @@ package co.electriccoin.zcash.ui.screen.redeemgift
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
@@ -11,9 +10,11 @@ import org.koin.core.parameter.parametersOf
 @Composable
 fun RedeemGiftScreen(args: RedeemGiftArgs, sourceEntryId: String) {
     val vm = koinViewModel<RedeemGiftVM> { parametersOf(args, sourceEntryId) }
-    val state by vm.state.collectAsStateWithLifecycle()
-    BackHandler(state != null) { state?.onBack?.invoke() }
-    state?.let { RedeemGiftView(it) }
+    val state = vm.state.collectAsStateWithLifecycle().value
+    state?.let {
+        BackHandler(onBack = it.onBack)
+        RedeemGiftView(it)
+    }
 }
 
 /**

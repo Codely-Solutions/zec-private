@@ -2,7 +2,6 @@ package co.electriccoin.zcash.ui.screen.redeemgift.paste
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.common.compose.SecureScreen
 import kotlinx.serialization.Serializable
@@ -14,8 +13,8 @@ fun PasteGiftCardLinkScreen(sourceEntryId: String) {
     // The pasted link is a spending secret: keep it out of screenshots, screen recordings and the recents thumbnail.
     SecureScreen()
     val vm = koinViewModel<PasteGiftCardLinkVM> { parametersOf(sourceEntryId) }
-    val state by vm.state.collectAsStateWithLifecycle()
-    BackHandler { state.onBack() }
+    val state = vm.state.collectAsStateWithLifecycle().value
+    BackHandler(onBack = state.onBack)
     PasteGiftCardLinkView(state)
 }
 

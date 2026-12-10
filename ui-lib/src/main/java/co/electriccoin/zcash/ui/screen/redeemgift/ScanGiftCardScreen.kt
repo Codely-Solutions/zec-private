@@ -3,7 +3,6 @@ package co.electriccoin.zcash.ui.screen.redeemgift
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
@@ -23,11 +22,11 @@ fun ScanGiftCardScreen(args: ScanGiftCardArgs, sourceEntryId: String) {
     // The camera preview shows the card's QR code, which is a spending secret.
     SecureScreen()
     val vm = koinViewModel<ScanGiftCardVM> { parametersOf(args, sourceEntryId) }
-    val state by vm.state.collectAsStateWithLifecycle()
+    val state = vm.state.collectAsStateWithLifecycle().value
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    BackHandler { state.onBack() }
+    BackHandler(onBack = state.onBack)
     ScanView(
         snackbarHostState = snackbarHostState,
         onBack = state.onBack,
