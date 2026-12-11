@@ -1,7 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
@@ -37,7 +36,7 @@ class ValidateZashiABContactAddressUseCase(
         exclude: EnhancedABContact? = null
     ): ContactAddressValidationResult {
         if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ContactAddressValidationResult.GiftCardLink
-        val validation = runCatchingRecoverable { synchronizerProvider.validatedNativeContactAddress(address) }
+        val validation = checkContactAddress { synchronizerProvider.validatedNativeContactAddress(address.trim()) }
         val unchanged = exclude?.contact?.chain == null && exclude?.address == address.trim()
         return when {
             validation.isFailure -> ContactAddressValidationResult.Unavailable

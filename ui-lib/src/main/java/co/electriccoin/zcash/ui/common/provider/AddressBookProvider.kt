@@ -14,7 +14,8 @@ interface AddressBookProvider {
     fun writeAddressBookToFile(
         file: File,
         addressBook: AddressBook,
-        addressBookKey: AddressBookKey
+        addressBookKey: AddressBookKey,
+        beforeReplace: () -> Unit = {},
     )
 
     fun readAddressBookFromFile(
@@ -34,7 +35,8 @@ class AddressBookProviderImpl(
     override fun writeAddressBookToFile(
         file: File,
         addressBook: AddressBook,
-        addressBookKey: AddressBookKey
+        addressBookKey: AddressBookKey,
+        beforeReplace: () -> Unit,
     ) {
         val directory = checkNotNull(file.absoluteFile.parentFile)
         val tempFile = File(directory, file.name + ADDRESS_BOOK_TEMP_FILE_SUFFIX)
@@ -49,6 +51,7 @@ class AddressBookProviderImpl(
                 stream.flush()
                 fileStream.fd.sync()
             }
+            beforeReplace()
             Files.move(
                 tempFile.toPath(),
                 file.toPath(),

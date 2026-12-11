@@ -75,7 +75,7 @@ internal suspend fun submitContact(
         name.length !in 1..CONTACT_NAME_MAX_LENGTH -> ABContactSaveResult.InvalidName
         address.isEmpty() -> ABContactSaveResult.InvalidAddress
         else -> {
-            val validation = runCatchingRecoverable {
+            val validation = checkContactAddress {
                 if (draft.chain == null) {
                     synchronizerProvider.validatedNativeContactAddress(address)
                 } else {

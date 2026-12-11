@@ -192,9 +192,9 @@ class AddressBookDataSourceImpl(
         legacyDirectorySynced = true
     }
 
-    private fun writeToLocalStorage(addressBook: AddressBook, key: AddressBookKey) {
+    private fun writeToLocalStorage(addressBook: AddressBook, key: AddressBookKey, beforeReplace: () -> Unit = {}) {
         val target = addressBookStorageProvider.getStorageTarget(key)
-        addressBookProvider.writeAddressBookToFile(target, addressBook, key)
+        addressBookProvider.writeAddressBookToFile(target, addressBook, key, beforeReplace)
     }
 
     private suspend fun updateAB(
@@ -211,7 +211,7 @@ class AddressBookDataSourceImpl(
                     contacts = transform(addressBook.contacts.toMutableList()).toList(),
                 )
             requireContactMutation(canWrite)
-            writeToLocalStorage(newAddressBook, key)
+            writeToLocalStorage(newAddressBook, key) { requireContactMutation(canWrite) }
             revision.update { it + 1 }
         }
     }

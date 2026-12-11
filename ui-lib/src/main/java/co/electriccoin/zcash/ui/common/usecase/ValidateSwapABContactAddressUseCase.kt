@@ -8,7 +8,10 @@ import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
@@ -52,7 +55,7 @@ class ValidateSwapABContactAddressUseCase(
     ): ContactAddressValidationResult {
         if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ContactAddressValidationResult.GiftCardLink
         val ticker = blockchain?.chainTicker
-        val validation = runCatchingRecoverable {
+        val validation = checkContactAddress {
             ticker?.let { synchronizerProvider.validatedSwapContactAddress(address, it) }
         }
         val normalized = validation.getOrNull()
@@ -92,3 +95,12 @@ internal suspend fun SynchronizerProvider.validatedNativeContactAddress(address:
     check(isCurrentEngine(engine)) { "Wallet address validation changed during the check" }
     return address.takeIf { valid }
 }
+
+internal suspend inline fun <T> checkContactAddress(check: () -> T): Result<T> =
+    try {
+        runCatchingRecoverable(check)
+    } catch (failure: CancellationException) {
+        // The SDK can interrupt its check while the contact form remains active.
+        currentCoroutineContext().ensureActive()
+        Result.failure(failure)
+    }

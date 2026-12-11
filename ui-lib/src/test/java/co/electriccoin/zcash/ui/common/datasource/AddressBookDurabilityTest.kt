@@ -125,6 +125,34 @@ class AddressBookDurabilityTest {
     }
 
     @Test
+    fun anActionThatEndsDuringEncryptionLeavesTheExistingBookReadable() = runTest {
+        val fixture = Fixture()
+        fixture.provider.writeAddressBookToFile(fixture.file, oldBook, fixture.key)
+        val originalBytes = fixture.file.readBytes()
+        var permitted = true
+        val encryptor = mockk<AddressBookEncryptor> {
+            every { decrypt(fixture.key, any()) } answers { fixture.encryptor.decrypt(fixture.key, secondArg()) }
+            every { encrypt(fixture.key, any(), any()) } answers {
+                fixture.encryptor.encrypt(fixture.key, secondArg(), thirdArg())
+                permitted = false
+            }
+        }
+        val source = fixture.dataSource(encryptor)
+
+        assertFailsWith<ContactMutationExpired> {
+            source.saveContact("New", "recipient", null, fixture.key) { permitted }
+        }
+        assertContentEquals(originalBytes, fixture.file.readBytes())
+        assertEquals(oldBook, source.observe(fixture.key).filterNotNull().first())
+        assertEquals(listOf(fixture.file.name), fixture.file.parentFile?.list()?.toList())
+
+        val retry = fixture.dataSource()
+        retry.saveContact("New", "recipient", null, fixture.key)
+        val names = retry.observe(fixture.key).filterNotNull().first().contacts.map { it.name }
+        assertEquals(listOf("First", "Second", "New"), names)
+    }
+
+    @Test
     fun unreadableEncryptedBookIsKeptEvenWhenALegacyBookIsPresent() = runTest {
         val fixture = Fixture()
         val unreadable = byteArrayOf(1, 2, 3)

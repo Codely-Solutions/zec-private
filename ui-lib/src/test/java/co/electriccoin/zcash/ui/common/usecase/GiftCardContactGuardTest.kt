@@ -17,6 +17,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -95,6 +96,10 @@ class GiftCardContactGuardTest {
         coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
 
         current.value = sdkSynchronizer
+        coEvery { sdkSynchronizer.validateAddress("u1new") } throws CancellationException("SDK stopped validation")
+        assertEquals(ABContactSaveResult.StorageFailure, save("New", "u1new", null))
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
+
         coEvery { sdkSynchronizer.validateAddress("u1new") } returns AddressType.Unified
         assertEquals(ABContactSaveResult.Saved, save("New", "u1new", null))
         coVerify(exactly = 1) { addressBookRepository.saveContact("New", "u1new", null, any()) }
@@ -106,7 +111,7 @@ class GiftCardContactGuardTest {
         val current = MutableStateFlow<Synchronizer?>(null)
         every { synchronizerProvider.synchronizer } returns current
         every { synchronizerProvider.isCurrentEngine(sdkSynchronizer) } answers { current.value === sdkSynchronizer }
-        coEvery { sdkSynchronizer.validateAddress("u1new") } returns AddressType.Unified
+        coEvery { sdkSynchronizer.validateAddress("u1new") } throws CancellationException("SDK stopped validation")
         val validate = ValidateZashiABContactAddressUseCase(addressBookRepository, synchronizerProvider)
         val statuses = mutableListOf<ContactAddressValidationResult?>()
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -115,6 +120,13 @@ class GiftCardContactGuardTest {
 
         runCurrent()
         assertEquals(ContactAddressValidationResult.Unavailable, statuses.single())
+        current.value = sdkSynchronizer
+        runCurrent()
+        assertEquals(2, statuses.size)
+        assertEquals(ContactAddressValidationResult.Unavailable, statuses.last())
+        current.value = null
+        runCurrent()
+        coEvery { sdkSynchronizer.validateAddress("u1new") } returns AddressType.Unified
         current.value = sdkSynchronizer
         runCurrent()
         assertEquals(ContactAddressValidationResult.Valid, statuses.last())
