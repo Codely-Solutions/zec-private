@@ -13,10 +13,10 @@ import co.electriccoin.zcash.ui.common.usecase.StartLedgerSigningUseCase
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -73,8 +73,16 @@ class LedgerSignCancellationVMTest {
                 }
             }
             val repair = mockk<NavigateToLedgerRepairUseCase>()
-            val repairPermit = slot<() -> Boolean>()
-            coEvery { repair(entryId, capture(repairPermit)) } returns Unit
+            val repairPermits = mutableListOf<() -> Boolean>()
+            var canceledRepairs = 0
+            coEvery { repair(entryId, any()) } coAnswers {
+                repairPermits += secondArg<() -> Boolean>()
+                try {
+                    awaitCancellation()
+                } finally {
+                    canceledRepairs++
+                }
+            }
             val vm =
                 vm(
                     signingState = signingState,
@@ -95,20 +103,32 @@ class LedgerSignCancellationVMTest {
             val repairIssue = assertIs<LedgerSignContent.Issue>(assertNotNull(vm.state.value).content)
             assertNotNull(repairIssue.primary).onClick()
             runCurrent()
-            assertTrue(repairPermit.captured())
+            assertTrue(repairPermits.single().invoke())
+
+            active.value = origin.copy(hostResumed = false, foregroundActivation = 2)
+            active.value = origin.copy(foregroundActivation = 3)
+            assertFalse(repairPermits.single().invoke())
+            assertNotNull(repairIssue.primary).onClick()
+            assertNotNull(repairIssue.primary).onClick()
+            runCurrent()
+            assertEquals(2, repairPermits.size)
+            assertEquals(1, canceledRepairs)
+            assertTrue(repairPermits.last().invoke())
 
             assertNotNull(vm.state.value).cancelButton.onClick()
             runCurrent()
+            assertFalse(repairPermits.last().invoke())
+            assertEquals(2, canceledRepairs)
             val refusedBack = commands.single()
             assertEquals(NavigationCommand.Back, refusedBack.buildCommand())
-            active.value = origin.copy(hostResumed = false, foregroundActivation = 2)
+            active.value = origin.copy(hostResumed = false, foregroundActivation = 4)
             refusedBack.acknowledge(false)
             runCurrent()
 
-            active.value = origin.copy(foregroundActivation = 3)
+            active.value = origin.copy(foregroundActivation = 5)
             vm.onPermissionsGranted()
             runCurrent()
-            assertFalse(repairPermit.captured())
+            assertFalse(repairPermits.last().invoke())
             verify(exactly = 1) { startLedgerSigning(entryId) }
             assertNull(signingState.value)
             assertFalse(vm.acceptsDeviceCallback())

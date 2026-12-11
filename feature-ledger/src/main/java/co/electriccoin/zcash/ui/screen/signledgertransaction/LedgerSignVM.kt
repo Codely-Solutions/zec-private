@@ -88,6 +88,7 @@ class LedgerSignVM(
     private val canceled = MutableStateFlow(false)
 
     private var repairJob: Job? = null
+    private var repairActivation: Long? = null
     private var closing = false
 
     val state: StateFlow<LedgerSignSheetState?> =
@@ -403,12 +404,14 @@ class LedgerSignVM(
 
     /**
      * Ends the session the way Cancel does, then opens the Ledger connect flow to pair the account
-     * again, which stores the pairing with it. A tap while the previous one is still reading the
-     * account is ignored, so the flow opens once.
+     * again, which stores the pairing with it. Keep one request per foreground visit.
      */
     private fun onPairLedgerClick() {
-        if (!acceptsDeviceCallback() || repairJob?.isActive == true) return
+        if (!acceptsDeviceCallback()) return
         val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
+        if (repairJob?.isActive == true && repairActivation == origin?.foregroundActivation) return
+        repairJob?.cancel()
+        repairActivation = origin?.foregroundActivation
         repairJob = viewModelScope.launch {
             navigateToLedgerRepair(sourceEntryId) {
                 acceptsDeviceCallback() && (sourceEntryId == null ||

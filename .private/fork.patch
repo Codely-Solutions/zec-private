@@ -4345,7 +4345,7 @@ index 628b27841..bc544aa36 100644
 +                permissionRequest = null,
 +                enableBluetoothRequest = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
-index af6a0fa1d..c989bd705 100644
+index af6a0fa1d..a332783be 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ledger.R
@@ -4383,9 +4383,10 @@ index af6a0fa1d..c989bd705 100644
 +    private val enableBluetoothRequest = MutableStateFlow<LedgerBluetoothRequest?>(null)
 @@ -75,0 +88 @@ class LedgerSignVM(
 +    private val canceled = MutableStateFlow(false)
-@@ -77,0 +91 @@ class LedgerSignVM(
+@@ -77,0 +91,2 @@ class LedgerSignVM(
++    private var repairActivation: Long? = null
 +    private var closing = false
-@@ -83,4 +97,5 @@ class LedgerSignVM(
+@@ -83,4 +98,5 @@ class LedgerSignVM(
 -            permissionRequestNonce,
 -            enableBluetoothRequestNonce,
 -        ) { signingState, denial, permissionNonce, enableBluetoothNonce ->
@@ -4395,44 +4396,44 @@ index af6a0fa1d..c989bd705 100644
 +            canceled,
 +        ) { signingState, denial, permissionPrompt, enablePrompt, isCanceled ->
 +            val content = if (isCanceled) canceledContent() else createContent(signingState, denial)
-@@ -91,2 +106,2 @@ class LedgerSignVM(
+@@ -91,2 +107,2 @@ class LedgerSignVM(
 -                        text = stringRes(R.string.ledger_sign_cancel),
 -                        isEnabled = signingState != LedgerSigningState.Signed,
 +                        text = stringRes(if (isCanceled) DesignR.string.general_close else R.string.ledger_sign_cancel),
 +                        isEnabled = isCanceled || signingState != LedgerSigningState.Signed,
-@@ -95,2 +110,2 @@ class LedgerSignVM(
+@@ -95,2 +111,2 @@ class LedgerSignVM(
 -                permissionRequestNonce = permissionNonce,
 -                enableBluetoothRequestNonce = enableBluetoothNonce,
 +                permissionRequest = permissionPrompt.takeUnless { isCanceled },
 +                enableBluetoothRequest = enablePrompt.takeUnless { isCanceled },
-@@ -110 +125 @@ class LedgerSignVM(
+@@ -110 +126 @@ class LedgerSignVM(
 -                navigationRouter.backToRoot()
 +                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -113,4 +127,0 @@ class LedgerSignVM(
+@@ -113,4 +128,0 @@ class LedgerSignVM(
 -        viewModelScope.launch {
 -            observeLedgerSigningState().filterIsInstance<LedgerSigningState.Signed>().first()
 -            submitLedgerProposal()
 -        }
-@@ -123,0 +135,2 @@ class LedgerSignVM(
+@@ -123,0 +136,2 @@ class LedgerSignVM(
 +        if (!acceptsDeviceCallback()) return
 +        val activation = sourceEntryId?.let { navigationRouter.activeEntry.value?.routeActivation }
-@@ -126 +139,3 @@ class LedgerSignVM(
+@@ -126 +140,3 @@ class LedgerSignVM(
 -            if (!hasProposal.await()) return@launch
 +            if (!hasProposal.await() || !acceptsDeviceCallback()) return@launch
 +            val isSameEntry = sourceEntryId == null || navigationRouter.activeEntry.value?.routeActivation == activation
 +            if (!isSameEntry) return@launch
-@@ -129 +144 @@ class LedgerSignVM(
+@@ -129 +145 @@ class LedgerSignVM(
 -                    startLedgerSigning()
 +                    startLedgerSigning(sourceEntryId)
-@@ -136,3 +151,2 @@ class LedgerSignVM(
+@@ -136,3 +152,2 @@ class LedgerSignVM(
 -                else -> {
 -                    Unit
 -                }
 +                LedgerSigningState.Signed -> return@launch
 +                else -> startLedgerSigning(sourceEntryId)
-@@ -143,0 +158 @@ class LedgerSignVM(
+@@ -143,0 +159 @@ class LedgerSignVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -150 +165,6 @@ class LedgerSignVM(
+@@ -150 +166,6 @@ class LedgerSignVM(
 -    fun onBluetoothEnabled() = retryLedgerSigning()
 +    fun onBluetoothEnabled() = onTryAgainClick()
 +
@@ -4440,7 +4441,7 @@ index af6a0fa1d..c989bd705 100644
 +
 +    internal fun acceptsDeviceCallback() =
 +        !canceled.value && !closing && navigationRouter.isForegroundAtEntry(sourceEntryId)
-@@ -157,0 +178,8 @@ class LedgerSignVM(
+@@ -157,0 +179,8 @@ class LedgerSignVM(
 +    private fun canceledContent() = LedgerSignContent.Issue(
 +        icon = R.drawable.ic_ledger_alert_circle,
 +        isBadge = true,
@@ -4449,23 +4450,23 @@ index af6a0fa1d..c989bd705 100644
 +        primary = null,
 +    )
 +
-@@ -249 +277 @@ class LedgerSignVM(
+@@ -249 +278 @@ class LedgerSignVM(
 -                    onClick = { selectLedgerSigningDevice(device.identifier) },
 +                    onClick = { if (acceptsDeviceCallback()) selectLedgerSigningDevice(device.identifier) },
-@@ -315 +343,3 @@ class LedgerSignVM(
+@@ -315 +344,3 @@ class LedgerSignVM(
 -    private fun onTryAgainClick() = retryLedgerSigning()
 +    private fun onTryAgainClick() {
 +        if (acceptsDeviceCallback()) retryLedgerSigning()
 +    }
-@@ -321 +351 @@ class LedgerSignVM(
+@@ -321 +352 @@ class LedgerSignVM(
 -        permissionRequestNonce.update { it + 1 }
 +        if (acceptsDeviceCallback()) permissionRequest.update { it.nextAt(navigationRouter, sourceEntryId) }
-@@ -325 +355 @@ class LedgerSignVM(
+@@ -325 +356 @@ class LedgerSignVM(
 -        enableBluetoothRequestNonce.update { it + 1 }
 +        if (acceptsDeviceCallback()) enableBluetoothRequest.update { it.nextAt(navigationRouter, sourceEntryId) }
-@@ -332,0 +363 @@ class LedgerSignVM(
+@@ -332,0 +364 @@ class LedgerSignVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -338 +369,21 @@ class LedgerSignVM(
+@@ -338 +370,21 @@ class LedgerSignVM(
 -    private fun onCancelClick() = cancelLedgerSigning()
 +    private fun onCancelClick() {
 +        if (closing || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
@@ -4488,19 +4489,26 @@ index af6a0fa1d..c989bd705 100644
 +            }
 +        }
 +    }
-@@ -341 +392 @@ class LedgerSignVM(
+@@ -341 +393 @@ class LedgerSignVM(
 -     * Back acts as Cancel Transaction once the session has failed or the permissions were denied.
 +     * Back closes a canceled session or cancels one with an issue.
-@@ -344 +395 @@ class LedgerSignVM(
+@@ -344 +396 @@ class LedgerSignVM(
 -        if (content is LedgerSignContent.Issue) onCancelClick()
 +        if (canceled.value || content is LedgerSignContent.Issue) onCancelClick()
-@@ -348,0 +400 @@ class LedgerSignVM(
+@@ -348,0 +401 @@ class LedgerSignVM(
 +        navigationRouter.discardResultFrom(sourceEntryId, contentEntryId)
-@@ -358,2 +410,8 @@ class LedgerSignVM(
+@@ -354,2 +407 @@ class LedgerSignVM(
+-     * again, which stores the pairing with it. A tap while the previous one is still reading the
+-     * account is ignored, so the flow opens once.
++     * again, which stores the pairing with it. Keep one request per foreground visit.
+@@ -358,2 +410,11 @@ class LedgerSignVM(
 -        if (repairJob?.isActive == true) return
 -        repairJob = viewModelScope.launch { navigateToLedgerRepair() }
-+        if (!acceptsDeviceCallback() || repairJob?.isActive == true) return
++        if (!acceptsDeviceCallback()) return
 +        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
++        if (repairJob?.isActive == true && repairActivation == origin?.foregroundActivation) return
++        repairJob?.cancel()
++        repairActivation = origin?.foregroundActivation
 +        repairJob = viewModelScope.launch {
 +            navigateToLedgerRepair(sourceEntryId) {
 +                acceptsDeviceCallback() && (sourceEntryId == null ||
@@ -7612,10 +7620,10 @@ index 8f0427611..8aab4b479 100644
 +        sourceEntryId = sourceEntryId,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignCancellationVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignCancellationVMTest.kt
 new file mode 100644
-index 000000000..e181e1b6c
+index 000000000..20f6876d7
 --- /dev/null
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignCancellationVMTest.kt
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,152 @@
 +package co.electriccoin.zcash.ui.screen.signledgertransaction
 +
 +import androidx.navigation.NavBackStackEntry
@@ -7631,10 +7639,10 @@ index 000000000..e181e1b6c
 +import io.mockk.coEvery
 +import io.mockk.every
 +import io.mockk.mockk
-+import io.mockk.slot
 +import io.mockk.verify
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.awaitCancellation
 +import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.test.StandardTestDispatcher
 +import kotlinx.coroutines.test.resetMain
@@ -7691,8 +7699,16 @@ index 000000000..e181e1b6c
 +                }
 +            }
 +            val repair = mockk<NavigateToLedgerRepairUseCase>()
-+            val repairPermit = slot<() -> Boolean>()
-+            coEvery { repair(entryId, capture(repairPermit)) } returns Unit
++            val repairPermits = mutableListOf<() -> Boolean>()
++            var canceledRepairs = 0
++            coEvery { repair(entryId, any()) } coAnswers {
++                repairPermits += secondArg<() -> Boolean>()
++                try {
++                    awaitCancellation()
++                } finally {
++                    canceledRepairs++
++                }
++            }
 +            val vm =
 +                vm(
 +                    signingState = signingState,
@@ -7713,20 +7729,32 @@ index 000000000..e181e1b6c
 +            val repairIssue = assertIs<LedgerSignContent.Issue>(assertNotNull(vm.state.value).content)
 +            assertNotNull(repairIssue.primary).onClick()
 +            runCurrent()
-+            assertTrue(repairPermit.captured())
++            assertTrue(repairPermits.single().invoke())
++
++            active.value = origin.copy(hostResumed = false, foregroundActivation = 2)
++            active.value = origin.copy(foregroundActivation = 3)
++            assertFalse(repairPermits.single().invoke())
++            assertNotNull(repairIssue.primary).onClick()
++            assertNotNull(repairIssue.primary).onClick()
++            runCurrent()
++            assertEquals(2, repairPermits.size)
++            assertEquals(1, canceledRepairs)
++            assertTrue(repairPermits.last().invoke())
 +
 +            assertNotNull(vm.state.value).cancelButton.onClick()
 +            runCurrent()
++            assertFalse(repairPermits.last().invoke())
++            assertEquals(2, canceledRepairs)
 +            val refusedBack = commands.single()
 +            assertEquals(NavigationCommand.Back, refusedBack.buildCommand())
-+            active.value = origin.copy(hostResumed = false, foregroundActivation = 2)
++            active.value = origin.copy(hostResumed = false, foregroundActivation = 4)
 +            refusedBack.acknowledge(false)
 +            runCurrent()
 +
-+            active.value = origin.copy(foregroundActivation = 3)
++            active.value = origin.copy(foregroundActivation = 5)
 +            vm.onPermissionsGranted()
 +            runCurrent()
-+            assertFalse(repairPermit.captured())
++            assertFalse(repairPermits.last().invoke())
 +            verify(exactly = 1) { startLedgerSigning(entryId) }
 +            assertNull(signingState.value)
 +            assertFalse(vm.acceptsDeviceCallback())
