@@ -135,6 +135,34 @@ class WalletOptionsVMTest {
     }
 
     @Test
+    fun callbacksFromBeforeAResumeCannotDisconnectOrDismissTheCurrentSheet() = runTest {
+        val router = NavigationRouterImpl()
+        val observer = router.registerEntryObserver()
+        val sheet = ActiveNavigationEntry("wallet-options", null)
+        observer.update(sheet)
+        val vm = vm(ledger, router, sourceEntryId = sheet.id)
+        collect(vm)
+        val commands = mutableListOf<Any>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            router.observePipeline().collect { commands += it }
+        }
+
+        val previous = assertNotNull(vm.state.value)
+        observer.update(sheet.copy(hostResumed = false))
+        observer.update(sheet)
+        runCurrent()
+        previous.options.single().onClick()
+        previous.dismissButton.onClick()
+        advanceTimeBy(SHEET_HIDE_DELAY_MS + 1)
+        assertTrue(commands.isEmpty())
+
+        assertNotNull(vm.state.value).dismissButton.onClick()
+        runCurrent()
+        assertEquals(1, commands.size)
+        observer.close()
+    }
+
+    @Test
     fun dismissGoesBack() =
         runTest {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)

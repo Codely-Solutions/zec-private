@@ -2,13 +2,12 @@ package co.electriccoin.zcash.ui.screen.accountlist.options
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.backFrom
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.commitFrom
 import co.electriccoin.zcash.ui.discardResultFrom
-import co.electriccoin.zcash.ui.isAtActivation
-import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.common.model.HWWalletAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
@@ -24,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -43,6 +43,7 @@ internal class WalletOptionsVM(
 ) : ViewModel() {
     private val isHidden = MutableStateFlow(false)
     private val accounts = getWalletAccounts.observe()
+    private val visits = if (sourceEntryId == null) flowOf(null) else navigationRouter.activeEntry
 
     private var navigateJob: Job? = null
 
@@ -59,21 +60,30 @@ internal class WalletOptionsVM(
     }
 
     val state: StateFlow<WalletOptionsState?> =
-        combine(accounts, isHidden, ::createState).stateIn(
+        combine(accounts, isHidden, visits, ::createState).stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
-            initialValue = createState(accounts.value, hidden = false),
+            initialValue = createState(
+                rows = accounts.value,
+                hidden = false,
+                displayed = sourceEntryId?.let { navigationRouter.activeEntry.value },
+            ),
         )
 
-    private fun createState(rows: List<WalletAccount>?, hidden: Boolean): WalletOptionsState? {
+    private fun createState(
+        rows: List<WalletAccount>?,
+        hidden: Boolean,
+        displayed: ActiveNavigationEntry?,
+    ): WalletOptionsState? {
         val account = rows?.findAccount()
+        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId, displayed)
         return if (hidden || rows != null && account == null) {
             null
         } else {
             WalletOptionsState.create(
                 isLedger = account is LedgerAccount,
-                onDisconnectClick = ::onDisconnectClick,
-                onBack = ::onBack,
+                onDisconnectClick = { ownsVisit?.let(::onDisconnectClick) },
+                onBack = { ownsVisit?.let(::onBack) },
                 isLoading = rows == null,
             )
         }
@@ -85,18 +95,13 @@ internal class WalletOptionsVM(
     private fun accountIsGone(): Boolean =
         accounts.value?.let { it.findAccount() == null } == true
 
-    private fun onDisconnectClick() {
-        if (navigateJob?.isActive == true || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
-        if (accounts.value?.findAccount() == null) return
-        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
+    private fun onDisconnectClick(ownsVisit: () -> Boolean) {
+        if (navigateJob?.isActive == true || !ownsVisit() || accounts.value?.findAccount() == null) return
         navigateJob =
             viewModelScope.launch {
                 isHidden.update { true }
                 delay(350.milliseconds)
-                val canOpen = {
-                    navigationRouter.isAtActivation(origin, continuousForeground = true) &&
-                        accounts.value?.findAccount() != null
-                }
+                val canOpen = { ownsVisit() && accounts.value?.findAccount() != null }
                 val delivered = canOpen() && navigationRouter.commitFrom(sourceEntryId, canOpen) {
                     NavigationCommand.Replace(listOf(DisconnectArgs(accountKeyId = args.accountKeyId)))
                 }
@@ -104,8 +109,10 @@ internal class WalletOptionsVM(
             }
     }
 
-    private fun onBack() {
-        if (navigateJob?.isActive == true) return
-        navigationRouter.backFrom(sourceEntryId)
+    private fun onBack(ownsVisit: () -> Boolean) {
+        if (navigateJob?.isActive == true || !ownsVisit()) return
+        viewModelScope.launch {
+            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }
+        }
     }
 }

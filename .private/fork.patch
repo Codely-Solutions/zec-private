@@ -79753,41 +79753,42 @@ index 3c3f8c36d..604a0cbc0 100644
 @@ -57,0 +60 @@ data class WalletOptionsState(
 +            isLoading = isLoading,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsVM.kt
-index cf2be7691..0bfaec624 100644
+index cf2be7691..ee2f18f47 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsVM.kt
-@@ -4,0 +5 @@ import androidx.lifecycle.viewModelScope
+@@ -4,0 +5,2 @@ import androidx.lifecycle.viewModelScope
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -5,0 +7,6 @@ import co.electriccoin.zcash.ui.NavigationRouter
-+import co.electriccoin.zcash.ui.backFrom
+@@ -5,0 +8,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureForegroundAction
 +import co.electriccoin.zcash.ui.commitFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-+import co.electriccoin.zcash.ui.isAtActivation
-+import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.stageResultFrom
-@@ -9 +15,0 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
+@@ -9 +14,0 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 -import co.electriccoin.zcash.ui.common.model.stateIn
-@@ -15,0 +22 @@ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -15,0 +21 @@ import kotlinx.coroutines.flow.MutableStateFlow
 +import kotlinx.coroutines.flow.SharingStarted
-@@ -17,0 +25 @@ import kotlinx.coroutines.flow.combine
+@@ -17,0 +24 @@ import kotlinx.coroutines.flow.combine
 +import kotlinx.coroutines.flow.filterNotNull
-@@ -18,0 +27 @@ import kotlinx.coroutines.flow.first
+@@ -18,0 +26,2 @@ import kotlinx.coroutines.flow.first
++import kotlinx.coroutines.flow.flowOf
 +import kotlinx.coroutines.flow.stateIn
 @@ -32,0 +42 @@ internal class WalletOptionsVM(
 +    private val sourceEntryId: String? = null,
-@@ -34,0 +45 @@ internal class WalletOptionsVM(
+@@ -34,0 +45,2 @@ internal class WalletOptionsVM(
 +    private val accounts = getWalletAccounts.observe()
-@@ -40 +51,2 @@ internal class WalletOptionsVM(
++    private val visits = if (sourceEntryId == null) flowOf(null) else navigationRouter.activeEntry
+@@ -40 +52,2 @@ internal class WalletOptionsVM(
 -            if (getWalletAccounts.require().first().findAccount() == null) navigationRouter.back()
 +            accounts.filterNotNull().first { it.findAccount() == null }
 +            navigationRouter.stageResultFrom(sourceEntryId, ::accountIsGone) { NavigationCommand.Back }
-@@ -43,0 +56,5 @@ internal class WalletOptionsVM(
+@@ -43,0 +57,5 @@ internal class WalletOptionsVM(
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
 +    }
 +
-@@ -45,12 +62,19 @@ internal class WalletOptionsVM(
+@@ -45,12 +63,28 @@ internal class WalletOptionsVM(
 -        combine(getWalletAccounts.observe(), isHidden) { accounts, isHidden ->
 -            val account = accounts?.findAccount()
 -            if (account == null || isHidden) {
@@ -79800,47 +79801,58 @@ index cf2be7691..0bfaec624 100644
 -                )
 -            }
 -        }.stateIn(this)
-+        combine(accounts, isHidden, ::createState).stateIn(
++        combine(accounts, isHidden, visits, ::createState).stateIn(
 +            scope = viewModelScope,
 +            started = SharingStarted.Eagerly,
-+            initialValue = createState(accounts.value, hidden = false),
++            initialValue = createState(
++                rows = accounts.value,
++                hidden = false,
++                displayed = sourceEntryId?.let { navigationRouter.activeEntry.value },
++            ),
 +        )
 +
-+    private fun createState(rows: List<WalletAccount>?, hidden: Boolean): WalletOptionsState? {
++    private fun createState(
++        rows: List<WalletAccount>?,
++        hidden: Boolean,
++        displayed: ActiveNavigationEntry?,
++    ): WalletOptionsState? {
 +        val account = rows?.findAccount()
++        val ownsVisit = navigationRouter.captureForegroundAction(sourceEntryId, displayed)
 +        return if (hidden || rows != null && account == null) {
 +            null
 +        } else {
 +            WalletOptionsState.create(
 +                isLedger = account is LedgerAccount,
-+                onDisconnectClick = ::onDisconnectClick,
-+                onBack = ::onBack,
++                onDisconnectClick = { ownsVisit?.let(::onDisconnectClick) },
++                onBack = { ownsVisit?.let(::onBack) },
 +                isLoading = rows == null,
 +            )
 +        }
 +    }
-@@ -60,0 +85,3 @@ internal class WalletOptionsVM(
+@@ -61,2 +95,5 @@ internal class WalletOptionsVM(
+-    private fun onDisconnectClick() {
+-        if (navigateJob?.isActive == true) return
 +    private fun accountIsGone(): Boolean =
 +        accounts.value?.let { it.findAccount() == null } == true
 +
-@@ -62 +89,3 @@ internal class WalletOptionsVM(
--        if (navigateJob?.isActive == true) return
-+        if (navigateJob?.isActive == true || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
-+        if (accounts.value?.findAccount() == null) return
-+        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
-@@ -67 +96,8 @@ internal class WalletOptionsVM(
++    private fun onDisconnectClick(ownsVisit: () -> Boolean) {
++        if (navigateJob?.isActive == true || !ownsVisit() || accounts.value?.findAccount() == null) return
+@@ -67 +104,5 @@ internal class WalletOptionsVM(
 -                navigationRouter.replace(DisconnectArgs(accountKeyId = args.accountKeyId))
-+                val canOpen = {
-+                    navigationRouter.isAtActivation(origin, continuousForeground = true) &&
-+                        accounts.value?.findAccount() != null
-+                }
++                val canOpen = { ownsVisit() && accounts.value?.findAccount() != null }
 +                val delivered = canOpen() && navigationRouter.commitFrom(sourceEntryId, canOpen) {
 +                    NavigationCommand.Replace(listOf(DisconnectArgs(accountKeyId = args.accountKeyId)))
 +                }
 +                if (!delivered) isHidden.value = false
-@@ -73 +109 @@ internal class WalletOptionsVM(
+@@ -71,3 +112,5 @@ internal class WalletOptionsVM(
+-    private fun onBack() {
+-        if (navigateJob?.isActive == true) return
 -        navigationRouter.back()
-+        navigationRouter.backFrom(sourceEntryId)
++    private fun onBack(ownsVisit: () -> Boolean) {
++        if (navigateJob?.isActive == true || !ownsVisit()) return
++        viewModelScope.launch {
++            navigationRouter.commitFrom(sourceEntryId, ownsVisit) { NavigationCommand.Back }
++        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsView.kt
 index e6009258e..1603f8371 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsView.kt
@@ -136089,7 +136101,7 @@ index 708658383..39e15a6fc 100644
 +}
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsVMTest.kt
-index 354e7ee0b..60c4e6d89 100644
+index 354e7ee0b..480a289d5 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/accountlist/options/WalletOptionsVMTest.kt
 @@ -5,0 +6 @@ import cash.z.ecc.android.sdk.model.Zip32AccountIndex
@@ -136100,7 +136112,7 @@ index 354e7ee0b..60c4e6d89 100644
 -import kotlinx.coroutines.flow.filterNotNull
 @@ -36,0 +38 @@ import kotlin.test.assertNull
 +import kotlin.test.assertTrue
-@@ -109,0 +112,25 @@ class WalletOptionsVMTest {
+@@ -109,0 +112,53 @@ class WalletOptionsVMTest {
 +    @Test
 +    fun aReturnToTheSameEntryDoesNotReviveAnInterruptedDisconnectHandover() = runTest {
 +        val router = NavigationRouterImpl()
@@ -136126,7 +136138,35 @@ index 354e7ee0b..60c4e6d89 100644
 +        observer.close()
 +    }
 +
-@@ -121,0 +149,18 @@ class WalletOptionsVMTest {
++    @Test
++    fun callbacksFromBeforeAResumeCannotDisconnectOrDismissTheCurrentSheet() = runTest {
++        val router = NavigationRouterImpl()
++        val observer = router.registerEntryObserver()
++        val sheet = ActiveNavigationEntry("wallet-options", null)
++        observer.update(sheet)
++        val vm = vm(ledger, router, sourceEntryId = sheet.id)
++        collect(vm)
++        val commands = mutableListOf<Any>()
++        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
++            router.observePipeline().collect { commands += it }
++        }
++
++        val previous = assertNotNull(vm.state.value)
++        observer.update(sheet.copy(hostResumed = false))
++        observer.update(sheet)
++        runCurrent()
++        previous.options.single().onClick()
++        previous.dismissButton.onClick()
++        advanceTimeBy(SHEET_HIDE_DELAY_MS + 1)
++        assertTrue(commands.isEmpty())
++
++        assertNotNull(vm.state.value).dismissButton.onClick()
++        runCurrent()
++        assertEquals(1, commands.size)
++        observer.close()
++    }
++
+@@ -121,0 +177,18 @@ class WalletOptionsVMTest {
 +    @Test
 +    fun aRestoredSheetCanBeDismissedDuringAccountHydration() = runTest {
 +        val router = mockk<NavigationRouter>(relaxed = true)
@@ -136145,14 +136185,14 @@ index 354e7ee0b..60c4e6d89 100644
 +        assertEquals(1, assertNotNull(vm.state.value).options.size)
 +    }
 +
-@@ -136,0 +182,2 @@ class WalletOptionsVMTest {
+@@ -136,0 +210,2 @@ class WalletOptionsVMTest {
 +        sourceEntryId: String? = null,
 +        accounts: MutableStateFlow<List<WalletAccount>?> = MutableStateFlow(listOf(zodl, keystone, ledger)),
-@@ -138 +184,0 @@ class WalletOptionsVMTest {
+@@ -138 +212,0 @@ class WalletOptionsVMTest {
 -        val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(zodl, keystone, ledger))
-@@ -144 +189,0 @@ class WalletOptionsVMTest {
+@@ -144 +217,0 @@ class WalletOptionsVMTest {
 -                    every { require() } returns accounts.filterNotNull()
-@@ -146,0 +192 @@ class WalletOptionsVMTest {
+@@ -146,0 +220 @@ class WalletOptionsVMTest {
 +            sourceEntryId = sourceEntryId,
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookLoadingLayoutTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/addressbook/AddressBookLoadingLayoutTest.kt
 new file mode 100644
