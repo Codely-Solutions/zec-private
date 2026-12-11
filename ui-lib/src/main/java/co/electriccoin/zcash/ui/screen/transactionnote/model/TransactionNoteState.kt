@@ -17,4 +17,5 @@ data class TransactionNoteState(
     val isSaving: Boolean = false,
     val loadMessage: StringResource? = null,
     val retry: ButtonState? = null,
+    val reopenRequest: Long = 0,
 ) : ModalBottomSheetState

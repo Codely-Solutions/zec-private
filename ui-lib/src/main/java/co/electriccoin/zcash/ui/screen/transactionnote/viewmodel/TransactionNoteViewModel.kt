@@ -44,15 +44,17 @@ internal class TransactionNoteViewModel(
     private val editor = MutableStateFlow<NoteEditor>(NoteEditor.Loading)
     private val runningSave = MutableStateFlow<NoteSave?>(null)
     private val closing = MutableStateFlow<Any?>(null)
+    private val reopenRequests = MutableStateFlow(0L)
     private val isBusy: Boolean get() = runningSave.value != null || closing.value != null
 
     val state: StateFlow<TransactionNoteState> =
-        combine(editor, runningSave, navigationRouter.activeEntry, closing) { note, save, entry, dismissal ->
-            createState(note, save, entry, dismissal != null)
+        combine(editor, runningSave, navigationRouter.activeEntry, closing, reopenRequests) { note, save, entry,
+                                                                                                dismissal, reopen ->
+            createState(note, save, entry, dismissal != null, reopen)
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            initialValue = createState(editor.value, null, navigationRouter.activeEntry.value, false)
+            initialValue = createState(editor.value, null, navigationRouter.activeEntry.value, false, 0)
         )
 
     private fun createState(
@@ -60,6 +62,7 @@ internal class TransactionNoteViewModel(
         runningSave: NoteSave?,
         displayedEntry: ActiveNavigationEntry?,
         isClosing: Boolean,
+        reopenRequest: Long,
     ): TransactionNoteState {
         val ownsDisplay = navigationRouter.captureForegroundAction(sourceEntryId, displayedEntry) ?: { false }
         val ready = editor as? NoteEditor.Ready
@@ -123,6 +126,7 @@ internal class TransactionNoteViewModel(
                 text = stringRes(R.string.transaction_note_retry),
                 onClick = { if (ownsDisplay()) onRetryLoad() },
             ).takeIf { editor == NoteEditor.Failed },
+            reopenRequest = reopenRequest,
         )
     }
 
@@ -204,8 +208,12 @@ internal class TransactionNoteViewModel(
     }
 
     private fun onBack(ownsDisplay: () -> Boolean) {
-        if (isBusy || !ownsDisplay()) return
-        close(ownsDisplay)
+        if (closing.value != null) return
+        if (runningSave.value != null || !ownsDisplay()) {
+            reopenRequests.update { it + 1 }
+        } else {
+            close(ownsDisplay)
+        }
     }
 
     override fun onCleared() {
@@ -220,7 +228,9 @@ internal class TransactionNoteViewModel(
         navigationRouter.stageResultFrom(
             sourceEntryId,
             ownsDisplay,
-            onDiscarded = { closing.compareAndSet(dismissal, null) },
+            onDiscarded = {
+                if (closing.compareAndSet(dismissal, null)) reopenRequests.update { it + 1 }
+            },
         ) { NavigationCommand.Back }
     }
 }

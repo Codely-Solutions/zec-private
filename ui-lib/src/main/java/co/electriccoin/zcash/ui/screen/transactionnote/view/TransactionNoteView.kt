@@ -56,6 +56,10 @@ internal fun TransactionNoteView(
     onSheetOpen: (FocusRequester) -> Unit = { }
 ) {
     val onSheetOpen by rememberUpdatedState(onSheetOpen)
+    val reopenRequest = state?.reopenRequest ?: 0
+    LaunchedEffect(sheetState, reopenRequest) {
+        if (reopenRequest > 0 && sheetState.targetValue == SheetValue.Hidden) sheetState.show()
+    }
     ZashiScreenModalBottomSheet(
         state = state,
         sheetGesturesEnabled = state?.isSaving != true,

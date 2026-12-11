@@ -307,6 +307,21 @@ class TransactionNoteViewModelTest {
 
         assertTrue(vm.state().note.isEnabled)
         assertEquals(stringRes(NOTE), vm.state().note.value)
+        assertEquals(1L, vm.state().reopenRequest)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun aBackRenderedBeforeForegroundLossRequestsReopenWithoutNavigation() = runTest(dispatcher) {
+        val vm = startedVm()
+        val oldBack = vm.state().onBack
+        entry.value = ActiveNavigationEntry("note", null, foregroundActivation = 1)
+        oldBack()
+        advanceUntilIdle()
+        assertBackQueued(false)
+        assertEquals(1L, vm.state().reopenRequest)
+        vm.state().onBack()
+        assertBackQueued(true)
     }
 
     @Test
