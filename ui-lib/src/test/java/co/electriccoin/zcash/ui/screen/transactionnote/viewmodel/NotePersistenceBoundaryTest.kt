@@ -12,6 +12,7 @@ import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
 import co.electriccoin.zcash.ui.common.repository.MetadataRepositoryImpl
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
 import co.electriccoin.zcash.ui.common.usecase.CreateOrUpdateTransactionNoteUseCase
@@ -54,6 +55,7 @@ class NotePersistenceBoundaryTest {
     }
     private val selected = MutableStateFlow<WalletAccount?>(account)
     private val key = mockk<MetadataKey>()
+    private val keys = mockk<MetadataKeyStorageProvider> { coEvery { get(owner) } returns key }
     private val storage = mockk<MetadataDataSource>()
     private val gate = WalletWriteAccess()
     private val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("note", null))
@@ -75,7 +77,7 @@ class NotePersistenceBoundaryTest {
             every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(listOf(account, other))
         },
         metadataDataSource = storage,
-        metadataKeyStorageProvider = mockk { coEvery { get(owner) } returns key },
+        metadataKeyStorageProvider = keys,
         persistableWalletProvider = mockk(),
         simpleSwapAssetProvider = mockk(relaxed = true),
         walletWriteAccess = gate,
@@ -188,6 +190,30 @@ class NotePersistenceBoundaryTest {
         coVerify(exactly = 1) { storage.createOrUpdateTxNote(any(), any(), any()) }
         reopened.onBack()
         assertBackQueued(true)
+    }
+
+    @Test
+    fun restoredLegacyEditorOffersBackWithoutReadingOrRetrying() = runTest {
+        val editor = editorFor(TransactionNote("tx"), "note")
+        val expired = editor.state.first { it.loadMessage == stringRes(R.string.transaction_note_session_expired) }
+        assertNull(expired.retry)
+        assertFalse(expired.note.isEnabled)
+        coVerify(exactly = 0) { storage.readTxNote(any(), any()) }
+        assertNotNull(expired.primaryButton).onClick()
+        assertBackQueued(true)
+    }
+
+    @Test
+    fun walletResetDuringKeyAcquisitionExpiresTheEditorWithoutRetry() = runTest {
+        val route = TransactionNote("tx", owner.toStorageKeyId(), gate.token())
+        coEvery { keys.get(owner) } coAnswers {
+            gate.beginReset()
+            error("old wallet key unavailable")
+        }
+        val editor = editorFor(route, "note")
+        val expired = editor.state.first { it.loadMessage == stringRes(R.string.transaction_note_session_expired) }
+        assertNull(expired.retry)
+        coVerify(exactly = 0) { storage.readTxNote(any(), any()) }
     }
 
     @Test

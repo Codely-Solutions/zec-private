@@ -701,40 +701,41 @@ class LedgerSignVMTest {
 
     private fun signingDevice(identifier: String) =
         LedgerSigningDevice(identifier = identifier, name = "Ledger Device $identifier")
-
-    private fun StringResource.resourceId(): Int = (this as StringResource.ByResource).resource
-
-    private fun TestScope.collect(vm: LedgerSignVM) {
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
-    }
-
-    private fun vm(
-        signingState: MutableStateFlow<LedgerSigningState?> = MutableStateFlow(null),
-        hasProposal: Boolean = true,
-        startLedgerSigning: StartLedgerSigningUseCase = mockk(relaxed = true),
-        selectLedgerSigningDevice: SelectLedgerSigningDeviceUseCase = mockk(relaxed = true),
-        retryLedgerSigning: RetryLedgerSigningUseCase = mockk(relaxed = true),
-        cancelLedgerSigning: CancelLedgerSigningUseCase = mockk(relaxed = true),
-        navigateToLedgerRepair: NavigateToLedgerRepairUseCase = mockk(relaxed = true),
-        navigationRouter: NavigationRouter = mockk(relaxed = true),
-        sourceEntryId: String? = null,
-    ) = LedgerSignVM(
-        application = mockk<Application>(relaxed = true),
-        observeLedgerSigningState =
-            mockk {
-                every { this@mockk.invoke() } returns signingState
-            },
-        observeProposal =
-            mockk<ObserveProposalUseCase> {
-                every { observeNullable() } returns
-                    if (hasProposal) flowOf(mockk<TransactionProposal>()) else flowOf(null)
-            },
-        startLedgerSigning = startLedgerSigning,
-        selectLedgerSigningDevice = selectLedgerSigningDevice,
-        retryLedgerSigning = retryLedgerSigning,
-        cancelLedgerSigning = cancelLedgerSigning,
-        navigateToLedgerRepair = navigateToLedgerRepair,
-        navigationRouter = navigationRouter,
-        sourceEntryId = sourceEntryId,
-    )
 }
+
+internal fun StringResource.resourceId(): Int = (this as StringResource.ByResource).resource
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal fun TestScope.collect(vm: LedgerSignVM) {
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
+}
+
+internal fun vm(
+    signingState: MutableStateFlow<LedgerSigningState?> = MutableStateFlow(null),
+    hasProposal: Boolean = true,
+    startLedgerSigning: StartLedgerSigningUseCase = mockk(relaxed = true),
+    selectLedgerSigningDevice: SelectLedgerSigningDeviceUseCase = mockk(relaxed = true),
+    retryLedgerSigning: RetryLedgerSigningUseCase = mockk(relaxed = true),
+    cancelLedgerSigning: CancelLedgerSigningUseCase = mockk(relaxed = true),
+    navigateToLedgerRepair: NavigateToLedgerRepairUseCase = mockk(relaxed = true),
+    navigationRouter: NavigationRouter = mockk(relaxed = true),
+    sourceEntryId: String? = null,
+) = LedgerSignVM(
+    application = mockk<Application>(relaxed = true),
+    observeLedgerSigningState =
+        mockk {
+            every { this@mockk.invoke() } returns signingState
+        },
+    observeProposal =
+        mockk<ObserveProposalUseCase> {
+            every { observeNullable() } returns
+                if (hasProposal) flowOf(mockk<TransactionProposal>()) else flowOf(null)
+        },
+    startLedgerSigning = startLedgerSigning,
+    selectLedgerSigningDevice = selectLedgerSigningDevice,
+    retryLedgerSigning = retryLedgerSigning,
+    cancelLedgerSigning = cancelLedgerSigning,
+    navigateToLedgerRepair = navigateToLedgerRepair,
+    navigationRouter = navigationRouter,
+    sourceEntryId = sourceEntryId,
+)

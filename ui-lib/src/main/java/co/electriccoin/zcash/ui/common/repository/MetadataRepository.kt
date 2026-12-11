@@ -215,7 +215,10 @@ class MetadataRepositoryImpl(
     override suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String? {
         requireCurrentNoteSession(token)
         val account = checkNotNull(findAccount(accountUuid)) { "Transaction account is unavailable" }
-        val key = getMetadataKey(account, token)
+        val key = runCatchingRecoverable { getMetadataKey(account, token) }.getOrElse { error ->
+            requireCurrentNoteSession(token)
+            throw error
+        }
         requireCurrentNoteSession(token)
         val read = mutex.withLock {
             walletWriteAccess.write(token) { NoteRead(metadataDataSource.readTxNote(txId, key)) }

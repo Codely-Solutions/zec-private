@@ -4344,125 +4344,163 @@ index 628b27841..bc544aa36 100644
 +                permissionRequest = null,
 +                enableBluetoothRequest = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
-index af6a0fa1d..a2c901dbf 100644
+index af6a0fa1d..fcbd9159f 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ledger.R
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -9,0 +11,4 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -9,0 +11,5 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.commitFrom
++import co.electriccoin.zcash.ui.isAtActivation
 +import co.electriccoin.zcash.ui.isForegroundAtEntry
 +import co.electriccoin.zcash.ui.stageResultFrom
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -21 +25,0 @@ import co.electriccoin.zcash.ui.common.usecase.StartLedgerSigningUseCase
+@@ -21 +26,0 @@ import co.electriccoin.zcash.ui.common.usecase.StartLedgerSigningUseCase
 -import co.electriccoin.zcash.ui.common.usecase.SubmitLedgerProposalUseCase
-@@ -26,0 +31,3 @@ import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceRowRole
+@@ -26,0 +32,3 @@ import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerDeviceRowRole
 +import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothRequest
 +import co.electriccoin.zcash.ui.screen.connectledger.common.LedgerBluetoothPromptState
 +import co.electriccoin.zcash.ui.screen.connectledger.common.nextAt
-@@ -35 +41,0 @@ import kotlinx.coroutines.flow.combine
+@@ -35 +42,0 @@ import kotlinx.coroutines.flow.combine
 -import kotlinx.coroutines.flow.filterIsInstance
-@@ -65 +70,0 @@ class LedgerSignVM(
+@@ -39,0 +47 @@ import kotlinx.coroutines.launch
++import co.electriccoin.zcash.ui.design.R as DesignR
+@@ -65 +72,0 @@ class LedgerSignVM(
 -    private val submitLedgerProposal: SubmitLedgerProposalUseCase,
-@@ -67,0 +73 @@ class LedgerSignVM(
+@@ -67,0 +75 @@ class LedgerSignVM(
 +    private val sourceEntryId: String? = null,
-@@ -68,0 +75,4 @@ class LedgerSignVM(
+@@ -68,0 +77,4 @@ class LedgerSignVM(
 +    private val contentEntryId = sourceEntryId?.let { source ->
 +        navigationRouter.activeEntry.value?.takeIf { it.id == source }?.contentEntryId
 +    }
 +
-@@ -71 +81 @@ class LedgerSignVM(
+@@ -71 +83 @@ class LedgerSignVM(
 -    private val permissionRequestNonce = MutableStateFlow(0)
 +    private val permissionRequest = MutableStateFlow<LedgerBluetoothRequest?>(null)
-@@ -73 +83 @@ class LedgerSignVM(
+@@ -73 +85 @@ class LedgerSignVM(
 -    private val enableBluetoothRequestNonce = MutableStateFlow(0)
 +    private val enableBluetoothRequest = MutableStateFlow<LedgerBluetoothRequest?>(null)
-@@ -77,0 +88 @@ class LedgerSignVM(
+@@ -75,0 +88 @@ class LedgerSignVM(
++    private val canceled = MutableStateFlow(false)
+@@ -77,0 +91 @@ class LedgerSignVM(
 +    private var closing = false
-@@ -83,3 +94,3 @@ class LedgerSignVM(
+@@ -83,4 +97,5 @@ class LedgerSignVM(
 -            permissionRequestNonce,
 -            enableBluetoothRequestNonce,
 -        ) { signingState, denial, permissionNonce, enableBluetoothNonce ->
+-            val content = createContent(signingState, denial)
 +            permissionRequest,
 +            enableBluetoothRequest,
-+        ) { signingState, denial, permissionPrompt, enablePrompt ->
-@@ -95,2 +106,2 @@ class LedgerSignVM(
++            canceled,
++        ) { signingState, denial, permissionPrompt, enablePrompt, isCanceled ->
++            val content = if (isCanceled) canceledContent() else createContent(signingState, denial)
+@@ -91,2 +106,2 @@ class LedgerSignVM(
+-                        text = stringRes(R.string.ledger_sign_cancel),
+-                        isEnabled = signingState != LedgerSigningState.Signed,
++                        text = stringRes(if (isCanceled) DesignR.string.general_close else R.string.ledger_sign_cancel),
++                        isEnabled = isCanceled || signingState != LedgerSigningState.Signed,
+@@ -95,2 +110,2 @@ class LedgerSignVM(
 -                permissionRequestNonce = permissionNonce,
 -                enableBluetoothRequestNonce = enableBluetoothNonce,
-+                permissionRequest = permissionPrompt,
-+                enableBluetoothRequest = enablePrompt,
-@@ -110 +121 @@ class LedgerSignVM(
++                permissionRequest = permissionPrompt.takeUnless { isCanceled },
++                enableBluetoothRequest = enablePrompt.takeUnless { isCanceled },
+@@ -110 +125 @@ class LedgerSignVM(
 -                navigationRouter.backToRoot()
 +                navigationRouter.stageResultFrom(sourceEntryId) { NavigationCommand.BackToRoot }
-@@ -113,4 +123,0 @@ class LedgerSignVM(
+@@ -113,4 +127,0 @@ class LedgerSignVM(
 -        viewModelScope.launch {
 -            observeLedgerSigningState().filterIsInstance<LedgerSigningState.Signed>().first()
 -            submitLedgerProposal()
 -        }
-@@ -123,0 +131,2 @@ class LedgerSignVM(
+@@ -123,0 +135,2 @@ class LedgerSignVM(
 +        if (!acceptsDeviceCallback()) return
 +        val activation = sourceEntryId?.let { navigationRouter.activeEntry.value?.routeActivation }
-@@ -126 +135,3 @@ class LedgerSignVM(
+@@ -126 +139,3 @@ class LedgerSignVM(
 -            if (!hasProposal.await()) return@launch
 +            if (!hasProposal.await() || !acceptsDeviceCallback()) return@launch
 +            val isSameEntry = sourceEntryId == null || navigationRouter.activeEntry.value?.routeActivation == activation
 +            if (!isSameEntry) return@launch
-@@ -129 +140 @@ class LedgerSignVM(
+@@ -129 +144 @@ class LedgerSignVM(
 -                    startLedgerSigning()
 +                    startLedgerSigning(sourceEntryId)
-@@ -136,3 +147,2 @@ class LedgerSignVM(
+@@ -136,3 +151,2 @@ class LedgerSignVM(
 -                else -> {
 -                    Unit
 -                }
 +                LedgerSigningState.Signed -> return@launch
 +                else -> startLedgerSigning(sourceEntryId)
-@@ -143,0 +154 @@ class LedgerSignVM(
+@@ -143,0 +158 @@ class LedgerSignVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -150 +161,5 @@ class LedgerSignVM(
+@@ -150 +165,6 @@ class LedgerSignVM(
 -    fun onBluetoothEnabled() = retryLedgerSigning()
 +    fun onBluetoothEnabled() = onTryAgainClick()
 +
 +    internal val bluetoothPromptState = LedgerBluetoothPromptState()
 +
-+    internal fun acceptsDeviceCallback() = !closing && navigationRouter.isForegroundAtEntry(sourceEntryId)
-@@ -249 +264 @@ class LedgerSignVM(
++    internal fun acceptsDeviceCallback() =
++        !canceled.value && !closing && navigationRouter.isForegroundAtEntry(sourceEntryId)
+@@ -157,0 +178,8 @@ class LedgerSignVM(
++    private fun canceledContent() = LedgerSignContent.Issue(
++        icon = R.drawable.ic_ledger_alert_circle,
++        isBadge = true,
++        title = stringRes(R.string.ledger_sign_canceled_title),
++        message = stringRes(R.string.ledger_sign_canceled_message),
++        primary = null,
++    )
++
+@@ -249 +277 @@ class LedgerSignVM(
 -                    onClick = { selectLedgerSigningDevice(device.identifier) },
 +                    onClick = { if (acceptsDeviceCallback()) selectLedgerSigningDevice(device.identifier) },
-@@ -315 +330,3 @@ class LedgerSignVM(
+@@ -315 +343,3 @@ class LedgerSignVM(
 -    private fun onTryAgainClick() = retryLedgerSigning()
 +    private fun onTryAgainClick() {
 +        if (acceptsDeviceCallback()) retryLedgerSigning()
 +    }
-@@ -321 +338 @@ class LedgerSignVM(
+@@ -321 +351 @@ class LedgerSignVM(
 -        permissionRequestNonce.update { it + 1 }
 +        if (acceptsDeviceCallback()) permissionRequest.update { it.nextAt(navigationRouter, sourceEntryId) }
-@@ -325 +342 @@ class LedgerSignVM(
+@@ -325 +355 @@ class LedgerSignVM(
 -        enableBluetoothRequestNonce.update { it + 1 }
 +        if (acceptsDeviceCallback()) enableBluetoothRequest.update { it.nextAt(navigationRouter, sourceEntryId) }
-@@ -332,0 +350 @@ class LedgerSignVM(
+@@ -332,0 +363 @@ class LedgerSignVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -338 +356,11 @@ class LedgerSignVM(
+@@ -338 +369,20 @@ class LedgerSignVM(
 -    private fun onCancelClick() = cancelLedgerSigning()
 +    private fun onCancelClick() {
-+        if (!acceptsDeviceCallback()) return
++        if (closing || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
 +        if (sourceEntryId == null) {
 +            cancelLedgerSigning()
-+        } else if (cancelLedgerSigning(navigateBack = false)) {
++        } else {
++            val origin = navigationRouter.activeEntry.value
++            if (!canceled.value && !cancelLedgerSigning(navigateBack = false)) return
 +            closing = true
++            // Cancellation stays final for this sheet if the navigation host refuses Back.
++            canceled.value = true
 +            viewModelScope.launch {
-+                if (!navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) closing = false
++                val committed =
++                    navigationRouter.commitFrom(
++                        sourceEntryId,
++                        isStillAllowed = { navigationRouter.isAtActivation(origin, continuousForeground = true) },
++                    ) { NavigationCommand.Back }
++                if (!committed) closing = false
 +            }
 +        }
 +    }
-@@ -348,0 +377 @@ class LedgerSignVM(
+@@ -341 +391 @@ class LedgerSignVM(
+-     * Back acts as Cancel Transaction once the session has failed or the permissions were denied.
++     * Back closes a canceled session or cancels one with an issue.
+@@ -344 +394 @@ class LedgerSignVM(
+-        if (content is LedgerSignContent.Issue) onCancelClick()
++        if (canceled.value || content is LedgerSignContent.Issue) onCancelClick()
+@@ -348,0 +399 @@ class LedgerSignVM(
 +        navigationRouter.discardResultFrom(sourceEntryId, contentEntryId)
-@@ -358,2 +387,2 @@ class LedgerSignVM(
+@@ -358,2 +409,2 @@ class LedgerSignVM(
 -        if (repairJob?.isActive == true) return
 -        repairJob = viewModelScope.launch { navigateToLedgerRepair() }
 +        if (!acceptsDeviceCallback() || repairJob?.isActive == true) return
 +        repairJob = viewModelScope.launch { navigateToLedgerRepair(sourceEntryId) }
 diff --git a/feature-ledger/src/main/res/values-es/strings.xml b/feature-ledger/src/main/res/values-es/strings.xml
-index 2657577a0..d2dc83a51 100644
+index 2657577a0..6f05701dc 100644
 --- a/feature-ledger/src/main/res/values-es/strings.xml
 +++ b/feature-ledger/src/main/res/values-es/strings.xml
 @@ -7 +7 @@
@@ -4499,8 +4537,11 @@ index 2657577a0..d2dc83a51 100644
 -    <string name="ledger_error_unknown_inlineMessage">Zodl no pudo conectarse a tu Ledger.\nAsegúrate de que esté desbloqueado y cerca, e inténtalo de nuevo.</string>
 +    <string name="ledger_error_unknown_message">ZEC Private no pudo conectarse a tu Ledger. Asegúrate de que esté desbloqueado y cerca, e inténtalo de nuevo.</string>
 +    <string name="ledger_error_unknown_inlineMessage">ZEC Private no pudo conectarse a tu Ledger.\nAsegúrate de que esté desbloqueado y cerca, e inténtalo de nuevo.</string>
+@@ -124,0 +128,2 @@
++    <string name="ledger_sign_canceled_title">Firma con Ledger cancelada</string>
++    <string name="ledger_sign_canceled_message">Cierra esta pantalla para volver al paso anterior.</string>
 diff --git a/feature-ledger/src/main/res/values/strings.xml b/feature-ledger/src/main/res/values/strings.xml
-index 48b59db8e..0b181102a 100644
+index 48b59db8e..8444ac742 100644
 --- a/feature-ledger/src/main/res/values/strings.xml
 +++ b/feature-ledger/src/main/res/values/strings.xml
 @@ -7 +7 @@
@@ -4539,6 +4580,9 @@ index 48b59db8e..0b181102a 100644
 -    <string name="ledger_error_unknown_inlineMessage">Zodl couldn’t connect to your Ledger.\nMake sure it’s unlocked and nearby, then try again.</string>
 +    <string name="ledger_error_unknown_message">ZEC Private couldn’t connect to your Ledger. Make sure it’s unlocked and nearby, then try again.</string>
 +    <string name="ledger_error_unknown_inlineMessage">ZEC Private couldn’t connect to your Ledger.\nMake sure it’s unlocked and nearby, then try again.</string>
+@@ -124,0 +130,2 @@
++    <string name="ledger_sign_canceled_title">Ledger Signing Canceled</string>
++    <string name="ledger_sign_canceled_message">Close this screen to return to the previous step.</string>
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/di/LedgerKoinGraphSmokeTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/di/LedgerKoinGraphSmokeTest.kt
 index af5bff4d4..4d8f5f2e1 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/di/LedgerKoinGraphSmokeTest.kt
@@ -7522,8 +7566,131 @@ index 8f0427611..8aab4b479 100644
 +        sourceEntryId: String? = null,
 @@ -716,0 +736 @@ class LedgerDeviceScanVMTest {
 +        sourceEntryId = sourceEntryId,
+diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignCancellationVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignCancellationVMTest.kt
+new file mode 100644
+index 000000000..ce1c78c3c
+--- /dev/null
++++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignCancellationVMTest.kt
+@@ -0,0 +1,117 @@
++package co.electriccoin.zcash.ui.screen.signledgertransaction
++
++import androidx.navigation.NavBackStackEntry
++import co.electriccoin.zcash.ledger.R
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
++import co.electriccoin.zcash.ui.NavigationCommand
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.common.model.LedgerSigningState
++import co.electriccoin.zcash.ui.common.usecase.CancelLedgerSigningUseCase
++import co.electriccoin.zcash.ui.common.usecase.StartLedgerSigningUseCase
++import io.mockk.every
++import io.mockk.mockk
++import io.mockk.verify
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.ExperimentalCoroutinesApi
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.test.StandardTestDispatcher
++import kotlinx.coroutines.test.resetMain
++import kotlinx.coroutines.test.runCurrent
++import kotlinx.coroutines.test.runTest
++import kotlinx.coroutines.test.setMain
++import kotlin.test.AfterTest
++import kotlin.test.BeforeTest
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertIs
++import kotlin.test.assertNotNull
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
++import co.electriccoin.zcash.ui.design.R as DesignR
++
++@OptIn(ExperimentalCoroutinesApi::class)
++class LedgerSignCancellationVMTest {
++    private val dispatcher = StandardTestDispatcher()
++
++    @BeforeTest
++    fun setUp() {
++        Dispatchers.setMain(dispatcher)
++    }
++
++    @AfterTest
++    fun tearDown() {
++        Dispatchers.resetMain()
++    }
++
++    @Test
++    fun refusedBackKeepsACanceledSheetClosableWithoutRestartingSigning() =
++        runTest(dispatcher) {
++            val signingState = MutableStateFlow<LedgerSigningState?>(null)
++            val entryId = "sign"
++            val entry = mockk<NavBackStackEntry> { every { id } returns entryId }
++            val origin = ActiveNavigationEntry(entryId, null, foregroundActivation = 1)
++            val active = MutableStateFlow<ActiveNavigationEntry?>(origin)
++            val commands = mutableListOf<NavigationCommand.ForEntry>()
++            val router = mockk<NavigationRouter>(relaxed = true) {
++                every { activeEntry } returns active
++                every { custom(any()) } answers {
++                    val build = firstArg<(NavBackStackEntry?) -> NavigationCommand?>()
++                    commands += assertIs<NavigationCommand.ForEntry>(build(entry))
++                }
++            }
++            val startLedgerSigning = mockk<StartLedgerSigningUseCase> {
++                every { invoke(entryId) } answers { signingState.value = LedgerSigningState.Scanning }
++            }
++            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase> {
++                every { invoke(navigateBack = false) } answers {
++                    signingState.value = null
++                    true
++                }
++            }
++            val vm =
++                vm(
++                    signingState = signingState,
++                    startLedgerSigning = startLedgerSigning,
++                    cancelLedgerSigning = cancelLedgerSigning,
++                    navigationRouter = router,
++                    sourceEntryId = entryId,
++                )
++            collect(vm)
++            runCurrent()
++            vm.onPermissionsGranted()
++            runCurrent()
++            assertEquals(LedgerSigningState.Scanning, signingState.value)
++
++            assertNotNull(vm.state.value).cancelButton.onClick()
++            runCurrent()
++            val refusedBack = commands.single()
++            assertEquals(NavigationCommand.Back, refusedBack.buildCommand())
++            active.value = origin.copy(hostResumed = false, foregroundActivation = 2)
++            refusedBack.acknowledge(false)
++            runCurrent()
++
++            active.value = origin.copy(foregroundActivation = 3)
++            vm.onPermissionsGranted()
++            runCurrent()
++            verify(exactly = 1) { startLedgerSigning(entryId) }
++            assertNull(signingState.value)
++            assertFalse(vm.acceptsDeviceCallback())
++            val retainedSheet = assertNotNull(vm.state.value)
++            val content = assertIs<LedgerSignContent.Issue>(retainedSheet.content)
++            assertEquals(R.string.ledger_sign_canceled_title, content.title.resourceId())
++            assertNull(content.primary)
++            assertEquals(DesignR.string.general_close, retainedSheet.cancelButton.text.resourceId())
++            assertTrue(retainedSheet.cancelButton.isEnabled)
++
++            retainedSheet.onBack()
++            runCurrent()
++            assertEquals(2, commands.size)
++            val retriedBack = commands.last()
++            assertTrue(retriedBack.isStillAllowed())
++            assertEquals(NavigationCommand.Back, retriedBack.buildCommand())
++            retriedBack.acknowledge(true)
++            runCurrent()
++            verify(exactly = 1) { cancelLedgerSigning(navigateBack = false) }
++        }
++}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
-index c8b49c833..b7081f4cb 100644
+index c8b49c833..c224d1ba3 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 @@ -6,0 +7 @@ import co.electriccoin.zcash.ledger.R
@@ -7590,14 +7757,79 @@ index c8b49c833..b7081f4cb 100644
 @@ -652 +639 @@ class LedgerSignVMTest {
 -            verify(exactly = 1) { navigationRouter.forward(LedgerConnectArgs) }
 +            verify(exactly = 1) { navigationRouter.replace(LedgerConnectArgs) }
-@@ -731 +717,0 @@ class LedgerSignVMTest {
+@@ -716,0 +704 @@ class LedgerSignVMTest {
++}
+@@ -718,5 +706 @@ class LedgerSignVMTest {
+-    private fun StringResource.resourceId(): Int = (this as StringResource.ByResource).resource
+-
+-    private fun TestScope.collect(vm: LedgerSignVM) {
+-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
+-    }
++internal fun StringResource.resourceId(): Int = (this as StringResource.ByResource).resource
+@@ -724,29 +708,3 @@ class LedgerSignVMTest {
+-    private fun vm(
+-        signingState: MutableStateFlow<LedgerSigningState?> = MutableStateFlow(null),
+-        hasProposal: Boolean = true,
+-        startLedgerSigning: StartLedgerSigningUseCase = mockk(relaxed = true),
+-        selectLedgerSigningDevice: SelectLedgerSigningDeviceUseCase = mockk(relaxed = true),
+-        retryLedgerSigning: RetryLedgerSigningUseCase = mockk(relaxed = true),
+-        cancelLedgerSigning: CancelLedgerSigningUseCase = mockk(relaxed = true),
 -        submitLedgerProposal: SubmitLedgerProposalUseCase = mockk(relaxed = true),
-@@ -733,0 +720 @@ class LedgerSignVMTest {
-+        sourceEntryId: String? = null,
-@@ -749 +735,0 @@ class LedgerSignVMTest {
+-        navigateToLedgerRepair: NavigateToLedgerRepairUseCase = mockk(relaxed = true),
+-        navigationRouter: NavigationRouter = mockk(relaxed = true),
+-    ) = LedgerSignVM(
+-        application = mockk<Application>(relaxed = true),
+-        observeLedgerSigningState =
+-            mockk {
+-                every { this@mockk.invoke() } returns signingState
+-            },
+-        observeProposal =
+-            mockk<ObserveProposalUseCase> {
+-                every { observeNullable() } returns
+-                    if (hasProposal) flowOf(mockk<TransactionProposal>()) else flowOf(null)
+-            },
+-        startLedgerSigning = startLedgerSigning,
+-        selectLedgerSigningDevice = selectLedgerSigningDevice,
+-        retryLedgerSigning = retryLedgerSigning,
+-        cancelLedgerSigning = cancelLedgerSigning,
 -        submitLedgerProposal = submitLedgerProposal,
-@@ -751,0 +738 @@ class LedgerSignVMTest {
-+        sourceEntryId = sourceEntryId,
+-        navigateToLedgerRepair = navigateToLedgerRepair,
+-        navigationRouter = navigationRouter,
+-    )
++@OptIn(ExperimentalCoroutinesApi::class)
++internal fun TestScope.collect(vm: LedgerSignVM) {
++    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
+@@ -753,0 +712,30 @@ class LedgerSignVMTest {
++
++internal fun vm(
++    signingState: MutableStateFlow<LedgerSigningState?> = MutableStateFlow(null),
++    hasProposal: Boolean = true,
++    startLedgerSigning: StartLedgerSigningUseCase = mockk(relaxed = true),
++    selectLedgerSigningDevice: SelectLedgerSigningDeviceUseCase = mockk(relaxed = true),
++    retryLedgerSigning: RetryLedgerSigningUseCase = mockk(relaxed = true),
++    cancelLedgerSigning: CancelLedgerSigningUseCase = mockk(relaxed = true),
++    navigateToLedgerRepair: NavigateToLedgerRepairUseCase = mockk(relaxed = true),
++    navigationRouter: NavigationRouter = mockk(relaxed = true),
++    sourceEntryId: String? = null,
++) = LedgerSignVM(
++    application = mockk<Application>(relaxed = true),
++    observeLedgerSigningState =
++        mockk {
++            every { this@mockk.invoke() } returns signingState
++        },
++    observeProposal =
++        mockk<ObserveProposalUseCase> {
++            every { observeNullable() } returns
++                if (hasProposal) flowOf(mockk<TransactionProposal>()) else flowOf(null)
++        },
++    startLedgerSigning = startLedgerSigning,
++    selectLedgerSigningDevice = selectLedgerSigningDevice,
++    retryLedgerSigning = retryLedgerSigning,
++    cancelLedgerSigning = cancelLedgerSigning,
++    navigateToLedgerRepair = navigateToLedgerRepair,
++    navigationRouter = navigationRouter,
++    sourceEntryId = sourceEntryId,
++)
 diff --git a/feature-migration/build.gradle.kts b/feature-migration/build.gradle.kts
 index 459ac8e4e..d6e9cae44 100644
 --- a/feature-migration/build.gradle.kts
@@ -68313,7 +68545,7 @@ index f9a562c53..e659d54ee 100644
 -    val error: Exception? = null
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
-index a4216cc0a..17e7e6866 100644
+index a4216cc0a..72de512fc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
@@ -68430,7 +68662,7 @@ index a4216cc0a..17e7e6866 100644
 @@ -157 +187 @@ class MetadataRepositoryImpl(
 -                        observeMetadata(account, initial = previous[uuid]).map { uuid to it }
 +                        observeMetadata(account, generation, initial = previous[uuid]).map { uuid to it }
-@@ -173,3 +203,19 @@ class MetadataRepositoryImpl(
+@@ -173,3 +203,18 @@ class MetadataRepositoryImpl(
 -    override suspend fun flipTxBookmark(txId: String) =
 -        updateMetadataAndAwait {
 -            metadataDataSource.flipTxAsBookmarked(txId = txId, key = it)
@@ -68449,11 +68681,14 @@ index a4216cc0a..17e7e6866 100644
 +    override suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String? {
 +        requireCurrentNoteSession(token)
 +        val account = checkNotNull(findAccount(accountUuid)) { "Transaction account is unavailable" }
-+        val key = getMetadataKey(account, token)
++        val key = runCatchingRecoverable { getMetadataKey(account, token) }.getOrElse { error ->
++            requireCurrentNoteSession(token)
++            throw error
+@@ -176,0 +222,11 @@ class MetadataRepositoryImpl(
 +        requireCurrentNoteSession(token)
 +        val read = mutex.withLock {
 +            walletWriteAccess.write(token) { NoteRead(metadataDataSource.readTxNote(txId, key)) }
-@@ -176,0 +223,7 @@ class MetadataRepositoryImpl(
++        }
 +        requireCurrentNoteSession(token)
 +        return checkNotNull(read) { "Transaction metadata is unavailable" }.note
 +    }
@@ -68461,7 +68696,7 @@ index a4216cc0a..17e7e6866 100644
 +    private fun requireCurrentNoteSession(token: Long) {
 +        if (token != walletWriteAccess.token()) throw TransactionNoteSessionExpiredException()
 +    }
-@@ -178,2 +231,8 @@ class MetadataRepositoryImpl(
+@@ -178,2 +234,8 @@ class MetadataRepositoryImpl(
 -    override suspend fun createOrUpdateTxNote(txId: String, note: String) =
 -        updateMetadataAndAwait {
 +    override suspend fun createOrUpdateTxNote(
@@ -68472,17 +68707,17 @@ index a4216cc0a..17e7e6866 100644
 +    ): Boolean {
 +        val account = findWritableAccount(accountUuid, token) ?: return false
 +        return updateMetadataAndAwait(account, token) {
-@@ -181,0 +241 @@ class MetadataRepositoryImpl(
+@@ -181,0 +244 @@ class MetadataRepositoryImpl(
 +    }
-@@ -183,2 +243,3 @@ class MetadataRepositoryImpl(
+@@ -183,2 +246,3 @@ class MetadataRepositoryImpl(
 -    override suspend fun deleteTxNote(txId: String) =
 -        updateMetadataAndAwait {
 +    override suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long): Boolean {
 +        val account = findWritableAccount(accountUuid, token) ?: return false
 +        return updateMetadataAndAwait(account, token) {
-@@ -186,0 +248 @@ class MetadataRepositoryImpl(
+@@ -186,0 +251 @@ class MetadataRepositoryImpl(
 +    }
-@@ -188,3 +250,4 @@ class MetadataRepositoryImpl(
+@@ -188,3 +253,4 @@ class MetadataRepositoryImpl(
 -    override fun markTxMemoAsRead(txId: String) =
 -        updateMetadata {
 -            metadataDataSource.markTxMemoAsRead(txId = txId, key = it)
@@ -68490,7 +68725,7 @@ index a4216cc0a..17e7e6866 100644
 +        val account = findWritableAccount(accountUuid, token) ?: return
 +        scope.launch {
 +            updateMetadataLocked(account, token = token) { metadataDataSource.markTxMemoAsRead(txId, it) }
-@@ -191,0 +255,9 @@ class MetadataRepositoryImpl(
+@@ -191,0 +258,9 @@ class MetadataRepositoryImpl(
 +    }
 +
 +    private fun findWritableAccount(accountUuid: AccountUuid, token: Long): WalletAccount? =
@@ -68500,7 +68735,7 @@ index a4216cc0a..17e7e6866 100644
 +        accountDataSource.allAccounts.value?.firstOrNull { it.sdkAccount.accountUuid == accountUuid }
 +
 +    private data class NoteRead(val note: String?)
-@@ -203 +275,6 @@ class MetadataRepositoryImpl(
+@@ -203 +278,6 @@ class MetadataRepositoryImpl(
 -    ) = updateMetadataAndAwait {
 +        reviewedIdentity: String?,
 +        signedQuoteEvidence: NearSignedQuoteEvidence?,
@@ -68508,11 +68743,11 @@ index a4216cc0a..17e7e6866 100644
 +        walletWriteToken: Long?,
 +        reservationCreatedAt: Instant?,
 +    ) = updateMetadataAndAwait(account, walletWriteToken ?: walletWriteAccess.token()) {
-@@ -218,0 +296,3 @@ class MetadataRepositoryImpl(
+@@ -218,0 +299,3 @@ class MetadataRepositoryImpl(
 +            reviewedIdentity = reviewedIdentity,
 +            signedQuoteEvidence = signedQuoteEvidence,
 +            reservationCreatedAt = reservationCreatedAt,
-@@ -222 +302,31 @@ class MetadataRepositoryImpl(
+@@ -222 +305,31 @@ class MetadataRepositoryImpl(
 -    override fun updateSwap(
 +    override suspend fun updateSwap(
 +        expected: TransactionSwapMetadata,
@@ -68545,7 +68780,7 @@ index a4216cc0a..17e7e6866 100644
 +    }
 +
 +    override suspend fun markSwapFundingNotSubmitted(
-@@ -224,19 +334,6 @@ class MetadataRepositoryImpl(
+@@ -224,19 +337,6 @@ class MetadataRepositoryImpl(
 -        amountOutFormatted: BigDecimal,
 -        status: SwapStatus,
 -        mode: SwapMode,
@@ -68571,23 +68806,23 @@ index a4216cc0a..17e7e6866 100644
 +        walletWriteToken: Long,
 +    ): Boolean = updateMetadataAndAwait(account, walletWriteToken) { key ->
 +        metadataDataSource.markSwapFundingNotSubmitted(depositAddress, createdAt, reviewedIdentity, key)
-@@ -250,2 +347,2 @@ class MetadataRepositoryImpl(
+@@ -250,2 +350,2 @@ class MetadataRepositoryImpl(
 -    override fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String) =
 -        updateMetadata {
 +    override fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String, account: WalletAccount?) =
 +        updateMetadata(account) {
-@@ -259 +356,5 @@ class MetadataRepositoryImpl(
+@@ -259 +359,5 @@ class MetadataRepositoryImpl(
 -        return selectedMetadata
 +        val accountUuid = transaction.accountUuid
 +        val generation = walletWriteAccess.token()
 +        val accountMetadataFlow =
 +            if (accountUuid == null) selectedMetadata else metadata.map { it[accountUuid] }
 +        return accountMetadataFlow
-@@ -273 +374,2 @@ class MetadataRepositoryImpl(
+@@ -273 +377,2 @@ class MetadataRepositoryImpl(
 -                    swapMetadata = swapMetadata?.toBusinessObject()
 +                    swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider),
 +                    bookmarkWriteToken = generation
-@@ -278,26 +380,18 @@ class MetadataRepositoryImpl(
+@@ -278,26 +383,18 @@ class MetadataRepositoryImpl(
 -    private fun SwapMetadataV3.toBusinessObject(): TransactionSwapMetadata {
 -        val origin = simpleSwapAssetProvider.get(tokenTicker = fromAsset.token, chainTicker = fromAsset.chain)
 -        return TransactionSwapMetadata(
@@ -68632,7 +68867,7 @@ index a4216cc0a..17e7e6866 100644
 +            ?.firstOrNull { it.depositAddress == depositAddress }
 +            ?.toBusinessObject(simpleSwapAssetProvider)
 +            ?.copy(ownerAccount = owner, walletWriteToken = token)
-@@ -306,9 +400,10 @@ class MetadataRepositoryImpl(
+@@ -306,9 +403,10 @@ class MetadataRepositoryImpl(
 -    override fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?> =
 -        selectedMetadata
 -            .map { metadata ->
@@ -68652,7 +68887,7 @@ index a4216cc0a..17e7e6866 100644
 +            null
 +        }
 +    }
-@@ -316,9 +411,15 @@ class MetadataRepositoryImpl(
+@@ -316,9 +414,15 @@ class MetadataRepositoryImpl(
 -    override suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata? =
 -        selectedMetadata
 -            .filterNotNull()
@@ -68677,7 +68912,7 @@ index a4216cc0a..17e7e6866 100644
 +            }
 +        }
 +    }
-@@ -339,7 +440,6 @@ class MetadataRepositoryImpl(
+@@ -339,7 +443,6 @@ class MetadataRepositoryImpl(
 -    /**
 -     * [account]'s metadata: [initial] first, the content [metadata] already holds or null, so a slow
 -     * key never holds back the other accounts and a change of the account set never blanks a known
@@ -68691,7 +68926,7 @@ index a4216cc0a..17e7e6866 100644
 +        generation: Long,
 +        initial: MetadataV3?,
 +    ): Flow<MetadataV3?> =
-@@ -348,5 +448,17 @@ class MetadataRepositoryImpl(
+@@ -348,5 +451,17 @@ class MetadataRepositoryImpl(
 -            emitAll(metadataDataSource.observe(getMetadataKey(account)).dropWhile { it == null })
 -        }.catch { e -> Twig.error(e) { "Unable to read Metadata" } }
 -
@@ -68714,7 +68949,7 @@ index a4216cc0a..17e7e6866 100644
 +                                }
 +                                throw MetadataReadUnavailableException()
 +                            }
-@@ -354,10 +466,19 @@ class MetadataRepositoryImpl(
+@@ -354,10 +469,19 @@ class MetadataRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    override fun delete() {
 -        scope.launch {
@@ -68744,7 +68979,7 @@ index a4216cc0a..17e7e6866 100644
 +                        failure is CancellationException || failure !is Exception
 +                    ) {
 +                        throw failure
-@@ -366 +487,21 @@ class MetadataRepositoryImpl(
+@@ -366 +490,21 @@ class MetadataRepositoryImpl(
 -            }
 +            )
 +        }
@@ -68767,24 +69002,24 @@ index a4216cc0a..17e7e6866 100644
 +    override suspend fun delete() {
 +        mutex.withLock {
 +            metadataDataSource.delete()
-@@ -370,2 +511,3 @@ class MetadataRepositoryImpl(
+@@ -370,2 +514,3 @@ class MetadataRepositoryImpl(
 -    private fun updateMetadata(block: suspend (MetadataKey) -> Boolean) {
 -        scope.launch { updateMetadataLocked(block = block) }
 +    private fun updateMetadata(account: WalletAccount? = null, block: suspend (MetadataKey) -> Boolean) {
 +        val token = walletWriteAccess.token()
 +        scope.launch { updateMetadataLocked(account = account, block = block, token = token) }
-@@ -375,0 +518 @@ class MetadataRepositoryImpl(
+@@ -375,0 +521 @@ class MetadataRepositoryImpl(
 +        token: Long = walletWriteAccess.token(),
-@@ -377 +520,3 @@ class MetadataRepositoryImpl(
+@@ -377 +523,3 @@ class MetadataRepositoryImpl(
 -    ): Boolean = scope.async { updateMetadataLocked(account, block) }.await()
 +    ): Boolean {
 +        return scope.async { updateMetadataLocked(account, token, block) }.await()
 +    }
-@@ -386 +531,2 @@ class MetadataRepositoryImpl(
+@@ -386 +534,2 @@ class MetadataRepositoryImpl(
 -        block: suspend (MetadataKey) -> Boolean
 +        token: Long,
 +        block: suspend (MetadataKey) -> Boolean,
-@@ -388,4 +534,4 @@ class MetadataRepositoryImpl(
+@@ -388,4 +537,4 @@ class MetadataRepositoryImpl(
 -        mutex.withLock {
 -            try {
 -                val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount())
@@ -68793,38 +69028,38 @@ index a4216cc0a..17e7e6866 100644
 +            val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount(), token)
 +            mutex.withLock {
 +                (walletWriteAccess.write(token) { block(key) } ?: false).also { isSaved ->
-@@ -394,3 +539,0 @@ class MetadataRepositoryImpl(
+@@ -394,3 +542,0 @@ class MetadataRepositoryImpl(
 -            } catch (e: Exception) {
 -                Twig.error(e) { "Unable to update Metadata" }
 -                false
-@@ -397,0 +541,3 @@ class MetadataRepositoryImpl(
+@@ -397,0 +544,3 @@ class MetadataRepositoryImpl(
 +        } catch (e: Exception) {
 +            Twig.error(e) { "Unable to update Metadata" }
 +            false
-@@ -405 +551 @@ class MetadataRepositoryImpl(
+@@ -405 +554 @@ class MetadataRepositoryImpl(
 -    private suspend fun getMetadataKey(account: WalletAccount): MetadataKey =
 +    private suspend fun getMetadataKey(account: WalletAccount, token: Long = walletWriteAccess.token()): MetadataKey =
-@@ -427 +573,3 @@ class MetadataRepositoryImpl(
+@@ -427 +576,3 @@ class MetadataRepositoryImpl(
 -                metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
 +                checkNotNull(walletWriteAccess.write(token) {
 +                    metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
 +                }) { "Wallet changed before its metadata key could be saved" }
-@@ -431,0 +580,4 @@ class MetadataRepositoryImpl(
+@@ -431,0 +583,4 @@ class MetadataRepositoryImpl(
 +    private companion object {
 +        val METADATA_READ_BACKOFF_MS = longArrayOf(250L, 1_000L, 4_000L, 8_000L)
 +    }
 +
-@@ -439,0 +592,2 @@ class MetadataRepositoryImpl(
+@@ -439,0 +595,2 @@ class MetadataRepositoryImpl(
 +internal class TransactionNoteSessionExpiredException : IllegalStateException()
 +
-@@ -444 +598,2 @@ data class TransactionMetadata(
+@@ -444 +601,2 @@ data class TransactionMetadata(
 -    val swapMetadata: TransactionSwapMetadata?
 +    val swapMetadata: TransactionSwapMetadata?,
 +    internal val bookmarkWriteToken: Long? = null,
-@@ -456 +611 @@ data class TransactionSwapMetadata(
+@@ -456 +614 @@ data class TransactionSwapMetadata(
 -    val status: SwapStatus,
 +    val recordedStatus: SwapStatus?,
-@@ -458 +613,75 @@ data class TransactionSwapMetadata(
+@@ -458 +616,75 @@ data class TransactionSwapMetadata(
 -)
 +    val reviewedIdentity: String? = null,
 +    internal val ownerAccount: WalletAccount? = null,
@@ -100289,7 +100524,7 @@ index 7e5175034..06260787f 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt
-index bced75ea2..7d2ab83e7 100644
+index bced75ea2..5b86fb81e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt
 @@ -6,0 +7,3 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -100391,7 +100626,7 @@ index bced75ea2..7d2ab83e7 100644
 +                onClick = { if (ownsDisplay()) onRetryLoad() },
 +            ).takeIf { editor == NoteEditor.Failed },
 +            reopenRequest = reopenRequest,
-@@ -106,0 +138,10 @@ internal class TransactionNoteViewModel(
+@@ -106,0 +138,20 @@ internal class TransactionNoteViewModel(
 +        loadNote()
 +    }
 +
@@ -100401,14 +100636,22 @@ index bced75ea2..7d2ab83e7 100644
 +
 +    @Suppress("TooGenericExceptionCaught")
 +    private fun loadNote() {
++        val accountUuid = try {
++            transactionNote.accountUuid()
++        } catch (_: IllegalArgumentException) {
++            null
++        }
++        val token = transactionNote.walletWriteToken
++        if (accountUuid == null || token == null) {
++            editor.value = NoteEditor.Expired
++            return
++        }
 +        editor.value = NoteEditor.Loading
-@@ -108,3 +149,13 @@ internal class TransactionNoteViewModel(
+@@ -108,3 +159,11 @@ internal class TransactionNoteViewModel(
 -            val metadata = getTransactionNote(transactionNote.txId)
 -            foundNote.update { metadata.note }
 -            noteText.update { metadata.note.orEmpty() }
 +            try {
-+                val accountUuid = checkNotNull(transactionNote.accountUuid())
-+                val token = checkNotNull(transactionNote.walletWriteToken)
 +                val note = getTransactionNote(transactionNote.txId, accountUuid, token)
 +                editor.value = NoteEditor.Ready(note.orEmpty(), hasSavedNote = note != null)
 +            } catch (e: CancellationException) {
@@ -100419,7 +100662,7 @@ index bced75ea2..7d2ab83e7 100644
 +                Twig.warn(e) { "Unable to load transaction note" }
 +                editor.value = NoteEditor.Failed
 +            }
-@@ -114,3 +165,10 @@ internal class TransactionNoteViewModel(
+@@ -114,3 +173,10 @@ internal class TransactionNoteViewModel(
 -    private fun onAddOrUpdateNoteClick() =
 -        runSave(NoteSave.SAVE) {
 -            createOrUpdateTransactionNote(txId = transactionNote.txId, note = noteText.value)
@@ -100433,9 +100676,9 @@ index bced75ea2..7d2ab83e7 100644
 +                accountUuid = checkNotNull(transactionNote.accountUuid()),
 +                token = checkNotNull(transactionNote.walletWriteToken),
 +            )
-@@ -117,0 +176 @@ internal class TransactionNoteViewModel(
+@@ -117,0 +184 @@ internal class TransactionNoteViewModel(
 +    }
-@@ -119,3 +178,9 @@ internal class TransactionNoteViewModel(
+@@ -119,3 +186,9 @@ internal class TransactionNoteViewModel(
 -    private fun onDeleteNoteClick() =
 -        runSave(NoteSave.DELETE) {
 -            deleteTransactionNote(transactionNote.txId)
@@ -100448,9 +100691,9 @@ index bced75ea2..7d2ab83e7 100644
 +                checkNotNull(transactionNote.accountUuid()),
 +                checkNotNull(transactionNote.walletWriteToken),
 +            )
-@@ -122,0 +188 @@ internal class TransactionNoteViewModel(
+@@ -122,0 +196 @@ internal class TransactionNoteViewModel(
 +    }
-@@ -124,13 +190,12 @@ internal class TransactionNoteViewModel(
+@@ -124,13 +198,12 @@ internal class TransactionNoteViewModel(
 -    /**
 -     * Runs one save at a time: a tap while a save is running is ignored, and the pressed button
 -     * shows loading until the save returns.
@@ -100476,12 +100719,12 @@ index bced75ea2..7d2ab83e7 100644
 +                        NoteSave.DELETE -> NoteEditor.Ready("", hasSavedNote = false)
 +                    }
 +                    close(ownsDisplay)
-@@ -137,0 +203,2 @@ internal class TransactionNoteViewModel(
+@@ -137,0 +211,2 @@ internal class TransactionNoteViewModel(
 +            } finally {
 +                runningSave.value = null
-@@ -138,0 +206 @@ internal class TransactionNoteViewModel(
+@@ -138,0 +214 @@ internal class TransactionNoteViewModel(
 +        }
-@@ -141,2 +209,5 @@ internal class TransactionNoteViewModel(
+@@ -141,2 +217,5 @@ internal class TransactionNoteViewModel(
 -    private fun onNoteTextChanged(newValue: String) {
 -        noteText.update { newValue }
 +    private fun onNoteTextChanged(ready: NoteEditor.Ready?, ownsDisplay: () -> Boolean, newValue: String) {
@@ -100489,7 +100732,7 @@ index bced75ea2..7d2ab83e7 100644
 +        editor.update { current ->
 +            if (current is NoteEditor.Ready) current.copy(text = newValue) else current
 +        }
-@@ -145,8 +216,25 @@ internal class TransactionNoteViewModel(
+@@ -145,8 +224,12 @@ internal class TransactionNoteViewModel(
 -    /**
 -     * Ignored while a save runs: the save leaves the sheet itself when it returns, so a back or a
 -     * dismissal now would make that second back pop the screen underneath. Every dismiss path of
@@ -100510,7 +100753,7 @@ index bced75ea2..7d2ab83e7 100644
 +    override fun onCleared() {
 +        navigationRouter.discardResultFrom(sourceEntryId)
 +        super.onCleared()
-+    }
+@@ -153,0 +237,23 @@ internal class TransactionNoteViewModel(
 +
 +    private fun close(ownsDisplay: () -> Boolean) {
 +        if (!ownsDisplay()) return
@@ -100523,7 +100766,9 @@ index bced75ea2..7d2ab83e7 100644
 +                if (closing.compareAndSet(dismissal, null)) reopenRequests.update { it + 1 }
 +            },
 +        ) { NavigationCommand.Back }
-@@ -155,0 +244,18 @@ internal class TransactionNoteViewModel(
++    }
++}
++
 +private sealed interface NoteEditor {
 +    data object Loading : NoteEditor
 +
@@ -100532,8 +100777,7 @@ index bced75ea2..7d2ab83e7 100644
 +    data object Expired : NoteEditor
 +
 +    data class Ready(val text: String, val hasSavedNote: Boolean) : NoteEditor
-+}
-+
+@@ -155,0 +262,8 @@ internal class TransactionNoteViewModel(
 +private val NoteEditor.loadMessage
 +    get() = when (this) {
 +        NoteEditor.Loading -> stringRes(R.string.transaction_note_loading)
@@ -161718,10 +161962,10 @@ index 000000000..00bf689b4
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/NotePersistenceBoundaryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/NotePersistenceBoundaryTest.kt
 new file mode 100644
-index 000000000..f6975a726
+index 000000000..16b8d5719
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/NotePersistenceBoundaryTest.kt
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,254 @@
 +package co.electriccoin.zcash.ui.screen.transactionnote.viewmodel
 +
 +import cash.z.ecc.android.sdk.model.Account
@@ -161736,6 +161980,7 @@ index 000000000..f6975a726
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
 +import co.electriccoin.zcash.ui.common.repository.MetadataRepositoryImpl
 +import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
 +import co.electriccoin.zcash.ui.common.usecase.CreateOrUpdateTransactionNoteUseCase
@@ -161778,6 +162023,7 @@ index 000000000..f6975a726
 +    }
 +    private val selected = MutableStateFlow<WalletAccount?>(account)
 +    private val key = mockk<MetadataKey>()
++    private val keys = mockk<MetadataKeyStorageProvider> { coEvery { get(owner) } returns key }
 +    private val storage = mockk<MetadataDataSource>()
 +    private val gate = WalletWriteAccess()
 +    private val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("note", null))
@@ -161799,7 +162045,7 @@ index 000000000..f6975a726
 +            every { allAccounts } returns MutableStateFlow<List<WalletAccount>?>(listOf(account, other))
 +        },
 +        metadataDataSource = storage,
-+        metadataKeyStorageProvider = mockk { coEvery { get(owner) } returns key },
++        metadataKeyStorageProvider = keys,
 +        persistableWalletProvider = mockk(),
 +        simpleSwapAssetProvider = mockk(relaxed = true),
 +        walletWriteAccess = gate,
@@ -161912,6 +162158,30 @@ index 000000000..f6975a726
 +        coVerify(exactly = 1) { storage.createOrUpdateTxNote(any(), any(), any()) }
 +        reopened.onBack()
 +        assertBackQueued(true)
++    }
++
++    @Test
++    fun restoredLegacyEditorOffersBackWithoutReadingOrRetrying() = runTest {
++        val editor = editorFor(TransactionNote("tx"), "note")
++        val expired = editor.state.first { it.loadMessage == stringRes(R.string.transaction_note_session_expired) }
++        assertNull(expired.retry)
++        assertFalse(expired.note.isEnabled)
++        coVerify(exactly = 0) { storage.readTxNote(any(), any()) }
++        assertNotNull(expired.primaryButton).onClick()
++        assertBackQueued(true)
++    }
++
++    @Test
++    fun walletResetDuringKeyAcquisitionExpiresTheEditorWithoutRetry() = runTest {
++        val route = TransactionNote("tx", owner.toStorageKeyId(), gate.token())
++        coEvery { keys.get(owner) } coAnswers {
++            gate.beginReset()
++            error("old wallet key unavailable")
++        }
++        val editor = editorFor(route, "note")
++        val expired = editor.state.first { it.loadMessage == stringRes(R.string.transaction_note_session_expired) }
++        assertNull(expired.retry)
++        coVerify(exactly = 0) { storage.readTxNote(any(), any()) }
 +    }
 +
 +    @Test

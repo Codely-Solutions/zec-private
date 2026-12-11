@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ledger.R
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.commitFrom
+import co.electriccoin.zcash.ui.isAtActivation
 import co.electriccoin.zcash.ui.isForegroundAtEntry
 import co.electriccoin.zcash.ui.stageResultFrom
 import co.electriccoin.zcash.ui.discardResultFrom
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import co.electriccoin.zcash.ui.design.R as DesignR
 
 /**
  * Drives the Ledger sign sheet. The session itself lives in the repository; this renders its phase,
@@ -83,6 +85,7 @@ class LedgerSignVM(
     private val enableBluetoothRequest = MutableStateFlow<LedgerBluetoothRequest?>(null)
 
     private val hasProposal = CompletableDeferred<Boolean>()
+    private val canceled = MutableStateFlow(false)
 
     private var repairJob: Job? = null
     private var closing = false
@@ -93,18 +96,19 @@ class LedgerSignVM(
             permissionDenial,
             permissionRequest,
             enableBluetoothRequest,
-        ) { signingState, denial, permissionPrompt, enablePrompt ->
-            val content = createContent(signingState, denial)
+            canceled,
+        ) { signingState, denial, permissionPrompt, enablePrompt, isCanceled ->
+            val content = if (isCanceled) canceledContent() else createContent(signingState, denial)
             LedgerSignSheetState(
                 content = content,
                 cancelButton =
                     ButtonState(
-                        text = stringRes(R.string.ledger_sign_cancel),
-                        isEnabled = signingState != LedgerSigningState.Signed,
+                        text = stringRes(if (isCanceled) DesignR.string.general_close else R.string.ledger_sign_cancel),
+                        isEnabled = isCanceled || signingState != LedgerSigningState.Signed,
                         onClick = ::onCancelClick,
                     ),
-                permissionRequest = permissionPrompt,
-                enableBluetoothRequest = enablePrompt,
+                permissionRequest = permissionPrompt.takeUnless { isCanceled },
+                enableBluetoothRequest = enablePrompt.takeUnless { isCanceled },
                 onBack = { onBack(content) },
             )
         }.stateIn(
@@ -162,13 +166,22 @@ class LedgerSignVM(
 
     internal val bluetoothPromptState = LedgerBluetoothPromptState()
 
-    internal fun acceptsDeviceCallback() = !closing && navigationRouter.isForegroundAtEntry(sourceEntryId)
+    internal fun acceptsDeviceCallback() =
+        !canceled.value && !closing && navigationRouter.isForegroundAtEntry(sourceEntryId)
 
     /**
      * The user declined the system dialog; the Bluetooth issue is still on the sheet, so there is
      * nothing to restore.
      */
     fun onBluetoothEnableDeclined() = Unit
+
+    private fun canceledContent() = LedgerSignContent.Issue(
+        icon = R.drawable.ic_ledger_alert_circle,
+        isBadge = true,
+        title = stringRes(R.string.ledger_sign_canceled_title),
+        message = stringRes(R.string.ledger_sign_canceled_message),
+        primary = null,
+    )
 
     private fun createContent(
         signingState: LedgerSigningState?,
@@ -354,22 +367,31 @@ class LedgerSignVM(
     }
 
     private fun onCancelClick() {
-        if (!acceptsDeviceCallback()) return
+        if (closing || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
         if (sourceEntryId == null) {
             cancelLedgerSigning()
-        } else if (cancelLedgerSigning(navigateBack = false)) {
+        } else {
+            val origin = navigationRouter.activeEntry.value
+            if (!canceled.value && !cancelLedgerSigning(navigateBack = false)) return
             closing = true
+            // Cancellation stays final for this sheet if the navigation host refuses Back.
+            canceled.value = true
             viewModelScope.launch {
-                if (!navigationRouter.commitFrom(sourceEntryId) { NavigationCommand.Back }) closing = false
+                val committed =
+                    navigationRouter.commitFrom(
+                        sourceEntryId,
+                        isStillAllowed = { navigationRouter.isAtActivation(origin, continuousForeground = true) },
+                    ) { NavigationCommand.Back }
+                if (!committed) closing = false
             }
         }
     }
 
     /**
-     * Back acts as Cancel Transaction once the session has failed or the permissions were denied.
+     * Back closes a canceled session or cancels one with an issue.
      */
     private fun onBack(content: LedgerSignContent) {
-        if (content is LedgerSignContent.Issue) onCancelClick()
+        if (canceled.value || content is LedgerSignContent.Issue) onCancelClick()
     }
 
     override fun onCleared() {

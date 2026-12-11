@@ -125,6 +125,8 @@
     <string name="ledger_sign_error_unbound_message">Esta cuenta no está vinculada con un Ledger en este teléfono. Vincula tu Ledger para firmar esta transacción.</string>
     <string name="ledger_sign_error_unbound_cta">Vincular Ledger</string>
     <string name="ledger_sign_cancel">Cancelar transacción</string>
+    <string name="ledger_sign_canceled_title">Firma con Ledger cancelada</string>
+    <string name="ledger_sign_canceled_message">Cierra esta pantalla para volver al paso anterior.</string>
 
     <!-- New or active device -->
 

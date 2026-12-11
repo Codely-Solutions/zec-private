@@ -27,7 +27,7 @@ class ProjectReviewSensitiveCacheTest {
         check(sensitive.readText() == "synthetic-viewing-information")
         check(unrelated.readText() == "unrelated-cache-control")
         try {
-            DeleteSharedQRImagesUseCase(context).deleteViewingKeyImages()
+            DeleteSharedQRImagesUseCase(context).deleteWalletImages()
             check(!sensitive.exists())
             check(unrelated.readText() == "unrelated-cache-control")
         } finally {

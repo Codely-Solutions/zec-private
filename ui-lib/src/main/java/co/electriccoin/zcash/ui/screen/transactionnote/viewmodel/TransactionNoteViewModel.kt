@@ -144,11 +144,19 @@ internal class TransactionNoteViewModel(
 
     @Suppress("TooGenericExceptionCaught")
     private fun loadNote() {
+        val accountUuid = try {
+            transactionNote.accountUuid()
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+        val token = transactionNote.walletWriteToken
+        if (accountUuid == null || token == null) {
+            editor.value = NoteEditor.Expired
+            return
+        }
         editor.value = NoteEditor.Loading
         viewModelScope.launch {
             try {
-                val accountUuid = checkNotNull(transactionNote.accountUuid())
-                val token = checkNotNull(transactionNote.walletWriteToken)
                 val note = getTransactionNote(transactionNote.txId, accountUuid, token)
                 editor.value = NoteEditor.Ready(note.orEmpty(), hasSavedNote = note != null)
             } catch (e: CancellationException) {
