@@ -60,9 +60,8 @@ class LedgerSignCancellationVMTest {
                     commands += assertIs<NavigationCommand.ForEntry>(build(entry))
                 }
             }
-            val startLedgerSigning = mockk<StartLedgerSigningUseCase> {
-                every { invoke(entryId) } answers { signingState.value = LedgerSigningState.Scanning }
-            }
+            val startLedgerSigning = mockk<StartLedgerSigningUseCase>()
+            every { startLedgerSigning(entryId) } answers { signingState.value = LedgerSigningState.Scanning }
             val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase> {
                 every { invoke(navigateBack = false) } answers {
                     signingState.value = null

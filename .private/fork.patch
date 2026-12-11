@@ -7568,10 +7568,10 @@ index 8f0427611..8aab4b479 100644
 +        sourceEntryId = sourceEntryId,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignCancellationVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignCancellationVMTest.kt
 new file mode 100644
-index 000000000..ce1c78c3c
+index 000000000..3686ec667
 --- /dev/null
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignCancellationVMTest.kt
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,116 @@
 +package co.electriccoin.zcash.ui.screen.signledgertransaction
 +
 +import androidx.navigation.NavBackStackEntry
@@ -7634,9 +7634,8 @@ index 000000000..ce1c78c3c
 +                    commands += assertIs<NavigationCommand.ForEntry>(build(entry))
 +                }
 +            }
-+            val startLedgerSigning = mockk<StartLedgerSigningUseCase> {
-+                every { invoke(entryId) } answers { signingState.value = LedgerSigningState.Scanning }
-+            }
++            val startLedgerSigning = mockk<StartLedgerSigningUseCase>()
++            every { startLedgerSigning(entryId) } answers { signingState.value = LedgerSigningState.Scanning }
 +            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase> {
 +                every { invoke(navigateBack = false) } answers {
 +                    signingState.value = null
