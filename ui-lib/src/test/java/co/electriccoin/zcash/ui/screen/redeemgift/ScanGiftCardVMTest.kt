@@ -1,17 +1,25 @@
 package co.electriccoin.zcash.ui.screen.redeemgift
 
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkArgs
 import co.electriccoin.zcash.ui.screen.scan.ImageToQrCodeResult
 import co.electriccoin.zcash.ui.screen.scan.ScanValidationState
+import co.electriccoin.zcash.ui.screen.scan.deliverDecodedImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
@@ -46,7 +54,7 @@ class ScanGiftCardVMTest {
         runTest(dispatcher) {
             val env = Env()
 
-            env.vm.onScanned(LINK)
+            env.vm.onScanned(LINK, env.origin)
             advanceUntilIdle()
 
             val args = env.router.redeemReplacingGiftCardScan().single()
@@ -61,7 +69,7 @@ class ScanGiftCardVMTest {
         runTest(dispatcher) {
             val env = Env()
 
-            env.vm.onScanned(LINK)
+            env.vm.onScanned(LINK, env.origin)
             advanceUntilIdle()
 
             val args = env.router.redeemReplacingGiftCardScan().single()
@@ -73,7 +81,7 @@ class ScanGiftCardVMTest {
         runTest(dispatcher) {
             val env = Env()
 
-            env.vm.onScanned(VIZOR_LINK)
+            env.vm.onScanned(VIZOR_LINK, env.origin)
             advanceUntilIdle()
 
             val args = env.router.redeemReplacingGiftCardScan().single()
@@ -85,7 +93,7 @@ class ScanGiftCardVMTest {
         runTest(dispatcher) {
             val env = Env()
 
-            env.vm.onScanned("zcash:u1someaddress?amount=1")
+            env.vm.onScanned("zcash:u1someaddress?amount=1", env.origin)
             advanceUntilIdle()
 
             assertEquals(ScanValidationState.INVALID, env.vm.state.value.validation)
@@ -97,7 +105,7 @@ class ScanGiftCardVMTest {
         runTest(dispatcher) {
             val env = Env()
 
-            env.vm.onPaste()
+            env.vm.onPaste(env.origin)
             advanceUntilIdle()
 
             assertEquals(listOf<Any>(PasteGiftCardLinkArgs), env.router.forwardedRoutes)
@@ -112,8 +120,7 @@ class ScanGiftCardVMTest {
 
             assertEquals(stringRes(R.string.redeemGift_scan_invalid), env.vm.state.value.invalidQrText)
             assertNull(env.vm.state.value.infoText)
-            env.vm.state.value
-                .onBack()
+            env.vm.onBack(env.origin)
             assertEquals(1, env.router.backCount)
 
             val external = Env(isFromExternalLink = true)
@@ -125,8 +132,8 @@ class ScanGiftCardVMTest {
         runTest(dispatcher) {
             val env = Env()
 
-            env.vm.onScanned(LINK)
-            env.vm.onImageScanned(ImageToQrCodeResult.SingleCode(LINK))
+            env.vm.onScanned(LINK, env.origin)
+            env.vm.onImageScanned(ImageToQrCodeResult.SingleCode(LINK), env.origin) { true }
             advanceUntilIdle()
 
             assertEquals(1, env.router.redeemReplacingGiftCardScan().size)
@@ -137,9 +144,9 @@ class ScanGiftCardVMTest {
         runTest(dispatcher) {
             val env = Env()
 
-            env.vm.onScanned(LINK)
+            env.vm.onScanned(LINK, env.origin)
             advanceUntilIdle()
-            env.vm.onPaste()
+            env.vm.onPaste(env.origin)
 
             assertEquals(1, env.router.redeemReplacingGiftCardScan().size)
             assertTrue(env.router.forwardedRoutes.isEmpty())
@@ -150,12 +157,12 @@ class ScanGiftCardVMTest {
         runTest(dispatcher) {
             val env = Env()
 
-            env.vm.onScannedError()
+            env.vm.onScannedError(env.origin)
             advanceUntilIdle()
             assertEquals(ScanValidationState.INVALID, env.vm.state.value.validation)
 
-            env.vm.onScanned(LINK)
-            env.vm.onScannedError()
+            env.vm.onScanned(LINK, env.origin)
+            env.vm.onScannedError(env.origin)
             advanceUntilIdle()
             assertEquals(ScanValidationState.VALID, env.vm.state.value.validation)
         }
@@ -165,11 +172,11 @@ class ScanGiftCardVMTest {
         runTest(dispatcher) {
             val env = Env()
 
-            env.vm.onImageScanned(ImageToQrCodeResult.MultipleCodes)
+            env.vm.onImageScanned(ImageToQrCodeResult.MultipleCodes, env.origin) { true }
             advanceUntilIdle()
             assertEquals(ScanValidationState.SEVERAL_CODES_FOUND, env.vm.state.value.validation)
 
-            env.vm.onImageScanned(ImageToQrCodeResult.NoCode)
+            env.vm.onImageScanned(ImageToQrCodeResult.NoCode, env.origin) { true }
             advanceUntilIdle()
             assertEquals(ScanValidationState.INVALID_IMAGE, env.vm.state.value.validation)
             assertTrue(env.router.replacedFrom.isEmpty())
@@ -180,9 +187,9 @@ class ScanGiftCardVMTest {
         runTest(dispatcher) {
             val env = Env()
 
-            env.vm.onImageScanned(ImageToQrCodeResult.SingleCode(" $LINK "))
+            env.vm.onImageScanned(ImageToQrCodeResult.SingleCode(" $LINK "), env.origin) { true }
             advanceUntilIdle()
-            env.vm.onImageScanned(ImageToQrCodeResult.NoCode)
+            env.vm.onImageScanned(ImageToQrCodeResult.NoCode, env.origin) { true }
             advanceUntilIdle()
 
             val args = env.router.redeemReplacingGiftCardScan().single()
@@ -195,20 +202,160 @@ class ScanGiftCardVMTest {
         runTest(dispatcher) {
             val env = Env()
 
-            env.vm.onScanned(LINK)
-            env.vm.onScanned(VIZOR_LINK)
-            env.vm.onScanned("zcash:u1someaddress")
+            env.vm.onScanned(LINK, env.origin)
+            env.vm.onScanned(VIZOR_LINK, env.origin)
+            env.vm.onScanned("zcash:u1someaddress", env.origin)
             advanceUntilIdle()
 
             assertEquals(1, env.router.redeemReplacingGiftCardScan().size)
             assertEquals(ScanValidationState.VALID, env.vm.state.value.validation)
         }
 
+    @Test
+    fun scannerNavigationUsesTheDisplayedVisitAndAccessGrantAtDelivery() =
+        runTest(dispatcher) {
+            val env = Env()
+            val access = AppAccessSession().apply { unlock() }
+            val visit = ScreenVisit()
+            fun origin(displayed: ScreenVisit): GiftScreenOrigin {
+                val grant = requireNotNull(access.capture())
+                return GiftScreenOrigin(env.router.entryId) { displayed.isCurrent() && grant() }
+            }
+
+            env.router.deferDelivery = true
+            val original = origin(visit)
+            env.vm.onBack(original)
+            env.vm.onPaste(original)
+            env.vm.onScanned(LINK, original)
+            runCurrent()
+            visit.end()
+            env.router.deliver()
+            env.vm.onPaste(original)
+            env.router.deliver()
+
+            val returned = ScreenVisit()
+            val priorGrant = origin(returned)
+            env.vm.onImageScanned(ImageToQrCodeResult.SingleCode(LINK), priorGrant) { true }
+            runCurrent()
+            access.lock()
+            access.unlock()
+            env.router.deliver()
+            assertEquals(0, env.router.backCount)
+            assertTrue(env.router.forwardedRoutes.isEmpty())
+            assertTrue(env.router.replacedFrom.isEmpty())
+            assertEquals(ScanValidationState.NONE, env.vm.state.value.validation)
+
+            env.vm.onScanned(LINK, origin(returned))
+            runCurrent()
+            env.router.deliver()
+            assertEquals(LINK, env.store.take(env.router.redeemReplacingGiftCardScan().single().linkId))
+        }
+
+    @Test
+    fun aGiftScanCannotCommitAfterNavigationDeliveryExpires() =
+        runTest(dispatcher) {
+            val env = Env()
+            env.router.deferDelivery = true
+            val pending = env.vm.onScanned(LINK, env.origin)
+            runCurrent()
+            assertFalse(pending.isCompleted)
+            advanceTimeBy(2_001)
+            assertTrue(pending.isCompleted)
+            env.router.deliver()
+
+            assertTrue(env.router.replacedFrom.isEmpty())
+            assertEquals(ScanValidationState.NONE, env.vm.state.value.validation)
+
+            env.vm.onScanned(LINK, env.origin)
+            runCurrent()
+            env.router.deliver()
+            assertEquals(LINK, env.store.take(env.router.redeemReplacingGiftCardScan().single().linkId))
+        }
+
+    @Test
+    fun aRedeliveredImageBelongsToTheSameEntryAndGrantAcrossRecreation() =
+        runTest(dispatcher) {
+            val env = Env()
+            val access = AppAccessSession().apply { unlock() }
+            val entry = env.router.entryId
+            val visit = ScreenVisit()
+            val original = GiftGallery(entry, { true }, access, this, { visit }, env.vm)
+            val sameEntry = GiftScreenOrigin(entry) { true }
+            requireNotNull(original.begin(sameEntry))
+            visit.end()
+
+            val recreatedVisit = ScreenVisit()
+            val recreated = GiftGallery(entry, { true }, access, this, { recreatedVisit }, env.vm)
+            val otherEntry = GiftGallery("other-entry", { true }, access, this, { recreatedVisit }, env.vm)
+            assertTrue(recreated.isPending)
+            assertNull(otherEntry.captureRestoredHandler())
+            runCurrent()
+            assertTrue(env.router.replacedFrom.isEmpty())
+
+            requireNotNull(recreated.captureRestoredHandler())(ImageToQrCodeResult.SingleCode(LINK))
+            advanceUntilIdle()
+            assertEquals(LINK, env.store.take(env.router.redeemReplacingGiftCardScan().single().linkId))
+            assertFalse(recreated.isPending)
+        }
+
+    @Test
+    fun aRecreatedPickerCanCancelOrDiscardAnImageFromARevokedGrant() =
+        runTest(dispatcher) {
+            val env = Env()
+            val access = AppAccessSession().apply { unlock() }
+            val entry = env.router.entryId
+            val origin = GiftScreenOrigin(entry) { true }
+            val resumed = ScreenVisit()
+            val original = GiftGallery(entry, { true }, access, this, { resumed }, env.vm)
+            val recreated = GiftGallery(entry, { true }, access, this, { resumed }, env.vm)
+            requireNotNull(original.begin(origin))
+
+            requireNotNull(recreated.captureRestoredHandler())(null)
+            assertFalse(recreated.isPending)
+            requireNotNull(recreated.begin(origin))
+            access.lock()
+            access.unlock()
+
+            requireNotNull(recreated.captureRestoredHandler())(ImageToQrCodeResult.SingleCode(LINK))
+            runCurrent()
+            assertTrue(env.router.replacedFrom.isEmpty())
+            assertFalse(recreated.isPending)
+
+            val current = requireNotNull(recreated.begin(origin))
+            current(ImageToQrCodeResult.SingleCode(LINK))
+            advanceUntilIdle()
+            assertEquals(LINK, env.store.take(env.router.redeemReplacingGiftCardScan().single().linkId))
+        }
+
+    @Test
+    fun recreationDuringDecodeReleasesTheOriginalPickerRequest() = runTest(dispatcher) {
+        val env = Env()
+        val access = AppAccessSession().apply { unlock() }
+        val entry = env.router.entryId
+        val origin = GiftScreenOrigin(entry) { true }
+        val original = GiftGallery(entry, { true }, access, this, { ScreenVisit() }, env.vm)
+        val callback = requireNotNull(original.begin(origin))
+        val decoding = launch { deliverDecodedImage(callback) { awaitCancellation() } }
+        runCurrent()
+        assertTrue(original.isPending)
+
+        decoding.cancelAndJoin()
+
+        val recreated = GiftGallery(entry, { true }, access, this, { ScreenVisit() }, env.vm)
+        assertFalse(recreated.isPending)
+        val replacement = requireNotNull(recreated.begin(origin))
+        callback(null)
+        assertTrue(recreated.isPending)
+        replacement(null)
+        assertFalse(recreated.isPending)
+    }
+
     private class Env(
         isFromExternalLink: Boolean = false
     ) {
         val store = GiftCardLinkStoreImpl()
         val router = RecordingNavigationRouter()
+        val origin = GiftScreenOrigin(router.entryId) { true }
         val vm =
             ScanGiftCardVM(
                 args = ScanGiftCardArgs(isFromExternalLink = isFromExternalLink),

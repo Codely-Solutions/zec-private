@@ -172,5 +172,17 @@
     "Keep Swap and Pay tied to the quote you accepted. Preserve a ready quote when you dismiss the cancel sheet. Expired quotes and interrupted reviews require a fresh review before funding can start.",
     "Show the original payment in progress. Close opens Activity. Outgoing swap attempts show whether funding never started or the wallet is still checking the result.",
     "Keep immediate and residual migration tied to the original wallet. If the wallet can't confirm the result of a residual migration, check Activity before trying again."
+  ],
+  "v3.19.0-private.49": [
+    "Keep a recent update check after restart. Clear an expired result if a refresh is interrupted.",
+    "Show the known outcome in ordinary transaction details when the confirmation time is missing.",
+    "Return from an expired Swap, Pay or deposit quote. If you already sent the deposit, you can still track it.",
+    "Share an incoming swap deposit QR only while that quote is current. Remove unshared QR copies and clear wallet QR exports on Reset.",
+    "Keep the scanned payment feedback when opening it fails. You can scan again after closing a notice, and the image you picked takes priority over the camera.",
+    "Keep gift scanning, Paste and Back tied to the gift screen you opened. A picker interrupted during decoding lets you choose the image again.",
+    "Keep Wallets actions tied to the displayed account. Retry a wallet selection when saving it fails.",
+    "Keep an unfinished note when saving fails. Retry a load error, or go Back and reopen the note if the editor expired.",
+    "Keep contact changes and deletion tied to the editor you opened, even when a write takes time.",
+    "Retry wallet address validation when it becomes available again. Preserve your network choice and let you reselect it when needed."
   ]
 }

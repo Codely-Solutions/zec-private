@@ -151,7 +151,7 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
                     color = ZashiColors.Text.textPrimary
                 )
                 Spacer(24.dp)
-                state.freshQuoteButton?.let { button ->
+                state.expiredBackButton?.let { button ->
                     ZashiButton(modifier = Modifier.fillMaxWidth(), state = button)
                     Spacer(12.dp)
                 }

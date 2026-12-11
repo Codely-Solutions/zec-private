@@ -48,7 +48,11 @@ interface AddressBookDataSource {
         canWrite: () -> Boolean = { true },
     )
 
-    suspend fun deleteContact(addressBookContact: AddressBookContact, key: AddressBookKey)
+    suspend fun deleteContact(
+        addressBookContact: AddressBookContact,
+        key: AddressBookKey,
+        canWrite: () -> Boolean = { true },
+    )
 
     suspend fun delete(key: AddressBookKey)
 
@@ -137,8 +141,11 @@ class AddressBookDataSourceImpl(
         contacts
     }
 
-    override suspend fun deleteContact(addressBookContact: AddressBookContact, key: AddressBookKey) =
-        updateAB(key) { it.apply { remove(addressBookContact) } }
+    override suspend fun deleteContact(
+        addressBookContact: AddressBookContact,
+        key: AddressBookKey,
+        canWrite: () -> Boolean,
+    ) = updateAB(key, canWrite) { it.apply { remove(addressBookContact) } }
 
     override suspend fun delete(key: AddressBookKey) {
         withContext(Dispatchers.IO) {
@@ -192,9 +199,13 @@ class AddressBookDataSourceImpl(
         legacyDirectorySynced = true
     }
 
-    private fun writeToLocalStorage(addressBook: AddressBook, key: AddressBookKey) {
+    private fun writeToLocalStorage(
+        addressBook: AddressBook,
+        key: AddressBookKey,
+        canWrite: () -> Boolean = { true },
+    ) {
         val target = addressBookStorageProvider.getStorageTarget(key)
-        addressBookProvider.writeAddressBookToFile(target, addressBook, key)
+        addressBookProvider.writeAddressBookToFile(target, addressBook, key, canWrite)
     }
 
     private suspend fun updateAB(
@@ -210,8 +221,7 @@ class AddressBookDataSourceImpl(
                     lastUpdated = getTimestampNow(),
                     contacts = transform(addressBook.contacts.toMutableList()).toList(),
                 )
-            requireContactMutation(canWrite)
-            writeToLocalStorage(newAddressBook, key)
+            writeToLocalStorage(newAddressBook, key, canWrite)
             revision.update { it + 1 }
         }
     }

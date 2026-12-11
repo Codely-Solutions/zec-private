@@ -71,12 +71,14 @@ interface MetadataRepository {
     /**
      * Returns whether the note was saved; see [flipTxBookmark].
      */
-    suspend fun createOrUpdateTxNote(txId: String, note: String): Boolean
+    suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long): Boolean
 
     /**
      * Returns whether the note was deleted; see [flipTxBookmark].
      */
-    suspend fun deleteTxNote(txId: String): Boolean
+    suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long): Boolean
+
+    suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String?
 
     /**
      * A background write: a failure is only logged.
@@ -186,15 +188,47 @@ class MetadataRepositoryImpl(
             metadataDataSource.flipTxAsBookmarked(txId = txId, key = it)
         }
 
-    override suspend fun createOrUpdateTxNote(txId: String, note: String) =
-        updateMetadataAndAwait {
-            metadataDataSource.createOrUpdateTxNote(txId = txId, key = it, note = note)
-        }
+    override suspend fun createOrUpdateTxNote(txId: String, note: String, accountUuid: AccountUuid, token: Long) =
+        writeNote(accountUuid, token) { metadataDataSource.createOrUpdateTxNote(txId, note, it) }
 
-    override suspend fun deleteTxNote(txId: String) =
-        updateMetadataAndAwait {
-            metadataDataSource.deleteTxNote(txId = txId, key = it)
+    override suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long) =
+        writeNote(accountUuid, token) { metadataDataSource.deleteTxNote(txId, it) }
+
+    override suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String? {
+        requireCurrentNoteSession(token)
+        val account = checkNotNull(noteAccount(accountUuid)) { "Transaction account is unavailable" }
+        val key = getMetadataKey(account, token)
+        requireCurrentNoteSession(token)
+        checkNotNull(key) { "Transaction metadata is unavailable" }
+        val read = walletWriteAccess.write(token) {
+            mutex.withLock {
+                check(noteAccount(accountUuid) != null && walletWriteAccess.permits(token))
+                NoteRead(metadataDataSource.readTxNote(txId, key))
+            }
         }
+        requireCurrentNoteSession(token)
+        return checkNotNull(read) { "Transaction metadata is unavailable" }.note
+    }
+
+    private fun requireCurrentNoteSession(token: Long) {
+        if (token != walletWriteAccess.token()) throw TransactionNoteSessionExpiredException()
+    }
+
+    private suspend fun writeNote(
+        accountUuid: AccountUuid,
+        token: Long,
+        operation: suspend (MetadataKey) -> Boolean,
+    ): Boolean {
+        val account = noteAccount(accountUuid) ?: return false
+        return updateMetadataAndAwait(account, token) { key ->
+            noteAccount(accountUuid) != null && operation(key)
+        }
+    }
+
+    private fun noteAccount(accountUuid: AccountUuid) =
+        accountDataSource.allAccounts.value?.firstOrNull { it.sdkAccount.accountUuid == accountUuid }
+
+    private data class NoteRead(val note: String?)
 
     override fun markTxMemoAsRead(txId: String) =
         updateMetadata {
@@ -293,23 +327,26 @@ class MetadataRepositoryImpl(
         val txId = transaction.id.txIdString()
         val depositAddress = transaction.recipient
 
-        return selectedMetadata
-            .filterNotNull()
-            .map { metadata ->
-                val accountMetadata = metadata.accountMetadata
-                val swapMetadata =
-                    if (depositAddress != null) {
-                        accountMetadata.swaps.swapIds.find { it.depositAddress == depositAddress }
-                    } else {
-                        null
-                    }
-                TransactionMetadata(
-                    isBookmarked = accountMetadata.bookmarked.find { it.txId == txId }?.isBookmarked == true,
-                    isRead = accountMetadata.read.any { it == txId },
-                    note = accountMetadata.annotations.find { it.txId == txId }?.content,
-                    swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider)
-                )
-            }.distinctUntilChanged()
+        val owner = transaction.accountUuid
+        val noteOwner = owner?.let { TransactionNoteOwner(it, walletWriteAccess.token()) }
+        val noteMetadata = if (owner == null) selectedMetadata else metadata.map { it[owner] }
+
+        return combine(selectedMetadata.filterNotNull(), noteMetadata) { selected, noteSnapshot ->
+            val accountMetadata = selected.accountMetadata
+            val swapMetadata =
+                if (depositAddress != null) {
+                    accountMetadata.swaps.swapIds.find { it.depositAddress == depositAddress }
+                } else {
+                    null
+                }
+            TransactionMetadata(
+                isBookmarked = accountMetadata.bookmarked.find { it.txId == txId }?.isBookmarked == true,
+                isRead = accountMetadata.read.any { it == txId },
+                note = noteSnapshot?.accountMetadata?.annotations?.find { it.txId == txId }?.content,
+                swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider),
+                noteOwner = noteOwner,
+            )
+        }.distinctUntilChanged()
     }
 
     override fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?> =
@@ -370,9 +407,9 @@ class MetadataRepositoryImpl(
 
     private suspend fun updateMetadataAndAwait(
         account: WalletAccount? = null,
+        version: Long = walletWriteAccess.token(),
         block: suspend (MetadataKey) -> Boolean
     ): Boolean {
-        val version = walletWriteAccess.token()
         return scope.async { updateMetadataLocked(version, account, block) }.await()
     }
 
@@ -461,8 +498,13 @@ data class TransactionMetadata(
     val isBookmarked: Boolean,
     val isRead: Boolean,
     val note: String?,
-    val swapMetadata: TransactionSwapMetadata?
+    val swapMetadata: TransactionSwapMetadata?,
+    internal val noteOwner: TransactionNoteOwner? = null,
 )
+
+data class TransactionNoteOwner(val accountUuid: AccountUuid, val token: Long)
+
+internal class TransactionNoteSessionExpiredException : IllegalStateException()
 
 data class TransactionSwapMetadata(
     val depositAddress: String,

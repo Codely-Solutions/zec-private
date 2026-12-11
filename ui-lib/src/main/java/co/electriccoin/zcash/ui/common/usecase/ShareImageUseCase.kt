@@ -2,80 +2,79 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import android.content.Context
 import android.graphics.Bitmap
+import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.spackle.getInternalCacheDirSuspend
-import co.electriccoin.zcash.ui.common.model.VersionInfo
 import co.electriccoin.zcash.ui.common.provider.GetVersionInfoProvider
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.util.FileShareUtil
+import co.electriccoin.zcash.work.DeleteDiagnosticExportWorker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.file.Files
 
-internal const val CACHE_SUBDIR = "zodl_qr_images"
+internal const val CACHE_SUBDIR = DeleteDiagnosticExportWorker.QR_DIRECTORY
 
 class ShareImageUseCase(
     private val context: Context,
     private val versionInfoProvider: GetVersionInfoProvider
 ) {
+    internal var scheduleCleanup: (File) -> Unit = {
+        DeleteDiagnosticExportWorker.scheduleQr(context, it).result.get()
+    }
+
     suspend operator fun invoke(
         shareImageBitmap: Bitmap,
         shareText: String? = null,
         sharePickerText: String,
         filePrefix: String = "",
-        fileSuffix: String = ""
-    ) = shareData(
-        context = context,
-        shareImageBitmap = shareImageBitmap,
-        versionInfo = versionInfoProvider(),
-        filePrefix = filePrefix,
-        fileSuffix = fileSuffix,
-        shareText = shareText,
-        sharePickerText = sharePickerText,
-    )
-
-    private suspend fun shareData(
-        context: Context,
-        shareImageBitmap: Bitmap,
-        shareText: String?,
-        sharePickerText: String,
-        versionInfo: VersionInfo,
-        filePrefix: String,
-        fileSuffix: String,
-    ): Boolean =
-        runCatching {
-            val bitmapFile =
-                withContext(Dispatchers.IO) {
+        fileSuffix: String = "",
+        isAllowed: (() -> Boolean)? = null,
+    ): Boolean {
+        var staged: File? = null
+        var launched = false
+        try {
+            return runCatchingRecoverable {
+                val bitmapFile = withContext(Dispatchers.IO) {
                     val cacheDir = context.getInternalCacheDirSuspend(CACHE_SUBDIR)
-                    if (cacheDir.exists()) cacheDir.listFiles()?.forEach { it.delete() }
-                    File
-                        .createTempFile(
-                            filePrefix,
-                            fileSuffix,
-                            cacheDir,
-                        ).also {
-                            it.storeBitmap(shareImageBitmap)
-                        }
+                    File.createTempFile(filePrefix + "handoff-", fileSuffix, cacheDir).also { file ->
+                        staged = file
+                        scheduleCleanup(file)
+                        file.storeBitmap(shareImageBitmap)
+                    }
                 }
-
-            val shareIntent =
-                FileShareUtil.newShareContentIntent(
+                val shareIntent = FileShareUtil.newShareContentIntent(
                     context = context,
                     dataFilePath = bitmapFile.absolutePath,
                     fileType = FileShareUtil.ZASHI_QR_CODE_MIME_TYPE,
                     shareText = shareText,
                     sharePickerText = sharePickerText,
-                    versionInfo = versionInfo,
+                    versionInfo = versionInfoProvider(),
                 )
 
-            context.startActivity(shareIntent)
-            true
-        }.getOrElse { false }
-
-    private suspend fun File.storeBitmap(bitmap: Bitmap) =
-        withContext(Dispatchers.IO) {
-            outputStream().use { fOut ->
-                @Suppress("MagicNumber")
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, fOut)
-                fOut.flush()
+                withContext(Dispatchers.Main.immediate) {
+                    if (isAllowed?.invoke() != false) {
+                        context.startActivity(shareIntent)
+                        launched = true
+                    }
+                    launched
+                }
+            }.getOrElse { false }
+        } finally {
+            if (!launched) {
+                staged?.let { file ->
+                    withContext(NonCancellable + Dispatchers.IO) {
+                        runCatchingRecoverable { Files.deleteIfExists(file.toPath()) }
+                            .onFailure { Twig.warn(it) { "Could not remove an unshared QR image" } }
+                    }
+                }
             }
         }
+    }
+
+    private fun File.storeBitmap(bitmap: Bitmap) = outputStream().use { output ->
+        @Suppress("MagicNumber")
+        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "Could not encode the QR image" }
+    }
 }

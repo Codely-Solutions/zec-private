@@ -60,7 +60,7 @@ class GetTransactionDetailByIdUseCase(
 
             val metadataFlow =
                 transactionFlow
-                    .distinctUntilChangedBy { it.id to it.recipient }
+                    .distinctUntilChangedBy { Triple(it.accountUuid, it.id, it.recipient) }
                     .flatMapLatest {
                         metadataRepository.observeTransactionMetadata(it)
                     }.distinctUntilChanged()

@@ -1,21 +1,34 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.NavigationRouter
+import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class DeleteTransactionNoteUseCase(
     private val metadataRepository: MetadataRepository,
-    private val navigationRouter: NavigationRouter,
     private val showError: ShowErrorUseCase
 ) {
     /**
-     * Deletes the note, leaves the note sheet and returns whether the note was deleted, showing the
-     * generic error when it was not.
+     * Returns the acknowledgement for this account-bound write.
      */
-    suspend operator fun invoke(txId: String): Boolean {
-        val isDeleted = metadataRepository.deleteTxNote(txId)
-        navigationRouter.back()
-        if (!isDeleted) showError()
+    @Suppress("TooGenericExceptionCaught")
+    suspend operator fun invoke(
+        txId: String,
+        accountUuid: AccountUuid,
+        token: Long,
+        isStillDisplayed: () -> Boolean,
+    ): Boolean {
+        val isDeleted = try {
+            metadataRepository.deleteTxNote(txId, accountUuid, token)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        currentCoroutineContext().ensureActive()
+        if (!isDeleted && isStillDisplayed()) showError()
         return isDeleted
     }
 }

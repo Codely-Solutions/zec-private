@@ -109,7 +109,7 @@ internal class ViewOnlyAccountImporterImpl(
 internal class ViewOnlyNavigatorImpl(
     private val navigationRouter: NavigationRouter,
 ) : ViewOnlyNavigator {
-    override fun forwardToAddAccount() = navigationRouter.forward(AddVKAccountArgs)
+    override fun addAccountRoute() = AddVKAccountArgs
 
     override fun forwardToImported() = navigationRouter.forward(ImportedVKArgs)
 

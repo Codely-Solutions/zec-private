@@ -8,7 +8,6 @@ import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
 import co.electriccoin.zcash.ui.common.usecase.CancelSwapQuoteUseCase
@@ -19,7 +18,6 @@ import co.electriccoin.zcash.ui.design.component.BigIconButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
 import co.electriccoin.zcash.ui.design.component.IconButtonState
-import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByAddress
 import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
@@ -43,8 +41,6 @@ import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.math.BigDecimal
-import kotlin.time.Clock
 
 class ORSwapConfirmationVM(
     private val swapRepository: SwapRepository,
@@ -60,25 +56,31 @@ class ORSwapConfirmationVM(
     val state: StateFlow<ORSwapConfirmationState?> =
         swapRepository.quote
             .filterIsInstance<SwapQuoteData.Success>()
-            .map { it.quote }
-            .map { quote ->
-                saveORSwap.persistBeforeFunding(quote)
-                quote
+            .map { result ->
+                saveORSwap.persistBeforeFunding(result.quote)
+                result
             }
             .combine(flow {
                 while (true) {
-                    emit(Clock.System.now())
+                    emit(Unit)
                     delay(FUNDING_CLOCK_INTERVAL_MILLIS)
                 }
-            }) { quote, now -> quote to (now < quote.deadline) }
-            .map<Pair<SwapQuote, Boolean>, ORSwapConfirmationState?> { (quote, fundingEnabled) ->
+            }) { result, _ -> result }
+            .map<SwapQuoteData.Success, ORSwapConfirmationState?> { result ->
+                val quote = result.quote
+                val fundingEnabled = result.canFund()
                 ORSwapConfirmationState(
                     fundingEnabled = fundingEnabled,
                     expiryMessage = if (fundingEnabled) null else stringRes(R.string.private_swap_funding_expired),
-                    freshQuoteButton = if (fundingEnabled) null else ButtonState(
-                        text = stringRes(R.string.private_swap_fresh_quote),
-                        onClick = ::onCancelSwapClick,
+                    expiredBackButton = if (fundingEnabled) null else ButtonState(
+                        text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_back),
+                        onClick = {},
                     ),
+                    onExpiredBack = { entryId, isCurrent ->
+                        if (onSentFundsClickJob?.isActive != true) {
+                            cancelSwapQuote.cancelExpiredFrom(entryId, isCurrent, result)
+                        }
+                    },
                     onBack = ::onBack,
                     info =
                         IconButtonState(
@@ -89,28 +91,22 @@ class ORSwapConfirmationVM(
                     smallIcon = quote.originAsset.chainIcon,
                     amount = stringResByNumber(quote.amountInFormatted),
                     amountFiat = stringResByDynamicCurrencyNumber(quote.amountInUsd, FiatCurrency.USD.symbol),
-                    onAmountClick = { copyFundingValue(quote, quote.amountInFormatted.toPlainString()) },
+                    onAmountClick = { copyFundingValue(result, quote.amountInFormatted.toPlainString()) },
                     qr = quote.depositAddress.address,
                     address = stringResByAddress(quote.depositAddress.address),
                     copyButton =
                         BigIconButtonState(
                             text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
                             icon = R.drawable.ic_copy,
-                            onClick = { copyFundingValue(quote, quote.depositAddress.address) }
+                            onClick = { copyFundingValue(result, quote.depositAddress.address) }
                         ),
                     shareButton =
                         BigIconButtonState(
                             text = stringRes(co.electriccoin.zcash.ui.design.R.string.swapToZec_shareQR),
                             icon = R.drawable.ic_qr_code_other,
-                            onClick = {
-                                onShareClick(
-                                    qrData = quote.depositAddress.address,
-                                    amount = quote.amountInFormatted,
-                                    tokenTicker = quote.originAsset.tokenTicker,
-                                    chainName = quote.originAsset.chainName
-                                )
-                            }
+                            onClick = {},
                         ),
+                    onShareFundingQr = { isCurrent -> onShareClick(result, isCurrent) },
                     footer =
                         styledStringResource(
                             R.string.swap_to_zec_footer,
@@ -153,14 +149,11 @@ class ORSwapConfirmationVM(
 
     private var onSentFundsClickJob: Job? = null
 
-    private fun canFund(depositAddress: String): Boolean =
-        (swapRepository.quote.value as? SwapQuoteData.Success)?.quote?.let {
-            it.depositAddress.address == depositAddress && Clock.System.now() < it.deadline
-        } == true
+    private fun canFund(displayed: SwapQuoteData.Success): Boolean =
+        swapRepository.quote.value === displayed && displayed.canFund()
 
-    private fun copyFundingValue(displayed: SwapQuote, value: String) {
-        val current = (swapRepository.quote.value as? SwapQuoteData.Success)?.quote
-        if (current === displayed && Clock.System.now() < displayed.deadline) copyToClipboard(value)
+    private fun copyFundingValue(displayed: SwapQuoteData.Success, value: String) {
+        if (canFund(displayed)) copyToClipboard(value)
     }
 
     private fun onBack() {
@@ -201,24 +194,25 @@ class ORSwapConfirmationVM(
     private fun onInfoClick() = navigationRouter.forward(DepositSwapInfoArgs)
 
     private fun onShareClick(
-        qrData: String,
-        amount: BigDecimal,
-        tokenTicker: String,
-        chainName: StringResource
+        displayed: SwapQuoteData.Success,
+        isCurrent: () -> Boolean,
     ) = viewModelScope.launch {
-        if (!canFund(qrData)) return@launch
+        val canShare = { isCurrent() && canFund(displayed) }
+        if (!canShare()) return@launch
+        val quote = displayed.quote
         shareQR(
-            qrData = qrData,
+            qrData = quote.depositAddress.address,
             shareText =
                 stringRes(
                     R.string.swap_to_zec_share_text,
-                    stringResByNumber(amount),
-                    tokenTicker.uppercase(),
-                    chainName,
+                    stringResByNumber(quote.amountInFormatted),
+                    quote.originAsset.tokenTicker.uppercase(),
+                    quote.originAsset.chainName,
                     CURRENCY_TICKER
                 ),
             sharePickerText = stringRes("Swap Deposit Address"),
-            filenamePrefix = "swap_deposit_address_"
+            filenamePrefix = "swap_deposit_address_",
+            isAllowed = canShare,
         )
     }
 }

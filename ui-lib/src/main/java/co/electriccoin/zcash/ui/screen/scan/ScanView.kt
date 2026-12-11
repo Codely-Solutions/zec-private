@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -84,6 +85,7 @@ import com.google.accompanist.permissions.PermissionStatus
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.google.accompanist.permissions.shouldShowRationale
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -105,6 +107,9 @@ fun ScanView(
     onPaste: (() -> Unit)? = null,
     invalidQrText: String? = null,
     infoText: String? = null,
+    cameraVisitKey: Any? = Unit,
+    onPickImage: (() -> ((ImageToQrCodeResult?) -> Unit)?)? = null,
+    onRestoreImageHandler: () -> ((ImageToQrCodeResult?) -> Unit)? = { null },
 ) = ZcashTheme(appearanceMode = AppearanceMode.DARK) {
     // forces dark theme for this screen
     val permissionState =
@@ -148,6 +153,8 @@ fun ScanView(
                 validationResult = validationResult,
                 onScan = onScan,
                 onImageScan = onImageScan,
+                onPickImage = onPickImage,
+                onRestoreImageHandler = onRestoreImageHandler,
                 onOpenSettings = onOpenSettings,
                 onBack = onBack,
                 onScanStateChange = onScanStateChange,
@@ -157,6 +164,7 @@ fun ScanView(
                 permissionState = permissionState,
                 scanState = scanState,
                 setScanState = setScanState,
+                cameraVisitKey = cameraVisitKey,
                 modifier =
                     Modifier
                         .fillMaxSize()
@@ -219,7 +227,10 @@ private fun ScanMainContent(
     permissionState: PermissionState,
     scanState: ScanScreenState,
     setScanState: (ScanScreenState) -> Unit,
+    cameraVisitKey: Any?,
     modifier: Modifier = Modifier,
+    onPickImage: (() -> ((ImageToQrCodeResult?) -> Unit)?)?,
+    onRestoreImageHandler: () -> ((ImageToQrCodeResult?) -> Unit)?,
 ) {
     when {
         (!permissionState.status.isGranted) -> {
@@ -260,15 +271,22 @@ private fun ScanMainContent(
 
     val context = LocalContext.current
 
+    val imageHandler = remember { mutableStateOf<((ImageToQrCodeResult?) -> Unit)?>(null) }
     val galleryLauncher =
         rememberLauncherForActivityResult(
             contract = ActivityResultContracts.GetContent(),
             onResult = { uri ->
-                uri?.let {
-                    scope.launch {
-                        val result = convertImageUriToQrCode(context = context, uri = uri)
-                        onImageScan(result)
+                val handler = imageHandler.value ?: onRestoreImageHandler()
+                imageHandler.value = null
+                when {
+                    handler != null && uri != null -> scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        deliverDecodedImage(handler) { convertImageUriToQrCode(context = context, uri = uri) }
                     }
+                    handler != null -> handler(null)
+                    uri != null -> scope.launch {
+                        onImageScan(convertImageUriToQrCode(context = context, uri = uri))
+                    }
+                    else -> Unit
                 }
             }
         )
@@ -319,14 +337,16 @@ private fun ScanMainContent(
             ScanScreenState.Scanning -> {
                 onScanStateChange(ScanScreenState.Scanning)
 
-                if (!LocalInspectionMode.current) {
-                    ScanCameraView(
-                        framePosition = framePosition,
-                        isTorchOn = isTorchOn,
-                        onScan = onScan,
-                        permissionState = permissionState,
-                        setScanState = setScanState,
-                    )
+                if (!LocalInspectionMode.current && cameraVisitKey != null) {
+                    key(cameraVisitKey) {
+                        ScanCameraView(
+                            framePosition = framePosition,
+                            isTorchOn = isTorchOn,
+                            onScan = onScan,
+                            permissionState = permissionState,
+                            setScanState = setScanState,
+                        )
+                    }
                 }
 
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -367,7 +387,11 @@ private fun ScanMainContent(
                         painter = painterResource(R.drawable.ic_scan_gallery),
                         contentDescription = stringResource(id = R.string.gallery_content_description),
                         onClick = {
-                            galleryLauncher.launch("image/*")
+                            val handler = onPickImage?.invoke()
+                            if (onPickImage == null || handler != null) {
+                                imageHandler.value = handler
+                                galleryLauncher.launch("image/*")
+                            }
                         }
                     )
 

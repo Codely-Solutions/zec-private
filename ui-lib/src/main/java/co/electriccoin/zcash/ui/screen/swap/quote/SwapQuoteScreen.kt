@@ -16,7 +16,15 @@ fun SwapQuoteScreen(entry: NavBackStackEntry) {
     val visit = rememberScreenVisit(entry)
     SideEffect { vm.onVisit(visit) }
     val state by vm.state.collectAsStateWithLifecycle()
-    SwapQuoteView(state)
+    val displayed = state
+    SwapQuoteView(
+        if (displayed is SwapQuoteState.Success) {
+            val button = displayed.primaryButton
+            displayed.copy(primaryButton = button.copy(onClick = { if (visit?.isCurrent() == true) button.onClick() }))
+        } else {
+            displayed
+        }
+    )
 }
 
 @Serializable

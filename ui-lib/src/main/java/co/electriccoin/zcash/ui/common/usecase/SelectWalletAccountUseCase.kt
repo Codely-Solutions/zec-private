@@ -8,6 +8,11 @@ class SelectWalletAccountUseCase(
     private val accountDataSource: AccountDataSource,
     private val navigationRouter: NavigationRouter
 ) {
+    internal val selectionRevision: Long get() = accountDataSource.selectionRevision
+
+    internal suspend fun selectIfAllowed(account: WalletAccount, generation: Long, canCommit: () -> Boolean) =
+        accountDataSource.selectAccountIfAllowed(account, generation, canCommit)
+
     /**
      * @param navigateBack Whether selecting also pops the screen that offered the choice, which is
      *        what the account picker wants. A caller that navigates somewhere else afterwards

@@ -4,6 +4,7 @@ import cash.z.ecc.android.sdk.Synchronizer
 import cash.z.ecc.android.sdk.type.AddressType
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
@@ -27,12 +28,15 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -79,12 +83,16 @@ class ContactGiftCardLinkRefusalTest {
 
     private val validateZashiAddress =
         mockk<ValidateZashiABContactAddressUseCase> {
-            coEvery { this@mockk(any(), any()) } returns ContactAddressValidationResult.Valid
+            every { observe(any(), any(), any()) } answers {
+                firstArg<Flow<String>>().map { address ->
+                    address to ContactAddressValidationResult.Valid.takeIf { address.isNotEmpty() }
+                }
+            }
         }
 
     private val validateSwapAddress =
         mockk<ValidateSwapABContactAddressUseCase> {
-            every { observe(any(), any(), any()) } returns flowOf(ContactAddressValidationResult.Valid)
+            every { observe(any(), any(), any(), any()) } returns flowOf(ContactAddressValidationResult.Valid)
         }
 
     private val validateName =
@@ -161,6 +169,13 @@ class ContactGiftCardLinkRefusalTest {
     fun addingAContactWaitsForStorageAndCanRetryTheSameFormAfterFailure() =
         runTest {
             val allowWrite = CompletableDeferred<Unit>()
+            val engine = mockk<Synchronizer> {
+                coEvery { validateAddress("synthetic-destination") } returns AddressType.Unified
+            }
+            val sdk = mockk<SynchronizerProvider> {
+                every { synchronizer } returns MutableStateFlow(engine)
+                every { isCurrentSynchronizer(engine) } returns true
+            }
             coEvery { addressBookRepository.saveContact(any(), any(), any(), any()) } coAnswers {
                 allowWrite.await()
                 throw IOException("Synthetic contact write failure")
@@ -172,7 +187,7 @@ class ContactGiftCardLinkRefusalTest {
                     validateZashiABContactAddress = validateZashiAddress,
                     validateSwapABContactAddress = validateSwapAddress,
                     validateGenericABContactName = validateName,
-                    saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter, mockk()),
+                    saveABContact = SaveABContactUseCase(addressBookRepository, navigationRouter, sdk),
                     navigationRouter = navigationRouter,
                     navigateToSelectSwapBlockchain = mockk(relaxed = true)
                 )
@@ -283,6 +298,129 @@ class ContactGiftCardLinkRefusalTest {
         coVerify(exactly = 1) {
             addressBookRepository.updateContact(explicit, explicit.name, replacement, "btc", any())
         }
+    }
+
+    @Test
+    fun nativeAddRecoversAfterTheWalletCancelsValidationAndSubmission() = runTest {
+        val cancelled = mockk<Synchronizer> {
+            coEvery { validateAddress(zecAddress) } throws CancellationException("engine stopped")
+        }
+        var cancelSubmission = false
+        val ready = mockk<Synchronizer> {
+            coEvery { validateAddress(zecAddress) } coAnswers {
+                if (cancelSubmission) throw CancellationException("engine stopped")
+                AddressType.Unified
+            }
+        }
+        val engines = MutableStateFlow<Synchronizer?>(cancelled)
+        val sdk = mockk<SynchronizerProvider> {
+            every { synchronizer } returns engines
+            every { isCurrentSynchronizer(any()) } answers { engines.value === firstArg<Synchronizer>() }
+        }
+        every { addressBookRepository.contacts } returns MutableStateFlow(emptyList())
+        val vm = AddZashiABContactVM(
+            args = AddZashiABContactArgs(address = zecAddress),
+            validateContactAddress = ValidateZashiABContactAddressUseCase(addressBookRepository, sdk),
+            validateContactName = validateName,
+            saveContact = SaveABContactUseCase(addressBookRepository, navigationRouter, sdk),
+            navigationRouter = navigationRouter,
+        )
+        val state = observe(vm.state)
+        state().contactName.onValueChange("Native")
+        runCurrent()
+        assertEquals(stringRes(R.string.contact_error_addressCheckUnavailable), state().walletAddress.error)
+        assertFalse(state().positiveButton.isEnabled)
+
+        engines.value = ready
+        runCurrent()
+        assertTrue(state().positiveButton.isEnabled)
+        cancelSubmission = true
+        state().positiveButton.onClick()
+        runCurrent()
+        assertFalse(state().positiveButton.isLoading)
+        assertEquals(stringRes(R.string.contact_error_saveFailed), state().operationError)
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
+
+        cancelSubmission = false
+        state().positiveButton.onClick()
+        runCurrent()
+        coVerify(exactly = 1) { addressBookRepository.saveContact("Native", zecAddress, null, any()) }
+        verify(exactly = 1) { navigationRouter.back() }
+    }
+
+    @Test
+    fun anExternalContactCanConfirmItsNetworkWhenNativeClassificationIsUnavailable() = runTest {
+        val network = SwapAssetTestFixture.blockchain("eth")
+        val replacement = "0x" + "2".repeat(40)
+        val contact = existing.copy(
+            contact = existing.contact.copy(address = "0x" + "1".repeat(40), chain = "eth"),
+            blockchain = network,
+        )
+        val sdk = mockk<SynchronizerProvider> { every { synchronizer } returns MutableStateFlow(null) }
+        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(contact))
+        val picker = mockk<NavigateToSelectSwapBlockchainUseCase> { coEvery { this@mockk() } returns network }
+        val vm = UpdateGenericABContactVM(
+            blockchainProvider = blockchainProvider,
+            args = UpdateABContactByIdentityArgs("record"),
+            validateGenericABContactName = validateName,
+            updateContact = UpdateABContactUseCase(addressBookRepository, navigationRouter, sdk),
+            deleteContact = mockk(relaxed = true),
+            getContactByAddress = mockk { coEvery { this@mockk("record") } returns contact },
+            navigationRouter = navigationRouter,
+            navigateToSelectSwapBlockchain = picker,
+            validateZashiABContactAddress = ValidateZashiABContactAddressUseCase(addressBookRepository, sdk),
+            validateSwapABContactAddress = ValidateSwapABContactAddressUseCase(addressBookRepository, sdk),
+        )
+        val state = observe(vm.state)
+        state().walletAddress.onValueChange(replacement)
+        runCurrent()
+        assertEquals(network.chainName, state().chain?.text)
+        assertEquals(stringRes(R.string.contact_error_addressCheckUnavailable), state().walletAddress.error)
+        assertFalse(state().positiveButton.isEnabled)
+
+        requireNotNull(state().chain).onClick()
+        runCurrent()
+        assertEquals(null, state().walletAddress.error)
+        assertTrue(state().positiveButton.isEnabled)
+        state().positiveButton.onClick()
+        runCurrent()
+        coVerify(exactly = 1) {
+            addressBookRepository.updateContact(contact, contact.name, replacement, "eth", any())
+        }
+    }
+
+    @Test
+    fun previousVisitCannotConfirmADeleteAfterTheEditorReturns() = runTest {
+        val vm = UpdateGenericABContactVM(
+            blockchainProvider = blockchainProvider,
+            args = UpdateABContactByIdentityArgs("record"),
+            validateGenericABContactName = validateName,
+            updateContact = mockk(relaxed = true),
+            deleteContact = DeleteABContactUseCase(addressBookRepository, navigationRouter),
+            getContactByAddress = mockk { coEvery { this@mockk("record") } returns existing },
+            navigationRouter = navigationRouter,
+            navigateToSelectSwapBlockchain = mockk(relaxed = true),
+            validateZashiABContactAddress = validateZashiAddress,
+            validateSwapABContactAddress = validateSwapAddress,
+        )
+        val visit = ScreenVisit()
+        vm.onDeleteButtonClick(ContactSaveOrigin("edit", visit::isCurrent))
+        val staleConfirm = requireNotNull(vm.dialogState.value).positive.onClick
+        visit.end()
+        val returned = ScreenVisit()
+        vm.onDeleteButtonClick(ContactSaveOrigin("edit", returned::isCurrent))
+        val currentConfirm = requireNotNull(vm.dialogState.value).positive.onClick
+        staleConfirm()
+        runCurrent()
+        assertTrue(vm.canShowDeleteDialog())
+        coVerify(exactly = 0) { addressBookRepository.deleteContact(any(), any()) }
+        verify(exactly = 0) { navigationRouter.custom(any()) }
+
+        currentConfirm()
+        runCurrent()
+        coVerify(exactly = 1) { addressBookRepository.deleteContact(existing, any()) }
+        verify(exactly = 1) { navigationRouter.custom(any()) }
+        verify(exactly = 0) { navigationRouter.back() }
     }
 
     /** Keeps [flow] collected for the rest of the test, and returns a reader of its current, non-null state. */

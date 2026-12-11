@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.repository
 
+import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
@@ -8,16 +9,19 @@ import co.electriccoin.zcash.ui.common.model.SwapMode
 import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.provider.MetadataKeyStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.serialization.metadata.MetadataKey
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import java.io.IOException
 import java.math.BigDecimal
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -26,23 +30,37 @@ import kotlin.test.assertTrue
  * swallowing a failed edit.
  */
 class MetadataRepositoryUpdateTest {
+    private val ownerUuid = AccountUuid.new(ByteArray(16) { 1 })
+    private val owner = mockk<WalletAccount>(relaxed = true) {
+        every { sdkAccount.accountUuid } returns ownerUuid
+    }
+    private val otherUuid = AccountUuid.new(ByteArray(16) { 2 })
+    private val otherOwner = mockk<WalletAccount>(relaxed = true) {
+        every { sdkAccount.accountUuid } returns otherUuid
+    }
+    private val selected = MutableStateFlow<WalletAccount?>(owner)
+    private val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(owner, otherOwner))
+    private val access = WalletWriteAccess()
     private val key = mockk<MetadataKey>()
+    private val otherKey = mockk<MetadataKey>()
     private val metadataDataSource = mockk<MetadataDataSource>()
     private val repository =
         MetadataRepositoryImpl(
             accountDataSource =
                 mockk<AccountDataSource> {
-                    every { selectedAccount } returns flowOf(null)
-                    every { allAccounts } returns MutableStateFlow(null)
-                    coEvery { getSelectedAccount() } returns mockk<WalletAccount>(relaxed = true)
+                    every { selectedAccount } returns selected
+                    every { allAccounts } returns accounts
+                    coEvery { getSelectedAccount() } answers { checkNotNull(selected.value) }
                 },
             metadataDataSource = metadataDataSource,
             metadataKeyStorageProvider =
                 mockk<MetadataKeyStorageProvider>().also { provider ->
-                    coEvery { provider.get(any()) } returns key
+                    coEvery { provider.get(ownerUuid) } returns key
+                    coEvery { provider.get(otherUuid) } returns otherKey
                 },
             persistableWalletProvider = mockk(),
-            simpleSwapAssetProvider = mockk(relaxed = true)
+            simpleSwapAssetProvider = mockk(relaxed = true),
+            walletWriteAccess = access,
         )
 
     @Test
@@ -53,8 +71,8 @@ class MetadataRepositoryUpdateTest {
             coEvery { metadataDataSource.deleteTxNote("tx1", key) } returns true
 
             assertTrue(repository.flipTxBookmark("tx1"))
-            assertTrue(repository.createOrUpdateTxNote("tx1", "note"))
-            assertTrue(repository.deleteTxNote("tx1"))
+            assertTrue(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
+            assertTrue(repository.deleteTxNote("tx1", ownerUuid, access.token()))
         }
 
     @Test
@@ -68,8 +86,8 @@ class MetadataRepositoryUpdateTest {
             } returns false
 
             assertFalse(repository.flipTxBookmark("tx1"))
-            assertFalse(repository.createOrUpdateTxNote("tx1", "note"))
-            assertFalse(repository.deleteTxNote("tx1"))
+            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
+            assertFalse(repository.deleteTxNote("tx1", ownerUuid, access.token()))
             assertFalse(markSwap())
         }
 
@@ -78,8 +96,41 @@ class MetadataRepositoryUpdateTest {
         runTest {
             coEvery { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) } throws IOException()
 
-            assertFalse(repository.createOrUpdateTxNote("tx1", "note"))
+            assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, access.token()))
         }
+
+    @Test
+    fun notesUseTheirDisplayedAccountAndRejectAnExpiredWallet() = runTest {
+        coEvery { metadataDataSource.readTxNote("tx1", key) } returns "stored"
+        coEvery { metadataDataSource.readTxNote("tx1", otherKey) } returns "other wallet"
+        coEvery { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) } returns true
+        val token = access.token()
+        selected.value = otherOwner
+        assertEquals("stored", repository.readTxNote("tx1", ownerUuid, token))
+        assertEquals("other wallet", repository.readTxNote("tx1", otherUuid, token))
+        assertTrue(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, token))
+        coVerify(exactly = 0) { metadataDataSource.createOrUpdateTxNote("tx1", "note", otherKey) }
+
+        val absent = AccountUuid.new(ByteArray(16) { 3 })
+        assertFalse(repository.createOrUpdateTxNote("tx1", "note", absent, token))
+        access.beginReset()
+        assertFalse(repository.createOrUpdateTxNote("tx1", "note", ownerUuid, token))
+        assertFailsWith<TransactionNoteSessionExpiredException> { repository.readTxNote("tx1", ownerUuid, token) }
+        coVerify(exactly = 1) { metadataDataSource.readTxNote("tx1", key) }
+        coVerify(exactly = 1) { metadataDataSource.createOrUpdateTxNote("tx1", "note", key) }
+    }
+
+    @Test
+    fun notesCanRetryOnceTheirAccountLoadsInTheSameWalletSession() = runTest {
+        coEvery { metadataDataSource.readTxNote("tx1", key) } returns "stored"
+        val token = access.token()
+        accounts.value = null
+        val failure = assertFailsWith<IllegalStateException> { repository.readTxNote("tx1", ownerUuid, token) }
+        assertFalse(failure is TransactionNoteSessionExpiredException)
+
+        accounts.value = listOf(owner)
+        assertEquals("stored", repository.readTxNote("tx1", ownerUuid, token))
+    }
 
     private suspend fun markSwap() =
         repository.markTxAsSwap(

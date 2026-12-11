@@ -3,7 +3,6 @@ package co.electriccoin.zcash.ui.common.usecase
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.deliverFromVisit
-import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
 import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
@@ -29,44 +28,65 @@ class OnZip321ScannedUseCase(
     private val prefillSend: PrefillSendUseCase,
     private val navigateToError: NavigateToErrorUseCase,
 ) {
+    internal enum class Delivery {
+        SCANNER_CLOSED,
+        OVERLAY_OPENED,
+        REFUSED,
+    }
+
     internal suspend operator fun invoke(
         zip321: Zip321ParseUriValidation.Valid,
         scanArgs: ScanArgs,
         origin: PaymentReviewOrigin?,
-    ): Boolean {
-        if (zip321.payment.payments.size != 1) {
-            val failure = ErrorArgs.General(UnsupportedZip321PaymentCountException())
-            return if (origin == null) {
-                navigateToError(failure)
-                true
-            } else {
-                navigateToError.deliverFromScan(origin.entryId, origin.isCurrent, failure)
-            }
+    ): Delivery {
+        if (origin?.isCurrent?.invoke() == false) return Delivery.REFUSED
+        return if (zip321.payment.payments.size != 1) {
+            showUnsupportedCount(origin)
+        } else {
+            routeSinglePayment(zip321, scanArgs, origin)
         }
-        return when (scanArgs.flow) {
-            ADDRESS_BOOK -> {
-                navigationRouter.replace(AddZashiABContactArgs(zip321.recipient()))
-                true
-            }
-            SEND -> if (scanArgs.isScanZip321Enabled) {
-                origin?.let { openReview(zip321, it, fromHome = false) } == true
-            } else {
-                prefillSend.request(PrefillSendData.FromAddressScan(address = zip321.recipient()))
-                navigationRouter.back()
-                true
-            }
-            HOMEPAGE -> origin?.let { openReview(zip321, it, fromHome = true) } == true
+    }
+
+    private suspend fun routeSinglePayment(
+        zip321: Zip321ParseUriValidation.Valid,
+        scanArgs: ScanArgs,
+        origin: PaymentReviewOrigin?,
+    ): Delivery = when (scanArgs.flow) {
+        ADDRESS_BOOK -> {
+            navigationRouter.replace(AddZashiABContactArgs(zip321.recipient()))
+            Delivery.SCANNER_CLOSED
+        }
+        SEND -> if (scanArgs.isScanZip321Enabled) {
+            origin?.let { openReview(zip321, it, fromHome = false) } ?: Delivery.REFUSED
+        } else {
+            prefillSend.request(PrefillSendData.FromAddressScan(address = zip321.recipient()))
+            navigationRouter.back()
+            Delivery.SCANNER_CLOSED
+        }
+        HOMEPAGE -> origin?.let { openReview(zip321, it, fromHome = true) } ?: Delivery.REFUSED
+    }
+
+    private suspend fun showUnsupportedCount(origin: PaymentReviewOrigin?): Delivery {
+        val failure = ErrorArgs.General(UnsupportedZip321PaymentCountException())
+        return if (origin == null) {
+            navigateToError(failure)
+            Delivery.OVERLAY_OPENED
+        } else {
+            navigateToError.deliverFromScan(origin.entryId, origin.isCurrent, failure).delivery(Delivery.OVERLAY_OPENED)
         }
     }
 
     private fun Zip321ParseUriValidation.Valid.recipient() = payment.payments.single().recipientAddress.value
+
+    private fun Boolean.delivery(whenDelivered: Delivery = Delivery.SCANNER_CLOSED): Delivery =
+        if (this) whenDelivered else Delivery.REFUSED
 
     @Suppress("TooGenericExceptionCaught")
     private suspend fun openReview(
         request: Zip321ParseUriValidation.Valid,
         origin: PaymentReviewOrigin,
         fromHome: Boolean,
-    ): Boolean {
+    ): Delivery {
         val entry = origin.entryId
         val permits = origin.isCurrent
         return try {
@@ -81,26 +101,25 @@ class OnZip321ScannedUseCase(
                 )
                 review.attachPrefill(route, prefill)
                 NavigationCommand.Replace(if (fromHome) listOf(Send(), route) else listOf(route))
-            }
+            }.delivery()
         } catch (_: TexUnsupportedOnKSException) {
             navigationRouter.deliverFromVisit(entry, permits) {
                 NavigationCommand.Forward(listOf(TEXUnsupportedArgs(isLedger = origin.account is LedgerAccount)))
-            }
+            }.delivery(Delivery.OVERLAY_OPENED)
         } catch (_: InsufficientFundsException) {
-            navigationRouter.navigateFromVisit(entry, permits) {
+            navigationRouter.deliverFromVisit(entry, permits) {
                 NavigationCommand.Replace(listOf(InsufficientFundsArgs))
-            }
-            false
+            }.delivery()
         } catch (_: TransactionProposalNotCreatedException) {
-            navigationRouter.navigateFromVisit(entry, permits) {
+            navigationRouter.deliverFromVisit(entry, permits) {
                 prefillSend.requestFromZip321(request.payment)
                 if (fromHome) NavigationCommand.Replace(listOf(Send())) else NavigationCommand.Back
-            }
-            false
+            }.delivery()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             navigateToError.deliverFromScan(entry, permits, ErrorArgs.General(error))
+                .delivery(Delivery.OVERLAY_OPENED)
         }
     }
 }

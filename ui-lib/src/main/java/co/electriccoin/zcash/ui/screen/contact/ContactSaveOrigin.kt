@@ -7,6 +7,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.rememberScreenVisit
 import org.koin.compose.koinInject
 
@@ -29,8 +30,10 @@ internal fun rememberContactSaveOrigin(entry: NavBackStackEntry): ContactSaveOri
 }
 
 internal fun ABContactState.bindSave(origin: ContactSaveOrigin, save: () -> Unit) = copy(
-    positiveButton = positiveButton.copy(
-        isEnabled = positiveButton.isEnabled && origin.permits(),
-        onClick = { if (origin.permits()) save() },
-    ),
+    positiveButton = positiveButton.bindContactAction(origin, save),
+)
+
+internal fun ButtonState.bindContactAction(origin: ContactSaveOrigin, action: () -> Unit) = copy(
+    isEnabled = isEnabled && origin.permits(),
+    onClick = { if (origin.permits()) action() },
 )

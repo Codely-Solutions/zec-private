@@ -6,6 +6,8 @@ import cash.z.ecc.android.sdk.model.WalletBalance
 import cash.z.ecc.android.sdk.model.Zatoshi
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
@@ -13,6 +15,7 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures.PICKED
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
@@ -29,6 +32,7 @@ import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.accountlist.options.WalletOptionsArgs
 import co.electriccoin.zcash.ui.screen.editaccount.EditAccountArgs
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
@@ -43,6 +47,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import java.io.IOException
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -256,7 +261,7 @@ class AccountListVMTest {
             assertNotNull(vm.state.value.sections)[1].items.single().onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { selectWalletAccount.invoke(ledger, true) }
+            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(ledger, any(), any()) }
         }
 
     @Test
@@ -317,7 +322,7 @@ class AccountListVMTest {
             onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { selectWalletAccount.invoke(updated, true) }
+            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(updated, any(), any()) }
         }
 
     @Test
@@ -354,7 +359,7 @@ class AccountListVMTest {
             chevron.onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { selectWalletAccount.invoke(zodl, true) }
+            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(zodl, any(), any()) }
             verify(exactly = 0) { navigationRouter.forward(*anyVararg()) }
         }
 
@@ -369,7 +374,7 @@ class AccountListVMTest {
             assertNotNull(vm.state.value.sections)[0].items.single().onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { selectWalletAccount.invoke(zodl, true) }
+            coVerify(exactly = 1) { selectWalletAccount.selectIfAllowed(zodl, any(), any()) }
         }
 
     @Test
@@ -398,7 +403,7 @@ class AccountListVMTest {
             verify(exactly = 1) {
                 navigationRouter.forward(WalletOptionsArgs(ledger.sdkAccount.accountUuid.toStorageKeyId()))
             }
-            coVerify(exactly = 0) { selectWalletAccount.invoke(any(), any()) }
+            coVerify(exactly = 0) { selectWalletAccount.selectIfAllowed(any(), any(), any()) }
         }
 
     @Test
@@ -421,7 +426,7 @@ class AccountListVMTest {
             verify(exactly = 1) {
                 navigationRouter.forward(EditAccountArgs(viewOnly.sdkAccount.accountUuid.toStorageKeyId()))
             }
-            coVerify(exactly = 0) { selectWalletAccount.invoke(any(), any()) }
+            coVerify(exactly = 0) { selectWalletAccount.selectIfAllowed(any(), any(), any()) }
         }
 
     @Test
@@ -460,7 +465,8 @@ class AccountListVMTest {
     fun theCallToActionCarriesTheViewOnlyCopyAndOpensTheAddAccountOptions() =
         runTest {
             val navigationRouter = mockk<NavigationRouter>(relaxed = true)
-            val viewOnlyNavigator = mockk<ViewOnlyNavigator>(relaxed = true)
+            val addAccount = Any()
+            val viewOnlyNavigator = mockk<ViewOnlyNavigator> { every { addAccountRoute() } returns addAccount }
             val vm =
                 vm(
                     listOf(zodl(id = 1, isSelected = true)),
@@ -475,8 +481,7 @@ class AccountListVMTest {
             assertEquals(ADD_ACCOUNT_ICON, button.icon)
             button.onClick()
 
-            verify(exactly = 1) { viewOnlyNavigator.forwardToAddAccount() }
-            verify(exactly = 0) { navigationRouter.forward(any()) }
+            verify(exactly = 1) { navigationRouter.forward(addAccount) }
         }
 
     @Test
@@ -546,18 +551,81 @@ class AccountListVMTest {
             assertEquals(AccountIconFixtures.viewOnlyIcon(Color(ZODL_COLOR)), after[2].icon)
         }
 
+    @Test
+    fun selectionRetryRebindsToTheResumedVisit() = runTest {
+        val ledger = ledger(id = 2, isSelected = false)
+        val firstVisit = ScreenVisit()
+        val selectWalletAccount = mockk<SelectWalletAccountUseCase> {
+            every { selectionRevision } returns 2
+            coEvery { selectIfAllowed(ledger, any(), any()) } throws IOException() andThen 2L
+        }
+        val navigation = mockk<NavigationRouter>(relaxed = true)
+        val vm = vm(listOf(ledger), selectWalletAccount, navigation, visit = firstVisit)
+        collect(vm)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.selectionError.collect { } }
+        runCurrent()
+
+        assertNotNull(vm.state.value.sections).single().items.single().onClick()
+        runCurrent()
+        val original = assertNotNull(vm.selectionError.value?.confirmButtonState)
+        firstVisit.end()
+        vm.onVisit(WALLET_TEST_ENTRY_ID, null)
+        original.onClick()
+        runCurrent()
+        assertNull(vm.selectionError.value)
+
+        vm.onVisit(WALLET_TEST_ENTRY_ID, ScreenVisit())
+        runCurrent()
+        val resumed = assertNotNull(vm.selectionError.value?.confirmButtonState)
+        assertNotSame(original.onClick, resumed.onClick)
+        resumed.onClick()
+        runCurrent()
+        coVerify(exactly = 2) { selectWalletAccount.selectIfAllowed(ledger, any(), any()) }
+        verify(exactly = 1) { navigation.back() }
+        assertNull(vm.selectionError.value)
+    }
+
+    @Test
+    fun staleRowsCannotSelectOrOpenOptionsAfterRelock() = runTest {
+        val original = ScreenVisit()
+        val access = AppAccessSession().apply { unlock() }
+        val selection = mockk<SelectWalletAccountUseCase>(relaxed = true)
+        val navigation = mockk<NavigationRouter>(relaxed = true)
+        val ledger = ledger(id = 2, isSelected = false)
+        val vm = vm(listOf(ledger), selection, navigation, visit = original, access = access)
+        collect(vm)
+        val stale = assertNotNull(vm.state.value.sections).single().items.single()
+
+        access.lock()
+        access.unlock()
+        runCurrent()
+        stale.onClick()
+        assertNotNull(stale.trailingAction).onClick()
+        runCurrent()
+        coVerify(exactly = 0) { selection.selectIfAllowed(any(), any(), any()) }
+        verify(exactly = 0) { navigation.forward(*anyVararg()) }
+
+        val current = assertNotNull(vm.state.value.sections).single().items.single()
+        assertNotNull(current.trailingAction).onClick()
+        verify(exactly = 1) { navigation.forward(WalletOptionsArgs(ledger.sdkAccount.accountUuid.toStorageKeyId())) }
+    }
+
     private fun vm(
         accounts: List<WalletAccount>?,
         selectWalletAccount: SelectWalletAccountUseCase = mockk(relaxed = true),
         navigationRouter: NavigationRouter = mockk(relaxed = true),
         viewOnlyNavigator: ViewOnlyNavigator = mockk(relaxed = true),
-    ) = vm(MutableStateFlow(accounts), selectWalletAccount, navigationRouter, viewOnlyNavigator)
+        visit: ScreenVisit = ScreenVisit(),
+        access: AppAccessSession = AppAccessSession().apply { unlock() },
+    ) = vm(MutableStateFlow(accounts), selectWalletAccount, navigationRouter, viewOnlyNavigator, visit, access)
 
     private fun vm(
         accounts: MutableStateFlow<List<WalletAccount>?>,
         selectWalletAccount: SelectWalletAccountUseCase = mockk(relaxed = true),
         navigationRouter: NavigationRouter = mockk(relaxed = true),
         viewOnlyNavigator: ViewOnlyNavigator = mockk(relaxed = true),
+        visit: ScreenVisit = ScreenVisit(),
+        access: AppAccessSession = AppAccessSession().apply { unlock() },
     ) = AccountListVM(
         getWalletAccounts =
             mockk<GetWalletAccountsUseCase> {
@@ -575,7 +643,12 @@ class AccountListVMTest {
                 every { topBarSubtitle } returns VIEW_ONLY_LABEL
             },
         observeAccountIcon = AccountIconFixtures.useCase(allMetadata),
-    )
+        appAccess = access,
+        walletAccess = WalletWriteAccess(),
+    ).also {
+        navigationRouter.deliverWalletTestCommands()
+        it.onVisit(WALLET_TEST_ENTRY_ID, visit)
+    }
 
     /**
      * A pool balance of [amount], all of it available. The accounts below put it in every shielded

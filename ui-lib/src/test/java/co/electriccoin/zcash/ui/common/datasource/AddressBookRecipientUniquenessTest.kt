@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.datasource
 
+import co.electriccoin.zcash.ui.common.provider.ADDRESS_BOOK_TEMP_FILE_SUFFIX
 import co.electriccoin.zcash.ui.common.provider.AddressBookProviderImpl
 import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
 import co.electriccoin.zcash.ui.common.provider.DirectorySync
@@ -22,6 +23,8 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class AddressBookRecipientUniquenessTest {
     @get:Rule val directory = TemporaryFolder()
@@ -60,6 +63,20 @@ class AddressBookRecipientUniquenessTest {
         assertFailsWith<ContactMutationExpired> {
             source.updateContact(other, "Late edit", "0x2", "sui", key) { admissionChecks++ == 0 }
         }
+        val temporary = File(directory.root, file.name + ADDRESS_BOOK_TEMP_FILE_SUFFIX)
+        admissionChecks = 0
+        assertFailsWith<ContactMutationExpired> {
+            source.deleteContact(other, key) {
+                if (admissionChecks++ == 0) {
+                    true
+                } else {
+                    assertTrue(temporary.exists())
+                    false
+                }
+            }
+        }
+        assertEquals(2, admissionChecks)
+        assertFalse(temporary.exists())
         assertContentEquals(before, file.readBytes())
         val contacts = source.observe(key).filterNotNull().first().contacts
         assertEquals(listOf("Original" to "0x1", "Other" to "0x2"), contacts.map { it.name to it.address })

@@ -213,12 +213,9 @@ class AddSwapABContactVM(
 
     internal fun onSaveButtonClick(origin: ContactSaveOrigin? = null) =
         viewModelScope.launch {
-            if (isSavingContact.value) return@launch
-            if (args.network != null &&
-                !args.network.equals(selectedBlockchain.value?.chainTicker, ignoreCase = true)
-            ) {
-                return@launch
-            }
+            val ticker = selectedBlockchain.value?.chainTicker ?: return@launch
+            if (isSavingContact.value || origin?.permits() == false) return@launch
+            if (args.network != null && !args.network.equals(ticker, ignoreCase = true)) return@launch
             isSavingContact.update { true }
             try {
                 val address = contactAddress.value
@@ -226,7 +223,7 @@ class AddSwapABContactVM(
                     saveABContact(
                         name = contactName.value,
                         address = address,
-                        chain = selectedBlockchain.value?.chainTicker,
+                        chain = ticker,
                         origin = origin,
                     )
                 refusedGiftCardLink.onSaveResult(address, result)

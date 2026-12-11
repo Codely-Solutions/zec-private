@@ -23,7 +23,9 @@ fun ORSwapConfirmationScreen(entry: NavBackStackEntry) {
     val dialogState by vm.dialogState.collectAsStateWithLifecycle()
     BackHandler { state?.onBack?.invoke() }
     state?.let { rendered ->
-        ORSwapConfirmationView(rendered.withCopyPermission { visit?.isCurrent() == true && access.permits(grant) })
+        ORSwapConfirmationView(
+            rendered.withFundingPermission(entry.id) { visit?.isCurrent() == true && access.permits(grant) }
+        )
     }
     dialogState?.let { DialogView(state = it) }
 }

@@ -17,8 +17,8 @@ import co.electriccoin.zcash.ui.screen.connecthw.HWWalletBranding
  * and reaches ui-lib through [ViewOnlyContent].
  */
 interface ViewOnlyNavigator {
-    /** Opens the "Add Account" options sheet from the Wallets & Hardware screen. */
-    fun forwardToAddAccount()
+    /** Route for the "Add Account" options sheet on the Wallets & Hardware screen. */
+    fun addAccountRoute(): Any
 
     /**
      * Opens the sheet that confirms removing the view-only account [accountKeyId] names

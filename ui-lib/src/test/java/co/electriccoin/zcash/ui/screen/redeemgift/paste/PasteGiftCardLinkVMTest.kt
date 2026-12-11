@@ -1,10 +1,12 @@
 package co.electriccoin.zcash.ui.screen.redeemgift.paste
 
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStoreImpl
 import co.electriccoin.zcash.ui.common.usecase.ClearClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.redeemgift.GiftScreenOrigin
 import co.electriccoin.zcash.ui.screen.redeemgift.RecordingNavigationRouter
 import co.electriccoin.zcash.ui.screen.redeemgift.navigateToRedeemGiftCard
 import io.mockk.every
@@ -320,6 +322,33 @@ class PasteGiftCardLinkVMTest {
             verify(exactly = 1) { env.clearClipboard() }
         }
 
+    @Test
+    fun queuedBackKeepsTheClipboardAndScreenWhenItsVisitEnds() =
+        runTest(dispatcher) {
+            val env = Env(this, clipboard = LINK)
+            val visit = ScreenVisit()
+            env.vm.display(GiftScreenOrigin(env.router.entryId, visit::isCurrent))
+            runCurrent()
+            env.state.fieldButton.onClick()
+            runCurrent()
+
+            env.router.deferDelivery = true
+            env.state.continueButton.onClick()
+            env.state.onBack()
+            visit.end()
+            env.router.deliver()
+            verify(exactly = 0) { env.clearClipboard() }
+            assertEquals(0, env.router.backCount)
+            assertTrue(env.router.replacedFrom.isEmpty())
+
+            env.vm.display(GiftScreenOrigin(env.router.entryId) { true })
+            runCurrent()
+            env.state.onBack()
+            env.router.deliver()
+            verify(exactly = 1) { env.clearClipboard() }
+            assertEquals(1, env.router.backCount)
+        }
+
     private class Env(
         scope: TestScope,
         clipboard: String? = null,
@@ -339,6 +368,7 @@ class PasteGiftCardLinkVMTest {
             get() = vm.state.value
 
         init {
+            vm.display(GiftScreenOrigin(router.entryId) { true })
             scope.backgroundScope.launch { vm.state.collect { } }
             scope.runCurrent()
         }

@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.common.provider
 
 import co.electriccoin.zcash.ui.common.model.AddressBook
+import co.electriccoin.zcash.ui.common.repository.requireContactMutation
 import co.electriccoin.zcash.ui.common.serialization.ADDRESS_BOOK_SERIALIZATION_V2
 import co.electriccoin.zcash.ui.common.serialization.addressbook.AddressBookEncryptor
 import co.electriccoin.zcash.ui.common.serialization.addressbook.AddressBookKey
@@ -14,7 +15,8 @@ interface AddressBookProvider {
     fun writeAddressBookToFile(
         file: File,
         addressBook: AddressBook,
-        addressBookKey: AddressBookKey
+        addressBookKey: AddressBookKey,
+        canWrite: () -> Boolean = { true },
     )
 
     fun readAddressBookFromFile(
@@ -34,7 +36,8 @@ class AddressBookProviderImpl(
     override fun writeAddressBookToFile(
         file: File,
         addressBook: AddressBook,
-        addressBookKey: AddressBookKey
+        addressBookKey: AddressBookKey,
+        canWrite: () -> Boolean,
     ) {
         val directory = checkNotNull(file.absoluteFile.parentFile)
         val tempFile = File(directory, file.name + ADDRESS_BOOK_TEMP_FILE_SUFFIX)
@@ -49,6 +52,7 @@ class AddressBookProviderImpl(
                 stream.flush()
                 fileStream.fd.sync()
             }
+            requireContactMutation(canWrite)
             Files.move(
                 tempFile.toPath(),
                 file.toPath(),

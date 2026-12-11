@@ -28,13 +28,20 @@ internal fun UpdateGenericABContactScreen(args: UpdateABContactTarget, entry: Na
     if (unavailable) {
         ContactUnavailable(viewModel::onBack)
     } else {
+        val origin = rememberContactSaveOrigin(entry)
         BackHandler(state != null) { state?.onBack?.invoke() }
         state?.let {
-            val origin = rememberContactSaveOrigin(entry)
-            ABContactView(state = it.bindSave(origin) { viewModel.onUpdateButtonClick(origin) })
+            val editor = it.bindSave(origin) { viewModel.onUpdateButtonClick(origin) }
+            ABContactView(
+                state = editor.copy(
+                    negativeButton = editor.negativeButton?.bindContactAction(origin) {
+                        viewModel.onDeleteButtonClick(origin)
+                    },
+                ),
+            )
         }
         val dialogState by viewModel.dialogState.collectAsStateWithLifecycle()
-        dialogState?.let { DialogView(state = it) }
+        dialogState?.takeIf { viewModel.canShowDeleteDialog() }?.let { DialogView(state = it) }
     }
 }
 

@@ -5,13 +5,18 @@ import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.Zip32AccountIndex
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.GetWalletAccountsUseCase
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.screen.accountlist.WALLET_TEST_ENTRY_ID
+import co.electriccoin.zcash.ui.screen.accountlist.deliverWalletTestCommands
 import co.electriccoin.zcash.ui.screen.disconnect.DisconnectArgs
 import io.mockk.every
 import io.mockk.mockk
@@ -131,9 +136,37 @@ class WalletOptionsVMTest {
             verify(exactly = 1) { navigationRouter.back() }
         }
 
+    @Test
+    fun aDelayedDisconnectCannotCrossVisitsAndTheSheetBecomesUsableAgain() = runTest {
+        val original = ScreenVisit()
+        val navigation = mockk<NavigationRouter>(relaxed = true)
+        val vm = vm(ledger, navigation, original)
+        collect(vm)
+        val stale = assertNotNull(vm.state.value)
+        stale.options.single().onClick()
+        runCurrent()
+        assertNull(vm.state.value)
+
+        original.end()
+        vm.onVisit(WALLET_TEST_ENTRY_ID, ScreenVisit())
+        advanceTimeBy(SHEET_HIDE_DELAY_MS + 1)
+        val resumed = assertNotNull(vm.state.value)
+        stale.options.single().onClick()
+        stale.onBack()
+        verify(exactly = 0) { navigation.replace(any()) }
+        verify(exactly = 0) { navigation.back() }
+
+        resumed.options.single().onClick()
+        advanceTimeBy(SHEET_HIDE_DELAY_MS + 1)
+        verify(exactly = 1) {
+            navigation.replace(DisconnectArgs(accountKeyId = ledger.sdkAccount.accountUuid.toStorageKeyId()))
+        }
+    }
+
     private fun vm(
         target: WalletAccount,
         navigationRouter: NavigationRouter = mockk(relaxed = true),
+        visit: ScreenVisit = ScreenVisit(),
     ): WalletOptionsVM {
         val accounts = MutableStateFlow<List<WalletAccount>?>(listOf(zodl, keystone, ledger))
         return WalletOptionsVM(
@@ -144,7 +177,12 @@ class WalletOptionsVMTest {
                     every { require() } returns accounts.filterNotNull()
                 },
             navigationRouter = navigationRouter,
-        )
+            appAccess = AppAccessSession().apply { unlock() },
+            walletAccess = WalletWriteAccess(),
+        ).also {
+            navigationRouter.deliverWalletTestCommands()
+            it.onVisit(WALLET_TEST_ENTRY_ID, visit)
+        }
     }
 
     private fun sdkAccount(id: Int) = Account.new(AccountUuid.new(ByteArray(16) { (it + id * 16).toByte() }))
