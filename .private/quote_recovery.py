@@ -95,6 +95,7 @@ RERUN_PRODUCERS = {
     'quote_id': ('isolated-ui-repro-apk', 'build / emulator'),
     'quote_receipt_id': ('hosted-quote-receipt', 'build / hosted_quotes / quote-cycles'),
 }
+RERUN_BUILD_GATES = ('build / preflight', 'build / quote_bridge / bridge')
 
 
 def require_transient_quote_failure(metadata, job):
@@ -169,23 +170,40 @@ def rerun_before_wallet(root, source, controller, run, latest_jobs, metadata, *,
         names = {job['name']: job for job in jobs}
         require(len(names) == len(jobs) and names.get('build / admit_hosted', {}).get('conclusion') == 'success',
                 'Original attempt needs one successful trusted admission')
+        core = names.get('build / hosted_core')
+        core_skipped = skipped_without_execution(core)
+        require(core is None or core_skipped, 'Original attempt entered hosted core')
         for role in ('reserve', 'wallet'):
             job = names.get('build / hosted_core / ' + role)
-            require((job is None and number != run['run_attempt'])
-                    or (job is not None and job['conclusion'] == 'skipped' and not job.get('steps')),
+            require((job is None and (core_skipped or number != run['run_attempt']))
+                    or skipped_without_execution(job),
                     'Original attempt entered the wallet or reservation job')
         publisher = names.get('build / publish')
         require(publisher is not None and stopped_unpublished(publisher),
                 'Original attempt does not prove signing and publication stopped')
         jobs_by_attempt[number] = names
 
-    if original_funded is None and run['conclusion'] == 'success':
+    if original_funded is None:
         initial = jobs_by_attempt[1]
-        build_jobs = (job for key, (_, job) in RERUN_PRODUCERS.items() if key != 'quote_receipt_id')
-        require(any(initial.get(job, {}).get('conclusion') == 'failure' for job in build_jobs),
-                'Successful rerun did not recover a failed original APK producer')
-        require(jobs_by_attempt[run['run_attempt']]['build / publish']['conclusion'] == 'skipped',
-                'Successful rerun must have skipped publication')
+        latest = jobs_by_attempt[run['run_attempt']]
+        build_jobs = tuple(job for key, (_, job) in RERUN_PRODUCERS.items() if key != 'quote_receipt_id')
+        gated_builds = (initial.get(job) or initial.get(job.removesuffix(' / testnet')) for job in build_jobs)
+        gate_failed = any(initial.get(gate, {}).get('conclusion') == 'failure' for gate in RERUN_BUILD_GATES)
+        if gate_failed:
+            require(skipped_without_execution(initial.get('build / hosted_core')) or all(
+                skipped_without_execution(initial.get('build / hosted_core / ' + role))
+                for role in ('reserve', 'wallet')
+            ), 'Failed build gate did not prove wallet and reservation were skipped')
+            require(all(skipped_without_execution(job) for job in gated_builds)
+                    and all(latest.get(gate, {}).get('conclusion') == 'success' for gate in RERUN_BUILD_GATES),
+                    'Rerun did not recover a failed original build gate with skipped APK producers')
+            require(skipped_without_execution(latest['build / publish']),
+                    'Build gate recovery requires skipped publication')
+        elif run['conclusion'] == 'success':
+            require(any(initial.get(job, {}).get('conclusion') == 'failure' for job in build_jobs),
+                    'Successful rerun did not recover a failed original APK producer')
+            require(skipped_without_execution(latest['build / publish']),
+                    'Successful rerun must have skipped publication')
 
     artifacts = metadata.pages(f'/actions/runs/{run_id}/artifacts', 'artifacts')
     require(not any(row['name'] in ('hosted-core-receipt', 'hosted-upgrade-receipt')
@@ -247,9 +265,13 @@ def validate_original_quotes(root, source, run, archives, metadata):
             'Retained quote does not match the original release APKs')
 
 
+def skipped_without_execution(job):
+    return job is not None and job['conclusion'] == 'skipped' and not job.get('steps')
+
+
 def stopped_unpublished(publisher):
     if publisher['conclusion'] == 'skipped':
-        return not publisher.get('steps')
+        return skipped_without_execution(publisher)
     if publisher['conclusion'] != 'failure':
         return False
     steps = {step['name']: step for step in publisher.get('steps', ())}

@@ -158,6 +158,14 @@ class QuoteRecoveryTests(unittest.TestCase):
             'repeated-dispatch': 'fresh dispatch',
             'funded-success': None, 'funded-failure': None, 'funded-signing': None, 'funded-prepared': None,
             'success-after-build-failure': None,
+            'success-gate-bridge': None, 'success-gate-preflight': None,
+            'success-gate-no-quote': None, 'success-gate-skipped-children': None,
+            'success-gate-never-passed': 'did not recover a failed original build gate with skipped APK producers',
+            'success-gate-producer-executed': 'did not recover a failed original build gate with skipped APK producers',
+            'success-gate-core-entered': 'Original attempt entered hosted core',
+            'success-gate-missing-core': 'did not prove wallet and reservation were skipped',
+            'success-gate-one-skipped-child': 'did not prove wallet and reservation were skipped',
+            'success-gate-claim': 'protected funding reservation',
             'success-without-build-failure': 'did not recover a failed original APK producer',
             'success-without-quote': None, 'funded-failed-quote': None, 'expired-quote': None,
             'ambiguous-quote': 'Ambiguous retained quote receipt',
@@ -178,9 +186,30 @@ class QuoteRecoveryTests(unittest.TestCase):
                 funded or scenario.startswith('success-')) else 'success'
             if run['conclusion'] == 'success':
                 second[3] = job('publish', 2, 'skipped')
-            if scenario.startswith('success-') and scenario != 'success-without-build-failure':
+            if scenario.startswith('success-gate-'):
+                preflight = 'preflight'
+                bridge = 'quote_bridge / bridge'
+                failed_gate = preflight if scenario == 'success-gate-preflight' else bridge
+                first = first[:2] + [
+                    job(preflight, 1, 'failure' if failed_gate == preflight else 'success'),
+                    job(bridge, 1, 'failure' if failed_gate == bridge else 'success'),
+                    job('unsigned', 1, 'success' if scenario == 'success-gate-producer-executed' else 'skipped'),
+                    job('testnet_apk', 1, 'skipped'), job('emulator', 1, 'skipped'),
+                    job('hosted_core', 1, 'failure' if scenario == 'success-gate-core-entered' else 'skipped'),
+                ]
+                if scenario in ('success-gate-missing-core', 'success-gate-one-skipped-child',
+                                'success-gate-skipped-children'):
+                    first.pop()
+                    if scenario != 'success-gate-missing-core':
+                        first.append(job('hosted_core / reserve', 1, 'skipped'))
+                    if scenario == 'success-gate-skipped-children':
+                        first.append(job('hosted_core / wallet', 1, 'skipped'))
+                second = [second[0], job('hosted_core', 2, 'skipped'), *second[3:]]
+                second.extend([job(preflight, 2), job(bridge, 2, 'skipped' if scenario == 'success-gate-never-passed'
+                                                     else 'success')])
+            elif scenario.startswith('success-') and scenario != 'success-without-build-failure':
                 first.append(job('testnet_apk / testnet', 1, 'failure'))
-            if scenario == 'success-without-quote':
+            if scenario in ('success-without-quote', 'success-gate-no-quote'):
                 artifacts.pop()
             if scenario == 'expired-quote':
                 artifacts[-1]['expired'] = True
@@ -193,7 +222,7 @@ class QuoteRecoveryTests(unittest.TestCase):
                 artifacts.append(dict(artifacts[-1], id=15))
             if scenario == 'wrong-quote-upload':
                 artifacts[-1]['created_at'] = '2026-11-27T19:00:04Z'
-            if scenario == 'success-with-reservation':
+            if scenario in ('success-with-reservation', 'success-gate-claim'):
                 claims = [dict(ref='refs/heads/testnet-claims/release-42')]
             if scenario in ('claim', 'repeated-link', 'funded-signing-reservation'):
                 claims = [dict(ref='refs/heads/testnet-claims/release-42-preclaim-recovery')]
@@ -257,7 +286,8 @@ class QuoteRecoveryTests(unittest.TestCase):
                     result = resolve(Path('.'), SOURCE, MAIN, '7', metadata, preclaim_run=preclaim, signing=signing)
                     expected = dict(original_controller=OLD, quote_controller=OLD,
                                     quote_run=7, production_id='10', core_id='11', quote_id='12', quote_receipt_id='13')
-                    refresh_quote = scenario in ('success-without-quote', 'funded-failed-quote', 'expired-quote')
+                    refresh_quote = scenario in ('success-without-quote', 'success-gate-no-quote',
+                                                 'funded-failed-quote', 'expired-quote')
                     if refresh_quote:
                         for key in ('quote_controller', 'quote_run', 'quote_receipt_id'):
                             expected.pop(key)
