@@ -2,7 +2,10 @@ package co.electriccoin.zcash.ui.screen.transactionnote.viewmodel
 
 import cash.z.ecc.android.sdk.model.Account
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -19,7 +22,6 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
@@ -50,7 +52,16 @@ class NotePersistenceBoundaryTest {
     private val key = mockk<MetadataKey>()
     private val storage = mockk<MetadataDataSource>()
     private val gate = WalletWriteAccess()
-    private val router = mockk<NavigationRouter>(relaxed = true)
+    private val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("note", null))
+    private val pending = PendingNavigation()
+    private val router = mockk<NavigationRouter> {
+        every { activeEntry } returns entry
+        every { pendingNavigation } returns pending
+    }
+
+    private fun assertBackQueued(expected: Boolean) {
+        assertEquals(expected, pending.commands.value["note"]?.buildCommand?.invoke() == NavigationCommand.Back)
+    }
     private var durableNote: String? = "Stored note"
     private val acknowledgements = Channel<Boolean>(Channel.UNLIMITED)
     private var renameBeforeFailure = false
@@ -97,14 +108,14 @@ class NotePersistenceBoundaryTest {
         val failed = editor.state.first { !it.isSaving }
         assertEquals(stringRes("New draft"), failed.note.value)
         assertEquals("Stored note", durableNote)
-        verify(exactly = 0) { router.back() }
+        assertBackQueued(false)
         assertNotNull(failed.secondaryButton).onClick()
         editor.state.first { it.isSaving }
         acknowledgements.send(true)
         editor.state.first { !it.isSaving }
         assertEquals("New draft", durableNote)
         coVerify(exactly = 2) { storage.createOrUpdateTxNote("tx", "New draft", key) }
-        verify(exactly = 1) { router.back() }
+        assertBackQueued(true)
         assertEquals(stringRes("New draft"), open().state.value.note.value)
     }
 
@@ -119,13 +130,13 @@ class NotePersistenceBoundaryTest {
         val failed = editor.state.first { !it.isSaving }
         assertEquals(null, durableNote)
         assertEquals(stringRes("Stored note"), failed.note.value)
-        verify(exactly = 0) { router.back() }
+        assertBackQueued(false)
         assertNotNull(failed.negative).onClick()
         editor.state.first { it.isSaving }
         acknowledgements.send(true)
         editor.state.first { !it.isSaving }
         coVerify(exactly = 2) { storage.deleteTxNote("tx", key) }
-        verify(exactly = 1) { router.back() }
+        assertBackQueued(true)
         assertEquals(stringRes(""), open().state.value.note.value)
     }
 
@@ -141,7 +152,7 @@ class NotePersistenceBoundaryTest {
         val failed = editor.state.first { !it.isSaving }
         assertEquals("Renamed draft", durableNote)
         assertEquals(stringRes("Renamed draft"), failed.note.value)
-        verify(exactly = 0) { router.back() }
+        assertBackQueued(false)
         gate.beginReset()
         assertNotNull(failed.secondaryButton).onClick()
         // A newer wallet cannot admit the old editor's retry, including held callbacks.
@@ -149,15 +160,38 @@ class NotePersistenceBoundaryTest {
         val rejected = editor.state.first { !it.isSaving }
         assertEquals(stringRes("Renamed draft"), rejected.note.value)
         coVerify(exactly = 1) { storage.createOrUpdateTxNote(any(), any(), any()) }
-        verify(exactly = 0) { router.back() }
+        assertBackQueued(false)
+    }
+
+    @Test
+    fun acknowledgedSaveDuringRelockKeepsTheEditorClosable() = runTest {
+        val editor = open()
+        editor.state.value.note.onValueChange("Saved while locked")
+        val drafted = editor.state.first { it.note.value == stringRes("Saved while locked") }
+        val save = assertNotNull(drafted.secondaryButton)
+        save.onClick()
+        editor.state.first { it.isSaving }
+        entry.value = null
+        acknowledgements.send(true)
+        editor.state.first { !it.isSaving }
+        assertEquals("Saved while locked", durableNote)
+        assertBackQueued(false)
+
+        entry.value = ActiveNavigationEntry("note", null, foregroundActivation = 1)
+        val reopened = editor.state.first { it.note.isEnabled }
+        save.onClick()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { storage.createOrUpdateTxNote(any(), any(), any()) }
+        reopened.onBack()
+        assertBackQueued(true)
     }
 
     private suspend fun TestScope.open(): TransactionNoteViewModel {
         val editor = TransactionNoteViewModel(
-            TransactionNote("tx", owner.toStorageKeyId(), 0), router,
+            TransactionNote("tx", owner.toStorageKeyId(), 0), "note", router,
             GetTransactionMetadataUseCase(repository),
-            CreateOrUpdateTransactionNoteUseCase(repository, router, mockk(relaxed = true)),
-            DeleteTransactionNoteUseCase(repository, router, mockk(relaxed = true)),
+            CreateOrUpdateTransactionNoteUseCase(repository, mockk(relaxed = true)),
+            DeleteTransactionNoteUseCase(repository, mockk(relaxed = true)),
         )
         backgroundScope.launch { editor.state.collect { } }
         editor.state.first { it.note.isEnabled }

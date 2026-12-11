@@ -303,7 +303,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ActivityHistoryArgs> { ActivityHistoryScreen() }
         dialogComposable<TransactionFiltersArgs> { TransactionFiltersScreen() }
         composable<TransactionDetailArgs> { TransactionDetailScreen(it.toRoute(), it.id) }
-        dialogComposable<TransactionNote> { AndroidTransactionNote(it.toRoute()) }
+        dialogComposable<TransactionNote> { AndroidTransactionNote(it.toRoute(), it.id) }
         composable<TaxExport> { AndroidTaxExport(it.id) }
         composable<ReceiveArgs> { ReceiveScreen(it.id) }
         composable<Send> { WrapSend(it.toRoute(), it.id) }

@@ -1,7 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.model.AccountUuid
-import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -9,11 +8,10 @@ import kotlinx.coroutines.ensureActive
 
 class DeleteTransactionNoteUseCase(
     private val metadataRepository: MetadataRepository,
-    private val navigationRouter: NavigationRouter,
     private val showError: ShowErrorUseCase
 ) {
     /**
-     * Leaves the editor after acknowledged deletion; failure retains its draft and retry actions.
+     * Returns the acknowledgement for this account-bound write.
      */
     @Suppress("TooGenericExceptionCaught")
     suspend operator fun invoke(txId: String, accountUuid: AccountUuid, token: Long): Boolean {
@@ -25,7 +23,6 @@ class DeleteTransactionNoteUseCase(
             false
         }
         currentCoroutineContext().ensureActive()
-        if (isDeleted) navigationRouter.back()
         if (!isDeleted) showError()
         return isDeleted
     }

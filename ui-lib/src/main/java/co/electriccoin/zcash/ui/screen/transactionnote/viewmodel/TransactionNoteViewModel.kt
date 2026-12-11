@@ -5,8 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.spackle.Twig
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.common.usecase.CreateOrUpdateTransactionNoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.DeleteTransactionNoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetTransactionMetadataUseCase
@@ -18,6 +21,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.withStyle
 import co.electriccoin.zcash.ui.screen.transactionnote.TransactionNote
 import co.electriccoin.zcash.ui.screen.transactionnote.model.TransactionNoteState
+import co.electriccoin.zcash.ui.stageResultFrom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +35,7 @@ import kotlinx.coroutines.launch
 
 internal class TransactionNoteViewModel(
     private val transactionNote: TransactionNote,
+    private val sourceEntryId: String,
     private val navigationRouter: NavigationRouter,
     private val getTransactionNote: GetTransactionMetadataUseCase,
     private val createOrUpdateTransactionNote: CreateOrUpdateTransactionNoteUseCase,
@@ -39,26 +44,31 @@ internal class TransactionNoteViewModel(
     private val editor = MutableStateFlow<NoteEditor>(NoteEditor.Loading)
     private val runningSave = MutableStateFlow<NoteSave?>(null)
     private var loadJob: Job? = null
-    private var dismissed = false
+    private val closing = MutableStateFlow<Any?>(null)
 
     val state: StateFlow<TransactionNoteState> =
-        combine(editor, runningSave, ::createState).stateIn(
+        combine(editor, runningSave, navigationRouter.activeEntry, closing) { note, save, entry, dismissal ->
+            createState(note, save, entry, dismissal != null)
+        }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
-            initialValue = createState(editor.value, runningSave = null)
+            initialValue = createState(editor.value, null, navigationRouter.activeEntry.value, false)
         )
 
     private fun createState(
         editor: NoteEditor,
-        runningSave: NoteSave?
+        runningSave: NoteSave?,
+        displayedEntry: ActiveNavigationEntry?,
+        isClosing: Boolean,
     ): TransactionNoteState {
+        val ownsDisplay = navigationRouter.captureForegroundAction(sourceEntryId, displayedEntry) ?: { false }
         val ready = editor as? NoteEditor.Ready
         val noteText = ready?.text.orEmpty()
         val isNoteTextTooLong = noteText.length > MAX_NOTE_LENGTH
-        val canEdit = !dismissed && runningSave == null
+        val canEdit = ownsDisplay() && !isClosing && runningSave == null
         val canSave = canEdit && !isNoteTextTooLong && noteText.isNotBlank()
         return TransactionNoteState(
-            onBack = ::onBack,
+            onBack = { onBack(ownsDisplay) },
             title =
                 if (ready?.hasSavedNote != true) {
                     stringRes(R.string.annotation_addArticle)
@@ -70,7 +80,7 @@ internal class TransactionNoteViewModel(
                     value = stringRes(noteText),
                     error = stringRes("").takeIf { isNoteTextTooLong },
                     isEnabled = ready != null && canEdit,
-                    onValueChange = if (ready != null) ::onNoteTextChanged else { _ -> },
+                    onValueChange = { if (ready != null && ownsDisplay()) onNoteTextChanged(it) },
                 ),
             noteCharacters =
                 stringRes(R.string.transaction_note_max_length, noteText.length.toString())
@@ -82,7 +92,7 @@ internal class TransactionNoteViewModel(
             primaryButton =
                 ButtonState(
                     text = stringRes(R.string.annotation_add),
-                    onClick = ::onAddOrUpdateNoteClick,
+                    onClick = { onAddOrUpdateNoteClick(ownsDisplay) },
                     isEnabled = canSave,
                     isLoading = runningSave == NoteSave.SAVE,
                     hapticFeedbackType = HapticFeedbackType.Confirm
@@ -90,7 +100,7 @@ internal class TransactionNoteViewModel(
             secondaryButton =
                 ButtonState(
                     text = stringRes(R.string.annotation_save),
-                    onClick = ::onAddOrUpdateNoteClick,
+                    onClick = { onAddOrUpdateNoteClick(ownsDisplay) },
                     isEnabled = canSave,
                     isLoading = runningSave == NoteSave.SAVE,
                     hapticFeedbackType = HapticFeedbackType.Confirm
@@ -99,7 +109,7 @@ internal class TransactionNoteViewModel(
                 ButtonState(
                     text = stringRes(R.string.annotation_delete),
                     isEnabled = canEdit,
-                    onClick = ::onDeleteNoteClick,
+                    onClick = { onDeleteNoteClick(ownsDisplay) },
                     isLoading = runningSave == NoteSave.DELETE,
                     hapticFeedbackType = HapticFeedbackType.Confirm
                 ).takeIf { ready?.hasSavedNote == true },
@@ -111,7 +121,7 @@ internal class TransactionNoteViewModel(
             },
             retry = ButtonState(
                 text = stringRes(R.string.transaction_note_retry),
-                onClick = ::onRetryLoad,
+                onClick = { if (ownsDisplay()) onRetryLoad() },
             ).takeIf { editor == NoteEditor.Failed },
         )
     }
@@ -121,7 +131,7 @@ internal class TransactionNoteViewModel(
     }
 
     private fun onRetryLoad() {
-        if (!dismissed && editor.value == NoteEditor.Failed) loadNote()
+        if (closing.value == null && editor.value == NoteEditor.Failed) loadNote()
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -142,10 +152,10 @@ internal class TransactionNoteViewModel(
         }
     }
 
-    private fun onAddOrUpdateNoteClick() {
+    private fun onAddOrUpdateNoteClick(ownsDisplay: () -> Boolean) {
         val ready = editor.value as? NoteEditor.Ready ?: return
         if (ready.text.isBlank() || ready.text.length > MAX_NOTE_LENGTH) return
-        runSave(NoteSave.SAVE) {
+        runSave(NoteSave.SAVE, ownsDisplay) {
             createOrUpdateTransactionNote(
                 txId = transactionNote.txId,
                 note = ready.text,
@@ -155,10 +165,10 @@ internal class TransactionNoteViewModel(
         }
     }
 
-    private fun onDeleteNoteClick() {
+    private fun onDeleteNoteClick(ownsDisplay: () -> Boolean) {
         val ready = editor.value as? NoteEditor.Ready ?: return
         if (!ready.hasSavedNote) return
-        runSave(NoteSave.DELETE) {
+        runSave(NoteSave.DELETE, ownsDisplay) {
             deleteTransactionNote(
                 transactionNote.txId,
                 checkNotNull(transactionNote.accountUuid()),
@@ -167,12 +177,19 @@ internal class TransactionNoteViewModel(
         }
     }
 
-    private fun runSave(save: NoteSave, block: suspend () -> Boolean) {
-        if (dismissed || runningSave.value != null) return
+    private fun runSave(save: NoteSave, ownsDisplay: () -> Boolean, block: suspend () -> Boolean) {
+        if (!ownsDisplay() || closing.value != null || runningSave.value != null) return
         runningSave.value = save
         viewModelScope.launch {
             try {
-                dismissed = block()
+                if (block()) {
+                    val savedText = (editor.value as? NoteEditor.Ready)?.text.orEmpty().trim()
+                    editor.value = when (save) {
+                        NoteSave.SAVE -> NoteEditor.Ready(savedText, hasSavedNote = true)
+                        NoteSave.DELETE -> NoteEditor.Ready("", hasSavedNote = false)
+                    }
+                    close(ownsDisplay)
+                }
             } finally {
                 runningSave.value = null
             }
@@ -180,22 +197,27 @@ internal class TransactionNoteViewModel(
     }
 
     private fun onNoteTextChanged(newValue: String) {
-        if (dismissed || runningSave.value != null) return
+        if (closing.value != null || runningSave.value != null) return
         editor.update { current ->
             if (current is NoteEditor.Ready) current.copy(text = newValue) else current
         }
     }
 
-    /**
-     * Ignored while a save runs: an acknowledged save leaves the sheet, so a back or a
-     * dismissal now would make that second back pop the screen underneath. Every dismiss path of
-     * the sheet, back, scrim tap and drag down, ends here.
-     */
-    private fun onBack() {
-        if (dismissed || runningSave.value != null) return
-        dismissed = true
+    private fun onBack(ownsDisplay: () -> Boolean) {
+        if (runningSave.value != null || closing.value != null || !ownsDisplay()) return
         loadJob?.cancel()
-        navigationRouter.back()
+        close(ownsDisplay)
+    }
+
+    private fun close(ownsDisplay: () -> Boolean) {
+        if (!ownsDisplay()) return
+        val dismissal = Any()
+        closing.value = dismissal
+        navigationRouter.stageResultFrom(
+            sourceEntryId,
+            ownsDisplay,
+            onDiscarded = { closing.compareAndSet(dismissal, null) },
+        ) { NavigationCommand.Back }
     }
 }
 

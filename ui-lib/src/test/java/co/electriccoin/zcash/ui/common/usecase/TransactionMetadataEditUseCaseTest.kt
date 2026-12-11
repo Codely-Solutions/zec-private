@@ -1,7 +1,6 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import cash.z.ecc.android.sdk.model.AccountUuid
-import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import io.mockk.coEvery
 import io.mockk.mockk
@@ -24,38 +23,33 @@ import kotlin.test.assertTrue
 class TransactionMetadataEditUseCaseTest {
     private val owner = AccountUuid.new(ByteArray(16))
     private val metadataRepository = mockk<MetadataRepository>()
-    private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
     private val showError = mockk<ShowErrorUseCase>(relaxed = true)
 
     @Test
-    fun savingANoteReturnsTheRepositoryResultAndGoesBack() =
+    fun savingANoteReturnsTheRepositoryResultWithoutChoosingNavigation() =
         runTest {
-            val useCase = CreateOrUpdateTransactionNoteUseCase(metadataRepository, navigationRouter, showError)
+            val useCase = CreateOrUpdateTransactionNoteUseCase(metadataRepository, showError)
             coEvery { metadataRepository.createOrUpdateTxNote("tx1", "note", owner, 0) } returns false
 
             assertFalse(useCase("tx1", "  note  ", owner, 0))
-            verify(exactly = 0) { navigationRouter.back() }
             verify(exactly = 1) { showError(any()) }
 
             coEvery { metadataRepository.createOrUpdateTxNote("tx1", "note", owner, 0) } returns true
             assertTrue(useCase("tx1", "note", owner, 0))
-            verify(exactly = 1) { navigationRouter.back() }
             verify(exactly = 1) { showError(any()) }
         }
 
     @Test
-    fun deletingANoteReturnsTheRepositoryResultAndGoesBack() =
+    fun deletingANoteReturnsTheRepositoryResultWithoutChoosingNavigation() =
         runTest {
-            val useCase = DeleteTransactionNoteUseCase(metadataRepository, navigationRouter, showError)
+            val useCase = DeleteTransactionNoteUseCase(metadataRepository, showError)
             coEvery { metadataRepository.deleteTxNote("tx1", owner, 0) } returns false
 
             assertFalse(useCase("tx1", owner, 0))
-            verify(exactly = 0) { navigationRouter.back() }
             verify(exactly = 1) { showError(any()) }
 
             coEvery { metadataRepository.deleteTxNote("tx1", owner, 0) } returns true
             assertTrue(useCase("tx1", owner, 0))
-            verify(exactly = 1) { navigationRouter.back() }
             verify(exactly = 1) { showError(any()) }
         }
 
@@ -63,29 +57,30 @@ class TransactionMetadataEditUseCaseTest {
     fun thrownSaveAndDeleteFailuresRetainTheEditor() = runTest {
         coEvery { metadataRepository.createOrUpdateTxNote(any(), any(), any(), any()) } throws IOException()
         coEvery { metadataRepository.deleteTxNote(any(), any(), any()) } throws IOException()
-        val save = CreateOrUpdateTransactionNoteUseCase(metadataRepository, navigationRouter, showError)
+        val save = CreateOrUpdateTransactionNoteUseCase(metadataRepository, showError)
         assertFalse(save("tx1", "note", owner, 0))
-        assertFalse(DeleteTransactionNoteUseCase(metadataRepository, navigationRouter, showError)("tx1", owner, 0))
-        verify(exactly = 0) { navigationRouter.back() }
+        assertFalse(DeleteTransactionNoteUseCase(metadataRepository, showError)("tx1", owner, 0))
         verify(exactly = 2) { showError(any()) }
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
-    fun cancelledEditorCannotNavigateAfterAnUninterruptibleWrite() = runTest {
+    fun cancelledEditorCannotAcknowledgeAnUninterruptibleWrite() = runTest {
         val result = CompletableDeferred<Boolean>()
         coEvery { metadataRepository.createOrUpdateTxNote(any(), any(), any(), any()) } coAnswers {
             withContext(NonCancellable) { result.await() }
         }
         val save = launch {
-            val useCase = CreateOrUpdateTransactionNoteUseCase(metadataRepository, navigationRouter, showError)
+            val useCase = CreateOrUpdateTransactionNoteUseCase(metadataRepository, showError)
             useCase("tx1", "note", owner, 0)
         }
+        var acknowledged = false
+        save.invokeOnCompletion { acknowledged = it == null }
         runCurrent()
         save.cancel()
         result.complete(true)
         save.join()
-        verify(exactly = 0) { navigationRouter.back() }
+        assertFalse(acknowledged)
         verify(exactly = 0) { showError(any()) }
     }
 

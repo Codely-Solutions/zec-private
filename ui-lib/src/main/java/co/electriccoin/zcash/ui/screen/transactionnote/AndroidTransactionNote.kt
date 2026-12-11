@@ -15,8 +15,8 @@ import org.koin.core.parameter.parametersOf
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AndroidTransactionNote(transactionNote: TransactionNote) {
-    val viewModel = koinViewModel<TransactionNoteViewModel> { parametersOf(transactionNote) }
+fun AndroidTransactionNote(transactionNote: TransactionNote, sourceEntryId: String) {
+    val viewModel = koinViewModel<TransactionNoteViewModel> { parametersOf(transactionNote, sourceEntryId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     var hasBeenAutofocused by rememberSaveable { mutableStateOf(false) }
     TransactionNoteView(

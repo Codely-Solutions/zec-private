@@ -1,7 +1,10 @@
 package co.electriccoin.zcash.ui.screen.transactionnote.viewmodel
 
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.PendingNavigation
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
 import co.electriccoin.zcash.ui.common.usecase.CreateOrUpdateTransactionNoteUseCase
@@ -12,11 +15,12 @@ import co.electriccoin.zcash.ui.screen.transactionnote.TransactionNote
 import co.electriccoin.zcash.ui.screen.transactionnote.model.TransactionNoteState
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -43,7 +47,16 @@ class TransactionNoteViewModelTest {
     private lateinit var dispatcher: TestDispatcher
     private val owner = AccountUuid.new(ByteArray(16))
     private val route = TransactionNote(TX_ID, owner.toStorageKeyId(), 0)
-    private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
+    private val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("note", null))
+    private val pending = PendingNavigation()
+    private val navigationRouter = mockk<NavigationRouter> {
+        every { activeEntry } returns entry
+        every { pendingNavigation } returns pending
+    }
+
+    private fun assertBackQueued(expected: Boolean) {
+        assertEquals(expected, pending.commands.value["note"]?.buildCommand?.invoke() == NavigationCommand.Back)
+    }
     private val saveResult = CompletableDeferred<Boolean>()
     private val metadataRepository =
         mockk<MetadataRepository> {
@@ -51,8 +64,8 @@ class TransactionNoteViewModelTest {
             coEvery { deleteTxNote(any(), any(), any()) } coAnswers { saveResult.await() }
         }
     private val createOrUpdate =
-        CreateOrUpdateTransactionNoteUseCase(metadataRepository, navigationRouter, mockk(relaxed = true))
-    private val delete = DeleteTransactionNoteUseCase(metadataRepository, navigationRouter, mockk(relaxed = true))
+        CreateOrUpdateTransactionNoteUseCase(metadataRepository, mockk(relaxed = true))
+    private val delete = DeleteTransactionNoteUseCase(metadataRepository, mockk(relaxed = true))
 
     @BeforeTest
     fun setUp() {
@@ -89,7 +102,7 @@ class TransactionNoteViewModelTest {
             advanceUntilIdle()
             coVerify(exactly = 1) { metadataRepository.createOrUpdateTxNote(TX_ID, NOTE, owner, 0) }
             coVerify(exactly = 0) { metadataRepository.deleteTxNote(any(), any(), any()) }
-            verify(exactly = 1) { navigationRouter.back() }
+            assertBackQueued(true)
         }
 
     @Test
@@ -100,13 +113,13 @@ class TransactionNoteViewModelTest {
             requireNotNull(vm.state().secondaryButton).onClick()
             advanceUntilIdle()
             vm.state().onBack()
-            verify(exactly = 0) { navigationRouter.back() }
+            assertBackQueued(false)
 
             saveResult.complete(true)
             advanceUntilIdle()
-            verify(exactly = 1) { navigationRouter.back() }
+            assertBackQueued(true)
             vm.state().onBack()
-            verify(exactly = 1) { navigationRouter.back() }
+            assertBackQueued(true)
         }
 
     @Test
@@ -128,12 +141,12 @@ class TransactionNoteViewModelTest {
             assertFalse(completed.isLoading)
             assertTrue(completed.isEnabled)
             assertEquals(stringRes("Retryable draft"), vm.state().note.value)
-            verify(exactly = 0) { navigationRouter.back() }
+            assertBackQueued(false)
             coEvery { metadataRepository.createOrUpdateTxNote(TX_ID, "Retryable draft", owner, 0) } returns true
             save.onClick()
             advanceUntilIdle()
             coVerify(exactly = 2) { metadataRepository.createOrUpdateTxNote(TX_ID, "Retryable draft", owner, 0) }
-            verify(exactly = 1) { navigationRouter.back() }
+            assertBackQueued(true)
             assertFalse(requireNotNull(vm.state().secondaryButton).isEnabled)
         }
 
@@ -151,12 +164,12 @@ class TransactionNoteViewModelTest {
         coEvery { metadataRepository.deleteTxNote(TX_ID, owner, 0) } returns false
         delete.onClick()
         advanceUntilIdle()
-        verify(exactly = 0) { navigationRouter.back() }
+        assertBackQueued(false)
         assertEquals(stringRes("Unsaved draft"), vm.state().note.value)
         coEvery { metadataRepository.deleteTxNote(TX_ID, owner, 0) } returns true
         delete.onClick()
         advanceUntilIdle()
-        verify(exactly = 1) { navigationRouter.back() }
+        assertBackQueued(true)
         coVerify(exactly = 3) { metadataRepository.deleteTxNote(TX_ID, owner, 0) }
     }
 
@@ -171,12 +184,12 @@ class TransactionNoteViewModelTest {
         advanceUntilIdle()
         assertTrue(vm.state().note.isEnabled)
         assertEquals(stringRes("Unsaved draft"), vm.state().note.value)
-        verify(exactly = 0) { navigationRouter.back() }
+        assertBackQueued(false)
         vm.state().onBack()
         save.onClick()
         advanceUntilIdle()
         coVerify(exactly = 1) { metadataRepository.createOrUpdateTxNote(TX_ID, "Unsaved draft", owner, 0) }
-        verify(exactly = 1) { navigationRouter.back() }
+        assertBackQueued(true)
     }
 
     @Test
@@ -198,15 +211,14 @@ class TransactionNoteViewModelTest {
 
             assertFalse(vm.state().isSaving)
 
-            val completed = requireNotNull(vm.state().negative)
-            assertFalse(completed.isLoading)
-            assertFalse(completed.isEnabled)
+            assertNull(vm.state().negative)
+            assertFalse(vm.state().note.isEnabled)
             delete.onClick()
             save.onClick()
             advanceUntilIdle()
             coVerify(exactly = 1) { metadataRepository.deleteTxNote(TX_ID, owner, 0) }
             coVerify(exactly = 0) { metadataRepository.createOrUpdateTxNote(any(), any(), any(), any()) }
-            verify(exactly = 1) { navigationRouter.back() }
+            assertBackQueued(true)
         }
 
     @Test
@@ -276,13 +288,14 @@ class TransactionNoteViewModelTest {
         previous.onClick()
         advanceUntilIdle()
 
-        verify(exactly = 1) { navigationRouter.back() }
+        assertBackQueued(true)
         coVerify(exactly = 0) { metadataRepository.createOrUpdateTxNote(any(), any(), any(), any()) }
     }
 
     private fun TestScope.startedVm(readNote: suspend () -> String? = { NOTE }): TransactionNoteViewModel {
         val vm = TransactionNoteViewModel(
             transactionNote = route,
+            sourceEntryId = "note",
             navigationRouter = navigationRouter,
             getTransactionNote = mockk {
                 coEvery { this@mockk.invoke(TX_ID, owner, 0) } coAnswers { readNote() }
