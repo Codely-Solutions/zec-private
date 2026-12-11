@@ -9,7 +9,7 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-fun TransactionProgressScreen(args: TransactionProgressArgs) {
+fun TransactionProgressScreen(args: BoundTransactionProgressArgs) {
     val vm = koinViewModel<TransactionProgressVM> { parametersOf(args) }
     val state by vm.state.collectAsStateWithLifecycle()
     BackHandler { state?.onBack?.invoke() }
@@ -18,3 +18,6 @@ fun TransactionProgressScreen(args: TransactionProgressArgs) {
 
 @Serializable
 data object TransactionProgressArgs
+
+@Serializable
+data class BoundTransactionProgressArgs(val submissionId: String?)

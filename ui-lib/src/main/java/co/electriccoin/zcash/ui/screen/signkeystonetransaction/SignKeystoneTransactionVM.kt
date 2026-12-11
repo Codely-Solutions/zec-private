@@ -4,6 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.BuildConfig
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
+import co.electriccoin.zcash.ui.screen.scankeystone.BoundKeystoneScanArgs
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.ShieldTransactionProposal
@@ -36,9 +41,29 @@ class SignKeystoneTransactionVM(
     private val navigationRouter: NavigationRouter,
     private val createKeystoneProposalPCZTEncoder: CreateKeystoneProposalPCZTEncoderUseCase,
     private val cancelKeystoneProposalFlow: CancelProposalFlowUseCase,
-    private val sharePCZT: SharePCZTUseCase
+    private val sharePCZT: SharePCZTUseCase,
+    private val keystone: KeystoneProposalRepository? = null,
+    private val approvalId: String = "",
+    private val entryId: String = "",
 ) : ViewModel() {
     private var encoder: UREncoder? = null
+    private var visit: ScreenVisit? = null
+
+    internal fun onVisit(current: ScreenVisit?) {
+        visit = current
+    }
+
+    private fun approval() = keystone?.hardwarePayments?.find(approvalId)
+        ?.takeIf { it.reviewedQuote?.canFund() != false }
+
+    internal val refusedSigning = MutableStateFlow(false)
+
+    internal fun isUnavailable() = approvalId.isNotEmpty() && approval() == null
+
+    internal fun closeUnavailable() {
+        val opened = visit ?: return
+        navigationRouter.navigateFromVisit(entryId, opened::isCurrent) { NavigationCommand.Back }
+    }
 
     private val isBottomSheetVisible = MutableStateFlow(false)
 
@@ -76,7 +101,7 @@ class SignKeystoneTransactionVM(
             observeSelectedWalletAccount.require(),
             currentQrPart
         ) { proposal, wallet, qrData ->
-            if (wallet !is KeystoneAccount) return@combine null
+            if (wallet !is KeystoneAccount || isUnavailable()) return@combine null
             SignKeystoneTransactionState(
                 barTitle = stringRes(R.string.keystone_signWith_signTransaction),
                 title = stringRes(R.string.keystone_signWith_title),
@@ -109,7 +134,7 @@ class SignKeystoneTransactionVM(
                     ButtonState(
                         text = stringRes("Share PCZT"),
                         onClick = ::onSharePCZTClick
-                    ).takeIf { BuildConfig.DEBUG },
+                    ).takeIf { BuildConfig.DEBUG && approvalId.isEmpty() },
                 onBack = ::onBack,
             )
         }.stateIn(
@@ -121,7 +146,10 @@ class SignKeystoneTransactionVM(
     init {
         viewModelScope.launch {
             try {
-                encoder = createKeystoneProposalPCZTEncoder()
+                val approved = approval()
+                if (approvalId.isNotEmpty() && approved == null) return@launch
+                encoder = if (approved == null) createKeystoneProposalPCZTEncoder()
+                else keystone?.createPCZTEncoder(approved)
                 currentQrPart.update { encoder?.nextPart() }
             } catch (_: Exception) {
                 // do nothing
@@ -133,7 +161,16 @@ class SignKeystoneTransactionVM(
         viewModelScope.launch {
             isBottomSheetVisible.update { false }
             delay(350.milliseconds)
-            cancelKeystoneProposalFlow()
+            if (approvalId.isEmpty()) {
+                cancelKeystoneProposalFlow()
+            } else {
+                val opened = visit ?: return@launch
+                val approved = approval()
+                navigationRouter.navigateFromVisit(entryId, opened::isCurrent) {
+                    approved?.let { keystone?.clear(it.proposal) }
+                    NavigationCommand.Back
+                }
+            }
         }
     }
 
@@ -155,6 +192,18 @@ class SignKeystoneTransactionVM(
     }
 
     private fun onSignTransactionClick() {
-        navigationRouter.forward(ScanKeystonePCZTRequest)
+        if (approvalId.isEmpty()) {
+            navigationRouter.forward(ScanKeystonePCZTRequest)
+        } else {
+            val opened = visit ?: return
+            val approved = approval()
+            if (approved == null) {
+                refusedSigning.value = true
+                return
+            }
+            navigationRouter.navigateFromVisit(entryId, { opened.isCurrent() && approval() === approved }) {
+                NavigationCommand.Forward(listOf(BoundKeystoneScanArgs(approved.id)))
+            }
+        }
     }
 }

@@ -66,8 +66,16 @@ val featureLedgerModule =
         singleOf(::LedgerSigningDataSourceImpl) bind LedgerSigningDataSource::class
 
         singleOf(::LedgerPairingRepositoryImpl) bind LedgerPairingRepository::class
-        singleOf(::LedgerProposalRepositoryImpl) binds
-            arrayOf(LedgerProposalRepository::class, LedgerProposalPipeline::class)
+        single {
+            LedgerProposalRepositoryImpl(
+                accountDataSource = get(),
+                proposalDataSource = get(),
+                ledgerDeviceDataSource = get(),
+                ledgerSigningDataSource = get(),
+                appAccess = get(),
+                walletWrites = get(),
+            )
+        } binds arrayOf(LedgerProposalRepository::class, LedgerProposalPipeline::class)
         singleOf(::LedgerSelectedDeviceRepositoryImpl) bind LedgerSelectedDeviceRepository::class
         singleOf(::LedgerRepairTargetRepositoryImpl) bind LedgerRepairTargetRepository::class
 

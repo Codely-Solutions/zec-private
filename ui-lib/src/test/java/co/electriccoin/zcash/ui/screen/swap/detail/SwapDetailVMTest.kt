@@ -24,6 +24,7 @@ import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportArgs
 import co.electriccoin.zcash.ui.screen.transactiondetail.CommonTransactionDetailMapper
+import co.electriccoin.zcash.ui.screen.transactiondetail.infoitems.TransactionDetailSwapStatusRowState.Mode
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -80,6 +81,19 @@ class SwapDetailVMTest {
         assertEquals(stringRes(R.string.swapAndPay_status_pendingDeposit), harness.state().transactionHeader.title)
         assertNotNull(harness.state().infoFooter)
         assertNeutralRetry(harness)
+    }
+
+    @Test
+    fun outgoingAttemptShowsLocalFundingRefusalWithoutAnIncomingDepositAction() = runTest {
+        val saved = saved(SwapStatus.PENDING).copy(hasFundingReservation = true, fundingNotSubmitted = true)
+        val harness = harness(SwapQuoteStatusData(isLoading = false, savedMetadata = saved))
+        val displayed = harness.state()
+        val fundingNotSent = stringRes(R.string.private_swap_funding_not_sent)
+
+        assertEquals(fundingNotSent, displayed.transactionHeader.title)
+        assertEquals(fundingNotSent, displayed.status.pendingLabel)
+        assertEquals(Mode.SWAP_FROM_ZEC, displayed.status.mode)
+        assertNull(displayed.depositTo)
     }
 
     @Test

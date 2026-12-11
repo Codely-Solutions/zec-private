@@ -8,6 +8,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.rememberScreenVisit
+import co.electriccoin.zcash.ui.screen.reviewtransaction.ReviewTransactionView
+import co.electriccoin.zcash.ui.screen.reviewtransaction.unavailableReview
+import org.koin.core.parameter.parametersOf
 import co.electriccoin.zcash.di.koinActivityViewModel
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
@@ -21,13 +26,14 @@ import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 
 @Composable
-internal fun WrapScanKeystonePCZTRequest() {
+internal fun WrapScanKeystonePCZTRequest(entry: NavBackStackEntry, approvalId: String = "") {
+    val visit = rememberScreenVisit(entry)
     val navigationRouter = koinInject<NavigationRouter>()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val walletViewModel = koinActivityViewModel<WalletViewModel>()
-    val viewModel = koinViewModel<ScanKeystonePCZTViewModel>()
+    val viewModel = koinViewModel<ScanKeystonePCZTViewModel> { parametersOf(approvalId, entry.id) }
     val synchronizer = walletViewModel.synchronizer.collectAsStateWithLifecycle().value
     val validationState by viewModel.validationState.collectAsStateWithLifecycle()
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -36,7 +42,9 @@ internal fun WrapScanKeystonePCZTRequest() {
         navigationRouter.back()
     }
 
-    if (synchronizer == null) {
+    if (viewModel.isUnavailable()) {
+        ReviewTransactionView(unavailableReview { navigationRouter.back() })
+    } else if (synchronizer == null) {
         // TODO [#1146]: Consider moving CircularScreenProgressIndicator from Android layer to View layer
         // TODO [#1146]: Improve this by allowing screen composition and updating it after the data is available
         // TODO [#1146]: https://github.com/Electric-Coin-Company/zashi-android/issues/1146
@@ -46,7 +54,7 @@ internal fun WrapScanKeystonePCZTRequest() {
             snackbarHostState = snackbarHostState,
             onBack = { navigationRouter.back() },
             onScan = {
-                viewModel.onScanned(it)
+                viewModel.onScanned(it, visit)
             },
             onOpenSettings = {
                 runCatching {

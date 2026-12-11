@@ -9,21 +9,18 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.FreshShieldedAddressUnavailableException
 import co.electriccoin.zcash.ui.common.datasource.InsufficientFundsException
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraft
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
 import co.electriccoin.zcash.ui.common.datasource.TexUnsupportedOnKSException
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
-import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
-import co.electriccoin.zcash.ui.common.model.SwapQuote
 import co.electriccoin.zcash.ui.common.model.ZecSwapComposition
 import co.electriccoin.zcash.wallet.foundation.FundingCapability
-import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
-import co.electriccoin.zcash.ui.common.model.ZodlAccount
-import co.electriccoin.zcash.ui.common.model.requireSpendable
 import co.electriccoin.zcash.ui.common.model.RecipientAddressPolicy
 import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
 import co.electriccoin.zcash.ui.common.provider.QuoteRequestDiagnostics
@@ -41,6 +38,8 @@ import co.electriccoin.zcash.ui.screen.swap.quote.SwapQuoteArgs
 import co.electriccoin.zcash.ui.screen.texunsupported.TEXUnsupportedArgs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
@@ -54,6 +53,7 @@ class RequestSwapQuoteUseCase(
     private val ledgerProposalPipeline: LedgerProposalPipeline,
     private val accountDataSource: AccountDataSource,
     private val synchronizerProvider: SynchronizerProvider,
+    private val review: PreparePaymentReviewUseCase,
     private val diagnostics: QuoteRequestDiagnostics = QuoteRequestDiagnostics(),
 ) {
     suspend fun requestExactInput(
@@ -67,20 +67,25 @@ class RequestSwapQuoteUseCase(
         val recipient = validatedRecipient(
             address, selectedAsset, contactNetwork, canNavigateToSwapQuote, allowPaymentAmount = false
         ) ?: return
-        val newAddress = requestFreshAddress() ?: return
-        requestQuote(
-            requestQuote = {
-                swapRepository.requestExactInputQuote(
-                    amount = amount,
-                    address = recipient,
-                    refundAddress = newAddress,
-                    destinationAsset = selectedAsset,
-                    slippage = slippage
+        captureFundingOwner(canNavigateToSwapQuote)?.let { owner ->
+            val newAddress = requestFreshAddress() ?: return
+            if (owner.permits()) {
+                requestQuote(
+                    requestQuote = {
+                        swapRepository.requestExactInputQuote(
+                            amount = amount,
+                            address = recipient,
+                            refundAddress = newAddress,
+                            destinationAsset = selectedAsset,
+                            slippage = slippage
+                        )
+                    },
+                    funding = ZecSwapComposition.funding(EXACT_INPUT),
+                    owner = owner,
+                    canNavigateToSwapQuote = canNavigateToSwapQuote
                 )
-            },
-            funding = ZecSwapComposition.funding(EXACT_INPUT),
-            canNavigateToSwapQuote = canNavigateToSwapQuote
-        )
+            }
+        }
     }
 
     suspend fun requestExactOutput(
@@ -92,20 +97,25 @@ class RequestSwapQuoteUseCase(
         contactNetwork: String? = null
     ) {
         val recipient = validatedRecipient(address, selectedAsset, contactNetwork, canNavigateToSwapQuote) ?: return
-        val newAddress = requestFreshAddress() ?: return
-        requestQuote(
-            requestQuote = {
-                swapRepository.requestExactOutputQuote(
-                    amount = amount,
-                    address = recipient,
-                    refundAddress = newAddress,
-                    destinationAsset = selectedAsset,
-                    slippage = slippage
+        captureFundingOwner(canNavigateToSwapQuote)?.let { owner ->
+            val newAddress = requestFreshAddress() ?: return
+            if (owner.permits()) {
+                requestQuote(
+                    requestQuote = {
+                        swapRepository.requestExactOutputQuote(
+                            amount = amount,
+                            address = recipient,
+                            refundAddress = newAddress,
+                            destinationAsset = selectedAsset,
+                            slippage = slippage
+                        )
+                    },
+                    funding = ZecSwapComposition.funding(EXACT_OUTPUT),
+                    owner = owner,
+                    canNavigateToSwapQuote = canNavigateToSwapQuote
                 )
-            },
-            funding = ZecSwapComposition.funding(EXACT_OUTPUT),
-            canNavigateToSwapQuote = canNavigateToSwapQuote
-        )
+            }
+        }
     }
 
     suspend fun requestFlexInputIntoZec(
@@ -134,6 +144,12 @@ class RequestSwapQuoteUseCase(
             funding = ZecSwapComposition.funding(FLEX_INPUT),
             canNavigateToSwapQuote = canNavigateToSwapQuote
         )
+    }
+
+    private suspend fun captureFundingOwner(canNavigate: () -> Boolean): PaymentDraftOwner? {
+        if (rejectUnsupportedFunding(FundingCapability.LOCAL_TRANSACTION, canNavigate)) return null
+        val request = currentCoroutineContext()[Job]
+        return review.captureSwap(accountDataSource.getSelectedAccount()) { request?.isActive == true }
     }
 
     private suspend fun requestFreshAddress(): String? =
@@ -192,126 +208,99 @@ class RequestSwapQuoteUseCase(
     private suspend fun requestQuote(
         requestQuote: suspend () -> Unit,
         funding: FundingCapability,
-        canNavigateToSwapQuote: () -> Boolean
+        canNavigateToSwapQuote: () -> Boolean,
+        owner: PaymentDraftOwner? = null,
     ) = withContext(Dispatchers.Default) {
         requestQuote()
 
-        val result = swapRepository.quote.first { it !in listOf(null, SwapQuoteData.Loading) }
+        val result = swapRepository.quote.first { it != null && it != SwapQuoteData.Loading } ?: return@withContext
 
-        val mismatchArgs = (result as? SwapQuoteData.Error)?.toMismatchArgs()
-        if (mismatchArgs != null) {
-            if (canNavigateToSwapQuote()) {
-                swapRepository.clearQuote()
-                navigationRouter.forward(mismatchArgs)
-            }
-            return@withContext
-        }
-
+        if (swapRepository.showMismatchIfNeeded(result, canNavigateToSwapQuote, navigationRouter)) return@withContext
         if (result is SwapQuoteData.Success) {
-            if (rejectUnsupportedFunding(funding, canNavigateToSwapQuote)) return@withContext
-            try {
-                ZecSwapComposition.validate(result.quote)
-            } catch (e: IllegalArgumentException) {
-                if (canNavigateToSwapQuote()) {
-                    swapRepository.clearQuote()
-                    navigateToErrorUseCase(ErrorArgs.General(e))
-                }
-                return@withContext
-            }
+            if (owner?.permits() == false || !validateComposition(result, canNavigateToSwapQuote)) return@withContext
         }
 
         if (result is SwapQuoteData.Success && funding == FundingCapability.LOCAL_TRANSACTION) {
-            try {
-                diagnostics.trace(QuoteRequestStage.PROPOSAL) { createProposal(result.quote) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: TexUnsupportedOnKSException) {
-                swapRepository.clearQuote()
-                zashiProposalRepository.clear()
-                keystoneProposalRepository.clear()
-                ledgerProposalPipeline.clear()
-                val isLedger = accountDataSource.getSelectedAccount() is LedgerAccount
-                navigationRouter.forward(TEXUnsupportedArgs(isLedger = isLedger))
-                return@withContext
-            } catch (_: InsufficientFundsException) {
-                swapRepository.clearQuote()
-                zashiProposalRepository.clear()
-                keystoneProposalRepository.clear()
-                ledgerProposalPipeline.clear()
-                navigationRouter.forward(InsufficientFundsArgs)
-                return@withContext
-            } catch (e: Exception) {
-                swapRepository.clearQuote()
-                zashiProposalRepository.clear()
-                keystoneProposalRepository.clear()
-                ledgerProposalPipeline.clear()
-                navigateToErrorUseCase(ErrorArgs.General(e))
-                return@withContext
-            }
+            val original = checkNotNull(owner)
+            if (!prepareLocalPayment(result, original)) return@withContext
         }
 
-        if (canNavigateToSwapQuote()) {
+        if (owner?.permits() != false && swapRepository.claimReadyReview(result, canNavigateToSwapQuote)) {
             navigationRouter.forward(SwapQuoteArgs)
         }
     }
 
-    /**
-     * Spends from the selected account, so an account that cannot spend is refused before anything
-     * is derived from the quote.
-     */
-    @Suppress("TooGenericExceptionCaught", "ThrowsCount")
-    private suspend fun createProposal(quote: SwapQuote) {
-        val account = accountDataSource.getSelectedAccount().requireSpendable()
-        val send =
-            ZecSend(
-                destination = getWalletAddress(quote.depositAddress.address),
-                amount = quote.amountIn.toExactQuoteZatoshi(),
-                memo = Memo(""),
-                proposal = null
-            )
+    private fun validateComposition(result: SwapQuoteData.Success, canNavigate: () -> Boolean): Boolean = try {
+        ZecSwapComposition.validate(result.quote)
+        true
+    } catch (error: IllegalArgumentException) {
+        if (canNavigate()) {
+            swapRepository.clearQuote()
+            navigateToErrorUseCase(ErrorArgs.General(error))
+        }
+        false
+    }
 
-        when (account) {
-            is KeystoneAccount -> {
-                when (quote.mode) {
-                    EXACT_INPUT -> keystoneProposalRepository.createExactInputSwapProposal(send, quote)
-                    EXACT_OUTPUT -> keystoneProposalRepository.createExactOutputSwapProposal(send, quote)
-                    FLEX_INPUT -> throw UnsupportedOperationException("Flex input swap not supported")
-                }
-                keystoneProposalRepository.createPCZTFromProposal()
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun prepareLocalPayment(result: SwapQuoteData.Success, original: PaymentDraftOwner): Boolean {
+        val permits = { original.permits() && swapRepository.quote.value === result }
+        val owner = PaymentDraftOwner(original.account, null, original.permitsWallet, permits)
+        return try {
+            val ready = diagnostics.trace(QuoteRequestStage.PROPOSAL) {
+                val quote = result.quote
+                check(quote.mode != FLEX_INPUT) { "Incoming swaps use external funding." }
+                val send = ZecSend(
+                    destination = synchronizerProvider.getWalletAddress(quote.depositAddress.address),
+                    amount = quote.amountIn.toExactQuoteZatoshi(),
+                    memo = Memo(""),
+                    proposal = null,
+                )
+                review.prepareSwap(owner, PaymentDraft.Swap(send, quote), result)
             }
-
-            is LedgerAccount -> {
-                when (quote.mode) {
-                    EXACT_INPUT -> ledgerProposalPipeline.createExactInputSwapProposal(send, quote)
-                    EXACT_OUTPUT -> ledgerProposalPipeline.createExactOutputSwapProposal(send, quote)
-                    FLEX_INPUT -> throw UnsupportedOperationException("Flex input swap not supported")
-                }
-                ledgerProposalPipeline.createPCZTFromProposal()
-            }
-
-            is ViewOnlyAccount -> {
-                throw AccountOperationUnsupportedException.viewOnly()
-            }
-
-            is ZodlAccount -> {
-                when (quote.mode) {
-                    EXACT_INPUT -> zashiProposalRepository.createExactInputSwapProposal(send, quote)
-                    EXACT_OUTPUT -> zashiProposalRepository.createExactOutputSwapProposal(send, quote)
-                    FLEX_INPUT -> throw UnsupportedOperationException("Flex input swap not supported")
+            if (!ready && permits()) swapRepository.clearIfCurrent(result)
+            ready && permits()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            if (permits() && swapRepository.clearIfCurrent(result)) {
+                when (error) {
+                    is TexUnsupportedOnKSException ->
+                        navigationRouter.forward(TEXUnsupportedArgs(isLedger = owner.account is LedgerAccount))
+                    is InsufficientFundsException -> navigationRouter.forward(InsufficientFundsArgs)
+                    else -> navigateToErrorUseCase(ErrorArgs.General(error))
                 }
             }
+            false
         }
     }
 
-    private suspend fun getWalletAddress(address: String): WalletAddress =
-        when (val result = synchronizerProvider.getSynchronizer().validateAddress(address)) {
-            AddressType.Shielded -> WalletAddress.Sapling.new(address)
-            AddressType.Tex -> WalletAddress.Tex.new(address)
-            AddressType.Transparent -> WalletAddress.Transparent.new(address)
-            AddressType.Unified -> WalletAddress.Unified.new(address)
-            is AddressType.Invalid -> throw IllegalStateException(result.reason)
-        }
 }
+
+private suspend fun SynchronizerProvider.getWalletAddress(address: String): WalletAddress =
+    when (val result = getSynchronizer().validateAddress(address)) {
+        AddressType.Shielded -> WalletAddress.Sapling.new(address)
+        AddressType.Tex -> WalletAddress.Tex.new(address)
+        AddressType.Transparent -> WalletAddress.Transparent.new(address)
+        AddressType.Unified -> WalletAddress.Unified.new(address)
+        is AddressType.Invalid -> throw IllegalStateException(result.reason)
+    }
+
+private fun SwapRepository.claimReadyReview(result: SwapQuoteData, canNavigate: () -> Boolean): Boolean =
+    markReviewReady(result) && canNavigate() && consumeReview(result) === result
+
+private fun SwapRepository.showMismatchIfNeeded(
+    result: SwapQuoteData,
+    canNavigate: () -> Boolean,
+    navigationRouter: NavigationRouter,
+): Boolean {
+    val mismatch = (result as? SwapQuoteData.Error)?.toMismatchArgs() ?: return false
+    if (claimReadyReview(result, canNavigate)) {
+        clearQuote()
+        navigationRouter.forward(mismatch)
+    }
+    return true
+}
+
 
 private fun BigDecimal.toExactQuoteZatoshi(): Zatoshi =
     try {

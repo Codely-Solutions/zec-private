@@ -14,7 +14,10 @@ import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
 import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.ObserveContactByAddressUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveProposalUseCase
-import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
+import co.electriccoin.zcash.ui.common.datasource.PaymentDraftOwner
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.usecase.ReviewedPaymentStore
 import co.electriccoin.zcash.ui.design.R
 import co.electriccoin.zcash.ui.design.util.ImageResource
 import co.electriccoin.zcash.ui.design.util.imageRes
@@ -87,19 +90,22 @@ class ReviewTransactionVMTest {
 
     private suspend fun vm(metadata: Map<AccountUuid, MetadataV3>): ReviewTransactionVM {
         val proposal = proposal()
+        val reviews = ReviewedPaymentStore(mockk(), AppAccessSession(), WalletWriteAccess())
+        val prepared = reviews.bind(proposal, PaymentDraftOwner(zodl, "send", { true }, { true }))
         return ReviewTransactionVM(
             getWalletAccounts = EditAccountFixtures.getWalletAccounts(accounts),
             observeContactByAddress =
                 mockk<ObserveContactByAddressUseCase> { every { this@mockk(any()) } returns flowOf(null) },
-            observeSelectedWalletAccount =
-                mockk<ObserveSelectedWalletAccountUseCase> { every { require() } returns flowOf(zodl) },
             observeProposal =
-                mockk<ObserveProposalUseCase> { every { filterSend() } returns MutableStateFlow(proposal) },
+                mockk<ObserveProposalUseCase> { every { observeNullable() } returns flowOf(proposal) },
             observeAccountIcon = AccountIconFixtures.useCase(MutableStateFlow(metadata)),
-            cancelProposalFlow = mockk(relaxed = true),
             getExchangeRate = mockk(relaxed = true),
             navigationRouter = mockk(relaxed = true),
             submitProposal = mockk(relaxed = true),
+            reviews = reviews,
+            preparation = mockk(relaxed = true),
+            args = ReviewTransactionArgs(prepared.id),
+            entryId = "review",
         )
     }
 

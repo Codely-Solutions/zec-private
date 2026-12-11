@@ -25,10 +25,8 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
-import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
-import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
@@ -38,7 +36,6 @@ import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
-import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionArgs
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
@@ -54,6 +51,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.reflect.KClass
@@ -77,67 +75,38 @@ class MigrationReviewVMTest {
     }
 
     @Test
-    fun immediateConfirmOnZashiAccountHandsSweepProposalToSharedSendPipeline() =
-        runTest {
-            val proposal =
-                mockk<Proposal> {
-                    coEvery { totalFeeRequired() } returns Zatoshi(1_000L)
-                }
-            val router = FakeNavigationRouter()
-            val zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true)
-            val submitProposal = mockk<SubmitProposalUseCase>(relaxed = true)
-            val vm =
-                vm(
-                    router = router,
-                    zashiProposalRepository = zashiProposalRepository,
-                    submitProposal = submitProposal,
-                )
-
-            invokeOnConfirmImmediate(vm, proposal)
-            advanceUntilIdle()
-
-            // IMMEDIATE confirm on a Zashi account no longer signs/broadcasts in this VM — it adopts the
-            // send-max sweep proposal into the shared send pipeline (SubmitProposalUseCase owns biometrics,
-            // broadcast, and the Transaction Progress navigation).
-            coVerifyOrder {
-                zashiProposalRepository.setMigrationSweepProposal(proposal, Zatoshi(500_000L))
-                submitProposal()
-            }
-        }
+    fun softwareSweepUsesTheProposalFromTheDisplayedReview() = runTest {
+        verifyReviewedSweep(spendable<ZodlAccount>())
+    }
 
     @Test
-    fun immediateConfirmOnKeystoneAccountAdoptsIntoKeystoneRepositoryAndNavigatesToSign() =
-        runTest {
-            val proposal =
-                mockk<Proposal> {
-                    coEvery { totalFeeRequired() } returns Zatoshi(1_000L)
-                }
-            val router = FakeNavigationRouter()
-            val keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true)
-            val vm =
-                vm(
-                    router = router,
-                    keystoneProposalRepository = keystoneProposalRepository,
-                    getSelectedWalletAccount =
-                        mockk {
-                            coEvery { this@mockk() } returns spendable<KeystoneAccount>()
-                            every { observe() } returns
-                                flowOf(spendable<KeystoneAccount>())
-                        },
-                )
+    fun keystoneSweepUsesTheProposalFromTheDisplayedReview() = runTest {
+        verifyReviewedSweep(spendable<KeystoneAccount>())
+    }
 
-            invokeOnConfirmImmediate(vm, proposal)
-            advanceUntilIdle()
-
-            coVerifyOrder {
-                keystoneProposalRepository.setMigrationSweepProposal(proposal, Zatoshi(500_000L))
-                keystoneProposalRepository.createPCZTFromProposal()
-            }
-            assertEquals(
-                listOf<Any>(SignKeystoneTransactionArgs),
-                router.forwardedRoutes,
-            )
+    private suspend fun TestScope.verifyReviewedSweep(account: WalletAccount) {
+        val proposal = mockk<Proposal> { coEvery { totalFeeRequired() } returns Zatoshi(1_000L) }
+        val sdk = mockk<OrchardMigrationSdk> { coEvery { proposeImmediateMigration() } returns proposal }
+        val submit = mockk<SubmitProposalUseCase>(relaxed = true)
+        val vm = vm(
+            router = FakeNavigationRouter(),
+            ownerAccount = account,
+            getSelectedWalletAccount = mockk {
+                coEvery { this@mockk() } returns account
+                every { observe() } returns flowOf(account)
+            },
+            getOrchardMigrationSdk = mockk { coEvery { this@mockk() } returns sdk },
+            submitProposal = submit,
+        )
+        val collection = launch { vm.state.collect {} }
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.content).onConfirm()
+        advanceUntilIdle()
+        coVerify(exactly = 1) {
+            submit.submitMigrationSweep(refEq(proposal), Zatoshi(500_000L), refEq(account), "migration-review", any())
         }
+        collection.cancel()
+    }
 
     // Covers item 5 of the plan-update/expired-transfer fixes: restartCurrentMigrationStep()'s own
     // doc requires its returned schedule to go through this normal confirmation flow rather than
@@ -303,28 +272,19 @@ class MigrationReviewVMTest {
     @Test
     fun immediateConfirmOnAViewOnlyAccountIsRefusedWithoutSigningOrAdopting() =
         runTest {
-            val proposal = mockk<Proposal> { coEvery { totalFeeRequired() } returns Zatoshi(1_000L) }
             val router = FakeNavigationRouter()
-            val zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true)
-            val keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true)
             val submitProposal = mockk<SubmitProposalUseCase>(relaxed = true)
             val vm =
                 vm(
                     router = router,
                     getSelectedWalletAccount = viewOnlySelected(),
-                    zashiProposalRepository = zashiProposalRepository,
-                    keystoneProposalRepository = keystoneProposalRepository,
                     submitProposal = submitProposal,
                 )
 
-            invokeOnConfirmImmediate(vm, proposal)
             advanceUntilIdle()
 
-            assertRefusedAsViewOnly(vm)
-            coVerify(exactly = 0) { zashiProposalRepository.setMigrationSweepProposal(any(), any()) }
-            coVerify(exactly = 0) { keystoneProposalRepository.setMigrationSweepProposal(any(), any()) }
-            coVerify(exactly = 0) { keystoneProposalRepository.createPCZTFromProposal() }
-            coVerify(exactly = 0) { submitProposal() }
+            assertRefusedAsViewOnly(vm, "proposeLce")
+            coVerify(exactly = 0) { submitProposal.submitMigrationSweep(any(), any(), any(), any(), any()) }
             assertEquals(emptyList(), router.forwardedRoutes)
         }
 
@@ -395,23 +355,9 @@ class MigrationReviewVMTest {
     // real subscriber is exactly the kind of Flow-timing plumbing this test isn't meant to be
     // about. `MigrationCompleteVMTest.invokeOnDone` establishes the same
     // call-the-private-handler-via-reflection pattern for the identical reason.
-    private fun invokeOnConfirmImmediate(
-        vm: MigrationReviewVM,
-        proposal: Proposal,
-        amountZatoshi: Zatoshi = Zatoshi(500_000L)
-    ) {
-        val method =
-            MigrationReviewVM::class.java.getDeclaredMethod(
-                "onConfirmImmediate",
-                Proposal::class.java,
-                Zatoshi::class.java,
-            )
-        method.isAccessible = true
-        method.invoke(vm, proposal, amountZatoshi)
-    }
-
     private fun vm(
         router: NavigationRouter,
+        ownerAccount: WalletAccount = spendable<ZodlAccount>(),
         getSelectedWalletAccount: GetSelectedWalletAccountUseCase =
             mockk {
                 coEvery { this@mockk() } returns spendable<ZodlAccount>()
@@ -422,8 +368,6 @@ class MigrationReviewVMTest {
                 coEvery { getZashiSpendingKey() } returns mockk<UnifiedSpendingKey>()
             },
         getOrchardMigrationSdk: GetOrchardMigrationSdkUseCase = mockk<GetOrchardMigrationSdkUseCase>(relaxed = true),
-        keystoneProposalRepository: KeystoneProposalRepository = mockk(relaxed = true),
-        zashiProposalRepository: ZashiProposalRepository = mockk(relaxed = true),
         submitProposal: SubmitProposalUseCase = mockk(relaxed = true),
         finalizeMigrationSchedule: FinalizeMigrationScheduleUseCase = mockk(relaxed = true),
         mode: MigrationMode = MigrationMode.IMMEDIATE,
@@ -446,14 +390,13 @@ class MigrationReviewVMTest {
         errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
         zashiSpendingKeyDataSource = zashiSpendingKeyDataSource,
         biometricRepository = mockk<BiometricRepository>(relaxed = true),
-        zashiProposalRepository = zashiProposalRepository,
-        keystoneProposalRepository = keystoneProposalRepository,
         submitProposal = submitProposal,
         synchronizerProvider = synchronizerProvider,
+        entryId = "migration-review",
         migrationWrites = mockk<MigrationWalletWrites> {
             val owner = MigrationWriteOwner("reviewed-account", 0, 0)
             every { captureSelected() } returns owner
-            every { currentAccount(owner) } returns spendable<ZodlAccount>()
+            every { currentAccount(owner) } returns ownerAccount
             coEvery { mutate<Boolean>(owner, any()) } coAnswers {
                 secondArg<suspend (OrchardMigrationSdk) -> Boolean>().invoke(getOrchardMigrationSdk())
             }

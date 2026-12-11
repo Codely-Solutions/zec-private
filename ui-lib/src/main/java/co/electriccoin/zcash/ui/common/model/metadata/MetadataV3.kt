@@ -130,6 +130,8 @@ data class SwapMetadataV3(
     @Serializable(BigDecimalSerializer::class)
     @SerialName("amountOutFormatted")
     val amountOutFormatted: BigDecimal?,
+    val fundingReservation: String? = null,
+    val fundingNotSubmitted: Boolean = false,
 ) {
     @Transient
     val totalFeesUsd: BigDecimal = checkNotNull(totalFeesUsdInternal ?: totalUSDFeesInternal)

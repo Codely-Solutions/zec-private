@@ -6,6 +6,7 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
+import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.SimpleSwapAsset
@@ -96,6 +97,10 @@ interface MetadataRepository {
         mode: SwapMode,
         status: SwapStatus,
     ): Boolean
+
+    suspend fun reserveSwapFunding(approval: SwapFundingReservation): Boolean
+
+    suspend fun markSwapFundingNotSubmitted(approval: SwapFundingReservation): Boolean
 
     /**
      * A background write from swap status polling: a failure is only logged.
@@ -224,6 +229,32 @@ class MetadataRepositoryImpl(
             status = status,
         )
     }
+
+    override suspend fun reserveSwapFunding(approval: SwapFundingReservation): Boolean =
+        updateMetadataLocked(approval.version, approval.account) { key ->
+            val proposal = approval.proposal
+            val quote = proposal.quote
+            metadataDataSource.markTxAsSwap(
+                depositAddress = proposal.destination.address,
+                provider = quote.provider,
+                origin = simpleSwapAssetProvider.get(quote.originAsset.tokenTicker, quote.originAsset.chainTicker),
+                destination = simpleSwapAssetProvider.get(
+                    quote.destinationAsset.tokenTicker, quote.destinationAsset.chainTicker
+                ),
+                totalFees = proposal.totalFees,
+                totalFeesUsd = proposal.totalFeesUsd,
+                mode = quote.mode,
+                amountOutFormatted = quote.amountOutFormatted,
+                status = SwapStatus.PENDING,
+                key = key,
+                fundingReservation = approval.id,
+            )
+        }
+
+    override suspend fun markSwapFundingNotSubmitted(approval: SwapFundingReservation): Boolean =
+        updateMetadataLocked(approval.version, approval.account) { key ->
+            metadataDataSource.markSwapFundingNotSubmitted(approval.proposal.destination.address, approval.id, key)
+        }
 
     override fun updateSwap(
         depositAddress: String,
@@ -419,6 +450,13 @@ class MetadataRepositoryImpl(
             }.toSet()
 }
 
+data class SwapFundingReservation(
+    val proposal: SwapTransactionProposal,
+    val account: WalletAccount,
+    val version: Long,
+    val id: String,
+)
+
 data class TransactionMetadata(
     val isBookmarked: Boolean,
     val isRead: Boolean,
@@ -437,6 +475,8 @@ data class TransactionSwapMetadata(
     val mode: SwapMode,
     val recordedStatus: SwapStatus?,
     val amountOutFormatted: BigDecimal,
+    val fundingNotSubmitted: Boolean = false,
+    val hasFundingReservation: Boolean = false,
 ) {
     val status: SwapStatus
         get() = recordedStatus ?: SwapStatus.SUCCESS
@@ -479,5 +519,7 @@ internal fun SwapMetadataV3.toBusinessObject(
         provider = provider,
         totalFees = totalFees,
         totalFeesUsd = totalFeesUsd,
+        fundingNotSubmitted = fundingNotSubmitted,
+        hasFundingReservation = fundingReservation != null,
     )
 }

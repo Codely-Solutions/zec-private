@@ -237,7 +237,9 @@ class MigrationKoinGraphSmokeTest {
 
     @Test
     fun migrationReviewVM_resolvesFromKoin() {
-        koin.koin.get<MigrationReviewVM>()
+        koin.koin.get<MigrationReviewVM> {
+            parametersOf(MigrationReviewArgs(mode = MigrationMode.AUTOMATIC), "migration-review")
+        }
     }
 
     @Test
@@ -267,7 +269,7 @@ class MigrationKoinGraphSmokeTest {
 
     @Test
     fun migrationCompleteVM_resolvesFromKoin() {
-        koin.koin.get<MigrationCompleteVM>()
+        koin.koin.get<MigrationCompleteVM> { parametersOf(MigrationCompleteArgs(), "migration-complete") }
     }
 
     @Test

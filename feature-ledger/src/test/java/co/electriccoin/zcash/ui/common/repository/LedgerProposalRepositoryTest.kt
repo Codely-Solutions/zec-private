@@ -55,10 +55,6 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
     @Test
     fun quoteExpiringWhileAwaitingProofsAfterSigningCannotBroadcast() = runTest(dispatcher) {
         val proofsGate = CompletableDeferred<Unit>()
-        givenPczt(ledgerAccount(), proofsGate = proofsGate)
-        runCurrent()
-        every { ledgerSigningDataSource.isLinked } returns true
-        coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns Pczt(byteArrayOf(5))
         var currentDeadline = Instant.parse("2100-01-01T00:00:00Z")
         val origin = mockk<SwapAsset>(relaxed = true) {
             every { tokenTicker } returns "zec"
@@ -75,9 +71,13 @@ class LedgerProposalRepositoryTest : LedgerProposalRepositoryTestBase() {
             override val amountInFormatted = BigDecimal.ONE
             override val deadline: Instant get() = currentDeadline
         }
-        repository.transactionProposal.value = ExactInputSwapTransactionProposal(
+        val draft = ExactInputSwapTransactionProposal(
             WalletAddress.Unified.new("synthetic-deposit"), Zatoshi(100000000), Memo(""), mockk<Proposal>(), quote
         )
+        givenPczt(ledgerAccount(), proofsGate = proofsGate, draft = draft)
+        runCurrent()
+        every { ledgerSigningDataSource.isLinked } returns true
+        coEvery { ledgerSigningDataSource.sign(any(), any(), any()) } returns Pczt(byteArrayOf(5))
         repository.startSigning()
         runCurrent()
         assertEquals(LedgerSigningState.Signed, repository.signingState.value)

@@ -3,6 +3,9 @@ package co.electriccoin.zcash.ui.screen.send.integration
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import androidx.test.filters.MediumTest
 import cash.z.ecc.sdk.fixture.ZecSendFixture
 import co.electriccoin.zcash.ui.screen.send.Send
@@ -33,9 +36,9 @@ class SendViewIntegrationTest {
         val expectedMemo = ZecSendFixture.MEMO.value
 
         restorationTester.setContent {
-            WrapSend(
-                args = Send(),
-            )
+            NavHost(rememberNavController(), startDestination = "send") {
+                composable("send") { entry -> WrapSend(Send(), entry) }
+            }
         }
 
         // Fill form

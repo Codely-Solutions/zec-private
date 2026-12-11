@@ -10,6 +10,12 @@ import cash.z.ecc.android.sdk.model.Zatoshi
 import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.ApprovedSdkPayment
+import co.electriccoin.zcash.ui.common.datasource.MigrationSweepTransactionProposal
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
+import co.electriccoin.zcash.ui.common.repository.HardwarePaymentApproval
+import co.electriccoin.zcash.ui.common.usecase.MigrationWalletWrites
+import co.electriccoin.zcash.ui.common.usecase.MigrationWriteOwner
 import co.electriccoin.zcash.ui.common.datasource.ProposalDataSource
 import co.electriccoin.zcash.ui.common.datasource.ZashiSpendingKeyDataSource
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
@@ -35,7 +41,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.migrationMessageFor
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
-import co.electriccoin.zcash.ui.screen.signkeystonetransaction.SignKeystoneTransactionArgs
+import co.electriccoin.zcash.ui.screen.signkeystonetransaction.BoundKeystoneSignArgs
 import co.electriccoin.zcash.work.MigrationScheduler
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -44,6 +50,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -265,7 +272,12 @@ class MigrationCompleteVMTest {
                     coEvery { proposeImmediateMigration() } returns proposal
                     coEvery { getMigrationSummary() } returns null
                 }
-            coEvery { proposalDataSource.submitTransaction(proposal, usk) } returns SubmitResult.Success(listOf("txid"))
+            coEvery {
+                proposalDataSource.submitApprovedTransaction(ApprovedSdkPayment.Software(proposal, usk), any())
+            } coAnswers {
+                secondArg<co.electriccoin.zcash.ui.common.datasource.PaymentSubmissionAdmission>().beforeCreation()
+                SubmitResult.Success(listOf("txid"))
+            }
 
             val vm =
                 vm(
@@ -281,7 +293,9 @@ class MigrationCompleteVMTest {
             invokeOnMigrateAnyway(vm)
             advanceUntilIdle()
 
-            coVerify(exactly = 1) { proposalDataSource.submitTransaction(proposal, usk) }
+            coVerify(exactly = 1) {
+                proposalDataSource.submitApprovedTransaction(ApprovedSdkPayment.Software(proposal, usk), any())
+            }
             assertEquals(listOf<Any>(MigrationSuccessArgs("txid")), router.forwardedRoutes)
         }
 
@@ -295,7 +309,14 @@ class MigrationCompleteVMTest {
                     coEvery { proposeImmediateMigration() } returns proposal
                     coEvery { getMigrationSummary() } returns null
                 }
-            val keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true)
+            val prepared = MigrationSweepTransactionProposal(Zatoshi(500_000L), proposal)
+            val approved = mockk<HardwarePaymentApproval> { every { id } returns "keystone-approval" }
+            val keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true) {
+                every { transactionProposal } returns MutableStateFlow(prepared)
+                every { hardwarePayments } returns mockk {
+                    every { approve(refEq(prepared), any(), null, any()) } returns approved
+                }
+            }
             val proposalDataSource = mockk<ProposalDataSource>(relaxed = true)
 
             val vm =
@@ -314,8 +335,8 @@ class MigrationCompleteVMTest {
 
             coVerify(exactly = 1) { keystoneProposalRepository.setMigrationSweepProposal(proposal, Zatoshi(500_000L)) }
             coVerify(exactly = 1) { keystoneProposalRepository.createPCZTFromProposal() }
-            coVerify(exactly = 0) { proposalDataSource.submitTransaction(any<Proposal>(), any<UnifiedSpendingKey>()) }
-            assertEquals(1, router.forwardedRoutes.count { it == SignKeystoneTransactionArgs })
+            coVerify(exactly = 0) { proposalDataSource.submitApprovedTransaction(any(), any()) }
+            assertEquals(listOf<Any>(BoundKeystoneSignArgs("keystone-approval")), router.forwardedRoutes)
         }
 
     @Test
@@ -516,7 +537,7 @@ class MigrationCompleteVMTest {
                 assertIs<AccountOperationUnsupportedException>(error.cause).kind
             )
             coVerify(exactly = 0) { zashiSpendingKeyDataSource.getZashiSpendingKey() }
-            coVerify(exactly = 0) { proposalDataSource.submitTransaction(any<Proposal>(), any<UnifiedSpendingKey>()) }
+            coVerify(exactly = 0) { proposalDataSource.submitApprovedTransaction(any(), any()) }
             coVerify(exactly = 0) { keystoneProposalRepository.setMigrationSweepProposal(any(), any()) }
             coVerify(exactly = 0) { keystoneProposalRepository.createPCZTFromProposal() }
             assertEquals(emptyList(), router.forwardedRoutes)
@@ -584,6 +605,14 @@ class MigrationCompleteVMTest {
         keystoneProposalRepository = keystoneProposalRepository,
         migrationScheduler = migrationScheduler,
         migrationNotifier = migrationNotifier,
+        migrationWrites = mockk<MigrationWalletWrites> {
+            val owner = MigrationWriteOwner("migration-account", 0, 0)
+            every { captureSelected() } returns owner
+            every { currentAccount(owner) } returns account
+            coEvery { capturePermit(owner) } returns { true }
+        },
+        appAccess = mockk<AppAccessSession> { every { capture() } returns { true } },
+        entryId = "migration-complete",
     )
 
     private class FakeNavigationRouter : NavigationRouter {
@@ -604,7 +633,12 @@ class MigrationCompleteVMTest {
 
         override fun backTo(route: KClass<*>) = Unit
 
-        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+        override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
+            val current = mockk<NavBackStackEntry> { every { id } returns "migration-complete" }
+            val command = block(current) as? NavigationCommand.FromEntry
+            val forwarded = command?.resolve?.invoke(current) as? NavigationCommand.Forward
+            forwarded?.let { forwardedRoutes.addAll(it.routes) }
+        }
 
         override fun backToRoot() {
             backToRootCount++

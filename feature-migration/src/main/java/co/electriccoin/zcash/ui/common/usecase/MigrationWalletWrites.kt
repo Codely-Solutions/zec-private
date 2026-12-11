@@ -39,6 +39,14 @@ class MigrationWalletWrites(
                 it.sdkAccount.accountUuid.toStorageKeyId() == owner.accountKey
         }
 
+    internal suspend fun capturePermit(owner: MigrationWriteOwner): (() -> Boolean)? {
+        val account = currentAccount(owner) ?: return null
+        return accountDataSource.confirmSelection(account)?.let { confirmed ->
+            val permit = { confirmed.canOperate() && currentAccount(owner) != null }
+            permit.takeIf { it() }
+        }
+    }
+
     private suspend fun confirmedAccount(owner: MigrationWriteOwner): WalletAccount? =
         currentAccount(owner)?.takeIf { accountDataSource.isCommittedSelection(it) && currentAccount(owner) != null }
 

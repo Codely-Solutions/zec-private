@@ -327,7 +327,7 @@ class MigrationNavContributorImpl : MigrationNavContributor {
         with(navGraphBuilder) {
             composable<MigrationSetupArgs> { MigrationSetupScreen() }
             composable<MigrationHowItWorksArgs> { MigrationHowItWorksScreen() }
-            composable<MigrationReviewArgs> { MigrationReviewScreen(it.toRoute()) }
+            composable<MigrationReviewArgs> { MigrationReviewScreen(it.toRoute(), it.id) }
             composable<MigrationKeystoneSignArgs> { MigrationKeystoneSignScreen(it.toRoute()) }
             composable<MigrationKeystoneScanArgs> { MigrationKeystoneScanScreen(it.toRoute()) }
             composable<MigrationBatteryArgs> { MigrationBatteryScreen() }
@@ -339,7 +339,7 @@ class MigrationNavContributorImpl : MigrationNavContributor {
             composable<MigrationSendingArgs> { MigrationProgressScreen() }
             composable<MigrationSuccessArgs> { MigrationSuccessScreen(it.toRoute()) }
             composable<MigrationScheduledArgs> { MigrationScheduledScreen() }
-            composable<MigrationCompleteArgs> { MigrationCompleteScreen(it.toRoute()) }
+            composable<MigrationCompleteArgs> { MigrationCompleteScreen(it.toRoute(), it.id) }
             composable<MigrationProgressArgs> { MigrationProgressScreen() }
             composable<MigrationAccountProgressArgs> { MigrationProgressScreen(it.toRoute()) }
             composable<MigrationTransferInvalidArgs> { MigrationTransferInvalidScreen() }

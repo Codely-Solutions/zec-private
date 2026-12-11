@@ -12,10 +12,8 @@ import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
-import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.PendingMigrationScheduleRepository
 import co.electriccoin.zcash.ui.common.repository.RestartMigrationScheduleRepository
-import co.electriccoin.zcash.ui.common.repository.ZashiProposalRepository
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.FinalizeMigrationScheduleUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
@@ -391,8 +389,6 @@ class MigrationReviewPlanShapeTest {
             errorStateMapper = mockk<ErrorMapperUseCase>(relaxed = true),
             zashiSpendingKeyDataSource = mockk<ZashiSpendingKeyDataSource>(relaxed = true),
             biometricRepository = mockk<BiometricRepository>(relaxed = true),
-            zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true),
-            keystoneProposalRepository = mockk<KeystoneProposalRepository>(relaxed = true),
             submitProposal = mockk<SubmitProposalUseCase>(relaxed = true),
             synchronizerProvider = mockk<SynchronizerProvider>(relaxed = true),
             migrationWrites = mockk<MigrationWalletWrites> {

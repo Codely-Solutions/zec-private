@@ -117,6 +117,36 @@ class ActivityHistoryVMTest {
     }
 
     @Test
+    fun outgoingStandaloneSwapUsesTheWrappedAssetTicker() = runTest(dispatcher) {
+        val depositAddress = "fixture-outgoing-deposit"
+        val amount = BigDecimal("1.23456789")
+        val wrappedZec = SwapAssetTestFixture.simpleAsset(tokenTicker = "zec", chainTicker = "sol")
+        val swap = TransactionSwapMetadata(
+            depositAddress = depositAddress,
+            provider = "near",
+            totalFees = Zatoshi(10_000),
+            totalFeesUsd = BigDecimal("0.01"),
+            lastUpdated = Instant.EPOCH,
+            origin = SwapAssetTestFixture.zecSimpleAsset(),
+            destination = wrappedZec,
+            mode = SwapMode.FLEX_INPUT,
+            recordedStatus = SwapStatus.PENDING,
+            amountOutFormatted = amount,
+            fundingNotSubmitted = true,
+            hasFundingReservation = true,
+        )
+
+        val row = row(ActivityData.BySwap(swap))
+
+        assertEquals(stringRes(R.string.private_swap_funding_not_sent), row.title)
+        assertEquals(R.drawable.ic_transaction_send_pending, row.bigIcon)
+        val value = assertIs<StyledStringResource.ByStringResource>(row.value)
+        assertEquals(stringResByCurrencyNumber(amount, wrappedZec.tokenTicker), value.resource)
+        row.onClick()
+        verify(exactly = 1) { router.forward(SwapDetailArgs(depositAddress)) }
+    }
+
+    @Test
     fun ordinaryOutgoingTransactionKeepsDebitAmountAndOpensTransactionDetails() = runTest(dispatcher) {
         val overview = mockk<TransactionOverview> {
             every { zip318Kind } returns Zip318Kind.NOT_CLASSIFIED
