@@ -98057,7 +98057,7 @@ index 079d6db54..d451890ba 100644
 -    }
 +    val isButtonDisabled = state.isOptedIn == isOptInSelected
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
-index c9e6612fa..81fee4c24 100644
+index c9e6612fa..01a6b1bfc 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/CommonTransactionDetailMapper.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
@@ -98065,14 +98065,20 @@ index c9e6612fa..81fee4c24 100644
 @@ -6,0 +8,2 @@ import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 +import co.electriccoin.zcash.ui.common.model.SwapStatus
 +import co.electriccoin.zcash.ui.common.model.settlementStatus
-@@ -8,0 +12,2 @@ import co.electriccoin.zcash.ui.common.model.isZCashAsset
+@@ -8,0 +12,6 @@ import co.electriccoin.zcash.ui.common.model.isZCashAsset
++import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
++import co.electriccoin.zcash.ui.common.repository.SendTransaction
++import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
++import co.electriccoin.zcash.ui.common.repository.Transaction
 +import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 +import co.electriccoin.zcash.ui.common.usecase.ActivityDetailUnavailableException
-@@ -9,0 +15 @@ import co.electriccoin.zcash.ui.common.usecase.ReloadHandle
+@@ -9,0 +19 @@ import co.electriccoin.zcash.ui.common.usecase.ReloadHandle
 +import co.electriccoin.zcash.ui.common.usecase.SwapQuoteStatusData
-@@ -11,0 +18 @@ import co.electriccoin.zcash.ui.design.component.ButtonStyle
+@@ -11,0 +22 @@ import co.electriccoin.zcash.ui.design.component.ButtonStyle
 +import co.electriccoin.zcash.ui.design.component.IconButtonState
-@@ -24,0 +32,13 @@ import java.time.ZoneId
+@@ -22 +32,0 @@ import io.ktor.client.plugins.ResponseException
+-import java.time.Instant
+@@ -24,0 +35,13 @@ import java.time.ZoneId
 +internal fun SwapQuoteStatusData.settlementCheckButton(reloadHandle: ReloadHandle): ButtonState? {
 +    val accepted = status?.settlementStatus { savedMetadata?.executedAmountOut } ?: savedMetadata?.status
 +    val confirmedNoDeposit = savedMetadata?.fundingNotSubmitted == true && status?.originTransactionIds.isNullOrEmpty()
@@ -98086,7 +98092,9 @@ index c9e6612fa..81fee4c24 100644
 +    )
 +}
 +
-@@ -25,0 +46,14 @@ class CommonTransactionDetailMapper {
+@@ -26,2 +49,16 @@ class CommonTransactionDetailMapper {
+-    fun createTransactionDetailTimestamp(timestamp: Instant?) =
+-        timestamp
 +    fun createBookmarkButton(bookmarked: Boolean, onClick: () -> Unit) = IconButtonState(
 +        icon = if (bookmarked) {
 +            R.drawable.ic_transaction_detail_bookmark
@@ -98101,9 +98109,23 @@ index c9e6612fa..81fee4c24 100644
 +        onClick = onClick,
 +    )
 +
-@@ -38 +71,0 @@ class CommonTransactionDetailMapper {
++    fun createTransactionDetailTimestamp(transaction: Transaction) =
++        transaction.timestamp
+@@ -34 +71,10 @@ class CommonTransactionDetailMapper {
+-            } ?: stringRes(R.string.transactionHistory_pending)
++            } ?: stringRes(
++            when (transaction) {
++                is SendTransaction.Failed, is ReceiveTransaction.Failed, is ShieldTransaction.Failed ->
++                    R.string.swapAndPay_status_failed
++                is SendTransaction.Pending, is ReceiveTransaction.Pending, is ShieldTransaction.Pending ->
++                    R.string.transactionHistory_pending
++                is SendTransaction.Success, is ReceiveTransaction.Success, is ShieldTransaction.Success ->
++                    R.string.swapAndPay_status_success
++            }
++        )
+@@ -38 +83,0 @@ class CommonTransactionDetailMapper {
 -
-@@ -40,15 +73,14 @@ class CommonTransactionDetailMapper {
+@@ -40,15 +85,14 @@ class CommonTransactionDetailMapper {
 -
 -        return ErrorFooter(
 -            title =
@@ -98133,24 +98155,24 @@ index c9e6612fa..81fee4c24 100644
 +                subtitle = stringRes(co.electriccoin.zcash.ui.design.R.string.swapAndPay_failure_retryDesc),
 +            )
 +        }
-@@ -57 +89,5 @@ class CommonTransactionDetailMapper {
+@@ -57 +101,5 @@ class CommonTransactionDetailMapper {
 -    fun createTransactionDetailErrorButtonState(error: Exception?, reloadHandle: ReloadHandle): ButtonState? {
 +    fun createTransactionDetailErrorButtonState(
 +        error: Exception?,
 +        reloadHandle: ReloadHandle,
 +        hasSavedDetails: Boolean = false,
 +    ): ButtonState? {
-@@ -60 +96 @@ class CommonTransactionDetailMapper {
+@@ -60 +108 @@ class CommonTransactionDetailMapper {
 -        return if (isServiceUnavailableError) {
 +        return if (error is ActivityDetailUnavailableException || (isServiceUnavailableError && !hasSavedDetails)) {
-@@ -66 +102 @@ class CommonTransactionDetailMapper {
+@@ -66 +114 @@ class CommonTransactionDetailMapper {
 -                style = ButtonStyle.DESTRUCTIVE1
 +                style = if (hasSavedDetails) ButtonStyle.SECONDARY else ButtonStyle.DESTRUCTIVE1
-@@ -74 +110,2 @@ class CommonTransactionDetailMapper {
+@@ -74 +122,2 @@ class CommonTransactionDetailMapper {
 -        destinationAsset: SwapAsset?
 +        destinationAsset: SwapAsset?,
 +        savedMetadata: TransactionSwapMetadata? = null,
-@@ -78,0 +116,8 @@ class CommonTransactionDetailMapper {
+@@ -78,0 +128,8 @@ class CommonTransactionDetailMapper {
 +        val savedOutput = (savedMetadata?.executedAmountOut ?: savedMetadata?.legacySuccessfulOutput)
 +            .takeIf { swap.executedAmountOut == null }
 +        val outputLabel = when {
@@ -98159,19 +98181,19 @@ index c9e6612fa..81fee4c24 100644
 +            savedOutput != null -> R.string.private_swap_saved_output
 +            else -> R.string.private_quoted_output
 +        }
-@@ -85 +130,3 @@ class CommonTransactionDetailMapper {
+@@ -85 +142,3 @@ class CommonTransactionDetailMapper {
 -                    fiatAmount = stringResByDynamicCurrencyNumber(swap.amountInUsd, FiatCurrency.USD.symbol),
 +                    fiatAmount = swap.amountInUsd?.let {
 +                        stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
 +                    },
-@@ -96,2 +143,4 @@ class CommonTransactionDetailMapper {
+@@ -96,2 +155,4 @@ class CommonTransactionDetailMapper {
 -                    amount = stringResByNumber(swap.amountOutFormatted),
 -                    fiatAmount = stringResByDynamicCurrencyNumber(swap.amountOutUsd, FiatCurrency.USD.symbol),
 +                    amount = stringResByNumber(savedOutput ?: swap.amountOutFormatted),
 +                    fiatAmount = swap.amountOutUsd.takeIf { savedOutput == null }?.let {
 +                        stringResByDynamicCurrencyNumber(it, FiatCurrency.USD.symbol)
 +                    },
-@@ -99 +148 @@ class CommonTransactionDetailMapper {
+@@ -99 +160 @@ class CommonTransactionDetailMapper {
 -                    chain = destinationAsset.chainName
 +                    chain = destinationAsset.chainName + stringRes(" · ") + stringRes(outputLabel)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailHeader.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailHeader.kt
@@ -98246,7 +98268,7 @@ index a7daa6d5b..0db064000 100644
 @@ -15,0 +16 @@ data class TransactionDetailState(
 +    val explorerLinks: List<TransactionExplorerLink> = emptyList(),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
-index 00fe60557..9bfb8bef9 100644
+index 00fe60557..d91970a0d 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVM.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.screen.transactiondetail
@@ -98537,6 +98559,9 @@ index 00fe60557..9bfb8bef9 100644
 @@ -337 +430 @@ class TransactionDetailVM(
 -                        onCopyToClipboard(transaction.transaction.id.txIdString())
 +                        copyDetail(transaction.transaction.id.txIdString())
+@@ -357 +450 @@ class TransactionDetailVM(
+-        mapper.createTransactionDetailTimestamp(data.transaction.timestamp)
++        mapper.createTransactionDetailTimestamp(data.transaction)
 @@ -361,6 +453,0 @@ class TransactionDetailVM(
 -    private fun onCopyToClipboard(text: String) {
 -        copyToClipboard(
@@ -159175,6 +159200,64 @@ index 000000000..2beed7535
 +            }
 +        }
 +        assertCompleteText(timestamp)
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailTimingTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailTimingTest.kt
+new file mode 100644
+index 000000000..805e5a110
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailTimingTest.kt
+@@ -0,0 +1,52 @@
++package co.electriccoin.zcash.ui.screen.transactiondetail
++
++import cash.z.ecc.android.sdk.model.TransactionId
++import cash.z.ecc.android.sdk.model.TransactionOverview
++import cash.z.ecc.android.sdk.model.Zatoshi
++import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
++import co.electriccoin.zcash.ui.common.repository.SendTransaction
++import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
++import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.design.util.stringResByDateTime
++import io.mockk.mockk
++import java.time.Instant
++import java.time.ZoneId
++import kotlin.test.Test
++import kotlin.test.assertEquals
++
++class TransactionDetailTimingTest {
++    private val mapper = CommonTransactionDetailMapper()
++    private val id = TransactionId.new(ByteArray(32))
++    private val amount = Zatoshi(1)
++    private val overview = mockk<TransactionOverview>()
++
++    @Test
++    fun missingTimeUsesTheRecordedStatus() {
++        val scenarios = listOf(
++            SendTransaction.Failed(id, amount, null, 0, null, emptyList(), overview, null) to
++                R.string.swapAndPay_status_failed,
++            SendTransaction.Pending(id, amount, null, 0, null, emptyList(), overview, null) to
++                R.string.transactionHistory_pending,
++            SendTransaction.Success(id, amount, null, 0, null, emptyList(), overview, null) to
++                R.string.swapAndPay_status_success,
++            ReceiveTransaction.Failed(id, amount, null, 0, emptyList(), overview, null) to
++                R.string.swapAndPay_status_failed,
++            ShieldTransaction.Failed(id, amount, 0, null, emptyList(), null, overview, null) to
++                R.string.swapAndPay_status_failed
++        )
++        for ((transaction, expected) in scenarios) {
++            assertEquals(stringRes(expected), mapper.createTransactionDetailTimestamp(transaction))
++        }
++    }
++
++    @Test
++    fun availableTimeKeepsTheLocalFormattedTimestamp() {
++        val time = Instant.EPOCH
++        val confirmed = ReceiveTransaction.Success(id, amount, time, 0, emptyList(), overview, null)
++        assertEquals(
++            stringResByDateTime(zonedDateTime = time.atZone(ZoneId.systemDefault()), useFullFormat = true),
++            mapper.createTransactionDetailTimestamp(confirmed)
++        )
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactiondetail/TransactionDetailVMTest.kt

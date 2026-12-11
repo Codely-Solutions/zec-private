@@ -9,6 +9,10 @@ import co.electriccoin.zcash.ui.common.model.SwapStatus
 import co.electriccoin.zcash.ui.common.model.settlementStatus
 import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
 import co.electriccoin.zcash.ui.common.model.isZCashAsset
+import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
+import co.electriccoin.zcash.ui.common.repository.SendTransaction
+import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
+import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.usecase.ActivityDetailUnavailableException
 import co.electriccoin.zcash.ui.common.usecase.ReloadHandle
@@ -26,7 +30,6 @@ import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.util.isServiceUnavailable
 import io.ktor.client.plugins.ResponseException
-import java.time.Instant
 import java.time.ZoneId
 
 internal fun SwapQuoteStatusData.settlementCheckButton(reloadHandle: ReloadHandle): ButtonState? {
@@ -57,15 +60,24 @@ class CommonTransactionDetailMapper {
         onClick = onClick,
     )
 
-    fun createTransactionDetailTimestamp(timestamp: Instant?) =
-        timestamp
+    fun createTransactionDetailTimestamp(transaction: Transaction) =
+        transaction.timestamp
             ?.atZone(ZoneId.systemDefault())
             ?.let {
                 stringResByDateTime(
                     zonedDateTime = it,
                     useFullFormat = true
                 )
-            } ?: stringRes(R.string.transactionHistory_pending)
+            } ?: stringRes(
+            when (transaction) {
+                is SendTransaction.Failed, is ReceiveTransaction.Failed, is ShieldTransaction.Failed ->
+                    R.string.swapAndPay_status_failed
+                is SendTransaction.Pending, is ReceiveTransaction.Pending, is ShieldTransaction.Pending ->
+                    R.string.transactionHistory_pending
+                is SendTransaction.Success, is ReceiveTransaction.Success, is ShieldTransaction.Success ->
+                    R.string.swapAndPay_status_success
+            }
+        )
 
     fun createTransactionDetailErrorFooter(error: Exception?): ErrorFooter? {
         if (error == null) return null

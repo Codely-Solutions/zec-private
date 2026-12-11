@@ -447,7 +447,7 @@ class TransactionDetailVM(
     }
 
     private fun createTimestampStringRes(data: DetailedTransactionData) =
-        mapper.createTransactionDetailTimestamp(data.transaction.timestamp)
+        mapper.createTransactionDetailTimestamp(data.transaction)
 
     private fun isPending(data: DetailedTransactionData) = data.transaction.timestamp == null
 
