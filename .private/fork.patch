@@ -99528,16 +99528,18 @@ index 7e5175034..daafe8753 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt
-index bced75ea2..8b8bf7164 100644
+index bced75ea2..ee7a67cce 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt
 @@ -6,0 +7,3 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 +import co.electriccoin.zcash.spackle.Twig
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -8,0 +12 @@ import co.electriccoin.zcash.ui.R
+@@ -8,0 +12,2 @@ import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.captureForegroundAction
-@@ -19,0 +24,2 @@ import co.electriccoin.zcash.ui.screen.transactionnote.model.TransactionNoteStat
++import co.electriccoin.zcash.ui.discardResultFrom
+@@ -20 +25,2 @@ import co.electriccoin.zcash.ui.screen.transactionnote.model.TransactionNoteStat
+-import kotlinx.coroutines.Job
 +import co.electriccoin.zcash.ui.stageResultFrom
 +import kotlinx.coroutines.CancellationException
 @@ -31,0 +38 @@ internal class TransactionNoteViewModel(
@@ -99546,20 +99548,19 @@ index bced75ea2..8b8bf7164 100644
 -    private val noteText = MutableStateFlow("")
 -    private val foundNote = MutableStateFlow<String?>(null)
 +    private val editor = MutableStateFlow<NoteEditor>(NoteEditor.Loading)
-@@ -40 +46,3 @@ internal class TransactionNoteViewModel(
+@@ -40 +46,2 @@ internal class TransactionNoteViewModel(
 -    private var saveJob: Job? = null
-+    private var loadJob: Job? = null
 +    private val closing = MutableStateFlow<Any?>(null)
 +    private val isBusy: Boolean get() = runningSave.value != null || closing.value != null
-@@ -43,2 +51,2 @@ internal class TransactionNoteViewModel(
+@@ -43,2 +50,2 @@ internal class TransactionNoteViewModel(
 -        combine(noteText, foundNote, runningSave) { noteText, foundNote, runningSave ->
 -            createState(noteText = noteText, foundNote = foundNote, runningSave = runningSave)
 +        combine(editor, runningSave, navigationRouter.activeEntry, closing) { note, save, entry, dismissal ->
 +            createState(note, save, entry, dismissal != null)
-@@ -48 +56 @@ internal class TransactionNoteViewModel(
+@@ -48 +55 @@ internal class TransactionNoteViewModel(
 -            initialValue = createState(noteText = "", foundNote = null, runningSave = null)
 +            initialValue = createState(editor.value, null, navigationRouter.activeEntry.value, false)
-@@ -52,3 +60,4 @@ internal class TransactionNoteViewModel(
+@@ -52,3 +59,4 @@ internal class TransactionNoteViewModel(
 -        noteText: String,
 -        foundNote: String?,
 -        runningSave: NoteSave?
@@ -99567,48 +99568,48 @@ index bced75ea2..8b8bf7164 100644
 +        runningSave: NoteSave?,
 +        displayedEntry: ActiveNavigationEntry?,
 +        isClosing: Boolean,
-@@ -56 +65,3 @@ internal class TransactionNoteViewModel(
+@@ -56 +64,3 @@ internal class TransactionNoteViewModel(
 -        val noteTextNormalized = noteText.trim()
 +        val ownsDisplay = navigationRouter.captureForegroundAction(sourceEntryId, displayedEntry) ?: { false }
 +        val ready = editor as? NoteEditor.Ready
 +        val noteText = ready?.text.orEmpty()
-@@ -57,0 +69,2 @@ internal class TransactionNoteViewModel(
+@@ -57,0 +68,2 @@ internal class TransactionNoteViewModel(
 +        val canEdit = ownsDisplay() && !isClosing && runningSave == null
 +        val canSave = canEdit && !isNoteTextTooLong && noteText.isNotBlank()
-@@ -59 +72 @@ internal class TransactionNoteViewModel(
+@@ -59 +71 @@ internal class TransactionNoteViewModel(
 -            onBack = ::onBack,
 +            onBack = { onBack(ownsDisplay) },
-@@ -61 +74 @@ internal class TransactionNoteViewModel(
+@@ -61 +73 @@ internal class TransactionNoteViewModel(
 -                if (foundNote == null) {
 +                if (ready?.hasSavedNote != true) {
-@@ -70 +83,2 @@ internal class TransactionNoteViewModel(
+@@ -70 +82,2 @@ internal class TransactionNoteViewModel(
 -                    onValueChange = ::onNoteTextChanged
 +                    isEnabled = ready != null && canEdit,
 +                    onValueChange = { onNoteTextChanged(ready, ownsDisplay, it) },
-@@ -82,2 +96,2 @@ internal class TransactionNoteViewModel(
+@@ -82,2 +95,2 @@ internal class TransactionNoteViewModel(
 -                    onClick = ::onAddOrUpdateNoteClick,
 -                    isEnabled = !isNoteTextTooLong && noteTextNormalized.isNotEmpty(),
 +                    onClick = { onAddOrUpdateNoteClick(ownsDisplay) },
 +                    isEnabled = canSave,
-@@ -86 +100 @@ internal class TransactionNoteViewModel(
+@@ -86 +99 @@ internal class TransactionNoteViewModel(
 -                ).takeIf { foundNote == null },
 +                ).takeIf { ready?.hasSavedNote == false },
-@@ -90,2 +104,2 @@ internal class TransactionNoteViewModel(
+@@ -90,2 +103,2 @@ internal class TransactionNoteViewModel(
 -                    onClick = ::onAddOrUpdateNoteClick,
 -                    isEnabled = !isNoteTextTooLong && noteTextNormalized.isNotEmpty(),
 +                    onClick = { onAddOrUpdateNoteClick(ownsDisplay) },
 +                    isEnabled = canSave,
-@@ -94 +108 @@ internal class TransactionNoteViewModel(
+@@ -94 +107 @@ internal class TransactionNoteViewModel(
 -                ).takeIf { foundNote != null },
 +                ).takeIf { ready?.hasSavedNote == true },
-@@ -98 +112,2 @@ internal class TransactionNoteViewModel(
+@@ -98 +111,2 @@ internal class TransactionNoteViewModel(
 -                    onClick = ::onDeleteNoteClick,
 +                    isEnabled = canEdit,
 +                    onClick = { onDeleteNoteClick(ownsDisplay) },
-@@ -101 +116 @@ internal class TransactionNoteViewModel(
+@@ -101 +115 @@ internal class TransactionNoteViewModel(
 -                ).takeIf { foundNote != null },
 +                ).takeIf { ready?.hasSavedNote == true },
-@@ -102,0 +118,9 @@ internal class TransactionNoteViewModel(
+@@ -102,0 +117,9 @@ internal class TransactionNoteViewModel(
 +            loadMessage = when (editor) {
 +                NoteEditor.Loading -> stringRes(R.string.transaction_note_loading)
 +                NoteEditor.Failed -> stringRes(R.string.transaction_note_load_failed)
@@ -99618,11 +99619,7 @@ index bced75ea2..8b8bf7164 100644
 +                text = stringRes(R.string.transaction_note_retry),
 +                onClick = { if (ownsDisplay()) onRetryLoad() },
 +            ).takeIf { editor == NoteEditor.Failed },
-@@ -107,4 +131,22 @@ internal class TransactionNoteViewModel(
--        viewModelScope.launch {
--            val metadata = getTransactionNote(transactionNote.txId)
--            foundNote.update { metadata.note }
--            noteText.update { metadata.note.orEmpty() }
+@@ -106,0 +130,10 @@ internal class TransactionNoteViewModel(
 +        loadNote()
 +    }
 +
@@ -99633,7 +99630,10 @@ index bced75ea2..8b8bf7164 100644
 +    @Suppress("TooGenericExceptionCaught")
 +    private fun loadNote() {
 +        editor.value = NoteEditor.Loading
-+        loadJob = viewModelScope.launch {
+@@ -108,3 +141,11 @@ internal class TransactionNoteViewModel(
+-            val metadata = getTransactionNote(transactionNote.txId)
+-            foundNote.update { metadata.note }
+-            noteText.update { metadata.note.orEmpty() }
 +            try {
 +                val accountUuid = checkNotNull(transactionNote.accountUuid())
 +                val token = checkNotNull(transactionNote.walletWriteToken)
@@ -99645,7 +99645,7 @@ index bced75ea2..8b8bf7164 100644
 +                Twig.warn(e) { "Unable to load transaction note" }
 +                editor.value = NoteEditor.Failed
 +            }
-@@ -114,3 +156,10 @@ internal class TransactionNoteViewModel(
+@@ -114,3 +155,10 @@ internal class TransactionNoteViewModel(
 -    private fun onAddOrUpdateNoteClick() =
 -        runSave(NoteSave.SAVE) {
 -            createOrUpdateTransactionNote(txId = transactionNote.txId, note = noteText.value)
@@ -99659,9 +99659,9 @@ index bced75ea2..8b8bf7164 100644
 +                accountUuid = checkNotNull(transactionNote.accountUuid()),
 +                token = checkNotNull(transactionNote.walletWriteToken),
 +            )
-@@ -117,0 +167 @@ internal class TransactionNoteViewModel(
+@@ -117,0 +166 @@ internal class TransactionNoteViewModel(
 +    }
-@@ -119,3 +169,9 @@ internal class TransactionNoteViewModel(
+@@ -119,3 +168,9 @@ internal class TransactionNoteViewModel(
 -    private fun onDeleteNoteClick() =
 -        runSave(NoteSave.DELETE) {
 -            deleteTransactionNote(transactionNote.txId)
@@ -99674,9 +99674,9 @@ index bced75ea2..8b8bf7164 100644
 +                checkNotNull(transactionNote.accountUuid()),
 +                checkNotNull(transactionNote.walletWriteToken),
 +            )
-@@ -122,0 +179 @@ internal class TransactionNoteViewModel(
+@@ -122,0 +178 @@ internal class TransactionNoteViewModel(
 +    }
-@@ -124,13 +181,12 @@ internal class TransactionNoteViewModel(
+@@ -124,13 +180,12 @@ internal class TransactionNoteViewModel(
 -    /**
 -     * Runs one save at a time: a tap while a save is running is ignored, and the pressed button
 -     * shows loading until the save returns.
@@ -99702,26 +99702,30 @@ index bced75ea2..8b8bf7164 100644
 +                        NoteSave.DELETE -> NoteEditor.Ready("", hasSavedNote = false)
 +                    }
 +                    close(ownsDisplay)
-@@ -137,0 +194,2 @@ internal class TransactionNoteViewModel(
+@@ -137,0 +193,2 @@ internal class TransactionNoteViewModel(
 +            } finally {
 +                runningSave.value = null
-@@ -138,0 +197,8 @@ internal class TransactionNoteViewModel(
+@@ -138,0 +196 @@ internal class TransactionNoteViewModel(
 +        }
-+    }
-+
+@@ -141,2 +199,15 @@ internal class TransactionNoteViewModel(
+-    private fun onNoteTextChanged(newValue: String) {
+-        noteText.update { newValue }
 +    private fun onNoteTextChanged(ready: NoteEditor.Ready?, ownsDisplay: () -> Boolean, newValue: String) {
 +        if (ready == null || !ownsDisplay() || isBusy) return
 +        editor.update { current ->
 +            if (current is NoteEditor.Ready) current.copy(text = newValue) else current
 +        }
-@@ -141,2 +207,4 @@ internal class TransactionNoteViewModel(
--    private fun onNoteTextChanged(newValue: String) {
--        noteText.update { newValue }
++    }
++
 +    private fun onBack(ownsDisplay: () -> Boolean) {
 +        if (isBusy || !ownsDisplay()) return
-+        loadJob?.cancel()
 +        close(ownsDisplay)
-@@ -145,8 +213,9 @@ internal class TransactionNoteViewModel(
++    }
++
++    override fun onCleared() {
++        navigationRouter.discardResultFrom(sourceEntryId)
++        super.onCleared()
+@@ -145,8 +216,9 @@ internal class TransactionNoteViewModel(
 -    /**
 -     * Ignored while a save runs: the save leaves the sheet itself when it returns, so a back or a
 -     * dismissal now would make that second back pop the screen underneath. Every dismiss path of
@@ -99739,7 +99743,7 @@ index bced75ea2..8b8bf7164 100644
 +            ownsDisplay,
 +            onDiscarded = { closing.compareAndSet(dismissal, null) },
 +        ) { NavigationCommand.Back }
-@@ -155,0 +225,8 @@ internal class TransactionNoteViewModel(
+@@ -155,0 +228,8 @@ internal class TransactionNoteViewModel(
 +private sealed interface NoteEditor {
 +    data object Loading : NoteEditor
 +
@@ -160719,34 +160723,35 @@ index 000000000..5e4c6bd44
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModelTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModelTest.kt
-index 39dd717c7..456be5f24 100644
+index 39dd717c7..b1230f874 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModelTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModelTest.kt
-@@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.transactionnote.viewmodel
+@@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.screen.transactionnote.viewmodel
++import androidx.lifecycle.ViewModelStore
 +import cash.z.ecc.android.sdk.model.AccountUuid
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -4 +7,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
+@@ -4 +8,3 @@ import co.electriccoin.zcash.ui.NavigationRouter
 -import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
 +import co.electriccoin.zcash.ui.PendingNavigation
 +import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 +import co.electriccoin.zcash.ui.common.repository.MetadataRepository
-@@ -7,0 +13 @@ import co.electriccoin.zcash.ui.common.usecase.GetTransactionMetadataUseCase
+@@ -7,0 +14 @@ import co.electriccoin.zcash.ui.common.usecase.GetTransactionMetadataUseCase
 +import co.electriccoin.zcash.ui.design.util.stringRes
-@@ -11,0 +18 @@ import io.mockk.coVerify
+@@ -11,0 +19 @@ import io.mockk.coVerify
 +import io.mockk.every
-@@ -13 +19,0 @@ import io.mockk.mockk
+@@ -13 +20,0 @@ import io.mockk.mockk
 -import io.mockk.verify
-@@ -16,0 +23 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
+@@ -16,0 +24 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 +import kotlinx.coroutines.flow.MutableStateFlow
-@@ -24,0 +32 @@ import kotlinx.coroutines.test.setMain
+@@ -24,0 +33 @@ import kotlinx.coroutines.test.setMain
 +import java.io.IOException
-@@ -27,0 +36 @@ import kotlin.test.Test
+@@ -27,0 +37 @@ import kotlin.test.Test
 +import kotlin.test.assertEquals
-@@ -28,0 +38,2 @@ import kotlin.test.assertFalse
+@@ -28,0 +39,2 @@ import kotlin.test.assertFalse
 +import kotlin.test.assertNotNull
 +import kotlin.test.assertNull
-@@ -37 +48,12 @@ class TransactionNoteViewModelTest {
+@@ -37 +49,12 @@ class TransactionNoteViewModelTest {
 -    private val navigationRouter = mockk<NavigationRouter>(relaxed = true)
 +    private val owner = AccountUuid.new(ByteArray(16))
 +    private val route = TransactionNote(TX_ID, owner.toStorageKeyId(), 0)
@@ -160760,7 +160765,7 @@ index 39dd717c7..456be5f24 100644
 +    private fun assertBackQueued(expected: Boolean) {
 +        assertEquals(expected, pending.commands.value["note"]?.buildCommand?.invoke() == NavigationCommand.Back)
 +    }
-@@ -39,7 +61,4 @@ class TransactionNoteViewModelTest {
+@@ -39,7 +62,4 @@ class TransactionNoteViewModelTest {
 -    private val createOrUpdate =
 -        mockk<CreateOrUpdateTransactionNoteUseCase> {
 -            coEvery { this@mockk.invoke(any(), any()) } coAnswers { saveResult.await() }
@@ -160772,54 +160777,54 @@ index 39dd717c7..456be5f24 100644
 +        mockk<MetadataRepository> {
 +            coEvery { createOrUpdateTxNote(any(), any(), any(), any()) } coAnswers { saveResult.await() }
 +            coEvery { deleteTxNote(any(), any(), any()) } coAnswers { saveResult.await() }
-@@ -46,0 +66,3 @@ class TransactionNoteViewModelTest {
+@@ -46,0 +67,3 @@ class TransactionNoteViewModelTest {
 +    private val createOrUpdate =
 +        CreateOrUpdateTransactionNoteUseCase(metadataRepository, mockk(relaxed = true))
 +    private val delete = DeleteTransactionNoteUseCase(metadataRepository, mockk(relaxed = true))
-@@ -60 +82 @@ class TransactionNoteViewModelTest {
+@@ -60 +83 @@ class TransactionNoteViewModelTest {
 -    fun aSecondTapWhileSavingStartsNoOtherSave() =
 +    fun repeatedCallbacksDuringAndAfterSaveStartNoOtherWrite() =
-@@ -64 +86,3 @@ class TransactionNoteViewModelTest {
+@@ -64 +87,3 @@ class TransactionNoteViewModelTest {
 -            requireNotNull(vm.state().secondaryButton).onClick()
 +            val save = requireNotNull(vm.state().secondaryButton)
 +            val delete = requireNotNull(vm.state().negative)
 +            save.onClick()
-@@ -66,2 +90,2 @@ class TransactionNoteViewModelTest {
+@@ -66,2 +91,2 @@ class TransactionNoteViewModelTest {
 -            requireNotNull(vm.state().secondaryButton).onClick()
 -            requireNotNull(vm.state().negative).onClick()
 +            save.onClick()
 +            delete.onClick()
-@@ -70,2 +94,2 @@ class TransactionNoteViewModelTest {
+@@ -70,2 +95,2 @@ class TransactionNoteViewModelTest {
 -            coVerify(exactly = 1) { createOrUpdate(TX_ID, NOTE) }
 -            coVerify(exactly = 0) { delete(any()) }
 +            coVerify(exactly = 1) { metadataRepository.createOrUpdateTxNote(TX_ID, NOTE, owner, 0) }
 +            coVerify(exactly = 0) { metadataRepository.deleteTxNote(any(), any(), any()) }
-@@ -75,0 +100,6 @@ class TransactionNoteViewModelTest {
+@@ -75,0 +101,6 @@ class TransactionNoteViewModelTest {
 +            save.onClick()
 +            delete.onClick()
 +            advanceUntilIdle()
 +            coVerify(exactly = 1) { metadataRepository.createOrUpdateTxNote(TX_ID, NOTE, owner, 0) }
 +            coVerify(exactly = 0) { metadataRepository.deleteTxNote(any(), any(), any()) }
 +            assertBackQueued(true)
-@@ -86 +116 @@ class TransactionNoteViewModelTest {
+@@ -86 +117 @@ class TransactionNoteViewModelTest {
 -            verify(exactly = 0) { navigationRouter.back() }
 +            assertBackQueued(false)
-@@ -89,0 +120 @@ class TransactionNoteViewModelTest {
+@@ -89,0 +121 @@ class TransactionNoteViewModelTest {
 +            assertBackQueued(true)
-@@ -91 +122 @@ class TransactionNoteViewModelTest {
+@@ -91 +123 @@ class TransactionNoteViewModelTest {
 -            verify(exactly = 1) { navigationRouter.back() }
 +            assertBackQueued(true)
-@@ -95 +126 @@ class TransactionNoteViewModelTest {
+@@ -95 +127 @@ class TransactionNoteViewModelTest {
 -    fun aFailedSaveClearsTheLoadingState() =
 +    fun aFailedSaveRetainsTheDraftAndRetryClosesOnlyAfterAcknowledgement() =
-@@ -97,0 +129,2 @@ class TransactionNoteViewModelTest {
+@@ -97,0 +130,2 @@ class TransactionNoteViewModelTest {
 +            vm.state().note.onValueChange("Retryable draft")
 +            advanceUntilIdle()
-@@ -99 +132,2 @@ class TransactionNoteViewModelTest {
+@@ -99 +133,2 @@ class TransactionNoteViewModelTest {
 -            requireNotNull(vm.state().secondaryButton).onClick()
 +            val save = requireNotNull(vm.state().secondaryButton)
 +            save.onClick()
-@@ -106,2 +140,7 @@ class TransactionNoteViewModelTest {
+@@ -106,2 +141,7 @@ class TransactionNoteViewModelTest {
 -            assertFalse(requireNotNull(vm.state().secondaryButton).isLoading)
 -            requireNotNull(vm.state().secondaryButton).onClick()
 +            val completed = requireNotNull(vm.state().secondaryButton)
@@ -160829,12 +160834,12 @@ index 39dd717c7..456be5f24 100644
 +            assertBackQueued(false)
 +            coEvery { metadataRepository.createOrUpdateTxNote(TX_ID, "Retryable draft", owner, 0) } returns true
 +            save.onClick()
-@@ -109 +148,3 @@ class TransactionNoteViewModelTest {
+@@ -109 +149,3 @@ class TransactionNoteViewModelTest {
 -            coVerify(exactly = 2) { createOrUpdate(TX_ID, NOTE) }
 +            coVerify(exactly = 2) { metadataRepository.createOrUpdateTxNote(TX_ID, "Retryable draft", owner, 0) }
 +            assertBackQueued(true)
 +            assertFalse(requireNotNull(vm.state().secondaryButton).isEnabled)
-@@ -111,0 +153,42 @@ class TransactionNoteViewModelTest {
+@@ -111,0 +154,42 @@ class TransactionNoteViewModelTest {
 +    @Test
 +    fun failedAndThrownDeletionRetainsTheDraftForRetry() = runTest(dispatcher) {
 +        val vm = startedVm()
@@ -160877,25 +160882,37 @@ index 39dd717c7..456be5f24 100644
 +        assertBackQueued(true)
 +    }
 +
-@@ -117 +200,3 @@ class TransactionNoteViewModelTest {
+@@ -117 +201,3 @@ class TransactionNoteViewModelTest {
 -            requireNotNull(vm.state().negative).onClick()
 +            val delete = requireNotNull(vm.state().negative)
 +            val save = requireNotNull(vm.state().secondaryButton)
 +            delete.onClick()
-@@ -129,2 +214,4 @@ class TransactionNoteViewModelTest {
+@@ -129,2 +215,4 @@ class TransactionNoteViewModelTest {
 -            assertFalse(requireNotNull(vm.state().negative).isLoading)
 -            requireNotNull(vm.state().negative).onClick()
 +            assertNull(vm.state().negative)
 +            assertFalse(vm.state().note.isEnabled)
 +            delete.onClick()
 +            save.onClick()
-@@ -132 +219,36 @@ class TransactionNoteViewModelTest {
+@@ -132 +220,3 @@ class TransactionNoteViewModelTest {
 -            coVerify(exactly = 2) { delete(TX_ID) }
 +            coVerify(exactly = 1) { metadataRepository.deleteTxNote(TX_ID, owner, 0) }
 +            coVerify(exactly = 0) { metadataRepository.createOrUpdateTxNote(any(), any(), any(), any()) }
 +            assertBackQueued(true)
-+        }
-+
+@@ -135,13 +225,109 @@ class TransactionNoteViewModelTest {
+-    private fun TestScope.startedVm(): TransactionNoteViewModel {
+-        val vm =
+-            TransactionNoteViewModel(
+-                transactionNote = TransactionNote(TX_ID),
+-                navigationRouter = navigationRouter,
+-                getTransactionNote =
+-                    mockk<GetTransactionMetadataUseCase> {
+-                        coEvery { this@mockk.invoke(TX_ID) } returns
+-                            TransactionMetadata(isBookmarked = false, isRead = false, note = NOTE, swapMetadata = null)
+-                    },
+-                createOrUpdateTransactionNote = createOrUpdate,
+-                deleteTransactionNote = delete
+-            )
 +    @Test
 +    fun aDelayedReadKeepsTheEditorLockedUntilItLoadsTheStoredNote() = runTest(dispatcher) {
 +        val metadataRead = CompletableDeferred<String?>()
@@ -160927,20 +160944,8 @@ index 39dd717c7..456be5f24 100644
 +        val vm = startedVm {
 +            if (++reads == 1) throw IOException("read failed")
 +            null
-@@ -135,13 +257,49 @@ class TransactionNoteViewModelTest {
--    private fun TestScope.startedVm(): TransactionNoteViewModel {
--        val vm =
--            TransactionNoteViewModel(
--                transactionNote = TransactionNote(TX_ID),
--                navigationRouter = navigationRouter,
--                getTransactionNote =
--                    mockk<GetTransactionMetadataUseCase> {
--                        coEvery { this@mockk.invoke(TX_ID) } returns
--                            TransactionMetadata(isBookmarked = false, isRead = false, note = NOTE, swapMetadata = null)
--                    },
--                createOrUpdateTransactionNote = createOrUpdate,
--                deleteTransactionNote = delete
--            )
++        }
++
 +        val failed = vm.state()
 +        assertNotNull(failed.loadMessage)
 +        assertFalse(failed.note.isEnabled)
@@ -160979,6 +160984,33 @@ index 39dd717c7..456be5f24 100644
 +        coVerify(exactly = 0) { metadataRepository.createOrUpdateTxNote(any(), any(), any(), any()) }
 +    }
 +
++    @Test
++    fun aDiscardedBackDoesNotCancelThePendingNoteRead() = runTest(dispatcher) {
++        val noteRead = CompletableDeferred<String?>()
++        val vm = startedVm { noteRead.await() }
++        vm.state().onBack()
++        val oldBack = assertNotNull(pending.commands.value["note"])
++        entry.value = ActiveNavigationEntry("note", null, foregroundActivation = 1)
++        assertFalse(oldBack.isStillAllowed())
++        pending.discard(oldBack)
++        noteRead.complete(NOTE)
++        advanceUntilIdle()
++
++        assertTrue(vm.state().note.isEnabled)
++        assertEquals(stringRes(NOTE), vm.state().note.value)
++    }
++
++    @Test
++    fun clearingTheEditorDiscardsItsQueuedBack() = runTest(dispatcher) {
++        val vm = startedVm()
++        val store = ViewModelStore()
++        store.put("note", vm)
++        vm.state().onBack()
++        assertBackQueued(true)
++        store.clear()
++        assertBackQueued(false)
++    }
++
 +    private fun TestScope.startedVm(readNote: suspend () -> String? = { NOTE }): TransactionNoteViewModel {
 +        val vm = TransactionNoteViewModel(
 +            transactionNote = route,
@@ -160990,7 +161022,7 @@ index 39dd717c7..456be5f24 100644
 +            createOrUpdateTransactionNote = createOrUpdate,
 +            deleteTransactionNote = delete,
 +        )
-@@ -150 +307,0 @@ class TransactionNoteViewModelTest {
+@@ -150 +335,0 @@ class TransactionNoteViewModelTest {
 -        requireNotNull(vm.state().secondaryButton) { "The found note should show the save button" }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressPendingDescriptionTest.kt
 index 73d5078f8..a046b6626 100644

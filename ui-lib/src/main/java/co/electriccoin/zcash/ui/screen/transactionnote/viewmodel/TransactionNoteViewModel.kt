@@ -10,6 +10,7 @@ import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.captureForegroundAction
+import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.common.usecase.CreateOrUpdateTransactionNoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.DeleteTransactionNoteUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetTransactionMetadataUseCase
@@ -23,7 +24,6 @@ import co.electriccoin.zcash.ui.screen.transactionnote.TransactionNote
 import co.electriccoin.zcash.ui.screen.transactionnote.model.TransactionNoteState
 import co.electriccoin.zcash.ui.stageResultFrom
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -43,7 +43,6 @@ internal class TransactionNoteViewModel(
 ) : ViewModel() {
     private val editor = MutableStateFlow<NoteEditor>(NoteEditor.Loading)
     private val runningSave = MutableStateFlow<NoteSave?>(null)
-    private var loadJob: Job? = null
     private val closing = MutableStateFlow<Any?>(null)
     private val isBusy: Boolean get() = runningSave.value != null || closing.value != null
 
@@ -138,7 +137,7 @@ internal class TransactionNoteViewModel(
     @Suppress("TooGenericExceptionCaught")
     private fun loadNote() {
         editor.value = NoteEditor.Loading
-        loadJob = viewModelScope.launch {
+        viewModelScope.launch {
             try {
                 val accountUuid = checkNotNull(transactionNote.accountUuid())
                 val token = checkNotNull(transactionNote.walletWriteToken)
@@ -206,8 +205,12 @@ internal class TransactionNoteViewModel(
 
     private fun onBack(ownsDisplay: () -> Boolean) {
         if (isBusy || !ownsDisplay()) return
-        loadJob?.cancel()
         close(ownsDisplay)
+    }
+
+    override fun onCleared() {
+        navigationRouter.discardResultFrom(sourceEntryId)
+        super.onCleared()
     }
 
     private fun close(ownsDisplay: () -> Boolean) {

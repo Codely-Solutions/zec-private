@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.transactionnote.viewmodel
 
+import androidx.lifecycle.ViewModelStore
 import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
@@ -290,6 +291,33 @@ class TransactionNoteViewModelTest {
 
         assertBackQueued(true)
         coVerify(exactly = 0) { metadataRepository.createOrUpdateTxNote(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun aDiscardedBackDoesNotCancelThePendingNoteRead() = runTest(dispatcher) {
+        val noteRead = CompletableDeferred<String?>()
+        val vm = startedVm { noteRead.await() }
+        vm.state().onBack()
+        val oldBack = assertNotNull(pending.commands.value["note"])
+        entry.value = ActiveNavigationEntry("note", null, foregroundActivation = 1)
+        assertFalse(oldBack.isStillAllowed())
+        pending.discard(oldBack)
+        noteRead.complete(NOTE)
+        advanceUntilIdle()
+
+        assertTrue(vm.state().note.isEnabled)
+        assertEquals(stringRes(NOTE), vm.state().note.value)
+    }
+
+    @Test
+    fun clearingTheEditorDiscardsItsQueuedBack() = runTest(dispatcher) {
+        val vm = startedVm()
+        val store = ViewModelStore()
+        store.put("note", vm)
+        vm.state().onBack()
+        assertBackQueued(true)
+        store.clear()
+        assertBackQueued(false)
     }
 
     private fun TestScope.startedVm(readNote: suspend () -> String? = { NOTE }): TransactionNoteViewModel {
