@@ -713,11 +713,13 @@ def resolve(root, source, controller, run_id, metadata, quote_run='', *, signing
     elif wallet == 'success':
         require(not preclaim_run, 'Passing wallet cannot start a linked claim')
     elif not core_run:
-        missing_core = state('hosted_core') == 'skipped'
+        # A verified cancelled build rerun can omit jobs the first attempt never created.
+        verified_cancelled_rerun = after_build_rerun and initial['conclusion'] == 'cancelled'
+        core_state = state('hosted_core')
+        missing_core = core_state == 'skipped' or (verified_cancelled_rerun and core_state is None)
         require(not same and (missing_core or original_preclaim or before_wallet),
                 'Original job did not reach the required boundary: wallet or qualified funded reuse')
-        publisher_stopped = publisher == 'skipped' or (after_build_rerun and initial['conclusion'] == 'cancelled'
-                                                        and publisher == 'cancelled')
+        publisher_stopped = publisher == 'skipped' or (verified_cancelled_rerun and publisher in (None, 'cancelled'))
         require(publisher_stopped and not history.contains(*WALLET_RECEIPTS),
                 'Wallet recovery requires a stopped publisher and no previous wallet receipt')
         if missing_core and not original_preclaim:

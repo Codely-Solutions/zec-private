@@ -1762,6 +1762,9 @@ class QuoteRecoveryTests(unittest.TestCase):
             ('funded ready', None),
             ('funded latest publisher failed', 'build / publish'),
             ('without quote', None),
+            ('publisher absent', None),
+            ('wallet group absent', None),
+            ('both absent', None),
             ('publisher entered', 'signing and publication stopped'),
             ('publisher steps absent', 'signing and publication stopped'),
             ('unsigned upload unknown', 'signing and publication stopped'),
@@ -1773,10 +1776,15 @@ class QuoteRecoveryTests(unittest.TestCase):
             initial = dict(BUILD_JOBS, unsigned='cancelled', hosted_core='skipped', publish='cancelled')
             if case == 'wallet entered':
                 initial[WALLET] = 'cancelled'
+            if case in ('publisher absent', 'both absent'):
+                del initial['publish']
+            if case in ('wallet group absent', 'both absent'):
+                del initial['hosted_core']
             first = self.recovery_run(7, OLD, initial, (), conclusion='cancelled')
             self.prove_rerun_uploads(first)
-            publisher = next(job for job in first[1] if job['name'] == 'build / publish')
-            publisher['steps'] = [{'name': 'Set up job'}] if case == 'publisher entered' else []
+            publisher = next((job for job in first[1] if job['name'] == 'build / publish'), None)
+            if publisher is not None:
+                publisher['steps'] = [{'name': 'Set up job'}] if case == 'publisher entered' else []
             if case == 'publisher steps absent':
                 del publisher['steps']
             unsigned = next(job for job in first[1] if job['name'] == 'build / unsigned')
