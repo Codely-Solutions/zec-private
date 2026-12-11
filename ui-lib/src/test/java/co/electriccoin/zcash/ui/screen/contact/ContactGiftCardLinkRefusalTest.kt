@@ -35,6 +35,7 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -84,7 +85,8 @@ class ContactGiftCardLinkRefusalTest {
         coEvery { validateAddress(any()) } returns AddressType.Unified
     }
     private val synchronizerProvider = mockk<SynchronizerProvider> {
-        coEvery { getSynchronizer() } returns sdk
+        every { synchronizer } returns MutableStateFlow(sdk)
+        every { isCurrentEngine(sdk) } returns true
     }
 
     private val validateZashiAddress =
@@ -296,6 +298,35 @@ class ContactGiftCardLinkRefusalTest {
         assertEquals(stringRes("Renamed"), state().contactName.value)
         assertEquals(stringRes(existing.address), state().walletAddress.value)
         coVerify(exactly = 1) { update(existing, "Renamed", existing.address, any(), displayedPermit = any()) }
+    }
+
+    @Test
+    fun aCancelledEditKeepsTheDraftAvailableForRetry() = runTest {
+        val pendingUpdate = CompletableDeferred<ABContactSaveResult>()
+        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
+        val update = mockk<UpdateABContactUseCase> {
+            coEvery { this@mockk(any(), any(), any(), any(), displayedPermit = any()) } coAnswers {
+                pendingUpdate.await()
+            }
+        }
+        val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), lookup, update)
+        val state = observe(vm.state)
+        state().contactName.onValueChange("Renamed")
+        runCurrent()
+        state().positiveButton.onClick()
+        runCurrent()
+        assertTrue(state().positiveButton.isLoading)
+
+        pendingUpdate.cancel()
+        runCurrent()
+
+        assertFalse(state().positiveButton.isLoading)
+        assertTrue(state().positiveButton.isEnabled)
+        assertEquals(stringRes("Renamed"), state().contactName.value)
+        coEvery { update(any(), any(), any(), any(), displayedPermit = any()) } returns ABContactSaveResult.Saved
+        state().positiveButton.onClick()
+        runCurrent()
+        assertEquals(stringRes(R.string.contact_saved), state().title)
     }
 
     @Test

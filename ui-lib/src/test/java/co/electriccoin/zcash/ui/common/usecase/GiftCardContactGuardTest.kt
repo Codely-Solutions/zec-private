@@ -17,6 +17,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -56,6 +57,8 @@ class GiftCardContactGuardTest {
     private val synchronizerProvider =
         mockk<SynchronizerProvider> {
             coEvery { getSynchronizer() } returns sdkSynchronizer
+            every { synchronizer } returns MutableStateFlow(sdkSynchronizer)
+            every { isCurrentEngine(sdkSynchronizer) } returns true
         }
 
     @Test
@@ -68,6 +71,30 @@ class GiftCardContactGuardTest {
             }
             coVerify { synchronizerProvider wasNot Called }
         }
+
+    @Test
+    fun nativeSaveCanRetryWhenTheWalletEngineIsUnavailableOrReplaced() = runTest {
+        val current = MutableStateFlow<Synchronizer?>(null)
+        every { synchronizerProvider.synchronizer } returns current
+        every { synchronizerProvider.isCurrentEngine(sdkSynchronizer) } answers { current.value === sdkSynchronizer }
+        coEvery { synchronizerProvider.getSynchronizer() } coAnswers { awaitCancellation() }
+        val save = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider)
+
+        assertEquals(ABContactSaveResult.StorageFailure, save("New", "u1new", null))
+
+        current.value = sdkSynchronizer
+        coEvery { sdkSynchronizer.validateAddress("u1new") } coAnswers {
+            current.value = null
+            AddressType.Unified
+        }
+        assertEquals(ABContactSaveResult.StorageFailure, save("New", "u1new", null))
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
+
+        current.value = sdkSynchronizer
+        coEvery { sdkSynchronizer.validateAddress("u1new") } returns AddressType.Unified
+        assertEquals(ABContactSaveResult.Saved, save("New", "u1new", null))
+        coVerify(exactly = 1) { addressBookRepository.saveContact("New", "u1new", null, any()) }
+    }
 
     @Test
     fun zashiContactValidationStillValidatesOrdinaryAddresses() =

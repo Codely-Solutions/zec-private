@@ -237,16 +237,19 @@ class AddGenericABContactVM(
             if (isSavingContact.value || !displayedPermit()) return@launch
             val blockchain = selectedBlockchain.value ?: return@launch
             isSavingContact.update { true }
-            val address = contactAddress.value
-            val result =
-                saveABContact(
-                    name = contactName.value,
-                    address = address,
-                    chain = blockchain.takeIf { it != zcashBlockchain }?.chainTicker,
-                    sourceEntryId = sourceEntryId,
-                    displayedPermit = displayedPermit,
-                )
-            refusedGiftCardLink.onSaveResult(address, result)
-            isSavingContact.update { false }
+            try {
+                val address = contactAddress.value
+                val result =
+                    saveABContact(
+                        name = contactName.value,
+                        address = address,
+                        chain = blockchain.takeIf { it != zcashBlockchain }?.chainTicker,
+                        sourceEntryId = sourceEntryId,
+                        displayedPermit = displayedPermit,
+                    )
+                refusedGiftCardLink.onSaveResult(address, result)
+            } finally {
+                isSavingContact.update { false }
+            }
         }
 }

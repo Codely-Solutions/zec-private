@@ -331,24 +331,27 @@ class UpdateGenericABContactVM(
             }
             originalContact.value?.let { original ->
                 isUpdatingContact.update { true }
-                val address = contactAddress.value
-                val chain = if (original.contact.chain.equals(selectedBlockchain.chainTicker, ignoreCase = true)) {
-                    original.contact.chain
-                } else {
-                    selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
+                try {
+                    val address = contactAddress.value
+                    val chain = if (original.contact.chain.equals(selectedBlockchain.chainTicker, ignoreCase = true)) {
+                        original.contact.chain
+                    } else {
+                        selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
+                    }
+                    val result =
+                        updateContact(
+                            contact = original,
+                            name = contactName.value,
+                            address = address,
+                            chain = chain,
+                            sourceEntryId = sourceEntryId,
+                            displayedPermit = displayedPermit,
+                        )
+                    refusedGiftCardLink.onSaveResult(address, result)
+                    if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_saved))
+                } finally {
+                    isUpdatingContact.update { false }
                 }
-                val result =
-                    updateContact(
-                        contact = original,
-                        name = contactName.value,
-                        address = address,
-                        chain = chain,
-                        sourceEntryId = sourceEntryId,
-                        displayedPermit = displayedPermit,
-                    )
-                refusedGiftCardLink.onSaveResult(address, result)
-                if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_saved))
-                isUpdatingContact.update { false }
             }
         }
 
@@ -383,15 +386,18 @@ class UpdateGenericABContactVM(
             if (!displayedPermit() || originalContact.value !== contact) return@launch
             if (isDeletingContact.value || isUpdatingContact.value) return@launch
             isDeletingContact.update { true }
-            val result = deleteContact(contact, sourceEntryId, displayedPermit)
-            if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_deleted))
-            refusedGiftCardLink.storageError.value =
-                if (result == ABContactSaveResult.StorageFailure) {
-                    stringRes(R.string.contact_error_deleteFailed)
-                } else {
-                    null
-                }
-            isDeletingContact.update { false }
+            try {
+                val result = deleteContact(contact, sourceEntryId, displayedPermit)
+                if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_deleted))
+                refusedGiftCardLink.storageError.value =
+                    if (result == ABContactSaveResult.StorageFailure) {
+                        stringRes(R.string.contact_error_deleteFailed)
+                    } else {
+                        null
+                    }
+            } finally {
+                isDeletingContact.update { false }
+            }
         }
 
     private fun onDeleteCancelled() {

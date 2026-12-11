@@ -46,7 +46,13 @@ class ValidateSwapABContactAddressUseCase(
 internal suspend fun SynchronizerProvider.validatedSwapContactAddress(address: String, chain: String): String? {
     val recipient = validateSwapRecipient(address, chain, allowPaymentAmount = false)
     val parsed = recipient.input?.address ?: return null
-    return parsed.takeUnless {
-        chain.equals("zec", ignoreCase = true) && getSynchronizer().validateAddress(it).isNotValid
-    }
+    return if (chain.equals("zec", ignoreCase = true)) validatedNativeContactAddress(parsed) else parsed
+}
+
+internal suspend fun SynchronizerProvider.validatedNativeContactAddress(address: String): String? {
+    val engine = checkNotNull(synchronizer.value) { "Wallet address validation is unavailable" }
+    check(isCurrentEngine(engine)) { "Wallet address validation is unavailable" }
+    val valid = !engine.validateAddress(address).isNotValid
+    check(isCurrentEngine(engine)) { "Wallet address validation changed during the check" }
+    return address.takeIf { valid }
 }

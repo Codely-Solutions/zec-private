@@ -148,7 +148,8 @@ class ContactMutationOwnershipTest {
         val repository = mockk<AddressBookRepository>(relaxed = true)
         val synchronizer = mockk<Synchronizer>()
         private val provider = mockk<SynchronizerProvider> {
-            coEvery { getSynchronizer() } returns this@Fixture.synchronizer
+            every { synchronizer } returns MutableStateFlow(this@Fixture.synchronizer)
+            every { isCurrentEngine(this@Fixture.synchronizer) } returns true
         }
         private val access = ContactMutationAccess(navigation, appAccess, walletWriteAccess)
 

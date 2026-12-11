@@ -162,16 +162,19 @@ class AddZashiABContactVM(
         viewModelScope.launch {
             if (isSavingContact.value || !displayedPermit()) return@launch
             isSavingContact.update { true }
-            val address = contactAddress.value
-            val result =
-                saveContact(
-                    name = contactName.value,
-                    address = address,
-                    chain = null,
-                    sourceEntryId = sourceEntryId,
-                    displayedPermit = displayedPermit,
-                )
-            refusedGiftCardLink.onSaveResult(address, result)
-            isSavingContact.update { false }
+            try {
+                val address = contactAddress.value
+                val result =
+                    saveContact(
+                        name = contactName.value,
+                        address = address,
+                        chain = null,
+                        sourceEntryId = sourceEntryId,
+                        displayedPermit = displayedPermit,
+                    )
+                refusedGiftCardLink.onSaveResult(address, result)
+            } finally {
+                isSavingContact.update { false }
+            }
         }
 }

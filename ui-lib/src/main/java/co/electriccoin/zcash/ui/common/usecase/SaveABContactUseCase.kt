@@ -77,7 +77,7 @@ internal suspend fun submitContact(
         else -> {
             val validation = runCatchingRecoverable {
                 if (draft.chain == null) {
-                    address.takeUnless { synchronizerProvider.getSynchronizer().validateAddress(it).isNotValid }
+                    synchronizerProvider.validatedNativeContactAddress(address)
                 } else {
                     synchronizerProvider.validatedSwapContactAddress(address, draft.chain)
                 }

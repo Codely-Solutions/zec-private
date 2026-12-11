@@ -217,16 +217,19 @@ class AddSwapABContactVM(
                 return@launch
             }
             isSavingContact.update { true }
-            val address = contactAddress.value
-            val result =
-                saveABContact(
-                    name = contactName.value,
-                    address = address,
-                    chain = blockchain.chainTicker,
-                    sourceEntryId = sourceEntryId,
-                    displayedPermit = displayedPermit,
-                )
-            refusedGiftCardLink.onSaveResult(address, result)
-            isSavingContact.update { false }
+            try {
+                val address = contactAddress.value
+                val result =
+                    saveABContact(
+                        name = contactName.value,
+                        address = address,
+                        chain = blockchain.chainTicker,
+                        sourceEntryId = sourceEntryId,
+                        displayedPermit = displayedPermit,
+                    )
+                refusedGiftCardLink.onSaveResult(address, result)
+            } finally {
+                isSavingContact.update { false }
+            }
         }
 }
