@@ -172,12 +172,12 @@ class MaintenanceWatchTest(unittest.TestCase):
             'admit': 'success', 'prepare': 'success', 'unsigned': 'success', 'sign': 'skipped',
         }))
 
-    def test_discovery_dispatch_routes_non_main_away_from_the_main_pending_slot(self):
+    def test_discovery_dispatch_keeps_only_admitted_runs_in_the_serial_queue(self):
         header, jobs = workflow_blocks('sync-upstream.yml')
         self.assertFalse(concurrency_settings(header))
         discovery = workflow_job('sync-upstream.yml', 'discover')
         settings = concurrency_settings(discovery['block'], indent=4)
-        self.assertEqual(settings.get('queue', 'single'), 'single')
+        self.assertEqual(settings.get('queue'), 'max')
         self.assertEqual(settings['cancel-in-progress'], 'false')
         self.assertIn('  schedule:\n', header)
         self.assertIn('    branches: [main]', header)
@@ -185,6 +185,16 @@ class MaintenanceWatchTest(unittest.TestCase):
         self.assertEqual(settings['group'], 'zec-private-sync')
         self.assertIn('uses: ./.github/workflows/sync-upstream-main.yml', jobs['discover'])
         self.assertIn('build', workflow_blocks('sync-upstream-main.yml')[1])
+
+    def test_fixture_dispatch_keeps_accepted_recovery_pending_behind_regular_runs(self):
+        header, _ = workflow_blocks('preserve-hosted-fixture.yml')
+        self.assertFalse(concurrency_settings(header))
+        call = workflow_job('preserve-hosted-fixture.yml', 'run_main')
+        self.assertIn('admit', call['needs'])
+        settings = concurrency_settings(call['block'], indent=4)
+        self.assertEqual(settings['group'], 'preserve-hosted-fixture')
+        self.assertEqual(settings.get('queue'), 'max')
+        self.assertEqual(settings['cancel-in-progress'], 'false')
 
     def test_exact_ref_output_controls_privileged_callers_and_queues(self):
         consumers = (

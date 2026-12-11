@@ -50,7 +50,7 @@ class FaucetResponseTooLarge(ValueError):
 
 
 class ProofWorkDeadline(RuntimeError):
-    """The proof worker exhausted its allotted runtime."""
+    """The proof worker reached its time or search bound without a result."""
 
 
 def require_funding_window(post_by):
@@ -143,7 +143,7 @@ def solve_work(challenge, budget_seconds=180):
         reason={b'PoW deadline':'worker deadline', b'PoW exhausted':'workers exhausted',
                 b'PoW bounds':'worker input rejected', b'Proof verification failed':'proof verification failed'}
         safe=reason.get(result.stderr.strip(),'worker failure')
-        error_type = ProofWorkDeadline if safe == 'worker deadline' else RuntimeError
+        error_type = ProofWorkDeadline if safe in ('worker deadline', 'workers exhausted') else RuntimeError
         raise error_type(f'Bounded faucet work did not complete ({safe}, {context}); no claim')
     proof=json.loads(result.stdout)
     if not re.fullmatch(r'\d{1,15}',str(proof.get('nonce',''))):raise ValueError('Invalid nonce')
@@ -307,7 +307,8 @@ def claim(address,root,port,negative,*,post_by=None,before_post=None):
         client.close()
         challenge_budget = min(600, int(expires-time.time())-30)
         budget_seconds = challenge_budget
-        if budget_seconds<=0:raise ValueError('Challenge expiry leaves no work budget')
+        if budget_seconds <= 0:
+            raise FundingWindowExpired('Challenge expiry leaves no proof time; no claim')
         if post_by is not None:
             remaining = int(post_by - time.monotonic()) - PRE_POST_PREPARATION_SECONDS
             if remaining <= 0:
@@ -316,9 +317,8 @@ def claim(address,root,port,negative,*,post_by=None,before_post=None):
         try:
             proof = solve_work(challenge, budget_seconds=budget_seconds)
         except ProofWorkDeadline as error:
-            if budget_seconds < challenge_budget:
-                raise FundingWindowExpired('Proof exhausted its acceptance time budget; no claim') from error
-            raise
+            limit = 'acceptance' if budget_seconds < challenge_budget else 'challenge'
+            raise FundingWindowExpired(f'Proof ended within the {limit} time budget without a result; no claim') from error
         nonce=proof.get('nonce','')
         if not re.fullmatch(r'\d{1,15}',nonce):raise ValueError('Invalid nonce')
         client=TorHTTPS(FAUCET,port);client.connect();pinned=client.sock
@@ -327,7 +327,8 @@ def claim(address,root,port,negative,*,post_by=None,before_post=None):
             require_funding_window(post_by)
             before_post()
         now=time.time()
-        if now>=expires:raise ValueError('Challenge expired before claim')
+        if now >= expires:
+            raise FundingWindowExpired('Challenge expired before claim; no claim')
         payload=dict(address=address,pow={**{k:challenge[k] for k in ('seed','difficulty','exp','sig')},'nonce':nonce},**{'async':True})
         require_funding_window(post_by)
         state=dict(provider='argon-testnet',status='request-starting',created_at=now,claim_requests=1,
@@ -337,11 +338,11 @@ def claim(address,root,port,negative,*,post_by=None,before_post=None):
         owns_ledger=True
         try:
             require_funding_window(post_by)
+            if time.time() >= expires:
+                raise FundingWindowExpired('Challenge expired while recording the claim ledger; no claim')
         except FundingWindowExpired:
             record_closed_claim_window(ledger, state)
             raise
-        if time.time() >= expires:
-            raise ValueError('Challenge expired while recording the claim ledger; preserve the ledger')
         status,raw=request(client,'POST','/api/claim',payload)
         reply=json.loads(raw)
         if status!=202 or reply.get('ok') is not True or reply.get('pending') is not True:

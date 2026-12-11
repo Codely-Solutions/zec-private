@@ -27,6 +27,7 @@ jobs:
     if: needs.admit.outputs.main == 'true'
     concurrency:
       group: zec-private-sync
+      queue: max
       cancel-in-progress: false
     permissions:
       actions: read

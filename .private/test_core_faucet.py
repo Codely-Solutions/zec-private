@@ -230,6 +230,26 @@ class ClaimTest(unittest.TestCase):
             self.solve.assert_not_called()
             self.assertFalse((Path(root) / 'funding-claim-ledger.json').exists())
 
+    def test_challenge_limited_proof_failure_proves_no_request(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(core_faucet.FundingWindowExpired, 'challenge time budget'):
+                self.run_claim(root, self.replies(), work=core_faucet.ProofWorkDeadline('synthetic worker deadline'))
+            self.assertEqual(self.solve.call_args.kwargs['budget_seconds'], 600)
+            self.assertEqual([method for method, _, _ in self.calls], ['GET', 'GET'])
+            self.assertFalse((Path(root) / 'funding-claim-ledger.json').exists())
+
+    def test_challenge_expiry_during_ledger_write_records_no_request(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(core_faucet.FundingWindowExpired, 'recording the claim ledger'):
+                self.run_claim(root, self.replies(), clock=[100, 100, 999, 1000])
+            self.assertEqual([method for method, _, _ in self.calls], ['GET', 'GET'])
+            ledger = Path(root) / 'funding-claim-ledger.json'
+            proof = json.loads(ledger.read_text())
+            self.assertEqual((proof['status'], proof['claim_requests']), ('closed-before-post', 0))
+            with patch('core_faucet.TorHTTPS') as client, self.assertRaisesRegex(RuntimeError, 'already attempted'):
+                core_faucet.claim(self.address, root, 12345, True)
+            client.assert_not_called()
+
     def test_deadline_crossed_during_ledger_write_leaves_it_protected(self):
         with tempfile.TemporaryDirectory() as root, \
                 patch('core_faucet.time.monotonic', side_effect=[100, 100, 250, 599, 600, 601]):
@@ -318,10 +338,10 @@ class ClaimTest(unittest.TestCase):
                 self.assertFalse((Path(root)/'funding-claim-ledger.json').exists())
 
     def test_challenge_can_expire_before_work_or_before_post(self):
-        for clock, error, work_runs in (((100,971),'no work budget',False),
+        for clock, error, work_runs in (((100,971),'no proof time',False),
                                         ((100,100,1000),'expired before claim',True)):
             with tempfile.TemporaryDirectory() as root,self.subTest(error=error):
-                with self.assertRaisesRegex(ValueError,error):
+                with self.assertRaisesRegex(core_faucet.FundingWindowExpired,error):
                     self.run_claim(root,self.replies(),clock=iter(clock))
                 self.assertEqual(self.solve.called,work_runs)
                 self.assertEqual([method for method,_,_ in self.calls],['GET','GET'])
@@ -388,8 +408,10 @@ class WorkTest(unittest.TestCase):
                               (subprocess.TimeoutExpired('node',620,stderr=b'a'*32),'worker process timeout')):
             with self.subTest(reason=reason),patch('core_faucet.node_executable',return_value='node'), \
                     patch('core_faucet.subprocess.run',side_effect=[result]):
-                with self.assertRaises(RuntimeError) as error:
+                error_type = RuntimeError if reason == 'worker failure' else core_faucet.ProofWorkDeadline
+                with self.assertRaises(error_type) as error:
                     core_faucet.solve_work(self.challenge,budget_seconds=600)
+                self.assertIs(type(error.exception), error_type)
                 self.assertEqual(str(error.exception),
                                  f'Bounded faucet work did not complete ({reason}, difficulty=14, budget_seconds=600); no claim')
 
