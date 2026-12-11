@@ -158,7 +158,8 @@ class RequestVM(
                                 }
                             )
                         } ?: rate
-                    val zecAmount = amount.validZecAmount(resolveExchangeRateValue(rate))
+                    val conversion = resolveExchangeRateValue(rate)
+                    val zecAmount = amount.validZecAmount(conversion)
                     RequestState.Amount(
                         request = draft,
                         exchangeRateState = boundRate,
@@ -172,6 +173,7 @@ class RequestVM(
                             }
                         },
                         onBack = { onBack(currentStep, ownsStep) },
+                        onStartZecAmount = unavailableRateAction(amount, conversion, permitsEdit),
                     ) {
                         if (permitsEdit()) {
                             onNextClick(recipient, zip321BuildUriUseCase, amount, zecAmount)
@@ -513,6 +515,19 @@ class RequestVM(
         }
 
         step.value = Step(RequestStage.QR_CODE, recipient)
+    }
+
+    private fun unavailableRateAction(
+        amount: AmountState,
+        conversion: FiatCurrencyConversion?,
+        permitsEdit: () -> Boolean,
+    ): (() -> Unit)? {
+        if (amount.currency != RequestCurrency.FIAT || conversion != null) return null
+        return {
+            if (permitsEdit() && request.value.amountState === amount && currentConversion(amount) == null) {
+                request.update { it.copy(amountState = AmountState(defaultAmount, RequestCurrency.ZEC, null)) }
+            }
+        }
     }
 
     private fun onSwitch(

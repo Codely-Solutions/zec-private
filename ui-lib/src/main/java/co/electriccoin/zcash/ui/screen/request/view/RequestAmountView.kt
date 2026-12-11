@@ -140,6 +140,11 @@ private fun RequestAmountWithMainFiatView(
 
         if (state.conversion == null) {
             RequestRateUnavailable(state.exchangeRateState)
+            state.onStartZecAmount?.let { startZecAmount ->
+                TextButton(onClick = startZecAmount) {
+                    Text(stringResource(R.string.request_start_new_zec_amount))
+                }
+            }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val zecText =

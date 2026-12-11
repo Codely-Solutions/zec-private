@@ -27,6 +27,7 @@ internal sealed class RequestState {
         val onAmount: (OnAmount) -> Unit,
         val onSwitch: (RequestCurrency) -> Unit,
         override val onBack: () -> Unit,
+        val onStartZecAmount: (() -> Unit)? = null,
         val onDone: () -> Unit,
     ) : Prepared(onBack) {
         val conversion: FiatCurrencyConversion?

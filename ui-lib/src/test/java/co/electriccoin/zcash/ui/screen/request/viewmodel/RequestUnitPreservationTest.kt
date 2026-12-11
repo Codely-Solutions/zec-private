@@ -39,6 +39,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -263,6 +265,31 @@ class RequestUnitPreservationTest {
             amount(vm).onSwitch(RequestCurrency.FIAT)
             assertEquals(FiatCurrency.USD, amount(vm).request.amountState.fiatCurrency)
             assertTrue(amount(vm).canContinue)
+        }
+    }
+
+    @Test
+    fun anExplicitZecActionClearsOnlyTheUnavailableFiatDraft() = runTest {
+        fixture(ReceiveAddressType.Transparent) { vm, rate, builder ->
+            enterFiat(vm)
+            rate.value = ExchangeRateState.OptedOut
+            val original = assertNotNull(amount(vm).onStartZecAmount)
+            rate.value = data(100.0)
+            original()
+            assertEquals("25", amount(vm).request.amountState.amount)
+            assertNull(amount(vm).onStartZecAmount)
+
+            rate.value = ExchangeRateState.OptedOut
+            assertNotNull(amount(vm).onStartZecAmount).invoke()
+            assertEquals(RequestCurrency.ZEC, amount(vm).request.amountState.currency)
+            assertFalse(amount(vm).canContinue)
+            amount(vm).onDone()
+            verify(exactly = 0) { builder.invoke(any(), any(), any()) }
+
+            amount(vm).onAmount(OnAmount.Number(2))
+            amount(vm).onDone()
+            assertIs<RequestState.QrCode>(vm.state.value)
+            verify(exactly = 1) { builder.invoke(any(), match { it.compareTo(BigDecimal("2")) == 0 }, "") }
         }
     }
 
