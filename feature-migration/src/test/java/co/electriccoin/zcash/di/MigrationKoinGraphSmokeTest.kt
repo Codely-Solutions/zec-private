@@ -62,7 +62,6 @@ import co.electriccoin.zcash.ui.common.usecase.GetMigrationPrivacyOrReviewDestin
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
-import co.electriccoin.zcash.ui.common.usecase.LockOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.ScheduleNextMigrationWindowUseCase
 import co.electriccoin.zcash.ui.common.usecase.SubmitProposalUseCase
 import co.electriccoin.zcash.ui.common.usecase.ViewTransactionDetailAfterSuccessfulProposalUseCase
@@ -166,7 +165,6 @@ class MigrationKoinGraphSmokeTest {
                 factory { mockk<GetOrchardBalanceUseCase>(relaxed = true) }
                 factory { mockk<GetIronwoodBalanceUseCase>(relaxed = true) }
                 factory { mockk<GetBalancePoolsUseCase>(relaxed = true) }
-                factory { mockk<LockOrchardBalanceUseCase>(relaxed = true) }
                 factory { mockk<FinalizeMigrationScheduleUseCase>(relaxed = true) }
                 factory { mockk<ScheduleNextMigrationWindowUseCase>(relaxed = true) }
                 factory { mockk<ViewTransactionDetailAfterSuccessfulProposalUseCase>(relaxed = true) }

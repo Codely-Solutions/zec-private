@@ -123,7 +123,7 @@ class ResetZashiUseCase(
             if (stage != ResetStage.CLEAR_PREFERENCES) migrationAppHooks.cancelMigrationWork()
             giftCardRepository.quiesceForWalletReset()
             walletTransport.drainForReset()
-            deleteSharedQRImages.deleteViewingKeyImages()
+            deleteSharedQRImages.deleteWalletImages()
             deleteLegacySharedExports()
             if (stage == ResetStage.DELETE_LOCAL_FILES || (stage == null && !keepFiles)) {
                 addressBookRepository.delete()

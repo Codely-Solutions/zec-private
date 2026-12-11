@@ -11,6 +11,7 @@ import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.AccountOperationUnsupportedException
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.MutableLce
@@ -22,6 +23,7 @@ import co.electriccoin.zcash.ui.common.model.migration.MIGRATION_DUST_THRESHOLD_
 import co.electriccoin.zcash.ui.common.model.migration.MIGRATION_RESIDUAL_MIN_ZATOSHI
 import co.electriccoin.zcash.ui.common.model.migration.formatMigrationDuration
 import co.electriccoin.zcash.ui.common.provider.HasSeenMigrationCompleteStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetIronwoodBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetMigrationSnapshotUseCase
@@ -35,6 +37,7 @@ import co.electriccoin.zcash.ui.common.usecase.GetOrchardBalanceUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetOrchardMigrationSdkUseCase
 import co.electriccoin.zcash.ui.common.usecase.GetSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.usecase.LockOrchardBalanceUseCase
+import co.electriccoin.zcash.ui.common.usecase.lockFixture
 import co.electriccoin.zcash.ui.common.usecase.migrationMessageFor
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.common.model.migration.MigrationMode
@@ -319,21 +322,20 @@ class MigrationCompleteVMTest {
     fun changedResidueRefreshesTheDisplayedAmountBeforeAnyNativeLockOrSweep() = runTest {
         val entry = "migration-complete"
         val router = FakeNavigationRouter(entry)
+        val account = mockk<ZodlAccount>(relaxed = true) { every { isSpendable } returns true }
+        val writes = WalletWriteAccess()
         val orchardBalance = MutableStateFlow(500_000L)
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
         val heldLookup = CompletableDeferred<OrchardMigrationSdk>()
-        val resolveSdk = mockk<GetOrchardMigrationSdkUseCase> {
-            coEvery { this@mockk(any<String>()) } coAnswers { heldLookup.await() }
-        }
         val vm = vm(
-            account = mockk<ZodlAccount>(relaxed = true) { every { isSpendable } returns true },
+            account = account,
             orchardBalanceZatoshi = orchardBalance.value,
             orchardBalance = orchardBalance,
             router = router,
             args = MigrationCompleteArgs(isResidueOnly = true),
             sourceEntryId = entry,
-            getOrchardMigrationSdk = resolveSdk,
-            lockOrchardBalance = LockOrchardBalanceUseCase(resolveSdk),
+            walletWrites = writes,
+            lockOrchardBalance = lockFixture(account, writes) { heldLookup.await() },
         )
         backgroundScope.launch { vm.state.collect {} }
         advanceUntilIdle()
@@ -356,12 +358,42 @@ class MigrationCompleteVMTest {
     }
 
     @Test
+    fun returningToTheSameEntryDoesNotAuthorizeALockFromItsPreviousVisit() = runTest {
+        val entry = "migration-complete"
+        val router = FakeNavigationRouter(entry)
+        val account = mockk<ZodlAccount>(relaxed = true) { every { isSpendable } returns true }
+        val writes = WalletWriteAccess()
+        val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
+        val accessingSdk = CompletableDeferred<Unit>()
+        val heldLookup = CompletableDeferred<OrchardMigrationSdk>()
+        val vm = vm(
+            account = account,
+            orchardBalanceZatoshi = 500_000L,
+            router = router,
+            args = MigrationCompleteArgs(isResidueOnly = true),
+            sourceEntryId = entry,
+            walletWrites = writes,
+            lockOrchardBalance = lockFixture(account, writes) {
+                accessingSdk.complete(Unit)
+                heldLookup.await()
+            },
+        )
+        backgroundScope.launch { vm.state.collect {} }
+        advanceUntilIdle()
+        assertNotNull(vm.state.value.content).onLockBalance()
+        accessingSdk.await()
+        router.activeEntry.value = ActiveNavigationEntry("another-screen", null)
+        router.activeEntry.value = ActiveNavigationEntry(entry, null, foregroundActivation = 1)
+        heldLookup.complete(sdk)
+        advanceUntilIdle()
+        coVerify(exactly = 0) { sdk.lockRemainingOrchardBalance() }
+    }
+
+    @Test
     fun aCompletedLockRequestLeavesLaterSpendableResidueActionable() = runTest {
         val orchardBalance = MutableStateFlow(500_000L)
         val sdk = mockk<OrchardMigrationSdk>(relaxed = true)
-        val resolveSdk = mockk<GetOrchardMigrationSdkUseCase> {
-            coEvery { this@mockk(any<String>()) } returns sdk
-        }
+        val writes = WalletWriteAccess()
         val account = mockk<ZodlAccount>(relaxed = true) { every { isSpendable } returns true }
         val router = FakeNavigationRouter()
         val complete = vm(
@@ -370,8 +402,8 @@ class MigrationCompleteVMTest {
             orchardBalance = orchardBalance,
             router = router,
             args = MigrationCompleteArgs(isResidueOnly = true),
-            getOrchardMigrationSdk = resolveSdk,
-            lockOrchardBalance = LockOrchardBalanceUseCase(resolveSdk),
+            walletWrites = writes,
+            lockOrchardBalance = lockFixture(account, writes) { sdk },
         )
         backgroundScope.launch { complete.state.collect {} }
         advanceUntilIdle()
@@ -528,7 +560,7 @@ class MigrationCompleteVMTest {
 
     @Test
     fun ledgerCompletionKeepsLocalLockWithoutOfferingAnUnsupportedSweep() = runTest {
-        val lock = mockk<LockOrchardBalanceUseCase> { coEvery { this@mockk(any(), any()) } returns true }
+        val lock = mockk<LockOrchardBalanceUseCase> { coEvery { this@mockk(any(), any(), any(), any()) } returns true }
         val vm = vm(
             account = mockk<LedgerAccount>(relaxed = true) { every { isSpendable } returns true },
             orchardBalanceZatoshi = 500_000L,
@@ -542,7 +574,7 @@ class MigrationCompleteVMTest {
         assertFalse(state.canMigrateResidue)
         state.onLockBalance()
         advanceUntilIdle()
-        coVerify(exactly = 1) { lock(any(), any()) }
+        coVerify(exactly = 1) { lock(any(), any(), any(), any()) }
     }
 
     @Test
@@ -632,6 +664,7 @@ class MigrationCompleteVMTest {
         sourceEntryId: String? = null,
         orchardBalance: MutableStateFlow<Long> = MutableStateFlow(orchardBalanceZatoshi),
         lockOrchardBalance: LockOrchardBalanceUseCase = mockk(relaxed = true),
+        walletWrites: WalletWriteAccess = WalletWriteAccess(),
     ) = MigrationCompleteVM(
         args = args,
         getOrchardBalance =
@@ -653,6 +686,8 @@ class MigrationCompleteVMTest {
         getOrchardMigrationSdk = getOrchardMigrationSdk,
         getMigrationSnapshot = getMigrationSnapshot,
         lockOrchardBalance = lockOrchardBalance,
+        walletWrites = walletWrites,
+        appAccess = mockk<AppAccessSession> { every { captureCurrentGrant() } returns { true } },
         sourceEntryId = sourceEntryId,
     )
 

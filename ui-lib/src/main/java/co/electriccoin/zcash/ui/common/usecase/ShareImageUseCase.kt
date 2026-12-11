@@ -27,15 +27,18 @@ class ShareImageUseCase(
         DeleteDiagnosticExportWorker.scheduleQr(context, it).result.get()
     }
 
+    internal fun captureWalletToken(): Long = walletWriteAccess.token()
+
     suspend operator fun invoke(
         shareImageBitmap: Bitmap,
         shareText: String? = null,
         sharePickerText: String,
         filePrefix: String = "",
         fileSuffix: String = "",
-        isAllowed: () -> Boolean = { true }
-    ): Boolean {
-        val share: suspend () -> Boolean = {
+        isAllowed: () -> Boolean = { true },
+        walletToken: Long = captureWalletToken(),
+    ): Boolean =
+        walletWriteAccess.write(walletToken) {
             shareData(
                 shareImageBitmap = shareImageBitmap,
                 versionInfo = versionInfoProvider(),
@@ -43,15 +46,9 @@ class ShareImageUseCase(
                 fileSuffix = fileSuffix,
                 shareText = shareText,
                 sharePickerText = sharePickerText,
-                isAllowed = isAllowed,
+                isAllowed = { walletWriteAccess.permits(walletToken) && isAllowed() },
             )
-        }
-        return if (filePrefix.startsWith(VK_QR_FILENAME_PREFIX)) {
-            walletWriteAccess.write(walletWriteAccess.token(), share) == true
-        } else {
-            share()
-        }
-    }
+        } == true
 
     private suspend fun shareData(
         shareImageBitmap: Bitmap,

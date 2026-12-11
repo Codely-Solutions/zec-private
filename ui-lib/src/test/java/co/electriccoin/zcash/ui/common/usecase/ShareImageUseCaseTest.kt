@@ -12,13 +12,17 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Rule
@@ -103,6 +107,83 @@ class ShareImageUseCaseTest {
         assertEquals(listOf(first), stagedFiles().toList())
         assertEquals(bytes, first.readBytes().toList())
         verify(exactly = 1) { context.startActivity(intent) }
+    }
+
+    @Test
+    fun resetRemovesCurrentWalletQrExportsAndStartupKeepsTheirSharingWindow() = runTest {
+        val directory = cache().apply { mkdir() }
+        val legacy = directory.resolve("zcash_address_qr_123.png").apply { writeText("legacy") }
+        val current = listOf(
+            "zcash_address_qr_handoff-123.png",
+            "zip_321_request_qr_handoff-456.png",
+            "swap_deposit_address_handoff-789.png",
+            "zodl_viewing_key_qr_handoff-123.png",
+        ).map { name -> directory.resolve(name).apply { writeText("current") } }
+        val unrelated = createUnrelatedFile()
+
+        DeleteLegacySharedExportsUseCase(context).onStartup()
+        assertFalse(legacy.exists())
+        assertTrue(current.all(File::exists))
+
+        DeleteSharedQRImagesUseCase(context).deleteWalletImages()
+        assertTrue(current.none(File::exists))
+        assertTrue(unrelated.exists())
+    }
+
+    @Test
+    fun aDepositImagePreparedBeforeResetCannotBeStagedInTheNewWallet() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val original = share.captureWalletToken()
+        val image = bitmap()
+        writeAccess.beginReset()
+        writeAccess.finishReset()
+        writeAccess.replaceWallet {}
+
+        assertFalse(share(
+            image,
+            sharePickerText = "Synthetic share",
+            filePrefix = "swap_deposit_address_",
+            fileSuffix = ".png",
+            walletToken = original,
+        ))
+        verify(exactly = 0) { image.compress(any(), any(), any()) }
+        verify(exactly = 0) { context.startActivity(any()) }
+    }
+
+    @Test
+    fun resetDrainsAStagedDepositImageAndPreventsItsChooser() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val staged = CompletableDeferred<Unit>()
+        val resumeStaging = CompletableDeferred<Unit>()
+        share.scheduleCleanup = {
+            staged.complete(Unit)
+            runBlocking { resumeStaging.await() }
+        }
+        val sharing = async {
+            share(
+                bitmap(),
+                sharePickerText = "Synthetic share",
+                filePrefix = "swap_deposit_address_",
+                fileSuffix = ".png",
+            )
+        }
+        staged.await()
+        val reset = async {
+            writeAccess.beginReset()
+            DeleteSharedQRImagesUseCase(context).deleteWalletImages()
+            writeAccess.finishReset()
+        }
+        try {
+            runCurrent()
+            assertFalse(reset.isCompleted)
+        } finally {
+            resumeStaging.complete(Unit)
+        }
+
+        assertFalse(sharing.await())
+        reset.await()
+        assertTrue(cache().listFiles().orEmpty().isEmpty())
+        verify(exactly = 0) { context.startActivity(any()) }
     }
 
     @Test

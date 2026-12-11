@@ -74,7 +74,7 @@ class MigrationSendingVM(
     private val failure = MutableStateFlow<SendFailure?>(null)
     private val authorization = sourceEntryId?.let { sendAuthorization.take(args) }
     private val authorizationChanges = authorization?.changes ?: flowOf(Unit)
-    private var enteredNative = false
+    private var awaitingNativeOutcome = false
     private val canOperate: (() -> Boolean)? =
         if (sourceEntryId == null) ({ true }) else authorization?.permits
 
@@ -116,7 +116,7 @@ class MigrationSendingVM(
             combine(authorizationChanges, navigationRouter.activeEntry, sendLce.state) { _, _, current ->
                 current.error
             }.collect { error ->
-                if (error != null && !enteredNative && !error.isCurrent()) {
+                if (error != null && !awaitingNativeOutcome && !error.isCurrent()) {
                     failure.value = SendFailure.AuthorizationLost
                     error.dismiss()
                 }
@@ -167,10 +167,10 @@ class MigrationSendingVM(
                 isLoading = send.loading,
                 error = send.error?.let { error ->
                     when {
+                        awaitingNativeOutcome -> unknownSubmissionState { returnToProgress(entry) }
                         error.isCurrent() -> errorStateMapper.mapToState(
                             error.withPresentationOwner { ownsAction(entry) }
                         )
-                        enteredNative -> unknownSubmissionState { returnToProgress(entry) }
                         else -> null
                     }
                 },
@@ -178,13 +178,13 @@ class MigrationSendingVM(
         }.stateIn(this)
 
     private fun send() = sendLce.execute(permitsRetry = { canOperate?.invoke() == true }) {
-        enteredNative = false
+        awaitingNativeOutcome = false
         sendOnce()
     }
 
     fun onBack(entry: ActiveNavigationEntry? = navigationRouter.activeEntry.value) = sendLce.guardLoading {
         if (!ownsAction(entry)) return@guardLoading
-        if (failure.value == SendFailure.AuthorizationLost || canOperate?.invoke() != true) {
+        if (awaitingNativeOutcome || failure.value == SendFailure.AuthorizationLost || canOperate?.invoke() != true) {
             returnToProgress(entry)
         } else {
             navigationRouter.stageResultFrom(sourceEntryId, { ownsAction(entry) }) { NavigationCommand.Back }
@@ -214,7 +214,7 @@ class MigrationSendingVM(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (enteredNative || permits()) throw e
+            if (awaitingNativeOutcome || permits()) throw e
             null
         }
         showOutcome(submission, permits)
@@ -302,12 +302,10 @@ class MigrationSendingVM(
                     MigrationDriveOnce.withActiveBroadcast(args.accountKeyId) {
                         executeReviewedBroadcast(currentSdk, target, useTor) {
                             caller.ensureActive()
-                            enteredNative = true
                         }
                     }
                 }
                 submitted?.outcome?.also { result ->
-                    if (result !is TransferAttemptOutcome.Executed) enteredNative = false
                     allMined = submitted.allMined
                     reviewedTransferConfirmed = submitted.reviewedTransferConfirmed
                     outcome = result
@@ -336,9 +334,11 @@ class MigrationSendingVM(
             if (quiet && canEnterSend()) {
                 beforeNativeEntry()
                 entered = true
+                awaitingNativeOutcome = true
                 val result = sdk.executeNextPendingTransfer(
                     NetworkPrivacyOptions(useTor = useTor), useEstimatedTip = true,
                 )
+                awaitingNativeOutcome = false
                 if (result !is TransferAttemptOutcome.Executed && recovery != null) {
                     migrationDriveOnce.restoreRecoveryIfUnsubmitted(args.accountKeyId, recovery, previous)
                 }

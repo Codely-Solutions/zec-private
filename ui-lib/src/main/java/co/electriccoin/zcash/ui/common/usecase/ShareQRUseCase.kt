@@ -19,7 +19,6 @@ class ShareQRUseCase(
     private val shareImageBitmap: ShareImageUseCase,
     private val context: Context
 ) {
-    @Suppress("MagicNumber")
     suspend operator fun invoke(
         qrData: String,
         shareText: StringResource,
@@ -27,7 +26,23 @@ class ShareQRUseCase(
         filenamePrefix: String,
         @DrawableRes centerIcon: Int? = null,
         isAllowed: () -> Boolean = { true }
-    ) = withContext(Dispatchers.Default) {
+    ): Boolean {
+        val walletToken = shareImageBitmap.captureWalletToken()
+        return withContext(Dispatchers.Default) {
+            shareImageBitmap(
+                shareImageBitmap = createBitmap(qrData, centerIcon),
+                filePrefix = filenamePrefix,
+                fileSuffix = ".png",
+                shareText = shareText.getString(context),
+                sharePickerText = sharePickerText.getString(context),
+                isAllowed = isAllowed,
+                walletToken = walletToken,
+            )
+        }
+    }
+
+    @Suppress("MagicNumber")
+    private fun createBitmap(qrData: String, @DrawableRes centerIcon: Int?): Bitmap {
         val qrCodePixelArray = JvmQrCodeGenerator.generate(data = qrData, sizePixels = QR_SIZE_PX)
         val bitmap =
             AndroidQrCodeImageGenerator
@@ -56,17 +71,7 @@ class ShareQRUseCase(
             }
         }
 
-        shareImageBitmap(
-            shareImageBitmap =
-                bitmap.let {
-                    if (centerIcon != null) it.copy(Bitmap.Config.ARGB_8888, false) else it
-                },
-            filePrefix = filenamePrefix,
-            fileSuffix = ".png",
-            shareText = shareText.getString(context),
-            sharePickerText = sharePickerText.getString(context),
-            isAllowed = isAllowed,
-        )
+        return if (centerIcon != null) bitmap.copy(Bitmap.Config.ARGB_8888, false) else bitmap
     }
 
     private fun createLightThemeContext(): Context {

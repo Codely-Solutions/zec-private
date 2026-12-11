@@ -26,7 +26,9 @@ import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.provider.IsMigrationTorEnabledStorageProvider
 import co.electriccoin.zcash.ui.common.model.migration.MigrationBroadcastRecovery
+import co.electriccoin.zcash.ui.common.model.migration.MigrationRecoveryTransfer
 import co.electriccoin.zcash.ui.common.provider.PendingMigrationTorFailureStorageProvider
+import co.electriccoin.zcash.ui.common.provider.migrationRecoveryStorage
 import co.electriccoin.zcash.ui.common.repository.MigrationSendAuthorization
 import co.electriccoin.zcash.ui.common.usecase.ErrorMapperUseCase
 import co.electriccoin.zcash.ui.common.usecase.SendEmailUseCase
@@ -37,6 +39,7 @@ import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.screen.migration.progress.MigrationProgressArgs
 import co.electriccoin.zcash.ui.screen.migration.success.MigrationSuccessArgs
 import co.electriccoin.zcash.ui.screen.migration.torfailure.MigrationTorFailureArgs
+import co.electriccoin.zcash.work.MigrationBroadcastJournal
 import co.electriccoin.zcash.work.MigrationDriveOnce
 import co.electriccoin.zcash.work.MigrationScheduler
 import co.electriccoin.zcash.work.REARM_FLOOR
@@ -89,15 +92,13 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
 
             advanceUntilIdle()
 
-            val sheet =
-                vm.state.value.content
-                    ?.failureSheet
+            val sheet = assertNotNull(vm.state.value.content?.failureSheet)
             collectJob.cancel()
             assertEquals(
                 DesignR.string.migrationFailureMessage_invalidNote,
-                (sheet?.message as? StringResource.ByResource)?.resource,
+                assertIs<StringResource.ByResource>(sheet.message).resource,
             )
-            assertTrue(sheet != null)
+            assertNotNull(sheet.onRetry)
         }
 
     @Test
@@ -654,19 +655,22 @@ class MigrationSendingVMTest : MigrationSendingFixture() {
 @OptIn(ExperimentalCoroutinesApi::class)
 class MigrationSendingRecoveryTest : MigrationSendingFixture() {
     @Test
-    fun coveringSendingRetiresOldRetryDismissalAndSupportWithoutDiscardingTheError() = runTest {
-        val sdk = mockk<OrchardMigrationSdk> {
-            coEvery { executeNextPendingTransfer(any(), any()) } throws IOException("Fixture native failure")
-        }
+    fun coveringSendingRetiresOldPreparationErrorActionsWithoutDiscardingTheError() = runTest {
+        val sdk = mockk<OrchardMigrationSdk>()
         val router = FakeNavigationRouter().apply {
             activeEntry.value = ActiveNavigationEntry("send", "MigrationSending", foregroundActivation = 1)
         }
         val sendEmail = mockk<SendEmailUseCase>(relaxed = true)
+        var lookups = 0
         val authorization = MigrationSendAuthorization()
         val args = authorization.issue(MigrationSendingArgs("fixture-owner")) { true }
         val vm = vm(
             sdk, router, args = args, sourceEntryId = "send", sendAuthorization = authorization,
             errorStateMapper = ErrorMapperUseCase(sendEmail, mockk(), mockk(relaxed = true)),
+            lookupSdk = {
+                lookups++
+                throw IOException("Synthetic preparation failure")
+            },
         )
         val collectJob = launch { vm.state.collect {} }
         advanceUntilIdle()
@@ -683,7 +687,8 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
         old.onBack()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
+        assertEquals(1, lookups)
+        coVerify(exactly = 0) { sdk.executeNextPendingTransfer(any(), any()) }
         verify { sendEmail wasNot Called }
         val reopened = assertIs<LceError.BottomSheet>(vm.state.value.error).state
         reopened.onBack()
@@ -693,38 +698,78 @@ class MigrationSendingRecoveryTest : MigrationSendingFixture() {
     }
 
     @Test
-    fun aStaleDismissalDoesNotHideAnEnteredSubmissionOutcomeAfterRelock() = runTest {
-        val changes = MutableSharedFlow<Unit>(replay = 1).apply { tryEmit(Unit) }
-        var permitted = true
-        val sdk = mockk<OrchardMigrationSdk> {
-            coEvery { executeNextPendingTransfer(any(), any()) } throws IOException("Synthetic native failure")
+    fun anAmbiguousReviewedSubmissionOffersProgressWhileTheGrantIsActive() = runTest {
+        val (ownerArgs, accounts) = recoveryOwner()
+        val args = ownerArgs.copy(retryAnchorBoundaryHeight = 90L)
+        val sdk = recoverySdk(nextTransferId = args.retryTransferId)
+        val states = assertNotNull(sdk.getMigrationTransferStates())
+        val row = states.transfers.single().copy(anchorBoundaryHeight = args.retryAnchorBoundaryHeight)
+        coEvery { sdk.getMigrationTransferStates() } returns MigrationTransferStates(listOf(row), states.tipHeight)
+        val expected = MigrationBroadcastRecovery(
+            transfer = MigrationRecoveryTransfer(args.retryTransferId, args.retryScheduledHeight, isCrossing = true),
+            id = MigrationBroadcastRecovery.legacy.id,
+            submissionUncertain = true,
+        )
+        val storage = migrationRecoveryStorage()
+        storage.writeRecovery(args.accountKeyId, MigrationBroadcastRecovery.legacy)
+        val journal = MigrationBroadcastJournal(storage)
+        val drive = mockk<MigrationDriveOnce> {
+            every { permitsForeground(args.accountKeyId) } returns true
+            coEvery { withExclusiveAccess<Any?>(args.accountKeyId, any()) } coAnswers {
+                secondArg<suspend () -> Any?>().invoke()
+            }
+            coEvery { readMigrationDecision(sdk, args.accountKeyId, any(), any()) } coAnswers { sdk.nextStep() }
+            coEvery { mayBroadcastCrossing(sdk) } returns true
+            coEvery { armBroadcastRecovery(args.accountKeyId, row, MigrationBroadcastRecovery.legacy) } coAnswers {
+                journal.arm(args.accountKeyId, row, MigrationBroadcastRecovery.legacy)
+            }
+        }
+        coEvery { sdk.executeNextPendingTransfer(any(), any()) } coAnswers {
+            assertEquals(expected, storage.readRecovery(args.accountKeyId))
+            throw IOException("Synthetic submission with no SDK outcome")
         }
         val router = FakeNavigationRouter().apply {
-            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending")
+            activeEntry.value = ActiveNavigationEntry("send", "MigrationSending", foregroundActivation = 1)
         }
         val authorization = MigrationSendAuthorization()
-        val args = authorization.issue(MigrationSendingArgs("fixture-owner"), changes = changes) { permitted }
+        val reviewed = authorization.issue(args, MigrationBroadcastRecovery.legacy) { true }
+        val mapper = mockk<ErrorMapperUseCase>(relaxed = true)
         val vm = vm(
-            sdk, router, args = args, sourceEntryId = "send", sendAuthorization = authorization,
-            errorStateMapper = ErrorMapperUseCase(mockk(), mockk(), mockk(relaxed = true)),
+            sdk, router, args = reviewed, accounts = accounts, sourceEntryId = "send",
+            sendAuthorization = authorization, pendingMigrationTorFailureStorageProvider = storage,
+            migrationDriveOnce = drive, errorStateMapper = mapper,
         )
         val collectJob = launch { vm.state.collect {} }
         advanceUntilIdle()
+
         val original = assertIs<LceError.BottomSheet>(vm.state.value.error).state
-        assertNotNull(original.secondaryAction)
+        assertEquals(
+            DesignR.string.migrationSending_statusUnknownTitle,
+            assertIs<StringResource.ByResource>(original.title).resource,
+        )
+        assertEquals(
+            DesignR.string.migration_common_progressTitle,
+            assertIs<StringResource.ByResource>(original.primaryAction.text).resource,
+        )
+        assertNull(original.secondaryAction)
+        assertNull(vm.state.value.content?.failureSheet)
+        verify { mapper wasNot Called }
 
-        permitted = false
+        router.activeEntry.value = ActiveNavigationEntry("other", null, foregroundActivation = 2)
         original.onBack()
-        changes.emit(Unit)
+        router.activeEntry.value = ActiveNavigationEntry("send", "MigrationSending", foregroundActivation = 3)
         advanceUntilIdle()
+        original.primaryAction.onClick()
+        assertTrue(router.stagedResults.isEmpty())
 
-        val retained = assertIs<LceError.BottomSheet>(vm.state.value.error).state
-        assertNull(retained.secondaryAction)
-        retained.primaryAction.onClick()
+        assertIs<LceError.BottomSheet>(vm.state.value.error).state.primaryAction.onClick()
+        val navigation = router.stagedResults.single()
+        assertEquals("send", navigation.sourceEntryId)
         assertEquals(
             NavigationCommand.ReplaceAll(listOf(MigrationProgressArgs(args.accountKeyId))),
-            router.stagedResults.single().buildCommand(),
+            navigation.buildCommand(),
         )
+        assertEquals(expected, storage.readRecovery(args.accountKeyId))
         coVerify(exactly = 1) { sdk.executeNextPendingTransfer(any(), any()) }
         collectJob.cancel()
     }
