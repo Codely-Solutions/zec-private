@@ -195,6 +195,27 @@ class SwapSupportVMTest {
     }
 
     @Test
+    fun aRetainedQuoteShareCannotUseALaterVisitToTheSameScreen() = runTest {
+        val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("support", null))
+        withQuoteSupport(entry) {
+            val retained = assertNotNull(vm.state.value?.shareQuoteButton).onClick
+            entry.value = ActiveNavigationEntry("covering-screen", null, foregroundActivation = 1)
+            runCurrent()
+            entry.value = ActiveNavigationEntry("support", null, foregroundActivation = 2)
+            runCurrent()
+
+            retained()
+            runCurrent()
+            assertNull(nextChooser())
+            coVerify(exactly = 0) { metadata.reloadSwapMetadata(any()) }
+
+            assertNotNull(vm.state.value?.shareQuoteButton).onClick()
+            runCurrent()
+            assertEquals(Intent.ACTION_CHOOSER, assertNotNull(nextChooser()).action)
+        }
+    }
+
+    @Test
     fun relockDuringEitherMetadataReadDiscardsThePendingShare() = runTest {
         for (pauseDuringReload in listOf(true, false)) {
             withQuoteSupport {
@@ -372,7 +393,10 @@ class SwapSupportVMTest {
         }
     }
 
-    private fun TestScope.withQuoteSupport(test: QuoteSupportFixture.() -> Unit) {
+    private fun TestScope.withQuoteSupport(
+        entry: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(ActiveNavigationEntry("support", null)),
+        test: QuoteSupportFixture.() -> Unit,
+    ) {
         val application = RuntimeEnvironment.getApplication()
         val share = SendEmailUseCase(application, mockk(), BlockchainProviderImpl(application))
         val owner = mockk<ZodlAccount> {
@@ -401,7 +425,7 @@ class SwapSupportVMTest {
             SwapSupportArgs(saved.depositAddress, ownerKey),
             "support",
             GetReloadableSwapQuoteUseCase(getStatus, accountDataSource = accounts),
-            reportNavigation(),
+            reportNavigation(entry),
             share,
             metadata,
             session,

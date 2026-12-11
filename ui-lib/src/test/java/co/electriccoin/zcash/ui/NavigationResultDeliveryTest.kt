@@ -567,7 +567,7 @@ class NavigationResultDeliveryTest {
                 controller.navigate(DeliverySigningSheet)
                 val entry = requireNotNull(controller.currentBackStackEntry).id
                 val report = SwapReportHandoff(router, entry)
-                val canShare = report.capture { true }
+                val canShare = report.capture(router.activeEntry.value) { true }
                 assertTrue(canShare())
 
                 report.dismiss()

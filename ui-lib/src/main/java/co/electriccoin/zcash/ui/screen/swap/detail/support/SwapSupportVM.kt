@@ -57,8 +57,8 @@ class SwapSupportVM(
         ?: flowOf(SwapData(SwapQuoteStatusData(isLoading = false), UnavailableReload))
 
     val state: StateFlow<SwapSupportState?> =
-        swap.combine(appAccessSession.grant) { swapData, grant -> swapData to grant }
-            .combine(selectedAccount) { (swapData, grant), selection ->
+        combine(swap, appAccessSession.grant, selectedAccount, navigationRouter.activeEntry) {
+                swapData, grant, selection, visit ->
                 val saved = swapData.savedMetadata
                 val token = saved?.walletWriteToken
                 val owner = saved?.ownerAccount?.sdkAccount?.accountUuid
@@ -67,14 +67,15 @@ class SwapSupportVM(
                         selection?.account == owner && selectedAccount.value === selection &&
                         walletWriteAccess.permits(token) && appAccessSession.permits(grant)
                 }
+                val canShare = reportHandoff.capture(visit, isAllowed)
                 SwapSupportState(
                     title = stringRes(R.string.reportSwap_title),
                     message = stringRes(R.string.reportSwap_msg),
                     reportIssueButton =
                         ButtonState(
                             text = stringRes(R.string.reportSwap_report),
-                            isEnabled = isAllowed(),
-                            onClick = { onReportIssue(swapData, isAllowed) }
+                            isEnabled = canShare(),
+                            onClick = { onReportIssue(swapData, canShare) }
                         ),
                     onBack = ::onBack,
                     shareQuoteButton = saved
@@ -83,8 +84,8 @@ class SwapSupportVM(
                             ButtonState(
                                 text = stringRes(R.string.reportSwap_shareQuote),
                                 style = ButtonStyle.SECONDARY,
-                                isEnabled = isAllowed(),
-                                onClick = { onShareOriginalQuote(saved, isAllowed) },
+                                isEnabled = canShare(),
+                                onClick = { onShareOriginalQuote(saved, canShare) },
                             )
                         }
                 )
@@ -101,16 +102,14 @@ class SwapSupportVM(
 
     private fun onBack() = reportHandoff.dismiss()
 
-    private fun onReportIssue(swapData: SwapData, isAllowed: () -> Boolean) {
-        val canShare = reportHandoff.capture(isAllowed)
+    private fun onReportIssue(swapData: SwapData, canShare: () -> Boolean) {
         viewModelScope.launch {
             if (canShare() && sendEmailUseCase(swapData, canShare) && canShare()) onBack()
         }
     }
 
-    private fun onShareOriginalQuote(expected: TransactionSwapMetadata, isAllowed: () -> Boolean) {
+    private fun onShareOriginalQuote(expected: TransactionSwapMetadata, canShare: () -> Boolean) {
         val owner = expected.ownerAccount?.sdkAccount?.accountUuid ?: return
-        val canShare = reportHandoff.capture(isAllowed)
         viewModelScope.launch {
             if (!canShare()) return@launch
             val evidence = runCatchingRecoverable {

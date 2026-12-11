@@ -94457,12 +94457,13 @@ index 0e64375a7..489a33a32 100644
 +        Spacer(16.dp)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapReportHandoff.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapReportHandoff.kt
 new file mode 100644
-index 000000000..42e2366e5
+index 000000000..ef7678d32
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/SwapReportHandoff.kt
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,32 @@
 +package co.electriccoin.zcash.ui.screen.swap
 +
++import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.discardResultFrom
@@ -94475,8 +94476,8 @@ index 000000000..42e2366e5
 +) {
 +    private var dismissed = false
 +
-+    fun capture(allowed: () -> Boolean): () -> Boolean {
-+        val entry = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
++    fun capture(displayed: ActiveNavigationEntry?, allowed: () -> Boolean): () -> Boolean {
++        val entry = displayed?.takeIf { it.id == sourceEntryId && it.hostResumed }
 +        return {
 +            !dismissed && entry != null && navigationRouter.isAtActivation(entry, continuousForeground = true) &&
 +                allowed()
@@ -95705,7 +95706,7 @@ index 202849dc7..3b0e96ebb 100644
 @@ -11,0 +12 @@ data class SwapSupportState(
 +    val shareQuoteButton: ButtonState? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportVM.kt
-index 7d4aa2a1c..20da33af6 100644
+index 7d4aa2a1c..2e3ac5349 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportVM.kt
 @@ -3,0 +4 @@ import androidx.lifecycle.ViewModel
@@ -95753,12 +95754,12 @@ index 7d4aa2a1c..20da33af6 100644
 +    private val swap = args.accountKeyId?.let { getReloadableSwapQuote.observe(args.depositAddress, it) }
 +        ?: flowOf(SwapData(SwapQuoteStatusData(isLoading = false), UnavailableReload))
 +
-@@ -27,3 +60,10 @@ class SwapSupportVM(
+@@ -27,3 +60,11 @@ class SwapSupportVM(
 -        getReloadableSwapQuote
 -            .observe(args.depositAddress)
 -            .map { swapData ->
-+        swap.combine(appAccessSession.grant) { swapData, grant -> swapData to grant }
-+            .combine(selectedAccount) { (swapData, grant), selection ->
++        combine(swap, appAccessSession.grant, selectedAccount, navigationRouter.activeEntry) {
++                swapData, grant, selection, visit ->
 +                val saved = swapData.savedMetadata
 +                val token = saved?.walletWriteToken
 +                val owner = saved?.ownerAccount?.sdkAccount?.accountUuid
@@ -95767,11 +95768,12 @@ index 7d4aa2a1c..20da33af6 100644
 +                        selection?.account == owner && selectedAccount.value === selection &&
 +                        walletWriteAccess.permits(token) && appAccessSession.permits(grant)
 +                }
-@@ -36 +76,2 @@ class SwapSupportVM(
++                val canShare = reportHandoff.capture(visit, isAllowed)
+@@ -36 +77,2 @@ class SwapSupportVM(
 -                            onClick = { onReportIssue(swapData) }
-+                            isEnabled = isAllowed(),
-+                            onClick = { onReportIssue(swapData, isAllowed) }
-@@ -38 +79,11 @@ class SwapSupportVM(
++                            isEnabled = canShare(),
++                            onClick = { onReportIssue(swapData, canShare) }
+@@ -38 +80,11 @@ class SwapSupportVM(
 -                    onBack = ::onBack
 +                    onBack = ::onBack,
 +                    shareQuoteButton = saved
@@ -95780,11 +95782,11 @@ index 7d4aa2a1c..20da33af6 100644
 +                            ButtonState(
 +                                text = stringRes(R.string.reportSwap_shareQuote),
 +                                style = ButtonStyle.SECONDARY,
-+                                isEnabled = isAllowed(),
-+                                onClick = { onShareOriginalQuote(saved, isAllowed) },
++                                isEnabled = canShare(),
++                                onClick = { onShareOriginalQuote(saved, canShare) },
 +                            )
 +                        }
-@@ -46 +97,13 @@ class SwapSupportVM(
+@@ -46 +98,12 @@ class SwapSupportVM(
 -    private fun onBack() = navigationRouter.back()
 +    override fun onCleared() {
 +        reportHandoff.clear()
@@ -95793,18 +95795,16 @@ index 7d4aa2a1c..20da33af6 100644
 +
 +    private fun onBack() = reportHandoff.dismiss()
 +
-+    private fun onReportIssue(swapData: SwapData, isAllowed: () -> Boolean) {
-+        val canShare = reportHandoff.capture(isAllowed)
++    private fun onReportIssue(swapData: SwapData, canShare: () -> Boolean) {
 +        viewModelScope.launch {
 +            if (canShare() && sendEmailUseCase(swapData, canShare) && canShare()) onBack()
 +        }
 +    }
-@@ -48 +111,3 @@ class SwapSupportVM(
+@@ -48 +111,2 @@ class SwapSupportVM(
 -    private fun onReportIssue(swapData: SwapData) {
-+    private fun onShareOriginalQuote(expected: TransactionSwapMetadata, isAllowed: () -> Boolean) {
++    private fun onShareOriginalQuote(expected: TransactionSwapMetadata, canShare: () -> Boolean) {
 +        val owner = expected.ownerAccount?.sdkAccount?.accountUuid ?: return
-+        val canShare = reportHandoff.capture(isAllowed)
-@@ -50,2 +115,12 @@ class SwapSupportVM(
+@@ -50,2 +114,12 @@ class SwapSupportVM(
 -            sendEmailUseCase.invoke(swapData)
 -            onBack()
 +            if (!canShare()) return@launch
@@ -95878,7 +95878,7 @@ index d3982dd5a..e5e5ffcc8 100644
 +fun SwapQuoteMismatchScreen(args: SwapQuoteMismatchArgs, entryId: String) {
 +    val vm = koinViewModel<SwapQuoteMismatchVM> { parametersOf(args, entryId) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/mismatch/SwapQuoteMismatchVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/mismatch/SwapQuoteMismatchVM.kt
-index 727fbbc9a..cb5d1c003 100644
+index 727fbbc9a..b37b66862 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/mismatch/SwapQuoteMismatchVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/mismatch/SwapQuoteMismatchVM.kt
 @@ -6,0 +7,2 @@ import co.electriccoin.zcash.ui.R
@@ -95902,15 +95902,21 @@ index 727fbbc9a..cb5d1c003 100644
 @@ -19,0 +27,2 @@ class SwapQuoteMismatchVM(
 +    private val reportHandoff = SwapReportHandoff(navigationRouter, sourceEntryId)
 +
-@@ -21 +30,2 @@ class SwapQuoteMismatchVM(
+@@ -21 +30,8 @@ class SwapQuoteMismatchVM(
 -        MutableStateFlow<SwapQuoteMismatchState?>(
-+        combine(appAccessSession.grant, walletWriteAccess.version) { grant, token ->
-+            val isAllowed = { appAccessSession.permits(grant) && walletWriteAccess.permits(token) }
-@@ -38 +48,2 @@ class SwapQuoteMismatchVM(
++        combine(
++            appAccessSession.grant,
++            walletWriteAccess.version,
++            navigationRouter.activeEntry,
++        ) { grant, token, visit ->
++            val canShare = reportHandoff.capture(visit) {
++                appAccessSession.permits(grant) && walletWriteAccess.permits(token)
++            }
+@@ -38 +54,2 @@ class SwapQuoteMismatchVM(
 -                        onClick = ::onReport
-+                        isEnabled = isAllowed(),
-+                        onClick = { onReport(isAllowed) }
-@@ -42 +53,6 @@ class SwapQuoteMismatchVM(
++                        isEnabled = canShare(),
++                        onClick = { onReport(canShare) }
+@@ -42 +59,6 @@ class SwapQuoteMismatchVM(
 -        ).asStateFlow()
 +        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 +
@@ -95918,14 +95924,13 @@ index 727fbbc9a..cb5d1c003 100644
 +        reportHandoff.clear()
 +        super.onCleared()
 +    }
-@@ -44 +60 @@ class SwapQuoteMismatchVM(
+@@ -44 +66 @@ class SwapQuoteMismatchVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() = reportHandoff.dismiss()
-@@ -46 +62,2 @@ class SwapQuoteMismatchVM(
+@@ -46 +68 @@ class SwapQuoteMismatchVM(
 -    private fun onReport() {
-+    private fun onReport(isAllowed: () -> Boolean) {
-+        val canShare = reportHandoff.capture(isAllowed)
-@@ -48,2 +65 @@ class SwapQuoteMismatchVM(
++    private fun onReport(canShare: () -> Boolean) {
+@@ -48,2 +70 @@ class SwapQuoteMismatchVM(
 -            sendEmailUseCase(args)
 -            onBack()
 +            if (canShare() && sendEmailUseCase(args, canShare) && canShare()) onBack()
@@ -106719,7 +106724,7 @@ index 000000000..4d3555af0
 +private data class Version15SwapSupport(val depositAddress: String)
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationResultDeliveryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationResultDeliveryTest.kt
 new file mode 100644
-index 000000000..dc721d85b
+index 000000000..567a7e08a
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/NavigationResultDeliveryTest.kt
 @@ -0,0 +1,666 @@
@@ -107292,7 +107297,7 @@ index 000000000..dc721d85b
 +                controller.navigate(DeliverySigningSheet)
 +                val entry = requireNotNull(controller.currentBackStackEntry).id
 +                val report = SwapReportHandoff(router, entry)
-+                val canShare = report.capture { true }
++                val canShare = report.capture(router.activeEntry.value) { true }
 +                assertTrue(canShare())
 +
 +                report.dismiss()
@@ -155474,10 +155479,10 @@ index 000000000..3f5284bd4
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportVMTest.kt
 new file mode 100644
-index 000000000..910dc14ca
+index 000000000..e9fe681e3
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/detail/support/SwapSupportVMTest.kt
-@@ -0,0 +1,532 @@
+@@ -0,0 +1,556 @@
 +package co.electriccoin.zcash.ui.screen.swap.detail.support
 +
 +import android.content.Intent
@@ -155675,6 +155680,27 @@ index 000000000..910dc14ca
 +    }
 +
 +    @Test
++    fun aRetainedQuoteShareCannotUseALaterVisitToTheSameScreen() = runTest {
++        val entry = MutableStateFlow<ActiveNavigationEntry?>(ActiveNavigationEntry("support", null))
++        withQuoteSupport(entry) {
++            val retained = assertNotNull(vm.state.value?.shareQuoteButton).onClick
++            entry.value = ActiveNavigationEntry("covering-screen", null, foregroundActivation = 1)
++            runCurrent()
++            entry.value = ActiveNavigationEntry("support", null, foregroundActivation = 2)
++            runCurrent()
++
++            retained()
++            runCurrent()
++            assertNull(nextChooser())
++            coVerify(exactly = 0) { metadata.reloadSwapMetadata(any()) }
++
++            assertNotNull(vm.state.value?.shareQuoteButton).onClick()
++            runCurrent()
++            assertEquals(Intent.ACTION_CHOOSER, assertNotNull(nextChooser()).action)
++        }
++    }
++
++    @Test
 +    fun relockDuringEitherMetadataReadDiscardsThePendingShare() = runTest {
 +        for (pauseDuringReload in listOf(true, false)) {
 +            withQuoteSupport {
@@ -155852,7 +155878,10 @@ index 000000000..910dc14ca
 +        }
 +    }
 +
-+    private fun TestScope.withQuoteSupport(test: QuoteSupportFixture.() -> Unit) {
++    private fun TestScope.withQuoteSupport(
++        entry: MutableStateFlow<ActiveNavigationEntry?> = MutableStateFlow(ActiveNavigationEntry("support", null)),
++        test: QuoteSupportFixture.() -> Unit,
++    ) {
 +        val application = RuntimeEnvironment.getApplication()
 +        val share = SendEmailUseCase(application, mockk(), BlockchainProviderImpl(application))
 +        val owner = mockk<ZodlAccount> {
@@ -155881,7 +155910,7 @@ index 000000000..910dc14ca
 +            SwapSupportArgs(saved.depositAddress, ownerKey),
 +            "support",
 +            GetReloadableSwapQuoteUseCase(getStatus, accountDataSource = accounts),
-+            reportNavigation(),
++            reportNavigation(entry),
 +            share,
 +            metadata,
 +            session,
@@ -156017,7 +156046,7 @@ index 0a332b470..4f80b80ae 100644
 @@ -98,0 +99 @@ class EphemeralLockVMTest {
 +                    keystoneProposalRepository = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/mismatch/SwapQuoteMismatchVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/mismatch/SwapQuoteMismatchVMTest.kt
-index c7e01026d..2a09ac82c 100644
+index c7e01026d..bb46abd2d 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/mismatch/SwapQuoteMismatchVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/mismatch/SwapQuoteMismatchVMTest.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.mismatch
@@ -156053,7 +156082,7 @@ index c7e01026d..2a09ac82c 100644
 -            verify(exactly = 1) { navigationRouter.back() }
 +            coVerify(exactly = 1) { sendEmailUseCase(args, any()) }
 +            verify(exactly = 1) { navigationRouter.custom(any()) }
-@@ -102,0 +114,13 @@ class SwapQuoteMismatchVMTest {
+@@ -102,0 +114,27 @@ class SwapQuoteMismatchVMTest {
 +    @Test
 +    fun oldCallbackCannotBorrowAnotherEntryOrShareAfterBack() {
 +        val state = assertNotNull(vm().state.value)
@@ -156067,9 +156096,23 @@ index c7e01026d..2a09ac82c 100644
 +        coVerify(exactly = 0) { sendEmailUseCase(args, any()) }
 +    }
 +
-@@ -105,0 +130 @@ class SwapQuoteMismatchVMTest {
++    @Test
++    fun aRetainedReportCannotUseALaterVisitToTheSameDialog() {
++        val vm = vm()
++        val retained = assertNotNull(vm.state.value).reportButton.onClick
++
++        entry.value = ActiveNavigationEntry("covering-screen", null, foregroundActivation = 1)
++        entry.value = ActiveNavigationEntry("mismatch", null, foregroundActivation = 2)
++        retained()
++        coVerify(exactly = 0) { sendEmailUseCase(args, any()) }
++
++        assertNotNull(vm.state.value).reportButton.onClick()
++        coVerify(exactly = 1) { sendEmailUseCase(args, any()) }
++    }
++
+@@ -105,0 +144 @@ class SwapQuoteMismatchVMTest {
 +            sourceEntryId = "mismatch",
-@@ -107 +132,3 @@ class SwapQuoteMismatchVMTest {
+@@ -107 +146,3 @@ class SwapQuoteMismatchVMTest {
 -            sendEmailUseCase = sendEmailUseCase
 +            sendEmailUseCase = sendEmailUseCase,
 +            appAccessSession = AppAccessSession().apply { unlock() },

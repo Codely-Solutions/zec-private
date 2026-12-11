@@ -124,6 +124,20 @@ class SwapQuoteMismatchVMTest {
         coVerify(exactly = 0) { sendEmailUseCase(args, any()) }
     }
 
+    @Test
+    fun aRetainedReportCannotUseALaterVisitToTheSameDialog() {
+        val vm = vm()
+        val retained = assertNotNull(vm.state.value).reportButton.onClick
+
+        entry.value = ActiveNavigationEntry("covering-screen", null, foregroundActivation = 1)
+        entry.value = ActiveNavigationEntry("mismatch", null, foregroundActivation = 2)
+        retained()
+        coVerify(exactly = 0) { sendEmailUseCase(args, any()) }
+
+        assertNotNull(vm.state.value).reportButton.onClick()
+        coVerify(exactly = 1) { sendEmailUseCase(args, any()) }
+    }
+
     private fun vm() =
         SwapQuoteMismatchVM(
             args = args,

@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.screen.swap
 
+import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.discardResultFrom
@@ -12,8 +13,8 @@ internal class SwapReportHandoff(
 ) {
     private var dismissed = false
 
-    fun capture(allowed: () -> Boolean): () -> Boolean {
-        val entry = navigationRouter.activeEntry.value?.takeIf { it.id == sourceEntryId && it.hostResumed }
+    fun capture(displayed: ActiveNavigationEntry?, allowed: () -> Boolean): () -> Boolean {
+        val entry = displayed?.takeIf { it.id == sourceEntryId && it.hostResumed }
         return {
             !dismissed && entry != null && navigationRouter.isAtActivation(entry, continuousForeground = true) &&
                 allowed()

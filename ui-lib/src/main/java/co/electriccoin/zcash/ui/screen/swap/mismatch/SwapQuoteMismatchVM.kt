@@ -27,8 +27,14 @@ class SwapQuoteMismatchVM(
     private val reportHandoff = SwapReportHandoff(navigationRouter, sourceEntryId)
 
     val state: StateFlow<SwapQuoteMismatchState?> =
-        combine(appAccessSession.grant, walletWriteAccess.version) { grant, token ->
-            val isAllowed = { appAccessSession.permits(grant) && walletWriteAccess.permits(token) }
+        combine(
+            appAccessSession.grant,
+            walletWriteAccess.version,
+            navigationRouter.activeEntry,
+        ) { grant, token, visit ->
+            val canShare = reportHandoff.capture(visit) {
+                appAccessSession.permits(grant) && walletWriteAccess.permits(token)
+            }
             SwapQuoteMismatchState(
                 title = stringRes(R.string.swap_mismatch_title),
                 paragraphs =
@@ -45,8 +51,8 @@ class SwapQuoteMismatchVM(
                 reportButton =
                     ButtonState(
                         text = stringRes(R.string.send_report),
-                        isEnabled = isAllowed(),
-                        onClick = { onReport(isAllowed) }
+                        isEnabled = canShare(),
+                        onClick = { onReport(canShare) }
                     ),
                 onBack = ::onBack
             )
@@ -59,8 +65,7 @@ class SwapQuoteMismatchVM(
 
     private fun onBack() = reportHandoff.dismiss()
 
-    private fun onReport(isAllowed: () -> Boolean) {
-        val canShare = reportHandoff.capture(isAllowed)
+    private fun onReport(canShare: () -> Boolean) {
         viewModelScope.launch {
             if (canShare() && sendEmailUseCase(args, canShare) && canShare()) onBack()
         }
