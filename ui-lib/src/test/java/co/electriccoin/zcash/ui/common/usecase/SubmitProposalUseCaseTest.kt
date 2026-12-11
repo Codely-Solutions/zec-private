@@ -60,7 +60,7 @@ import kotlin.time.Instant
  * [SubmitProposalUseCase] is gated by a biometric prompt and then branches on account type:
  * - a failed/cancelled biometric does nothing;
  * - Keystone accounts navigate to the PCZT signing flow (no clear, no submit here);
- * - Zashi accounts clear swap state, submit the proposal off-thread, then navigate to progress.
+ * - Zashi accounts consume the reviewed swap quote, submit the proposal off-thread, then navigate to progress.
  *
  * An accepted Zashi swap submission kicks off [ProcessSwapTransactionUseCase]. The off-thread submit always clears
  * the send prefill (even when it throws).
@@ -153,14 +153,14 @@ class SubmitProposalUseCaseTest {
 
             fx.submitReviewed(proposal)
 
-            verify(exactly = 1) { fx.swapRepository.clear() }
+            verify(exactly = 1) { fx.swapRepository.clearIfCurrent(any()) }
             coVerify(exactly = 1) { fx.zashiProposalRepository.submit(any(), matchNullable { true }, any()) }
             coVerify(exactly = 1) { fx.processSwapTransaction(proposal, submitResult) }
             verify(exactly = 1) { fx.navigationRouter.replace(TransactionProgressArgs) }
             verify(exactly = 1) { fx.prefillSend.clearThrough(any()) }
             // Swap state is cleared before submitting, and navigation happens after submit is kicked off.
             coVerifyOrder {
-                fx.swapRepository.clear()
+                fx.swapRepository.clearIfCurrent(any())
                 fx.zashiProposalRepository.submit(proposal, any(), any())
                 fx.navigationRouter.replace(TransactionProgressArgs)
             }
@@ -173,14 +173,39 @@ class SubmitProposalUseCaseTest {
             val proposal = mockk<TransactionProposal>()
             fx.givenZashi(proposal)
 
-            fx.submitReviewed(proposal)
+            val unrelated = SwapQuoteData.Success(swapProposal(tokenTicker = "eth", chainTicker = "eth").quote)
+            fx.publication.value = unrelated
 
-            verify(exactly = 1) { fx.swapRepository.clear() }
+            fx.useCase(proposal)
+
+            verify(exactly = 0) { fx.swapRepository.clear() }
+            verify(exactly = 0) { fx.swapRepository.clearIfCurrent(any()) }
+            assertTrue(fx.publication.value === unrelated)
             coVerify(exactly = 1) { fx.zashiProposalRepository.submit(any(), matchNullable { true }, any()) }
             coVerify(exactly = 0) { fx.processSwapTransaction(any(), any()) }
             verify(exactly = 1) { fx.navigationRouter.replace(TransactionProgressArgs) }
             verify(exactly = 1) { fx.prefillSend.clearThrough(any()) }
         }
+
+    @Test
+    fun replacementAtQuoteConsumptionPreventsSoftwareSubmission() = runTest {
+        val fx = useCase()
+        val proposal = swapProposal(tokenTicker = "eth", chainTicker = "eth")
+        fx.givenZashi(proposal)
+        val reviewed = SwapQuoteData.Success(proposal.quote)
+        val replacement = SwapQuoteData.Success(proposal.quote, elapsedRealtime = { 7L })
+        fx.publication.value = reviewed
+        every { fx.swapRepository.clearIfCurrent(refEq(reviewed)) } answers {
+            fx.publication.value = replacement
+            false
+        }
+
+        fx.useCase(proposal, reviewed)
+
+        coVerify(exactly = 0) { fx.zashiProposalRepository.submit(any(), matchNullable { true }, any()) }
+        verify(exactly = 0) { fx.navigationRouter.replace(TransactionProgressArgs) }
+        assertTrue(fx.publication.value === replacement)
+    }
 
     @Test
     fun zashiSubmitFailureStillClearsPrefillAndStillNavigates() =
@@ -500,6 +525,7 @@ class SubmitProposalUseCaseTest {
         val publication = MutableStateFlow<SwapQuoteData?>(null)
         val swapRepository = mockk<SwapRepository>(relaxed = true) {
             every { quote } returns publication
+            every { clearIfCurrent(any()) } answers { publication.compareAndSet(firstArg(), null) }
         }
 
         suspend fun submitReviewed(proposal: TransactionProposal) {

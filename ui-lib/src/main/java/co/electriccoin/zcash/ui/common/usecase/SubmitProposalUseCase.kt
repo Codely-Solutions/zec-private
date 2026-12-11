@@ -203,7 +203,11 @@ class SubmitProposalUseCase(
         canSubmit: () -> Boolean,
     ) {
         if (submittedSoftwareProposal?.get() !== proposal) {
-            swapRepository.clear()
+            if (proposal is SwapTransactionProposal) {
+                check(swapRepository.clearIfCurrent(checkNotNull(reviewedQuote))) {
+                    "The reviewed swap quote changed."
+                }
+            }
             submittedSoftwareProposal = WeakReference(proposal)
             val progress = owner?.let { submissionProgress?.begin(proposal, it) }
             submittedProgressId = progress?.id

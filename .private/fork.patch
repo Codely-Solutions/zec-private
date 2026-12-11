@@ -78092,7 +78092,7 @@ index d950f7042..c40a9e0a0 100644
 -                prefillSend.clear()
 +                prefillSend.clearThrough(originalPrefill)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
-index 43f1b5a78..04a083f19 100644
+index 43f1b5a78..d0d071c7a 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCase.kt
 @@ -4,0 +5,2 @@ import androidx.annotation.VisibleForTesting
@@ -78282,22 +78282,18 @@ index 43f1b5a78..04a083f19 100644
 -                    throw AccountOperationUnsupportedException.viewOnly()
 -                }
 +            is ViewOnlyAccount -> throw AccountOperationUnsupportedException.viewOnly()
-@@ -106,5 +183,3 @@ class SubmitProposalUseCase(
+@@ -106,4 +183,26 @@ class SubmitProposalUseCase(
 -                is ZodlAccount -> {
 -                    swapRepository.clear()
 -                    submitZashiProposal(proposal)
 -                    navigationRouter.replace(TransactionProgressArgs)
--                }
 +            is ZodlAccount -> {
 +                val owner = account.sdkAccount.accountUuid.takeIf { sourceEntryId != null }
 +                submitOrShowSoftware(proposal, reviewedQuote, sourceEntryId, owner, canSubmit)
-@@ -112,4 +186,0 @@ class SubmitProposalUseCase(
--        } catch (_: BiometricsFailureException) {
--            // do nothing
--        } catch (_: BiometricsCancelledException) {
--            // do nothing
-@@ -119 +190,42 @@ class SubmitProposalUseCase(
--    private fun submitZashiProposal(proposal: TransactionProposal) {
++            }
++        }
++    }
++
 +    private fun currentProposal(account: WalletAccount): TransactionProposal? =
 +        when (account) {
 +            is KeystoneAccount -> keystoneProposalRepository.transactionProposal.value
@@ -78314,7 +78310,14 @@ index 43f1b5a78..04a083f19 100644
 +        canSubmit: () -> Boolean,
 +    ) {
 +        if (submittedSoftwareProposal?.get() !== proposal) {
-+            swapRepository.clear()
++            if (proposal is SwapTransactionProposal) {
++                check(swapRepository.clearIfCurrent(checkNotNull(reviewedQuote))) {
++                    "The reviewed swap quote changed."
+@@ -112,4 +211,7 @@ class SubmitProposalUseCase(
+-        } catch (_: BiometricsFailureException) {
+-            // do nothing
+-        } catch (_: BiometricsCancelledException) {
+-            // do nothing
 +            submittedSoftwareProposal = WeakReference(proposal)
 +            val progress = owner?.let { submissionProgress?.begin(proposal, it) }
 +            submittedProgressId = progress?.id
@@ -78322,10 +78325,10 @@ index 43f1b5a78..04a083f19 100644
 +                canSubmit() && (proposal !is MigrationSweepTransactionProposal ||
 +                    isForegroundForMigrationSweep(sourceEntryId, progress?.id))
 +            }
-+        }
+@@ -116,0 +219 @@ class SubmitProposalUseCase(
 +        navigationRouter.showTransactionProgress(sourceEntryId, submittedProgressId)
-+    }
-+
+@@ -119 +222,14 @@ class SubmitProposalUseCase(
+-    private fun submitZashiProposal(proposal: TransactionProposal) {
 +    private fun isForegroundForMigrationSweep(sourceEntryId: String?, progressId: String?): Boolean =
 +        sourceEntryId == null || navigationRouter.activeEntry.value?.let { active ->
 +            active.hostResumed &&
@@ -78340,23 +78343,23 @@ index 43f1b5a78..04a083f19 100644
 +        canSubmit: () -> Boolean,
 +    ) {
 +        val originalPrefill = prefillSend.pendingThrough()
-@@ -122 +234,4 @@ class SubmitProposalUseCase(
+@@ -122 +238,4 @@ class SubmitProposalUseCase(
 -                val result = zashiProposalRepository.submit()
 +                val result = zashiProposalRepository.submit(proposal, reviewedQuote) {
 +                    check(canSubmit()) { "The wallet context changed before sending." }
 +                }
 +                progress?.record(result)
-@@ -126,2 +241,4 @@ class SubmitProposalUseCase(
+@@ -126,2 +245,4 @@ class SubmitProposalUseCase(
 -            } catch (_: Exception) {
 -                // do nothing
 +            } catch (error: CancellationException) {
 +                throw error
 +            } catch (error: Exception) {
 +                progress?.recordFailure(error)
-@@ -129 +246 @@ class SubmitProposalUseCase(
+@@ -129 +250 @@ class SubmitProposalUseCase(
 -                prefillSend.clear()
 +                prefillSend.clearThrough(originalPrefill)
-@@ -133,0 +251,18 @@ class SubmitProposalUseCase(
+@@ -133,0 +255,18 @@ class SubmitProposalUseCase(
 +
 +/** Presents an already admitted submission. Reopening this handoff never submits again. */
 +fun NavigationRouter.showTransactionProgress(
@@ -133201,7 +133204,7 @@ index c24cb37bd..51cdefe3a 100644
 +            every { signingPreparationId() } returns "prepared"
 +        }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt
-index 2c3089d4f..244e2218c 100644
+index 2c3089d4f..f9e05789a 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SubmitProposalUseCaseTest.kt
 @@ -2,0 +3,4 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -133248,6 +133251,9 @@ index 2c3089d4f..244e2218c 100644
 +import kotlin.test.assertTrue
 +import kotlin.time.Duration.Companion.seconds
 +import kotlin.time.Instant
+@@ -41 +63 @@ import kotlin.test.Test
+- * - Zashi accounts clear swap state, submit the proposal off-thread, then navigate to progress.
++ * - Zashi accounts consume the reviewed swap quote, submit the proposal off-thread, then navigate to progress.
 @@ -43,2 +65 @@ import kotlin.test.Test
 - * Swap proposals additionally record the destination asset in history, and a successful Zashi submit
 - * of a swap proposal kicks off [ProcessSwapTransactionUseCase]. The off-thread submit always clears
@@ -133312,33 +133318,63 @@ index 2c3089d4f..244e2218c 100644
 @@ -128 +154 @@ class SubmitProposalUseCaseTest {
 -            fx.useCase()
 +            fx.submitReviewed(proposal)
-@@ -130 +155,0 @@ class SubmitProposalUseCaseTest {
+@@ -130,3 +156,2 @@ class SubmitProposalUseCaseTest {
 -            verify(exactly = 1) { fx.metadataRepository.addSwapAssetToHistory("eth", "eth") }
-@@ -132 +157 @@ class SubmitProposalUseCaseTest {
+-            verify(exactly = 1) { fx.swapRepository.clear() }
 -            coVerify(exactly = 1) { fx.zashiProposalRepository.submit() }
++            verify(exactly = 1) { fx.swapRepository.clearIfCurrent(any()) }
 +            coVerify(exactly = 1) { fx.zashiProposalRepository.submit(any(), matchNullable { true }, any()) }
 @@ -135 +160 @@ class SubmitProposalUseCaseTest {
 -            verify(exactly = 1) { fx.prefillSend.clear() }
 +            verify(exactly = 1) { fx.prefillSend.clearThrough(any()) }
-@@ -139 +164 @@ class SubmitProposalUseCaseTest {
+@@ -138,2 +163,2 @@ class SubmitProposalUseCaseTest {
+-                fx.swapRepository.clear()
 -                fx.zashiProposalRepository.submit()
++                fx.swapRepository.clearIfCurrent(any())
 +                fx.zashiProposalRepository.submit(proposal, any(), any())
-@@ -148 +173,2 @@ class SubmitProposalUseCaseTest {
+@@ -148 +173,5 @@ class SubmitProposalUseCaseTest {
 -            fx.givenZashi(mockk<TransactionProposal>())
 +            val proposal = mockk<TransactionProposal>()
 +            fx.givenZashi(proposal)
-@@ -150 +176 @@ class SubmitProposalUseCaseTest {
++
++            val unrelated = SwapQuoteData.Success(swapProposal(tokenTicker = "eth", chainTicker = "eth").quote)
++            fx.publication.value = unrelated
+@@ -150 +179 @@ class SubmitProposalUseCaseTest {
 -            fx.useCase()
-+            fx.submitReviewed(proposal)
-@@ -152 +177,0 @@ class SubmitProposalUseCaseTest {
++            fx.useCase(proposal)
+@@ -152,3 +181,4 @@ class SubmitProposalUseCaseTest {
 -            verify(exactly = 0) { fx.metadataRepository.addSwapAssetToHistory(any(), any()) }
-@@ -154 +179 @@ class SubmitProposalUseCaseTest {
+-            verify(exactly = 1) { fx.swapRepository.clear() }
 -            coVerify(exactly = 1) { fx.zashiProposalRepository.submit() }
++            verify(exactly = 0) { fx.swapRepository.clear() }
++            verify(exactly = 0) { fx.swapRepository.clearIfCurrent(any()) }
++            assertTrue(fx.publication.value === unrelated)
 +            coVerify(exactly = 1) { fx.zashiProposalRepository.submit(any(), matchNullable { true }, any()) }
-@@ -157 +182 @@ class SubmitProposalUseCaseTest {
+@@ -157 +187,14 @@ class SubmitProposalUseCaseTest {
 -            verify(exactly = 1) { fx.prefillSend.clear() }
 +            verify(exactly = 1) { fx.prefillSend.clearThrough(any()) }
-@@ -164,4 +189,4 @@ class SubmitProposalUseCaseTest {
++        }
++
++    @Test
++    fun replacementAtQuoteConsumptionPreventsSoftwareSubmission() = runTest {
++        val fx = useCase()
++        val proposal = swapProposal(tokenTicker = "eth", chainTicker = "eth")
++        fx.givenZashi(proposal)
++        val reviewed = SwapQuoteData.Success(proposal.quote)
++        val replacement = SwapQuoteData.Success(proposal.quote, elapsedRealtime = { 7L })
++        fx.publication.value = reviewed
++        every { fx.swapRepository.clearIfCurrent(refEq(reviewed)) } answers {
++            fx.publication.value = replacement
++            false
+@@ -159,0 +203,7 @@ class SubmitProposalUseCaseTest {
++        fx.useCase(proposal, reviewed)
++
++        coVerify(exactly = 0) { fx.zashiProposalRepository.submit(any(), matchNullable { true }, any()) }
++        verify(exactly = 0) { fx.navigationRouter.replace(TransactionProgressArgs) }
++        assertTrue(fx.publication.value === replacement)
++    }
++
+@@ -164,4 +214,4 @@ class SubmitProposalUseCaseTest {
 -            coEvery { fx.accountDataSource.getSelectedAccount() } returns spendable<ZodlAccount>()
 -            coEvery { fx.zashiProposalRepository.getTransactionProposal() } returns
 -                swapProposal(tokenTicker = "eth", chainTicker = "eth")
@@ -133347,13 +133383,13 @@ index 2c3089d4f..244e2218c 100644
 +            fx.givenZashi(proposal)
 +            coEvery { fx.zashiProposalRepository.submit(any(), matchNullable { true }, any()) } throws
 +                RuntimeException("boom")
-@@ -169 +194 @@ class SubmitProposalUseCaseTest {
+@@ -169 +219 @@ class SubmitProposalUseCaseTest {
 -            fx.useCase()
 +            fx.submitReviewed(proposal)
-@@ -174 +199 @@ class SubmitProposalUseCaseTest {
+@@ -174 +224 @@ class SubmitProposalUseCaseTest {
 -            verify(exactly = 1) { fx.prefillSend.clear() }
 +            verify(exactly = 1) { fx.prefillSend.clearThrough(any()) }
-@@ -178 +203,236 @@ class SubmitProposalUseCaseTest {
+@@ -178 +228,236 @@ class SubmitProposalUseCaseTest {
 -    private fun swapProposal(
 +    @Test
 +    fun replacementDuringAuthenticationCannotFundAnUnreviewedSwap() = runTest {
@@ -133591,32 +133627,32 @@ index 2c3089d4f..244e2218c 100644
 +    }
 +
 +    private suspend fun swapProposal(
-@@ -181,2 +441,4 @@ class SubmitProposalUseCaseTest {
+@@ -181,2 +466,4 @@ class SubmitProposalUseCaseTest {
 -    ): SwapTransactionProposal =
 -        mockk {
 +    ): SwapTransactionProposal {
 +        val address = WalletAddress.Unified.new("deposit-address")
 +        return mockk {
 +            every { destination } returns address
-@@ -186,0 +449 @@ class SubmitProposalUseCaseTest {
+@@ -186,0 +474 @@ class SubmitProposalUseCaseTest {
 +                    every { deadline } returns kotlin.time.Instant.fromEpochMilliseconds(Long.MAX_VALUE)
-@@ -188,0 +452 @@ class SubmitProposalUseCaseTest {
+@@ -188,0 +477 @@ class SubmitProposalUseCaseTest {
 +    }
-@@ -191,2 +455,4 @@ class SubmitProposalUseCaseTest {
+@@ -191,2 +480,4 @@ class SubmitProposalUseCaseTest {
 -        coEvery { accountDataSource.getSelectedAccount() } returns spendable<KeystoneAccount>()
 -        coEvery { keystoneProposalRepository.getTransactionProposal() } returns proposal
 +        val account = EditAccountFixtures.keystone()
 +        coEvery { accountDataSource.getSelectedAccount() } returns account
 +        if (proposal is SwapTransactionProposal) every { proposal.fundingAccount } returns account
 +        every { keystoneProposalRepository.transactionProposal } returns MutableStateFlow(proposal)
-@@ -196,2 +462,4 @@ class SubmitProposalUseCaseTest {
+@@ -196,2 +487,4 @@ class SubmitProposalUseCaseTest {
 -        coEvery { accountDataSource.getSelectedAccount() } returns spendable<LedgerAccount>()
 -        coEvery { ledgerProposalPipeline.getTransactionProposal() } returns proposal
 +        val account = EditAccountFixtures.ledger()
 +        coEvery { accountDataSource.getSelectedAccount() } returns account
 +        if (proposal is SwapTransactionProposal) every { proposal.fundingAccount } returns account
 +        every { ledgerProposalPipeline.transactionProposal } returns MutableStateFlow(proposal)
-@@ -204,3 +472,5 @@ class SubmitProposalUseCaseTest {
+@@ -204,3 +497,5 @@ class SubmitProposalUseCaseTest {
 -        coEvery { accountDataSource.getSelectedAccount() } returns spendable<ZodlAccount>()
 -        coEvery { zashiProposalRepository.getTransactionProposal() } returns proposal
 -        coEvery { zashiProposalRepository.submit() } returns submitResult
@@ -133625,30 +133661,31 @@ index 2c3089d4f..244e2218c 100644
 +        if (proposal is SwapTransactionProposal) every { proposal.fundingAccount } returns account
 +        zashiProposal.value = proposal
 +        coEvery { zashiProposalRepository.submit(proposal, matchNullable { true }, any()) } returns submitResult
-@@ -210,2 +480,2 @@ class SubmitProposalUseCaseTest {
+@@ -210,2 +505,2 @@ class SubmitProposalUseCaseTest {
 -    private fun TestScope.useCase(): Fixtures {
 -        val fx = Fixtures()
 +    private fun TestScope.useCase(withProgress: Boolean = false): Fixtures {
 +        val fx = Fixtures(withProgress)
-@@ -217 +487,5 @@ class SubmitProposalUseCaseTest {
+@@ -217 +512,5 @@ class SubmitProposalUseCaseTest {
 -    private class Fixtures {
 +    private class Fixtures(withProgress: Boolean) {
 +        val zashiProposal = MutableStateFlow<TransactionProposal?>(null)
 +        val zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true) {
 +            every { transactionProposal } returns zashiProposal
 +        }
-@@ -219,2 +493,3 @@ class SubmitProposalUseCaseTest {
+@@ -219,2 +518,3 @@ class SubmitProposalUseCaseTest {
 -        val accountDataSource = mockk<AccountDataSource>(relaxed = true)
 -        val zashiProposalRepository = mockk<ZashiProposalRepository>(relaxed = true)
 +        val accountDataSource = mockk<AccountDataSource>(relaxed = true) {
 +            coEvery { confirmSelection(any()) } returns ConfirmedAccountSelection({ true }, { true })
 +        }
-@@ -225,2 +500,10 @@ class SubmitProposalUseCaseTest {
+@@ -225,2 +525,11 @@ class SubmitProposalUseCaseTest {
 -        val swapRepository = mockk<SwapRepository>(relaxed = true)
 -        val metadataRepository = mockk<MetadataRepository>(relaxed = true)
 +        val publication = MutableStateFlow<SwapQuoteData?>(null)
 +        val swapRepository = mockk<SwapRepository>(relaxed = true) {
 +            every { quote } returns publication
++            every { clearIfCurrent(any()) } answers { publication.compareAndSet(firstArg(), null) }
 +        }
 +
 +        suspend fun submitReviewed(proposal: TransactionProposal) {
@@ -133656,21 +133693,21 @@ index 2c3089d4f..244e2218c 100644
 +            publication.value = reviewed
 +            useCase(proposal, reviewed)
 +        }
-@@ -227,0 +511 @@ class SubmitProposalUseCaseTest {
+@@ -227,0 +537 @@ class SubmitProposalUseCaseTest {
 +        val navigateToError = mockk<NavigateToErrorUseCase>(relaxed = true)
-@@ -228,0 +513,3 @@ class SubmitProposalUseCaseTest {
+@@ -228,0 +539,3 @@ class SubmitProposalUseCaseTest {
 +        val access = AppAccessSession().apply { unlock() }
 +        private val wallet = WalletWriteAccess()
 +        val progress = if (withProgress) SubmissionProgressStore(accountDataSource, wallet) else null
-@@ -239 +525,0 @@ class SubmitProposalUseCaseTest {
+@@ -239 +551,0 @@ class SubmitProposalUseCaseTest {
 -                metadataRepository = metadataRepository,
-@@ -242 +528,4 @@ class SubmitProposalUseCaseTest {
+@@ -242 +554,4 @@ class SubmitProposalUseCaseTest {
 -                navigateToError = mockk(relaxed = true),
 +                navigateToError = navigateToError,
 +                appAccess = access,
 +                wallet = wallet,
 +                submissionProgress = progress,
-@@ -246 +534,0 @@ class SubmitProposalUseCaseTest {
+@@ -246 +560,0 @@ class SubmitProposalUseCaseTest {
 -    private inline fun <reified T : WalletAccount> spendable(): T = mockk<T> { every { isSpendable } returns true }
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/usecase/SwapActivityStatusTest.kt
 new file mode 100644
