@@ -7,7 +7,6 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.backFrom
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
 import co.electriccoin.zcash.ui.common.model.SwapBlockchain
 import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 import co.electriccoin.zcash.ui.common.usecase.ContactAddressValidationResult
@@ -27,6 +26,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -67,29 +67,24 @@ class AddSwapABContactVM(
         }
 
     private val contactAddressError =
-        combine(contactAddress, selectedBlockchain) { address, blockchain ->
-            if (address.isEmpty() ||
-                (blockchain == null && !GiftCardSecretDetector.mayContainGiftCardSecret(address))
-            ) {
-                null
-            } else {
-                when (validateABSwapContactAddress(address, blockchain)) {
-                    ContactAddressValidationResult.Invalid -> {
-                        stringRes(R.string.send_error_invalidAddress)
-                    }
-
-                    ContactAddressValidationResult.NotUnique -> {
-                        stringRes(R.string.contact_chain_address_error_not_unique)
-                    }
-
-                    ContactAddressValidationResult.GiftCardLink -> {
-                        stringRes(R.string.contact_error_giftCardLink)
-                    }
-
-                    ContactAddressValidationResult.Valid -> {
-                        null
-                    }
+        validateABSwapContactAddress.observe(contactAddress, selectedBlockchain).map { validation ->
+            when (validation) {
+                ContactAddressValidationResult.Invalid -> {
+                    stringRes(R.string.send_error_invalidAddress)
                 }
+
+                ContactAddressValidationResult.NotUnique -> {
+                    stringRes(R.string.contact_chain_address_error_not_unique)
+                }
+
+                ContactAddressValidationResult.GiftCardLink -> {
+                    stringRes(R.string.contact_error_giftCardLink)
+                }
+
+                ContactAddressValidationResult.Unavailable -> {
+                    stringRes(R.string.contact_error_addressCheckUnavailable)
+                }
+                ContactAddressValidationResult.Valid, null -> null
             }
         }.stateIn(
             scope = viewModelScope,

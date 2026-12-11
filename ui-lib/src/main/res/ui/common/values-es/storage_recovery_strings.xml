@@ -4,6 +4,7 @@
     <string name="contact_error_deleteFailed">No se pudo eliminar el contacto. Inténtalo de nuevo.</string>
     <string name="contact_error_unavailable_title">Contacto no disponible</string>
     <string name="contact_error_unavailable_message">Vuelve y elige un contacto de tu libreta de direcciones.</string>
+    <string name="contact_error_addressCheckUnavailable">La cartera no puede verificar la dirección.</string>
     <string name="contact_saved">Contacto guardado</string>
     <string name="contact_deleted">Contacto eliminado</string>
     <string name="contact_error_invalid_name">Introduce un nombre de 1 a %1$d caracteres.</string>

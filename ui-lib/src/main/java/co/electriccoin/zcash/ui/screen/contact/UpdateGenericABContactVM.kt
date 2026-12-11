@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -55,7 +56,7 @@ class UpdateGenericABContactVM(
     private val contactAddress = MutableStateFlow("")
     private val contactName = MutableStateFlow("")
     private val selectedBlockchain = MutableStateFlow<SwapBlockchain?>(null)
-    private val pendingAddressClassification = MutableStateFlow<Any?>(null)
+    private val pendingAddressClassification = MutableStateFlow<PendingAddressClassification?>(null)
 
     private val isUpdatingContact = MutableStateFlow(false)
     private val isDeletingContact = MutableStateFlow(false)
@@ -68,34 +69,30 @@ class UpdateGenericABContactVM(
     val dialogState = _dialogState.asStateFlow()
 
     private val blockChainPickerState =
-        combine(selectedBlockchain, isUpdatingContact, isDeletingContact) { blockchain, isUpdating, isDeleting ->
+        combine(selectedBlockchain, originalContact, isUpdatingContact, isDeletingContact) {
+            blockchain, contact, isUpdating, isDeleting ->
+            val canChangeChain = blockchain != zcashBlockchain || contact.keepsExplicitZec(blockchain, zcashBlockchain)
             PickerState(
                 bigIcon = blockchain?.chainIcon,
                 smallIcon = null,
                 text = blockchain?.chainName,
-                isEnabled = !isUpdating && !isDeleting && blockchain != zcashBlockchain,
+                isEnabled = !isUpdating && !isDeleting && canChangeChain,
                 placeholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_select),
                 onClick = ::onBlockchainClick
             )
         }
 
     private val addressZashiValidation =
-        combine(contactAddress, originalContact) { address, contact ->
-            if (address.isEmpty() || contact == null) null else validateZashiABContactAddress(address, contact)
-        }
+        validateZashiABContactAddress.observe(contactAddress, originalContact, requireOriginal = true)
+            .map { (address, result) ->
+                applyAddressClassification(address, result)
+                result
+            }
 
     private val addressSwapValidation =
-        combine(
-            contactAddress,
-            selectedBlockchain,
-            originalContact
-        ) { address, blockchain, contact ->
-            if (address.isEmpty() || contact == null) {
-                null
-            } else {
-                validateSwapABContactAddress(address, blockchain, contact)
-            }
-        }
+        validateSwapABContactAddress.observe(
+            contactAddress, selectedBlockchain, originalContact, requireOriginal = true,
+        )
 
     private val addressValidation =
         combine(
@@ -103,21 +100,28 @@ class UpdateGenericABContactVM(
             addressSwapValidation,
             selectedBlockchain,
             originalContact,
+            pendingAddressClassification,
         ) {
             zashiValidation,
             swapValidation,
             blockchain,
             contact,
+            pending,
             ->
             val keepsStoredChain = contact?.contact?.chain.equals(blockchain?.chainTicker, ignoreCase = true)
             val validation =
                 when {
                     swapValidation == ContactAddressValidationResult.GiftCardLink -> swapValidation
+                    pending != null && zashiValidation == ContactAddressValidationResult.Unavailable -> zashiValidation
                     blockchain == null -> zashiValidation
                     blockchain == zcashBlockchain && !keepsStoredChain -> zashiValidation
                     else -> swapValidation
                 }
             when (validation) {
+                ContactAddressValidationResult.Unavailable -> {
+                    stringRes(R.string.contact_error_addressCheckUnavailable)
+                }
+
                 ContactAddressValidationResult.Invalid -> {
                     stringRes(R.string.send_error_invalidAddress)
                 }
@@ -293,30 +297,29 @@ class UpdateGenericABContactVM(
 
     private fun canEditDraft() = originalContact.value != null && !isUpdatingContact.value && !isDeletingContact.value
 
-    private fun onAddressChange(newValue: String) =
-        viewModelScope.launch {
-            if (!canEditDraft()) return@launch
-            val address = newValue.trim()
-            val contact = originalContact.value ?: return@launch
-            val classification = Any()
-            pendingAddressClassification.value = classification
-            try {
-                contactAddress.value = address
-                val validation = validateZashiABContactAddress(address, contact)
-                if (pendingAddressClassification.value !== classification || originalContact.value !== contact) {
-                    return@launch
-                }
-                if (validation == ContactAddressValidationResult.Valid ||
-                    validation == ContactAddressValidationResult.NotUnique
-                ) {
-                    selectedBlockchain.update { zcashBlockchain }
-                } else if (selectedBlockchain.value == zcashBlockchain) {
-                    selectedBlockchain.update { null }
-                }
-            } finally {
-                pendingAddressClassification.compareAndSet(classification, null)
-            }
+    private fun onAddressChange(newValue: String) {
+        val address = newValue.trim()
+        if (!canEditDraft() || address == contactAddress.value) return
+        val contact = originalContact.value ?: return
+        pendingAddressClassification.value = PendingAddressClassification(address, contact)
+            .takeUnless { contact.keepsExplicitZec(selectedBlockchain.value, zcashBlockchain) }
+        contactAddress.value = address
+    }
+
+    private fun applyAddressClassification(address: String, result: ContactAddressValidationResult?) {
+        if (result == ContactAddressValidationResult.Unavailable) return
+        val pending = pendingAddressClassification.value?.takeIf {
+            it.address == address && originalContact.value === it.contact
+        } ?: return
+        when (result) {
+            ContactAddressValidationResult.Valid,
+            ContactAddressValidationResult.NotUnique -> selectedBlockchain.value = zcashBlockchain
+            else -> if (selectedBlockchain.value == zcashBlockchain) selectedBlockchain.value = null
         }
+        pendingAddressClassification.compareAndSet(pending, null)
+    }
+
+    private data class PendingAddressClassification(val address: String, val contact: EnhancedABContact)
 
     private fun onBack() {
         if (!isUpdatingContact.value && !isDeletingContact.value) navigationRouter.backFrom(sourceEntryId)
@@ -415,7 +418,15 @@ class UpdateGenericABContactVM(
             if (!canEditDraft()) return@launch
             val result = navigateToSelectSwapBlockchain()
             if (result != null && canEditDraft()) {
+                pendingAddressClassification.value = null
                 selectedBlockchain.update { result }
             }
         }
 }
+
+private fun EnhancedABContact?.keepsExplicitZec(
+    selectedBlockchain: SwapBlockchain?,
+    zcashBlockchain: SwapBlockchain,
+): Boolean =
+    this?.contact?.chain.equals(zcashBlockchain.chainTicker, ignoreCase = true) &&
+        selectedBlockchain?.chainTicker.equals(zcashBlockchain.chainTicker, ignoreCase = true)

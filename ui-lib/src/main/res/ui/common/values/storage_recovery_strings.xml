@@ -4,6 +4,7 @@
     <string name="contact_error_deleteFailed">Could not delete the contact. Try again.</string>
     <string name="contact_error_unavailable_title">Contact unavailable</string>
     <string name="contact_error_unavailable_message">Go back and choose a contact from your address book.</string>
+    <string name="contact_error_addressCheckUnavailable">Wallet address check unavailable.</string>
     <string name="contact_saved">Contact saved</string>
     <string name="contact_deleted">Contact deleted</string>
     <string name="contact_error_invalid_name">Enter a name with 1–%1$d characters.</string>

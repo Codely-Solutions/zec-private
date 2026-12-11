@@ -52,15 +52,16 @@ class AddGenericABContactVM(
     private val refusedGiftCardLink = RefusedGiftCardLinkAddress()
 
     private val addressZashiValidation =
-        contactAddress
-            .map { address ->
-                val result = address.takeIf { it.isNotEmpty() }?.let { validateZashiABContactAddress(it) }
+        validateZashiABContactAddress.observe(contactAddress)
+            .map { (address, result) ->
                 if (contactAddress.value == address) {
                     if (result == ContactAddressValidationResult.Valid ||
                         result == ContactAddressValidationResult.NotUnique
                     ) {
                         selectedBlockchain.update { zcashBlockchain }
-                    } else if (selectedBlockchain.value == zcashBlockchain) {
+                    } else if (selectedBlockchain.value == zcashBlockchain &&
+                        result != ContactAddressValidationResult.Unavailable
+                    ) {
                         selectedBlockchain.update { null }
                     }
                 }
@@ -68,9 +69,7 @@ class AddGenericABContactVM(
             }
 
     private val addressSwapValidation =
-        combine(contactAddress, selectedBlockchain) { address, blockchain ->
-            if (address.isEmpty()) null else validateSwapABContactAddress(address, blockchain)
-        }
+        validateSwapABContactAddress.observe(contactAddress, selectedBlockchain)
 
     private val addressValidation =
         combine(
@@ -85,12 +84,18 @@ class AddGenericABContactVM(
             val validation =
                 when {
                     swapValidation == ContactAddressValidationResult.GiftCardLink -> swapValidation
-                    blockchain == null -> null
+                    blockchain == null -> zashiValidation.takeIf {
+                        it == ContactAddressValidationResult.Unavailable
+                    }
                     blockchain == zcashBlockchain -> zashiValidation
                     else -> swapValidation
                 }
 
             when (validation) {
+                ContactAddressValidationResult.Unavailable -> {
+                    stringRes(R.string.contact_error_addressCheckUnavailable)
+                }
+
                 ContactAddressValidationResult.Invalid -> {
                     stringRes(R.string.send_error_invalidAddress)
                 }

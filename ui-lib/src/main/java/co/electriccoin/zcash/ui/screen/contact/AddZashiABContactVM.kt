@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -39,30 +40,26 @@ class AddZashiABContactVM(
 
     private val refusedGiftCardLink = RefusedGiftCardLinkAddress()
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     private val contactAddressError =
-        contactAddress
-            .mapLatest { address ->
-                if (address.isEmpty()) {
-                    null
-                } else {
-                    when (validateContactAddress(address)) {
-                        ContactAddressValidationResult.Invalid -> {
-                            stringRes(R.string.send_error_invalidAddress)
-                        }
-
-                        ContactAddressValidationResult.NotUnique -> {
-                            stringRes(R.string.contact_address_error_not_unique)
-                        }
-
-                        ContactAddressValidationResult.GiftCardLink -> {
-                            stringRes(R.string.contact_error_giftCardLink)
-                        }
-
-                        ContactAddressValidationResult.Valid -> {
-                            null
-                        }
+        validateContactAddress.observe(contactAddress)
+            .map { (_, validation) ->
+                when (validation) {
+                    ContactAddressValidationResult.Invalid -> {
+                        stringRes(R.string.send_error_invalidAddress)
                     }
+
+                    ContactAddressValidationResult.NotUnique -> {
+                        stringRes(R.string.contact_address_error_not_unique)
+                    }
+
+                    ContactAddressValidationResult.GiftCardLink -> {
+                        stringRes(R.string.contact_error_giftCardLink)
+                    }
+
+                    ContactAddressValidationResult.Unavailable -> {
+                        stringRes(R.string.contact_error_addressCheckUnavailable)
+                    }
+                    ContactAddressValidationResult.Valid, null -> null
                 }
             }.stateIn(
                 scope = viewModelScope,

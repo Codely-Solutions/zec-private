@@ -19,6 +19,10 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -94,6 +98,29 @@ class GiftCardContactGuardTest {
         coEvery { sdkSynchronizer.validateAddress("u1new") } returns AddressType.Unified
         assertEquals(ABContactSaveResult.Saved, save("New", "u1new", null))
         coVerify(exactly = 1) { addressBookRepository.saveContact("New", "u1new", null, any()) }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun contactValidationRecoversWhenWalletEngineBecomesAvailable() = runTest {
+        val current = MutableStateFlow<Synchronizer?>(null)
+        every { synchronizerProvider.synchronizer } returns current
+        every { synchronizerProvider.isCurrentEngine(sdkSynchronizer) } answers { current.value === sdkSynchronizer }
+        coEvery { sdkSynchronizer.validateAddress("u1new") } returns AddressType.Unified
+        val validate = ValidateZashiABContactAddressUseCase(addressBookRepository, synchronizerProvider)
+        val statuses = mutableListOf<ContactAddressValidationResult?>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            validate.observe(flowOf("u1new")).collect { (_, status) -> statuses.add(status) }
+        }
+
+        runCurrent()
+        assertEquals(ContactAddressValidationResult.Unavailable, statuses.single())
+        current.value = sdkSynchronizer
+        runCurrent()
+        assertEquals(ContactAddressValidationResult.Valid, statuses.last())
+        current.value = null
+        runCurrent()
+        assertEquals(ContactAddressValidationResult.Unavailable, statuses.last())
     }
 
     @Test

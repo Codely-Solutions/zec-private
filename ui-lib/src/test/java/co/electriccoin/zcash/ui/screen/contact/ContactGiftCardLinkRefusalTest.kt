@@ -7,6 +7,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
+import co.electriccoin.zcash.ui.common.model.SwapBlockchain
 import co.electriccoin.zcash.ui.common.model.navigationIdentity
 import co.electriccoin.zcash.ui.common.provider.BlockchainProvider
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
@@ -35,8 +36,10 @@ import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -92,11 +95,26 @@ class ContactGiftCardLinkRefusalTest {
     private val validateZashiAddress =
         mockk<ValidateZashiABContactAddressUseCase> {
             coEvery { this@mockk(any(), any()) } returns ContactAddressValidationResult.Valid
+            every { observe(any(), any(), any()) } answers {
+                val requireOriginal = thirdArg<Boolean>()
+                combine(firstArg(), secondArg()) { address: String, contact: EnhancedABContact? ->
+                    val canValidate = address.isNotEmpty() && (!requireOriginal || contact != null)
+                    address to address.takeIf { canValidate }?.let { this@mockk(it, contact) }
+                }
+            }
         }
 
     private val validateSwapAddress =
         mockk<ValidateSwapABContactAddressUseCase> {
             coEvery { this@mockk(any(), any(), any()) } returns ContactAddressValidationResult.Valid
+            every { observe(any(), any(), any(), any()) } answers {
+                val requireOriginal = arg<Boolean>(3)
+                combine(firstArg(), secondArg(), thirdArg()) {
+                    address: String, blockchain: SwapBlockchain?, contact: EnhancedABContact? ->
+                    val canValidate = address.isNotEmpty() && (!requireOriginal || contact != null)
+                    address.takeIf { canValidate }?.let { this@mockk(it, blockchain, contact) }
+                }
+            }
         }
 
     private val validateName =
@@ -298,6 +316,54 @@ class ContactGiftCardLinkRefusalTest {
         assertEquals(stringRes("Renamed"), state().contactName.value)
         assertEquals(stringRes(existing.address), state().walletAddress.value)
         coVerify(exactly = 1) { update(existing, "Renamed", existing.address, any(), displayedPermit = any()) }
+    }
+
+    @Test
+    fun anExplicitNativeContactKeepsItsPickerAndShowsWalletValidationRecovery() = runTest {
+        val contact = existing.copy(contact = existing.contact.copy(chain = "zec"), blockchain = zcash)
+        val result = MutableStateFlow<ContactAddressValidationResult>(ContactAddressValidationResult.Unavailable)
+        every { validateSwapAddress.observe(any(), any(), any(), any()) } returns result
+        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns contact }
+        val update = mockk<UpdateABContactUseCase>(relaxed = true)
+        val vm = editor(UpdateABContactByIdentityArgs(contact.contact.navigationIdentity), lookup, update)
+        val state = observe(vm.state)
+
+        assertTrue(state().chain?.isEnabled == true)
+        assertEquals(stringRes(R.string.contact_error_addressCheckUnavailable), state().walletAddress.error)
+        assertFalse(state().positiveButton.isEnabled)
+        state().walletAddress.onValueChange("u1new")
+        runCurrent()
+        assertEquals(zcash.chainName, state().chain?.text)
+
+        result.value = ContactAddressValidationResult.Valid
+        runCurrent()
+        assertEquals(null, state().walletAddress.error)
+        assertTrue(state().positiveButton.isEnabled)
+    }
+
+    @Test
+    fun nativeToExternalClassificationResumesAfterWalletRecovery() = runTest {
+        val result = MutableStateFlow<ContactAddressValidationResult>(ContactAddressValidationResult.Unavailable)
+        every { validateZashiAddress.observe(any(), any(), any()) } answers {
+            val addresses = firstArg<Flow<String>>()
+            combine(addresses, result) { address, status -> address to status }
+        }
+        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
+        val update = mockk<UpdateABContactUseCase>(relaxed = true)
+        val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), lookup, update)
+        val state = observe(vm.state)
+        state().walletAddress.onValueChange("synthetic-external-address")
+        runCurrent()
+        assertEquals(zcash.chainName, state().chain?.text)
+        assertEquals(stringRes(R.string.contact_error_addressCheckUnavailable), state().walletAddress.error)
+        assertFalse(state().positiveButton.isEnabled)
+
+        result.value = ContactAddressValidationResult.Invalid
+        runCurrent()
+
+        assertTrue(state().chain?.isEnabled == true)
+        assertEquals(null, state().chain?.text)
+        assertFalse(state().positiveButton.isEnabled)
     }
 
     @Test
