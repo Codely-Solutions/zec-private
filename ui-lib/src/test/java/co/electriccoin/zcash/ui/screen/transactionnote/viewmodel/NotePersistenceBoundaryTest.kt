@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.PendingNavigation
+import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -34,11 +35,14 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 /** Editor, mutation/read use cases, repository and reset gate are real; storage/SDK/navigation are ports. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -186,15 +190,39 @@ class NotePersistenceBoundaryTest {
         assertBackQueued(true)
     }
 
+    @Test
+    fun restoredExpiredEditorReturnsToDetailsAndReopensWithTheCurrentToken() = runTest {
+        val route = TransactionNote("tx", owner.toStorageKeyId(), 7L)
+        val serializer = TransactionNote.serializer()
+        val restored = Json.decodeFromString(serializer, Json.encodeToString(serializer, route))
+        val stale = editorFor(restored, "note")
+        val expired = stale.state.first { it.loadMessage == stringRes(R.string.transaction_note_session_expired) }
+        assertFalse(expired.note.isEnabled)
+        assertNull(expired.retry)
+        coVerify(exactly = 0) { storage.readTxNote(any(), any()) }
+
+        assertNotNull(expired.primaryButton).onClick()
+        assertBackQueued(true)
+        entry.value = ActiveNavigationEntry("new-note", null)
+        val reopened = editorFor(route.copy(walletWriteToken = gate.token()), "new-note")
+        assertEquals(stringRes("Stored note"), reopened.state.first { it.note.isEnabled }.note.value)
+        coVerify(exactly = 1) { storage.readTxNote("tx", key) }
+    }
+
     private suspend fun TestScope.open(): TransactionNoteViewModel {
+        val editor = editorFor(TransactionNote("tx", owner.toStorageKeyId(), 0L), "note")
+        editor.state.first { it.note.isEnabled }
+        return editor
+    }
+
+    private fun TestScope.editorFor(destination: TransactionNote, entryId: String): TransactionNoteViewModel {
         val editor = TransactionNoteViewModel(
-            TransactionNote("tx", owner.toStorageKeyId(), 0), "note", router,
+            destination, entryId, router,
             GetTransactionMetadataUseCase(repository),
             CreateOrUpdateTransactionNoteUseCase(repository, mockk(relaxed = true)),
             DeleteTransactionNoteUseCase(repository, mockk(relaxed = true)),
         )
         backgroundScope.launch { editor.state.collect { } }
-        editor.state.first { it.note.isEnabled }
         return editor
     }
 }

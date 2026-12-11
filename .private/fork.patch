@@ -68068,7 +68068,7 @@ index f9a562c53..e659d54ee 100644
 -    val error: Exception? = null
 -)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
-index a4216cc0a..d0f434d76 100644
+index a4216cc0a..17e7e6866 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/repository/MetadataRepository.kt
 @@ -8,0 +9,2 @@ import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
@@ -68185,7 +68185,7 @@ index a4216cc0a..d0f434d76 100644
 @@ -157 +187 @@ class MetadataRepositoryImpl(
 -                        observeMetadata(account, initial = previous[uuid]).map { uuid to it }
 +                        observeMetadata(account, generation, initial = previous[uuid]).map { uuid to it }
-@@ -173,3 +203,9 @@ class MetadataRepositoryImpl(
+@@ -173,3 +203,19 @@ class MetadataRepositoryImpl(
 -    override suspend fun flipTxBookmark(txId: String) =
 -        updateMetadataAndAwait {
 -            metadataDataSource.flipTxAsBookmarked(txId = txId, key = it)
@@ -68198,21 +68198,27 @@ index a4216cc0a..d0f434d76 100644
 +        val account = findWritableAccount(accountUuid, token) ?: return false
 +        return updateMetadataAndAwait(account, token) { key ->
 +            metadataDataSource.setTxBookmark(txId, isBookmarked, key)
-@@ -176,0 +213 @@ class MetadataRepositoryImpl(
-+    }
-@@ -178,2 +215,18 @@ class MetadataRepositoryImpl(
--    override suspend fun createOrUpdateTxNote(txId: String, note: String) =
--        updateMetadataAndAwait {
-+    override suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String? {
-+        check(token == walletWriteAccess.token()) { "Wallet changed before the note could be read" }
-+        val account = checkNotNull(findAccount(accountUuid)) { "Transaction account is unavailable" }
-+        val key = getMetadataKey(account, token)
-+        return mutex.withLock {
-+            val result = walletWriteAccess.write(token) { NoteRead(metadataDataSource.readTxNote(txId, key)) }
-+            checkNotNull(result) { "Wallet changed before the note could be read" }.note
 +        }
 +    }
 +
++    override suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String? {
++        requireCurrentNoteSession(token)
++        val account = checkNotNull(findAccount(accountUuid)) { "Transaction account is unavailable" }
++        val key = getMetadataKey(account, token)
++        requireCurrentNoteSession(token)
++        val read = mutex.withLock {
++            walletWriteAccess.write(token) { NoteRead(metadataDataSource.readTxNote(txId, key)) }
+@@ -176,0 +223,7 @@ class MetadataRepositoryImpl(
++        requireCurrentNoteSession(token)
++        return checkNotNull(read) { "Transaction metadata is unavailable" }.note
++    }
++
++    private fun requireCurrentNoteSession(token: Long) {
++        if (token != walletWriteAccess.token()) throw TransactionNoteSessionExpiredException()
++    }
+@@ -178,2 +231,8 @@ class MetadataRepositoryImpl(
+-    override suspend fun createOrUpdateTxNote(txId: String, note: String) =
+-        updateMetadataAndAwait {
 +    override suspend fun createOrUpdateTxNote(
 +        txId: String,
 +        note: String,
@@ -68221,17 +68227,17 @@ index a4216cc0a..d0f434d76 100644
 +    ): Boolean {
 +        val account = findWritableAccount(accountUuid, token) ?: return false
 +        return updateMetadataAndAwait(account, token) {
-@@ -181,0 +235 @@ class MetadataRepositoryImpl(
+@@ -181,0 +241 @@ class MetadataRepositoryImpl(
 +    }
-@@ -183,2 +237,3 @@ class MetadataRepositoryImpl(
+@@ -183,2 +243,3 @@ class MetadataRepositoryImpl(
 -    override suspend fun deleteTxNote(txId: String) =
 -        updateMetadataAndAwait {
 +    override suspend fun deleteTxNote(txId: String, accountUuid: AccountUuid, token: Long): Boolean {
 +        val account = findWritableAccount(accountUuid, token) ?: return false
 +        return updateMetadataAndAwait(account, token) {
-@@ -186,0 +242 @@ class MetadataRepositoryImpl(
+@@ -186,0 +248 @@ class MetadataRepositoryImpl(
 +    }
-@@ -188,3 +244,4 @@ class MetadataRepositoryImpl(
+@@ -188,3 +250,4 @@ class MetadataRepositoryImpl(
 -    override fun markTxMemoAsRead(txId: String) =
 -        updateMetadata {
 -            metadataDataSource.markTxMemoAsRead(txId = txId, key = it)
@@ -68239,7 +68245,7 @@ index a4216cc0a..d0f434d76 100644
 +        val account = findWritableAccount(accountUuid, token) ?: return
 +        scope.launch {
 +            updateMetadataLocked(account, token = token) { metadataDataSource.markTxMemoAsRead(txId, it) }
-@@ -191,0 +249,9 @@ class MetadataRepositoryImpl(
+@@ -191,0 +255,9 @@ class MetadataRepositoryImpl(
 +    }
 +
 +    private fun findWritableAccount(accountUuid: AccountUuid, token: Long): WalletAccount? =
@@ -68249,7 +68255,7 @@ index a4216cc0a..d0f434d76 100644
 +        accountDataSource.allAccounts.value?.firstOrNull { it.sdkAccount.accountUuid == accountUuid }
 +
 +    private data class NoteRead(val note: String?)
-@@ -203 +269,6 @@ class MetadataRepositoryImpl(
+@@ -203 +275,6 @@ class MetadataRepositoryImpl(
 -    ) = updateMetadataAndAwait {
 +        reviewedIdentity: String?,
 +        signedQuoteEvidence: NearSignedQuoteEvidence?,
@@ -68257,11 +68263,11 @@ index a4216cc0a..d0f434d76 100644
 +        walletWriteToken: Long?,
 +        reservationCreatedAt: Instant?,
 +    ) = updateMetadataAndAwait(account, walletWriteToken ?: walletWriteAccess.token()) {
-@@ -218,0 +290,3 @@ class MetadataRepositoryImpl(
+@@ -218,0 +296,3 @@ class MetadataRepositoryImpl(
 +            reviewedIdentity = reviewedIdentity,
 +            signedQuoteEvidence = signedQuoteEvidence,
 +            reservationCreatedAt = reservationCreatedAt,
-@@ -222 +296,31 @@ class MetadataRepositoryImpl(
+@@ -222 +302,31 @@ class MetadataRepositoryImpl(
 -    override fun updateSwap(
 +    override suspend fun updateSwap(
 +        expected: TransactionSwapMetadata,
@@ -68294,7 +68300,7 @@ index a4216cc0a..d0f434d76 100644
 +    }
 +
 +    override suspend fun markSwapFundingNotSubmitted(
-@@ -224,19 +328,6 @@ class MetadataRepositoryImpl(
+@@ -224,19 +334,6 @@ class MetadataRepositoryImpl(
 -        amountOutFormatted: BigDecimal,
 -        status: SwapStatus,
 -        mode: SwapMode,
@@ -68320,23 +68326,23 @@ index a4216cc0a..d0f434d76 100644
 +        walletWriteToken: Long,
 +    ): Boolean = updateMetadataAndAwait(account, walletWriteToken) { key ->
 +        metadataDataSource.markSwapFundingNotSubmitted(depositAddress, createdAt, reviewedIdentity, key)
-@@ -250,2 +341,2 @@ class MetadataRepositoryImpl(
+@@ -250,2 +347,2 @@ class MetadataRepositoryImpl(
 -    override fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String) =
 -        updateMetadata {
 +    override fun addSwapAssetToHistory(tokenTicker: String, chainTicker: String, account: WalletAccount?) =
 +        updateMetadata(account) {
-@@ -259 +350,5 @@ class MetadataRepositoryImpl(
+@@ -259 +356,5 @@ class MetadataRepositoryImpl(
 -        return selectedMetadata
 +        val accountUuid = transaction.accountUuid
 +        val generation = walletWriteAccess.token()
 +        val accountMetadataFlow =
 +            if (accountUuid == null) selectedMetadata else metadata.map { it[accountUuid] }
 +        return accountMetadataFlow
-@@ -273 +368,2 @@ class MetadataRepositoryImpl(
+@@ -273 +374,2 @@ class MetadataRepositoryImpl(
 -                    swapMetadata = swapMetadata?.toBusinessObject()
 +                    swapMetadata = swapMetadata?.toBusinessObject(simpleSwapAssetProvider),
 +                    bookmarkWriteToken = generation
-@@ -278,26 +374,18 @@ class MetadataRepositoryImpl(
+@@ -278,26 +380,18 @@ class MetadataRepositoryImpl(
 -    private fun SwapMetadataV3.toBusinessObject(): TransactionSwapMetadata {
 -        val origin = simpleSwapAssetProvider.get(tokenTicker = fromAsset.token, chainTicker = fromAsset.chain)
 -        return TransactionSwapMetadata(
@@ -68381,7 +68387,7 @@ index a4216cc0a..d0f434d76 100644
 +            ?.firstOrNull { it.depositAddress == depositAddress }
 +            ?.toBusinessObject(simpleSwapAssetProvider)
 +            ?.copy(ownerAccount = owner, walletWriteToken = token)
-@@ -306,9 +394,10 @@ class MetadataRepositoryImpl(
+@@ -306,9 +400,10 @@ class MetadataRepositoryImpl(
 -    override fun observeSwapMetadata(): Flow<List<TransactionSwapMetadata>?> =
 -        selectedMetadata
 -            .map { metadata ->
@@ -68401,7 +68407,7 @@ index a4216cc0a..d0f434d76 100644
 +            null
 +        }
 +    }
-@@ -316,9 +405,15 @@ class MetadataRepositoryImpl(
+@@ -316,9 +411,15 @@ class MetadataRepositoryImpl(
 -    override suspend fun getSwapMetadata(depositAddress: String): TransactionSwapMetadata? =
 -        selectedMetadata
 -            .filterNotNull()
@@ -68426,7 +68432,7 @@ index a4216cc0a..d0f434d76 100644
 +            }
 +        }
 +    }
-@@ -339,7 +434,6 @@ class MetadataRepositoryImpl(
+@@ -339,7 +440,6 @@ class MetadataRepositoryImpl(
 -    /**
 -     * [account]'s metadata: [initial] first, the content [metadata] already holds or null, so a slow
 -     * key never holds back the other accounts and a change of the account set never blanks a known
@@ -68440,7 +68446,7 @@ index a4216cc0a..d0f434d76 100644
 +        generation: Long,
 +        initial: MetadataV3?,
 +    ): Flow<MetadataV3?> =
-@@ -348,5 +442,17 @@ class MetadataRepositoryImpl(
+@@ -348,5 +448,17 @@ class MetadataRepositoryImpl(
 -            emitAll(metadataDataSource.observe(getMetadataKey(account)).dropWhile { it == null })
 -        }.catch { e -> Twig.error(e) { "Unable to read Metadata" } }
 -
@@ -68463,7 +68469,7 @@ index a4216cc0a..d0f434d76 100644
 +                                }
 +                                throw MetadataReadUnavailableException()
 +                            }
-@@ -354,10 +460,19 @@ class MetadataRepositoryImpl(
+@@ -354,10 +466,19 @@ class MetadataRepositoryImpl(
 -    @Suppress("TooGenericExceptionCaught")
 -    override fun delete() {
 -        scope.launch {
@@ -68493,7 +68499,7 @@ index a4216cc0a..d0f434d76 100644
 +                        failure is CancellationException || failure !is Exception
 +                    ) {
 +                        throw failure
-@@ -366 +481,21 @@ class MetadataRepositoryImpl(
+@@ -366 +487,21 @@ class MetadataRepositoryImpl(
 -            }
 +            )
 +        }
@@ -68516,24 +68522,24 @@ index a4216cc0a..d0f434d76 100644
 +    override suspend fun delete() {
 +        mutex.withLock {
 +            metadataDataSource.delete()
-@@ -370,2 +505,3 @@ class MetadataRepositoryImpl(
+@@ -370,2 +511,3 @@ class MetadataRepositoryImpl(
 -    private fun updateMetadata(block: suspend (MetadataKey) -> Boolean) {
 -        scope.launch { updateMetadataLocked(block = block) }
 +    private fun updateMetadata(account: WalletAccount? = null, block: suspend (MetadataKey) -> Boolean) {
 +        val token = walletWriteAccess.token()
 +        scope.launch { updateMetadataLocked(account = account, block = block, token = token) }
-@@ -375,0 +512 @@ class MetadataRepositoryImpl(
+@@ -375,0 +518 @@ class MetadataRepositoryImpl(
 +        token: Long = walletWriteAccess.token(),
-@@ -377 +514,3 @@ class MetadataRepositoryImpl(
+@@ -377 +520,3 @@ class MetadataRepositoryImpl(
 -    ): Boolean = scope.async { updateMetadataLocked(account, block) }.await()
 +    ): Boolean {
 +        return scope.async { updateMetadataLocked(account, token, block) }.await()
 +    }
-@@ -386 +525,2 @@ class MetadataRepositoryImpl(
+@@ -386 +531,2 @@ class MetadataRepositoryImpl(
 -        block: suspend (MetadataKey) -> Boolean
 +        token: Long,
 +        block: suspend (MetadataKey) -> Boolean,
-@@ -388,4 +528,4 @@ class MetadataRepositoryImpl(
+@@ -388,4 +534,4 @@ class MetadataRepositoryImpl(
 -        mutex.withLock {
 -            try {
 -                val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount())
@@ -68542,35 +68548,38 @@ index a4216cc0a..d0f434d76 100644
 +            val key = getMetadataKey(account ?: accountDataSource.getSelectedAccount(), token)
 +            mutex.withLock {
 +                (walletWriteAccess.write(token) { block(key) } ?: false).also { isSaved ->
-@@ -394,3 +533,0 @@ class MetadataRepositoryImpl(
+@@ -394,3 +539,0 @@ class MetadataRepositoryImpl(
 -            } catch (e: Exception) {
 -                Twig.error(e) { "Unable to update Metadata" }
 -                false
-@@ -397,0 +535,3 @@ class MetadataRepositoryImpl(
+@@ -397,0 +541,3 @@ class MetadataRepositoryImpl(
 +        } catch (e: Exception) {
 +            Twig.error(e) { "Unable to update Metadata" }
 +            false
-@@ -405 +545 @@ class MetadataRepositoryImpl(
+@@ -405 +551 @@ class MetadataRepositoryImpl(
 -    private suspend fun getMetadataKey(account: WalletAccount): MetadataKey =
 +    private suspend fun getMetadataKey(account: WalletAccount, token: Long = walletWriteAccess.token()): MetadataKey =
-@@ -427 +567,3 @@ class MetadataRepositoryImpl(
+@@ -427 +573,3 @@ class MetadataRepositoryImpl(
 -                metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
 +                checkNotNull(walletWriteAccess.write(token) {
 +                    metadataKeyStorageProvider.store(account.sdkAccount.accountUuid, newKey)
 +                }) { "Wallet changed before its metadata key could be saved" }
-@@ -431,0 +574,4 @@ class MetadataRepositoryImpl(
+@@ -431,0 +580,4 @@ class MetadataRepositoryImpl(
 +    private companion object {
 +        val METADATA_READ_BACKOFF_MS = longArrayOf(250L, 1_000L, 4_000L, 8_000L)
 +    }
 +
-@@ -444 +590,2 @@ data class TransactionMetadata(
+@@ -439,0 +592,2 @@ class MetadataRepositoryImpl(
++internal class TransactionNoteSessionExpiredException : IllegalStateException()
++
+@@ -444 +598,2 @@ data class TransactionMetadata(
 -    val swapMetadata: TransactionSwapMetadata?
 +    val swapMetadata: TransactionSwapMetadata?,
 +    internal val bookmarkWriteToken: Long? = null,
-@@ -456 +603 @@ data class TransactionSwapMetadata(
+@@ -456 +611 @@ data class TransactionSwapMetadata(
 -    val status: SwapStatus,
 +    val recordedStatus: SwapStatus?,
-@@ -458 +605,75 @@ data class TransactionSwapMetadata(
+@@ -458 +613,75 @@ data class TransactionSwapMetadata(
 -)
 +    val reviewedIdentity: String? = null,
 +    internal val ownerAccount: WalletAccount? = null,
@@ -100001,41 +100010,42 @@ index 7e5175034..06260787f 100644
 +}
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt
-index bced75ea2..f42c7a03f 100644
+index bced75ea2..7d2ab83e7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt
 @@ -6,0 +7,3 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 +import co.electriccoin.zcash.spackle.Twig
 +import co.electriccoin.zcash.ui.ActiveNavigationEntry
 +import co.electriccoin.zcash.ui.NavigationCommand
-@@ -8,0 +12,2 @@ import co.electriccoin.zcash.ui.R
+@@ -8,0 +12,3 @@ import co.electriccoin.zcash.ui.R
++import co.electriccoin.zcash.ui.common.repository.TransactionNoteSessionExpiredException
 +import co.electriccoin.zcash.ui.captureForegroundAction
 +import co.electriccoin.zcash.ui.discardResultFrom
-@@ -20 +25,2 @@ import co.electriccoin.zcash.ui.screen.transactionnote.model.TransactionNoteStat
+@@ -20 +26,2 @@ import co.electriccoin.zcash.ui.screen.transactionnote.model.TransactionNoteStat
 -import kotlinx.coroutines.Job
 +import co.electriccoin.zcash.ui.stageResultFrom
 +import kotlinx.coroutines.CancellationException
-@@ -31,0 +38 @@ internal class TransactionNoteViewModel(
+@@ -31,0 +39 @@ internal class TransactionNoteViewModel(
 +    private val sourceEntryId: String,
-@@ -37,2 +44 @@ internal class TransactionNoteViewModel(
+@@ -37,2 +45 @@ internal class TransactionNoteViewModel(
 -    private val noteText = MutableStateFlow("")
 -    private val foundNote = MutableStateFlow<String?>(null)
 +    private val editor = MutableStateFlow<NoteEditor>(NoteEditor.Loading)
-@@ -40 +46,3 @@ internal class TransactionNoteViewModel(
+@@ -40 +47,3 @@ internal class TransactionNoteViewModel(
 -    private var saveJob: Job? = null
 +    private val closing = MutableStateFlow<Any?>(null)
 +    private val reopenRequests = MutableStateFlow(0L)
 +    private val isBusy: Boolean get() = runningSave.value != null || closing.value != null
-@@ -43,2 +51,3 @@ internal class TransactionNoteViewModel(
+@@ -43,2 +52,3 @@ internal class TransactionNoteViewModel(
 -        combine(noteText, foundNote, runningSave) { noteText, foundNote, runningSave ->
 -            createState(noteText = noteText, foundNote = foundNote, runningSave = runningSave)
 +        combine(editor, runningSave, navigationRouter.activeEntry, closing, reopenRequests) { note, save, entry,
 +                                                                                                dismissal, reopen ->
 +            createState(note, save, entry, dismissal != null, reopen)
-@@ -48 +57 @@ internal class TransactionNoteViewModel(
+@@ -48 +58 @@ internal class TransactionNoteViewModel(
 -            initialValue = createState(noteText = "", foundNote = null, runningSave = null)
 +            initialValue = createState(editor.value, null, navigationRouter.activeEntry.value, false, 0)
-@@ -52,3 +61,5 @@ internal class TransactionNoteViewModel(
+@@ -52,3 +62,5 @@ internal class TransactionNoteViewModel(
 -        noteText: String,
 -        foundNote: String?,
 -        runningSave: NoteSave?
@@ -100044,59 +100054,65 @@ index bced75ea2..f42c7a03f 100644
 +        displayedEntry: ActiveNavigationEntry?,
 +        isClosing: Boolean,
 +        reopenRequest: Long,
-@@ -56 +67,3 @@ internal class TransactionNoteViewModel(
+@@ -56 +68,3 @@ internal class TransactionNoteViewModel(
 -        val noteTextNormalized = noteText.trim()
 +        val ownsDisplay = navigationRouter.captureForegroundAction(sourceEntryId, displayedEntry) ?: { false }
 +        val ready = editor as? NoteEditor.Ready
 +        val noteText = ready?.text.orEmpty()
-@@ -57,0 +71,2 @@ internal class TransactionNoteViewModel(
+@@ -57,0 +72,2 @@ internal class TransactionNoteViewModel(
 +        val canEdit = ownsDisplay() && !isClosing && runningSave == null
 +        val canSave = canEdit && !isNoteTextTooLong && noteText.isNotBlank()
-@@ -59 +74 @@ internal class TransactionNoteViewModel(
+@@ -59 +75 @@ internal class TransactionNoteViewModel(
 -            onBack = ::onBack,
 +            onBack = { onBack(ownsDisplay) },
-@@ -61 +76 @@ internal class TransactionNoteViewModel(
+@@ -61 +77 @@ internal class TransactionNoteViewModel(
 -                if (foundNote == null) {
 +                if (ready?.hasSavedNote != true) {
-@@ -70 +85,2 @@ internal class TransactionNoteViewModel(
+@@ -70 +86,2 @@ internal class TransactionNoteViewModel(
 -                    onValueChange = ::onNoteTextChanged
 +                    isEnabled = ready != null && canEdit,
 +                    onValueChange = { onNoteTextChanged(ready, ownsDisplay, it) },
-@@ -82,2 +98,2 @@ internal class TransactionNoteViewModel(
+@@ -79 +96,7 @@ internal class TransactionNoteViewModel(
+-            primaryButton =
++            primaryButton = if (editor == NoteEditor.Expired) {
++                ButtonState(
++                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_back),
++                    onClick = { onBack(ownsDisplay) },
++                    isEnabled = canEdit,
++                )
++            } else {
+@@ -82,2 +105,2 @@ internal class TransactionNoteViewModel(
 -                    onClick = ::onAddOrUpdateNoteClick,
 -                    isEnabled = !isNoteTextTooLong && noteTextNormalized.isNotEmpty(),
 +                    onClick = { onAddOrUpdateNoteClick(ownsDisplay) },
 +                    isEnabled = canSave,
-@@ -86 +102 @@ internal class TransactionNoteViewModel(
+@@ -86 +109,2 @@ internal class TransactionNoteViewModel(
 -                ).takeIf { foundNote == null },
-+                ).takeIf { ready?.hasSavedNote == false },
-@@ -90,2 +106,2 @@ internal class TransactionNoteViewModel(
++                ).takeIf { ready?.hasSavedNote == false }
++            },
+@@ -90,2 +114,2 @@ internal class TransactionNoteViewModel(
 -                    onClick = ::onAddOrUpdateNoteClick,
 -                    isEnabled = !isNoteTextTooLong && noteTextNormalized.isNotEmpty(),
 +                    onClick = { onAddOrUpdateNoteClick(ownsDisplay) },
 +                    isEnabled = canSave,
-@@ -94 +110 @@ internal class TransactionNoteViewModel(
+@@ -94 +118 @@ internal class TransactionNoteViewModel(
 -                ).takeIf { foundNote != null },
 +                ).takeIf { ready?.hasSavedNote == true },
-@@ -98 +114,2 @@ internal class TransactionNoteViewModel(
+@@ -98 +122,2 @@ internal class TransactionNoteViewModel(
 -                    onClick = ::onDeleteNoteClick,
 +                    isEnabled = canEdit,
 +                    onClick = { onDeleteNoteClick(ownsDisplay) },
-@@ -101 +118 @@ internal class TransactionNoteViewModel(
+@@ -101 +126 @@ internal class TransactionNoteViewModel(
 -                ).takeIf { foundNote != null },
 +                ).takeIf { ready?.hasSavedNote == true },
-@@ -102,0 +120,10 @@ internal class TransactionNoteViewModel(
-+            loadMessage = when (editor) {
-+                NoteEditor.Loading -> stringRes(R.string.transaction_note_loading)
-+                NoteEditor.Failed -> stringRes(R.string.transaction_note_load_failed)
-+                is NoteEditor.Ready -> null
-+            },
+@@ -102,0 +128,6 @@ internal class TransactionNoteViewModel(
++            loadMessage = editor.loadMessage,
 +            retry = ButtonState(
 +                text = stringRes(R.string.transaction_note_retry),
 +                onClick = { if (ownsDisplay()) onRetryLoad() },
 +            ).takeIf { editor == NoteEditor.Failed },
 +            reopenRequest = reopenRequest,
-@@ -106,0 +134,10 @@ internal class TransactionNoteViewModel(
+@@ -106,0 +138,10 @@ internal class TransactionNoteViewModel(
 +        loadNote()
 +    }
 +
@@ -100107,7 +100123,7 @@ index bced75ea2..f42c7a03f 100644
 +    @Suppress("TooGenericExceptionCaught")
 +    private fun loadNote() {
 +        editor.value = NoteEditor.Loading
-@@ -108,3 +145,11 @@ internal class TransactionNoteViewModel(
+@@ -108,3 +149,13 @@ internal class TransactionNoteViewModel(
 -            val metadata = getTransactionNote(transactionNote.txId)
 -            foundNote.update { metadata.note }
 -            noteText.update { metadata.note.orEmpty() }
@@ -100118,11 +100134,13 @@ index bced75ea2..f42c7a03f 100644
 +                editor.value = NoteEditor.Ready(note.orEmpty(), hasSavedNote = note != null)
 +            } catch (e: CancellationException) {
 +                throw e
++            } catch (_: TransactionNoteSessionExpiredException) {
++                editor.value = NoteEditor.Expired
 +            } catch (e: Exception) {
 +                Twig.warn(e) { "Unable to load transaction note" }
 +                editor.value = NoteEditor.Failed
 +            }
-@@ -114,3 +159,10 @@ internal class TransactionNoteViewModel(
+@@ -114,3 +165,10 @@ internal class TransactionNoteViewModel(
 -    private fun onAddOrUpdateNoteClick() =
 -        runSave(NoteSave.SAVE) {
 -            createOrUpdateTransactionNote(txId = transactionNote.txId, note = noteText.value)
@@ -100136,9 +100154,9 @@ index bced75ea2..f42c7a03f 100644
 +                accountUuid = checkNotNull(transactionNote.accountUuid()),
 +                token = checkNotNull(transactionNote.walletWriteToken),
 +            )
-@@ -117,0 +170 @@ internal class TransactionNoteViewModel(
+@@ -117,0 +176 @@ internal class TransactionNoteViewModel(
 +    }
-@@ -119,3 +172,9 @@ internal class TransactionNoteViewModel(
+@@ -119,3 +178,9 @@ internal class TransactionNoteViewModel(
 -    private fun onDeleteNoteClick() =
 -        runSave(NoteSave.DELETE) {
 -            deleteTransactionNote(transactionNote.txId)
@@ -100151,9 +100169,9 @@ index bced75ea2..f42c7a03f 100644
 +                checkNotNull(transactionNote.accountUuid()),
 +                checkNotNull(transactionNote.walletWriteToken),
 +            )
-@@ -122,0 +182 @@ internal class TransactionNoteViewModel(
+@@ -122,0 +188 @@ internal class TransactionNoteViewModel(
 +    }
-@@ -124,13 +184,12 @@ internal class TransactionNoteViewModel(
+@@ -124,13 +190,12 @@ internal class TransactionNoteViewModel(
 -    /**
 -     * Runs one save at a time: a tap while a save is running is ignored, and the pressed button
 -     * shows loading until the save returns.
@@ -100179,12 +100197,12 @@ index bced75ea2..f42c7a03f 100644
 +                        NoteSave.DELETE -> NoteEditor.Ready("", hasSavedNote = false)
 +                    }
 +                    close(ownsDisplay)
-@@ -137,0 +197,2 @@ internal class TransactionNoteViewModel(
+@@ -137,0 +203,2 @@ internal class TransactionNoteViewModel(
 +            } finally {
 +                runningSave.value = null
-@@ -138,0 +200 @@ internal class TransactionNoteViewModel(
+@@ -138,0 +206 @@ internal class TransactionNoteViewModel(
 +        }
-@@ -141,2 +203,5 @@ internal class TransactionNoteViewModel(
+@@ -141,2 +209,5 @@ internal class TransactionNoteViewModel(
 -    private fun onNoteTextChanged(newValue: String) {
 -        noteText.update { newValue }
 +    private fun onNoteTextChanged(ready: NoteEditor.Ready?, ownsDisplay: () -> Boolean, newValue: String) {
@@ -100192,7 +100210,7 @@ index bced75ea2..f42c7a03f 100644
 +        editor.update { current ->
 +            if (current is NoteEditor.Ready) current.copy(text = newValue) else current
 +        }
-@@ -145,8 +210,25 @@ internal class TransactionNoteViewModel(
+@@ -145,8 +216,25 @@ internal class TransactionNoteViewModel(
 -    /**
 -     * Ignored while a save runs: the save leaves the sheet itself when it returns, so a back or a
 -     * dismissal now would make that second back pop the screen underneath. Every dismiss path of
@@ -100226,14 +100244,24 @@ index bced75ea2..f42c7a03f 100644
 +                if (closing.compareAndSet(dismissal, null)) reopenRequests.update { it + 1 }
 +            },
 +        ) { NavigationCommand.Back }
-@@ -155,0 +238,8 @@ internal class TransactionNoteViewModel(
+@@ -155,0 +244,18 @@ internal class TransactionNoteViewModel(
 +private sealed interface NoteEditor {
 +    data object Loading : NoteEditor
 +
 +    data object Failed : NoteEditor
 +
++    data object Expired : NoteEditor
++
 +    data class Ready(val text: String, val hasSavedNote: Boolean) : NoteEditor
 +}
++
++private val NoteEditor.loadMessage
++    get() = when (this) {
++        NoteEditor.Loading -> stringRes(R.string.transaction_note_loading)
++        NoteEditor.Failed -> stringRes(R.string.transaction_note_load_failed)
++        NoteEditor.Expired -> stringRes(R.string.transaction_note_session_expired)
++        is NoteEditor.Ready -> null
++    }
 +
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressScreen.kt
 index b93adcca4..cb8939cf2 100644
@@ -104363,6 +104391,19 @@ index 000000000..3c125f054
 +    <string name="wallet_reset_pending">Completa el restablecimiento de la billetera para continuar.</string>
 +    <string name="wallet_reset_restart_required">Fuerza la detención de ZEC Private en los ajustes de Android. Después, abre la app y toca Reintentar.</string>
 +</resources>
+diff --git a/ui-lib/src/main/res/ui/common/values-es/transaction_note_loading_strings.xml b/ui-lib/src/main/res/ui/common/values-es/transaction_note_loading_strings.xml
+new file mode 100644
+index 000000000..2b3b3b725
+--- /dev/null
++++ b/ui-lib/src/main/res/ui/common/values-es/transaction_note_loading_strings.xml
+@@ -0,0 +1,7 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="transaction_note_loading">Cargando la nota…</string>
++    <string name="transaction_note_load_failed">No se pudo cargar la nota.</string>
++    <string name="transaction_note_session_expired">Vuelve a los detalles de la transacción y abre la nota de nuevo.</string>
++    <string name="transaction_note_retry">Inténtalo de nuevo</string>
++</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/wallet_initialization_strings.xml b/ui-lib/src/main/res/ui/common/values-es/wallet_initialization_strings.xml
 new file mode 100644
 index 000000000..831a5cb88
@@ -104498,14 +104539,15 @@ index 000000000..dad2c2fae
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/transaction_note_loading_strings.xml b/ui-lib/src/main/res/ui/common/values/transaction_note_loading_strings.xml
 new file mode 100644
-index 000000000..551f008ff
+index 000000000..85f11555f
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/common/values/transaction_note_loading_strings.xml
-@@ -0,0 +1,6 @@
+@@ -0,0 +1,7 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
 +    <string name="transaction_note_loading">Loading note…</string>
 +    <string name="transaction_note_load_failed">Couldn’t load the note.</string>
++    <string name="transaction_note_session_expired">Go back to the transaction details and reopen the note.</string>
 +    <string name="transaction_note_retry">Try again</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/wallet_initialization_strings.xml b/ui-lib/src/main/res/ui/common/values/wallet_initialization_strings.xml
@@ -161316,10 +161358,10 @@ index 000000000..00bf689b4
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/NotePersistenceBoundaryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/NotePersistenceBoundaryTest.kt
 new file mode 100644
-index 000000000..5e4c6bd44
+index 000000000..f6975a726
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/NotePersistenceBoundaryTest.kt
-@@ -0,0 +1,200 @@
+@@ -0,0 +1,228 @@
 +package co.electriccoin.zcash.ui.screen.transactionnote.viewmodel
 +
 +import cash.z.ecc.android.sdk.model.Account
@@ -161328,6 +161370,7 @@ index 000000000..5e4c6bd44
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.PendingNavigation
++import co.electriccoin.zcash.ui.R
 +import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 +import co.electriccoin.zcash.ui.common.datasource.MetadataDataSource
 +import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -161356,11 +161399,14 @@ index 000000000..5e4c6bd44
 +import kotlinx.coroutines.test.resetMain
 +import kotlinx.coroutines.test.runTest
 +import kotlinx.coroutines.test.setMain
++import kotlinx.serialization.json.Json
 +import org.junit.After
 +import org.junit.Before
 +import org.junit.Test
 +import kotlin.test.assertEquals
++import kotlin.test.assertFalse
 +import kotlin.test.assertNotNull
++import kotlin.test.assertNull
 +
 +/** Editor, mutation/read use cases, repository and reset gate are real; storage/SDK/navigation are ports. */
 +@OptIn(ExperimentalCoroutinesApi::class)
@@ -161508,15 +161554,39 @@ index 000000000..5e4c6bd44
 +        assertBackQueued(true)
 +    }
 +
++    @Test
++    fun restoredExpiredEditorReturnsToDetailsAndReopensWithTheCurrentToken() = runTest {
++        val route = TransactionNote("tx", owner.toStorageKeyId(), 7L)
++        val serializer = TransactionNote.serializer()
++        val restored = Json.decodeFromString(serializer, Json.encodeToString(serializer, route))
++        val stale = editorFor(restored, "note")
++        val expired = stale.state.first { it.loadMessage == stringRes(R.string.transaction_note_session_expired) }
++        assertFalse(expired.note.isEnabled)
++        assertNull(expired.retry)
++        coVerify(exactly = 0) { storage.readTxNote(any(), any()) }
++
++        assertNotNull(expired.primaryButton).onClick()
++        assertBackQueued(true)
++        entry.value = ActiveNavigationEntry("new-note", null)
++        val reopened = editorFor(route.copy(walletWriteToken = gate.token()), "new-note")
++        assertEquals(stringRes("Stored note"), reopened.state.first { it.note.isEnabled }.note.value)
++        coVerify(exactly = 1) { storage.readTxNote("tx", key) }
++    }
++
 +    private suspend fun TestScope.open(): TransactionNoteViewModel {
++        val editor = editorFor(TransactionNote("tx", owner.toStorageKeyId(), 0L), "note")
++        editor.state.first { it.note.isEnabled }
++        return editor
++    }
++
++    private fun TestScope.editorFor(destination: TransactionNote, entryId: String): TransactionNoteViewModel {
 +        val editor = TransactionNoteViewModel(
-+            TransactionNote("tx", owner.toStorageKeyId(), 0), "note", router,
++            destination, entryId, router,
 +            GetTransactionMetadataUseCase(repository),
 +            CreateOrUpdateTransactionNoteUseCase(repository, mockk(relaxed = true)),
 +            DeleteTransactionNoteUseCase(repository, mockk(relaxed = true)),
 +        )
 +        backgroundScope.launch { editor.state.collect { } }
-+        editor.state.first { it.note.isEnabled }
 +        return editor
 +    }
 +}

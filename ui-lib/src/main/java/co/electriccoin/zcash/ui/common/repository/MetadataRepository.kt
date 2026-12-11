@@ -213,13 +213,19 @@ class MetadataRepositoryImpl(
     }
 
     override suspend fun readTxNote(txId: String, accountUuid: AccountUuid, token: Long): String? {
-        check(token == walletWriteAccess.token()) { "Wallet changed before the note could be read" }
+        requireCurrentNoteSession(token)
         val account = checkNotNull(findAccount(accountUuid)) { "Transaction account is unavailable" }
         val key = getMetadataKey(account, token)
-        return mutex.withLock {
-            val result = walletWriteAccess.write(token) { NoteRead(metadataDataSource.readTxNote(txId, key)) }
-            checkNotNull(result) { "Wallet changed before the note could be read" }.note
+        requireCurrentNoteSession(token)
+        val read = mutex.withLock {
+            walletWriteAccess.write(token) { NoteRead(metadataDataSource.readTxNote(txId, key)) }
         }
+        requireCurrentNoteSession(token)
+        return checkNotNull(read) { "Transaction metadata is unavailable" }.note
+    }
+
+    private fun requireCurrentNoteSession(token: Long) {
+        if (token != walletWriteAccess.token()) throw TransactionNoteSessionExpiredException()
     }
 
     override suspend fun createOrUpdateTxNote(
@@ -582,6 +588,8 @@ class MetadataRepositoryImpl(
                 simpleSwapAssetProvider.get(tokenTicker = data[0], chainTicker = data[1])
             }.toSet()
 }
+
+internal class TransactionNoteSessionExpiredException : IllegalStateException()
 
 data class TransactionMetadata(
     val isBookmarked: Boolean,

@@ -9,6 +9,7 @@ import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.common.repository.TransactionNoteSessionExpiredException
 import co.electriccoin.zcash.ui.captureForegroundAction
 import co.electriccoin.zcash.ui.discardResultFrom
 import co.electriccoin.zcash.ui.common.usecase.CreateOrUpdateTransactionNoteUseCase
@@ -92,14 +93,21 @@ internal class TransactionNoteViewModel(
                             color = if (isNoteTextTooLong) StringResourceColor.NEGATIVE else StringResourceColor.PRIMARY
                         )
                     ),
-            primaryButton =
+            primaryButton = if (editor == NoteEditor.Expired) {
+                ButtonState(
+                    text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_back),
+                    onClick = { onBack(ownsDisplay) },
+                    isEnabled = canEdit,
+                )
+            } else {
                 ButtonState(
                     text = stringRes(R.string.annotation_add),
                     onClick = { onAddOrUpdateNoteClick(ownsDisplay) },
                     isEnabled = canSave,
                     isLoading = runningSave == NoteSave.SAVE,
                     hapticFeedbackType = HapticFeedbackType.Confirm
-                ).takeIf { ready?.hasSavedNote == false },
+                ).takeIf { ready?.hasSavedNote == false }
+            },
             secondaryButton =
                 ButtonState(
                     text = stringRes(R.string.annotation_save),
@@ -117,11 +125,7 @@ internal class TransactionNoteViewModel(
                     hapticFeedbackType = HapticFeedbackType.Confirm
                 ).takeIf { ready?.hasSavedNote == true },
             isSaving = runningSave != null,
-            loadMessage = when (editor) {
-                NoteEditor.Loading -> stringRes(R.string.transaction_note_loading)
-                NoteEditor.Failed -> stringRes(R.string.transaction_note_load_failed)
-                is NoteEditor.Ready -> null
-            },
+            loadMessage = editor.loadMessage,
             retry = ButtonState(
                 text = stringRes(R.string.transaction_note_retry),
                 onClick = { if (ownsDisplay()) onRetryLoad() },
@@ -149,6 +153,8 @@ internal class TransactionNoteViewModel(
                 editor.value = NoteEditor.Ready(note.orEmpty(), hasSavedNote = note != null)
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: TransactionNoteSessionExpiredException) {
+                editor.value = NoteEditor.Expired
             } catch (e: Exception) {
                 Twig.warn(e) { "Unable to load transaction note" }
                 editor.value = NoteEditor.Failed
@@ -240,8 +246,18 @@ private sealed interface NoteEditor {
 
     data object Failed : NoteEditor
 
+    data object Expired : NoteEditor
+
     data class Ready(val text: String, val hasSavedNote: Boolean) : NoteEditor
 }
+
+private val NoteEditor.loadMessage
+    get() = when (this) {
+        NoteEditor.Loading -> stringRes(R.string.transaction_note_loading)
+        NoteEditor.Failed -> stringRes(R.string.transaction_note_load_failed)
+        NoteEditor.Expired -> stringRes(R.string.transaction_note_session_expired)
+        is NoteEditor.Ready -> null
+    }
 
 private const val MAX_NOTE_LENGTH = 90
 
