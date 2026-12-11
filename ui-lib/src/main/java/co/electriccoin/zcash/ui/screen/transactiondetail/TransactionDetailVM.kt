@@ -307,7 +307,9 @@ class TransactionDetailVM(
                             note = transaction.metadata.note?.let { stringRes(it) },
                             isSlippageRealized = transaction.swap.status?.isSlippageRealized == true,
                             isPending = isPending(transaction),
-                            completedTimestamp = createTimestampStringRes(transaction),
+                            completedTimestamp = mapper.createTransactionDetailTimestamp(
+                                transaction.transaction.timestamp
+                            ),
                             donationBasisZec = transaction.transaction.fee?.let { fee ->
                                 (transaction.transaction.amount - fee).value
                                     .toBigDecimal().movePointLeft(ZEC_DECIMAL_PLACES)
@@ -447,7 +449,7 @@ class TransactionDetailVM(
     }
 
     private fun createTimestampStringRes(data: DetailedTransactionData) =
-        mapper.createTransactionDetailTimestamp(data.transaction)
+        mapper.createLocalTransactionTiming(data.transaction)
 
     private fun isPending(data: DetailedTransactionData) = data.transaction.timestamp == null
 

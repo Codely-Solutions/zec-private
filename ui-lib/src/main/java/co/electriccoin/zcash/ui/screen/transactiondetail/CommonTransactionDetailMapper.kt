@@ -30,6 +30,7 @@ import co.electriccoin.zcash.ui.design.util.stringResByDynamicCurrencyNumber
 import co.electriccoin.zcash.ui.design.util.stringResByNumber
 import co.electriccoin.zcash.ui.util.isServiceUnavailable
 import io.ktor.client.plugins.ResponseException
+import java.time.Instant
 import java.time.ZoneId
 
 internal fun SwapQuoteStatusData.settlementCheckButton(reloadHandle: ReloadHandle): ButtonState? {
@@ -60,16 +61,10 @@ class CommonTransactionDetailMapper {
         onClick = onClick,
     )
 
-    fun createTransactionDetailTimestamp(transaction: Transaction) =
-        transaction.timestamp
-            ?.atZone(ZoneId.systemDefault())
-            ?.let {
-                stringResByDateTime(
-                    zonedDateTime = it,
-                    useFullFormat = true
-                )
-            } ?: stringRes(
-            when (transaction) {
+    fun createLocalTransactionTiming(transaction: Transaction) =
+        createTransactionDetailTimestamp(
+            transaction.timestamp,
+            missingTime = when (transaction) {
                 is SendTransaction.Failed, is ReceiveTransaction.Failed, is ShieldTransaction.Failed ->
                     R.string.swapAndPay_status_failed
                 is SendTransaction.Pending, is ReceiveTransaction.Pending, is ShieldTransaction.Pending ->
@@ -78,6 +73,14 @@ class CommonTransactionDetailMapper {
                     R.string.swapAndPay_status_success
             }
         )
+
+    fun createTransactionDetailTimestamp(
+        timestamp: Instant?,
+        missingTime: Int = R.string.transactionHistory_pending,
+    ) = timestamp
+        ?.atZone(ZoneId.systemDefault())
+        ?.let { stringResByDateTime(zonedDateTime = it, useFullFormat = true) }
+        ?: stringRes(missingTime)
 
     fun createTransactionDetailErrorFooter(error: Exception?): ErrorFooter? {
         if (error == null) return null

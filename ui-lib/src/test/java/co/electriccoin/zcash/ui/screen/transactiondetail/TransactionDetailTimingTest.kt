@@ -36,8 +36,16 @@ class TransactionDetailTimingTest {
                 R.string.swapAndPay_status_failed
         )
         for ((transaction, expected) in scenarios) {
-            assertEquals(stringRes(expected), mapper.createTransactionDetailTimestamp(transaction))
+            assertEquals(stringRes(expected), mapper.createLocalTransactionTiming(transaction))
         }
+    }
+
+    @Test
+    fun missingSwapFundingTimestampDoesNotImplySettlement() {
+        assertEquals(
+            stringRes(R.string.transactionHistory_pending),
+            mapper.createTransactionDetailTimestamp(null)
+        )
     }
 
     @Test
@@ -46,7 +54,7 @@ class TransactionDetailTimingTest {
         val confirmed = ReceiveTransaction.Success(id, amount, time, 0, emptyList(), overview, null)
         assertEquals(
             stringResByDateTime(zonedDateTime = time.atZone(ZoneId.systemDefault()), useFullFormat = true),
-            mapper.createTransactionDetailTimestamp(confirmed)
+            mapper.createLocalTransactionTiming(confirmed)
         )
     }
 }
