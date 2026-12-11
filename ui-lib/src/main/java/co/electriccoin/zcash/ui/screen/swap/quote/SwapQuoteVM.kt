@@ -171,6 +171,11 @@ internal class SwapQuoteVM(
             onNavigateToOnRampSwap = { reviewedAction { onNavigateToOnRampSwap() } },
             priceCheck = assessment,
             expired = { !quote.canFund() },
+            onExpiredBack = {
+                visit?.let { active ->
+                    cancelSwapQuote.cancelExpiredFrom(entryId, active::isCurrent, quote, proposal)
+                }
+            },
         )
     }
 

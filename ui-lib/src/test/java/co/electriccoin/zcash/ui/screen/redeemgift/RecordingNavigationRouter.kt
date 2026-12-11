@@ -7,10 +7,36 @@ import co.electriccoin.zcash.ui.NavigationRouter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlin.reflect.KClass
+import io.mockk.every
+import io.mockk.mockk
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 internal class RecordingNavigationRouter : NavigationRouter {
+    private val giftEntry by lazy { mockk<NavBackStackEntry> { every { id } returns entryId } }
+    val entryId = "gift"
+    var deferDelivery = false
+    private val queued = mutableListOf<(NavBackStackEntry?) -> NavigationCommand?>()
+
+    fun deliver() {
+        val pending = queued.toList()
+        queued.clear()
+        pending.forEach(::consume)
+    }
+
+    private fun consume(block: (NavBackStackEntry?) -> NavigationCommand?) {
+        val pending = block(giftEntry)
+        val command = if (pending is NavigationCommand.FromEntry) pending.resolve(giftEntry) else pending
+        when (command) {
+            NavigationCommand.Back -> back()
+            NavigationCommand.BackToRoot -> backToRoot()
+            is NavigationCommand.Forward -> forward(*command.routes.toTypedArray())
+            is NavigationCommand.ReplaceFrom -> replaceFrom(command.route, *command.routes.toTypedArray())
+            null -> Unit
+            else -> error("Unexpected gift navigation")
+        }
+    }
+
     var backCount = 0
         private set
     var backToRootCount = 0
@@ -51,7 +77,9 @@ internal class RecordingNavigationRouter : NavigationRouter {
 
     override fun backTo(route: KClass<*>) = Unit
 
-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
+        if (deferDelivery) queued += block else consume(block)
+    }
 
     override fun backToRoot() {
         backToRootCount++

@@ -6,6 +6,10 @@ import co.electriccoin.zcash.ui.common.model.SwapAsset
 import co.electriccoin.zcash.ui.common.model.SwapQuoteStatus
 import co.electriccoin.zcash.ui.common.model.ZcashShieldedSwapAddress
 import co.electriccoin.zcash.ui.common.model.isZCashAsset
+import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
+import co.electriccoin.zcash.ui.common.repository.SendTransaction
+import co.electriccoin.zcash.ui.common.repository.ShieldTransaction
+import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.usecase.ReloadHandle
 import co.electriccoin.zcash.ui.design.component.ButtonState
 import co.electriccoin.zcash.ui.design.component.ButtonStyle
@@ -23,15 +27,26 @@ import java.time.Instant
 import java.time.ZoneId
 
 class CommonTransactionDetailMapper {
-    fun createTransactionDetailTimestamp(timestamp: Instant?) =
-        timestamp
-            ?.atZone(ZoneId.systemDefault())
-            ?.let {
-                stringResByDateTime(
-                    zonedDateTime = it,
-                    useFullFormat = true
-                )
-            } ?: stringRes(R.string.transactionHistory_pending)
+    fun createLocalTransactionTiming(transaction: Transaction) =
+        createTransactionDetailTimestamp(
+            transaction.timestamp,
+            missingTime = when (transaction) {
+                is SendTransaction.Failed, is ReceiveTransaction.Failed, is ShieldTransaction.Failed ->
+                    R.string.swapAndPay_status_failed
+                is SendTransaction.Pending, is ReceiveTransaction.Pending, is ShieldTransaction.Pending ->
+                    R.string.transactionHistory_pending
+                is SendTransaction.Success, is ReceiveTransaction.Success, is ShieldTransaction.Success ->
+                    R.string.swapAndPay_status_success
+            }
+        )
+
+    fun createTransactionDetailTimestamp(
+        timestamp: Instant?,
+        missingTime: Int = R.string.transactionHistory_pending,
+    ) = timestamp
+        ?.atZone(ZoneId.systemDefault())
+        ?.let { stringResByDateTime(zonedDateTime = it, useFullFormat = true) }
+        ?: stringRes(missingTime)
 
     fun createTransactionDetailErrorFooter(error: Exception?): ErrorFooter? {
         if (error == null) return null

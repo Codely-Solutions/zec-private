@@ -57,6 +57,8 @@ interface MetadataDataSource {
 
     suspend fun flipTxAsBookmarked(txId: String, key: MetadataKey): Boolean
 
+    suspend fun readTxNote(txId: String, key: MetadataKey): String?
+
     suspend fun createOrUpdateTxNote(
         txId: String,
         note: String,
@@ -182,6 +184,13 @@ class MetadataDataSourceImpl(
                     lastUpdated = Instant.now(),
                 )
             }
+        }
+
+    override suspend fun readTxNote(txId: String, key: MetadataKey): String? =
+        mutex.withLock {
+            val content = readMetadata(key)
+            if (!content.isWritable) throw IOException("Transaction metadata is unavailable")
+            content.metadata.accountMetadata.annotations.find { it.txId == txId }?.content
         }
 
     override suspend fun createOrUpdateTxNote(txId: String, note: String, key: MetadataKey) =

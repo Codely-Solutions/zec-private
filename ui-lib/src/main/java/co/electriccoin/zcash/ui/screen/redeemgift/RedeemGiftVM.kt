@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.redeemgift
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.model.GiftCardFailure
@@ -18,6 +19,7 @@ import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.design.util.stringRes
 import co.electriccoin.zcash.ui.screen.transactionprogress.TransactionProgressState.Background.ERROR
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -54,39 +56,60 @@ class RedeemGiftVM(
             .observeSession(args.linkId)
             .shareIn(scope = viewModelScope, started = SharingStarted.Eagerly, replay = 1)
 
+    private val origin = MutableStateFlow<GiftScreenOrigin?>(null)
+
+    internal fun display(origin: GiftScreenOrigin) {
+        this.origin.value = origin
+    }
+
     val state: StateFlow<RedeemGiftState?> =
         combine(
             session,
             getSelectedWalletAccount.observe(),
-        ) { session, account ->
-            createState(session, account)
+            origin,
+        ) { session, account, origin ->
+            createState(session, account, Actions(origin))
         }.stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT),
             initialValue = null
         )
 
-    private fun onRedeemClick() = giftCardRepository.redeem(args.linkId) { getDestinationAddress() }
+    private inner class Actions(private val origin: GiftScreenOrigin?) {
+        fun redeem() {
+            if (origin?.permits?.invoke() == true) {
+                giftCardRepository.redeem(args.linkId) { getDestinationAddress() }
+            }
+        }
 
-    private fun onRetryClick() = giftCardRepository.checkAgain(args.linkId)
+        fun retry() {
+            if (origin?.permits?.invoke() == true) giftCardRepository.checkAgain(args.linkId)
+        }
 
-    private fun onBack() {
-        giftCardRepository.dismiss(args.linkId)
-        navigationRouter.back()
-    }
+        fun back() = leave(NavigationCommand.Back)
 
-    private fun onDoneClick() {
-        giftCardRepository.dismiss(args.linkId)
-        navigationRouter.backToRoot()
+        fun done() = leave(NavigationCommand.BackToRoot)
+
+        private fun leave(destination: NavigationCommand) {
+            val displayed = origin?.takeIf { it.permits() } ?: return
+            val permits = {
+                displayed.permits() && session.replayCache.lastOrNull()?.phase != GiftCardPhase.Redeeming
+            }
+            navigationRouter.navigateFromGiftVisit(viewModelScope, displayed.entryId, permits) {
+                giftCardRepository.dismiss(args.linkId)
+                destination
+            }
+        }
     }
 
     private fun createState(
         session: GiftCardSession,
-        account: WalletAccount?
+        account: WalletAccount?,
+        actions: Actions,
     ): RedeemGiftState =
         when (val phase = session.phase) {
             GiftCardPhase.Checking -> {
-                RedeemGiftState.checking(onBack = ::onBack)
+                RedeemGiftState.checking(onBack = actions::back)
             }
 
             is GiftCardPhase.Ready -> {
@@ -95,8 +118,8 @@ class RedeemGiftVM(
                     ticker = stringRes(CURRENCY_TICKER),
                     message = session.summary?.message?.takeIf { it.isNotBlank() },
                     walletName = account?.name,
-                    onRedeem = ::onRedeemClick,
-                    onBack = ::onBack
+                    onRedeem = actions::redeem,
+                    onBack = actions::back
                 )
             }
 
@@ -104,8 +127,8 @@ class RedeemGiftVM(
                 RedeemGiftState.pending(
                     amount = phase.pending,
                     isRechecking = phase.isRechecking,
-                    onCheckAgain = ::onRetryClick,
-                    onClose = ::onBack
+                    onCheckAgain = actions::retry,
+                    onClose = actions::back
                 )
             }
 
@@ -113,8 +136,8 @@ class RedeemGiftVM(
                 RedeemGiftState.empty(
                     isDust = phase.isDust,
                     isRechecking = phase.isRechecking,
-                    onCheckAgain = ::onRetryClick,
-                    onClose = ::onBack
+                    onCheckAgain = actions::retry,
+                    onClose = actions::back
                 )
             }
 
@@ -123,80 +146,91 @@ class RedeemGiftVM(
             }
 
             is GiftCardPhase.Redeemed -> {
-                RedeemGiftState.redeemed(received = phase.redemption.received, onDone = ::onDoneClick)
+                RedeemGiftState.redeemed(received = phase.redemption.received, onDone = actions::done)
             }
 
             is GiftCardPhase.Failed -> {
-                failureStatus(phase.failure)
+                failureStatus(phase.failure, actions)
             }
         }
 
-    private fun failureStatus(failure: GiftCardFailure): RedeemGiftState =
+    private fun failureStatus(failure: GiftCardFailure, actions: Actions): RedeemGiftState =
         when (failure) {
             GiftCardFailure.INVALID_LINK -> {
-                errorStatus(R.string.redeemGift_invalid_title, R.string.redeemGift_invalid_subtitle)
+                errorStatus(R.string.redeemGift_invalid_title, R.string.redeemGift_invalid_subtitle, actions)
             }
 
             GiftCardFailure.WRONG_NETWORK -> {
-                errorStatus(R.string.redeemGift_wrongNetwork_title, R.string.redeemGift_wrongNetwork_subtitle)
+                errorStatus(R.string.redeemGift_wrongNetwork_title, R.string.redeemGift_wrongNetwork_subtitle, actions)
             }
 
             GiftCardFailure.LINK_UNAVAILABLE -> {
-                errorStatus(R.string.redeemGift_linkUnavailable_title, R.string.redeemGift_linkUnavailable_subtitle)
+                errorStatus(
+                    R.string.redeemGift_linkUnavailable_title,
+                    R.string.redeemGift_linkUnavailable_subtitle,
+                    actions,
+                )
             }
 
             GiftCardFailure.NOT_AVAILABLE -> {
-                errorStatus(R.string.redeemGift_notAvailable_title, R.string.redeemGift_notAvailable_subtitle)
+                errorStatus(R.string.redeemGift_notAvailable_title, R.string.redeemGift_notAvailable_subtitle, actions)
             }
 
             GiftCardFailure.CHECK_FAILED -> {
-                retryableStatus(R.string.redeemGift_checkFailed_title, R.string.redeemGift_checkFailed_subtitle)
+                retryableStatus(
+                    R.string.redeemGift_checkFailed_title,
+                    R.string.redeemGift_checkFailed_subtitle,
+                    actions,
+                )
             }
 
             GiftCardFailure.REDEEM_FAILED -> {
-                retryableStatus(R.string.redeemGift_failure_title, R.string.redeemGift_failure_subtitle)
+                retryableStatus(R.string.redeemGift_failure_title, R.string.redeemGift_failure_subtitle, actions)
             }
         }
 
     private fun errorStatus(
         title: Int,
-        subtitle: Int
+        subtitle: Int,
+        actions: Actions,
     ) = RedeemGiftState.status(
         background = ERROR,
         image = imageRes(R.drawable.ic_cloud_eyes),
         title = stringRes(title),
         subtitle = stringRes(subtitle),
-        primaryButton = closeButton(ButtonStyle.PRIMARY),
+        primaryButton = closeButton(actions, ButtonStyle.PRIMARY),
         secondaryButton = null,
-        onBack = ::onBack,
+        onBack = actions::back,
     )
 
     private fun retryableStatus(
         title: Int,
-        subtitle: Int
+        subtitle: Int,
+        actions: Actions,
     ) = RedeemGiftState.status(
         background = ERROR,
         image = imageRes(R.drawable.ic_skull),
         title = stringRes(title),
         subtitle = stringRes(subtitle),
-        primaryButton = retryButton(R.string.redeemGift_retry),
-        secondaryButton = closeButton(),
-        onBack = ::onBack,
+        primaryButton = retryButton(R.string.redeemGift_retry, actions),
+        secondaryButton = closeButton(actions),
+        onBack = actions::back,
     )
 
     private fun retryButton(
         text: Int,
-        style: ButtonStyle = ButtonStyle.PRIMARY
+        actions: Actions,
+        style: ButtonStyle = ButtonStyle.PRIMARY,
     ) = ButtonState(
         text = stringRes(text),
         style = style,
-        onClick = ::onRetryClick
+        onClick = actions::retry
     )
 
-    private fun closeButton(style: ButtonStyle = ButtonStyle.SECONDARY) =
+    private fun closeButton(actions: Actions, style: ButtonStyle = ButtonStyle.SECONDARY) =
         ButtonState(
             text = stringRes(R.string.general_close),
             style = style,
-            onClick = ::onBack
+            onClick = actions::back
         )
 }

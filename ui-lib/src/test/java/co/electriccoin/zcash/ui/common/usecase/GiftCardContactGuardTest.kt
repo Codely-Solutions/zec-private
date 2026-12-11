@@ -49,7 +49,8 @@ class GiftCardContactGuardTest {
 
     private val synchronizerProvider =
         mockk<SynchronizerProvider> {
-            coEvery { getSynchronizer() } returns sdkSynchronizer
+            every { synchronizer } returns MutableStateFlow(sdkSynchronizer)
+            every { isCurrentSynchronizer(sdkSynchronizer) } returns true
         }
 
     @Test
@@ -109,9 +110,10 @@ class GiftCardContactGuardTest {
     @Test
     fun ordinaryAddressesAreSavedAndUpdatedAsBefore() =
         runTest {
+            coEvery { sdkSynchronizer.validateAddress("u1new") } returns AddressType.Unified
             assertEquals(
                 ABContactSaveResult.Saved,
-                SaveABContactUseCase(addressBookRepository, navigationRouter, mockk())(
+                SaveABContactUseCase(addressBookRepository, navigationRouter, synchronizerProvider)(
                     name = "A", address = "u1new", chain = null
                 )
             )

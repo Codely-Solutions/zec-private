@@ -23,10 +23,17 @@ data class ORSwapConfirmationState(
     val onBack: () -> Unit,
     val fundingEnabled: Boolean = true,
     val expiryMessage: StringResource? = null,
-    val freshQuoteButton: ButtonState? = null,
+    val expiredBackButton: ButtonState? = null,
+    internal val onExpiredBack: ((String, () -> Boolean) -> Unit)? = null,
+    internal val onShareFundingQr: ((() -> Boolean) -> Unit)? = null,
 )
 
-internal fun ORSwapConfirmationState.withCopyPermission(isCurrent: () -> Boolean): ORSwapConfirmationState = copy(
+internal fun ORSwapConfirmationState.withFundingPermission(
+    entryId: String,
+    isCurrent: () -> Boolean,
+): ORSwapConfirmationState = copy(
     onAmountClick = { if (isCurrent()) onAmountClick() },
     copyButton = copyButton.copy(onClick = { if (isCurrent()) copyButton.onClick() }),
+    shareButton = shareButton.copy(onClick = { if (isCurrent()) onShareFundingQr?.invoke(isCurrent) }),
+    expiredBackButton = expiredBackButton?.copy(onClick = { onExpiredBack?.invoke(entryId, isCurrent) }),
 )

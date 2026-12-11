@@ -1,21 +1,35 @@
 package co.electriccoin.zcash.ui.common.usecase
 
-import co.electriccoin.zcash.ui.NavigationRouter
+import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.ui.common.repository.MetadataRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 
 class CreateOrUpdateTransactionNoteUseCase(
     private val metadataRepository: MetadataRepository,
-    private val navigationRouter: NavigationRouter,
     private val showError: ShowErrorUseCase
 ) {
     /**
-     * Saves the note, leaves the note sheet and returns whether the note was saved, showing the
-     * generic error when it was not.
+     * Returns the acknowledgement for this account-bound write.
      */
-    suspend operator fun invoke(txId: String, note: String): Boolean {
-        val isSaved = metadataRepository.createOrUpdateTxNote(txId, note.trim())
-        navigationRouter.back()
-        if (!isSaved) showError()
+    @Suppress("TooGenericExceptionCaught")
+    suspend operator fun invoke(
+        txId: String,
+        note: String,
+        accountUuid: AccountUuid,
+        token: Long,
+        isStillDisplayed: () -> Boolean,
+    ): Boolean {
+        val isSaved = try {
+            metadataRepository.createOrUpdateTxNote(txId, note.trim(), accountUuid, token)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+        currentCoroutineContext().ensureActive()
+        if (!isSaved && isStillDisplayed()) showError()
         return isSaved
     }
 }

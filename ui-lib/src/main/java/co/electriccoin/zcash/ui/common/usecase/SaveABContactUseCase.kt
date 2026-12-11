@@ -31,19 +31,10 @@ class SaveABContactUseCase(
     ): ABContactSaveResult {
         if (origin?.permits() == false) return ABContactSaveResult.ActionEnded
         if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ABContactSaveResult.GiftCardLinkRefused
-        val receivingAddress = if (chain == null) {
-            address
-        } else {
-            runCatchingRecoverable { synchronizerProvider.validatedSwapContactAddress(address, chain) }
-                .getOrElse {
-                    return if (origin?.permits() == false) {
-                        ABContactSaveResult.ActionEnded
-                    } else {
-                        ABContactSaveResult.StorageFailure
-                    }
-                }
-                ?: return ABContactSaveResult.InvalidAddress
-        }
+        val validation = synchronizerProvider.checkSubmittedContactAddress(address, chain)
+        if (origin?.permits() == false) return ABContactSaveResult.ActionEnded
+        val receivingAddress = validation.getOrElse { return ABContactSaveResult.StorageFailure }
+            ?: return ABContactSaveResult.InvalidAddress
         return persistABContact(navigationRouter, origin) { canWrite ->
             addressBookRepository.saveContact(
                 name = name,
@@ -73,6 +64,19 @@ sealed interface ABContactSaveResult {
     data object GiftCardLinkRefused : ABContactSaveResult
 }
 
+internal suspend fun SynchronizerProvider.checkSubmittedContactAddress(
+    address: String,
+    chain: String?,
+): Result<String?> =
+    checkContactAddress {
+        val trimmed = address.trim()
+        when {
+            trimmed.isEmpty() -> null
+            chain == null -> validatedNativeContactAddress(trimmed)
+            else -> validatedSwapContactAddress(trimmed, chain)
+        }
+    }
+
 internal inline fun persistABContact(
     navigationRouter: NavigationRouter,
     origin: ContactSaveOrigin? = null,
@@ -88,7 +92,7 @@ internal inline fun persistABContact(
         else -> {
             if (origin == null) {
                 navigationRouter.back()
-            } else {
+            } else if (canWrite()) {
                 navigationRouter.navigateFromVisit(origin.entryId, canWrite) { NavigationCommand.Back }
             }
             ABContactSaveResult.Saved

@@ -1,10 +1,13 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.repository.GiftCardLinkStore
 import co.electriccoin.zcash.ui.common.repository.GiftCardRepository
 import co.electriccoin.zcash.ui.screen.redeemgift.RedeemGiftArgs
 import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
+import co.electriccoin.zcash.ui.screen.redeemgift.navigateFromGiftVisit
+import kotlinx.coroutines.CoroutineScope
 
 /**
  * Routes gift card links scanned, picked from an image or pasted inside the app into the redeem flow. The link itself
@@ -33,8 +36,17 @@ class NavigateToRedeemGiftCardUseCase(
      * Replaces the gift card flow's own screens, the gift card scanner and the paste link screen above it, with the
      * redeem screen for [link], so back from the redeem screen returns to the screen the scanner was opened from.
      */
-    fun replaceGiftCardScanWithRedeem(link: String) =
-        navigationRouter.replaceFrom(ScanGiftCardArgs::class, redeemArgs(link))
+    fun replaceGiftCardScanWithRedeem(
+        link: String,
+        scope: CoroutineScope,
+        entryId: String,
+        permits: () -> Boolean,
+        onCommit: () -> Unit,
+    ) = navigationRouter.navigateFromGiftVisit(scope, entryId, permits) {
+        val route = redeemArgs(link)
+        onCommit()
+        NavigationCommand.ReplaceFrom(ScanGiftCardArgs::class, listOf(route))
+    }
 
     private fun redeemArgs(link: String) = RedeemGiftArgs(giftCardLinkStore.stash(link))
 

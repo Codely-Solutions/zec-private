@@ -61,7 +61,7 @@ interface AddressBookRepository {
         canWrite: () -> Boolean = { true },
     )
 
-    suspend fun deleteContact(contact: EnhancedABContact)
+    suspend fun deleteContact(contact: EnhancedABContact, canWrite: () -> Boolean = { true })
 
     fun observeContactByAddress(address: String): Flow<EnhancedABContact?>
 
@@ -178,11 +178,12 @@ class AddressBookRepositoryImpl(
         }
     }
 
-    override suspend fun deleteContact(contact: EnhancedABContact) =
-        updateAB {
+    override suspend fun deleteContact(contact: EnhancedABContact, canWrite: () -> Boolean) =
+        updateAB(canWrite) {
             addressBookDataSource.deleteContact(
                 addressBookContact = contact.contact,
-                key = it
+                key = it,
+                canWrite = canWrite,
             )
         }
 

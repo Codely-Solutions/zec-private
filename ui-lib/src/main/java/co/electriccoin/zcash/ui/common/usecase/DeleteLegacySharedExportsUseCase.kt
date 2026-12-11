@@ -25,16 +25,16 @@ class DeleteLegacySharedExportsUseCase(private val context: Context) {
         val qrDirectory = cache.resolve(CACHE_SUBDIR)
         if (Files.isDirectory(qrDirectory, NOFOLLOW_LINKS)) {
             Files.newDirectoryStream(qrDirectory) { path ->
-                LEGACY_QR.matches(path.fileName.toString()) && Files.isRegularFile(path, NOFOLLOW_LINKS)
+                    WALLET_QR.matches(path.fileName.toString()) && Files.isRegularFile(path, NOFOLLOW_LINKS)
             }.use { paths -> paths.forEach { Files.deleteIfExists(it) } }
         }
     }
 
     private companion object {
         val LEGACY_CSV = Regex("(Zodl|Keystone|Ledger|View_Only)_Transaction_History_[0-9]{4}\\.csv")
-        val LEGACY_QR = Regex(
+        val WALLET_QR = Regex(
             "(?:zcash_address_qr_|zip_321_request_qr_|swap_deposit_address_|" +
-                "zodl_viewing_key_qr_(?:[a-f0-9-]{36}_)?)[0-9]+\\.png"
+                "zodl_viewing_key_qr_(?:[a-f0-9-]{36}_)?)(?:handoff-)?[0-9]+\\.png"
         )
     }
 }

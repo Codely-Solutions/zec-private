@@ -1,6 +1,10 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.common.datasource.SwapTransactionProposal
+import co.electriccoin.zcash.ui.common.repository.SwapQuoteData
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.common.ledger.LedgerProposalPipeline
 import co.electriccoin.zcash.ui.common.repository.KeystoneProposalRepository
 import co.electriccoin.zcash.ui.common.repository.SwapRepository
@@ -13,6 +17,24 @@ class CancelSwapQuoteUseCase(
     private val ledgerProposalPipeline: LedgerProposalPipeline,
     private val navigationRouter: NavigationRouter,
 ) {
+    internal fun cancelExpiredFrom(
+        entryId: String,
+        isCurrent: () -> Boolean,
+        quote: SwapQuoteData.Success,
+        proposal: SwapTransactionProposal? = null,
+    ) = navigationRouter.navigateFromVisit(entryId, isCurrent) {
+        if (quote.canFund() || !swapRepository.clearQuoteIfCurrent(quote)) {
+            null
+        } else {
+            if (proposal?.quote === quote.quote) {
+                zashiProposalRepository.clear(proposal)
+                keystoneProposalRepository.clear(proposal)
+                ledgerProposalPipeline.clear(proposal)
+            }
+            NavigationCommand.Back
+        }
+    }
+
     operator fun invoke() {
         zashiProposalRepository.clear()
         keystoneProposalRepository.clear()

@@ -89,6 +89,12 @@ interface AccountDataSource {
 
     suspend fun selectAccount(account: WalletAccount)
 
+    suspend fun selectAccountIfAllowed(
+        account: WalletAccount,
+        generation: Long,
+        canCommit: () -> Boolean,
+    ): Long? = null
+
     suspend fun importKeystoneAccount(
         ufvk: String,
         seedFingerprint: String,
@@ -268,6 +274,21 @@ class AccountDataSourceImpl(
     }
 
     override suspend fun selectAccount(account: WalletAccount) = selectAccount(account.sdkAccount)
+
+    override suspend fun selectAccountIfAllowed(
+        account: WalletAccount,
+        generation: Long,
+        canCommit: () -> Boolean,
+    ): Long? =
+        withContext(Dispatchers.IO) {
+            val uuid = account.sdkAccount.accountUuid
+            walletWriteAccess.write(generation) {
+                selectedAccountUUIDProvider.setUUIDIfAllowed(uuid) {
+                    walletWriteAccess.permits(generation) && canCommit() &&
+                        allAccounts.value?.any { it.sdkAccount.accountUuid == uuid } == true
+                }
+            }
+        }
 
     @OptIn(ExperimentalStdlibApi::class)
     override suspend fun importKeystoneAccount(

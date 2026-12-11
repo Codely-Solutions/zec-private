@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_list_selection_error_title">No se pudo cambiar de billetera</string>
+    <string name="account_list_selection_error_message">Tu billetera actual sigue seleccionada.</string>
+    <string name="account_list_selection_retry">Reintentar</string>
+</resources>

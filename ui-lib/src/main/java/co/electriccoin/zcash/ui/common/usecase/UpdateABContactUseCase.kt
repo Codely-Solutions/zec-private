@@ -3,7 +3,6 @@ package co.electriccoin.zcash.ui.common.usecase
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.matchesSuiRecipient
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
-import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
@@ -34,17 +33,10 @@ class UpdateABContactUseCase(
         val keepsRecipient = contact.contact.matchesSuiRecipient(address.trim(), chain)
         val receivingAddress = if (keepsRecipient) {
             contact.address
-        } else if (chain == null) {
-            address
         } else {
-            runCatchingRecoverable { synchronizerProvider.validatedSwapContactAddress(address, chain) }
-                .getOrElse {
-                    return if (origin?.permits() == false) {
-                        ABContactSaveResult.ActionEnded
-                    } else {
-                        ABContactSaveResult.StorageFailure
-                    }
-                }
+            val validation = synchronizerProvider.checkSubmittedContactAddress(address, chain)
+            if (origin?.permits() == false) return ABContactSaveResult.ActionEnded
+            validation.getOrElse { return ABContactSaveResult.StorageFailure }
                 ?: return ABContactSaveResult.InvalidAddress
         }
         return persistABContact(navigationRouter, origin) { canWrite ->

@@ -16,6 +16,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -23,6 +25,7 @@ import java.math.BigDecimal
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -35,6 +38,25 @@ class SwapQuoteLifecycleTest {
 
     @AfterTest
     fun tearDown() = testScope.cancel()
+
+    @Test
+    fun clearingOnlyTheCurrentQuoteKeepsPeriodicAssetRefreshAlive() = runTest {
+        val source = dataSourceReturning(flexQuote())
+        val repository = SwapRepositoryImpl(source, mockk(relaxed = true)).apply { scope = backgroundScope }
+        repository.requestRefreshAssets()
+        runCurrent()
+        val previous = SwapQuoteData.Success(flexQuote())
+        val current = SwapQuoteData.Success(flexQuote())
+        repository.quote.value = current
+
+        assertFalse(repository.clearQuoteIfCurrent(previous))
+        assertTrue(repository.quote.value === current)
+        assertTrue(repository.clearQuoteIfCurrent(current))
+        assertNull(repository.quote.value)
+        advanceTimeBy(30_000)
+        runCurrent()
+        coVerify(exactly = 2) { source.getSupportedTokens() }
+    }
 
     @Test
     fun dismissedIncomingQuoteCanBeRequestedAgainWithoutRestart() =

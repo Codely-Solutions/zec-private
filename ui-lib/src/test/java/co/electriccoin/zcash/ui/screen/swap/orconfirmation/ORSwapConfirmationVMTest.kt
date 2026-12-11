@@ -23,6 +23,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
+import io.mockk.slot
 import io.mockk.unmockkObject
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
@@ -77,7 +78,7 @@ class ORSwapConfirmationVMTest {
             val shareQR = mockk<ShareQRUseCase>(relaxed = true)
             val vm = startedVm(shareQR = shareQR)
 
-            requireNotNull(vm.state.value).shareButton.onClick()
+            requireNotNull(vm.state.value).withFundingPermission("deposit") { true }.shareButton.onClick()
             runCurrent()
 
             coVerify(exactly = 1) {
@@ -93,10 +94,31 @@ class ORSwapConfirmationVMTest {
                         ),
                     sharePickerText = stringRes("Swap Deposit Address"),
                     filenamePrefix = "swap_deposit_address_",
-                    centerIcon = null
+                    centerIcon = null,
+                    isAllowed = any(),
                 )
             }
         }
+
+    @Test
+    fun stagedSharingDoesNotAuthorizeAReplacementWithTheSameAddress() = runTest(dispatcher) {
+        val quotes = MutableStateFlow<SwapQuoteData?>(null)
+        val share = mockk<ShareQRUseCase>(relaxed = true)
+        val vm = startedVm(shareQR = share, quotes = quotes)
+        val visit = ScreenVisit()
+        requireNotNull(vm.state.value).withFundingPermission("deposit", visit::isCurrent).shareButton.onClick()
+        runCurrent()
+        val permit = slot<() -> Boolean>()
+        coVerify(exactly = 1) { share(any(), any(), any(), any(), any(), capture(permit)) }
+        assertEquals(true, permit.captured())
+
+        val original = quotes.value
+        quotes.value = SwapQuoteData.Success(fundingQuote(AMOUNT_IN))
+        assertFalse(permit.captured())
+        quotes.value = original
+        visit.end()
+        assertFalse(permit.captured())
+    }
 
     @Test
     fun copyActionsPutTheAddressAndTheAmountOnTheClipboard() =
@@ -118,7 +140,7 @@ class ORSwapConfirmationVMTest {
         val quotes = MutableStateFlow<SwapQuoteData?>(null)
         val vm = startedVm(copyToClipboard = clipboard, quotes = quotes)
         val visit = ScreenVisit()
-        val displayed = requireNotNull(vm.state.value).withCopyPermission(visit::isCurrent)
+        val displayed = requireNotNull(vm.state.value).withFundingPermission("deposit", visit::isCurrent)
 
         val newAmount = BigDecimal("0.6")
         quotes.value = SwapQuoteData.Success(fundingQuote(newAmount))
@@ -127,7 +149,7 @@ class ORSwapConfirmationVMTest {
         verify(exactly = 0) { clipboard(any<String>()) }
 
         runCurrent()
-        val current = requireNotNull(vm.state.value).withCopyPermission(visit::isCurrent)
+        val current = requireNotNull(vm.state.value).withFundingPermission("deposit", visit::isCurrent)
         current.onAmountClick()
         verify(exactly = 1) { clipboard(newAmount.toPlainString()) }
         visit.end()
@@ -148,16 +170,19 @@ class ORSwapConfirmationVMTest {
         val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
         val share = mockk<ShareQRUseCase>(relaxed = true)
         val vm = startedVm(copyToClipboard = copy, shareQR = share, deadline = Instant.parse("2000-01-01T00:00:00Z"))
-        val state = requireNotNull(vm.state.value)
+        val state = requireNotNull(vm.state.value).withFundingPermission("deposit") { true }
         assertFalse(state.fundingEnabled)
-        requireNotNull(state.freshQuoteButton)
+        assertEquals(
+            stringRes(co.electriccoin.zcash.ui.design.R.string.general_back),
+            requireNotNull(state.expiredBackButton).text,
+        )
         requireNotNull(state.expiryMessage)
         state.copyButton.onClick()
         state.shareButton.onClick()
         state.onAmountClick()
         runCurrent()
         verify(exactly = 0) { copy(any<String>()) }
-        coVerify(exactly = 0) { share(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { share(any(), any(), any(), any(), any(), any()) }
     }
 
     private fun TestScope.startedVm(

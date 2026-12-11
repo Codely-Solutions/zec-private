@@ -147,6 +147,40 @@ class SwapQuoteVMMapperTest {
     }
 
     @Test
+    fun expiredSwapAndPaymentReviewReturnWithoutFunding() {
+        for (mode in listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT)) {
+            val quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = mode)
+            var returns = 0
+            val state = mapper.createState(
+                SwapQuoteInternalState(null, quote, zashi()),
+                onBack = { returns++ },
+                onSubmitQuoteClick = { error("Expired quote must not submit") },
+                onNavigateToOnRampSwap = { error("Expired quote must not open funding") },
+                expired = { true },
+            )
+            assertEquals(co.electriccoin.zcash.ui.design.R.string.general_back, state.primaryButton.text.resourceId())
+            assertEquals(R.string.private_wallet_quote_expired, state.infoText?.resourceId())
+            state.primaryButton.onClick()
+            assertEquals(1, returns)
+        }
+    }
+
+    @Test
+    fun confirmRenderedBeforeExpiryDoesNotLeaveTheReview() {
+        val quote = FakeSwapQuote(destinationAsset = destinationAsset, mode = SwapMode.EXACT_INPUT)
+        var expired = false
+        val state = mapper.createState(
+            SwapQuoteInternalState(null, quote, zashi()),
+            onBack = { error("Confirm must not navigate back") },
+            onSubmitQuoteClick = { error("The quote expired before the click") },
+            onNavigateToOnRampSwap = { error("The quote expired before funding") },
+            expired = { expired },
+        )
+        expired = true
+        state.primaryButton.onClick()
+    }
+
+    @Test
     fun exactOutputDisplaysActualIncludedAllowance() {
         val quote = FakeSwapQuote(
             destinationAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),

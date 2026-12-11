@@ -1,7 +1,11 @@
 package co.electriccoin.zcash.ui.screen.redeemgift
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRedeemGiftCardUseCase
@@ -17,7 +21,6 @@ import kotlinx.coroutines.launch
 
 /**
  * The first step of the redeem flow: scan a gift card QR code, pick an image of one, or go on to paste its link.
- * Every callback runs on the main thread without suspending, so they never interleave.
  */
 class ScanGiftCardVM(
     args: ScanGiftCardArgs,
@@ -30,55 +33,62 @@ class ScanGiftCardVM(
                 validation = ScanValidationState.NONE,
                 invalidQrText = stringRes(R.string.redeemGift_scan_invalid),
                 infoText = if (args.isFromExternalLink) stringRes(R.string.redeemGift_scan_externalLink) else null,
-                onBack = ::onBack
             )
         )
 
     val state: StateFlow<ScanGiftCardState> = mutableState.asStateFlow()
 
+    internal var galleryRequest by mutableStateOf<GiftGalleryRequest?>(null)
+
     private var hasBeenScannedSuccessfully = false
 
-    fun onScanned(result: String) = viewModelScope.launch { handle(result) }
+    internal fun onScanned(result: String, origin: GiftScreenOrigin, canDeliver: () -> Boolean = { true }) =
+        viewModelScope.launch { handle(result, origin, canDeliver) }
 
-    /**
-     * Opens the screen where the user pastes or types the gift card link; the scanner stays below it. Ignored once a
-     * scanned link is taking the scanner's place.
-     */
-    fun onPaste() {
-        if (hasBeenScannedSuccessfully) return
-        navigationRouter.forward(PasteGiftCardLinkArgs)
+    internal fun onPaste(origin: GiftScreenOrigin) {
+        if (!origin.permits() || hasBeenScannedSuccessfully) return
+        val permits = { origin.permits() && !hasBeenScannedSuccessfully }
+        navigationRouter.navigateFromGiftVisit(viewModelScope, origin.entryId, permits) {
+            NavigationCommand.Forward(listOf(PasteGiftCardLinkArgs))
+        }
     }
 
-    fun onScannedError() =
+    internal fun onScannedError(origin: GiftScreenOrigin) =
         viewModelScope.launch {
-            if (!hasBeenScannedSuccessfully) setValidation(ScanValidationState.INVALID)
+            if (origin.permits() && !hasBeenScannedSuccessfully) setValidation(ScanValidationState.INVALID)
         }
 
-    fun onImageScanned(result: ImageToQrCodeResult) =
+    internal fun onImageScanned(result: ImageToQrCodeResult, origin: GiftScreenOrigin, canDeliver: () -> Boolean) =
         viewModelScope.launch {
-            if (hasBeenScannedSuccessfully) return@launch
+            if (!origin.permits() || !canDeliver() || hasBeenScannedSuccessfully) return@launch
             when (result) {
-                is ImageToQrCodeResult.SingleCode -> handle(result.text)
+                is ImageToQrCodeResult.SingleCode -> handle(result.text, origin, canDeliver)
                 ImageToQrCodeResult.MultipleCodes -> setValidation(ScanValidationState.SEVERAL_CODES_FOUND)
                 ImageToQrCodeResult.NoCode -> setValidation(ScanValidationState.INVALID_IMAGE)
             }
         }
 
-    private fun onBack() = navigationRouter.back()
+    internal fun onBack(origin: GiftScreenOrigin) {
+        if (origin.permits()) {
+            navigationRouter.navigateFromGiftVisit(viewModelScope, origin.entryId, origin.permits) {
+                NavigationCommand.Back
+            }
+        }
+    }
 
-    /**
-     * Opens the redeem screen for [text] if it is a gift card link and no link was taken yet.
-     *
-     * This must stay non-suspending. Its callers all run on the main thread, so without a suspension point between
-     * reading and setting [hasBeenScannedSuccessfully] no other scan can interleave, and that is what makes the
-     * scanned-once guard race-free without a mutex. Adding a suspending call here would need a mutex instead.
-     */
-    private fun handle(text: String) {
-        if (hasBeenScannedSuccessfully) return
+    private suspend fun handle(text: String, origin: GiftScreenOrigin, canDeliver: () -> Boolean) {
+        val permits = { origin.permits() && canDeliver() && !hasBeenScannedSuccessfully }
+        if (!permits()) return
         if (navigateToRedeemGiftCard.isGiftCardLink(text)) {
-            hasBeenScannedSuccessfully = true
-            setValidation(ScanValidationState.VALID)
-            navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(text.trim())
+            navigateToRedeemGiftCard.replaceGiftCardScanWithRedeem(
+                text.trim(),
+                viewModelScope,
+                origin.entryId,
+                permits,
+            ) {
+                hasBeenScannedSuccessfully = true
+                setValidation(ScanValidationState.VALID)
+            }.join()
         } else {
             setValidation(ScanValidationState.INVALID)
         }

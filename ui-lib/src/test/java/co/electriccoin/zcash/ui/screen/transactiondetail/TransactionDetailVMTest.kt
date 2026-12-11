@@ -1,6 +1,7 @@
 package co.electriccoin.zcash.ui.screen.transactiondetail
 
 import androidx.lifecycle.ViewModelStore
+import cash.z.ecc.android.sdk.model.AccountUuid
 import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.TransactionId
 import cash.z.ecc.android.sdk.model.TransactionOverview
@@ -21,6 +22,7 @@ import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.Transaction
 import co.electriccoin.zcash.ui.common.repository.TransactionMetadata
+import co.electriccoin.zcash.ui.common.repository.TransactionNoteOwner
 import co.electriccoin.zcash.ui.common.repository.TransactionSwapMetadata
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
 import co.electriccoin.zcash.ui.common.usecase.DetailedTransactionData
@@ -35,6 +37,7 @@ import co.electriccoin.zcash.ui.screen.swap.detail.support.SwapSupportArgs
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.ReceiveTransparentState
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendShieldedState
 import co.electriccoin.zcash.ui.screen.transactiondetail.info.SendSwapState
+import co.electriccoin.zcash.ui.screen.transactionnote.TransactionNote
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -113,7 +116,7 @@ class TransactionDetailVMTest {
     fun ordinaryReceivedDetailUsesTheLocalReceiptWithoutSwapControls() = runTest(dispatcher) {
         val received = ReceiveTransaction.Success(
             TransactionId.new(ByteArray(32) { 2 }), Zatoshi(123_000_000), Instant.EPOCH,
-            0, emptyList(), overview, null
+            0, emptyList(), overview, null, AccountUuid.new(ByteArray(16) { 3 })
         )
         val state = state(data(received))
         assertEquals(stringRes(R.string.transaction_received), state.header.title)
@@ -123,7 +126,10 @@ class TransactionDetailVMTest {
         assertEquals(stringResByTransactionId(received.id.txIdString(), abbreviated = true), info.transactionId)
         assertNull(state.primaryButton)
         assertNull(state.errorFooter)
-        assertNotNull(state.secondaryButton)
+        assertNotNull(state.secondaryButton).onClick()
+        verify(exactly = 1) {
+            router.forward(TransactionNote(received.id.txIdString(), "03".repeat(16), 0L))
+        }
     }
 
     @Test
@@ -307,7 +313,10 @@ class TransactionDetailVMTest {
         transaction = transaction,
         memos = emptyList(),
         contact = null,
-        metadata = TransactionMetadata(false, true, null, metadata),
+        metadata = TransactionMetadata(
+            false, true, null, metadata,
+            noteOwner = transaction.accountUuid?.let { TransactionNoteOwner(it, 0L) },
+        ),
         swap = swap,
         reloadHandle = reload,
         recipient = null

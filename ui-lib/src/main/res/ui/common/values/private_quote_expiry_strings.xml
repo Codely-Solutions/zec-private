@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_wallet_quote_expired">Quote expired. Go back for a new one.</string>
+</resources>

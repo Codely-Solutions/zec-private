@@ -10,6 +10,7 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.mapper.SwapSupportMapper
+import co.electriccoin.zcash.ui.common.model.toStorageKeyId
 import co.electriccoin.zcash.ui.common.model.positiveRefund
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_INPUT
 import co.electriccoin.zcash.ui.common.model.SwapMode.EXACT_OUTPUT
@@ -192,10 +193,6 @@ class TransactionDetailVM(
         )
     }
 
-    private fun onAddOrEditNoteClick() {
-        navigationRouter.forward(TransactionNote(transactionDetailArgs.transactionId))
-    }
-
     @Suppress("CyclomaticComplexMethod")
     private fun createTransactionInfoState(transaction: DetailedTransactionData): TransactionDetailInfoState {
         log("createTransactionInfoState ${transaction.transaction}")
@@ -254,7 +251,9 @@ class TransactionDetailVM(
                             note = transaction.metadata.note?.let { stringRes(it) },
                             isSlippageRealized = transaction.swap.status?.isSlippageRealized == true,
                             isPending = isPending(transaction),
-                            completedTimestamp = createTimestampStringRes(transaction),
+                            completedTimestamp = mapper.createTransactionDetailTimestamp(
+                                transaction.transaction.timestamp
+                            ),
                             donationBasisZec = transaction.transaction.fee?.let { fee ->
                                 (transaction.transaction.amount - fee).value
                                     .toBigDecimal().movePointLeft(ZEC_DECIMAL_PLACES)
@@ -394,7 +393,7 @@ class TransactionDetailVM(
     }
 
     private fun createTimestampStringRes(data: DetailedTransactionData) =
-        mapper.createTransactionDetailTimestamp(data.transaction.timestamp)
+        mapper.createLocalTransactionTiming(data.transaction)
 
     private fun isPending(data: DetailedTransactionData) = data.transaction.timestamp == null
 
@@ -457,16 +456,32 @@ class TransactionDetailVM(
     }
 
     private fun createSecondaryButtonState(transaction: DetailedTransactionData): ButtonState? {
-        fun createAddNoteButtonState() =
-            ButtonState(
+        fun createAddNoteButtonState(): ButtonState? {
+            val owner = transaction.metadata.noteOwner?.takeIf {
+                it.accountUuid == transaction.transaction.accountUuid
+            } ?: return null
+            val route = TransactionNote(
+                transactionDetailArgs.transactionId,
+                owner.accountUuid.toStorageKeyId(),
+                owner.token,
+            )
+            return ButtonState(
                 text =
                     if (transaction.metadata.note != null) {
                         stringRes(R.string.transaction_detail_edit_note)
                     } else {
                         stringRes(R.string.annotation_addArticle)
                     },
-                onClick = ::onAddOrEditNoteClick
+                onClick = {
+                    val current = this.transaction.value
+                    if (current != null && current.metadata.noteOwner == owner &&
+                        current.transaction.accountUuid == owner.accountUuid
+                    ) {
+                        navigationRouter.forward(route)
+                    }
+                }
             )
+        }
 
         return when {
             transaction.swap != null &&

@@ -148,6 +148,7 @@ import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardArgs
 import co.electriccoin.zcash.ui.screen.redeemgift.ScanGiftCardScreen
 import co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkArgs
 import co.electriccoin.zcash.ui.screen.redeemgift.paste.PasteGiftCardLinkScreen
+import co.electriccoin.zcash.ui.screen.redeemgift.rememberGiftScreenOrigin
 import co.electriccoin.zcash.ui.screen.request.RequestArgs
 import co.electriccoin.zcash.ui.screen.request.RequestScreen
 import co.electriccoin.zcash.ui.screen.restore.info.AndroidSeedInfo
@@ -285,8 +286,8 @@ fun NavGraphBuilder.walletNavGraph(
         composable<BoundKeystoneScanArgs> {
             WrapScanKeystonePCZTRequest(it, it.toRoute<BoundKeystoneScanArgs>().approvalId)
         }
-        composable<AccountListArgs> { AccountListScreen() }
-        dialogComposable<WalletOptionsArgs> { WalletOptionsScreen(it.toRoute()) }
+        composable<AccountListArgs> { AccountListScreen(it) }
+        dialogComposable<WalletOptionsArgs> { WalletOptionsScreen(it.toRoute(), it) }
         composable<EditAccountArgs> { EditAccountScreen(it.toRoute()) }
         composable<ScanArgs> { ScanZashiAddressScreen(it.toRoute(), it) }
         composable(NavigationTargets.EXPORT_PRIVATE_DATA) { WrapExportPrivateData() }
@@ -336,7 +337,9 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ActivityHistoryArgs> { ActivityHistoryScreen() }
         dialogComposable<TransactionFiltersArgs> { TransactionFiltersScreen() }
         composable<TransactionDetailArgs> { TransactionDetailScreen(it.toRoute()) }
-        dialogComposable<TransactionNote> { AndroidTransactionNote(it.toRoute()) }
+        dialogComposable<TransactionNote> { entry ->
+            AndroidTransactionNote(entry.toRoute(), entry, navController)
+        }
         composable<TaxExport> { AndroidTaxExport() }
         composable<ReceiveArgs> { ReceiveScreen(it) }
         composable<Send> { WrapSend(it.toRoute(), it) }
@@ -359,9 +362,9 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen() }
         composable<CrashReportOptIn> { AndroidCrashReportOptIn() }
         composable<ThirdPartyScan> { entry -> AndroidThirdPartyScan(entry, walletRoutesAllowed = true) }
-        composable<ScanGiftCardArgs> { ScanGiftCardScreen(it.toRoute()) }
-        composable<PasteGiftCardLinkArgs> { PasteGiftCardLinkScreen() }
-        composable<RedeemGiftArgs> { RedeemGiftScreen(it.toRoute()) }
+        composable<ScanGiftCardArgs> { ScanGiftCardScreen(it.toRoute(), it) }
+        composable<PasteGiftCardLinkArgs> { PasteGiftCardLinkScreen(rememberGiftScreenOrigin(it)) }
+        composable<RedeemGiftArgs> { RedeemGiftScreen(it.toRoute(), rememberGiftScreenOrigin(it)) }
         dialogComposable<SwapAssetPickerArgs> { SwapAssetPickerScreen(it.toRoute()) }
         dialogComposable<SwapBlockchainPickerArgs> { SwapBlockchainPickerScreen(it.toRoute()) }
         dialogComposable<CurrencyConversionPickerArgs> { CurrencyConversionPickerScreen(it.toRoute()) }

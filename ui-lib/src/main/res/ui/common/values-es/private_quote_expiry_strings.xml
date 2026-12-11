@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="private_wallet_quote_expired">La cotización ha caducado. Vuelve para solicitar otra.</string>
+</resources>

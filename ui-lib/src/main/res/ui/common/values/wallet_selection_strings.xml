@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_list_selection_error_title">Couldn’t switch wallets</string>
+    <string name="account_list_selection_error_message">Your current wallet is still selected.</string>
+    <string name="account_list_selection_retry">Try again</string>
+</resources>

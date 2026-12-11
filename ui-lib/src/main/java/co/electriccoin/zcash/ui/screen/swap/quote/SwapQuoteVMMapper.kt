@@ -35,8 +35,10 @@ internal class SwapQuoteVMMapper {
         onNavigateToOnRampSwap: () -> Unit,
         priceCheck: IndependentPriceCheck? = null,
         expired: () -> Boolean = { Clock.System.now() >= state.quote.deadline },
+        onExpiredBack: () -> Unit = onBack,
     ): SwapQuoteState.Success =
         with(state) {
+            val isExpired = expired()
             return SwapQuoteState.Success(
                 title =
                     when {
@@ -51,32 +53,36 @@ internal class SwapQuoteVMMapper {
                 items = createItems(),
                 amount = createTotalAmountState(),
                 onBack = onBack,
-                infoText = createInfoText(),
+                infoText = if (isExpired) stringRes(R.string.private_wallet_quote_expired) else createInfoText(),
                 priceCheck = priceCheck?.let(::mapPriceCheck),
                 minimumDeposit = quote.minimumDepositInfo(),
-                primaryButton =
-                    ButtonState(
-                        text = when {
-                            expired() -> stringRes(R.string.private_swap_fresh_quote)
-                            priceCheck is IndependentPriceCheck.Compared && priceCheck.poor ->
-                                stringRes(if (quote.mode == EXACT_OUTPUT) R.string.private_pay_anyway
-                                else R.string.private_swap_anyway)
-                            else -> stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm)
-                        },
-                        isEnabled =
-                            expired() || priceCheck != IndependentPriceCheck.Checking,
-                        onClick = {
-                            if (expired()) {
-                                onBack()
-                            } else if (quote.destinationAsset.isZCashAsset) {
-                                onNavigateToOnRampSwap()
-                            } else {
-                                onSubmitQuoteClick()
-                            }
-                        }
-                    )
+                primaryButton = createPrimaryButton(
+                    priceCheck = priceCheck,
+                    isExpired = isExpired,
+                    expired = expired,
+                    onExpiredBack = onExpiredBack,
+                    onConfirm = if (quote.destinationAsset.isZCashAsset) onNavigateToOnRampSwap else onSubmitQuoteClick,
+                )
             )
         }
+
+    private fun SwapQuoteInternalState.createPrimaryButton(
+        priceCheck: IndependentPriceCheck?,
+        isExpired: Boolean,
+        expired: () -> Boolean,
+        onExpiredBack: () -> Unit,
+        onConfirm: () -> Unit,
+    ): ButtonState = ButtonState(
+        text = when {
+            isExpired -> stringRes(co.electriccoin.zcash.ui.design.R.string.general_back)
+            priceCheck is IndependentPriceCheck.Compared && priceCheck.poor -> stringRes(
+                if (quote.mode == EXACT_OUTPUT) R.string.private_pay_anyway else R.string.private_swap_anyway
+            )
+            else -> stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm)
+        },
+        isEnabled = isExpired || priceCheck != IndependentPriceCheck.Checking,
+        onClick = if (isExpired) onExpiredBack else ({ if (!expired()) onConfirm() }),
+    )
 
     @Suppress("MagicNumber")
     private fun SwapQuoteInternalState.createInfoText(): StringResource? {

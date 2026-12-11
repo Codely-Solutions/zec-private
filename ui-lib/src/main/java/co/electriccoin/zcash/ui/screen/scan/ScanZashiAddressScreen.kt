@@ -3,9 +3,12 @@ package co.electriccoin.zcash.ui.screen.scan
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,9 +38,11 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
     val accounts = koinInject<AccountDataSource>()
     val displayed = accounts.selectedAccount.collectAsStateWithLifecycle(null)
     val cameraVisit = visit.value
-    val captureOrigin = { requestVisit: ScreenVisit? ->
+    var galleryPending by remember { mutableStateOf(false) }
+    val canReadCamera = { !galleryPending }
+    val captureOrigin = { requestVisit: ScreenVisit, canDeliver: () -> Boolean ->
         val grant = access.capture()
-        val permits = { requestVisit?.isCurrent() == true && grant?.invoke() == true }
+        val permits = { requestVisit.isCurrent() && canDeliver() && grant?.invoke() == true }
         displayed.value?.takeIf { permits() }?.let { PaymentReviewOrigin(entry.id, it, permits) }
     }
 
@@ -46,9 +51,27 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
     val snackbarHostState = remember { SnackbarHostState() }
     val walletViewModel = koinActivityViewModel<WalletViewModel>()
     val viewModel = koinViewModel<ScanZashiAddressVM> { parametersOf(args) }
+    LaunchedEffect(viewModel, cameraVisit) {
+        cameraVisit?.let { viewModel.onVisit(it) }
+    }
     val synchronizer = walletViewModel.synchronizer.collectAsStateWithLifecycle().value
     val state by viewModel.state.collectAsStateWithLifecycle()
     val navigationRouter = koinInject<NavigationRouter>()
+    val onGalleryResult: (ImageToQrCodeResult?) -> Unit = { result ->
+        if (result == null) {
+            galleryPending = false
+        } else {
+            galleryPending = true
+            scope.launch {
+                try {
+                    val resumed = snapshotFlow { visit.value }.first { it?.isCurrent() == true } ?: return@launch
+                    viewModel.onImageScanned(result, captureOrigin(resumed) { true }, resumed).join()
+                } finally {
+                    galleryPending = false
+                }
+            }
+        }
+    }
 
     BackHandler {
         navigationRouter.back()
@@ -62,14 +85,20 @@ internal fun ScanZashiAddressScreen(args: ScanArgs, entry: NavBackStackEntry) {
     } else {
         ScanView(
             snackbarHostState = snackbarHostState,
+            cameraVisitKey = cameraVisit.takeUnless { galleryPending },
             onBack = { navigationRouter.back() },
             onScan = {
-                viewModel.onScanned(it, captureOrigin(cameraVisit))
+                if (cameraVisit != null && canReadCamera()) {
+                    viewModel.onScanned(it, captureOrigin(cameraVisit, canReadCamera), cameraVisit, canReadCamera)
+                }
             },
-            onImageScan = { result ->
-                scope.launch {
-                    val resumed = snapshotFlow { visit.value }.first { it?.isCurrent() == true }
-                    viewModel.onImageScanned(result, captureOrigin(resumed))
+            onImageScan = onGalleryResult,
+            onPickImage = {
+                if (galleryPending || visit.value?.isCurrent() != true) {
+                    null
+                } else {
+                    galleryPending = true
+                    onGalleryResult
                 }
             },
             onOpenSettings = {

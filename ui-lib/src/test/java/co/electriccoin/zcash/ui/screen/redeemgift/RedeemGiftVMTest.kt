@@ -779,7 +779,7 @@ class RedeemGiftVMTest {
                 getDestinationAddress = getDestinationAddress,
                 navigationRouter = router,
                 getSelectedWalletAccount = getSelectedWalletAccount,
-            )
+            ).also { it.display(GiftScreenOrigin(router.entryId) { true }) }
         }
     }
 

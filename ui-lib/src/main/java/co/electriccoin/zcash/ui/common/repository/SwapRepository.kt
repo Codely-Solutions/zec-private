@@ -49,6 +49,8 @@ interface SwapQuotePublication {
 
     fun clearIfCurrent(expected: SwapQuoteData.Success): Boolean
 
+    fun clearQuoteIfCurrent(expected: SwapQuoteData.Success): Boolean
+
     fun markReviewReady(result: SwapQuoteData): Boolean
 
     fun consumeReview(expected: SwapQuoteData? = null): SwapQuoteData?
@@ -572,6 +574,12 @@ class SwapRepositoryImpl(
     override fun clearIfCurrent(expected: SwapQuoteData.Success): Boolean = synchronized(this) {
         if (quote.value !== expected) return@synchronized false
         clear()
+        true
+    }
+
+    override fun clearQuoteIfCurrent(expected: SwapQuoteData.Success): Boolean = synchronized(this) {
+        if (quote.value !== expected) return@synchronized false
+        clearQuote()
         true
     }
 

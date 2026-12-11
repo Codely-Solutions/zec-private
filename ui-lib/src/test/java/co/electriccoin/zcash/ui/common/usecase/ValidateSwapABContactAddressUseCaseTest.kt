@@ -88,7 +88,9 @@ class ValidateSwapABContactAddressUseCaseTest {
         assertEquals(ContactAddressValidationResult.Invalid, validate(address, zec))
         assertEquals(ABContactSaveResult.InvalidAddress, save("New", address, "ZEC"))
         assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Updated", address, "zec"))
-        coVerify(exactly = 3) { synchronizer.validateAddress(address) }
+        assertEquals(ABContactSaveResult.InvalidAddress, save("New", address, null))
+        assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Updated", address, null))
+        coVerify(exactly = 5) { synchronizer.validateAddress(address) }
         coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
         coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
         verify(exactly = 0) { navigation.back() }
