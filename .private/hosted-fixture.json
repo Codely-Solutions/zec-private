@@ -1,10 +1,10 @@
 {
-  "release": "v3.19.0-private.46",
-  "reference": "ghcr.io/codely-solutions/zec-private-upgrade-fixtures@sha256:ca07e33f808693fc159fc4ae006bb8b5b53847cdc93ba27146c9b18331fa6c32",
-  "digest": "sha256:739afc25c72deb26aef840a32a7c75c82150cc7af52e31ba758518ed0319e076",
+  "release": "v3.19.0-private.47",
+  "reference": "ghcr.io/codely-solutions/zec-private-upgrade-fixtures@sha256:f5d4bd606b063f6be92278c358ffe19b10b4a26cbd441619e8abfb700537ee0d",
+  "digest": "sha256:f7aaabd6e09d6dc7574639ac7a9868d0e287a9e203d370df7819d90a5be722fa",
   "size_in_bytes": 116704316,
-  "source_sha": "b2cd062540d54f2666eebbae56bbbe72d21bf2d0",
-  "version_code": 3234049,
-  "candidate_apk_sha256": "91de797af6b0d6c7b820ec815372dcb86334d6a4a7ef55b62ab95cf65a341c46",
-  "instrumentation_apk_sha256": "3f27d21820fb6744be323cb78f50ca68d2da91d80c65c93d9233e1a668f1ad26"
+  "source_sha": "35896b4e7ff6a99db82be1e73a52e365a394416d",
+  "version_code": 3234050,
+  "candidate_apk_sha256": "08f2ade5e5444609b4d326af9b3ed373d1391c463f429172baa7fdd4a63f542c",
+  "instrumentation_apk_sha256": "314acecd98084d785431ab8e77872ec0f6ec9c9aee4732b3476d485d76a83456"
 }
