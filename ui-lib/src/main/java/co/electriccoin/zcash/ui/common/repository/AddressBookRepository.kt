@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.common.repository
 import co.electriccoin.zcash.spackle.Twig
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.datasource.AddressBookDataSource
+import co.electriccoin.zcash.ui.common.datasource.requireContactMutation
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.model.SwapBlockchain
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
@@ -77,12 +78,6 @@ interface AddressBookRepository {
  * address book's backup. The message deliberately names neither the link nor the address.
  */
 class GiftCardContactNotAllowedException : IllegalArgumentException("A gift card link cannot be saved as a contact")
-
-internal class ContactMutationExpired : IllegalStateException("The contact action has ended")
-
-private fun requireContactMutation(canWrite: () -> Boolean) {
-    if (!canWrite()) throw ContactMutationExpired()
-}
 
 /**
  * Throws [GiftCardContactNotAllowedException] when [address] is, or may contain, a gift card link or key.
@@ -173,7 +168,8 @@ class AddressBookRepositoryImpl(
                 name = name,
                 address = address,
                 chain = chain,
-                key = it
+                key = it,
+                canWrite = canWrite,
             )
         }
     }
@@ -192,7 +188,8 @@ class AddressBookRepositoryImpl(
                 name = name,
                 address = address,
                 chain = chain,
-                key = it
+                key = it,
+                canWrite = canWrite,
             )
         }
     }
@@ -201,7 +198,8 @@ class AddressBookRepositoryImpl(
         updateAB(canWrite) {
             addressBookDataSource.deleteContact(
                 addressBookContact = contact.contact,
-                key = it
+                key = it,
+                canWrite = canWrite,
             )
         }
 

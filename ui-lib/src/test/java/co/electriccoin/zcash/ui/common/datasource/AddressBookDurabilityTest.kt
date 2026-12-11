@@ -103,6 +103,28 @@ class AddressBookDurabilityTest {
     }
 
     @Test
+    fun anEndedActionCannotWriteAnEncryptedContactAfterAdmission() = runTest {
+        val fixture = Fixture()
+        fixture.provider.writeAddressBookToFile(fixture.file, oldBook, fixture.key)
+        val originalBytes = fixture.file.readBytes()
+        val source = fixture.dataSource()
+        val existing = oldBook.contacts.first()
+        val operations: List<suspend (() -> Boolean) -> Unit> = listOf(
+            { permits -> source.saveContact("New", "recipient", null, fixture.key, permits) },
+            { permits -> source.updateContact(existing, "Renamed", existing.address, null, fixture.key, permits) },
+            { permits -> source.deleteContact(existing, fixture.key, permits) },
+        )
+
+        operations.forEach { write ->
+            var checks = 0
+            assertFailsWith<ContactMutationExpired> { write { checks++ == 0 } }
+            assertEquals(2, checks)
+            assertContentEquals(originalBytes, fixture.file.readBytes())
+        }
+        assertEquals(oldBook, source.observe(fixture.key).filterNotNull().first())
+    }
+
+    @Test
     fun unreadableEncryptedBookIsKeptEvenWhenALegacyBookIsPresent() = runTest {
         val fixture = Fixture()
         val unreadable = byteArrayOf(1, 2, 3)

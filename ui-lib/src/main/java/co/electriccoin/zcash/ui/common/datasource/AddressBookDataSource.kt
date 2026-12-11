@@ -34,7 +34,8 @@ interface AddressBookDataSource {
         name: String,
         address: String,
         chain: String?,
-        key: AddressBookKey
+        key: AddressBookKey,
+        canWrite: () -> Boolean = { true },
     )
 
     suspend fun updateContact(
@@ -42,10 +43,15 @@ interface AddressBookDataSource {
         name: String,
         address: String,
         chain: String?,
-        key: AddressBookKey
+        key: AddressBookKey,
+        canWrite: () -> Boolean = { true },
     )
 
-    suspend fun deleteContact(addressBookContact: AddressBookContact, key: AddressBookKey)
+    suspend fun deleteContact(
+        addressBookContact: AddressBookContact,
+        key: AddressBookKey,
+        canWrite: () -> Boolean = { true },
+    )
 
     suspend fun delete(key: AddressBookKey)
 
@@ -96,8 +102,9 @@ class AddressBookDataSourceImpl(
         name: String,
         address: String,
         chain: String?,
-        key: AddressBookKey
-    ) = updateAB(key) { contacts ->
+        key: AddressBookKey,
+        canWrite: () -> Boolean,
+    ) = updateAB(key, canWrite) { contacts ->
         val replacement = newContact(name, address, chain)
         if (contacts.any { it.hasSameDetails(replacement) }) {
             contacts
@@ -112,8 +119,9 @@ class AddressBookDataSourceImpl(
         name: String,
         address: String,
         chain: String?,
-        key: AddressBookKey
-    ) = updateAB(key) { contacts ->
+        key: AddressBookKey,
+        canWrite: () -> Boolean,
+    ) = updateAB(key, canWrite) { contacts ->
         val replacement = newContact(name, address, chain)
         val index = contacts.indexOf(contact)
         if (index >= 0) {
@@ -126,8 +134,11 @@ class AddressBookDataSourceImpl(
         contacts
     }
 
-    override suspend fun deleteContact(addressBookContact: AddressBookContact, key: AddressBookKey) =
-        updateAB(key) { it.apply { remove(addressBookContact) } }
+    override suspend fun deleteContact(
+        addressBookContact: AddressBookContact,
+        key: AddressBookKey,
+        canWrite: () -> Boolean,
+    ) = updateAB(key, canWrite) { it.apply { remove(addressBookContact) } }
 
     override suspend fun delete(key: AddressBookKey) {
         withContext(Dispatchers.IO) {
@@ -188,15 +199,18 @@ class AddressBookDataSourceImpl(
 
     private suspend fun updateAB(
         key: AddressBookKey,
+        canWrite: () -> Boolean,
         transform: (MutableList<AddressBookContact>) -> List<AddressBookContact>
     ) = withContext(Dispatchers.IO) {
         mutex.withLock {
+            requireContactMutation(canWrite)
             val addressBook = getAddressBookInternal(key)
             val newAddressBook =
                 AddressBook(
                     lastUpdated = getTimestampNow(),
                     contacts = transform(addressBook.contacts.toMutableList()).toList(),
                 )
+            requireContactMutation(canWrite)
             writeToLocalStorage(newAddressBook, key)
             revision.update { it + 1 }
         }
@@ -210,6 +224,12 @@ private fun newContact(name: String, address: String, chain: String?) =
         chain = chain?.trim()?.takeIf { it.isNotEmpty() },
         lastUpdated = getTimestampNow(),
     )
+
+internal class ContactMutationExpired : IllegalStateException("The contact action has ended")
+
+internal fun requireContactMutation(canWrite: () -> Boolean) {
+    if (!canWrite()) throw ContactMutationExpired()
+}
 
 internal enum class ConflictingContactField { NAME, ADDRESS }
 

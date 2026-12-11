@@ -6,7 +6,7 @@ import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
-import co.electriccoin.zcash.ui.common.repository.ContactMutationExpired
+import co.electriccoin.zcash.ui.common.datasource.ContactMutationExpired
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
 
 /**
