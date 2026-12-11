@@ -85,7 +85,7 @@ class MainActivity : FragmentActivity() {
     private val externalPaymentScan: ExternalPaymentScanRequest by inject()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        super.onCreate(restorableNavigationState(savedInstanceState))
         Twig.debug { "Activity state: Create" }
 
         setAllowedScreenOrientation()
@@ -104,6 +104,7 @@ class MainActivity : FragmentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(PENDING_PAYMENT_SCAN, externalPaymentScan.changes.value)
+        stampNavigationState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -335,6 +336,16 @@ class MainActivity : FragmentActivity() {
 
     companion object {
         private const val PENDING_PAYMENT_SCAN = "pending_payment_scan"
+        private const val NAVIGATION_STATE_VERSION_KEY = "wallet_navigation_state_version"
+        private const val NAVIGATION_STATE_VERSION = 1
+
+        internal fun stampNavigationState(state: Bundle) {
+            state.putInt(NAVIGATION_STATE_VERSION_KEY, NAVIGATION_STATE_VERSION)
+        }
+
+        internal fun restorableNavigationState(state: Bundle?): Bundle? =
+            state?.takeIf { it.getInt(NAVIGATION_STATE_VERSION_KEY) == NAVIGATION_STATE_VERSION }
+
         @VisibleForTesting
         internal val SPLASH_SCREEN_DELAY = 0.seconds
     }

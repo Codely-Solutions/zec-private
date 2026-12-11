@@ -160,5 +160,9 @@
     "Keep contact saves tied to the screen that started them and prevent a delayed save from closing a different screen.",
     "Validate explicit ZEC contacts with the wallet, keep their network on rename, and reject equivalent Sui duplicates.",
     "Preserve the fiat amount when Request loses its rate and offer a fresh ZEC draft. When conversion is available, the shown ZEC amount matches the QR."
+  ],
+  "v3.19.0-private.47": [
+    "Keep recovery words out of Android saved state. If Android ends the app before saving your wallet, enter your recovery phrase again.",
+    "If the wallet was already stored, unlock the app and use Continue wallet setup to finish restoring the same wallet."
   ]
 }

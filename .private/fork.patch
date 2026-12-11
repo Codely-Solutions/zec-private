@@ -7233,7 +7233,7 @@ index 3b9ca0b94..7607fb041 100644
 -import androidx.compose.ui.test.junit4.createComposeRule
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/gradle.properties b/gradle.properties
-index ec56161b5..ad803e20c 100644
+index ec56161b5..0bb857fc1 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -55,2 +55,2 @@ ZCASH_VERSION_NAME=3.19.0
@@ -28302,37 +28302,41 @@ index 000000000..e61e0729f
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt
-index 048340e48..9b66787ab 100644
+index 048340e48..d0f63d309 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/MainActivity.kt
 @@ -45,0 +46 @@ import co.electriccoin.zcash.ui.screen.authentication.AuthenticationUseCase
 +import co.electriccoin.zcash.ui.screen.authentication.AppAccessBoundary
 @@ -83,0 +85 @@ class MainActivity : FragmentActivity() {
 +    private val externalPaymentScan: ExternalPaymentScanRequest by inject()
+@@ -86 +88 @@ class MainActivity : FragmentActivity() {
+-        super.onCreate(savedInstanceState)
++        super.onCreate(restorableNavigationState(savedInstanceState))
 @@ -96,0 +99 @@ class MainActivity : FragmentActivity() {
 +        externalPaymentScan.restore(savedInstanceState?.getBoolean(PENDING_PAYMENT_SCAN) == true)
-@@ -100,0 +104,5 @@ class MainActivity : FragmentActivity() {
+@@ -100,0 +104,6 @@ class MainActivity : FragmentActivity() {
 +    override fun onSaveInstanceState(outState: Bundle) {
 +        super.onSaveInstanceState(outState)
 +        outState.putBoolean(PENDING_PAYMENT_SCAN, externalPaymentScan.changes.value)
++        stampNavigationState(outState)
 +    }
 +
-@@ -110,3 +118,2 @@ class MainActivity : FragmentActivity() {
+@@ -110,3 +119,2 @@ class MainActivity : FragmentActivity() {
 -     * card app links to the gift card scanner, both asking the user to scan the code with the app instead. A gift
 -     * card link is then dropped from the intent: it is not trusted, and it carries a spending secret that must not
 -     * stay around in the activity's intent.
 +     * card app links to the gift card scanner, both asking the user to scan the code with the app instead.
 +     * Drop the recognized URI from the intent after keeping only the scanner request.
-@@ -117,0 +125 @@ class MainActivity : FragmentActivity() {
+@@ -117,0 +126 @@ class MainActivity : FragmentActivity() {
 +        if (intent.action != Intent.ACTION_VIEW) return
-@@ -120,2 +128,2 @@ class MainActivity : FragmentActivity() {
+@@ -120,2 +129,2 @@ class MainActivity : FragmentActivity() {
 -        val isGiftCardLink = handleExternalLink(host = data.host, isRedelivery = isRecreated || isFromHistory)
 -        if (isGiftCardLink) {
 +        val consumed = handleExternalLink(data.scheme, data.host, isRedelivery = isRecreated || isFromHistory)
 +        if (consumed) {
-@@ -131 +138,0 @@ class MainActivity : FragmentActivity() {
+@@ -131 +139,0 @@ class MainActivity : FragmentActivity() {
 -        checkMigrationRecoveryOnStart()
-@@ -133,8 +140 @@ class MainActivity : FragmentActivity() {
+@@ -133,8 +141 @@ class MainActivity : FragmentActivity() {
 -    }
 -
 -    // RootNavGraph's secretState-driven redirect only re-fires when secretState changes
@@ -28342,7 +28346,7 @@ index 048340e48..9b66787ab 100644
 -    private fun checkMigrationRecoveryOnStart() {
 -        lifecycleScope.launch { migrationAppHooks.checkRecovery() }
 +        lifecycleScope.launch { migrationAppHooks.repairScheduledWork() }
-@@ -215,2 +215,7 @@ class MainActivity : FragmentActivity() {
+@@ -215,2 +216,7 @@ class MainActivity : FragmentActivity() {
 -                            MainContent()
 -                            AuthenticationForAppAccess()
 +                            val session = authenticationViewModel.appAccessSession
@@ -28352,24 +28356,34 @@ index 048340e48..9b66787ab 100644
 +                            ) { grant ->
 +                                MainContent { session.permits(grant) }
 +                            }
-@@ -240 +245 @@ class MainActivity : FragmentActivity() {
+@@ -240 +246 @@ class MainActivity : FragmentActivity() {
 -                    authenticationViewModel.resetAuthenticationResult()
 +                    authenticationViewModel.resetAppAccessResult()
-@@ -272,5 +277 @@ class MainActivity : FragmentActivity() {
+@@ -272,5 +278 @@ class MainActivity : FragmentActivity() {
 -                        lifecycleScope.launch {
 -                            // Wait until the welcome animation finishes, then mark it as presented to the user
 -                            delay((AnimationConstants.durationOnly()).milliseconds)
 -                            authenticationViewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
 -                        }
 +                        authenticationViewModel.appAccessAuthentication.value = AuthenticationUIState.Successful
-@@ -296 +297 @@ class MainActivity : FragmentActivity() {
+@@ -296 +298 @@ class MainActivity : FragmentActivity() {
 -    private fun MainContent() {
 +    private fun MainContent(hasAppAccess: () -> Boolean) {
-@@ -298 +299 @@ class MainActivity : FragmentActivity() {
+@@ -298 +300 @@ class MainActivity : FragmentActivity() {
 -        RootNavGraph(secretState, walletViewModel, storageCheckViewModel)
 +        RootNavGraph(secretState, walletViewModel, storageCheckViewModel, hasAppAccess)
-@@ -335,0 +337 @@ class MainActivity : FragmentActivity() {
+@@ -335,0 +338,11 @@ class MainActivity : FragmentActivity() {
 +        private const val PENDING_PAYMENT_SCAN = "pending_payment_scan"
++        private const val NAVIGATION_STATE_VERSION_KEY = "wallet_navigation_state_version"
++        private const val NAVIGATION_STATE_VERSION = 1
++
++        internal fun stampNavigationState(state: Bundle) {
++            state.putInt(NAVIGATION_STATE_VERSION_KEY, NAVIGATION_STATE_VERSION)
++        }
++
++        internal fun restorableNavigationState(state: Bundle?): Bundle? =
++            state?.takeIf { it.getInt(NAVIGATION_STATE_VERSION_KEY) == NAVIGATION_STATE_VERSION }
++
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationExt.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationExt.kt
 index d3bb1ef01..7441e84b5 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/NavigationExt.kt
@@ -28479,24 +28493,35 @@ index 11ab4c65f..14f5c02ca 100644
 -            .open(activity)
 -    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt
-index 36840dcc5..7b7467eff 100644
+index 36840dcc5..3b3be56b0 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/OnboardingNavGraph.kt
-@@ -3,0 +4,3 @@ import androidx.activity.ComponentActivity
+@@ -3,0 +4,7 @@ import androidx.activity.ComponentActivity
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
 +import androidx.compose.runtime.getValue
 +import androidx.lifecycle.Lifecycle
 +import androidx.lifecycle.compose.collectAsStateWithLifecycle
-@@ -12 +15,2 @@ import cash.z.ecc.sdk.type.fromResources
++import androidx.navigation.NavBackStackEntry
++import androidx.navigation.NavDestination.Companion.hasRoute
+@@ -4,0 +12 @@ import androidx.navigation.NavGraphBuilder
++import androidx.navigation.NavHostController
+@@ -12 +20,2 @@ import cash.z.ecc.sdk.type.fromResources
 -import co.electriccoin.zcash.spackle.FirebaseTestLabUtil
 +import co.electriccoin.zcash.ui.common.model.VersionInfo
 +import co.electriccoin.zcash.ui.common.viewmodel.SecretState
-@@ -13,0 +18 @@ import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
+@@ -13,0 +23 @@ import co.electriccoin.zcash.ui.common.viewmodel.WalletViewModel
 +import co.electriccoin.zcash.ui.design.util.LocalNavController
-@@ -39 +44,2 @@ fun NavGraphBuilder.onboardingNavGraph(
+@@ -30,0 +41 @@ import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedScreen
++import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
+@@ -34,0 +46,2 @@ import co.electriccoin.zcash.ui.screen.scan.thirdparty.ThirdPartyScan
++import kotlinx.coroutines.flow.first
++import org.koin.androidx.compose.koinViewModel
+@@ -39 +52,2 @@ fun NavGraphBuilder.onboardingNavGraph(
 -    walletViewModel: WalletViewModel
 +    walletViewModel: WalletViewModel,
 +    hasAppAccess: () -> Boolean,
-@@ -44 +50,14 @@ fun NavGraphBuilder.onboardingNavGraph(
+@@ -44 +58,14 @@ fun NavGraphBuilder.onboardingNavGraph(
 -        composable<Onboarding> {
 +        composable<Onboarding> { entry ->
 +            val initialization by walletViewModel.walletInitialization.collectAsStateWithLifecycle()
@@ -28512,7 +28537,7 @@ index 36840dcc5..7b7467eff 100644
 +            } else {
 +                null
 +            }
-@@ -46,2 +65,5 @@ fun NavGraphBuilder.onboardingNavGraph(
+@@ -46,2 +73,5 @@ fun NavGraphBuilder.onboardingNavGraph(
 -                onImportWallet = {
 -                    if (FirebaseTestLabUtil.isFirebaseTestLab(activity.applicationContext)) {
 +                initialization = initialization,
@@ -28520,15 +28545,101 @@ index 36840dcc5..7b7467eff 100644
 +                onImportWallet = importWallet@{
 +                    if (!canStart()) return@importWallet
 +                    if (VersionInfo.testLabFixturesEnabled(activity)) {
-@@ -59,2 +81,3 @@ fun NavGraphBuilder.onboardingNavGraph(
+@@ -59,2 +89,3 @@ fun NavGraphBuilder.onboardingNavGraph(
 -                onCreateWallet = {
 -                    if (FirebaseTestLabUtil.isFirebaseTestLab(activity.applicationContext)) {
 +                onCreateWallet = createWallet@{
 +                    if (!canStart()) return@createWallet
 +                    if (VersionInfo.testLabFixturesEnabled(activity)) {
-@@ -82 +105 @@ fun NavGraphBuilder.onboardingNavGraph(
+@@ -77,6 +108,2 @@ fun NavGraphBuilder.onboardingNavGraph(
+-        composable<RestoreSeedArgs> { RestoreSeedScreen() }
+-        composable<RestoreHeight> { AndroidRestoreHeight(it.toRoute()) }
+-        composable<RestoreDateArgs> { RestoreDateScreen(it.toRoute()) }
+-        composable<RestoreEstimationArgs> { RestoreEstimationScreen(it.toRoute()) }
+-        dialogComposable<SeedInfo> { AndroidSeedInfo() }
 -        composable<ThirdPartyScan> { AndroidThirdPartyScan() }
++        restoreScreens({ walletViewModel.secretState.value }, hasAppAccess)
 +        composable<ThirdPartyScan> { entry -> AndroidThirdPartyScan(entry, walletRoutesAllowed = false) }
+@@ -85 +112,78 @@ fun NavGraphBuilder.onboardingNavGraph(
+-        dialogComposable<RestoreTorArgs> { RestoreTorScreen(it.toRoute()) }
++    }
++}
++
++internal fun NavGraphBuilder.restoreScreens(
++    secretState: () -> SecretState,
++    hasAppAccess: () -> Boolean,
++) {
++    composable<RestoreSeedArgs> { entry ->
++        RestoreSeedScreen(koinViewModel(viewModelStoreOwner = entry))
++    }
++    composable<RestoreHeight> { entry ->
++        val args = entry.toRoute<RestoreHeight>()
++        WithRestoreSession(entry, args.sessionId, secretState, hasAppAccess) { AndroidRestoreHeight(args) }
++    }
++    composable<RestoreDateArgs> { entry ->
++        val args = entry.toRoute<RestoreDateArgs>()
++        WithRestoreSession(entry, args.sessionId, secretState, hasAppAccess) { RestoreDateScreen(args) }
++    }
++    composable<RestoreEstimationArgs> { entry ->
++        val args = entry.toRoute<RestoreEstimationArgs>()
++        WithRestoreSession(entry, args.sessionId, secretState, hasAppAccess) { RestoreEstimationScreen(args) }
++    }
++    dialogComposable<SeedInfo> { AndroidSeedInfo() }
++    dialogComposable<RestoreTorArgs> { entry ->
++        val args = entry.toRoute<RestoreTorArgs>()
++        WithRestoreSession(entry, args.sessionId, secretState, hasAppAccess) { RestoreTorScreen(args, it) }
++    }
++}
++
++@Composable
++private fun WithRestoreSession(
++    entry: NavBackStackEntry,
++    sessionId: String,
++    secretState: () -> SecretState,
++    hasAppAccess: () -> Boolean,
++    content: @Composable (RestoreSeedVM) -> Unit,
++) {
++    val controller = LocalNavController.current
++    val owner = controller.restoreSeedEntry()
++    val seedEntry = owner?.let { koinViewModel<RestoreSeedVM>(viewModelStoreOwner = it) }
++    if (seedEntry?.restoreSession?.resolve(sessionId) != null) {
++        content(seedEntry)
++    } else {
++        LaunchedEffect(entry, sessionId) {
++            fun ownsRecovery(current: NavBackStackEntry) =
++                current.id == entry.id ||
++                    (current.destination.hasRoute<SeedInfo>() && controller.previousBackStackEntry?.id == entry.id)
++            controller.currentBackStackEntryFlow.first { ownsRecovery(it) }
++            if (hasAppAccess() && controller.currentBackStackEntry?.let(::ownsRecovery) == true) {
++                val state = secretState()
++                if (state == SecretState.NONE) seedEntry?.discardDraft()
++                controller.recoverMissingRestoreSession(state)
++            }
++        }
++    }
++}
++
++private fun NavHostController.restoreSeedEntry(): NavBackStackEntry? = try {
++    getBackStackEntry<RestoreSeedArgs>()
++} catch (_: IllegalArgumentException) {
++    null
++}
++
++internal fun NavHostController.recoverMissingRestoreSession(secretState: SecretState) {
++    when (secretState) {
++        SecretState.NONE -> {
++            // An unresolvable session has no phrase authorized for continued Restore.
++            navigate(OnboardingGraph) { popUpTo(graph.id) }
++            navigate(RestoreSeedArgs)
++        }
++
++        SecretState.INCOMPLETE, SecretState.SETTING_UP -> {
++            if (!popBackStack(Onboarding, inclusive = false)) {
++                navigate(OnboardingGraph) { popUpTo(graph.id) }
++            }
++        }
++
++        SecretState.LOADING, SecretState.UNAVAILABLE, SecretState.READY -> Unit
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
 index a93926c57..83abaef15 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/RootNavGraph.kt
@@ -41905,8 +42016,15 @@ index d088550af..e573ee1ef 100644
 @@ -487,0 +468,2 @@ class RequestVM(
 +private val REQUEST_RATE_MAX_AGE = 15.minutes
 +
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateScreen.kt
+index 8d15e2f2b..76a8f37cb 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateScreen.kt
+@@ -27 +27 @@ data class RestoreDateArgs(
+-    val seed: String
++    val sessionId: String
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
-index a6d2baca8..851c06ffc 100644
+index a6d2baca8..1415b8ca4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/date/RestoreDateVM.kt
 @@ -4,0 +5,2 @@ import androidx.lifecycle.ViewModel
@@ -41970,13 +42088,54 @@ index a6d2baca8..851c06ffc 100644
 +                    if (current?.destination?.hasRoute<RestoreDateArgs>() == true &&
 +                        current.toRoute<RestoreDateArgs>() == args && canEstimate()
 +                    ) {
-+                        val next = RestoreEstimationArgs(seed = args.seed, blockHeight = bday.value)
++                        val next = RestoreEstimationArgs(sessionId = args.sessionId, blockHeight = bday.value)
 +                        NavigationCommand.Forward(listOf(next))
 +                    } else {
 +                        null
 +                    }
 +                }
 +            }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationScreen.kt
+index 6bb6a1918..8c397c224 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationScreen.kt
+@@ -24 +24 @@ data class RestoreEstimationArgs(
+-    val seed: String,
++    val sessionId: String,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
+index d974d3788..649effca4 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/estimation/RestoreEstimationVM.kt
+@@ -58 +58 @@ class RestoreEstimationVM(
+-        navigationRouter.forward(RestoreTorArgs(seed = args.seed.trim(), blockHeight = args.blockHeight))
++        navigationRouter.forward(RestoreTorArgs(sessionId = args.sessionId, blockHeight = args.blockHeight))
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/AndroidRestoreHeight.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/AndroidRestoreHeight.kt
+index a2030581f..991eea342 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/AndroidRestoreHeight.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/AndroidRestoreHeight.kt
+@@ -24 +24 @@ data class RestoreHeight(
+-    val seed: String
++    val sessionId: String
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
+index f257cb81f..a947d8b21 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/height/RestoreHeightVM.kt
+@@ -80 +80 @@ class RestoreHeightVM(
+-    private fun onEstimateClick() = navigationRouter.forward(RestoreDateArgs(seed = restoreHeight.seed))
++    private fun onEstimateClick() = navigationRouter.forward(RestoreDateArgs(sessionId = restoreHeight.sessionId))
+@@ -85 +85 @@ class RestoreHeightVM(
+-                seed = restoreHeight.seed.trim(),
++                sessionId = restoreHeight.sessionId,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt
+index c19f96635..f6475d45e 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedScreen.kt
+@@ -9 +8,0 @@ import kotlinx.serialization.Serializable
+-import org.koin.androidx.compose.koinViewModel
+@@ -12,2 +11 @@ import org.koin.androidx.compose.koinViewModel
+-fun RestoreSeedScreen() {
+-    val vm = koinViewModel<RestoreSeedVM>()
++fun RestoreSeedScreen(vm: RestoreSeedVM) {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt
 index 72904e9d0..aaddc5960 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedState.kt
@@ -41993,7 +42152,7 @@ index 3dd8a88f2..6723c04f1 100644
 @@ -6,0 +7 @@ object RestoreSeedTag {
 +    const val PASTE = "restore_seed_paste"
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
-index b9cced4ff..6a618386c 100644
+index b9cced4ff..360d760f2 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedVM.kt
 @@ -8 +7,0 @@ import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -42008,24 +42167,44 @@ index b9cced4ff..6a618386c 100644
 +    private val validateSeed: ValidateSeedUseCase,
 +    private val readClipboardText: ReadClipboardTextUseCase,
 +    private val clearClipboard: ClearClipboardUseCase
-@@ -40,0 +45,2 @@ class RestoreSeedVM(
+@@ -40,0 +45,8 @@ class RestoreSeedVM(
++    internal val restoreSession = RestoreSession()
++
++    init {
++        addCloseable(AutoCloseable { restoreSession.clear() })
++    }
++
 +    private val pasteError = MutableStateFlow(false)
 +
-@@ -96,2 +102,2 @@ class RestoreSeedVM(
+@@ -96,2 +108,2 @@ class RestoreSeedVM(
 -        combine(seedWords, seedValidations, validSeed) { words, seedValidations, validation ->
 -            createState(words, seedValidations, validation)
 +        combine(seedWords, seedValidations, validSeed, pasteError) { words, seedValidations, validation, pasteError ->
 +            createState(words, seedValidations, validation.takeUnless { pasteError }).copy(isPasteError = pasteError)
-@@ -135,0 +142,6 @@ class RestoreSeedVM(
+@@ -135,0 +148,6 @@ class RestoreSeedVM(
 +        pasteButton =
 +            ButtonState(
 +                text = stringRes(R.string.restore_seed_paste),
 +                style = ButtonStyle.SECONDARY,
 +                onClick = ::onPasteClicked
 +            ),
-@@ -157,0 +170 @@ class RestoreSeedVM(
+@@ -147,0 +166,8 @@ class RestoreSeedVM(
++    internal fun discardDraft() {
++        restoreSession.clear()
++        pasteError.value = false
++        seedWords.update { fields ->
++            fields.map { it.copy(innerState = SeedWordInnerTextFieldState(""), isError = false) }
++        }
++    }
++
+@@ -148,0 +175 @@ class RestoreSeedVM(
++        restoreSession.clear()
+@@ -157,0 +185 @@ class RestoreSeedVM(
 +            if (pasteError.value) return@launch
-@@ -167,7 +180,3 @@ class RestoreSeedVM(
+@@ -159 +187 @@ class RestoreSeedVM(
+-            navigationRouter.forward(RestoreHeight(seed.joinToString()))
++            navigationRouter.forward(RestoreHeight(restoreSession.start(seed)))
+@@ -167,7 +195,3 @@ class RestoreSeedVM(
 -        if (BuildConfig.DEBUG) {
 -            val seed = validateSeed(state.value.trim().split(" "))
 -            if (seed != null) {
@@ -42036,7 +42215,7 @@ index b9cced4ff..6a618386c 100644
 +        pasteError.value = false
 +        if (state.value.trim().any { it.isWhitespace() }) {
 +            pasteSeed(state.value)
-@@ -178,0 +188,28 @@ class RestoreSeedVM(
+@@ -178,0 +203,28 @@ class RestoreSeedVM(
 +    @Suppress("TooGenericExceptionCaught")
 +    private fun onPasteClicked() {
 +        val text =
@@ -42065,7 +42244,11 @@ index b9cced4ff..6a618386c 100644
 +        return seed != null
 +    }
 +
-@@ -199,0 +237,4 @@ class RestoreSeedVM(
+@@ -182,0 +235 @@ class RestoreSeedVM(
++        if (seedWords.value[index].innerState.value != newState.value.trim()) restoreSession.clear()
+@@ -190,0 +244 @@ class RestoreSeedVM(
++        if (seedWords.value.map { it.innerState.value } != seed.split) restoreSession.clear()
+@@ -199,0 +254,4 @@ class RestoreSeedVM(
 +
 +    private companion object {
 +        const val SEED_WORD_COUNT = 24
@@ -42095,30 +42278,85 @@ index 5d0565d6a..8cfe69569 100644
 +            )
 +            Spacer(Modifier.height(12.dp))
 +        }
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSession.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSession.kt
+new file mode 100644
+index 000000000..28e611a63
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSession.kt
+@@ -0,0 +1,23 @@
++package co.electriccoin.zcash.ui.screen.restore.seed
++
++import cash.z.ecc.android.sdk.model.SeedPhrase
++import java.util.UUID
++
++/** Owned by the seed entry's ViewModel. Only the random identifier crosses a navigation boundary. */
++internal class RestoreSession(private val canResolve: () -> Boolean = { true }) {
++    private var entry: Entry? = null
++
++    fun start(seed: SeedPhrase): String {
++        val current = entry
++        if (current != null && current.seed == seed) return current.id
++        return UUID.randomUUID().toString().also { entry = Entry(it, seed) }
++    }
++
++    fun resolve(id: String): SeedPhrase? = entry?.takeIf { it.id == id && canResolve() }?.seed
++
++    fun clear(id: String? = null) {
++        if (id == null || entry?.id == id) entry = null
++    }
++
++    private class Entry(val id: String, val seed: SeedPhrase)
++}
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorScreen.kt
+index c8c0c3bda..54da8058c 100644
+--- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorScreen.kt
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorScreen.kt
+@@ -6,0 +7 @@ import co.electriccoin.zcash.ui.screen.common.LceRenderer
++import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
+@@ -12,2 +13,2 @@ import org.koin.core.parameter.parametersOf
+-fun RestoreTorScreen(args: RestoreTorArgs) {
+-    val vm = koinViewModel<RestoreTorVM> { parametersOf(args) }
++fun RestoreTorScreen(args: RestoreTorArgs, sessionOwner: RestoreSeedVM) {
++    val vm = koinViewModel<RestoreTorVM> { parametersOf(args, sessionOwner) }
+@@ -20 +21 @@ data class RestoreTorArgs(
+-    val seed: String,
++    val sessionId: String,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt
-index e656c298f..d823fcb5d 100644
+index e656c298f..d97f852b4 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/restore/tor/RestoreTorVM.kt
-@@ -34 +34,3 @@ class RestoreTorVM(
+@@ -5 +4,0 @@ import cash.z.ecc.android.sdk.model.BlockHeight
+-import cash.z.ecc.android.sdk.model.SeedPhrase
+@@ -16,0 +16 @@ import co.electriccoin.zcash.ui.design.util.stringRes
++import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
+@@ -23,0 +24 @@ class RestoreTorVM(
++    private val sessionOwner: RestoreSeedVM,
+@@ -34 +35,3 @@ class RestoreTorVM(
 -        }.withLce(restoreLce, errorStateMapper::mapToState)
 +        }.withLce(restoreLce) {
 +            errorStateMapper.mapToState(it, message = stringRes(R.string.wallet_initialization_failed))
 +        }
-@@ -44 +46 @@ class RestoreTorVM(
+@@ -44 +47 @@ class RestoreTorVM(
 -                    onClick = { this.isChecked.update { !it } }
 +                    onClick = { if (!restoreLce.state.value.loading) this.isChecked.update { !it } }
-@@ -54,0 +57 @@ class RestoreTorVM(
+@@ -54,0 +58 @@ class RestoreTorVM(
 +                    isEnabled = !isLoading,
-@@ -60 +63,3 @@ class RestoreTorVM(
+@@ -60 +64,3 @@ class RestoreTorVM(
 -    private fun onBack() = navigationRouter.back()
 +    private fun onBack() {
 +        if (!restoreLce.state.value.loading) navigationRouter.back()
 +    }
-@@ -63 +68 @@ class RestoreTorVM(
+@@ -63 +69,3 @@ class RestoreTorVM(
 -        restoreLce.execute {
 +        if (!restoreLce.state.value.loading) restoreLce.execute {
-@@ -69 +74 @@ class RestoreTorVM(
++            val session = sessionOwner.restoreSession
++            val seed = session.resolve(args.sessionId) ?: return@execute
+@@ -65 +73 @@ class RestoreTorVM(
+-                seedPhrase = SeedPhrase.new(args.seed.trim()),
++                seedPhrase = seed,
+@@ -69 +77,2 @@ class RestoreTorVM(
 -        }
++            session.clear(args.sessionId)
 +        } else Unit
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/resync/date/ResyncDateVM.kt
 index d54443e9d..5c641e87b 100644
@@ -50199,6 +50437,319 @@ index 000000000..9dc0d9d2b
 +        val startInZec = compose.onNodeWithText(context.getString(R.string.request_start_new_zec_amount))
 +        startInZec.assertIsDisplayed().performClick()
 +        compose.runOnIdle { assertEquals(1, actions) }
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt
+new file mode 100644
+index 000000000..0d7d8f4a0
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationPrivacyTest.kt
+@@ -0,0 +1,97 @@
++package co.electriccoin.zcash.ui
++
++import android.os.Bundle
++import android.os.Parcel
++import androidx.navigation.NavHostController
++import androidx.navigation.compose.ComposeNavigator
++import androidx.navigation.compose.composable
++import androidx.navigation.createGraph
++import androidx.navigation.navigation
++import androidx.navigation.toRoute
++import cash.z.ecc.android.bip39.Mnemonics
++import cash.z.ecc.android.sdk.model.SeedPhrase
++import co.electriccoin.zcash.ui.common.viewmodel.SecretState
++import co.electriccoin.zcash.ui.screen.onboarding.Onboarding
++import co.electriccoin.zcash.ui.screen.restore.date.RestoreDateArgs
++import co.electriccoin.zcash.ui.screen.restore.estimation.RestoreEstimationArgs
++import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeight
++import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedArgs
++import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSession
++import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNotNull
++import kotlin.test.assertNull
++import kotlin.test.assertSame
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34])
++class RestoreNavigationPrivacyTest {
++    @Test
++    fun navigationSavesOnlyTheOpaqueSessionAndReopensSeedAfterProcessLoss() {
++        val controller = newController().also { it.graph = graph(it) }
++        controller.navigate(RestoreSeedArgs)
++        val phrase = Mnemonics.MnemonicCode(ByteArray(32)).words.joinToString(" ") { it.concatToString() }
++        val seed = SeedPhrase.new(phrase)
++        val owner = RestoreSession()
++        val token = owner.start(seed)
++        controller.navigate(RestoreHeight(token))
++        controller.navigate(RestoreDateArgs(token))
++        controller.navigate(RestoreEstimationArgs(token, BLOCK_HEIGHT))
++        controller.navigate(RestoreTorArgs(token, BLOCK_HEIGHT))
++
++        val restored = newController()
++        val parcel = Parcel.obtain()
++        try {
++            parcel.writeBundle(assertNotNull(controller.saveState()))
++            val serialized = parcel.marshall()
++            assertFalse(serialized.toString(Charsets.UTF_8).contains(phrase))
++            assertFalse(serialized.toString(Charsets.UTF_16LE).contains(phrase))
++            parcel.setDataPosition(0)
++            restored.restoreState(parcel.readBundle(javaClass.classLoader))
++        } finally {
++            parcel.recycle()
++        }
++        restored.graph = graph(restored)
++        assertEquals(RestoreTorArgs(token, BLOCK_HEIGHT), restored.currentBackStackEntry?.toRoute<RestoreTorArgs>())
++        assertSame(seed, owner.resolve(token))
++        assertNull(RestoreSession().resolve(token))
++        restored.recoverMissingRestoreSession(SecretState.NONE)
++        assertEquals(RestoreSeedArgs, restored.currentBackStackEntry?.toRoute<RestoreSeedArgs>())
++        owner.clear(token)
++        assertNull(owner.resolve(token))
++    }
++
++    @Test
++    fun activityOnlyRestoresSavedStateWithTheCurrentRouteFormat() {
++        val previous = Bundle().apply { putString("older-restore-route", "synthetic") }
++        assertNull(MainActivity.restorableNavigationState(previous))
++        val current = Bundle()
++        MainActivity.stampNavigationState(current)
++        assertSame(current, MainActivity.restorableNavigationState(current))
++    }
++
++    private fun newController() = NavHostController(RuntimeEnvironment.getApplication()).apply {
++        navigatorProvider.addNavigator(ComposeNavigator())
++    }
++
++    private fun graph(controller: NavHostController) = controller.createGraph(startDestination = OnboardingGraph) {
++        navigation<OnboardingGraph>(startDestination = Onboarding) {
++            composable<Onboarding> { }
++            composable<RestoreSeedArgs> { }
++            composable<RestoreHeight> { }
++            composable<RestoreDateArgs> { }
++            composable<RestoreEstimationArgs> { }
++            composable<RestoreTorArgs> { }
++        }
++    }
++
++    private companion object {
++        const val BLOCK_HEIGHT = 500_000L
++    }
++}
+diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt
+new file mode 100644
+index 000000000..868b4575e
+--- /dev/null
++++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/RestoreNavigationScreensTest.kt
+@@ -0,0 +1,204 @@
++package co.electriccoin.zcash.ui
++
++import android.app.Activity
++import androidx.compose.runtime.CompositionLocalProvider
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.remember
++import androidx.compose.ui.test.assertIsNotDisplayed
++import androidx.compose.ui.test.assertIsDisplayed
++import androidx.compose.ui.test.isDisplayed
++import androidx.compose.ui.test.junit4.v2.createComposeRule
++import androidx.compose.ui.test.onAllNodesWithText
++import androidx.compose.ui.test.onNodeWithTag
++import androidx.compose.ui.test.onNodeWithText
++import androidx.compose.ui.test.performClick
++import androidx.compose.ui.test.performTextInput
++import androidx.navigation.NavDestination.Companion.hasRoute
++import androidx.navigation.NavHostController
++import androidx.navigation.compose.NavHost
++import androidx.navigation.compose.composable
++import androidx.navigation.navigation
++import androidx.navigation.compose.rememberNavController
++import cash.z.ecc.android.bip39.Mnemonics
++import cash.z.ecc.android.sdk.model.BlockHeight
++import cash.z.ecc.android.sdk.model.SeedPhrase
++import co.electriccoin.zcash.ui.common.usecase.RestoreWalletUseCase
++import co.electriccoin.zcash.ui.common.usecase.ValidateSeedUseCase
++import co.electriccoin.zcash.ui.common.viewmodel.SecretState
++import co.electriccoin.zcash.ui.design.KeyboardManager
++import co.electriccoin.zcash.ui.design.theme.ZcashTheme
++import co.electriccoin.zcash.ui.design.util.LocalNavController
++import co.electriccoin.zcash.ui.screen.onboarding.Onboarding
++import co.electriccoin.zcash.ui.screen.onboarding.view.Onboarding
++import co.electriccoin.zcash.ui.screen.onboarding.view.OnboardingTags
++import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeightTags
++import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeightVM
++import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedArgs
++import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedTag
++import co.electriccoin.zcash.ui.screen.restore.seed.RestoreSeedVM
++import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorArgs
++import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorTags
++import co.electriccoin.zcash.ui.screen.restore.tor.RestoreTorVM
++import io.mockk.coEvery
++import io.mockk.every
++import io.mockk.mockk
++import org.junit.Rule
++import org.junit.Test
++import org.junit.rules.ExternalResource
++import org.junit.runner.RunWith
++import org.koin.compose.KoinIsolatedContext
++import org.koin.core.KoinApplication
++import org.koin.core.module.dsl.viewModel
++import org.koin.dsl.koinApplication
++import org.koin.dsl.module
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import kotlin.test.assertEquals
++import kotlin.test.assertTrue
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [34], qualifiers = "w392dp-h850dp")
++class RestoreNavigationScreensTest {
++    private var koin: KoinApplication? = null
++    private lateinit var controller: NavHostController
++    private val fixture = Mnemonics.MnemonicCode(ByteArray(32)).words.joinToString(" ") { it.concatToString() }
++    private val restore = mockk<RestoreWalletUseCase>()
++    private var restoredWallet = false
++
++    @get:Rule(order = 0)
++    val cleanup = object : ExternalResource() {
++        override fun after() {
++            koin?.close()
++        }
++    }
++
++    @get:Rule(order = 1)
++    val compose = createComposeRule()
++
++    @Test
++    fun manualRestorePassesTheOwningSeedThroughTheActualTorDialog() {
++        coEvery { restore(any(), false, BlockHeight.new(BIRTHDAY)) } coAnswers {
++            restoredWallet = firstArg<SeedPhrase>().joinToString() == fixture
++        }
++        install()
++        val next = RuntimeEnvironment.getApplication().getString(R.string.general_next)
++        openSeedEntry()
++        compose.onNodeWithTag(RestoreSeedTag.PASTE).performClick()
++        compose.onNodeWithText(next).performClick()
++        compose.onNodeWithTag(RestoreHeightTags.BLOCK_HEIGHT_FIELD).performTextInput(BIRTHDAY.toString())
++        compose.onNodeWithTag(RestoreHeightTags.RESTORE_BTN).performClick()
++        compose.onNodeWithTag(RestoreTorTags.RESTORE_BTN).assertIsDisplayed().performClick()
++        compose.runOnIdle { assertTrue(restoredWallet) }
++    }
++
++    @Test
++    fun lostRestoreSessionClearsTheDraftAndReturnsToSeedAboveOnboarding() {
++        install()
++        openSeedEntry()
++        val next = RuntimeEnvironment.getApplication().getString(R.string.general_next)
++        compose.onNodeWithTag(RestoreSeedTag.PASTE).performClick()
++        compose.waitUntil(timeoutMillis = 10_000) {
++            compose.onAllNodesWithText(next).fetchSemanticsNodes().isNotEmpty()
++        }
++        val original = compose.runOnIdle {
++            val entry = checkNotNull(controller.currentBackStackEntry)
++            controller.navigate(RestoreTorArgs("lost-session", BIRTHDAY))
++            entry.id
++        }
++        compose.waitUntil(timeoutMillis = 10_000) {
++            compose.runOnIdle {
++                controller.currentBackStackEntry?.let {
++                    it.destination.hasRoute<RestoreSeedArgs>() && it.id != original
++                } == true
++            }
++        }
++        compose.runOnIdle {
++            assertTrue(controller.previousBackStackEntry?.destination?.hasRoute<Onboarding>() == true)
++        }
++        awaitSeedEntry()
++        compose.onNodeWithText(next).assertDoesNotExist()
++    }
++
++    @Test
++    fun lostSessionAfterWalletStorageReturnsToContinueWithoutPromptingForAnotherPhrase() {
++        var continued = 0
++        install(secretState = SecretState.INCOMPLETE, onContinue = { continued++ })
++        val continueLabel = RuntimeEnvironment.getApplication().getString(R.string.wallet_initialization_continue)
++        compose.onNodeWithText(continueLabel).assertIsDisplayed()
++        compose.runOnIdle { controller.navigate(RestoreTorArgs("lost-session", BIRTHDAY)) }
++        compose.onNodeWithText(continueLabel).assertIsDisplayed().performClick()
++        compose.onNodeWithTag(RestoreSeedTag.PASTE).assertIsNotDisplayed()
++        compose.runOnIdle {
++            assertTrue(controller.currentBackStackEntry?.destination?.hasRoute<Onboarding>() == true)
++            assertEquals(1, continued)
++        }
++    }
++
++    private fun openSeedEntry() {
++        compose.onNodeWithTag(OnboardingTags.RESTORE_EXISTING_WALLET).performClick()
++        awaitSeedEntry()
++    }
++
++    private fun awaitSeedEntry() {
++        // The seed form waits for validation and mnemonic suggestions on worker dispatchers.
++        compose.waitUntil(timeoutMillis = 10_000) { compose.onNodeWithTag(RestoreSeedTag.PASTE).isDisplayed() }
++    }
++
++    private fun install(secretState: SecretState = SecretState.NONE, onContinue: () -> Unit = {}) {
++        val router = NavigationRouterImpl()
++        val dependencies = module {
++            viewModel {
++                RestoreSeedVM(
++                    router,
++                    ValidateSeedUseCase(),
++                    mockk { every { this@mockk() } returns fixture },
++                    mockk(relaxed = true),
++                )
++            }
++            viewModel { params -> RestoreHeightVM(params.get(), router) }
++            viewModel { params -> RestoreTorVM(params.get(), params.get(), router, restore, mockk()) }
++        }
++        val continueSetup = onContinue.takeIf { secretState == SecretState.INCOMPLETE }
++        val testKoin = koinApplication { modules(dependencies) }.also { koin = it }
++        compose.setContent {
++            KoinIsolatedContext(testKoin) {
++                ZcashTheme {
++                    val nav = rememberNavController()
++                    controller = nav
++                    val navigator = remember(nav) {
++                        NavigatorImpl(
++                            mockk<Activity>(), nav, KeyboardManager(false, null), mockk(), mockk(), mockk(),
++                        )
++                    }
++                    LaunchedEffect(navigator) {
++                        router.observePipeline().collect { command ->
++                            when (command) {
++                                is NavigationCommand -> navigator.executeCommand(command)
++                                is CustomNavigationCommand -> navigator.executeCommand(command)
++                            }
++                        }
++                    }
++                    CompositionLocalProvider(LocalNavController provides nav) {
++                        NavHost(nav, startDestination = OnboardingGraph) {
++                            navigation<OnboardingGraph>(startDestination = Onboarding) {
++                                composable<Onboarding> {
++                                    Onboarding(
++                                        onImportWallet = { router.forward(RestoreSeedArgs) },
++                                        onCreateWallet = { error("This fixture uses Restore") },
++                                        continueWalletSetup = continueSetup,
++                                    )
++                                }
++                                restoreScreens({ secretState }, { true })
++                            }
++                        }
++                    }
++                }
++            }
++        }
++    }
++
++    private companion object {
++        const val BIRTHDAY = 600_000L
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletBackupInfoLoadingTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/WalletBackupInfoLoadingTest.kt
@@ -58494,7 +59045,7 @@ index b110e1944..ec8456617 100644
 +import androidx.compose.ui.test.junit4.v2.createComposeRule
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayEstimateConfirmationTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayEstimateConfirmationTest.kt
 new file mode 100644
-index 000000000..aa1a83743
+index 000000000..11839734f
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/common/BirthdayEstimateConfirmationTest.kt
 @@ -0,0 +1,173 @@
@@ -58592,7 +59143,7 @@ index 000000000..aa1a83743
 +                composable<HWDateArgs>(typeMap = HWWalletEnrollmentNavType.typeMap) {}
 +            }
 +            val pickers = listOf(
-+                Picker(restore, RestoreEstimationArgs(restore.seed, height.value)) { nav ->
++                Picker(restore, RestoreEstimationArgs(restore.sessionId, height.value)) { nav ->
 +                    RestoreDateVM(restore, nav, mockk(), errorMapper).let { it to it.state }
 +                },
 +                Picker(resync, ResyncEstimationArgs(resync.uuid, height.value)) { nav ->
@@ -60927,10 +61478,10 @@ index 8a8f44aa3..832d505a4 100644
 +        assertIs<RequestState.Amount>(vm.state.value).onAmount(OnAmount.Number(1))
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
 new file mode 100644
-index 000000000..d8d487645
+index 000000000..ffe2c6815
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/restore/seed/RestoreSeedPasteTest.kt
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,190 @@
 +package co.electriccoin.zcash.ui.screen.restore.seed
 +
 +import androidx.lifecycle.viewModelScope
@@ -60941,8 +61492,11 @@ index 000000000..d8d487645
 +import co.electriccoin.zcash.ui.common.usecase.ReadClipboardTextUseCase
 +import co.electriccoin.zcash.ui.common.usecase.ValidateSeedUseCase
 +import co.electriccoin.zcash.ui.design.component.SeedWordInnerTextFieldState
++import co.electriccoin.zcash.ui.design.component.TextSelection
++import co.electriccoin.zcash.ui.screen.restore.height.RestoreHeight
 +import io.mockk.every
 +import io.mockk.mockk
++import io.mockk.slot
 +import io.mockk.verify
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.Job
@@ -60961,6 +61515,7 @@ index 000000000..d8d487645
 +import kotlin.test.assertEquals
 +import kotlin.test.assertFalse
 +import kotlin.test.assertNull
++import kotlin.test.assertSame
 +import kotlin.test.assertTrue
 +
 +@OptIn(ExperimentalCoroutinesApi::class)
@@ -61061,6 +61616,26 @@ index 000000000..d8d487645
 +        advanceUntilIdle()
 +
 +        verify(exactly = 0) { navigation.forward(any()) }
++    }
++
++    @Test
++    fun selectionOnlyChangesPreserveTheAcceptedRestoreSession() = runVmTest {
++        val route = slot<RestoreHeight>()
++        every { navigation.forward(capture(route)) } returns Unit
++        every { readClipboard() } returns words.joinToString(" ")
++        val vm = vm()
++        vm.state.first { it != null }!!.pasteButton!!.onClick()
++        val ready = vm.state.first { it?.nextButton != null }!!
++        ready.nextButton!!.onClick()
++        advanceUntilIdle()
++        val session = route.captured.sessionId
++
++        val word = ready.seed.values.first()
++        word.onValueChange(word.innerState.copy(selection = TextSelection.End))
++        assertSame(phrase, vm.restoreSession.resolve(session))
++
++        word.onValueChange(word.innerState.copy(value = "different"))
++        assertNull(vm.restoreSession.resolve(session))
 +    }
 +
 +    @Test

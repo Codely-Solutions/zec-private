@@ -6,11 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.electriccoin.zcash.ui.common.compose.SecureScreen
 import kotlinx.serialization.Serializable
-import org.koin.androidx.compose.koinViewModel
 
 @Composable
-fun RestoreSeedScreen() {
-    val vm = koinViewModel<RestoreSeedVM>()
+fun RestoreSeedScreen(vm: RestoreSeedVM) {
     val state by vm.state.collectAsStateWithLifecycle()
     val suggestionsState = vm.suggestionsState.collectAsStateWithLifecycle().value
     SecureScreen()
