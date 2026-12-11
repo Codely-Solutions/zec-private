@@ -144,7 +144,7 @@ class GradleResolutionTests(unittest.TestCase):
                 f"      > Received status code {status} from server: Synthetic HTTP error\n"
                 "\n* Try:\n")
 
-    def test_rate_limit_retries_the_same_strict_command_only_once(self):
+    def test_rate_limit_retries_the_same_coordinate_only_once(self):
         log = self.rate_limit()
         runner = Mock(side_effect=[(7, log), (19, log)])
         sleep, probe = Mock(), Mock()
@@ -157,7 +157,9 @@ class GradleResolutionTests(unittest.TestCase):
 
     def test_production_timing_counts_the_actual_gradle_commands(self):
         receipt = Path(self.temp.name) / 'attempts.txt'
-        for results in ([(0, '')], [(7, self.rate_limit()), (0, '')]):
+        second = self.rate_limit().replace('kotlin-stdlib', 'kotlin-gradle-plugin-api')
+        for results in ([(0, '')], [(7, self.rate_limit()), (0, '')],
+                        [(7, self.rate_limit()), (19, second), (0, '')]):
             with self.subTest(attempts=len(results)), \
                     patch.object(resolution, 'run_logged', side_effect=results) as gradle, \
                     patch.object(resolution, 'RATE_LIMIT_BACKOFF_SECONDS', 0):
@@ -220,49 +222,101 @@ class GradleResolutionTests(unittest.TestCase):
             self.assertTrue(resolution.rate_limited_before_tasks(
                 self.rate_limit(url), ROOT/'gradle/verification-metadata.xml'))
 
+    def release_preflight_rate_limit(self, artifact):
+        url = resolution.CENTRAL + f'org/jetbrains/kotlin/{artifact}/2.4.21/{artifact}-2.4.21.pom'
+        return ("* What went wrong:\n"
+                "A fine-grained performance profile is available: use the --scan option.\n"
+                "A problem occurred configuring project ':build-conventions-secant'.\n"
+                "> Could not resolve all artifacts for configuration 'classpath'.\n"
+                "   > Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.21.\n"
+                "     Required by:\n"
+                "         buildscript of project ':build-conventions-secant'\n"
+                "         buildscript of project ':build-conventions-secant' > org.gradle.kotlin.kotlin-dsl:"
+                "org.gradle.kotlin.kotlin-dsl.gradle.plugin:6.7.13 > org.gradle.kotlin:gradle-kotlin-dsl-plugins:6.7.13\n"
+                "      > Repository MavenRepo is disabled due to earlier error below:\n"
+                f"         > Could not resolve org.jetbrains.kotlin:{artifact}:2.4.21.\n"
+                f"            > Could not get resource '{url}'.\n"
+                f"               > Could not GET '{url}'.\n"
+                "                  > Received status code 429 from server: Too Many Requests\n"
+                "> There are 5 more failures with identical causes.\n"
+                "\n* Try:\n")
+
     def test_release_profile_advisory_does_not_hide_the_original_rate_limit(self):
-        url = resolution.CENTRAL + (
-            'org/jetbrains/kotlin/kotlin-sam-with-receiver/2.4.21/kotlin-sam-with-receiver-2.4.21.pom'
-        )
-        log = ("* What went wrong:\n"
-               "A fine-grained performance profile is available: use the --scan option.\n"
-               "A problem occurred configuring project ':build-conventions-secant'.\n"
-               "> Could not resolve all artifacts for configuration 'classpath'.\n"
-               "   > Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.4.21.\n"
-               "     Required by:\n"
-               "         buildscript of project ':build-conventions-secant'\n"
-               "      > Repository MavenRepo is disabled due to earlier error below:\n"
-               "         > Could not resolve org.jetbrains.kotlin:kotlin-sam-with-receiver:2.4.21.\n"
-               f"            > Could not get resource '{url}'.\n"
-               f"               > Could not GET '{url}'.\n"
-               "                  > Received status code 429 from server: Too Many Requests\n"
-               "> There are 5 more failures with identical causes.\n"
-               "\n* Try:\n")
+        artifact = 'kotlin-sam-with-receiver'
+        log = self.release_preflight_rate_limit(artifact)
         pins = ROOT / 'gradle/verification-metadata.xml'
-        self.assertTrue(resolution.rate_limited_before_tasks(log, pins))
+        self.assertEqual(resolution.rate_limited_before_tasks(log, pins), ('org.jetbrains.kotlin', artifact, '2.4.21'))
         for mixed in (log.replace('\n* Try:', '\nA second configuration failure occurred.\n* Try:'),
                       log.replace('use the --scan option.', 'check a second build failure.')):
             with self.subTest(mixed=mixed):
                 self.assertFalse(resolution.rate_limited_before_tasks(mixed, pins))
 
-    def test_bridge_root_wrapper_requires_its_own_disabled_repository_rate_limit(self):
-        url = resolution.CENTRAL + (
-            'org/jetbrains/kotlin/kotlin-gradle-plugin/2.2.10/kotlin-gradle-plugin-2.2.10.pom'
+    def test_distinct_release_preflight_rate_limits_retry_the_unchanged_command(self):
+        sam = self.release_preflight_rate_limit('kotlin-sam-with-receiver')
+        assignment = self.release_preflight_rate_limit('kotlin-assignment')
+        runner, sleep, probe = Mock(side_effect=[(7, sam), (19, assignment), (0, '')]), Mock(), Mock()
+        self.assertEqual(resolution.run_with_recovery(
+            self.command, runner=runner, sleep=sleep, verify=probe, rate_limit_only=True,
+        ), 0)
+        self.assertEqual(runner.call_args_list, [call(self.command)] * 3)
+        self.assertEqual(sleep.call_args_list, [call(resolution.RATE_LIMIT_BACKOFF_SECONDS)] * 2)
+        probe.assert_not_called()
+
+    def test_recovery_stops_at_its_budget_or_a_previous_coordinate(self):
+        sam = self.release_preflight_rate_limit('kotlin-sam-with-receiver')
+        assignment = self.release_preflight_rate_limit('kotlin-assignment')
+        stdlib = self.rate_limit()
+        fourth = stdlib.replace('kotlin-stdlib', 'kotlin-gradle-plugin-api')
+        results = (
+            ([(7, sam), (19, assignment), (30, sam.replace('.pom', '.module'))], 2),
+            ([(7, sam), (19, assignment), (30, stdlib), (40, fourth)], 3),
         )
-        log = ("* What went wrong:\n"
+        for failures, waits in results:
+            with self.subTest(waits=waits):
+                runner, sleep = Mock(side_effect=failures), Mock()
+                self.assertEqual(resolution.run_with_recovery(
+                    self.command, runner=runner, sleep=sleep, rate_limit_only=True,
+                ), failures[-1][0])
+                self.assertEqual(runner.call_args_list, [call(self.command)] * (waits + 1))
+                self.assertEqual(sleep.call_args_list, [call(resolution.RATE_LIMIT_BACKOFF_SECONDS)] * waits)
+
+    def test_rate_limit_retry_stops_at_mixed_errors_started_tasks_or_missing_metadata(self):
+        sam = self.release_preflight_rate_limit('kotlin-sam-with-receiver')
+        assignment = self.release_preflight_rate_limit('kotlin-assignment')
+        failures = (
+            assignment.replace('\n* Try:', '\n   > No matching variant of example:other:1.0 was found.\n* Try:'),
+            assignment + '\n> Task :app:compileKotlin\n',
+            self.failure(),
+        )
+        for failure in failures:
+            with self.subTest(failure=failure):
+                runner, sleep, probe = Mock(side_effect=[(7, sam), (19, failure)]), Mock(), Mock()
+                self.assertEqual(resolution.run_with_recovery(
+                    self.command, runner=runner, sleep=sleep, verify=probe,
+                ), 19)
+                self.assertEqual(runner.call_args_list, [call(self.command)] * 2)
+                sleep.assert_called_once_with(resolution.RATE_LIMIT_BACKOFF_SECONDS)
+                probe.assert_not_called()
+
+    def bridge_rate_limit(self, artifact='kotlin-gradle-plugin', version='2.2.10'):
+        url = resolution.CENTRAL + f'org/jetbrains/kotlin/{artifact}/{version}/{artifact}-{version}.pom'
+        return ("* What went wrong:\n"
                "A problem occurred configuring root project 'UiBridge'.\n"
                "> Could not resolve all artifacts for configuration 'classpath'.\n"
                "   > Could not resolve com.google.guava:guava:33.4.0-jre.\n"
                "     Required by:\n"
                "         buildscript of root project 'UiBridge' > com.android.tools.build:gradle:9.5.1\n"
                "      > Repository MavenRepo is disabled due to earlier error below:\n"
-               "         > Could not resolve org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10.\n"
+               f"         > Could not resolve org.jetbrains.kotlin:{artifact}:{version}.\n"
                f"            > Could not get resource '{url}'.\n"
                f"               > Could not GET '{url}'.\n"
                "                  > Received status code 429 from server: Too Many Requests\n"
                "> There are 8 more failures with identical causes.\n"
                "\n* Try:\n")
-        pins = ROOT / 'gradle/verification-metadata.xml'
+
+    def test_bridge_root_wrapper_requires_its_own_disabled_repository_rate_limit(self):
+        log = self.bridge_rate_limit('kotlin-gradle-plugin-api', '2.4.21')
+        pins = self.metadata
         self.assertTrue(resolution.rate_limited_before_tasks(log, pins))
         for malformed in (
             log.replace('is disabled due to earlier error below:', 'had an unexpected error:'),
@@ -272,6 +326,55 @@ class GradleResolutionTests(unittest.TestCase):
         ):
             with self.subTest(malformed=malformed):
                 self.assertFalse(resolution.rate_limited_before_tasks(malformed, pins))
+
+    def test_bridge_retries_one_known_pom_with_older_verification_metadata(self):
+        log = self.bridge_rate_limit()
+        for command in (
+            ['./gradlew', '-p', '.private/ui-bridge', '--no-daemon', '--no-watch-fs', 'assembleDebug'],
+            [str(ROOT / 'gradlew'), '-p', str(ROOT / '.private/ui-bridge'), '--no-daemon', '--no-watch-fs',
+             '--dependency-verification', 'strict', 'assembleDebug'],
+        ):
+            with self.subTest(command=command):
+                runner, sleep, probe = Mock(side_effect=[(7, log), (0, '')]), Mock(), Mock()
+                self.assertEqual(resolution.run_with_recovery(
+                    command, metadata=self.metadata, runner=runner, sleep=sleep, verify=probe,
+                ), 0)
+                self.assertEqual(runner.call_args_list, [call(command), call(command)])
+                sleep.assert_called_once_with(resolution.RATE_LIMIT_BACKOFF_SECONDS)
+                probe.assert_not_called()
+
+    def test_bridge_pom_exception_rejects_other_invocations_and_failures(self):
+        bridge = ['./gradlew', '-p', '.private/ui-bridge', '--no-daemon', '--no-watch-fs', 'assembleDebug']
+        log = self.bridge_rate_limit()
+        for command, failure in (
+            (self.command, log),
+            ([*bridge[:-1], '--project-dir', '.private/other', bridge[-1]], log),
+            (bridge, log.replace("'UiBridge'", "'OtherRoot'")),
+            (bridge, log.replace('.pom', '.module')),
+            (bridge, log.replace('2.2.10', '2.2.11')),
+            (bridge, log.replace('429', '503')),
+            (bridge, log + '\n> Task :app:compileKotlin\n'),
+            (bridge, log.replace("               > Could not GET", "   > Could not GET")),
+            (bridge, self.failure(('org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.10',))),
+        ):
+            with self.subTest(command=command, failure=failure):
+                runner, sleep, probe = Mock(return_value=(7, failure)), Mock(), Mock()
+                self.assertEqual(resolution.run_with_recovery(
+                    command, metadata=self.metadata, runner=runner, sleep=sleep, verify=probe,
+                ), 7)
+                runner.assert_called_once_with(command)
+                sleep.assert_not_called()
+                probe.assert_not_called()
+
+    def test_healthy_bridge_runs_once_without_reading_pins(self):
+        command = ['./gradlew', '-p', '.private/ui-bridge', '--no-daemon', '--no-watch-fs', 'assembleDebug']
+        runner, sleep, probe = Mock(return_value=(0, 'BUILD SUCCESSFUL')), Mock(), Mock()
+        with patch.object(resolution, 'pinned_metadata') as pins:
+            self.assertEqual(resolution.run_with_recovery(command, runner=runner, sleep=sleep, verify=probe), 0)
+        runner.assert_called_once_with(command)
+        pins.assert_not_called()
+        sleep.assert_not_called()
+        probe.assert_not_called()
 
     def test_repeated_metadata_errors_must_refer_to_the_same_pinned_coordinate(self):
         failure = self.rate_limit()
