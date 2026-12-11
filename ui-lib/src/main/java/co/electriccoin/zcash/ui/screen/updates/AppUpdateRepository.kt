@@ -51,7 +51,7 @@ class AppUpdateRepository(
     fun cachedNotice(): AppUpdateRelease? =
         UpdatePolicy.notice(cachedRelease(), installedCode, preferences.getInt("dismissed", 0))
 
-    internal fun currentOffer(): AppUpdateRelease? = cachedAvailability()?.release
+    internal fun currentOffer(): AppUpdateRelease? = (cachedState() as? AppUpdateState.Available)?.release
 
     internal fun nextCheckDelayMillis(): Long {
         val elapsed = lastAttempt?.let { nowMillis() - it }
@@ -69,7 +69,6 @@ class AppUpdateRepository(
             val now = nowMillis()
             val last = lastAttempt
             if (!UpdatePolicy.shouldCheck(now, last, manual)) return
-            val previous = mutableState.value
             mutableState.value = AppUpdateState.Checking
             try {
                 val release = readLatestRelease()
@@ -81,9 +80,9 @@ class AppUpdateRepository(
                     .remove("last_check")
                     .remove("last_check_failed")
                     .apply()
-                mutableState.value = cachedAvailability() ?: AppUpdateState.Current
+                mutableState.value = cachedState()
             } catch (cancelled: CancellationException) {
-                mutableState.value = if (previous is AppUpdateState.Available) cachedState() else previous
+                mutableState.value = cachedState()
                 throw cancelled
             } catch (_: Exception) {
                 preferences.edit()
@@ -129,9 +128,14 @@ class AppUpdateRepository(
             }
         }
 
-    private fun cachedState(): AppUpdateState =
-        if (preferences.getBoolean("last_check_failed", false)) AppUpdateState.Failed
-        else cachedAvailability() ?: AppUpdateState.Idle
+    private fun cachedState(): AppUpdateState {
+        if (preferences.getBoolean("last_check_failed", false)) return AppUpdateState.Failed
+        return cachedRelease()?.let { release ->
+            UpdatePolicy.availability(release, installedCode, preferences.getInt("dismissed", 0))?.let {
+                AppUpdateState.Available(it.release, it.dismissed)
+            } ?: AppUpdateState.Current
+        } ?: AppUpdateState.Idle
+    }
 
     private fun cachedRelease(): AppUpdateRelease? {
         val checkedAt = preferences.getLong("release_checked_at", -1L)
@@ -144,11 +148,6 @@ class AppUpdateRepository(
             null
         }
     }
-
-    private fun cachedAvailability(): AppUpdateState.Available? =
-        UpdatePolicy.availability(cachedRelease(), installedCode, preferences.getInt("dismissed", 0))?.let {
-            AppUpdateState.Available(it.release, it.dismissed)
-        }
 
     // Reuse the same validation for persisted metadata; URLs are always regenerated from the tag.
     private fun encodeCache(release: AppUpdateRelease): String =

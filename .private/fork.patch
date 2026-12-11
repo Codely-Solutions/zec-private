@@ -100085,10 +100085,10 @@ index 000000000..fca45c2b2
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepository.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepository.kt
 new file mode 100644
-index 000000000..fcdecfc42
+index 000000000..912f9bb86
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepository.kt
-@@ -0,0 +1,181 @@
+@@ -0,0 +1,180 @@
 +package co.electriccoin.zcash.ui.screen.updates
 +
 +import android.content.Context
@@ -100142,7 +100142,7 @@ index 000000000..fcdecfc42
 +    fun cachedNotice(): AppUpdateRelease? =
 +        UpdatePolicy.notice(cachedRelease(), installedCode, preferences.getInt("dismissed", 0))
 +
-+    internal fun currentOffer(): AppUpdateRelease? = cachedAvailability()?.release
++    internal fun currentOffer(): AppUpdateRelease? = (cachedState() as? AppUpdateState.Available)?.release
 +
 +    internal fun nextCheckDelayMillis(): Long {
 +        val elapsed = lastAttempt?.let { nowMillis() - it }
@@ -100160,7 +100160,6 @@ index 000000000..fcdecfc42
 +            val now = nowMillis()
 +            val last = lastAttempt
 +            if (!UpdatePolicy.shouldCheck(now, last, manual)) return
-+            val previous = mutableState.value
 +            mutableState.value = AppUpdateState.Checking
 +            try {
 +                val release = readLatestRelease()
@@ -100172,9 +100171,9 @@ index 000000000..fcdecfc42
 +                    .remove("last_check")
 +                    .remove("last_check_failed")
 +                    .apply()
-+                mutableState.value = cachedAvailability() ?: AppUpdateState.Current
++                mutableState.value = cachedState()
 +            } catch (cancelled: CancellationException) {
-+                mutableState.value = if (previous is AppUpdateState.Available) cachedState() else previous
++                mutableState.value = cachedState()
 +                throw cancelled
 +            } catch (_: Exception) {
 +                preferences.edit()
@@ -100220,9 +100219,14 @@ index 000000000..fcdecfc42
 +            }
 +        }
 +
-+    private fun cachedState(): AppUpdateState =
-+        if (preferences.getBoolean("last_check_failed", false)) AppUpdateState.Failed
-+        else cachedAvailability() ?: AppUpdateState.Idle
++    private fun cachedState(): AppUpdateState {
++        if (preferences.getBoolean("last_check_failed", false)) return AppUpdateState.Failed
++        return cachedRelease()?.let { release ->
++            UpdatePolicy.availability(release, installedCode, preferences.getInt("dismissed", 0))?.let {
++                AppUpdateState.Available(it.release, it.dismissed)
++            } ?: AppUpdateState.Current
++        } ?: AppUpdateState.Idle
++    }
 +
 +    private fun cachedRelease(): AppUpdateRelease? {
 +        val checkedAt = preferences.getLong("release_checked_at", -1L)
@@ -100235,11 +100239,6 @@ index 000000000..fcdecfc42
 +            null
 +        }
 +    }
-+
-+    private fun cachedAvailability(): AppUpdateState.Available? =
-+        UpdatePolicy.availability(cachedRelease(), installedCode, preferences.getInt("dismissed", 0))?.let {
-+            AppUpdateState.Available(it.release, it.dismissed)
-+        }
 +
 +    // Reuse the same validation for persisted metadata; URLs are always regenerated from the tag.
 +    private fun encodeCache(release: AppUpdateRelease): String =
@@ -160748,10 +160747,10 @@ index 73d5078f8..a046b6626 100644
 +
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepositoryTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepositoryTest.kt
 new file mode 100644
-index 000000000..d69763b6b
+index 000000000..a3e560648
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/updates/AppUpdateRepositoryTest.kt
-@@ -0,0 +1,310 @@
+@@ -0,0 +1,340 @@
 +package co.electriccoin.zcash.ui.screen.updates
 +
 +import android.content.Context
@@ -160978,11 +160977,41 @@ index 000000000..d69763b6b
 +        installVersion(201)
 +        val upgraded = AppUpdateRepository(context, provider)
 +        assertNull(upgraded.cachedNotice())
-+        assertIs<AppUpdateState.Idle>(upgraded.state.value)
++        assertIs<AppUpdateState.Current>(upgraded.state.value)
 +        provider.reply = { releaseMetadata(200) }
 +        upgraded.check(manual = true)
 +        assertIs<AppUpdateState.Current>(upgraded.state.value)
 +        assertNull(upgraded.cachedNotice())
++    }
++
++    @Test
++    fun recentCurrentResultSurvivesRecreationAndExpiresWhenARefreshIsCancelled(): Unit = runBlocking {
++        var now = 100L
++        val provider = UpdateTestClientProvider { releaseMetadata(100) }
++        val repository = AppUpdateRepository(context, provider) { now }
++        repository.check()
++        assertIs<AppUpdateState.Current>(repository.state.value)
++
++        val recreated = AppUpdateRepository(context, provider) { now }
++        recreated.check()
++        assertEquals(1, provider.requests)
++        assertIs<AppUpdateState.Current>(recreated.state.value)
++        assertNull(recreated.currentOffer())
++
++        now += UPDATE_INTERVAL_MILLIS
++        val entered = CompletableDeferred<Unit>()
++        provider.reply = {
++            entered.complete(Unit)
++            awaitCancellation()
++        }
++        val checking = launch { recreated.check() }
++        withTimeout(10_000) { entered.await() }
++        checking.cancelAndJoin()
++        assertIs<AppUpdateState.Idle>(recreated.state.value)
++
++        provider.reply = { releaseMetadata(200) }
++        recreated.check()
++        assertEquals(200, recreated.currentOffer()?.versionCode)
 +    }
 +
 +    @Test

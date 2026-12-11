@@ -224,11 +224,41 @@ class AppUpdateRepositoryTest {
         installVersion(201)
         val upgraded = AppUpdateRepository(context, provider)
         assertNull(upgraded.cachedNotice())
-        assertIs<AppUpdateState.Idle>(upgraded.state.value)
+        assertIs<AppUpdateState.Current>(upgraded.state.value)
         provider.reply = { releaseMetadata(200) }
         upgraded.check(manual = true)
         assertIs<AppUpdateState.Current>(upgraded.state.value)
         assertNull(upgraded.cachedNotice())
+    }
+
+    @Test
+    fun recentCurrentResultSurvivesRecreationAndExpiresWhenARefreshIsCancelled(): Unit = runBlocking {
+        var now = 100L
+        val provider = UpdateTestClientProvider { releaseMetadata(100) }
+        val repository = AppUpdateRepository(context, provider) { now }
+        repository.check()
+        assertIs<AppUpdateState.Current>(repository.state.value)
+
+        val recreated = AppUpdateRepository(context, provider) { now }
+        recreated.check()
+        assertEquals(1, provider.requests)
+        assertIs<AppUpdateState.Current>(recreated.state.value)
+        assertNull(recreated.currentOffer())
+
+        now += UPDATE_INTERVAL_MILLIS
+        val entered = CompletableDeferred<Unit>()
+        provider.reply = {
+            entered.complete(Unit)
+            awaitCancellation()
+        }
+        val checking = launch { recreated.check() }
+        withTimeout(10_000) { entered.await() }
+        checking.cancelAndJoin()
+        assertIs<AppUpdateState.Idle>(recreated.state.value)
+
+        provider.reply = { releaseMetadata(200) }
+        recreated.check()
+        assertEquals(200, recreated.currentOffer()?.versionCode)
     }
 
     @Test
