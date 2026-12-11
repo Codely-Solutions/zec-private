@@ -2401,7 +2401,7 @@
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/TransactionNote.kt": "1d0e50a379522dde8c8dfe8a356dc336cfea04ceb04af7cc9b83aef37389c784",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/model/TransactionNoteState.kt": "96851d982da02fd2e0602bd104fb4f0359866ff3fe78160ad923fecfa7eede35",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/view/TransactionNoteView.kt": "53ead7c9ba04c5950d365eecde53da8f85b46edce2908c9baf431d417b4a33ef",
-  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt": "4b676c1dc359020ca9600e98d5c7fd80de101fa654933537209bc8e776c818d2",
+  "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionnote/viewmodel/TransactionNoteViewModel.kt": "4b0199fafa1e260ca5ba998d0bcd9517a7ba3c513ba3ac0418898b3529edb007",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressScreen.kt": "868175a13dca78402e751f0848e0ad967e502f655677c279479adbb23c629e55",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressState.kt": "fe96cea629c536875617898b91077d1287f69ff5890215ab43dbf81378d4b9b4",
   "ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/transactionprogress/TransactionProgressTag.kt": "3a8069aac8695551fb5c3568c1b63f09abe6d4a368833ec0ce10681f05f62342",

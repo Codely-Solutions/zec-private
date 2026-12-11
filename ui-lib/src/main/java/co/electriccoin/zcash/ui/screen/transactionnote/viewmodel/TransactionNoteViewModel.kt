@@ -45,6 +45,7 @@ internal class TransactionNoteViewModel(
     private val runningSave = MutableStateFlow<NoteSave?>(null)
     private var loadJob: Job? = null
     private val closing = MutableStateFlow<Any?>(null)
+    private val isBusy: Boolean get() = runningSave.value != null || closing.value != null
 
     val state: StateFlow<TransactionNoteState> =
         combine(editor, runningSave, navigationRouter.activeEntry, closing) { note, save, entry, dismissal ->
@@ -80,7 +81,7 @@ internal class TransactionNoteViewModel(
                     value = stringRes(noteText),
                     error = stringRes("").takeIf { isNoteTextTooLong },
                     isEnabled = ready != null && canEdit,
-                    onValueChange = { if (ready != null && ownsDisplay()) onNoteTextChanged(it) },
+                    onValueChange = { onNoteTextChanged(ready, ownsDisplay, it) },
                 ),
             noteCharacters =
                 stringRes(R.string.transaction_note_max_length, noteText.length.toString())
@@ -178,7 +179,7 @@ internal class TransactionNoteViewModel(
     }
 
     private fun runSave(save: NoteSave, ownsDisplay: () -> Boolean, block: suspend () -> Boolean) {
-        if (!ownsDisplay() || closing.value != null || runningSave.value != null) return
+        if (!ownsDisplay() || isBusy) return
         runningSave.value = save
         viewModelScope.launch {
             try {
@@ -196,15 +197,15 @@ internal class TransactionNoteViewModel(
         }
     }
 
-    private fun onNoteTextChanged(newValue: String) {
-        if (closing.value != null || runningSave.value != null) return
+    private fun onNoteTextChanged(ready: NoteEditor.Ready?, ownsDisplay: () -> Boolean, newValue: String) {
+        if (ready == null || !ownsDisplay() || isBusy) return
         editor.update { current ->
             if (current is NoteEditor.Ready) current.copy(text = newValue) else current
         }
     }
 
     private fun onBack(ownsDisplay: () -> Boolean) {
-        if (runningSave.value != null || closing.value != null || !ownsDisplay()) return
+        if (isBusy || !ownsDisplay()) return
         loadJob?.cancel()
         close(ownsDisplay)
     }
