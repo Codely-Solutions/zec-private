@@ -20,9 +20,12 @@ internal fun AddZashiABContactScreen(args: AddZashiABContactArgs, sourceEntryId:
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(state != null) { state?.onBack?.invoke() }
     var hasBeenAutofocused by rememberSaveable { mutableStateOf(false) }
+    val permits = rememberContactSaveOrigin(sourceEntryId)
     state?.let {
         ABContactView(
-            state = it,
+            state = it.copy(positiveButton = it.positiveButton.bindContactAction(permits) {
+                viewModel.onSaveButtonClick(permits)
+            }),
             onSideEffect = { nameFocusRequester, addressFocusRequester ->
                 if (!hasBeenAutofocused) {
                     if (args.address == null) {

@@ -26,8 +26,9 @@ class SaveABContactUseCase(
         address: String,
         chain: String?,
         sourceEntryId: String? = null,
+        displayedPermit: () -> Boolean = { true },
     ): ABContactSaveResult {
-        val mutation = contactAccess.capture(sourceEntryId) ?: return ABContactSaveResult.ActionEnded
+        val mutation = contactAccess.capture(sourceEntryId, displayedPermit) ?: return ABContactSaveResult.ActionEnded
         return submitContact(ContactDraft(name, address, chain), synchronizerProvider, mutation) { accepted ->
             addressBookRepository.saveContact(accepted.name, accepted.address, accepted.chain, mutation.permits)
         }

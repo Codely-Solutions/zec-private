@@ -20,9 +20,12 @@ internal fun AddGenericABContactScreen(args: AddGenericABContactArgs, sourceEntr
     val state by vm.state.collectAsStateWithLifecycle()
     BackHandler(state != null) { state?.onBack?.invoke() }
     var hasBeenAutofocused by rememberSaveable { mutableStateOf(false) }
+    val permits = rememberContactSaveOrigin(sourceEntryId)
     state?.let {
         ABContactView(
-            state = it,
+            state = it.copy(positiveButton = it.positiveButton.bindContactAction(permits) {
+                vm.onSaveButtonClick(permits)
+            }),
             onSideEffect = { nameFocusRequester, addressFocusRequester ->
                 if (!hasBeenAutofocused) {
                     if (args.address == null) {

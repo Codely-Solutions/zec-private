@@ -218,7 +218,7 @@ class UpdateGenericABContactVM(
                         contactAddress.value.isNotEmpty() &&
                         contactName.value.isNotBlank() &&
                         (nameChanged || addressChanged || blockchainChanged),
-                onClick = ::onUpdateButtonClick,
+                onClick = { onUpdateButtonClick() },
                 isLoading = isUpdatingContact,
                 hapticFeedbackType = HapticFeedbackType.Confirm
             )
@@ -229,7 +229,7 @@ class UpdateGenericABContactVM(
             ButtonState(
                 text = stringRes(R.string.general_delete),
                 isEnabled = contact != null,
-                onClick = ::onDeleteButtonClick,
+                onClick = { onDeleteButtonClick() },
                 isLoading = isDeletingContact,
                 hapticFeedbackType = HapticFeedbackType.Confirm
             )
@@ -322,10 +322,12 @@ class UpdateGenericABContactVM(
         if (!isUpdatingContact.value && !isDeletingContact.value) navigationRouter.backFrom(sourceEntryId)
     }
 
-    private fun onUpdateButtonClick() =
+    internal fun onUpdateButtonClick(displayedPermit: () -> Boolean = { true }) =
         viewModelScope.launch {
             val selectedBlockchain = selectedBlockchain.value
-            if (!canEditDraft() || selectedBlockchain == null || pendingAddressClassification.value != null) {
+            if (!displayedPermit() || !canEditDraft() || selectedBlockchain == null ||
+                pendingAddressClassification.value != null
+            ) {
                 return@launch
             }
             originalContact.value?.let { original ->
@@ -343,6 +345,7 @@ class UpdateGenericABContactVM(
                         address = address,
                         chain = chain,
                         sourceEntryId = sourceEntryId,
+                        displayedPermit = displayedPermit,
                     )
                 refusedGiftCardLink.onSaveResult(address, result)
                 if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_saved))
@@ -350,8 +353,9 @@ class UpdateGenericABContactVM(
             }
         }
 
-    private fun onDeleteButtonClick() {
-        if (originalContact.value == null || isUpdatingContact.value || isDeletingContact.value) return
+    internal fun onDeleteButtonClick(displayedPermit: () -> Boolean = { true }) {
+        val contact = originalContact.value ?: return
+        if (!displayedPermit() || isUpdatingContact.value || isDeletingContact.value) return
         if (_dialogState.value != null) {
             _dialogState.value = null
         } else {
@@ -362,7 +366,7 @@ class UpdateGenericABContactVM(
                     positive =
                         ButtonState(
                             text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm),
-                            onClick = ::onDeleteConfirmed
+                            onClick = { onDeleteConfirmed(contact, displayedPermit) }
                         ),
                     negative =
                         ButtonState(
@@ -374,22 +378,22 @@ class UpdateGenericABContactVM(
         }
     }
 
-    private fun onDeleteConfirmed() =
+    private fun onDeleteConfirmed(contact: EnhancedABContact, displayedPermit: () -> Boolean) =
         viewModelScope.launch {
             _dialogState.value = null
-            if (isDeletingContact.value || isUpdatingContact.value) return@launch
-            originalContact.value?.let {
-                isDeletingContact.update { true }
-                val result = deleteContact(it, sourceEntryId)
-                if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_deleted))
-                refusedGiftCardLink.storageError.value =
-                    if (result == ABContactSaveResult.StorageFailure) {
-                        stringRes(R.string.contact_error_deleteFailed)
-                    } else {
-                        null
-                    }
-                isDeletingContact.update { false }
-            }
+            if (!displayedPermit() || originalContact.value !== contact ||
+                isDeletingContact.value || isUpdatingContact.value
+            ) return@launch
+            isDeletingContact.update { true }
+            val result = deleteContact(contact, sourceEntryId, displayedPermit)
+            if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_deleted))
+            refusedGiftCardLink.storageError.value =
+                if (result == ABContactSaveResult.StorageFailure) {
+                    stringRes(R.string.contact_error_deleteFailed)
+                } else {
+                    null
+                }
+            isDeletingContact.update { false }
         }
 
     private fun onDeleteCancelled() {

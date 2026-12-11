@@ -128,7 +128,7 @@ class AddZashiABContactVM(
                         name.error == null &&
                         contactAddress.value.isNotEmpty() &&
                         contactName.value.isNotBlank(),
-                onClick = ::onSaveButtonClick,
+                onClick = { onSaveButtonClick() },
                 isLoading = isSavingContact,
                 hapticFeedbackType = HapticFeedbackType.Confirm
             )
@@ -158,9 +158,9 @@ class AddZashiABContactVM(
         if (!isSavingContact.value) navigationRouter.backFrom(sourceEntryId)
     }
 
-    private fun onSaveButtonClick() =
+    internal fun onSaveButtonClick(displayedPermit: () -> Boolean = { true }) =
         viewModelScope.launch {
-            if (isSavingContact.value) return@launch
+            if (isSavingContact.value || !displayedPermit()) return@launch
             isSavingContact.update { true }
             val address = contactAddress.value
             val result =
@@ -169,6 +169,7 @@ class AddZashiABContactVM(
                     address = address,
                     chain = null,
                     sourceEntryId = sourceEntryId,
+                    displayedPermit = displayedPermit,
                 )
             refusedGiftCardLink.onSaveResult(address, result)
             isSavingContact.update { false }

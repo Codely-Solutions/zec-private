@@ -70770,10 +70770,10 @@ index 3b293edcc..a688f34d2 100644
 +                clearRecoveryClipboard(clipboard)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ContactMutationAccess.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ContactMutationAccess.kt
 new file mode 100644
-index 000000000..fc9e0d6f1
+index 000000000..73919f25b
 --- /dev/null
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/ContactMutationAccess.kt
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,26 @@
 +package co.electriccoin.zcash.ui.common.usecase
 +
 +import co.electriccoin.zcash.ui.NavigationCommand
@@ -70788,10 +70788,11 @@ index 000000000..fc9e0d6f1
 +    private val appAccess: AppAccessSession,
 +    private val walletWriteAccess: WalletWriteAccess,
 +) {
-+    internal fun capture(sourceEntryId: String?): ContactMutation? {
++    internal fun capture(sourceEntryId: String?, displayedPermit: () -> Boolean): ContactMutation? {
++        if (!displayedPermit()) return null
 +        val visit = navigation.captureWalletScreenAction(sourceEntryId, appAccess) ?: return null
 +        val wallet = walletWriteAccess.token()
-+        val permits = { visit() && walletWriteAccess.permits(wallet) }
++        val permits = { displayedPermit() && visit() && walletWriteAccess.permits(wallet) }
 +        return ContactMutation(permits) {
 +            navigation.stageResultFrom(sourceEntryId, permits) { NavigationCommand.Back }
 +        }.takeIf { permits() }
@@ -71408,7 +71409,7 @@ index 01bc0c9c1..4e414973b 100644
 @@ -68,0 +45 @@ class CreateProposalUseCase(
 +        return copy(amount = amount, memo = if (supportsMemo) memo else Memo(""))
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteABContactUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteABContactUseCase.kt
-index b174f50af..a967dd68e 100644
+index b174f50af..350970832 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteABContactUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteABContactUseCase.kt
 @@ -3 +2,0 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -71416,12 +71417,16 @@ index b174f50af..a967dd68e 100644
 @@ -9 +8 @@ class DeleteABContactUseCase(
 -    private val navigationRouter: NavigationRouter
 +    private val contactAccess: ContactMutationAccess,
-@@ -11,3 +10,3 @@ class DeleteABContactUseCase(
+@@ -11,3 +10,7 @@ class DeleteABContactUseCase(
 -    operator fun invoke(contact: EnhancedABContact) {
 -        addressBookRepository.deleteContact(contact)
 -        navigationRouter.back()
-+    suspend operator fun invoke(contact: EnhancedABContact, sourceEntryId: String? = null): ABContactSaveResult {
-+        val mutation = contactAccess.capture(sourceEntryId) ?: return ABContactSaveResult.ActionEnded
++    suspend operator fun invoke(
++        contact: EnhancedABContact,
++        sourceEntryId: String? = null,
++        displayedPermit: () -> Boolean = { true },
++    ): ABContactSaveResult {
++        val mutation = contactAccess.capture(sourceEntryId, displayedPermit) ?: return ABContactSaveResult.ActionEnded
 +        return persistABContact(mutation) { addressBookRepository.deleteContact(contact, mutation.permits) }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/DeleteLegacySharedExportsUseCase.kt
 new file mode 100644
@@ -76907,7 +76912,7 @@ index 000000000..d376fec03
 +    )
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
-index 30515d3df..8cac338ed 100644
+index 30515d3df..561738658 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/SaveABContactUseCase.kt
 @@ -3 +3,5 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -76926,18 +76931,19 @@ index 30515d3df..8cac338ed 100644
 @@ -18 +24 @@ class SaveABContactUseCase(
 -    operator fun invoke(
 +    suspend operator fun invoke(
-@@ -21,0 +28 @@ class SaveABContactUseCase(
+@@ -21,0 +28,2 @@ class SaveABContactUseCase(
 +        sourceEntryId: String? = null,
-@@ -23,4 +30,4 @@ class SaveABContactUseCase(
++        displayedPermit: () -> Boolean = { true },
+@@ -23,4 +31,4 @@ class SaveABContactUseCase(
 -        if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ABContactSaveResult.GiftCardLinkRefused
 -        addressBookRepository.saveContact(name = name, address = address, chain = chain)
 -        navigationRouter.back()
 -        return ABContactSaveResult.Saved
-+        val mutation = contactAccess.capture(sourceEntryId) ?: return ABContactSaveResult.ActionEnded
++        val mutation = contactAccess.capture(sourceEntryId, displayedPermit) ?: return ABContactSaveResult.ActionEnded
 +        return submitContact(ContactDraft(name, address, chain), synchronizerProvider, mutation) { accepted ->
 +            addressBookRepository.saveContact(accepted.name, accepted.address, accepted.chain, mutation.permits)
 +        }
-@@ -32 +39,13 @@ sealed interface ABContactSaveResult {
+@@ -32 +40,13 @@ sealed interface ABContactSaveResult {
 -    /** The contact was saved, and the screen was left. */
 +    data object ActionEnded : ABContactSaveResult
 +
@@ -76952,7 +76958,7 @@ index 30515d3df..8cac338ed 100644
 +    data object DuplicateAddress : ABContactSaveResult
 +
 +    /** The contact was saved. The originating screen may close while it still owns the action. */
-@@ -40,0 +60,59 @@ sealed interface ABContactSaveResult {
+@@ -40,0 +61,59 @@ sealed interface ABContactSaveResult {
 +
 +internal data class ContactDraft(val name: String, val address: String, val chain: String?)
 +
@@ -78431,7 +78437,7 @@ index 43f1b5a78..d0d071c7a 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateABContactUseCase.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateABContactUseCase.kt
-index 4003797c4..bc848b22a 100644
+index 4003797c4..515a50fd7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateABContactUseCase.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/common/usecase/UpdateABContactUseCase.kt
 @@ -3 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -78446,14 +78452,15 @@ index 4003797c4..bc848b22a 100644
 @@ -19 +19 @@ class UpdateABContactUseCase(
 -    operator fun invoke(
 +    suspend operator fun invoke(
-@@ -23,0 +24 @@ class UpdateABContactUseCase(
+@@ -23,0 +24,2 @@ class UpdateABContactUseCase(
 +        sourceEntryId: String? = null,
-@@ -25,4 +26,4 @@ class UpdateABContactUseCase(
++        displayedPermit: () -> Boolean = { true },
+@@ -25,4 +27,4 @@ class UpdateABContactUseCase(
 -        if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ABContactSaveResult.GiftCardLinkRefused
 -        addressBookRepository.updateContact(contact = contact, name = name, address = address, chain = chain)
 -        navigationRouter.back()
 -        return ABContactSaveResult.Saved
-+        val mutation = contactAccess.capture(sourceEntryId) ?: return ABContactSaveResult.ActionEnded
++        val mutation = contactAccess.capture(sourceEntryId, displayedPermit) ?: return ABContactSaveResult.ActionEnded
 +        return submitContact(ContactDraft(name, address, chain), synchronizerProvider, mutation, contact.contact) {
 +            addressBookRepository.updateContact(contact, it.name, it.address, it.chain, mutation.permits)
 +        }
@@ -81900,7 +81907,7 @@ index 0370ddaff..0ad70d173 100644
 +            Spacer(8.dp)
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactScreen.kt
-index 6dee8189b..52779c64c 100644
+index 6dee8189b..1f80b2ea8 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactScreen.kt
 @@ -18,2 +18,2 @@ import org.koin.core.parameter.parametersOf
@@ -81908,8 +81915,15 @@ index 6dee8189b..52779c64c 100644
 -    val vm = koinViewModel<AddGenericABContactVM> { parametersOf(args) }
 +internal fun AddGenericABContactScreen(args: AddGenericABContactArgs, sourceEntryId: String) {
 +    val vm = koinViewModel<AddGenericABContactVM> { parametersOf(args, sourceEntryId) }
+@@ -22,0 +23 @@ internal fun AddGenericABContactScreen(args: AddGenericABContactArgs) {
++    val permits = rememberContactSaveOrigin(sourceEntryId)
+@@ -25 +26,3 @@ internal fun AddGenericABContactScreen(args: AddGenericABContactArgs) {
+-            state = it,
++            state = it.copy(positiveButton = it.positiveButton.bindContactAction(permits) {
++                vm.onSaveButtonClick(permits)
++            }),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactVM.kt
-index 674a344a8..55887c718 100644
+index 674a344a8..fadb93391 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddGenericABContactVM.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -81967,9 +81981,11 @@ index 674a344a8..55887c718 100644
 @@ -180 +185 @@ class AddGenericABContactVM(
 -                    address.error == null &&
 +                    blockchain != null && address.error == null &&
-@@ -183 +188 @@ class AddGenericABContactVM(
+@@ -183,2 +188,2 @@ class AddGenericABContactVM(
 -                        contactName.value.isNotEmpty(),
+-                onClick = ::onSaveButtonClick,
 +                        contactName.value.isNotBlank(),
++                onClick = { onSaveButtonClick() },
 @@ -196 +201,2 @@ class AddGenericABContactVM(
 -        ) { address, name, saveButton, picker ->
 +            refusedGiftCardLink.storageError,
@@ -81983,14 +81999,20 @@ index 674a344a8..55887c718 100644
 +    private fun onBack() {
 +        if (!isSavingContact.value) navigationRouter.backFrom(sourceEntryId)
 +    }
-@@ -227,0 +238 @@ class AddGenericABContactVM(
+@@ -225 +235 @@ class AddGenericABContactVM(
+-    private fun onSaveButtonClick() =
++    internal fun onSaveButtonClick(displayedPermit: () -> Boolean = { true }) =
+@@ -227 +237,2 @@ class AddGenericABContactVM(
+-            if (isSavingContact.value) return@launch
++            if (isSavingContact.value || !displayedPermit()) return@launch
 +            val blockchain = selectedBlockchain.value ?: return@launch
-@@ -234 +245,2 @@ class AddGenericABContactVM(
+@@ -234 +245,3 @@ class AddGenericABContactVM(
 -                    chain = selectedBlockchain.value?.takeIf { it != zcashBlockchain }?.chainTicker
 +                    chain = blockchain.takeIf { it != zcashBlockchain }?.chainTicker,
 +                    sourceEntryId = sourceEntryId,
++                    displayedPermit = displayedPermit,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactScreen.kt
-index 293729c87..318f04079 100644
+index 293729c87..bb3180f62 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactScreen.kt
 @@ -18,2 +18,2 @@ import org.koin.core.parameter.parametersOf
@@ -81998,17 +82020,26 @@ index 293729c87..318f04079 100644
 -    val viewModel = koinViewModel<AddZashiABContactVM> { parametersOf(args) }
 +internal fun AddZashiABContactScreen(args: AddZashiABContactArgs, sourceEntryId: String) {
 +    val viewModel = koinViewModel<AddZashiABContactVM> { parametersOf(args, sourceEntryId) }
+@@ -22,0 +23 @@ internal fun AddZashiABContactScreen(args: AddZashiABContactArgs) {
++    val permits = rememberContactSaveOrigin(sourceEntryId)
+@@ -25 +26,3 @@ internal fun AddZashiABContactScreen(args: AddZashiABContactArgs) {
+-            state = it,
++            state = it.copy(positiveButton = it.positiveButton.bindContactAction(permits) {
++                viewModel.onSaveButtonClick(permits)
++            }),
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactVM.kt
-index ababc69ea..bd997fab2 100644
+index ababc69ea..18ce47987 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/AddZashiABContactVM.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.backFrom
 @@ -32,0 +34 @@ class AddZashiABContactVM(
 +    private val sourceEntryId: String? = null,
-@@ -128 +130 @@ class AddZashiABContactVM(
+@@ -128,2 +130,2 @@ class AddZashiABContactVM(
 -                        contactName.value.isNotEmpty(),
+-                onClick = ::onSaveButtonClick,
 +                        contactName.value.isNotBlank(),
++                onClick = { onSaveButtonClick() },
 @@ -136 +138,2 @@ class AddZashiABContactVM(
 -        combine(contactAddressState, contactNameState, saveButtonState) { address, name, saveButton ->
 +        combine(contactAddressState, contactNameState, saveButtonState, refusedGiftCardLink.storageError) {
@@ -82020,10 +82051,57 @@ index ababc69ea..bd997fab2 100644
 +    private fun onBack() {
 +        if (!isSavingContact.value) navigationRouter.backFrom(sourceEntryId)
 +    }
-@@ -164 +170,2 @@ class AddZashiABContactVM(
+@@ -155 +161 @@ class AddZashiABContactVM(
+-    private fun onSaveButtonClick() =
++    internal fun onSaveButtonClick(displayedPermit: () -> Boolean = { true }) =
+@@ -157 +163 @@ class AddZashiABContactVM(
+-            if (isSavingContact.value) return@launch
++            if (isSavingContact.value || !displayedPermit()) return@launch
+@@ -164 +170,3 @@ class AddZashiABContactVM(
 -                    chain = null
 +                    chain = null,
 +                    sourceEntryId = sourceEntryId,
++                    displayedPermit = displayedPermit,
+diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/ContactSaveOrigin.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/ContactSaveOrigin.kt
+new file mode 100644
+index 000000000..aca88cd0d
+--- /dev/null
++++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/ContactSaveOrigin.kt
+@@ -0,0 +1,34 @@
++package co.electriccoin.zcash.ui.screen.contact
++
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.remember
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import co.electriccoin.zcash.ui.NavigationRouter
++import co.electriccoin.zcash.ui.captureForegroundAction
++import co.electriccoin.zcash.ui.common.model.AppAccessSession
++import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
++import co.electriccoin.zcash.ui.design.component.ButtonState
++import org.koin.compose.koinInject
++
++@Composable
++internal fun rememberContactSaveOrigin(entryId: String): () -> Boolean {
++    val navigation = koinInject<NavigationRouter>()
++    val appAccess = koinInject<AppAccessSession>()
++    val wallet = koinInject<WalletWriteAccess>()
++    val displayedEntry by navigation.activeEntry.collectAsStateWithLifecycle()
++    val displayedGrant by appAccess.grant.collectAsStateWithLifecycle()
++    val displayedWallet by wallet.version.collectAsStateWithLifecycle()
++    val entry = displayedEntry
++    val grant = displayedGrant
++    val generation = displayedWallet
++    return remember(entryId, entry, grant, generation, appAccess, wallet, navigation) {
++        val ownsEntry = navigation.captureForegroundAction(entryId, entry) ?: { false }
++        return@remember { ownsEntry() && appAccess.permits(grant) && wallet.permits(generation) }
++    }
++}
++
++internal fun ButtonState.bindContactAction(permits: () -> Boolean, action: () -> Unit) = copy(
++    isEnabled = isEnabled && permits(),
++    onClick = { if (permits()) action() },
++)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/RefusedGiftCardLinkAddress.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/RefusedGiftCardLinkAddress.kt
 index 1546d8815..16b946c13 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/RefusedGiftCardLinkAddress.kt
@@ -82042,7 +82120,7 @@ index 1546d8815..16b946c13 100644
 +            else -> null
 +        }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactScreen.kt
-index f4e6f63b7..abc8e79b7 100644
+index f4e6f63b7..765e2ed07 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactScreen.kt
 @@ -15,2 +15,2 @@ import org.koin.core.parameter.parametersOf
@@ -82050,7 +82128,22 @@ index f4e6f63b7..abc8e79b7 100644
 -    val viewModel = koinViewModel<UpdateGenericABContactVM> { parametersOf(args) }
 +internal fun UpdateGenericABContactScreen(args: UpdateABContactTarget, sourceEntryId: String) {
 +    val viewModel = koinViewModel<UpdateGenericABContactVM> { parametersOf(args, sourceEntryId) }
-@@ -29,2 +29,7 @@ data class UpdateGenericABContactArgs(
+@@ -19 +19,13 @@ internal fun UpdateGenericABContactScreen(args: UpdateGenericABContactArgs) {
+-    state?.let { ABContactView(state = it) }
++    val permits = rememberContactSaveOrigin(sourceEntryId)
++    state?.let {
++        ABContactView(
++            state = it.copy(
++                positiveButton = if (it.negativeButton == null) it.positiveButton else {
++                    it.positiveButton.bindContactAction(permits) { viewModel.onUpdateButtonClick(permits) }
++                },
++                negativeButton = it.negativeButton?.bindContactAction(permits) {
++                    viewModel.onDeleteButtonClick(permits)
++                },
++            ),
++        )
++    }
+@@ -29,2 +41,7 @@ data class UpdateGenericABContactArgs(
 -    val chain: String?
 -)
 +    val chain: String?,
@@ -82061,7 +82154,7 @@ index f4e6f63b7..abc8e79b7 100644
 +
 +sealed interface UpdateABContactTarget
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
-index cf8c8cf1c..d79a20ee2 100644
+index cf8c8cf1c..97f20290e 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/contact/UpdateGenericABContactVM.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -82148,11 +82241,16 @@ index cf8c8cf1c..d79a20ee2 100644
 @@ -204 +219 @@ class UpdateGenericABContactVM(
 -                        contactName.value.isNotEmpty() &&
 +                        contactName.value.isNotBlank() &&
+@@ -206 +221 @@ class UpdateGenericABContactVM(
+-                onClick = ::onUpdateButtonClick,
++                onClick = { onUpdateButtonClick() },
 @@ -213 +228 @@ class UpdateGenericABContactVM(
 -        isDeletingContact.map { isDeletingContact ->
 +        combine(isDeletingContact, originalContact) { isDeletingContact, contact ->
-@@ -215,0 +231 @@ class UpdateGenericABContactVM(
+@@ -216 +231,2 @@ class UpdateGenericABContactVM(
+-                onClick = ::onDeleteButtonClick,
 +                isEnabled = contact != null,
++                onClick = { onDeleteButtonClick() },
 @@ -228 +244 @@ class UpdateGenericABContactVM(
 -            isLoadingContact,
 +            operationState,
@@ -82243,45 +82341,70 @@ index cf8c8cf1c..d79a20ee2 100644
 +    private fun onBack() {
 +        if (!isUpdatingContact.value && !isDeletingContact.value) navigationRouter.backFrom(sourceEntryId)
 +    }
-@@ -277 +328,3 @@ class UpdateGenericABContactVM(
+@@ -274 +325 @@ class UpdateGenericABContactVM(
+-    private fun onUpdateButtonClick() =
++    internal fun onUpdateButtonClick(displayedPermit: () -> Boolean = { true }) =
+@@ -277 +328,5 @@ class UpdateGenericABContactVM(
 -            if (isDeletingContact.value || isUpdatingContact.value || selectedBlockchain == null) return@launch
-+            if (!canEditDraft() || selectedBlockchain == null || pendingAddressClassification.value != null) {
++            if (!displayedPermit() || !canEditDraft() || selectedBlockchain == null ||
++                pendingAddressClassification.value != null
++            ) {
 +                return@launch
 +            }
-@@ -280,0 +334,5 @@ class UpdateGenericABContactVM(
+@@ -280,0 +336,5 @@ class UpdateGenericABContactVM(
 +                val chain = if (original.contact.chain.equals(selectedBlockchain.chainTicker, ignoreCase = true)) {
 +                    original.contact.chain
 +                } else {
 +                    selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
 +                }
-@@ -286 +344,2 @@ class UpdateGenericABContactVM(
+@@ -286 +346,3 @@ class UpdateGenericABContactVM(
 -                        chain = selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
 +                        chain = chain,
 +                        sourceEntryId = sourceEntryId,
-@@ -288,0 +348 @@ class UpdateGenericABContactVM(
++                        displayedPermit = displayedPermit,
+@@ -288,0 +351 @@ class UpdateGenericABContactVM(
 +                if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_saved))
-@@ -293,0 +354 @@ class UpdateGenericABContactVM(
-+        if (originalContact.value == null || isUpdatingContact.value || isDeletingContact.value) return
-@@ -322 +383,8 @@ class UpdateGenericABContactVM(
+@@ -293 +356,3 @@ class UpdateGenericABContactVM(
+-    private fun onDeleteButtonClick() {
++    internal fun onDeleteButtonClick(displayedPermit: () -> Boolean = { true }) {
++        val contact = originalContact.value ?: return
++        if (!displayedPermit() || isUpdatingContact.value || isDeletingContact.value) return
+@@ -304 +369 @@ class UpdateGenericABContactVM(
+-                            onClick = ::onDeleteConfirmed
++                            onClick = { onDeleteConfirmed(contact, displayedPermit) }
+@@ -316 +381 @@ class UpdateGenericABContactVM(
+-    private fun onDeleteConfirmed() =
++    private fun onDeleteConfirmed(contact: EnhancedABContact, displayedPermit: () -> Boolean) =
+@@ -319,6 +384,13 @@ class UpdateGenericABContactVM(
+-            if (isDeletingContact.value || isUpdatingContact.value) return@launch
+-            originalContact.value?.let {
+-                isDeletingContact.update { true }
 -                deleteContact(it)
-+                val result = deleteContact(it, sourceEntryId)
-+                if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_deleted))
-+                refusedGiftCardLink.storageError.value =
-+                    if (result == ABContactSaveResult.StorageFailure) {
-+                        stringRes(R.string.contact_error_deleteFailed)
-+                    } else {
-+                        null
-+                    }
-@@ -330,0 +399,6 @@ class UpdateGenericABContactVM(
+-                isDeletingContact.update { false }
+-            }
++            if (!displayedPermit() || originalContact.value !== contact ||
++                isDeletingContact.value || isUpdatingContact.value
++            ) return@launch
++            isDeletingContact.update { true }
++            val result = deleteContact(contact, sourceEntryId, displayedPermit)
++            if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_deleted))
++            refusedGiftCardLink.storageError.value =
++                if (result == ABContactSaveResult.StorageFailure) {
++                    stringRes(R.string.contact_error_deleteFailed)
++                } else {
++                    null
++                }
++            isDeletingContact.update { false }
+@@ -330,0 +403,6 @@ class UpdateGenericABContactVM(
 +    private fun finishMutation(title: StringResource) {
 +        originalContact.value = null
 +        _dialogState.value = null
 +        completionTitle.value = title
 +    }
 +
-@@ -332,0 +407 @@ class UpdateGenericABContactVM(
+@@ -332,0 +411 @@ class UpdateGenericABContactVM(
 +            if (!canEditDraft()) return@launch
-@@ -334 +409 @@ class UpdateGenericABContactVM(
+@@ -334 +413 @@ class UpdateGenericABContactVM(
 -            if (result != null) {
 +            if (result != null && canEditDraft()) {
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetProgressStore.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetProgressStore.kt
@@ -95111,20 +95234,30 @@ index d7080a80c..48568ef76 100644
 +        } else {
 +            zecUsdPrice.divide(assetUsdPrice, MathContext.DECIMAL128)
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt
-index b3aed2335..8685e334b 100644
+index b3aed2335..a591498fb 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactScreen.kt
-@@ -19,2 +19,2 @@ import org.koin.core.parameter.parametersOf
+@@ -13,0 +14,2 @@ import co.electriccoin.zcash.ui.screen.contact.ABContactView
++import co.electriccoin.zcash.ui.screen.contact.bindContactAction
++import co.electriccoin.zcash.ui.screen.contact.rememberContactSaveOrigin
+@@ -19,2 +21,2 @@ import org.koin.core.parameter.parametersOf
 -internal fun AddSwapABContactScreen(args: AddSwapABContactArgs) {
 -    val vm = koinViewModel<AddSwapABContactVM> { parametersOf(args) }
 +internal fun AddSwapABContactScreen(args: AddSwapABContactArgs, sourceEntryId: String) {
 +    val vm = koinViewModel<AddSwapABContactVM> { parametersOf(args, sourceEntryId) }
-@@ -43 +43,2 @@ data class AddSwapABContactArgs(
+@@ -23,0 +26 @@ internal fun AddSwapABContactScreen(args: AddSwapABContactArgs) {
++    val permits = rememberContactSaveOrigin(sourceEntryId)
+@@ -26 +29,3 @@ internal fun AddSwapABContactScreen(args: AddSwapABContactArgs) {
+-            state = it,
++            state = it.copy(positiveButton = it.positiveButton.bindContactAction(permits) {
++                vm.onSaveButtonClick(permits)
++            }),
+@@ -43 +48,2 @@ data class AddSwapABContactArgs(
 -    val address: String?
 +    val address: String?,
 +    val network: String? = null
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactVM.kt
-index d615a4199..a6483eb87 100644
+index d615a4199..1119b3372 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/AddSwapABContactVM.kt
 @@ -7,0 +8 @@ import co.electriccoin.zcash.ui.NavigationRouter
@@ -95177,9 +95310,11 @@ index d615a4199..a6483eb87 100644
 +            if (address.isEmpty() ||
 +                (blockchain == null && !GiftCardSecretDetector.mayContainGiftCardSecret(address))
 +            ) {
-@@ -150 +161 @@ class AddSwapABContactVM(
+@@ -150,2 +161,2 @@ class AddSwapABContactVM(
 -                        contactName.value.isNotEmpty(),
+-                onClick = ::onSaveButtonClick,
 +                        contactName.value.isNotBlank(),
++                onClick = { onSaveButtonClick() },
 @@ -163 +174,2 @@ class AddSwapABContactVM(
 -        ) { address, name, saveButton, picker ->
 +            refusedGiftCardLink.storageError,
@@ -95198,17 +95333,23 @@ index d615a4199..a6483eb87 100644
 +    private fun onBack() {
 +        if (!isSavingContact.value) navigationRouter.backFrom(sourceEntryId)
 +    }
-@@ -194,0 +213,6 @@ class AddSwapABContactVM(
+@@ -192 +210 @@ class AddSwapABContactVM(
+-    private fun onSaveButtonClick() =
++    internal fun onSaveButtonClick(displayedPermit: () -> Boolean = { true }) =
+@@ -194 +212,7 @@ class AddSwapABContactVM(
+-            if (isSavingContact.value) return@launch
++            if (isSavingContact.value || !displayedPermit()) return@launch
 +            val blockchain = selectedBlockchain.value ?: return@launch
 +            if (args.network != null &&
 +                !args.network.equals(blockchain.chainTicker, ignoreCase = true)
 +            ) {
 +                return@launch
 +            }
-@@ -201 +225,2 @@ class AddSwapABContactVM(
+@@ -201 +225,3 @@ class AddSwapABContactVM(
 -                    chain = selectedBlockchain.value?.chainTicker
 +                    chain = blockchain.chainTicker,
 +                    sourceEntryId = sourceEntryId,
++                    displayedPermit = displayedPermit,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientScreen.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientScreen.kt
 index 8458fbd36..2cbec02a7 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/ab/SelectSwapABRecipientScreen.kt
@@ -138505,7 +138646,7 @@ index 000000000..cb7d1393f
 +    }
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
-index 514e2b2bc..8b7cd6d75 100644
+index 514e2b2bc..a8689d3c6 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt
 @@ -2,0 +3,2 @@ package co.electriccoin.zcash.ui.screen.contact
@@ -138573,7 +138714,7 @@ index 514e2b2bc..8b7cd6d75 100644
 +        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
 +    }
 +
-@@ -124 +170,146 @@ class ContactGiftCardLinkRefusalTest {
+@@ -124 +170,163 @@ class ContactGiftCardLinkRefusalTest {
 -                mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any(), any()) } returns existing }
 +                mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
 +            val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), getContact)
@@ -138611,7 +138752,7 @@ index 514e2b2bc..8b7cd6d75 100644
 +        )
 +        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns original }
 +        val update = mockk<UpdateABContactUseCase> {
-+            coEvery { this@mockk(any(), any(), any(), any()) } returnsMany
++            coEvery { this@mockk(any(), any(), any(), any(), displayedPermit = any()) } returnsMany
 +                listOf(ABContactSaveResult.StorageFailure, ABContactSaveResult.Saved)
 +        }
 +        val vm = editor(UpdateABContactByIdentityArgs(original.contact.navigationIdentity), lookup, update)
@@ -138622,7 +138763,7 @@ index 514e2b2bc..8b7cd6d75 100644
 +        state().positiveButton.onClick()
 +        runCurrent()
 +
-+        coVerify(exactly = 1) { update(original, "Renamed", original.address, "ZEC") }
++        coVerify(exactly = 1) { update(original, "Renamed", original.address, "ZEC", displayedPermit = any()) }
 +
 +        state().walletAddress.onValueChange("u1changed")
 +        runCurrent()
@@ -138630,7 +138771,7 @@ index 514e2b2bc..8b7cd6d75 100644
 +        state().positiveButton.onClick()
 +        runCurrent()
 +
-+        coVerify(exactly = 1) { update(original, "Renamed", "u1changed", "ZEC") }
++        coVerify(exactly = 1) { update(original, "Renamed", "u1changed", "ZEC", displayedPermit = any()) }
 +    }
 +
 +    @Test
@@ -138638,7 +138779,7 @@ index 514e2b2bc..8b7cd6d75 100644
 +        coEvery { validateZashiAddress(existing.address, null) } returns ContactAddressValidationResult.NotUnique
 +        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
 +        val update = mockk<UpdateABContactUseCase> {
-+            coEvery { this@mockk(any(), any(), any(), any()) } returns ABContactSaveResult.Saved
++            coEvery { this@mockk(any(), any(), any(), any(), displayedPermit = any()) } returns ABContactSaveResult.Saved
 +        }
 +        val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), lookup, update)
 +        val state = observe(vm.state)
@@ -138658,11 +138799,28 @@ index 514e2b2bc..8b7cd6d75 100644
 +    }
 +
 +    @Test
++    fun aConfirmationFromAnEndedContactVisitCannotDelete() = runTest {
++        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
++        val delete = mockk<DeleteABContactUseCase>(relaxed = true)
++        val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), lookup, delete = delete)
++        runCurrent()
++        var visitIsCurrent = true
++        vm.onDeleteButtonClick { visitIsCurrent }
++        val confirm = requireNotNull(vm.dialogState.value).positive.onClick
++
++        visitIsCurrent = false
++        confirm()
++        runCurrent()
++
++        coVerify(exactly = 0) { delete(any(), any(), any()) }
++    }
++
++    @Test
 +    fun aPendingEditRejectsQueuedInputAndShowsTheSavedDraft() = runTest {
 +        val finishSave = CompletableDeferred<ABContactSaveResult>()
 +        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
 +        val update = mockk<UpdateABContactUseCase> {
-+            coEvery { this@mockk(any(), any(), any(), any()) } coAnswers { finishSave.await() }
++            coEvery { this@mockk(any(), any(), any(), any(), displayedPermit = any()) } coAnswers { finishSave.await() }
 +        }
 +        val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), lookup, update)
 +        val state = observe(vm.state)
@@ -138684,7 +138842,7 @@ index 514e2b2bc..8b7cd6d75 100644
 +        assertEquals(stringRes(R.string.contact_saved), state().title)
 +        assertEquals(stringRes("Renamed"), state().contactName.value)
 +        assertEquals(stringRes(existing.address), state().walletAddress.value)
-+        coVerify(exactly = 1) { update(existing, "Renamed", existing.address, any()) }
++        coVerify(exactly = 1) { update(existing, "Renamed", existing.address, any(), displayedPermit = any()) }
 +    }
 +
 +    @Test
@@ -138705,7 +138863,7 @@ index 514e2b2bc..8b7cd6d75 100644
 +        formerSave.onClick()
 +        runCurrent()
 +        assertFalse(state().positiveButton.isEnabled)
-+        coVerify(exactly = 0) { update(any(), any(), any(), any()) }
++        coVerify(exactly = 0) { update(any(), any(), any(), any(), displayedPermit = any()) }
 +
 +        classification.complete(ContactAddressValidationResult.Invalid)
 +        runCurrent()
@@ -138721,31 +138879,31 @@ index 514e2b2bc..8b7cd6d75 100644
 +                allowWrite.await()
 +                throw IOException("Synthetic contact write failure")
 +            }
-@@ -126 +317,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -126 +334,2 @@ class ContactGiftCardLinkRefusalTest {
 -                UpdateGenericABContactVM(
 +                AddGenericABContactVM(
 +                    args = AddGenericABContactArgs(address = null),
-@@ -128 +320,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -128 +337,2 @@ class ContactGiftCardLinkRefusalTest {
 -                    args = UpdateGenericABContactArgs(address = existing.address, chain = null),
 +                    validateZashiABContactAddress = validateZashiAddress,
 +                    validateSwapABContactAddress = validateSwapAddress,
-@@ -130,3 +323 @@ class ContactGiftCardLinkRefusalTest {
+@@ -130,3 +340 @@ class ContactGiftCardLinkRefusalTest {
 -                    updateContact = UpdateABContactUseCase(addressBookRepository, navigationRouter),
 -                    deleteContact = mockk<DeleteABContactUseCase>(relaxed = true),
 -                    getContactByAddress = getContact,
 +                    saveABContact = SaveABContactUseCase(addressBookRepository, contactAccess, synchronizerProvider),
-@@ -134,3 +325 @@ class ContactGiftCardLinkRefusalTest {
+@@ -134,3 +342 @@ class ContactGiftCardLinkRefusalTest {
 -                    navigateToSelectSwapBlockchain = mockk<NavigateToSelectSwapBlockchainUseCase>(relaxed = true),
 -                    validateZashiABContactAddress = validateZashiAddress,
 -                    validateSwapABContactAddress = validateSwapAddress
 +                    navigateToSelectSwapBlockchain = mockk(relaxed = true)
-@@ -139 +328,2 @@ class ContactGiftCardLinkRefusalTest {
+@@ -139 +345,2 @@ class ContactGiftCardLinkRefusalTest {
 -            state().walletAddress.onValueChange(GiftCardSecretFixture.LINK)
 +            state().walletAddress.onValueChange("synthetic-destination")
 +            state().contactName.onValueChange("Synthetic")
-@@ -141 +330,0 @@ class ContactGiftCardLinkRefusalTest {
+@@ -141 +347,0 @@ class ContactGiftCardLinkRefusalTest {
 -
-@@ -145,2 +334,15 @@ class ContactGiftCardLinkRefusalTest {
+@@ -145,2 +351,15 @@ class ContactGiftCardLinkRefusalTest {
 -            assertRefused(state())
 -            verify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
 +            assertTrue(state().positiveButton.isLoading)
@@ -138763,7 +138921,7 @@ index 514e2b2bc..8b7cd6d75 100644
 +            state().positiveButton.onClick()
 +            runCurrent()
 +            verify(exactly = 1) { navigationRouter.back() }
-@@ -155,0 +358,21 @@ class ContactGiftCardLinkRefusalTest {
+@@ -155,0 +375,22 @@ class ContactGiftCardLinkRefusalTest {
 +    private fun editor(
 +        args: UpdateABContactTarget,
 +        lookup: GetABContactByIdUseCase,
@@ -138772,12 +138930,13 @@ index 514e2b2bc..8b7cd6d75 100644
 +            contactAccess,
 +            synchronizerProvider,
 +        ),
++        delete: DeleteABContactUseCase = mockk(relaxed = true),
 +    ) = UpdateGenericABContactVM(
 +        blockchainProvider = blockchainProvider,
 +        args = args,
 +        validateGenericABContactName = validateName,
 +        updateContact = update,
-+        deleteContact = mockk<DeleteABContactUseCase>(relaxed = true),
++        deleteContact = delete,
 +        getContactByAddress = lookup,
 +        navigationRouter = navigationRouter,
 +        navigateToSelectSwapBlockchain = mockk<NavigateToSelectSwapBlockchainUseCase>(relaxed = true),

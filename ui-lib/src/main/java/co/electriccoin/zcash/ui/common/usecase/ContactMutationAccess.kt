@@ -12,10 +12,11 @@ class ContactMutationAccess(
     private val appAccess: AppAccessSession,
     private val walletWriteAccess: WalletWriteAccess,
 ) {
-    internal fun capture(sourceEntryId: String?): ContactMutation? {
+    internal fun capture(sourceEntryId: String?, displayedPermit: () -> Boolean): ContactMutation? {
+        if (!displayedPermit()) return null
         val visit = navigation.captureWalletScreenAction(sourceEntryId, appAccess) ?: return null
         val wallet = walletWriteAccess.token()
-        val permits = { visit() && walletWriteAccess.permits(wallet) }
+        val permits = { displayedPermit() && visit() && walletWriteAccess.permits(wallet) }
         return ContactMutation(permits) {
             navigation.stageResultFrom(sourceEntryId, permits) { NavigationCommand.Back }
         }.takeIf { permits() }

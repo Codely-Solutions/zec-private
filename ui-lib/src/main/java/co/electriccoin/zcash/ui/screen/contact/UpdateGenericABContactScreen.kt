@@ -16,7 +16,19 @@ internal fun UpdateGenericABContactScreen(args: UpdateABContactTarget, sourceEnt
     val viewModel = koinViewModel<UpdateGenericABContactVM> { parametersOf(args, sourceEntryId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(state != null) { state?.onBack?.invoke() }
-    state?.let { ABContactView(state = it) }
+    val permits = rememberContactSaveOrigin(sourceEntryId)
+    state?.let {
+        ABContactView(
+            state = it.copy(
+                positiveButton = if (it.negativeButton == null) it.positiveButton else {
+                    it.positiveButton.bindContactAction(permits) { viewModel.onUpdateButtonClick(permits) }
+                },
+                negativeButton = it.negativeButton?.bindContactAction(permits) {
+                    viewModel.onDeleteButtonClick(permits)
+                },
+            ),
+        )
+    }
     val dialogState by viewModel.dialogState.collectAsStateWithLifecycle()
     dialogState?.let {
         DialogView(state = it)
