@@ -3086,7 +3086,7 @@
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentGrantTest.kt": "902ad19c79f8cd128893beac47dda6c4215c1908eb01d144674d9388edc4d993",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/connecthw/HWEnrollmentVMTest.kt": "aa945fb7ac1e514616a13213815ba8a1c994cfe82bdf8404d8541cd61cae3bfc",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactCompletionLayoutTest.kt": "95e97c6314337ed307c668bfcd8aa6ad5c5ac2f0d102a9bae3d61050ef43f8e4",
-  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt": "c5efe495d7cd31f35f1c2d540527bc3972de06f190b1054254f817fa3bd9a2dd",
+  "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/contact/ContactGiftCardLinkRefusalTest.kt": "1c5d3c2212fe6a8c2a555bd69bf685351f91a77e701e9c92a485f105800ef724",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetErrorLifecycleTest.kt": "e0a08d91f9d5f8043eb9d353851879917d2fe0d8cd609568c255886b8b5812ae",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetPreferenceRepairOrderTest.kt": "10f65228d180db7252aec9a1f89940103464c479565a0241be9c15008b8e7236",
   "ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/deletewallet/ResetWalletReviewProbesTest.kt": "e488a2a6f72c05278c8c890121fd106eb36cfbfbab2706a40c23561b69dfe9c3",

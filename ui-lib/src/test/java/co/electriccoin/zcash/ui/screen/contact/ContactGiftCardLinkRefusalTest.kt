@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -367,6 +368,43 @@ class ContactGiftCardLinkRefusalTest {
     }
 
     @Test
+    fun anExternalContactExplainsUnavailableClassificationAndAllowsNetworkReselection() = runTest {
+        val network = SwapAssetTestFixture.blockchain("eth")
+        val oldAddress = "0x" + "1".repeat(40)
+        val newAddress = "0x" + "2".repeat(40)
+        val contact = existing.copy(
+            contact = existing.contact.copy(address = oldAddress, chain = "eth"),
+            blockchain = network,
+        )
+        every { validateZashiAddress.observe(any(), any(), any()) } answers {
+            firstArg<Flow<String>>().map { address ->
+                val validation = if (address == newAddress) {
+                    ContactAddressValidationResult.Unavailable
+                } else {
+                    ContactAddressValidationResult.Invalid
+                }
+                address to validation
+            }
+        }
+        val select = mockk<NavigateToSelectSwapBlockchainUseCase> { coEvery { this@mockk() } returns network }
+        val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns contact }
+        val vm = editor(UpdateABContactByIdentityArgs(contact.contact.navigationIdentity), lookup, select = select)
+        val state = observe(vm.state)
+        state().walletAddress.onValueChange(newAddress)
+        runCurrent()
+
+        assertEquals(network.chainName, state().chain?.text)
+        assertEquals(stringRes(R.string.contact_error_addressCheckUnavailable), state().walletAddress.error)
+        assertFalse(state().positiveButton.isEnabled)
+
+        requireNotNull(state().chain).onClick()
+        runCurrent()
+
+        assertEquals(null, state().walletAddress.error)
+        assertTrue(state().positiveButton.isEnabled)
+    }
+
+    @Test
     fun aCancelledEditKeepsTheDraftAvailableForRetry() = runTest {
         val pendingUpdate = CompletableDeferred<ABContactSaveResult>()
         val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
@@ -480,6 +518,7 @@ class ContactGiftCardLinkRefusalTest {
             synchronizerProvider,
         ),
         delete: DeleteABContactUseCase = mockk(relaxed = true),
+        select: NavigateToSelectSwapBlockchainUseCase = mockk(relaxed = true),
     ) = UpdateGenericABContactVM(
         blockchainProvider = blockchainProvider,
         args = args,
@@ -488,7 +527,7 @@ class ContactGiftCardLinkRefusalTest {
         deleteContact = delete,
         getContactByAddress = lookup,
         navigationRouter = navigationRouter,
-        navigateToSelectSwapBlockchain = mockk<NavigateToSelectSwapBlockchainUseCase>(relaxed = true),
+        navigateToSelectSwapBlockchain = select,
         validateZashiABContactAddress = validateZashiAddress,
         validateSwapABContactAddress = validateSwapAddress,
     )
