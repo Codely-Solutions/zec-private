@@ -53,13 +53,13 @@ internal class SwapQuoteVMMapper {
                 items = createItems(),
                 amount = createTotalAmountState(),
                 onBack = onBack,
-                infoText = createInfoText(),
+                infoText = if (expired) stringRes(R.string.private_wallet_quote_expired) else createInfoText(),
                 priceCheck = priceCheck?.let(::mapPriceCheck),
                 minimumDeposit = quote.minimumDepositInfo(),
                 primaryButton =
                     ButtonState(
                         text = when {
-                            expired -> stringRes(R.string.private_swap_fresh_quote)
+                            expired -> stringRes(co.electriccoin.zcash.ui.design.R.string.general_back)
                             priceCheck is IndependentPriceCheck.Compared && priceCheck.poor ->
                                 stringRes(if (quote.mode == EXACT_OUTPUT) R.string.private_pay_anyway
                                 else R.string.private_swap_anyway)

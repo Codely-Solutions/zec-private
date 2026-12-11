@@ -23,5 +23,5 @@ data class ORSwapConfirmationState(
     val onBack: () -> Unit,
     val fundingEnabled: Boolean = true,
     val expiryMessage: StringResource? = null,
-    val freshQuoteButton: ButtonState? = null,
+    val expiredBackButton: ButtonState? = null,
 )

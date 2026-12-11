@@ -306,10 +306,19 @@ class ORSwapConfirmationVMTest {
     fun expiredFundingKeepsTrackingActionAndBlocksDepositSharing() = runTest(dispatcher) {
         val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
         val share = mockk<ShareQRUseCase>(relaxed = true)
-        val vm = startedVm(copyToClipboard = copy, shareQR = share, deadline = Instant.parse("2000-01-01T00:00:00Z"))
+        val cancel = mockk<CancelSwapQuoteUseCase>(relaxed = true)
+        val vm = startedVm(
+            copyToClipboard = copy,
+            shareQR = share,
+            deadline = Instant.parse("2000-01-01T00:00:00Z"),
+            cancelSwapQuote = cancel,
+        )
         val state = requireNotNull(vm.state.value)
         assertFalse(state.fundingEnabled)
-        requireNotNull(state.freshQuoteButton)
+        val back = requireNotNull(state.expiredBackButton)
+        assertEquals(stringRes(co.electriccoin.zcash.ui.design.R.string.general_back), back.text)
+        back.onClick()
+        verify(exactly = 1) { cancel() }
         requireNotNull(state.expiryMessage)
         state.copyButton.onClick()
         state.shareButton.onClick()
@@ -417,6 +426,7 @@ class ORSwapConfirmationVMTest {
         elapsed: () -> Long = { 0L },
         walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
         sourceEntryId: String? = null,
+        cancelSwapQuote: CancelSwapQuoteUseCase = mockk(relaxed = true),
     ): ORSwapConfirmationVM {
         if (quotes.value == null) quotes.value = SwapQuoteData.Success(depositQuote(deadline))
         val swapRepository =
@@ -430,7 +440,7 @@ class ORSwapConfirmationVMTest {
         val vm =
             ORSwapConfirmationVM(
                 swapRepository = swapRepository,
-                cancelSwapQuote = mockk<CancelSwapQuoteUseCase>(relaxed = true),
+                cancelSwapQuote = cancelSwapQuote,
                 copyToClipboard = copyToClipboard,
                 navigationRouter = router,
                 saveORSwap = SaveORSwapUseCase(swapRepository, metadata, router, walletWriteAccess),

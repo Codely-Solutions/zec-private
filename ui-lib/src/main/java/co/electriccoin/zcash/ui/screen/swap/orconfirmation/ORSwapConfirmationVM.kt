@@ -124,8 +124,8 @@ class ORSwapConfirmationVM(
                 ORSwapConfirmationState(
                     fundingEnabled = fundingEnabled,
                     expiryMessage = if (fundingEnabled) null else stringRes(R.string.private_swap_funding_expired),
-                    freshQuoteButton = if (fundingEnabled) null else ButtonState(
-                        text = stringRes(R.string.private_swap_fresh_quote),
+                    expiredBackButton = if (fundingEnabled) null else ButtonState(
+                        text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_back),
                         onClick = { onCancelSwapClick(publication) },
                     ),
                     onBack = { onBack(acknowledgement) },

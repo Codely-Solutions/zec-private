@@ -86,6 +86,27 @@ class SwapBroadcastDeadlineTest {
     }
 
     @Test
+    fun anExpiredExactOutputPaymentCannotCreateOrSubmitAfterEndpointWait() = runBlocking {
+        for (hardware in listOf(false, true)) {
+            val fixture = Fixture(hardware, pauseEndpoints = true)
+            fixture.prepare(SwapMode.EXACT_OUTPUT)
+            assertIs<IllegalStateException>(fixture.whileSuspended { fixture.expire() }.exceptionOrNull())
+            fixture.verifyNoCreation()
+            fixture.verifyNoAppBroadcast()
+        }
+    }
+
+    @Test
+    fun anOrdinarySendCanSubmitAfterTheSameElapsedWaitWithoutAQuote() = runBlocking {
+        for (hardware in listOf(false, true)) {
+            val fixture = Fixture(hardware, pauseEndpoints = true)
+            fixture.prepare(mode = null)
+            assertIs<SubmitResult.Success>(fixture.whileSuspended { fixture.expire() }.getOrThrow())
+            coVerify(exactly = 1) { fixture.broadcaster.submit(fixture.transactions.single(), any()) }
+        }
+    }
+
+    @Test
     fun replacementDuringCreationKeepsUncertainTrackingAndPreventsAppBroadcast() = runBlocking {
         for (hardware in listOf(false, true)) {
             val fixture = Fixture(hardware)
@@ -156,7 +177,7 @@ class SwapBroadcastDeadlineTest {
         private var wall = Instant.parse("2099-12-31T23:59:59Z")
         private val clock = object : kotlin.time.Clock { override fun now() = wall }
         private var elapsed = 0L
-        private lateinit var publication: SwapQuoteData.Success
+        private var publication: SwapQuoteData.Success? = null
         private val key = mockk<UnifiedSpendingKey>()
         private val accounts = mockk<AccountDataSource>()
         private val signer = mockk<co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider>()
@@ -181,7 +202,7 @@ class SwapBroadcastDeadlineTest {
             accounts, dataSource, mockk { coEvery { getZashiSpendingKey() } returns key }, tracking
         )
         private val keystone = KeystoneProposalRepositoryImpl(accounts, dataSource, signer, tracking)
-        private lateinit var reviewed: ExactInputSwapTransactionProposal
+        private lateinit var reviewed: TransactionProposal
 
         init {
             coEvery { metadata.getSwapMetadata(any(), any()) } returns null
@@ -204,23 +225,23 @@ class SwapBroadcastDeadlineTest {
             }
         }
 
-        suspend fun prepare() {
-            val quote = FakeSwapQuote(
-                originAsset = SwapAssetTestFixture.zecAsset(), destinationAsset = SwapAssetTestFixture.asset(),
-                mode = SwapMode.EXACT_INPUT, amountIn = BigDecimal("100000000"),
-                amountInFormatted = BigDecimal.ONE, amountOutFormatted = BigDecimal.ONE,
-                depositAddress = "synthetic-deposit", destinationAddress = "synthetic-recipient",
-                refundAddress = "synthetic-refund"
-            )
-            val reviewedQuote = object : SwapQuote by quote {
-                override val deadline = Instant.parse("2100-01-01T00:00:00Z")
+        suspend fun prepare(mode: SwapMode? = SwapMode.EXACT_INPUT) {
+            val destination = WalletAddress.Unified.new("synthetic-deposit")
+            val amount = Zatoshi(100000000)
+            val memo = Memo("")
+            val proposal = mockk<Proposal> { every { totalFeeRequired() } returns Zatoshi(1000) }
+            val quote = mode?.let(::makeQuote)
+            publication = quote?.let {
+                SwapQuoteData.Success(it, fundingClock = clock, elapsedRealtime = { elapsed }).also { entry ->
+                    assertTrue(entry.canFund())
+                }
             }
-            publication = SwapQuoteData.Success(reviewedQuote, fundingClock = clock, elapsedRealtime = { elapsed })
-            assertTrue(publication.canFund())
-            reviewed = ExactInputSwapTransactionProposal(
-                WalletAddress.Unified.new("synthetic-deposit"), Zatoshi(100000000), Memo(""),
-                mockk<Proposal> { every { totalFeeRequired() } returns Zatoshi(1000) }, reviewedQuote, mockk()
-            )
+            reviewed = when {
+                quote == null -> RegularTransactionProposal(destination, amount, memo, proposal)
+                mode == SwapMode.EXACT_OUTPUT ->
+                    ExactOutputSwapTransactionProposal(destination, amount, memo, proposal, quote, mockk())
+                else -> ExactInputSwapTransactionProposal(destination, amount, memo, proposal, quote, mockk())
+            }
             if (hardware) {
                 keystone.transactionProposal.value = reviewed
                 coEvery { accounts.getSelectedAccount() } returns mockk<ZodlAccount> {
@@ -238,6 +259,19 @@ class SwapBroadcastDeadlineTest {
                 software.transactionProposal.value = reviewed
             }
             prepared = true
+        }
+
+        private fun makeQuote(mode: SwapMode): SwapQuote {
+            val quote = FakeSwapQuote(
+                originAsset = SwapAssetTestFixture.zecAsset(), destinationAsset = SwapAssetTestFixture.asset(),
+                mode = mode, amountIn = BigDecimal("100000000"),
+                amountInFormatted = BigDecimal.ONE, amountOutFormatted = BigDecimal.ONE,
+                depositAddress = "synthetic-deposit", destinationAddress = "synthetic-recipient",
+                refundAddress = "synthetic-refund",
+            )
+            return object : SwapQuote by quote {
+                override val deadline = Instant.parse("2100-01-01T00:00:00Z")
+            }
         }
 
         suspend fun submit(): SubmitResult =

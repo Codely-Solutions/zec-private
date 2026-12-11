@@ -95974,7 +95974,7 @@ index d0c5cb12f..846a0ab01 100644
 +        )
 +    }
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationState.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationState.kt
-index 0a91712e5..6e28fc906 100644
+index 0a91712e5..4a00825df 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationState.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationState.kt
 @@ -23 +23,4 @@ data class ORSwapConfirmationState(
@@ -95982,9 +95982,9 @@ index 0a91712e5..6e28fc906 100644
 +    val onBack: () -> Unit,
 +    val fundingEnabled: Boolean = true,
 +    val expiryMessage: StringResource? = null,
-+    val freshQuoteButton: ButtonState? = null,
++    val expiredBackButton: ButtonState? = null,
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
-index f13816997..d5b790b99 100644
+index f13816997..c6325c9cf 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVM.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.screen.swap.orconfirmation
@@ -96099,8 +96099,8 @@ index f13816997..d5b790b99 100644
 -                    onBack = ::onBack,
 +                    fundingEnabled = fundingEnabled,
 +                    expiryMessage = if (fundingEnabled) null else stringRes(R.string.private_swap_funding_expired),
-+                    freshQuoteButton = if (fundingEnabled) null else ButtonState(
-+                        text = stringRes(R.string.private_swap_fresh_quote),
++                    expiredBackButton = if (fundingEnabled) null else ButtonState(
++                        text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_back),
 +                        onClick = { onCancelSwapClick(publication) },
 +                    ),
 +                    onBack = { onBack(acknowledgement) },
@@ -96234,7 +96234,7 @@ index f13816997..d5b790b99 100644
 +
 +private const val FUNDING_CLOCK_INTERVAL_MILLIS = 1_000L
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt
-index 9a10fcfcb..642f7c216 100644
+index 9a10fcfcb..640217762 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationView.kt
 @@ -100 +100 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
@@ -96258,7 +96258,7 @@ index 9a10fcfcb..642f7c216 100644
 +                }
 +                if (state.fundingEnabled) Text(
 @@ -145,0 +154,4 @@ fun ORSwapConfirmationView(state: ORSwapConfirmationState) {
-+                state.freshQuoteButton?.let { button ->
++                state.expiredBackButton?.let { button ->
 +                    ZashiButton(modifier = Modifier.fillMaxWidth(), state = button)
 +                    Spacer(12.dp)
 +                }
@@ -96923,7 +96923,7 @@ index 9f37c1d93..1d3718657 100644
 +    }
 +}
 diff --git a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt
-index 717411935..f31e1cac4 100644
+index 717411935..9a033a965 100644
 --- a/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt
 +++ b/ui-lib/src/main/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapper.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ui.common.model.SwapMode.FLEX_INPUT
@@ -96948,13 +96948,15 @@ index 717411935..f31e1cac4 100644
 @@ -44 +52 @@ internal class SwapQuoteVMMapper {
 -                to = createToState(),
 +                to = createToState(assessmentTime),
-@@ -48,0 +57,2 @@ internal class SwapQuoteVMMapper {
+@@ -48 +56,3 @@ internal class SwapQuoteVMMapper {
+-                infoText = createInfoText(),
++                infoText = if (expired) stringRes(R.string.private_wallet_quote_expired) else createInfoText(),
 +                priceCheck = priceCheck?.let(::mapPriceCheck),
 +                minimumDeposit = quote.minimumDepositInfo(),
 @@ -51 +61,9 @@ internal class SwapQuoteVMMapper {
 -                        text = stringRes(co.electriccoin.zcash.ui.design.R.string.general_confirm),
 +                        text = when {
-+                            expired -> stringRes(R.string.private_swap_fresh_quote)
++                            expired -> stringRes(co.electriccoin.zcash.ui.design.R.string.general_back)
 +                            priceCheck is IndependentPriceCheck.Compared && priceCheck.poor ->
 +                                stringRes(if (quote.mode == EXACT_OUTPUT) R.string.private_pay_anyway
 +                                else R.string.private_swap_anyway)
@@ -103728,6 +103730,16 @@ z@zg|{n`mVO>%z<$C{M2w;U5v7E7URq{5O_+%W{-kE7D!qW$)bcIp@tIzA=HQ#AINd
 zC&pRADr+0~R)j`F%D6SuP}H)ztKV?vFEi9J%-f!f2d&3O3%*r~#W<#58bhnKW5vwy
 Kk$Jm+-+us)Rn*`B
 
+diff --git a/ui-lib/src/main/res/ui/common/values-es/private_quote_expiry_strings.xml b/ui-lib/src/main/res/ui/common/values-es/private_quote_expiry_strings.xml
+new file mode 100644
+index 000000000..9f18c9b2d
+--- /dev/null
++++ b/ui-lib/src/main/res/ui/common/values-es/private_quote_expiry_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="private_wallet_quote_expired">La cotización ha caducado. Vuelve para solicitar otra.</string>
++</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values-es/request_zec_recovery_strings.xml b/ui-lib/src/main/res/ui/common/values-es/request_zec_recovery_strings.xml
 new file mode 100644
 index 000000000..f72226ab3
@@ -103849,6 +103861,16 @@ index 000000000..453516ff8
 +<resources>
 +    <string name="private_keystone_qr_error">Could not prepare the transaction QR. Try again.</string>
 +    <string name="private_keystone_signing_qr">Signing QR code</string>
++</resources>
+diff --git a/ui-lib/src/main/res/ui/common/values/private_quote_expiry_strings.xml b/ui-lib/src/main/res/ui/common/values/private_quote_expiry_strings.xml
+new file mode 100644
+index 000000000..5f8ccd19f
+--- /dev/null
++++ b/ui-lib/src/main/res/ui/common/values/private_quote_expiry_strings.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="private_wallet_quote_expired">Quote expired. Go back for a new one.</string>
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/common/values/request_zec_recovery_strings.xml b/ui-lib/src/main/res/ui/common/values/request_zec_recovery_strings.xml
 new file mode 100644
@@ -105663,13 +105685,12 @@ index 000000000..84b214fa3
 +</resources>
 diff --git a/ui-lib/src/main/res/ui/non_translatable/values/private_price_check_strings.xml b/ui-lib/src/main/res/ui/non_translatable/values/private_price_check_strings.xml
 new file mode 100644
-index 000000000..93be58415
+index 000000000..198b290ca
 --- /dev/null
 +++ b/ui-lib/src/main/res/ui/non_translatable/values/private_price_check_strings.xml
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,26 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<resources>
-+    <string name="private_swap_fresh_quote">Get a fresh quote</string>
 +    <string name="private_swap_tracking_failed_title">Unable to save swap</string>
 +    <string name="private_swap_tracking_failed">Swap tracking could not be saved. Get a fresh quote before sending funds.</string>
 +    <string name="private_swap_funding_expired">This deposit quote has expired. Funds already sent are still tracked.</string>
@@ -114514,10 +114535,10 @@ index 000000000..de5d94cb7
 +}
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/SwapBroadcastDeadlineTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/SwapBroadcastDeadlineTest.kt
 new file mode 100644
-index 000000000..fc8f04404
+index 000000000..1ac3ff6ed
 --- /dev/null
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/common/datasource/SwapBroadcastDeadlineTest.kt
-@@ -0,0 +1,286 @@
+@@ -0,0 +1,320 @@
 +package co.electriccoin.zcash.ui.common.datasource
 +
 +import cash.z.ecc.android.sdk.Synchronizer
@@ -114606,6 +114627,27 @@ index 000000000..fc8f04404
 +    }
 +
 +    @Test
++    fun anExpiredExactOutputPaymentCannotCreateOrSubmitAfterEndpointWait() = runBlocking {
++        for (hardware in listOf(false, true)) {
++            val fixture = Fixture(hardware, pauseEndpoints = true)
++            fixture.prepare(SwapMode.EXACT_OUTPUT)
++            assertIs<IllegalStateException>(fixture.whileSuspended { fixture.expire() }.exceptionOrNull())
++            fixture.verifyNoCreation()
++            fixture.verifyNoAppBroadcast()
++        }
++    }
++
++    @Test
++    fun anOrdinarySendCanSubmitAfterTheSameElapsedWaitWithoutAQuote() = runBlocking {
++        for (hardware in listOf(false, true)) {
++            val fixture = Fixture(hardware, pauseEndpoints = true)
++            fixture.prepare(mode = null)
++            assertIs<SubmitResult.Success>(fixture.whileSuspended { fixture.expire() }.getOrThrow())
++            coVerify(exactly = 1) { fixture.broadcaster.submit(fixture.transactions.single(), any()) }
++        }
++    }
++
++    @Test
 +    fun replacementDuringCreationKeepsUncertainTrackingAndPreventsAppBroadcast() = runBlocking {
 +        for (hardware in listOf(false, true)) {
 +            val fixture = Fixture(hardware)
@@ -114676,7 +114718,7 @@ index 000000000..fc8f04404
 +        private var wall = Instant.parse("2099-12-31T23:59:59Z")
 +        private val clock = object : kotlin.time.Clock { override fun now() = wall }
 +        private var elapsed = 0L
-+        private lateinit var publication: SwapQuoteData.Success
++        private var publication: SwapQuoteData.Success? = null
 +        private val key = mockk<UnifiedSpendingKey>()
 +        private val accounts = mockk<AccountDataSource>()
 +        private val signer = mockk<co.electriccoin.zcash.ui.common.provider.KeystoneSDKProvider>()
@@ -114701,7 +114743,7 @@ index 000000000..fc8f04404
 +            accounts, dataSource, mockk { coEvery { getZashiSpendingKey() } returns key }, tracking
 +        )
 +        private val keystone = KeystoneProposalRepositoryImpl(accounts, dataSource, signer, tracking)
-+        private lateinit var reviewed: ExactInputSwapTransactionProposal
++        private lateinit var reviewed: TransactionProposal
 +
 +        init {
 +            coEvery { metadata.getSwapMetadata(any(), any()) } returns null
@@ -114724,23 +114766,23 @@ index 000000000..fc8f04404
 +            }
 +        }
 +
-+        suspend fun prepare() {
-+            val quote = FakeSwapQuote(
-+                originAsset = SwapAssetTestFixture.zecAsset(), destinationAsset = SwapAssetTestFixture.asset(),
-+                mode = SwapMode.EXACT_INPUT, amountIn = BigDecimal("100000000"),
-+                amountInFormatted = BigDecimal.ONE, amountOutFormatted = BigDecimal.ONE,
-+                depositAddress = "synthetic-deposit", destinationAddress = "synthetic-recipient",
-+                refundAddress = "synthetic-refund"
-+            )
-+            val reviewedQuote = object : SwapQuote by quote {
-+                override val deadline = Instant.parse("2100-01-01T00:00:00Z")
++        suspend fun prepare(mode: SwapMode? = SwapMode.EXACT_INPUT) {
++            val destination = WalletAddress.Unified.new("synthetic-deposit")
++            val amount = Zatoshi(100000000)
++            val memo = Memo("")
++            val proposal = mockk<Proposal> { every { totalFeeRequired() } returns Zatoshi(1000) }
++            val quote = mode?.let(::makeQuote)
++            publication = quote?.let {
++                SwapQuoteData.Success(it, fundingClock = clock, elapsedRealtime = { elapsed }).also { entry ->
++                    assertTrue(entry.canFund())
++                }
 +            }
-+            publication = SwapQuoteData.Success(reviewedQuote, fundingClock = clock, elapsedRealtime = { elapsed })
-+            assertTrue(publication.canFund())
-+            reviewed = ExactInputSwapTransactionProposal(
-+                WalletAddress.Unified.new("synthetic-deposit"), Zatoshi(100000000), Memo(""),
-+                mockk<Proposal> { every { totalFeeRequired() } returns Zatoshi(1000) }, reviewedQuote, mockk()
-+            )
++            reviewed = when {
++                quote == null -> RegularTransactionProposal(destination, amount, memo, proposal)
++                mode == SwapMode.EXACT_OUTPUT ->
++                    ExactOutputSwapTransactionProposal(destination, amount, memo, proposal, quote, mockk())
++                else -> ExactInputSwapTransactionProposal(destination, amount, memo, proposal, quote, mockk())
++            }
 +            if (hardware) {
 +                keystone.transactionProposal.value = reviewed
 +                coEvery { accounts.getSelectedAccount() } returns mockk<ZodlAccount> {
@@ -114758,6 +114800,19 @@ index 000000000..fc8f04404
 +                software.transactionProposal.value = reviewed
 +            }
 +            prepared = true
++        }
++
++        private fun makeQuote(mode: SwapMode): SwapQuote {
++            val quote = FakeSwapQuote(
++                originAsset = SwapAssetTestFixture.zecAsset(), destinationAsset = SwapAssetTestFixture.asset(),
++                mode = mode, amountIn = BigDecimal("100000000"),
++                amountInFormatted = BigDecimal.ONE, amountOutFormatted = BigDecimal.ONE,
++                depositAddress = "synthetic-deposit", destinationAddress = "synthetic-recipient",
++                refundAddress = "synthetic-refund",
++            )
++            return object : SwapQuote by quote {
++                override val deadline = Instant.parse("2100-01-01T00:00:00Z")
++            }
 +        }
 +
 +        suspend fun submit(): SubmitResult =
@@ -156020,7 +156075,7 @@ index c7e01026d..2a09ac82c 100644
 +            appAccessSession = AppAccessSession().apply { unlock() },
 +            walletWriteAccess = WalletWriteAccess(),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
-index 5d715d6d1..a4e149cca 100644
+index 5d715d6d1..06af86aef 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/orconfirmation/ORSwapConfirmationVMTest.kt
 @@ -2,0 +3,3 @@ package co.electriccoin.zcash.ui.screen.swap.orconfirmation
@@ -156076,7 +156131,7 @@ index 5d715d6d1..a4e149cca 100644
 -                    centerIcon = null
 +                    centerIcon = null,
 +                    isAllowed = any()
-@@ -111,0 +146,262 @@ class ORSwapConfirmationVMTest {
+@@ -111,0 +146,271 @@ class ORSwapConfirmationVMTest {
 +    @Test
 +    fun depositCopyRequiresTheCurrentForegroundScreenAndRenderedGrant() = runTest(dispatcher) {
 +        val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
@@ -156240,10 +156295,19 @@ index 5d715d6d1..a4e149cca 100644
 +    fun expiredFundingKeepsTrackingActionAndBlocksDepositSharing() = runTest(dispatcher) {
 +        val copy = mockk<CopyToClipboardUseCase>(relaxed = true)
 +        val share = mockk<ShareQRUseCase>(relaxed = true)
-+        val vm = startedVm(copyToClipboard = copy, shareQR = share, deadline = Instant.parse("2000-01-01T00:00:00Z"))
++        val cancel = mockk<CancelSwapQuoteUseCase>(relaxed = true)
++        val vm = startedVm(
++            copyToClipboard = copy,
++            shareQR = share,
++            deadline = Instant.parse("2000-01-01T00:00:00Z"),
++            cancelSwapQuote = cancel,
++        )
 +        val state = requireNotNull(vm.state.value)
 +        assertFalse(state.fundingEnabled)
-+        requireNotNull(state.freshQuoteButton)
++        val back = requireNotNull(state.expiredBackButton)
++        assertEquals(stringRes(co.electriccoin.zcash.ui.design.R.string.general_back), back.text)
++        back.onClick()
++        verify(exactly = 1) { cancel() }
 +        requireNotNull(state.expiryMessage)
 +        state.copyButton.onClick()
 +        state.shareButton.onClick()
@@ -156339,7 +156403,7 @@ index 5d715d6d1..a4e149cca 100644
 +        }
 +    }
 +
-@@ -115 +411,9 @@ class ORSwapConfirmationVMTest {
+@@ -115 +420,10 @@ class ORSwapConfirmationVMTest {
 -        router: FakeNavigationRouter = FakeNavigationRouter(),
 +        router: co.electriccoin.zcash.ui.NavigationRouter = FakeNavigationRouter(),
 +        metadata: MetadataRepository = trackingStorage(true),
@@ -156350,7 +156414,8 @@ index 5d715d6d1..a4e149cca 100644
 +        elapsed: () -> Long = { 0L },
 +        walletWriteAccess: WalletWriteAccess = WalletWriteAccess(),
 +        sourceEntryId: String? = null,
-@@ -117,12 +421 @@ class ORSwapConfirmationVMTest {
++        cancelSwapQuote: CancelSwapQuoteUseCase = mockk(relaxed = true),
+@@ -117,12 +431 @@ class ORSwapConfirmationVMTest {
 -        val quote =
 -            FakeSwapQuote(
 -                originAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
@@ -156364,25 +156429,28 @@ index 5d715d6d1..a4e149cca 100644
 -                refundAddress = "bc1refund"
 -            )
 +        if (quotes.value == null) quotes.value = SwapQuoteData.Success(depositQuote(deadline))
-@@ -131 +424,5 @@ class ORSwapConfirmationVMTest {
+@@ -131 +434,5 @@ class ORSwapConfirmationVMTest {
 -                every { this@mockk.quote } returns MutableStateFlow(SwapQuoteData.Success(quote))
 +                every { this@mockk.quote } returns quotes
 +                every { clearIfCurrent(any()) } answers {
 +                    val expected = firstArg<SwapQuoteData.Success>()
 +                    quotes.value === expected && quotes.compareAndSet(expected, null)
 +                }
-@@ -139 +436 @@ class ORSwapConfirmationVMTest {
+@@ -136 +443 @@ class ORSwapConfirmationVMTest {
+-                cancelSwapQuote = mockk<CancelSwapQuoteUseCase>(relaxed = true),
++                cancelSwapQuote = cancelSwapQuote,
+@@ -139 +446 @@ class ORSwapConfirmationVMTest {
 -                saveORSwap = mockk<SaveORSwapUseCase>(relaxed = true),
 +                saveORSwap = SaveORSwapUseCase(swapRepository, metadata, router, walletWriteAccess),
-@@ -141 +438,3 @@ class ORSwapConfirmationVMTest {
+@@ -141 +448,3 @@ class ORSwapConfirmationVMTest {
 -            )
 +                appAccessSession = access,
 +                sourceEntryId = sourceEntryId,
 +            ).also { it.clock = clock; it.elapsedRealtime = elapsed }
-@@ -143 +442 @@ class ORSwapConfirmationVMTest {
+@@ -143 +452 @@ class ORSwapConfirmationVMTest {
 -        advanceUntilIdle()
 +        runCurrent()
-@@ -145,0 +445,25 @@ class ORSwapConfirmationVMTest {
+@@ -145,0 +455,25 @@ class ORSwapConfirmationVMTest {
 +
 +    private enum class StageChange { CLEAR, REPLACE, EXPIRE, RELOCK, RETURN, NONE }
 +
@@ -156713,7 +156781,7 @@ index 881e28b09..801a0a941 100644
 @@ -79,0 +83 @@ class SwapQuoteVMGiftCardLinkTest {
 +            independentPrices = mockk(relaxed = true),
 diff --git a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
-index 38427672d..499dfc798 100644
+index 38427672d..bca5cb9b4 100644
 --- a/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 +++ b/ui-lib/src/test/java/co/electriccoin/zcash/ui/screen/swap/quote/SwapQuoteVMMapperTest.kt
 @@ -2,0 +3,26 @@ package co.electriccoin.zcash.ui.screen.swap.quote
@@ -156782,7 +156850,7 @@ index 38427672d..499dfc798 100644
 -@Config(sdk = [34])
 +@Config(sdk = [34], qualifiers = "w411dp-h891dp")
 +@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@@ -32,0 +87,206 @@ class SwapQuoteVMMapperTest {
+@@ -32,0 +87,229 @@ class SwapQuoteVMMapperTest {
 +    @Test
 +    fun ordinaryMarketComparisonUsesOneRowWithDirectionalValueAndSourceHelp() {
 +        val cases = mapOf(
@@ -156928,6 +156996,29 @@ index 38427672d..499dfc798 100644
 +    }
 +
 +    @Test
++    fun anExpiredSwapOrPaymentReviewOnlyReturnsToItsForm() {
++        listOf(SwapMode.EXACT_INPUT, SwapMode.EXACT_OUTPUT).forEach { mode ->
++            val quote = FakeSwapQuote(
++                originAsset = SwapAssetTestFixture.zecAsset(),
++                destinationAsset = destinationAsset,
++                mode = mode,
++            )
++            var returns = 0
++            val state = mapper.createState(
++                SwapQuoteInternalState(null, quote, zashi()),
++                onBack = { returns++ },
++                onSubmitQuoteClick = { error("Expired quote must not submit") },
++                onNavigateToOnRampSwap = { error("Expired quote must not open funding") },
++                canFund = { false },
++            )
++            assertEquals(co.electriccoin.zcash.ui.design.R.string.general_back, state.primaryButton.text.resourceId())
++            assertEquals(R.string.private_wallet_quote_expired, state.infoText?.resourceId())
++            state.primaryButton.onClick()
++            assertEquals(1, returns)
++        }
++    }
++
++    @Test
 +    fun exactOutputDisplaysActualIncludedAllowance() {
 +        val quote = FakeSwapQuote(
 +            destinationAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
@@ -156989,7 +157080,7 @@ index 38427672d..499dfc798 100644
 +    @get:Rule
 +    val composeTestRule = createComposeRule()
 +
-@@ -68,0 +329,124 @@ class SwapQuoteVMMapperTest {
+@@ -68,0 +352,124 @@ class SwapQuoteVMMapperTest {
 +    @Test
 +    fun incomingQuoteDoesNotInventAWalletTransactionFee() {
 +        val items = createItems(zashi(), SwapAssetTestFixture.zecAsset())
