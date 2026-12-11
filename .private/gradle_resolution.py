@@ -1,4 +1,4 @@
-"""Recover one known checksum-pinned Kotlin configuration failure in the same job."""
+"""Retry known checksum-pinned Kotlin configuration failures within the same job."""
 import hashlib
 import os
 from http.client import HTTPException
@@ -19,7 +19,11 @@ HTTP_FAILURE_STATUS = re.compile(
     r"[ \t>]*Received status code (\d{3}) from server:[^\r\n]*$", re.M)
 KOTLIN_METADATA_URL = re.compile(
     re.escape(CENTRAL) + r'org/jetbrains/kotlin/([\w.-]+)/(\d+\.\d+\.\d+)/\1-\2\.(?:pom|module)')
+UI_BRIDGE_KOTLIN_PLUGIN_POM = CENTRAL + (
+    'org/jetbrains/kotlin/kotlin-gradle-plugin/2.2.10/kotlin-gradle-plugin-2.2.10.pom'
+)
 RATE_LIMIT_BACKOFF_SECONDS = 30
+MAX_RATE_LIMIT_RETRIES = 3
 CONFIGURATION_429_LINE = re.compile(
     r"A problem occurred configuring (?:root )?project '[^']+'\."
     r"|Could not resolve all artifacts for configuration ':?classpath'\."
@@ -117,11 +121,27 @@ def recoverable(log, metadata):
     return {coordinate: pins[coordinate] for coordinate in sorted(missing)}
 
 
-def rate_limited_before_tasks(log, metadata):
+def is_ui_bridge_command(command):
+    if not command:
+        return False
+    executable, *arguments = command
+    if executable == './gradlew' and arguments == [
+        '-p', '.private/ui-bridge', '--no-daemon', '--no-watch-fs', 'assembleDebug',
+    ]:
+        return True
+    return (
+        executable in {str(ROOT / 'gradlew'), str(ROOT / 'gradlew.bat')}
+        and arguments[:-1] == ['-p', str(ROOT / '.private/ui-bridge'), '--no-daemon', '--no-watch-fs',
+                               '--dependency-verification', 'strict']
+        and arguments[-1:] in (['assembleDebug'], ['help'])
+    )
+
+
+def rate_limited_before_tasks(log, metadata, *, command=None):
     log = re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]', '', log).replace('\r\n', '\n')
     heading = '* What went wrong:\n'
     if log.count(heading) != 1:
-        return False
+        return None
     failure, separator, _ = log.split(heading, 1)[1].partition('\n* Try:\n')
     # Gradle's --profile advisory can be interleaved with the failure paragraph.
     profile_advisory = 'A fine-grained performance profile is available: use the --scan option.'
@@ -134,31 +154,39 @@ def rate_limited_before_tasks(log, metadata):
             or re.search(r'(?im)^> Task |Execution failed for task|Dependency verification failed|'
                          r'checksum|signature verification|lock state|lockfile|compilation error|'
                          r'timed out|Connection refused|SSL.*Exception', log)):
-        return False
+        return None
     failures = HTTP_FAILURE_STATUS.findall(failure)
     if not 1 <= len(failures) <= 8 or len(failures) != len(HTTP_REQUEST_FAILURE.findall(log)):
-        return False
+        return None
     lines = failure.splitlines()
     for index, raw_line in enumerate(lines):
         line = raw_line.strip(' \t>')
         if not line or CONFIGURATION_429_LINE.fullmatch(line):
             continue
         if not DEPENDENCY_WRAPPER.fullmatch(line) or not is_disabled_repository_wrapper(lines, index):
-            return False
+            return None
     resource_urls = set(re.findall(r"Could not get resource '([^']+)'\.", failure))
     if not resource_urls.issubset(url for url, _ in failures):
-        return False
+        return None
     pins = pinned_metadata(metadata)
     limited = set()
     for url, status in failures:
         match = KOTLIN_METADATA_URL.fullmatch(url)
         if status != '429' or match is None:
-            return False
+            return None
         coordinate = ('org.jetbrains.kotlin', *match.groups())
-        if coordinate not in pins:
-            return False
+        # The retained bridge caller predates the canonical pin for this coordinate.
+        # Admit only the observed POM 429 and let the unchanged Gradle command resolve it.
+        if coordinate not in pins and not (
+            url == UI_BRIDGE_KOTLIN_PLUGIN_POM
+            and summaries[0] == "A problem occurred configuring root project 'UiBridge'."
+            and is_ui_bridge_command(command)
+        ):
+            return None
         limited.add(coordinate)
-    return len(limited) == 1
+    if len(limited) == 1:
+        return limited.pop()
+    return None
 
 
 def verify_metadata(coordinate, pin, timeout):
@@ -189,16 +217,30 @@ def run_with_recovery(command, *, metadata=ROOT / 'gradle/verification-metadata.
     if code == 0 or any(value in command for value in ('--refresh-dependencies', '--offline',
                                                      '--write-locks', '--write-verification-metadata')):
         return code
+    retried = set()
+    for _ in range(MAX_RATE_LIMIT_RETRIES):
+        try:
+            coordinate = rate_limited_before_tasks(log, metadata, command=command)
+        except (OSError, ET.ParseError):
+            return code
+        if coordinate is None:
+            break
+        if coordinate in retried:
+            return code
+        retried.add(coordinate)
+        print(f"Maven Central returned HTTP 429 for Kotlin metadata at {':'.join(coordinate)} before tasks. "
+              f"Retrying the same Gradle command after {RATE_LIMIT_BACKOFF_SECONDS}s "
+              f"({len(retried)}/{MAX_RATE_LIMIT_RETRIES}).", flush=True)
+        sleep(RATE_LIMIT_BACKOFF_SECONDS)
+        code, log = runner(command)
+        if code == 0:
+            return code
+    if retried or rate_limit_only:
+        return code
     try:
-        rate_limited = rate_limited_before_tasks(log, metadata)
-        missing = {} if rate_limit_only else recoverable(log, metadata)
+        missing = recoverable(log, metadata)
     except (OSError, ET.ParseError):
         return code
-    if rate_limited:
-        print('Maven Central rate-limited a pinned Kotlin coordinate before tasks; retrying this command once.',
-              flush=True)
-        sleep(RATE_LIMIT_BACKOFF_SECONDS)
-        return runner(command)[0]
     deadline = time.monotonic() + 30
     for coordinate, hashes in missing.items():
         remaining = deadline - time.monotonic()
