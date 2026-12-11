@@ -74,6 +74,21 @@ STATUS_DECODE_TRACE = (
     b'    value=json.loads(raw)',
     b'json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)',
 )
+# This exact publisher stopped in the bounded work solver before creating the claim ledger.
+FAUCET_WORK_INCIDENT = (
+    '9d6c02da12652aacc89ef22ca4c2dcfb51e659ff',
+    '48813943575', '48813943575', 150100174897,
+    '0a23d03622c35bca0fb7a79474e9c2a6881d0d1b',
+)
+FAUCET_WORK_TRACE = (
+    b'CORE_STAGE recipient passed',
+    b'CORE_STAGE sender passed',
+    b'Hosted lifecycle failed at funding_setup, claim state no-POST',
+    b'  File "/home/runner/work/zec-private/zec-private/.private/core_faucet.py", line 233, in claim',
+    b'    proof=solve_work(challenge)',
+    b'  File "/home/runner/work/zec-private/zec-private/.private/core_faucet.py", line 99, in solve_work',
+    b'RuntimeError: Bounded faucet work did not complete; no claim',
+)
 RERUN_PRODUCERS = {
     'production_id': ('validated-unsigned-apk', 'build / unsigned'),
     'core_id': ('core-testnet-candidate', 'build / testnet_apk / testnet'),
@@ -486,10 +501,12 @@ def proved_no_post(log, *, incident=None):
         return recipient not in lines and sender not in lines
     if stage == b'preclaim_readiness, claim state no-POST':
         return sender in lines
-    if incident == STATUS_DECODE_INCIDENT and all(lines.count(marker) == 1 for marker in STATUS_DECODE_TRACE):
-        positions = [lines.index(marker) for marker in STATUS_DECODE_TRACE]
-        if positions == sorted(positions):
-            return True
+    for retained_incident, trace in ((STATUS_DECODE_INCIDENT, STATUS_DECODE_TRACE),
+                                      (FAUCET_WORK_INCIDENT, FAUCET_WORK_TRACE)):
+        if incident == retained_incident and all(lines.count(marker) == 1 for marker in trace):
+            positions = [lines.index(marker) for marker in trace]
+            if positions == sorted(positions):
+                return True
     return (stage == b'funding_setup, claim state no-POST'
             and all(lines.count(marker) == 1 for marker in (recipient, sender, DAILY_CAP_REFUSAL))
             and lines.index(recipient) < lines.index(sender) < lines.index(prefix + stage)

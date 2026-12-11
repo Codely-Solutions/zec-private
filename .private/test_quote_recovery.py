@@ -12,7 +12,8 @@ import hosted_release
 from hosted_core import network_startup_diagnostics
 from hosted_quote_probe import BRIDGE_ARTIFACT, retained_bridge, stage_bridge, stage_quote_apk
 from quote_recovery import (
-    ARTIFACTS, DAILY_CAP_REFUSAL, OPERATOR_ID, REPOSITORY, RERUN_PRODUCERS, STATUS_DECODE_INCIDENT,
+    ARTIFACTS, DAILY_CAP_REFUSAL, FAUCET_WORK_INCIDENT, FAUCET_WORK_TRACE, OPERATOR_ID,
+    REPOSITORY, RERUN_PRODUCERS, STATUS_DECODE_INCIDENT,
     STATUS_DECODE_TRACE, WORKFLOW, proved_no_post, require_transient_quote_failure, resolve, resolve_quotes,
     same_controller_retry, unused_reservation, verify_delta,
 )
@@ -46,6 +47,26 @@ class QuoteRecoveryTests(unittest.TestCase):
                       tuple(line.replace(b'in status_readiness', b'in post_claim') for line in STATUS_DECODE_TRACE)):
             with self.subTest(trace=trace):
                 self.assertFalse(proved_no_post(log(trace), incident=incident))
+
+    def test_faucet_work_failure_requires_the_exact_unused_claim_incident(self):
+        def log(trace):
+            return b'\r\n'.join(b'2026-12-11T16:00:22.9641821Z ' + line for line in trace)
+
+        incident = FAUCET_WORK_INCIDENT
+        trace = FAUCET_WORK_TRACE
+        self.assertTrue(proved_no_post(log(trace), incident=incident))
+        self.assertFalse(proved_no_post(log(trace)))
+        for index, value in enumerate(('other-source', '9', '9', 1, 'other-controller')):
+            with self.subTest(index=index):
+                self.assertFalse(proved_no_post(log(trace),
+                                                incident=incident[:index] + (value,) + incident[index + 1:]))
+        for altered in (trace[:-1], tuple(reversed(trace)), trace + (trace[-1],),
+                        trace + (b'CORE_STAGE fund passed',),
+                        trace + (b'Hosted lifecycle failed at fund, claim state uncertain',),
+                        tuple(line.replace(b'claim state no-POST', b'claim state request-starting') for line in trace),
+                        tuple(line.replace(b'in solve_work', b'in post_claim') for line in trace)):
+            with self.subTest(altered=altered):
+                self.assertFalse(proved_no_post(log(altered), incident=incident))
 
     def test_quote_route_uses_saved_tor_settings_and_leaves_opposite_unsaved(self):
         for initial, requested in ((False, False), (False, True), (True, False), (True, True)):
