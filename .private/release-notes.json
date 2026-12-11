@@ -149,5 +149,16 @@
   "v3.19.0-private.45": [
     "Show wallet recovery when the saved Tor setting cannot be read. Retry the setting or unlock to use Reset, with the existing options to keep encrypted contacts and wallet information.",
     "Wait for a readable Tor setting before starting the wallet connection or opening the SDK for a new scheduled migration check."
+  ],
+  "v3.19.0-private.46": [
+    "Keep Orchard migration pending and retryable when wallet records are temporarily unreadable.",
+    "Keep Back and Rescan on the correct screen after an external QR warning.",
+    "Open the selected saved contact for editing. Older links offer Back when the contact is missing or ambiguous.",
+    "Copy the amount or address only from the current incoming swap quote.",
+    "Save backup reminder consent and timing together and show when the save needs a retry.",
+    "Keep Receive actions tied to the displayed account and address. Back can also close an address QR while it loads.",
+    "Keep contact saves tied to the screen that started them and prevent a delayed save from closing a different screen.",
+    "Validate explicit ZEC contacts with the wallet, keep their network on rename, and reject equivalent Sui duplicates.",
+    "Preserve the fiat amount when Request loses its rate and offer a fresh ZEC draft. When conversion is available, the shown ZEC amount matches the QR."
   ]
 }

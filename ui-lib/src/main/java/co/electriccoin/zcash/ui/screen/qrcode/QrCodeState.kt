@@ -13,7 +13,6 @@ sealed class QrCodeState {
         val walletAddress: WalletAddress,
         val onAddressCopy: (String) -> Unit,
         val onQrCodeShare: (String) -> Unit,
-        val onBack: () -> Unit,
     ) : QrCodeState() {
         fun toQrState(
             contentDescription: StringResource? = null,

@@ -52,14 +52,13 @@ class GetOrchardMigrationSdkUseCase(
         checkNotNull(buildFor(getSelectedWalletAccount())) { "Wallet transport is not ready" }
 
     /**
-     * Like [invoke], but distinguishes WHY the SDK is unavailable so self-rechaining workers can
-     * tell a boot race (retry) from a deleted wallet / disconnected account (kill the chain —
-     * a worker retrying forever for an account that no longer exists is a zombie).
+     * Workers retry until the wallet and accounts load. A hydrated account list can confirm that
+     * the migration owner is gone. Explicit wallet reset cancels all wallet work.
      */
     suspend fun lookup(accountKeyId: String): MigrationSdkLookup {
         val generation = persistableWalletProvider.readGeneration.value
         val wallet = persistableWalletProvider.getPersistableWallet()
-            ?: return MigrationSdkLookup.Gone // the wallet itself was deleted
+            ?: return MigrationSdkLookup.NotReady
         if (!transportGate.isVerified(generation)) return MigrationSdkLookup.NotReady
         val accounts = accountDataSource.allAccounts.value
         if (accounts.isNullOrEmpty()) return MigrationSdkLookup.NotReady // boot race — accounts not loaded yet
@@ -130,7 +129,7 @@ sealed interface MigrationSdkLookup {
         val sdk: OrchardMigrationSdk
     ) : MigrationSdkLookup
 
-    /** The wallet or this account no longer exists — migration work must cancel itself. */
+    /** The loaded wallet account list no longer includes the migration owner. */
     data object Gone : MigrationSdkLookup
 
     /** Persistence/SDK not reachable yet (typically right after an app update/reboot) — retry. */

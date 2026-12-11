@@ -2,6 +2,7 @@ package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.model.SwapBlockchain
+import co.electriccoin.zcash.ui.common.model.navigationIdentity
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.design.util.imageRes
@@ -38,6 +39,16 @@ class GetABContactByIdUseCaseTest {
         runTest {
             assertEquals(null, useCase(address = "other-address", chain = "doge"))
         }
+
+    @Test
+    fun exactIdentityDistinguishesRowsWithTheSameRecipient() = runTest {
+        val second = doge.copy(contact = doge.contact.copy(name = "Second"))
+        every { addressBookRepository.contacts } returns flowOf(listOf(doge, second))
+        assertEquals(second, useCase(second.contact.navigationIdentity))
+        assertEquals(doge, useCase(doge.contact.navigationIdentity))
+        assertEquals(null, useCase(address = doge.address, chain = doge.contact.chain))
+        assertEquals(null, useCase(doge.contact.copy(name = "Missing").navigationIdentity))
+    }
 
     private fun contact(name: String, address: String, chain: String?): EnhancedABContact =
         EnhancedABContact(

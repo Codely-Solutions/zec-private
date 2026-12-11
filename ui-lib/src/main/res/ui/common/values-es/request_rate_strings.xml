@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="request_start_new_zec_amount">Introduce un nuevo importe en ZEC</string>
+    <string name="request_fiat_rate_unavailable">Tipo de cambio no disponible</string>
+    <string name="request_fiat_below_minimum">Introduce un importe equivalente al menos a 0,00005 ZEC.</string>
+</resources>

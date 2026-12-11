@@ -3,6 +3,7 @@ package co.electriccoin.zcash.ui.screen.request.viewmodel
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
@@ -24,6 +25,7 @@ import co.electriccoin.zcash.ui.screen.qrcode.ext.fromReceiveAddressType
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.screen.request.ext.toBigDecimalLocalized
 import co.electriccoin.zcash.ui.screen.request.model.AmountState
+import co.electriccoin.zcash.ui.screen.request.model.MAX_ZCASH_SUPPLY
 import co.electriccoin.zcash.ui.screen.request.model.MemoState
 import co.electriccoin.zcash.ui.screen.request.model.OnAmount
 import co.electriccoin.zcash.ui.screen.request.model.QrCodeState
@@ -31,6 +33,7 @@ import co.electriccoin.zcash.ui.screen.request.model.Request
 import co.electriccoin.zcash.ui.screen.request.model.RequestCurrency
 import co.electriccoin.zcash.ui.screen.request.model.RequestStage
 import co.electriccoin.zcash.ui.screen.request.model.RequestState
+import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,12 +44,14 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.MathContext
 import java.text.DecimalFormatSymbols
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.minutes
 
 @Suppress("TooManyFunctions")
 class RequestVM(
     private val addressTypeOrdinal: Int,
     private val application: Application,
-    exchangeRateRepository: ExchangeRateRepository,
+    private val exchangeRateRepository: ExchangeRateRepository,
     getZcashCurrency: GetZcashCurrencyProvider,
     zip321BuildUriUseCase: Zip321BuildUriUseCase,
     observeSelectedWalletAccount: ObserveSelectedWalletAccountUseCase,
@@ -55,7 +60,6 @@ class RequestVM(
     private val observeAccountIcon: ObserveAccountIconUseCase,
 ) : ViewModel() {
     companion object {
-        private const val MAX_ZCASH_SUPPLY = 21_000_000
         private const val DEFAULT_MEMO = ""
         private const val DEFAULT_URI = ""
     }
@@ -101,14 +105,23 @@ class RequestVM(
 
             when (currentStage) {
                 RequestStage.AMOUNT -> {
+                    val entered = request.amountState
+                    val conversion = requestRate(exchangeRateUsd, entered)
                     RequestState.Amount(
                         request = request,
-                        exchangeRateState = exchangeRateUsd,
+                        exchangeRateState = displayRate(exchangeRateUsd, entered, conversion),
                         zcashCurrency = getZcashCurrency(),
-                        onAmount = { onAmount(resolveExchangeRateValue(exchangeRateUsd), it) },
-                        onSwitch = { onSwitch(resolveExchangeRateValue(exchangeRateUsd), it) },
+                        onAmount = { onAmount(requestRate(exchangeRateRepository.state.value, entered), it) },
+                        onSwitch = { currency ->
+                            val latest = requestRate(exchangeRateRepository.state.value, entered)
+                            if (ownsAmount(entered) && latest == conversion) {
+                                onSwitch(conversion, currency)
+                            }
+                        },
                         onBack = { onBack() },
-                    ) { onNextClick(walletAddress, zip321BuildUriUseCase, exchangeRateUsd) }
+                        canContinue = entered.validZecAmount(conversion) != null,
+                        onStartZecAmount = unavailableRateAction(entered, conversion),
+                    ) { onNextClick(walletAddress, zip321BuildUriUseCase, entered, conversion) }
                 }
 
                 RequestStage.MEMO -> {
@@ -170,44 +183,58 @@ class RequestVM(
     private fun onNextClick(
         walletAddress: WalletAddress,
         zip321BuildUriUseCase: Zip321BuildUriUseCase,
-        exchangeRateUsd: ExchangeRateState
+        entered: AmountState,
+        displayedConversion: FiatCurrencyConversion?,
     ) {
+        val conversion = requestRate(exchangeRateRepository.state.value, entered)
+        val matchesRate = entered.currency == RequestCurrency.ZEC || conversion == displayedConversion
+        val zec = entered.validZecAmount(conversion)?.takeIf { matchesRate && ownsAmount(entered) } ?: return
+        val formatted = if (entered.currency == RequestCurrency.ZEC) entered.amount else {
+            zec.formatRequestZec(application)
+        }
         when (walletAddress) {
-            is WalletAddress.Transparent -> {
-                onAmountAndMemoDone(
-                    walletAddress.address,
-                    zip321BuildUriUseCase,
-                    resolveExchangeRateValue(exchangeRateUsd)
-                )
-            }
-
-            is WalletAddress.Unified, is WalletAddress.Sapling -> {
-                onAmountDone(resolveExchangeRateValue(exchangeRateUsd))
-            }
-
-            else -> {
-                error("Unexpected address type")
-            }
+            is WalletAddress.Transparent -> onAmountAndMemoDone(walletAddress.address, zip321BuildUriUseCase, formatted)
+            is WalletAddress.Unified, is WalletAddress.Sapling -> onAmountDone(formatted)
+            else -> error("Unexpected address type")
         }
     }
 
-    private fun resolveExchangeRateValue(exchangeRateUsd: ExchangeRateState): FiatCurrencyConversion? =
-        when (exchangeRateUsd) {
-            is ExchangeRateState.Data -> {
-                if (exchangeRateUsd.currencyConversion == null) {
-                    Twig.warn { "Currency conversion is currently not available" }
-                    null
-                } else {
-                    exchangeRateUsd.currencyConversion
-                }
-            }
+    private fun ownsAmount(entered: AmountState) =
+        stage.value == RequestStage.AMOUNT && request.value.amountState === entered
 
-            else -> {
-                // Should not happen as the conversion rate related use cases should not be available
-                Twig.error { "Unexpected screen state" }
-                null
+    private fun requestRate(state: ExchangeRateState, entered: AmountState): FiatCurrencyConversion? {
+        val rate = state as? ExchangeRateState.Data ?: return null
+        val currency = if (entered.currency == RequestCurrency.FIAT) entered.fiatCurrency else rate.expectedCurrency
+        return rate.currencyConversion?.takeIf {
+            currency == rate.expectedCurrency && it.fiatCurrency == currency && it.priceOfZec.isFinite() &&
+                it.priceOfZec > 0 && !rate.isStale && Clock.System.now() - it.timestamp < REQUEST_RATE_MAX_AGE
+        }
+    }
+
+    private fun displayRate(
+        state: ExchangeRateState,
+        entered: AmountState,
+        conversion: FiatCurrencyConversion?,
+    ): ExchangeRateState {
+        val rate = state as? ExchangeRateState.Data
+        if (entered.currency == RequestCurrency.ZEC) return rate?.copy(currencyConversion = conversion) ?: state
+        val fiat = entered.fiatCurrency ?: FiatCurrency.USD
+        return rate?.copy(currencyConversion = conversion, expectedCurrency = fiat) ?: ExchangeRateState.Data(
+            isLoading = false,
+            isRefreshEnabled = false,
+            expectedCurrency = fiat,
+            onRefresh = {},
+        )
+    }
+
+    private fun unavailableRateAction(entered: AmountState, conversion: FiatCurrencyConversion?): (() -> Unit)? {
+        if (entered.currency != RequestCurrency.FIAT || conversion != null) return null
+        return {
+            if (ownsAmount(entered) && requestRate(exchangeRateRepository.state.value, entered) == null) {
+                request.update { it.copy(amountState = AmountState(defaultAmount, RequestCurrency.ZEC, null)) }
             }
         }
+    }
 
     private fun onAmount(conversion: FiatCurrencyConversion?, onAmount: OnAmount) {
         request.update {
@@ -229,11 +256,7 @@ class RequestVM(
                     is OnAmount.Delete -> {
                         if (it.amountState.amount.length == 1) {
                             // Deleting up to the last character
-                            AmountState(
-                                amount = defaultAmount,
-                                currency = it.amountState.currency,
-                                isValid = null
-                            )
+                            it.amountState.copy(amount = defaultAmount, isValid = null)
                         } else {
                             validateAmountState(
                                 conversion,
@@ -273,31 +296,23 @@ class RequestVM(
         conversion: FiatCurrencyConversion?,
         resultAmount: String,
     ): AmountState {
+        val current = request.value.amountState
         val newAmount =
             if (resultAmount.contains(defaultAmountValidationRegex)) {
-                AmountState(
+                current.copy(
                     // Check for the max decimals in the default (i.e. 0.000) number, too
                     amount =
                         if (!resultAmount.contains(allowedNumberFormatValidationRegex)) {
-                            request.value.amountState.amount
+                            current.amount
                         } else {
                             resultAmount
                         },
-                    currency = request.value.amountState.currency,
-                    isValid = null
+                    isValid = null,
                 )
             } else if (!resultAmount.contains(allowedNumberFormatValidationRegex)) {
-                AmountState(
-                    amount = request.value.amountState.amount,
-                    currency = request.value.amountState.currency,
-                    isValid = true
-                )
+                current.copy(isValid = true)
             } else {
-                AmountState(
-                    amount = resultAmount,
-                    currency = request.value.amountState.currency,
-                    isValid = true
-                )
+                current.copy(amount = resultAmount, isValid = true)
             }
 
         // Check for max Zcash supply
@@ -311,7 +326,7 @@ class RequestVM(
                         currentValue
                     }
                 if (zecValue > MAX_ZCASH_SUPPLY.toBigDecimal()) {
-                    newAmount.copy(amount = request.value.amountState.amount)
+                    newAmount.copy(amount = current.amount)
                 } else {
                     newAmount
                 }
@@ -339,29 +354,8 @@ class RequestVM(
 
     private fun onClose() = navigationRouter.back()
 
-    private fun onAmountDone(conversion: FiatCurrencyConversion?) {
-        request.update {
-            val memoAmount =
-                when (it.amountState.currency) {
-                    RequestCurrency.FIAT -> {
-                        if (conversion != null) {
-                            it.amountState.toZecStringFloored(
-                                conversion,
-                                application
-                            )
-                        } else {
-                            Twig.error { "Unexpected screen state" }
-                            it.amountState.amount
-                        }
-                    }
-
-                    RequestCurrency.ZEC -> {
-                        it.amountState.amount
-                    }
-                }
-
-            it.copy(memoState = MemoState.new(DEFAULT_MEMO, memoAmount))
-        }
+    private fun onAmountDone(zecAmount: String) {
+        request.update { it.copy(memoState = MemoState.new(DEFAULT_MEMO, zecAmount)) }
         stage.update { RequestStage.MEMO }
     }
 
@@ -388,27 +382,9 @@ class RequestVM(
     private fun onAmountAndMemoDone(
         address: String,
         zip321BuildUriUseCase: Zip321BuildUriUseCase,
-        conversion: FiatCurrencyConversion?
+        qrCodeAmount: String,
     ) {
         request.update {
-            val qrCodeAmount =
-                when (it.amountState.currency) {
-                    RequestCurrency.FIAT -> {
-                        if (conversion != null) {
-                            it.amountState.toZecStringFloored(
-                                conversion,
-                                application
-                            )
-                        } else {
-                            Twig.error { "Unexpected screen state" }
-                            it.amountState.amount
-                        }
-                    }
-
-                    RequestCurrency.ZEC -> {
-                        it.amountState.amount
-                    }
-                }
             it.copy(
                 qrCodeState =
                     QrCodeState(
@@ -431,8 +407,8 @@ class RequestVM(
     private fun onSwitch(
         conversion: FiatCurrencyConversion?,
         onSwitchTo: RequestCurrency
-    ) = viewModelScope.launch {
-        if (conversion == null) return@launch
+    ) {
+        if (conversion == null || request.value.amountState.currency == onSwitchTo) return
 
         request.update {
             val newAmount =
@@ -455,9 +431,13 @@ class RequestVM(
             it.copy(
                 amountState =
                     if (newAmount.contains(defaultAmountValidationRegex)) {
-                        it.amountState.copy(amount = defaultAmount, currency = onSwitchTo)
+                        AmountState(defaultAmount, onSwitchTo, null, conversion.fiatCurrency)
                     } else {
-                        it.amountState.copy(amount = newAmount, currency = onSwitchTo)
+                        it.amountState.copy(
+                            amount = newAmount,
+                            currency = onSwitchTo,
+                            fiatCurrency = conversion.fiatCurrency,
+                        )
                     }
             )
         }
@@ -484,5 +464,7 @@ class RequestVM(
         }
     }
 }
+
+private val REQUEST_RATE_MAX_AGE = 15.minutes
 
 private const val TEMP_FILE_NAME_PREFIX = "zip_321_request_qr_" // NON-NLS

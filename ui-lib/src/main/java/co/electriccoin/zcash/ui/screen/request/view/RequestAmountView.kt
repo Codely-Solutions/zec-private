@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,7 @@ import co.electriccoin.zcash.ui.screen.request.model.AmountState
 import co.electriccoin.zcash.ui.screen.request.model.OnAmount
 import co.electriccoin.zcash.ui.screen.request.model.RequestCurrency
 import co.electriccoin.zcash.ui.screen.request.model.RequestState
+import co.electriccoin.zcash.ui.screen.request.model.formatRequestZec
 import java.text.DecimalFormatSymbols
 
 @Composable
@@ -60,7 +62,8 @@ internal fun RequestAmountView(
     ) {
         Spacer(Modifier.height(ZcashTheme.dimens.spacingDefault))
 
-        InvalidAmountView(state.request.amountState)
+        val conversion = (state.exchangeRateState as? ExchangeRateState.Data)?.currencyConversion
+        InvalidAmountView(state.request.amountState, state.request.amountState.isBelowMinimum(conversion))
 
         Spacer(modifier = Modifier.height(ZcashTheme.dimens.spacingDefault))
 
@@ -86,6 +89,12 @@ internal fun RequestAmountView(
                     state = state,
                     modifier = Modifier.padding(horizontal = ZcashTheme.dimens.screenHorizontalSpacingRegular)
                 )
+            }
+        }
+
+        state.onStartZecAmount?.let { startZecAmount ->
+            TextButton(onClick = startZecAmount) {
+                Text(stringResource(R.string.request_start_new_zec_amount))
             }
         }
 
@@ -119,13 +128,7 @@ private fun RequestAmountWithMainFiatView(
                 }
                 append("\u2009") // Add an extra thin space between the texts
                 withStyle(style = SpanStyle(color = ZashiColors.Text.textPrimary)) {
-                    append(
-                        if (state.exchangeRateState.currencyConversion != null) {
-                            state.request.amountState.amount
-                        } else {
-                            stringResource(id = R.string.request_amount_empty)
-                        }
-                    )
+                    append(state.request.amountState.amount)
                 }
             }
 
@@ -139,22 +142,24 @@ private fun RequestAmountWithMainFiatView(
 
         Spacer(modifier = Modifier.height(12.dp))
 
+        val conversion = state.exchangeRateState.currencyConversion
+        if (conversion == null) {
+            Text(
+                text = stringResource(R.string.request_fiat_rate_unavailable),
+                style = ZashiTypography.textMd,
+                color = ZashiColors.Text.textTertiary,
+            )
+            return@Column
+        }
+
         Row(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val zecText =
                 buildAnnotatedString {
                     withStyle(style = SpanStyle(color = ZashiColors.Text.textPrimary)) {
-                        append(
-                            if (state.exchangeRateState.currencyConversion != null) {
-                                state.request.amountState.toZecString(
-                                    state.exchangeRateState.currencyConversion,
-                                    context = context
-                                )
-                            } else {
-                                stringResource(id = R.string.request_amount_empty)
-                            }
-                        )
+                        val confirmedAmount = state.request.amountState.validZecAmount(conversion)
+                        append(confirmedAmount?.formatRequestZec(context) ?: "\u2014")
                     }
                     append(" ") // Add an extra space between the texts
                     withStyle(style = SpanStyle(color = ZashiColors.Text.textQuaternary)) {
@@ -416,6 +421,7 @@ private fun RequestAmountKeyboardIconButton(
 @Composable
 private fun InvalidAmountView(
     amountState: AmountState,
+    isBelowMinimum: Boolean,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -423,9 +429,10 @@ private fun InvalidAmountView(
         modifier =
             modifier
                 .fillMaxWidth()
-                .requiredHeight(48.dp)
+                .padding(horizontal = ZcashTheme.dimens.screenHorizontalSpacingRegular)
+                .heightIn(min = 48.dp)
     ) {
-        if (amountState.isValid == false) {
+        if (amountState.isValid == false || isBelowMinimum) {
             Image(
                 painter = painterResource(id = R.drawable.ic_alert_outline),
                 contentDescription = null
@@ -434,7 +441,13 @@ private fun InvalidAmountView(
             Spacer(modifier = Modifier.width(8.dp))
 
             Text(
-                text = stringResource(id = R.string.zecKeyboard_invalid),
+                text = stringResource(
+                    id = if (isBelowMinimum && amountState.currency == RequestCurrency.FIAT) {
+                        R.string.request_fiat_below_minimum
+                    } else {
+                        R.string.zecKeyboard_invalid
+                    },
+                ),
                 color = ZashiColors.Utility.WarningYellow.utilityOrange700,
                 style = ZashiTypography.textSm,
                 fontWeight = FontWeight.Medium,

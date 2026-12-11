@@ -89,14 +89,14 @@ class ORSwapConfirmationVM(
                     smallIcon = quote.originAsset.chainIcon,
                     amount = stringResByNumber(quote.amountInFormatted),
                     amountFiat = stringResByDynamicCurrencyNumber(quote.amountInUsd, FiatCurrency.USD.symbol),
-                    onAmountClick = { onAmountClick(quote.amountInFormatted, quote.depositAddress.address) },
+                    onAmountClick = { copyFundingValue(quote, quote.amountInFormatted.toPlainString()) },
                     qr = quote.depositAddress.address,
                     address = stringResByAddress(quote.depositAddress.address),
                     copyButton =
                         BigIconButtonState(
                             text = stringRes(co.electriccoin.zcash.ui.design.R.string.receive_copy),
                             icon = R.drawable.ic_copy,
-                            onClick = { onCopyAddressClick(quote.depositAddress.address) }
+                            onClick = { copyFundingValue(quote, quote.depositAddress.address) }
                         ),
                     shareButton =
                         BigIconButtonState(
@@ -158,12 +158,9 @@ class ORSwapConfirmationVM(
             it.depositAddress.address == depositAddress && Clock.System.now() < it.deadline
         } == true
 
-    private fun onAmountClick(amountInFormatted: BigDecimal, depositAddress: String) {
-        if (canFund(depositAddress)) copyToClipboard(amountInFormatted.toPlainString())
-    }
-
-    private fun onCopyAddressClick(depositAddress: String) {
-        if (canFund(depositAddress)) copyToClipboard(depositAddress)
+    private fun copyFundingValue(displayed: SwapQuote, value: String) {
+        val current = (swapRepository.quote.value as? SwapQuoteData.Success)?.quote
+        if (current === displayed && Clock.System.now() < displayed.deadline) copyToClipboard(value)
     }
 
     private fun onBack() {

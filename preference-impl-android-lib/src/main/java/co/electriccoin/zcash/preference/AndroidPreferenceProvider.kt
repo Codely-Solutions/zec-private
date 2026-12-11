@@ -90,6 +90,11 @@ class AndroidPreferenceProvider(
         commitWithRollback(values) { true }
     }
 
+    override suspend fun putStringsWithRollbackIfAllowed(
+        values: Map<PreferenceKey, String?>,
+        canCommit: () -> Boolean,
+    ): Boolean = commitWithRollback(values, canCommit)
+
     @SuppressLint("ApplySharedPref")
     private suspend fun commitWithRollback(values: Map<PreferenceKey, String?>, canCommit: () -> Boolean) =
         withContext(dispatcher) {

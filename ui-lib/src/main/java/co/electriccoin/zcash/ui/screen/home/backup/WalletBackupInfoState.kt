@@ -8,5 +8,6 @@ data class WalletBackupInfoState(
     override val onBack: () -> Unit,
     val checkboxState: CheckboxState?,
     val primaryButton: ButtonState,
-    val secondaryButton: ButtonState
+    val secondaryButton: ButtonState,
+    internal val consentToken: Long? = null,
 ) : ModalBottomSheetState

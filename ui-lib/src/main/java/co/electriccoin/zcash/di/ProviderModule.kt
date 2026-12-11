@@ -83,6 +83,7 @@ import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeCountStorage
 import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeCountStorageProviderImpl
 import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeTimestampStorageProvider
 import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeTimestampStorageProviderImpl
+import co.electriccoin.zcash.ui.common.provider.WalletBackupReminderStore
 import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProvider
 import co.electriccoin.zcash.ui.common.provider.WalletRestoringStateProviderImpl
 import org.koin.core.module.dsl.factoryOf
@@ -118,6 +119,7 @@ val providerModule =
             WalletBackupRemindMeCountStorageProvider::class
         singleOf(::WalletBackupRemindMeTimestampStorageProviderImpl) bind
             WalletBackupRemindMeTimestampStorageProvider::class
+        singleOf(::WalletBackupReminderStore)
         singleOf(::WalletBackupFlagStorageProviderImpl) bind WalletBackupFlagStorageProvider::class
         singleOf(::IsIronwoodAnnouncementShownStorageProviderImpl) bind
             IsIronwoodAnnouncementShownStorageProvider::class

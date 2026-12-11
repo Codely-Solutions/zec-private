@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.provider.WalletBackupConsentStorageProvider
 import co.electriccoin.zcash.ui.common.usecase.RemindWalletBackupLaterUseCase
 import co.electriccoin.zcash.ui.common.usecase.WalletBackupData
@@ -22,7 +24,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class WalletBackupInfoViewModel(
@@ -31,7 +32,8 @@ class WalletBackupInfoViewModel(
     private val navigationRouter: NavigationRouter,
     private val remindWalletBackupLater: RemindWalletBackupLaterUseCase,
 ) : ViewModel() {
-    private val isConsentChecked = MutableStateFlow(false)
+    private var consentSequence = 0L
+    private val checkedConsent = MutableStateFlow<Long?>(null)
 
     private val lockoutDuration =
         walletBackupMessageUseCase
@@ -48,20 +50,20 @@ class WalletBackupInfoViewModel(
     val state: StateFlow<WalletBackupInfoState?> =
         combine(
             lockoutDuration.filterNotNull(),
-            isConsentChecked,
+            checkedConsent,
             walletBackupConsentStorageProvider.observe().take(1)
-        ) { lockout, isConsentChecked, isConsentSaved ->
+        ) { lockout, consentToken, isConsentSaved ->
             WalletBackupInfoState(
                 onBack = ::onBack,
+                consentToken = consentToken,
                 secondaryButton =
                     ButtonState(
                         text = stringRes(R.string.general_remind_me_in, stringRes(lockout.res)),
-                        onClick = ::onRemindMeLaterClick,
-                        isEnabled = isConsentChecked || isConsentSaved
+                        isEnabled = consentToken != null || isConsentSaved
                     ),
                 checkboxState =
                     CheckboxState(
-                        isChecked = isConsentChecked,
+                        isChecked = consentToken != null,
                         onClick = ::onConsentClick,
                         title = stringRes(R.string.smartBanner_help_backup_acknowledge)
                     ).takeIf { !isConsentSaved },
@@ -77,11 +79,25 @@ class WalletBackupInfoViewModel(
             initialValue = null
         )
 
-    private fun onConsentClick() = isConsentChecked.update { !it }
+    private fun onConsentClick() {
+        checkedConsent.value = if (checkedConsent.value == null) ++consentSequence else null
+    }
 
     private fun onPrimaryClick() = navigationRouter.replace(WalletBackupDetail(true))
 
-    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = true) }
+    internal val backupGrant = remindWalletBackupLater.grant
+
+    internal fun postponeBackup(
+        entryId: String,
+        visit: ScreenVisit?,
+        grant: AppAccessSession.Grant?,
+        requiresConsent: Boolean,
+        consentToken: Long?,
+    ) = viewModelScope.launch {
+        remindWalletBackupLater(entryId, visit, grant, persistConsent = true) {
+            !requiresConsent || (consentToken != null && checkedConsent.value == consentToken)
+        }
+    }
 
     private fun onBack() = navigationRouter.back()
 }

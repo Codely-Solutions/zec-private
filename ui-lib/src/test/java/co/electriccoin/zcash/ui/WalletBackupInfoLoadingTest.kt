@@ -90,7 +90,12 @@ class WalletBackupInfoLoadingTest {
         val backup = mockk<WalletBackupMessageUseCase> { every { observe() } returns messages }
         val dependencies = module {
             viewModel {
-                WalletBackupInfoViewModel(backup, mockk { every { observe() } returns flowOf(false) }, mockk(), mockk())
+                WalletBackupInfoViewModel(
+                    backup,
+                    mockk { every { observe() } returns flowOf(false) },
+                    mockk(),
+                    mockk { every { grant } returns MutableStateFlow(null) },
+                )
             }
         }
         val context = koinApplication { modules(dependencies) }.also { testContext = it }

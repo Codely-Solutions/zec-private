@@ -9,20 +9,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import co.electriccoin.zcash.ui.design.util.tryRequestFocus
 import kotlinx.serialization.Serializable
 import org.koin.androidx.compose.koinViewModel
 import org.koin.core.parameter.parametersOf
 
 @Composable
-internal fun AddZashiABContactScreen(args: AddZashiABContactArgs) {
+internal fun AddZashiABContactScreen(args: AddZashiABContactArgs, entry: NavBackStackEntry) {
     val viewModel = koinViewModel<AddZashiABContactVM> { parametersOf(args) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     BackHandler(state != null) { state?.onBack?.invoke() }
     var hasBeenAutofocused by rememberSaveable { mutableStateOf(false) }
     state?.let {
+        val origin = rememberContactSaveOrigin(entry)
         ABContactView(
-            state = it,
+            state = it.bindSave(origin) { viewModel.onSaveButtonClick(origin) },
             onSideEffect = { nameFocusRequester, addressFocusRequester ->
                 if (!hasBeenAutofocused) {
                     if (args.address == null) {

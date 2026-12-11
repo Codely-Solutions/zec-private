@@ -65,6 +65,7 @@ private fun QrCodeLoadingPreview() =
         QrCodeView(
             state = QrCodeState.Loading,
             snackbarHostState = SnackbarHostState(),
+            onBack = {},
         )
     }
 
@@ -80,9 +81,9 @@ private fun ZashiPreview() =
                     walletAddress = address,
                     onAddressCopy = {},
                     onQrCodeShare = {},
-                    onBack = {},
                 ),
             snackbarHostState = SnackbarHostState(),
+            onBack = {},
         )
     }
 
@@ -98,9 +99,9 @@ private fun KeystonePreview() =
                     walletAddress = address,
                     onAddressCopy = {},
                     onQrCodeShare = {},
-                    onBack = {},
                 ),
             snackbarHostState = SnackbarHostState(),
+            onBack = {},
         )
     }
 
@@ -108,6 +109,7 @@ private fun KeystonePreview() =
 internal fun QrCodeView(
     state: QrCodeState,
     snackbarHostState: SnackbarHostState,
+    onBack: () -> Unit,
 ) {
     when (state) {
         QrCodeState.Loading -> {
@@ -119,7 +121,7 @@ internal fun QrCodeView(
             BlankBgScaffold(
                 topBar = {
                     QrCodeTopAppBar(
-                        onBack = state.onBack,
+                        onBack = onBack,
                         modifier =
                             Modifier
                                 .fillMaxWidth()

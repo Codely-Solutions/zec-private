@@ -4,7 +4,9 @@ import android.content.Context
 import cash.z.ecc.android.sdk.ext.convertUsdToZec
 import cash.z.ecc.android.sdk.ext.convertZecToZatoshi
 import cash.z.ecc.android.sdk.model.FiatCurrencyConversion
+import cash.z.ecc.android.sdk.model.FiatCurrency
 import cash.z.ecc.android.sdk.model.Memo
+import cash.z.ecc.sdk.extension.FIAT_ZATOSHI_INCREMENT
 import cash.z.ecc.sdk.extension.floor
 import co.electriccoin.zcash.ui.design.util.TickerLocation
 import co.electriccoin.zcash.ui.design.util.getString
@@ -23,8 +25,38 @@ data class Request(
 data class AmountState(
     val amount: String,
     val currency: RequestCurrency,
-    val isValid: Boolean?
+    val isValid: Boolean?,
+    val fiatCurrency: FiatCurrency? = null,
 ) {
+    internal fun validZecAmount(conversion: FiatCurrencyConversion?): BigDecimal? {
+        val zec = convertedZecAmount(conversion) ?: return null
+        return zec.takeIf { isValid == true && it <= BigDecimal(MAX_ZCASH_SUPPLY) }
+            ?.let(::floorZecAmount)
+            ?.takeIf { it.signum() > 0 }
+    }
+
+    internal fun isBelowMinimum(conversion: FiatCurrencyConversion?): Boolean =
+        convertedZecAmount(conversion)?.let { it.signum() > 0 && it < minimumZecAmount } == true
+
+    internal val minimumZecAmount: BigDecimal
+        get() = when (currency) {
+            RequestCurrency.ZEC -> BigDecimal.valueOf(1, ZEC_DECIMAL_PLACES)
+            RequestCurrency.FIAT -> BigDecimal.valueOf(FIAT_ZATOSHI_INCREMENT, ZEC_DECIMAL_PLACES)
+        }
+
+    private fun floorZecAmount(amount: BigDecimal): BigDecimal =
+        amount.divideToIntegralValue(minimumZecAmount).multiply(minimumZecAmount)
+
+    private fun convertedZecAmount(conversion: FiatCurrencyConversion?): BigDecimal? {
+        val entered = amount.toBigDecimalLocalized() ?: return null
+        return when (currency) {
+            RequestCurrency.ZEC -> entered
+            RequestCurrency.FIAT -> conversion?.takeIf {
+                it.fiatCurrency == fiatCurrency && it.priceOfZec.isFinite() && it.priceOfZec > 0
+            }?.let { entered.divide(it.priceOfZec.toBigDecimal(), MathContext.DECIMAL128) }
+        }
+    }
+
     fun toZecString(conversion: FiatCurrencyConversion, context: Context): String =
         stringResByNumber(
             amount.toBigDecimalLocalized().convertUsdToZec(conversion.priceOfZec.toBigDecimal()),
@@ -86,3 +118,10 @@ data class QrCodeState(
     val zecAmount: String,
     val memo: String
 )
+
+internal const val MAX_ZCASH_SUPPLY = 21_000_000
+
+private const val ZEC_DECIMAL_PLACES = 8
+
+internal fun BigDecimal.formatRequestZec(context: Context): String =
+    stringResByNumber(this, minDecimals = 3, maxDecimals = ZEC_DECIMAL_PLACES).getString(context)

@@ -7,7 +7,9 @@ val Zatoshi.Companion.ZERO: Zatoshi
     get() = Zatoshi(0)
 
 @Suppress("MagicNumber")
-fun Zatoshi.floor(): Zatoshi = Zatoshi(floorRoundBy(value.toDouble(), 5000.0).toLong())
+const val FIAT_ZATOSHI_INCREMENT = 5_000L
+
+fun Zatoshi.floor(): Zatoshi = Zatoshi(floorRoundBy(value.toDouble(), FIAT_ZATOSHI_INCREMENT.toDouble()).toLong())
 
 val Zatoshi.Companion.typicalFee: Zatoshi
     get() = Zatoshi(TYPICAL_FEE)

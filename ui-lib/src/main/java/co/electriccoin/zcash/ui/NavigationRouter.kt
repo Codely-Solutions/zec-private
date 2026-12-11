@@ -101,6 +101,10 @@ data class CustomNavigationCommand(
 ) : BaseNavigationCommand
 
 sealed interface NavigationCommand : BaseNavigationCommand {
+    class FromEntry internal constructor(
+        val resolve: (NavBackStackEntry?) -> NavigationCommand?,
+    ) : NavigationCommand
+
     data class Forward(
         val routes: List<Any>
     ) : NavigationCommand

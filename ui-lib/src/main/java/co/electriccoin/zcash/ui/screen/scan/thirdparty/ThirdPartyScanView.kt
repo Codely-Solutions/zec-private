@@ -113,6 +113,7 @@ private fun Content(
         ZashiButton(
             modifier = Modifier.fillMaxWidth(),
             onClick = state.onScanClick,
+            enabled = state.actionsEnabled,
             text = stringResource(R.string.deeplinkWarning_cta)
         )
     }

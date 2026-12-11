@@ -2,11 +2,13 @@ package co.electriccoin.zcash.ui.common.datasource
 
 import co.electriccoin.zcash.ui.common.model.AddressBook
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
+import co.electriccoin.zcash.ui.common.model.matchesSuiRecipient
 import co.electriccoin.zcash.ui.common.provider.ADDRESS_BOOK_TEMP_FILE_SUFFIX
 import co.electriccoin.zcash.ui.common.provider.AddressBookProvider
 import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
 import co.electriccoin.zcash.ui.common.provider.DirectorySync
 import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.repository.requireContactMutation
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.serialization.addressbook.AddressBookKey
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +35,8 @@ interface AddressBookDataSource {
         name: String,
         address: String,
         chain: String?,
-        key: AddressBookKey
+        key: AddressBookKey,
+        canWrite: () -> Boolean = { true },
     )
 
     suspend fun updateContact(
@@ -41,7 +44,8 @@ interface AddressBookDataSource {
         name: String,
         address: String,
         chain: String?,
-        key: AddressBookKey
+        key: AddressBookKey,
+        canWrite: () -> Boolean = { true },
     )
 
     suspend fun deleteContact(addressBookContact: AddressBookContact, key: AddressBookKey)
@@ -95,10 +99,18 @@ class AddressBookDataSourceImpl(
         name: String,
         address: String,
         chain: String?,
-        key: AddressBookKey
-    ) = updateAB(key) { contacts ->
+        key: AddressBookKey,
+        canWrite: () -> Boolean,
+    ) = updateAB(key, canWrite) { contacts ->
         val replacement = newContact(name, address, chain)
-        if (contacts.any { it.hasSameDetails(replacement) }) contacts else contacts + replacement
+        if (contacts.any { it.hasSameDetails(replacement) }) {
+            contacts
+        } else {
+            check(contacts.none { it.matchesSuiRecipient(replacement.address, replacement.chain) }) {
+                "Contact recipient already exists"
+            }
+            contacts + replacement
+        }
     }
 
     override suspend fun updateContact(
@@ -106,11 +118,17 @@ class AddressBookDataSourceImpl(
         name: String,
         address: String,
         chain: String?,
-        key: AddressBookKey
-    ) = updateAB(key) { contacts ->
+        key: AddressBookKey,
+        canWrite: () -> Boolean,
+    ) = updateAB(key, canWrite) { contacts ->
         val replacement = newContact(name, address, chain)
         val index = contacts.indexOf(contact)
         if (index >= 0) {
+            if (!contact.matchesSuiRecipient(replacement.address, replacement.chain)) {
+                check(contacts.none { it.matchesSuiRecipient(replacement.address, replacement.chain) }) {
+                    "Contact recipient already exists"
+                }
+            }
             contacts[index] = replacement
         } else {
             // A retry after directory sync failed can find the replacement already on disk.
@@ -181,15 +199,18 @@ class AddressBookDataSourceImpl(
 
     private suspend fun updateAB(
         key: AddressBookKey,
+        canWrite: () -> Boolean = { true },
         transform: (MutableList<AddressBookContact>) -> List<AddressBookContact>
     ) = withContext(Dispatchers.IO) {
         mutex.withLock {
+            requireContactMutation(canWrite)
             val addressBook = getAddressBookInternal(key)
             val newAddressBook =
                 AddressBook(
                     lastUpdated = getTimestampNow(),
                     contacts = transform(addressBook.contacts.toMutableList()).toList(),
                 )
+            requireContactMutation(canWrite)
             writeToLocalStorage(newAddressBook, key)
             revision.update { it + 1 }
         }

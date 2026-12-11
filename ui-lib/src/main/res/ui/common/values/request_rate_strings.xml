@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="request_start_new_zec_amount">Enter a new ZEC amount</string>
+    <string name="request_fiat_rate_unavailable">Exchange rate unavailable</string>
+    <string name="request_fiat_below_minimum">Enter a fiat amount worth at least 0.00005 ZEC.</string>
+</resources>

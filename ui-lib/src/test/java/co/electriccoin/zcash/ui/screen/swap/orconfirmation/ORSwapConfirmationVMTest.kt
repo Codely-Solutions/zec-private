@@ -6,6 +6,7 @@ import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.model.FakeSwapQuote
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.model.SwapMode
@@ -112,6 +113,29 @@ class ORSwapConfirmationVMTest {
         }
 
     @Test
+    fun staleButtonsCannotCopyAfterSameAddressReplacementOrReturn() = runTest(dispatcher) {
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val quotes = MutableStateFlow<SwapQuoteData?>(null)
+        val vm = startedVm(copyToClipboard = clipboard, quotes = quotes)
+        val visit = ScreenVisit()
+        val displayed = requireNotNull(vm.state.value).withCopyPermission(visit::isCurrent)
+
+        val newAmount = BigDecimal("0.6")
+        quotes.value = SwapQuoteData.Success(fundingQuote(newAmount))
+        displayed.copyButton.onClick()
+        displayed.onAmountClick()
+        verify(exactly = 0) { clipboard(any<String>()) }
+
+        runCurrent()
+        val current = requireNotNull(vm.state.value).withCopyPermission(visit::isCurrent)
+        current.onAmountClick()
+        verify(exactly = 1) { clipboard(newAmount.toPlainString()) }
+        visit.end()
+        current.copyButton.onClick()
+        verify(exactly = 0) { clipboard(DEPOSIT_ADDRESS) }
+    }
+
+    @Test
     fun trackingIsSavedBeforeFundingInstructionsAppear() = runTest(dispatcher) {
         val save = mockk<SaveORSwapUseCase>(relaxed = true)
         val vm = startedVm(saveORSwap = save)
@@ -142,24 +166,10 @@ class ORSwapConfirmationVMTest {
         router: FakeNavigationRouter = FakeNavigationRouter(),
         saveORSwap: SaveORSwapUseCase = mockk(relaxed = true),
         deadline: Instant = Instant.parse("2100-01-01T00:00:00Z"),
+        quotes: MutableStateFlow<SwapQuoteData?> = MutableStateFlow(null),
     ): ORSwapConfirmationVM {
-        val quote =
-            FakeSwapQuote(
-                originAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
-                destinationAsset = SwapAssetTestFixture.zecAsset(),
-                mode = SwapMode.EXACT_INPUT,
-                amountIn = AMOUNT_IN,
-                amountInFormatted = AMOUNT_IN,
-                amountOutFormatted = BigDecimal.ONE,
-                depositAddress = DEPOSIT_ADDRESS,
-                destinationAddress = "u1destination",
-                refundAddress = "bc1refund",
-                deadline = deadline,
-            )
-        val swapRepository =
-            mockk<SwapRepository> {
-                every { this@mockk.quote } returns MutableStateFlow(SwapQuoteData.Success(quote))
-            }
+        quotes.value = SwapQuoteData.Success(fundingQuote(AMOUNT_IN, deadline))
+        val swapRepository = mockk<SwapRepository> { every { quote } returns quotes }
         val vm =
             ORSwapConfirmationVM(
                 swapRepository = swapRepository,
@@ -173,6 +183,20 @@ class ORSwapConfirmationVMTest {
         runCurrent()
         return vm
     }
+
+    private fun fundingQuote(amount: BigDecimal, deadline: Instant = Instant.parse("2100-01-01T00:00:00Z")) =
+        FakeSwapQuote(
+            originAsset = SwapAssetTestFixture.asset(tokenTicker = "btc", chainTicker = "btc"),
+            destinationAsset = SwapAssetTestFixture.zecAsset(),
+            mode = SwapMode.EXACT_INPUT,
+            amountIn = amount,
+            amountInFormatted = amount,
+            amountOutFormatted = BigDecimal.ONE,
+            depositAddress = DEPOSIT_ADDRESS,
+            destinationAddress = "u1destination",
+            refundAddress = "bc1refund",
+            deadline = deadline,
+        )
 }
 
 private const val DEPOSIT_ADDRESS = "bc1depositaddress"

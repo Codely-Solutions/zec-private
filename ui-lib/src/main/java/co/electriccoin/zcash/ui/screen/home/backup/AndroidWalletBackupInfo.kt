@@ -11,6 +11,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
+import co.electriccoin.zcash.ui.rememberScreenVisit
 import androidx.navigation.NavController
 import androidx.navigation.NavGraphBuilder
 import co.electriccoin.zcash.ui.dialogComposable
@@ -23,7 +25,7 @@ import org.koin.androidx.compose.koinViewModel
 
 internal fun NavGraphBuilder.walletBackupInfoDestination(navController: NavController) {
     dialogComposable<SeedBackupInfo> { entry ->
-        AndroidWalletBackupInfo {
+        AndroidWalletBackupInfo(entry) {
             if (navController.currentBackStackEntry?.id == entry.id) navController.popBackStack()
         }
     }
@@ -31,7 +33,7 @@ internal fun NavGraphBuilder.walletBackupInfoDestination(navController: NavContr
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AndroidWalletBackupInfo(dismissLoading: () -> Unit) {
+private fun AndroidWalletBackupInfo(entry: NavBackStackEntry, dismissLoading: () -> Unit) {
     val viewModel = koinViewModel<WalletBackupInfoViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
     if (state == null) {
@@ -44,7 +46,14 @@ private fun AndroidWalletBackupInfo(dismissLoading: () -> Unit) {
             }
         }
     } else {
-        WalletBackupInfoView(state = state)
+        val visit = rememberScreenVisit(entry)
+        val access by viewModel.backupGrant.collectAsStateWithLifecycle()
+        val grant = access
+        val displayed = requireNotNull(state)
+        val requiresConsent = displayed.checkboxState != null
+        WalletBackupInfoView(displayed.copy(secondaryButton = displayed.secondaryButton.copy(onClick = {
+            viewModel.postponeBackup(entry.id, visit, grant, requiresConsent, displayed.consentToken)
+        })))
     }
 }
 

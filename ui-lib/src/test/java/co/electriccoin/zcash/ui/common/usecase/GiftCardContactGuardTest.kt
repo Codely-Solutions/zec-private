@@ -76,7 +76,7 @@ class GiftCardContactGuardTest {
     @Test
     fun saveRefusesAGiftCardLinkWithoutSavingOrNavigating() =
         runTest {
-            val save = SaveABContactUseCase(addressBookRepository, navigationRouter)
+            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, mockk())
 
             GiftCardSecretFixture.all.forEach { (name, link) ->
                 assertEquals(
@@ -86,14 +86,14 @@ class GiftCardContactGuardTest {
                 )
                 assertEquals(ABContactSaveResult.GiftCardLinkRefused, save("Card", link, "btc"), name)
             }
-            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
+            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
             verify { navigationRouter wasNot Called }
         }
 
     @Test
     fun updateRefusesAGiftCardLinkWithoutSavingOrNavigating() =
         runTest {
-            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter)
+            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, mockk())
 
             GiftCardSecretFixture.all.forEach { (name, link) ->
                 assertEquals(
@@ -102,7 +102,7 @@ class GiftCardContactGuardTest {
                     name
                 )
             }
-            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
             verify { navigationRouter wasNot Called }
         }
 
@@ -111,13 +111,13 @@ class GiftCardContactGuardTest {
         runTest {
             assertEquals(
                 ABContactSaveResult.Saved,
-                SaveABContactUseCase(addressBookRepository, navigationRouter)(
+                SaveABContactUseCase(addressBookRepository, navigationRouter, mockk())(
                     name = "A", address = "u1new", chain = null
                 )
             )
             assertEquals(
                 ABContactSaveResult.Saved,
-                UpdateABContactUseCase(addressBookRepository, navigationRouter)(
+                UpdateABContactUseCase(addressBookRepository, navigationRouter, mockk())(
                     contact = existing,
                     name = "B",
                     address = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT",
@@ -125,9 +125,9 @@ class GiftCardContactGuardTest {
                 )
             )
 
-            coVerify(exactly = 1) { addressBookRepository.saveContact("A", "u1new", null) }
+            coVerify(exactly = 1) { addressBookRepository.saveContact("A", "u1new", null, any()) }
             coVerify(exactly = 1) {
-                addressBookRepository.updateContact(existing, "B", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc")
+                addressBookRepository.updateContact(existing, "B", "1BoatSLRHtKNngkdXEeobR76b53LETtpyT", "btc", any())
             }
             verify(exactly = 2) { navigationRouter.back() }
         }
@@ -135,8 +135,8 @@ class GiftCardContactGuardTest {
     @Test
     fun invalidNetworkAddressesCannotBeSavedOrUpdated() =
         runTest {
-            val save = SaveABContactUseCase(addressBookRepository, navigationRouter)
-            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter)
+            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, mockk())
+            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, mockk())
             listOf(
                 "invalid-address" to "btc",
                 "0x1111111111111111111111111111111111111111" to "btc",
@@ -145,8 +145,8 @@ class GiftCardContactGuardTest {
                 assertEquals(ABContactSaveResult.InvalidAddress, save("Synthetic", address, chain))
                 assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Synthetic", address, chain))
             }
-            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
             verify { navigationRouter wasNot Called }
         }
 
@@ -155,22 +155,24 @@ class GiftCardContactGuardTest {
         runTest {
             val btc = "1BoatSLRHtKNngkdXEeobR76b53LETtpyT"
             val evm = "0x1111111111111111111111111111111111111111"
-            assertEquals(ABContactSaveResult.Saved, SaveABContactUseCase(addressBookRepository, navigationRouter)(
+            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, mockk())
+            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, mockk())
+            assertEquals(ABContactSaveResult.Saved, save(
                 "Synthetic BTC", " bitcoin:$btc ", "btc"
             ))
-            assertEquals(ABContactSaveResult.Saved, UpdateABContactUseCase(addressBookRepository, navigationRouter)(
+            assertEquals(ABContactSaveResult.Saved, update(
                 existing, "Synthetic EVM", "ethereum:$evm@1", "eth"
             ))
-            coVerify(exactly = 1) { addressBookRepository.saveContact("Synthetic BTC", btc, "btc") }
-            coVerify(exactly = 1) { addressBookRepository.updateContact(existing, "Synthetic EVM", evm, "eth") }
+            coVerify(exactly = 1) { addressBookRepository.saveContact("Synthetic BTC", btc, "btc", any()) }
+            coVerify(exactly = 1) { addressBookRepository.updateContact(existing, "Synthetic EVM", evm, "eth", any()) }
             verify(exactly = 2) { navigationRouter.back() }
         }
 
     @Test
     fun amountBearingPaymentUrisCannotBeSavedOrUpdated() =
         runTest {
-            val save = SaveABContactUseCase(addressBookRepository, navigationRouter)
-            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter)
+            val save = SaveABContactUseCase(addressBookRepository, navigationRouter, mockk())
+            val update = UpdateABContactUseCase(addressBookRepository, navigationRouter, mockk())
             val requests = listOf(
                 "bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=1" to "btc",
                 "ethereum:0x1111111111111111111111111111111111111111@1?value=1e18" to "eth"
@@ -179,8 +181,8 @@ class GiftCardContactGuardTest {
                 assertEquals(ABContactSaveResult.InvalidAddress, save("Synthetic", request, chain))
                 assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Synthetic", request, chain))
             }
-            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
+            coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
             verify { navigationRouter wasNot Called }
         }
 }

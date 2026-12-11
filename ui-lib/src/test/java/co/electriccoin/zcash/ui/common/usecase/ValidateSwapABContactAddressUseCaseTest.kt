@@ -1,18 +1,35 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import androidx.navigation.NavBackStackEntry
+import cash.z.ecc.android.sdk.Synchronizer
+import cash.z.ecc.android.sdk.type.AddressType
+import co.electriccoin.zcash.ui.NavigationCommand
+import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.screen.contact.ContactSaveOrigin
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.model.AddressBookContact
 import co.electriccoin.zcash.ui.common.model.SwapAssetTestFixture
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretFixture
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.Runs
+import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.time.Instant
 
 /**
@@ -21,6 +38,8 @@ import kotlin.time.Instant
  */
 class ValidateSwapABContactAddressUseCaseTest {
     private val btc = SwapAssetTestFixture.blockchain("btc")
+    private val zecAddress = "u1l8xunezsvhq8fgzfl7404m450nwnd76zshscn6nfys7vyz2ywyh4cc5daaq0c7q2su5lqfh23sp7fk" +
+        "f3kt27ve5948mzpfdvckzaect2jtte308mkwlycj2u0eac077wu70vqcetkxf"
 
     private val existing =
         EnhancedABContact(
@@ -39,7 +58,109 @@ class ValidateSwapABContactAddressUseCaseTest {
             every { contacts } returns MutableStateFlow(listOf(existing))
         }
 
-    private val validate = ValidateSwapABContactAddressUseCase(addressBookRepository = addressBookRepository)
+    private val synchronizer = mockk<Synchronizer>()
+    private val sdk = mockk<SynchronizerProvider> {
+        every { synchronizer } returns MutableStateFlow(this@ValidateSwapABContactAddressUseCaseTest.synchronizer)
+        every { isCurrentSynchronizer(any()) } returns true
+    }
+    private val validate = ValidateSwapABContactAddressUseCase(addressBookRepository, sdk)
+
+    @Test
+    fun equivalentSuiAddressIsAlreadyInTheBook() = runTest {
+        val sui = SwapAssetTestFixture.blockchain("sui")
+        val legacy = existing.copy(contact = existing.contact.copy(address = "0x1", chain = "SUI"), blockchain = sui)
+        val full = "0x${"1".padStart(64, '0')}"
+        val duplicate = legacy.copy(contact = legacy.contact.copy(address = full, name = "Another entry"))
+        every { addressBookRepository.contacts } returns MutableStateFlow(listOf(legacy, duplicate))
+        assertEquals(ContactAddressValidationResult.NotUnique, validate(full, sui))
+        assertEquals(ContactAddressValidationResult.Valid, validate(full, sui, exclude = legacy))
+    }
+
+    @Test
+    fun addressRejectedByTheWalletCannotBeAnExplicitZecContact() = runTest {
+        val zec = SwapAssetTestFixture.blockchain("zec")
+        val address = zecAddress
+        coEvery { synchronizer.validateAddress(address) } returns AddressType.Invalid("fixture")
+        val navigation = mockk<NavigationRouter>()
+        val save = SaveABContactUseCase(addressBookRepository, navigation, sdk)
+        val update = UpdateABContactUseCase(addressBookRepository, navigation, sdk)
+
+        assertEquals(ContactAddressValidationResult.Invalid, validate(address, zec))
+        assertEquals(ABContactSaveResult.InvalidAddress, save("New", address, "ZEC"))
+        assertEquals(ABContactSaveResult.InvalidAddress, update(existing, "Updated", address, "zec"))
+        coVerify(exactly = 3) { synchronizer.validateAddress(address) }
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { navigation.back() }
+
+        every { sdk.synchronizer } returns MutableStateFlow(null)
+        assertEquals(ABContactSaveResult.StorageFailure, save("New", address, "zec"))
+        assertEquals(ABContactSaveResult.StorageFailure, update(existing, "Updated", address, "zec"))
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { navigation.back() }
+    }
+
+    @Test
+    fun aPrefilledZecAddressIsRecheckedWhenTheWalletBecomesReady() = runTest {
+        val zec = SwapAssetTestFixture.blockchain("zec")
+        val engines = MutableStateFlow<Synchronizer?>(null)
+        every { sdk.synchronizer } returns engines
+        coEvery { synchronizer.validateAddress(zecAddress) } returns AddressType.Unified
+        val results = Channel<ContactAddressValidationResult?>(Channel.UNLIMITED)
+        backgroundScope.launch {
+            validate.observe(MutableStateFlow(zecAddress), MutableStateFlow(zec)).collect { results.send(it) }
+        }
+
+        assertEquals(ContactAddressValidationResult.Unavailable, results.receive())
+        engines.value = synchronizer
+        assertEquals(ContactAddressValidationResult.Valid, results.receive())
+        engines.value = null
+        assertEquals(ContactAddressValidationResult.Unavailable, results.receive())
+    }
+
+    @Test
+    fun leavingDuringZecValidationDoesNotWriteOrCloseAnotherScreen() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val proceed = CompletableDeferred<Unit>()
+        coEvery { synchronizer.validateAddress(zecAddress) } coAnswers {
+            entered.complete(Unit)
+            proceed.await()
+            AddressType.Unified
+        }
+        val navigation = mockk<NavigationRouter>()
+        val save = SaveABContactUseCase(addressBookRepository, navigation, sdk)
+        var current = true
+        val origin = ContactSaveOrigin("edit") { current }
+        val saving = async { save("New", zecAddress, "ZEC", origin) }
+        entered.await()
+        current = false
+        proceed.complete(Unit)
+
+        assertEquals(ABContactSaveResult.ActionEnded, saving.await())
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
+        verify(exactly = 0) { navigation.back() }
+        verify(exactly = 0) { navigation.custom(any()) }
+    }
+
+    @Test
+    fun contactSaveClosesOnlyItsOwnVisitThroughGuardedBack() = runTest {
+        val pending = slot<(NavBackStackEntry?) -> NavigationCommand?>()
+        val navigation = mockk<NavigationRouter> { every { custom(capture(pending)) } just Runs }
+        coEvery { synchronizer.validateAddress(zecAddress) } returns AddressType.Unified
+        coEvery { addressBookRepository.saveContact("New", zecAddress, "ZEC", any()) } returns Unit
+        val save = SaveABContactUseCase(addressBookRepository, navigation, sdk)
+        var current = true
+        val origin = ContactSaveOrigin("edit") { current }
+        val entry = mockk<NavBackStackEntry> { every { id } returns "edit" }
+        assertEquals(ABContactSaveResult.Saved, save("New", zecAddress, "ZEC", origin))
+        val action = assertIs<NavigationCommand.FromEntry>(pending.captured.invoke(entry))
+        assertEquals(NavigationCommand.Back, action.resolve(entry))
+        current = false
+        assertNull(action.resolve(entry))
+        verify(exactly = 0) { navigation.back() }
+        coVerify(exactly = 1) { addressBookRepository.saveContact("New", zecAddress, "ZEC", any()) }
+    }
 
     @Test
     fun giftCardLinkIsRejected() =
@@ -91,7 +212,7 @@ class ValidateSwapABContactAddressUseCaseTest {
         every { addressBookRepository.contacts } returns contacts
         assertEquals(ContactAddressValidationResult.Invalid, validate(legacy.address, btc))
         assertEquals(listOf(legacy), contacts.value)
-        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any()) }
-        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { addressBookRepository.saveContact(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { addressBookRepository.updateContact(any(), any(), any(), any(), any()) }
     }
 }

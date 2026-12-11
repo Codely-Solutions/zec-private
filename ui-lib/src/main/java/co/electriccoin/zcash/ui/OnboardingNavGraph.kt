@@ -102,7 +102,7 @@ fun NavGraphBuilder.onboardingNavGraph(
         composable<RestoreDateArgs> { RestoreDateScreen(it.toRoute()) }
         composable<RestoreEstimationArgs> { RestoreEstimationScreen(it.toRoute()) }
         dialogComposable<SeedInfo> { AndroidSeedInfo() }
-        composable<ThirdPartyScan> { AndroidThirdPartyScan() }
+        composable<ThirdPartyScan> { entry -> AndroidThirdPartyScan(entry, walletRoutesAllowed = false) }
         dialogComposable<ErrorDialog> { AndroidErrorDialog() }
         dialogComposable<ErrorBottomSheet> { AndroidErrorBottomSheet() }
         dialogComposable<RestoreTorArgs> { RestoreTorScreen(it.toRoute()) }

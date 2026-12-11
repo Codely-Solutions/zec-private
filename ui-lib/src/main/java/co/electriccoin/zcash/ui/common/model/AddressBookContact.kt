@@ -1,5 +1,6 @@
 package co.electriccoin.zcash.ui.common.model
 
+import java.security.MessageDigest
 import kotlin.time.Instant
 
 data class AddressBookContact(
@@ -8,3 +9,16 @@ data class AddressBookContact(
     val lastUpdated: Instant,
     val chain: String?,
 )
+
+internal fun AddressBookContact.matchesSuiRecipient(otherAddress: String, otherChain: String?): Boolean =
+    chain.equals("sui", ignoreCase = true) && otherChain.equals("sui", ignoreCase = true) &&
+        RecipientAddressPolicy.normalize(address, "sui") == RecipientAddressPolicy.normalize(otherAddress, "sui")
+
+/** Identifies the exact stored record without adding its display name to navigation state. */
+internal val AddressBookContact.navigationIdentity: String
+    get() {
+        val chainPart = chain?.let { "1$it" } ?: "0"
+        val record = listOf(name, address, lastUpdated.toString(), chainPart)
+            .joinToString(separator = "") { "${it.length}:$it" }
+        return MessageDigest.getInstance("SHA-256").digest(record.encodeToByteArray()).toHexString()
+    }

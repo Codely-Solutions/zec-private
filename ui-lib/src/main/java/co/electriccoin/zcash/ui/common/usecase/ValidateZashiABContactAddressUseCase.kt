@@ -38,6 +38,8 @@ sealed interface ContactAddressValidationResult {
 
     data object Invalid : ContactAddressValidationResult
 
+    data object Unavailable : ContactAddressValidationResult
+
     data object NotUnique : ContactAddressValidationResult
 
     /**

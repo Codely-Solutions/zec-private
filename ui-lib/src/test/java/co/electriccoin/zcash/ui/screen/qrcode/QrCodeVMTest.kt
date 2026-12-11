@@ -7,6 +7,7 @@ import co.electriccoin.zcash.ui.BaseNavigationCommand
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -42,6 +43,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 /**
  * The address QR screen: it shows the selected account's address of the requested type, shares that address
@@ -172,14 +174,27 @@ class QrCodeVMTest {
         }
 
     @Test
-    fun backNavigatesBack() =
+    fun backWhileLoadingIsLimitedToTheDisplayedVisit() =
         runTest(dispatcher) {
             val router = FakeNavigationRouter()
-            val vm = startedVm(router = router)
+            val vm = startedVm(account = keystoneAccount(), addressType = ReceiveAddressType.Sapling, router = router)
+            val entry = mockk<NavBackStackEntry> { every { id } returns "address-qr" }
+            val next = mockk<NavBackStackEntry> { every { id } returns "another-screen" }
+            val visit = ScreenVisit()
+            assertIs<QrCodeState.Loading>(vm.state.value)
 
-            assertIs<QrCodeState.Prepared>(vm.state.value).onBack()
-
-            assertEquals(1, router.backCount)
+            vm.onBack(entry.id, null)
+            assertNull(router.pending)
+            vm.onBack(entry.id, visit)
+            val command = assertIs<NavigationCommand.FromEntry>(router.pending?.invoke(entry))
+            assertEquals(NavigationCommand.Back, command.resolve(entry))
+            assertNull(command.resolve(next))
+            visit.end()
+            assertNull(command.resolve(entry))
+            router.pending = null
+            vm.onBack(entry.id, visit)
+            assertNull(router.pending)
+            assertEquals(0, router.backCount)
         }
 
     private fun zashiAccount() =
@@ -263,6 +278,7 @@ private val VIEW_ONLY_TRANSPARENT = StringResource.ByResource(resource = 12, arg
 private class FakeNavigationRouter : NavigationRouter {
     var backCount = 0
         private set
+    var pending: ((NavBackStackEntry?) -> NavigationCommand?)? = null
     val forwardedRoutes = mutableListOf<Any>()
     val replacedRoutes = mutableListOf<Any>()
 
@@ -284,7 +300,9 @@ private class FakeNavigationRouter : NavigationRouter {
 
     override fun backTo(route: KClass<*>) = Unit
 
-    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) = Unit
+    override fun custom(block: (NavBackStackEntry?) -> NavigationCommand?) {
+        pending = block
+    }
 
     override fun backToRoot() = Unit
 

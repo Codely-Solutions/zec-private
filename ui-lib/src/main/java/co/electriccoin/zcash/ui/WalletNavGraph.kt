@@ -64,6 +64,7 @@ import co.electriccoin.zcash.ui.screen.contact.AddGenericABContactArgs
 import co.electriccoin.zcash.ui.screen.contact.AddGenericABContactScreen
 import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactArgs
 import co.electriccoin.zcash.ui.screen.contact.AddZashiABContactScreen
+import co.electriccoin.zcash.ui.screen.contact.UpdateABContactByIdentityArgs
 import co.electriccoin.zcash.ui.screen.contact.UpdateGenericABContactArgs
 import co.electriccoin.zcash.ui.screen.contact.UpdateGenericABContactScreen
 import co.electriccoin.zcash.ui.screen.crashreporting.AndroidCrashReportingOptIn
@@ -263,7 +264,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<MoreArgs> { MoreScreen() }
         composable<AdvancedSettingsArgs> { AdvancedSettingsScreen() }
         composable<ChooseServerArgs> { ChooseServerScreen() }
-        composable<WalletBackup> { AndroidWalletBackup(it.toRoute()) }
+        composable<WalletBackup> { entry -> AndroidWalletBackup(entry.toRoute(), entry) }
         composable<ResetZashiArgs> { ResetZashiScreen(it) }
         composable<AboutArgs> { AboutScreen() }
         composable<co.electriccoin.zcash.ui.screen.donation.DonationArgs> {
@@ -291,14 +292,14 @@ fun NavGraphBuilder.walletNavGraph(
         }
         composable<AddressBookArgs> { AddressBookScreen() }
         composable<SelectABRecipientArgs> { SelectABRecipientScreen() }
-        composable<AddZashiABContactArgs> { AddZashiABContactScreen(it.toRoute()) }
+        composable<AddZashiABContactArgs> { AddZashiABContactScreen(it.toRoute(), it) }
         composable(
             route = "${NavigationTargets.QR_CODE}/{${NavigationArgs.ADDRESS_TYPE}}",
             arguments = listOf(navArgument(NavigationArgs.ADDRESS_TYPE) { type = NavType.Companion.IntType })
         ) { backStackEntry ->
             val addressType =
                 backStackEntry.arguments?.getInt(NavigationArgs.ADDRESS_TYPE) ?: ReceiveAddressType.Unified.ordinal
-            QrCodeScreen(addressType)
+            QrCodeScreen(addressType, backStackEntry)
         }
         composable<RequestArgs> { RequestScreen(it.toRoute()) }
         composable<ConnectKeystoneArgs> { ConnectKeystoneScreen() }
@@ -327,7 +328,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<TransactionDetailArgs> { TransactionDetailScreen(it.toRoute()) }
         dialogComposable<TransactionNote> { AndroidTransactionNote(it.toRoute()) }
         composable<TaxExport> { AndroidTaxExport() }
-        composable<ReceiveArgs> { ReceiveScreen() }
+        composable<ReceiveArgs> { ReceiveScreen(it) }
         composable<Send> { WrapSend(it.toRoute()) }
         dialogComposable<TEXUnsupportedArgs> { AndroidTEXUnsupported(it.toRoute()) }
         dialogComposable<InsufficientFundsArgs> { InsufficientFundsScreen() }
@@ -347,7 +348,7 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<SpendableBalanceArgs> { SpendableBalanceScreen() }
         dialogComposable<BalanceBreakdownArgs> { BalanceBreakdownScreen() }
         composable<CrashReportOptIn> { AndroidCrashReportOptIn() }
-        composable<ThirdPartyScan> { AndroidThirdPartyScan() }
+        composable<ThirdPartyScan> { entry -> AndroidThirdPartyScan(entry, walletRoutesAllowed = true) }
         composable<ScanGiftCardArgs> { ScanGiftCardScreen(it.toRoute()) }
         composable<PasteGiftCardLinkArgs> { PasteGiftCardLinkScreen() }
         composable<RedeemGiftArgs> { RedeemGiftScreen(it.toRoute()) }
@@ -363,9 +364,14 @@ fun NavGraphBuilder.walletNavGraph(
         dialogComposable<SwapQuoteArgs> { SwapQuoteScreen() }
         composable<ScanGenericAddressArgs> { ScanGenericAddressScreen(it.toRoute()) }
         composable<SelectABSwapRecipientArgs> { SelectSwapABRecipientScreen(it.toRoute()) }
-        composable<AddSwapABContactArgs> { AddSwapABContactScreen(it.toRoute()) }
-        composable<AddGenericABContactArgs> { AddGenericABContactScreen(it.toRoute()) }
-        composable<UpdateGenericABContactArgs> { UpdateGenericABContactScreen(it.toRoute()) }
+        composable<AddSwapABContactArgs> { AddSwapABContactScreen(it.toRoute(), it) }
+        composable<AddGenericABContactArgs> { AddGenericABContactScreen(it.toRoute(), it) }
+        composable<UpdateGenericABContactArgs> {
+            UpdateGenericABContactScreen(it.toRoute<UpdateGenericABContactArgs>(), it)
+        }
+        composable<UpdateABContactByIdentityArgs> {
+            UpdateGenericABContactScreen(it.toRoute<UpdateABContactByIdentityArgs>(), it)
+        }
         composable<TorSettingsArgs> { TorSettingsScreen() }
         composable<ThemeSettingsArgs> { ThemeSettingsScreen() }
         dialogComposable<ThemeDarkLookArgs> { ThemeDarkLookScreen(it.toRoute()) }
@@ -375,7 +381,7 @@ fun NavGraphBuilder.walletNavGraph(
         composable<ExchangeRateOptInArgs> { ExchangeRateOptInScreen() }
         composable<PayArgs> { PayScreen() }
         dialogComposable<PayInfoArgs> { PayInfoScreen() }
-        composable<ORSwapConfirmationArgs> { ORSwapConfirmationScreen() }
+        composable<ORSwapConfirmationArgs> { entry -> ORSwapConfirmationScreen(entry) }
         composable<SwapDetailArgs> { SwapDetailScreen(it.toRoute()) }
         dialogComposable<SwapRefundAddressInfoArgs> { SwapRefundAddressInfoScreen(it.toRoute()) }
         dialogComposable<SwapSupportArgs> { SwapSupportScreen(it.toRoute()) }

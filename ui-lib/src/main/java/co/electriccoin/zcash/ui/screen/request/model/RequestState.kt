@@ -23,6 +23,8 @@ internal sealed class RequestState {
         val onAmount: (OnAmount) -> Unit,
         val onSwitch: (RequestCurrency) -> Unit,
         override val onBack: () -> Unit,
+        val canContinue: Boolean = request.amountState.isValid == true,
+        val onStartZecAmount: (() -> Unit)? = null,
         val onDone: () -> Unit,
     ) : Prepared(onBack)
 

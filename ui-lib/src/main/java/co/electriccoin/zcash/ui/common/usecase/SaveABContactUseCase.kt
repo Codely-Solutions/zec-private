@@ -1,10 +1,14 @@
 package co.electriccoin.zcash.ui.common.usecase
 
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
+import co.electriccoin.zcash.ui.navigateFromVisit
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
 import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
+import co.electriccoin.zcash.ui.common.repository.ContactMutationExpired
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
+import co.electriccoin.zcash.ui.screen.contact.ContactSaveOrigin
 
 /**
  * Saves a new contact and goes back.
@@ -16,19 +20,37 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
 class SaveABContactUseCase(
     private val addressBookRepository: AddressBookRepository,
     private val navigationRouter: NavigationRouter,
+    private val synchronizerProvider: SynchronizerProvider,
 ) {
     @Suppress("ReturnCount") // Refusal exits precede all persistence and navigation.
     suspend operator fun invoke(
         name: String,
         address: String,
         chain: String?,
+        origin: ContactSaveOrigin? = null,
     ): ABContactSaveResult {
+        if (origin?.permits() == false) return ABContactSaveResult.ActionEnded
         if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ABContactSaveResult.GiftCardLinkRefused
-        val recipient = chain?.let { validateSwapRecipient(address, it, allowPaymentAmount = false) }
-        if (recipient != null && !recipient.isValid) return ABContactSaveResult.InvalidAddress
-        val receivingAddress = recipient?.input?.address ?: address
-        return persistABContact(navigationRouter) {
-            addressBookRepository.saveContact(name = name, address = receivingAddress, chain = chain)
+        val receivingAddress = if (chain == null) {
+            address
+        } else {
+            runCatchingRecoverable { synchronizerProvider.validatedSwapContactAddress(address, chain) }
+                .getOrElse {
+                    return if (origin?.permits() == false) {
+                        ABContactSaveResult.ActionEnded
+                    } else {
+                        ABContactSaveResult.StorageFailure
+                    }
+                }
+                ?: return ABContactSaveResult.InvalidAddress
+        }
+        return persistABContact(navigationRouter, origin) { canWrite ->
+            addressBookRepository.saveContact(
+                name = name,
+                address = receivingAddress,
+                chain = chain,
+                canWrite = canWrite,
+            )
         }
     }
 }
@@ -39,7 +61,9 @@ sealed interface ABContactSaveResult {
 
     data object StorageFailure : ABContactSaveResult
 
-    /** The contact was saved, and the screen was left. */
+    data object ActionEnded : ABContactSaveResult
+
+    /** The contact was saved. Its originating screen can close if it is still current. */
     data object Saved : ABContactSaveResult
 
     /**
@@ -49,8 +73,25 @@ sealed interface ABContactSaveResult {
     data object GiftCardLinkRefused : ABContactSaveResult
 }
 
-internal inline fun persistABContact(navigationRouter: NavigationRouter, persist: () -> Unit): ABContactSaveResult {
-    if (runCatchingRecoverable(persist).isFailure) return ABContactSaveResult.StorageFailure
-    navigationRouter.back()
-    return ABContactSaveResult.Saved
+internal inline fun persistABContact(
+    navigationRouter: NavigationRouter,
+    origin: ContactSaveOrigin? = null,
+    persist: (() -> Boolean) -> Unit,
+): ABContactSaveResult {
+    val canWrite = origin?.permits ?: { true }
+    if (!canWrite()) return ABContactSaveResult.ActionEnded
+    val failure = runCatchingRecoverable { persist(canWrite) }.exceptionOrNull()
+    return when {
+        failure is ContactMutationExpired -> ABContactSaveResult.ActionEnded
+        failure != null && !canWrite() -> ABContactSaveResult.ActionEnded
+        failure != null -> ABContactSaveResult.StorageFailure
+        else -> {
+            if (origin == null) {
+                navigationRouter.back()
+            } else {
+                navigationRouter.navigateFromVisit(origin.entryId, canWrite) { NavigationCommand.Back }
+            }
+            ABContactSaveResult.Saved
+        }
+    }
 }

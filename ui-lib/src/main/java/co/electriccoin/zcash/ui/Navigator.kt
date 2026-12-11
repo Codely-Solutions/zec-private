@@ -36,15 +36,19 @@ class NavigatorImpl(
 
     internal suspend fun executeWhen(command: NavigationCommand, canNavigate: () -> Boolean): Boolean {
         keyboardManager.close()
-        if (!canNavigate()) return false
-
-        when (command) {
-            is NavigationCommand.Forward -> forward(command)
-            is NavigationCommand.Replace -> replace(command)
-            is NavigationCommand.ReplaceAll -> replaceAll(command)
-            is NavigationCommand.ReplaceFrom -> replaceFrom(command)
+        val admitted = when {
+            !canNavigate() -> null
+            command is NavigationCommand.FromEntry -> command.resolve(navController.currentBackStackEntry)
+            else -> command
+        }
+        when (admitted) {
+            null, is NavigationCommand.FromEntry -> return false
+            is NavigationCommand.Forward -> forward(admitted)
+            is NavigationCommand.Replace -> replace(admitted)
+            is NavigationCommand.ReplaceAll -> replaceAll(admitted)
+            is NavigationCommand.ReplaceFrom -> replaceFrom(admitted)
             NavigationCommand.Back -> navController.popBackStack()
-            is NavigationCommand.BackTo -> backTo(command)
+            is NavigationCommand.BackTo -> backTo(admitted)
             NavigationCommand.BackToRoot -> backToRoot()
         }
         return true

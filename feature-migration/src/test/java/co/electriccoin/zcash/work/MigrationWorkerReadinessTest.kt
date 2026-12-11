@@ -7,6 +7,8 @@ import androidx.work.Data
 import androidx.work.ListenableWorker.Result
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import cash.z.ecc.android.sdk.model.Account
+import cash.z.ecc.android.sdk.model.AccountUuid
 import co.electriccoin.zcash.global.WalletSdkTransportGate
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.WalletAccount
@@ -101,6 +103,17 @@ class MigrationWorkerReadinessTest {
             verify(exactly = 0) { notifier.cancel(owner) }
 
             coEvery { wallet.getPersistableWallet() } returns null
+            assertEquals(Result.retry(), MigrationWorker(context, parameters).doWork())
+            verify(exactly = 0) { workManager.cancelUniqueWork(MigrationScheduler.workId(owner)) }
+            verify(exactly = 0) { notifier.cancelStepDue(owner) }
+            verify(exactly = 0) { notifier.cancel(owner) }
+
+            coEvery { wallet.getPersistableWallet() } returns mockk()
+            every { transport.isVerified(0L) } returns true
+            val remainingAccount = mockk<WalletAccount> {
+                every { sdkAccount } returns Account.new(AccountUuid.new(ByteArray(16) { 1 }))
+            }
+            every { accounts.allAccounts } returns MutableStateFlow(listOf(remainingAccount))
             assertEquals(Result.success(), MigrationWorker(context, parameters).doWork())
             verify(exactly = 1) { workManager.cancelUniqueWork(MigrationScheduler.workId(owner)) }
             verify(exactly = 1) { notifier.cancelStepDue(owner) }

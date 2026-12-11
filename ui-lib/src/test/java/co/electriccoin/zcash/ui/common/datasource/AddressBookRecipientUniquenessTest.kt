@@ -1,0 +1,67 @@
+package co.electriccoin.zcash.ui.common.datasource
+
+import co.electriccoin.zcash.ui.common.provider.AddressBookProviderImpl
+import co.electriccoin.zcash.ui.common.provider.AddressBookStorageProvider
+import co.electriccoin.zcash.ui.common.provider.DirectorySync
+import co.electriccoin.zcash.ui.common.repository.ContactMutationExpired
+import co.electriccoin.zcash.ui.common.serialization.ADDRESS_BOOK_ENCRYPTION_KEY_SIZE
+import co.electriccoin.zcash.ui.common.serialization.addressbook.AddressBookEncryptorImpl
+import co.electriccoin.zcash.ui.common.serialization.addressbook.AddressBookKey
+import co.electriccoin.zcash.ui.common.serialization.addressbook.AddressBookSerializer
+import com.google.crypto.tink.InsecureSecretKeyAccess
+import com.google.crypto.tink.util.SecretBytes
+import io.mockk.every
+import io.mockk.mockk
+import java.io.File
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.rules.TemporaryFolder
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+
+class AddressBookRecipientUniquenessTest {
+    @get:Rule val directory = TemporaryFolder()
+
+    @Test
+    fun equivalentSuiRecipientCannotBeAddedOrUsedToReplaceAnotherContact() = runTest {
+        val key = AddressBookKey(
+            SecretBytes.copyFrom(ByteArray(ADDRESS_BOOK_ENCRYPTION_KEY_SIZE), InsecureSecretKeyAccess.get())
+        )
+        val file = File(directory.root, "contacts")
+        val legacy = File(directory.root, "legacy")
+        val storage = mockk<AddressBookStorageProvider> {
+            every { getStorageFile(key) } answers { file.takeIf { it.exists() } }
+            every { getStorageTarget(key) } returns file
+            every { getLegacyUnencryptedStorageTarget() } returns legacy
+        }
+        val serializer = AddressBookSerializer()
+        val sync = DirectorySync {}
+        val provider = AddressBookProviderImpl(AddressBookEncryptorImpl(serializer), serializer, sync)
+        val source = AddressBookDataSourceImpl(storage, provider, sync)
+        source.saveContact("Original", "0x1", "SUI", key)
+        source.saveContact("Original", "0x1", "SUI", key)
+        source.saveContact("Other", "0x2", "sui", key)
+        val before = file.readBytes()
+        val other = source.observe(key).filterNotNull().first().contacts.last()
+        val full = "0x${"1".padStart(64, '0')}"
+
+        assertFailsWith<IllegalStateException> { source.saveContact("Duplicate", full, "sui", key) }
+        assertFailsWith<IllegalStateException> { source.updateContact(other, "Changed", full, "sui", key) }
+
+        var admissionChecks = 0
+        assertFailsWith<ContactMutationExpired> {
+            source.saveContact("Late addition", "0x3", "sui", key) { admissionChecks++ == 0 }
+        }
+        admissionChecks = 0
+        assertFailsWith<ContactMutationExpired> {
+            source.updateContact(other, "Late edit", "0x2", "sui", key) { admissionChecks++ == 0 }
+        }
+        assertContentEquals(before, file.readBytes())
+        val contacts = source.observe(key).filterNotNull().first().contacts
+        assertEquals(listOf("Original" to "0x1", "Other" to "0x2"), contacts.map { it.name to it.address })
+    }
+}

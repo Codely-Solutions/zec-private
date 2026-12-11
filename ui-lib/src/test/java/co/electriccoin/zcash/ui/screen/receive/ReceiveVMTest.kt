@@ -1,12 +1,18 @@
 package co.electriccoin.zcash.ui.screen.receive
 
 import androidx.compose.ui.graphics.Color
+import androidx.navigation.NavBackStackEntry
 import cash.z.ecc.android.sdk.model.AccountUuid
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.NavigationTargets
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.metadata.MetadataV3
+import co.electriccoin.zcash.ui.common.provider.WalletWriteAccess
+import co.electriccoin.zcash.ui.common.repository.ExchangeRateRepository
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures
 import co.electriccoin.zcash.ui.common.usecase.AccountIconFixtures.PICKED
 import co.electriccoin.zcash.ui.common.usecase.CopyToClipboardUseCase
@@ -14,17 +20,22 @@ import co.electriccoin.zcash.ui.common.usecase.EditAccountFixtures
 import co.electriccoin.zcash.ui.common.usecase.NavigateToRequestZecUseCase
 import co.electriccoin.zcash.ui.common.usecase.ObserveSelectedWalletAccountUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
+import co.electriccoin.zcash.ui.common.wallet.ExchangeRateState
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.imageRes
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressState.ColorMode
+import co.electriccoin.zcash.ui.screen.receive.info.ShieldedAddressInfoArgs
+import co.electriccoin.zcash.ui.screen.request.RequestArgs
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -33,6 +44,8 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -102,56 +115,133 @@ class ReceiveVMTest {
         val selected = MutableStateFlow<WalletAccount?>(account)
         val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
         val nav = mockk<NavigationRouter>(relaxed = true)
-        val request = mockk<NavigateToRequestZecUseCase>(relaxed = true)
-        val vm = receive(selected, clipboard, nav, request)
-        val (original, transparent) = assertNotNull(vm.state.value.items)
+        val pending = pendingNavigation(nav)
+        val vm = receive(selected, clipboard, nav)
+        val states = vm.states(ENTRY_ID, ScreenVisit()).stateIn(
+            backgroundScope,
+            SharingStarted.Eagerly,
+            vm.loading(ENTRY_ID, null),
+        )
+        val (original, transparent) = assertNotNull(states.first { !it.isLoading }.items)
         original.onCopyClicked()
         original.onQrClicked()
+        val qr = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
+        val qrRoute = "${NavigationTargets.QR_CODE}/${ReceiveAddressType.Unified.ordinal}"
+        assertEquals(NavigationCommand.Forward(listOf(qrRoute)), qr.resolve(entry))
         transparent.onRequestClicked()
+        val request = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
+        val transparentRequest = RequestArgs(ReceiveAddressType.Transparent.ordinal)
+        assertEquals(NavigationCommand.Forward(listOf(transparentRequest)), request.resolve(entry))
         verify(exactly = 1) { clipboard("original") }
-        verify(exactly = 1) { nav.forward("${NavigationTargets.QR_CODE}/${ReceiveAddressType.Unified.ordinal}") }
-        verify(exactly = 1) { request(ReceiveAddressType.Transparent.ordinal) }
 
         selected.value = account.copy(unifiedAddress = "rotated")
         original.onCopyClicked()
-        val rotated = assertNotNull(vm.state.value.items).first()
+        val rotatedState = states.first { displayed ->
+            displayed.items?.firstOrNull()?.let { row -> row !== original } == true
+        }
+        val rotated = assertNotNull(rotatedState.items).first()
+        assertNull(qr.resolve(entry))
         rotated.onCopyClicked()
         selected.value = EditAccountFixtures.viewOnly().copy(unifiedAddress = "rotated")
         rotated.onCopyClicked()
         selected.value = null
-        assertTrue(vm.state.value.isLoading)
+        assertTrue(states.first { it.isLoading }.isLoading)
         rotated.onCopyClicked()
         verify(exactly = 1) { clipboard("original") }
         verify(exactly = 1) { clipboard("rotated") }
     }
 
-    private fun TestScope.items(account: WalletAccount): List<ReceiveAddressState> =
-        assertNotNull(receive(MutableStateFlow(account)).state.value.items)
+    @Test
+    fun displayedActionsStopAtPauseAndHelpResolvesOnlyForTheOriginalEntry() = runTest {
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val nav = mockk<NavigationRouter>(relaxed = true)
+        val pending = pendingNavigation(nav)
+        val vm = receive(MutableStateFlow(EditAccountFixtures.zodl()), clipboard, nav)
+        val visit = ScreenVisit()
+        val screen = vm.states(ENTRY_ID, visit).first { !it.isLoading }
+        val row = assertNotNull(screen.items).first()
+        row.infoIconButton.onClick()
+        val help = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
+        assertEquals(NavigationCommand.Forward(listOf(ShieldedAddressInfoArgs)), help.resolve(entry))
+        assertNull(help.resolve(mockk { every { id } returns "other" }))
 
-    private fun TestScope.receive(
+        visit.end()
+        row.onCopyClicked()
+        row.onQrClicked()
+        row.onRequestClicked()
+        row.infoIconButton.onClick()
+        screen.onBack()
+        assertNull(help.resolve(entry))
+        verify(exactly = 0) { clipboard(any()) }
+        verify(exactly = 1) { nav.custom(any()) }
+
+        vm.loading(ENTRY_ID, ScreenVisit()).onBack()
+        val back = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
+        assertEquals(NavigationCommand.Back, back.resolve(entry))
+    }
+
+    @Test
+    fun relockAndResetRevokeTheDisplayedAddressActions() = runTest {
+        val clipboard = mockk<CopyToClipboardUseCase>(relaxed = true)
+        val nav = mockk<NavigationRouter>(relaxed = true)
+        val pending = pendingNavigation(nav)
+        val grant = AppAccessSession().apply { unlock() }
+        val wallet = WalletWriteAccess()
+        val vm = receive(MutableStateFlow(EditAccountFixtures.zodl()), clipboard, nav, grant, wallet)
+        val visit = ScreenVisit()
+        val row = assertNotNull(vm.states(ENTRY_ID, visit).first { !it.isLoading }.items).first()
+        row.onQrClicked()
+        val qr = assertIs<NavigationCommand.FromEntry>(pending.captured(entry))
+        grant.lock()
+        grant.unlock()
+        row.onCopyClicked()
+        assertNull(qr.resolve(entry))
+
+        val fresh = assertNotNull(vm.states(ENTRY_ID, visit).first { !it.isLoading }.items).first()
+        wallet.beginReset()
+        fresh.onCopyClicked()
+        fresh.onRequestClicked()
+        fresh.infoIconButton.onClick()
+        verify(exactly = 0) { clipboard(any()) }
+        verify(exactly = 1) { nav.custom(any()) }
+    }
+
+    private val entry = mockk<NavBackStackEntry> { every { id } returns ENTRY_ID }
+
+    private fun pendingNavigation(nav: NavigationRouter) = slot<(NavBackStackEntry?) -> NavigationCommand?>().also {
+        every { nav.custom(capture(it)) } returns Unit
+    }
+
+    private suspend fun items(account: WalletAccount): List<ReceiveAddressState> =
+        assertNotNull(receive(MutableStateFlow(account)).states(ENTRY_ID, ScreenVisit()).first { !it.isLoading }.items)
+
+    private fun receive(
         selected: MutableStateFlow<WalletAccount?>,
         clipboard: CopyToClipboardUseCase = mockk(relaxed = true),
         nav: NavigationRouter = mockk(relaxed = true),
-        request: NavigateToRequestZecUseCase = mockk(relaxed = true),
+        grant: AppAccessSession = AppAccessSession().apply { unlock() },
+        wallet: WalletWriteAccess = WalletWriteAccess(),
     ): ReceiveVM {
-        val vm =
-            ReceiveVM(
+        val exchange = mockk<ExchangeRateRepository> {
+            every { state } returns MutableStateFlow<ExchangeRateState>(ExchangeRateState.OptedOut)
+        }
+        return ReceiveVM(
                 observeSelectedWalletAccount =
                     mockk<ObserveSelectedWalletAccountUseCase> {
                         every { this@mockk.invoke() } returns selected
                     },
                 copyToClipboard = clipboard,
                 navigationRouter = nav,
-                navigateToRequestZec = request,
+                navigateToRequestZec = NavigateToRequestZecUseCase(nav, exchange),
                 viewOnlyContent =
                     mockk<ViewOnlyContent> {
                         every { receiveShieldedTitle } returns VIEW_ONLY_SHIELDED
                         every { receiveTransparentTitle } returns VIEW_ONLY_TRANSPARENT
                     },
                 observeAccountIcon = AccountIconFixtures.useCase(allMetadata),
+                appAccess = grant,
+                walletAccess = wallet,
             )
-        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.state.collect { } }
-        return vm
     }
 }
 
@@ -159,6 +249,8 @@ class ReceiveVMTest {
  * Resource-backed texts: mockk cannot return the inline `StringResource.ByString` from a mocked
  * interface property.
  */
+private const val ENTRY_ID = "receive"
+
 private val VIEW_ONLY_SHIELDED = StringResource.ByResource(resource = 1, args = emptyList())
 
 private val VIEW_ONLY_TRANSPARENT = StringResource.ByResource(resource = 2, args = emptyList())

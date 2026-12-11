@@ -45,6 +45,10 @@ class AddZashiABContactVM(
                     null
                 } else {
                     when (validateContactAddress(address)) {
+                        ContactAddressValidationResult.Unavailable -> {
+                            stringRes(R.string.contact_error_addressCheckUnavailable)
+                        }
+
                         ContactAddressValidationResult.Invalid -> {
                             stringRes(R.string.send_error_invalidAddress)
                         }
@@ -126,7 +130,7 @@ class AddZashiABContactVM(
                         name.error == null &&
                         contactAddress.value.isNotEmpty() &&
                         contactName.value.isNotEmpty(),
-                onClick = ::onSaveButtonClick,
+                onClick = { onSaveButtonClick() },
                 isLoading = isSavingContact,
                 hapticFeedbackType = HapticFeedbackType.Confirm
             )
@@ -156,18 +160,22 @@ class AddZashiABContactVM(
         if (!isSavingContact.value) navigationRouter.back()
     }
 
-    private fun onSaveButtonClick() =
+    internal fun onSaveButtonClick(origin: ContactSaveOrigin? = null) =
         viewModelScope.launch {
             if (isSavingContact.value) return@launch
             isSavingContact.update { true }
-            val address = contactAddress.value
-            val result =
-                saveContact(
-                    name = contactName.value,
-                    address = address,
-                    chain = null
-                )
-            refusedGiftCardLink.onSaveResult(address, result)
-            isSavingContact.update { false }
+            try {
+                val address = contactAddress.value
+                val result =
+                    saveContact(
+                        name = contactName.value,
+                        address = address,
+                        chain = null,
+                        origin = origin,
+                    )
+                refusedGiftCardLink.onSaveResult(address, result)
+            } finally {
+                isSavingContact.update { false }
+            }
         }
 }

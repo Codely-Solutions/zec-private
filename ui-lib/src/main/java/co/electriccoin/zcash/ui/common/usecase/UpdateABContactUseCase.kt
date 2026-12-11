@@ -1,10 +1,13 @@
 package co.electriccoin.zcash.ui.common.usecase
 
 import co.electriccoin.zcash.ui.NavigationRouter
-import co.electriccoin.zcash.ui.common.model.validateSwapRecipient
+import co.electriccoin.zcash.ui.common.model.matchesSuiRecipient
+import co.electriccoin.zcash.ui.common.provider.SynchronizerProvider
+import co.electriccoin.zcash.ui.common.provider.runCatchingRecoverable
 import co.electriccoin.zcash.ui.common.repository.AddressBookRepository
 import co.electriccoin.zcash.ui.common.repository.EnhancedABContact
 import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
+import co.electriccoin.zcash.ui.screen.contact.ContactSaveOrigin
 
 /**
  * Updates a contact and goes back.
@@ -15,7 +18,8 @@ import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
  */
 class UpdateABContactUseCase(
     private val addressBookRepository: AddressBookRepository,
-    private val navigationRouter: NavigationRouter
+    private val navigationRouter: NavigationRouter,
+    private val synchronizerProvider: SynchronizerProvider,
 ) {
     @Suppress("ReturnCount") // Refusal exits precede all persistence and navigation.
     suspend operator fun invoke(
@@ -23,17 +27,33 @@ class UpdateABContactUseCase(
         name: String,
         address: String,
         chain: String?,
+        origin: ContactSaveOrigin? = null,
     ): ABContactSaveResult {
+        if (origin?.permits() == false) return ABContactSaveResult.ActionEnded
         if (GiftCardSecretDetector.mayContainGiftCardSecret(address)) return ABContactSaveResult.GiftCardLinkRefused
-        val recipient = chain?.let { validateSwapRecipient(address, it, allowPaymentAmount = false) }
-        if (recipient != null && !recipient.isValid) return ABContactSaveResult.InvalidAddress
-        val receivingAddress = recipient?.input?.address ?: address
-        return persistABContact(navigationRouter) {
+        val keepsRecipient = contact.contact.matchesSuiRecipient(address.trim(), chain)
+        val receivingAddress = if (keepsRecipient) {
+            contact.address
+        } else if (chain == null) {
+            address
+        } else {
+            runCatchingRecoverable { synchronizerProvider.validatedSwapContactAddress(address, chain) }
+                .getOrElse {
+                    return if (origin?.permits() == false) {
+                        ABContactSaveResult.ActionEnded
+                    } else {
+                        ABContactSaveResult.StorageFailure
+                    }
+                }
+                ?: return ABContactSaveResult.InvalidAddress
+        }
+        return persistABContact(navigationRouter, origin) { canWrite ->
             addressBookRepository.updateContact(
                 contact = contact,
                 name = name,
                 address = receivingAddress,
-                chain = chain
+                chain = if (keepsRecipient) contact.contact.chain else chain,
+                canWrite = canWrite,
             )
         }
     }

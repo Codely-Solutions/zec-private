@@ -29,6 +29,11 @@ interface PreferenceProvider {
     suspend fun putStringsWithRollback(values: Map<PreferenceKey, String?>): Unit =
         throw UnsupportedOperationException("This preference provider does not support grouped writes")
 
+    suspend fun putStringsWithRollbackIfAllowed(
+        values: Map<PreferenceKey, String?>,
+        canCommit: () -> Boolean,
+    ): Boolean = throw UnsupportedOperationException("This preference provider does not support guarded writes")
+
     suspend fun putStringSet(
         key: PreferenceKey,
         value: Set<String>?

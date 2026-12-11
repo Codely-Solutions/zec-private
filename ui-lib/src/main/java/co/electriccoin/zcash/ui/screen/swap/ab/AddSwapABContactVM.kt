@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
-import co.electriccoin.zcash.ui.common.repository.GiftCardSecretDetector
+import co.electriccoin.zcash.ui.screen.contact.ContactSaveOrigin
 import co.electriccoin.zcash.ui.common.model.SwapBlockchain
 import co.electriccoin.zcash.ui.common.provider.SimpleSwapAssetProvider
 import co.electriccoin.zcash.ui.common.usecase.ContactAddressValidationResult
@@ -67,13 +67,18 @@ class AddSwapABContactVM(
             }
 
     private val contactAddressError =
-        combine(contactAddress, selectedBlockchain) { address, blockchain ->
-            if (address.isEmpty() ||
-                (blockchain == null && !GiftCardSecretDetector.mayContainGiftCardSecret(address))
-            ) {
+        combine(
+            validateABSwapContactAddress.observe(contactAddress, selectedBlockchain),
+            selectedBlockchain,
+        ) { validation, blockchain ->
+            if (blockchain == null && validation != ContactAddressValidationResult.GiftCardLink) {
                 null
             } else {
-                when (validateABSwapContactAddress(address, blockchain)) {
+                when (validation) {
+                    ContactAddressValidationResult.Unavailable -> {
+                        stringRes(R.string.contact_error_addressCheckUnavailable)
+                    }
+
                     ContactAddressValidationResult.Invalid -> {
                         stringRes(R.string.send_error_invalidAddress)
                     }
@@ -86,7 +91,7 @@ class AddSwapABContactVM(
                         stringRes(R.string.contact_error_giftCardLink)
                     }
 
-                    ContactAddressValidationResult.Valid -> {
+                    ContactAddressValidationResult.Valid, null -> {
                         null
                     }
                 }
@@ -159,7 +164,7 @@ class AddSwapABContactVM(
                         name.error == null &&
                         contactAddress.value.isNotEmpty() &&
                         contactName.value.isNotEmpty(),
-                onClick = ::onSaveButtonClick,
+                onClick = { onSaveButtonClick() },
                 isLoading = isSavingContact,
                 hapticFeedbackType = HapticFeedbackType.Confirm
             )
@@ -206,7 +211,7 @@ class AddSwapABContactVM(
 
     private fun onAddressChange(newValue: String) = contactAddress.update { newValue.trim() }
 
-    private fun onSaveButtonClick() =
+    internal fun onSaveButtonClick(origin: ContactSaveOrigin? = null) =
         viewModelScope.launch {
             if (isSavingContact.value) return@launch
             if (args.network != null &&
@@ -215,14 +220,18 @@ class AddSwapABContactVM(
                 return@launch
             }
             isSavingContact.update { true }
-            val address = contactAddress.value
-            val result =
-                saveABContact(
-                    name = contactName.value,
-                    address = address,
-                    chain = selectedBlockchain.value?.chainTicker
-                )
-            refusedGiftCardLink.onSaveResult(address, result)
-            isSavingContact.update { false }
+            try {
+                val address = contactAddress.value
+                val result =
+                    saveABContact(
+                        name = contactName.value,
+                        address = address,
+                        chain = selectedBlockchain.value?.chainTicker,
+                        origin = origin,
+                    )
+                refusedGiftCardLink.onSaveResult(address, result)
+            } finally {
+                isSavingContact.update { false }
+            }
         }
 }

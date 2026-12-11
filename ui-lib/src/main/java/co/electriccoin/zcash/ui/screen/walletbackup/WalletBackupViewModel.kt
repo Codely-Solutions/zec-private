@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
+import co.electriccoin.zcash.ui.common.model.AppAccessSession
 import co.electriccoin.zcash.ui.common.repository.BiometricRepository
 import co.electriccoin.zcash.ui.common.repository.BiometricRequest
 import co.electriccoin.zcash.ui.common.repository.BiometricsCancelledException
@@ -78,7 +80,6 @@ class WalletBackupViewModel(
                             } else {
                                 stringRes(R.string.recoveryPhraseDisplay_button_remindMeLater)
                             },
-                        onClick = ::onRemindMeLaterClick
                     ).takeIf { isRemindMeLaterButtonVisible },
                 primaryButton =
                     ButtonState(
@@ -165,7 +166,17 @@ class WalletBackupViewModel(
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(ANDROID_STATE_FLOW_TIMEOUT), null)
 
-    private fun onRemindMeLaterClick() = viewModelScope.launch { remindWalletBackupLater(persistConsent = false) }
+    internal val backupGrant = remindWalletBackupLater.grant
+
+    internal fun postponeBackup(
+        entryId: String,
+        visit: ScreenVisit?,
+        grant: AppAccessSession.Grant?,
+    ) = viewModelScope.launch {
+        remindWalletBackupLater(entryId, visit, grant, persistConsent = false) {
+            isRevealed.value && args.isOpenedFromSeedBackupInfo
+        }
+    }
 
     private fun onWalletBackupSavedClick() =
         viewModelScope.launch {

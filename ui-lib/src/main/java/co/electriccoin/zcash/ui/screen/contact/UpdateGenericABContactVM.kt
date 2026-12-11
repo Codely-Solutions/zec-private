@@ -37,7 +37,7 @@ import kotlinx.coroutines.launch
 
 class UpdateGenericABContactVM(
     blockchainProvider: BlockchainProvider,
-    private val args: UpdateGenericABContactArgs,
+    private val args: UpdateABContactTarget,
     private val validateGenericABContactName: ValidateGenericABContactNameUseCase,
     private val updateContact: UpdateABContactUseCase,
     private val deleteContact: DeleteABContactUseCase,
@@ -50,6 +50,8 @@ class UpdateGenericABContactVM(
     private val zcashBlockchain = blockchainProvider.getZcashBlockchain()
 
     private val originalContact = MutableStateFlow<EnhancedABContact?>(null)
+    private val _contactUnavailable = MutableStateFlow(false)
+    internal val contactUnavailable = _contactUnavailable.asStateFlow()
     private val contactAddress = MutableStateFlow("")
     private val contactName = MutableStateFlow("")
     private val selectedBlockchain = MutableStateFlow<SwapBlockchain?>(null)
@@ -63,49 +65,53 @@ class UpdateGenericABContactVM(
     val dialogState = _dialogState.asStateFlow()
 
     private val blockChainPickerState =
-        selectedBlockchain
-            .map {
-                PickerState(
-                    bigIcon = it?.chainIcon,
-                    smallIcon = null,
-                    text = it?.chainName,
-                    isEnabled = it != zcashBlockchain,
-                    placeholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_select),
-                    onClick = ::onBlockchainClick
-                )
-            }
+        combine(selectedBlockchain, originalContact) { blockchain, contact ->
+            PickerState(
+                bigIcon = blockchain?.chainIcon,
+                smallIcon = null,
+                text = blockchain?.chainName,
+                isEnabled = blockchain != zcashBlockchain || contact.keepsExplicitZec(blockchain),
+                placeholder = stringRes(co.electriccoin.zcash.ui.design.R.string.general_select),
+                onClick = ::onBlockchainClick,
+            )
+        }
 
     private val addressZashiValidation =
-        combine(contactAddress, originalContact) { address, contact ->
-            if (address.isEmpty()) null else validateZashiABContactAddress(address, contact)
+        combine(contactAddress, originalContact, selectedBlockchain) { address, contact, blockchain ->
+            if (address.isEmpty() || contact == null || contact.keepsExplicitZec(blockchain)) {
+                null
+            } else {
+                validateZashiABContactAddress(address, contact)
+            }
         }
 
     private val addressSwapValidation =
-        combine(
-            contactAddress,
-            selectedBlockchain,
-            originalContact
-        ) { address, blockchain, contact ->
-            if (address.isEmpty()) null else validateSwapABContactAddress(address, blockchain, contact)
-        }
+        validateSwapABContactAddress.observe(contactAddress, selectedBlockchain, originalContact)
 
     private val addressValidation =
         combine(
             addressZashiValidation,
             addressSwapValidation,
-            selectedBlockchain
+            selectedBlockchain,
+            originalContact,
         ) {
             zashiValidation,
             swapValidation,
-            blockchain
+            blockchain,
+            contact,
             ->
             val validation =
                 when {
                     swapValidation == ContactAddressValidationResult.GiftCardLink -> swapValidation
-                    blockchain == null || blockchain == zcashBlockchain -> zashiValidation
+                    blockchain == null -> zashiValidation
+                    blockchain == zcashBlockchain && !contact.keepsExplicitZec(blockchain) -> zashiValidation
                     else -> swapValidation
                 }
             when (validation) {
+                ContactAddressValidationResult.Unavailable -> {
+                    stringRes(R.string.contact_error_addressCheckUnavailable)
+                }
+
                 ContactAddressValidationResult.Invalid -> {
                     stringRes(R.string.send_error_invalidAddress)
                 }
@@ -203,7 +209,7 @@ class UpdateGenericABContactVM(
                         contactAddress.value.isNotEmpty() &&
                         contactName.value.isNotEmpty() &&
                         (nameChanged || addressChanged || blockchainChanged),
-                onClick = ::onUpdateButtonClick,
+                onClick = { onUpdateButtonClick() },
                 isLoading = isUpdatingContact,
                 hapticFeedbackType = HapticFeedbackType.Confirm
             )
@@ -247,19 +253,32 @@ class UpdateGenericABContactVM(
 
     init {
         viewModelScope.launch {
-            val contact = getContactByAddress(address = args.address, chain = args.chain)
-            contactAddress.update { contact?.address.orEmpty() }
-            contactName.update { contact?.name.orEmpty() }
-            originalContact.update { contact }
-            selectedBlockchain.update { contact?.blockchain ?: zcashBlockchain }
+            val contact = when (args) {
+                is UpdateGenericABContactArgs -> getContactByAddress(address = args.address, chain = args.chain)
+                is UpdateABContactByIdentityArgs -> getContactByAddress(args.identity)
+            }
+            if (contact == null) {
+                _contactUnavailable.value = true
+                return@launch
+            }
+            contactAddress.value = contact.address
+            contactName.value = contact.name
+            originalContact.value = contact
+            selectedBlockchain.value = contact.blockchain ?: zcashBlockchain
         }
     }
+
+    private fun EnhancedABContact?.keepsExplicitZec(blockchain: SwapBlockchain?): Boolean =
+        this?.contact?.chain.equals(zcashBlockchain.chainTicker, ignoreCase = true) &&
+            (blockchain == null || blockchain.chainTicker.equals(zcashBlockchain.chainTicker, ignoreCase = true))
 
     private fun onAddressChange(newValue: String) =
         viewModelScope.launch {
             contactAddress.update { newValue.trim() }
 
-            val validation = validateZashiABContactAddress(newValue, originalContact.value)
+            val original = originalContact.value
+            if (original.keepsExplicitZec(selectedBlockchain.value)) return@launch
+            val validation = validateZashiABContactAddress(newValue, original)
             if (validation == ContactAddressValidationResult.Valid ||
                 validation == ContactAddressValidationResult.NotUnique
             ) {
@@ -269,26 +288,33 @@ class UpdateGenericABContactVM(
             }
         }
 
-    private fun onBack() {
+    internal fun onBack() {
         if (!isUpdatingContact.value && !isDeletingContact.value) navigationRouter.back()
     }
 
-    private fun onUpdateButtonClick() =
+    internal fun onUpdateButtonClick(origin: ContactSaveOrigin? = null) =
         viewModelScope.launch {
             val selectedBlockchain = selectedBlockchain.value
             if (isDeletingContact.value || isUpdatingContact.value || selectedBlockchain == null) return@launch
             originalContact.value?.let { original ->
                 isUpdatingContact.update { true }
-                val address = contactAddress.value
-                val result =
-                    updateContact(
-                        contact = original,
-                        name = contactName.value,
-                        address = address,
-                        chain = selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
-                    )
-                refusedGiftCardLink.onSaveResult(address, result)
-                isUpdatingContact.update { false }
+                try {
+                    val address = contactAddress.value
+                    val chain = original.contact.chain.takeIf {
+                        it.equals(selectedBlockchain.chainTicker, ignoreCase = true)
+                    } ?: selectedBlockchain.takeIf { it != zcashBlockchain }?.chainTicker
+                    val result =
+                        updateContact(
+                            contact = original,
+                            name = contactName.value,
+                            address = address,
+                            chain = chain,
+                            origin = origin,
+                        )
+                    refusedGiftCardLink.onSaveResult(address, result)
+                } finally {
+                    isUpdatingContact.update { false }
+                }
             }
         }
 

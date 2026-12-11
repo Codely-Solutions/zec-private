@@ -25,3 +25,8 @@ data class ORSwapConfirmationState(
     val expiryMessage: StringResource? = null,
     val freshQuoteButton: ButtonState? = null,
 )
+
+internal fun ORSwapConfirmationState.withCopyPermission(isCurrent: () -> Boolean): ORSwapConfirmationState = copy(
+    onAmountClick = { if (isCurrent()) onAmountClick() },
+    copyButton = copyButton.copy(onClick = { if (isCurrent()) copyButton.onClick() }),
+)

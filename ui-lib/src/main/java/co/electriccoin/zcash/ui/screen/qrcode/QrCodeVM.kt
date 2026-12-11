@@ -4,8 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cash.z.ecc.android.sdk.model.WalletAddress
 import cash.z.ecc.sdk.ANDROID_STATE_FLOW_TIMEOUT
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.R
+import co.electriccoin.zcash.ui.ScreenVisit
 import co.electriccoin.zcash.ui.common.model.KeystoneAccount
 import co.electriccoin.zcash.ui.common.model.LedgerAccount
 import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
@@ -17,6 +19,7 @@ import co.electriccoin.zcash.ui.common.usecase.ShareQRUseCase
 import co.electriccoin.zcash.ui.common.viewonly.ViewOnlyContent
 import co.electriccoin.zcash.ui.design.util.StringResource
 import co.electriccoin.zcash.ui.design.util.stringRes
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.screen.qrcode.ext.fromReceiveAddressType
 import co.electriccoin.zcash.ui.screen.receive.ReceiveAddressType
 import co.electriccoin.zcash.ui.util.CURRENCY_TICKER
@@ -62,7 +65,6 @@ class QrCodeVM(
                                 )
                             }
                         },
-                        onBack = ::onBack,
                         title = addressTitle(account, walletAddress)
                     )
                 }
@@ -72,7 +74,10 @@ class QrCodeVM(
                 initialValue = QrCodeState.Loading
             )
 
-    private fun onBack() = navigationRouter.back()
+    internal fun onBack(entryId: String, visit: ScreenVisit?) {
+        if (visit?.isCurrent() != true) return
+        navigationRouter.navigateFromVisit(entryId, visit::isCurrent) { NavigationCommand.Back }
+    }
 
     private fun addressTitle(account: WalletAccount, walletAddress: WalletAddress): StringResource =
         when (walletAddress) {

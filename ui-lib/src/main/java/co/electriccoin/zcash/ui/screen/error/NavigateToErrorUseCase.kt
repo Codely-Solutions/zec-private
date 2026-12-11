@@ -2,7 +2,9 @@ package co.electriccoin.zcash.ui.screen.error
 
 import co.electriccoin.lightwallet.client.model.ResponseException
 import co.electriccoin.lightwallet.client.model.UninitializedTorClientException
+import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
+import co.electriccoin.zcash.ui.navigateFromVisit
 import co.electriccoin.zcash.ui.common.model.SubmitResult
 import co.electriccoin.zcash.ui.common.model.SynchronizerError
 import co.electriccoin.zcash.ui.common.repository.HomeMessageData
@@ -72,6 +74,13 @@ class NavigateToErrorUseCase(
                     else -> false
                 }
             }
+
+    internal fun showFromVisit(entryId: String, permits: () -> Boolean, failure: ErrorArgs.General) {
+        navigationRouter.navigateFromVisit(entryId, permits) {
+            args = failure
+            NavigationCommand.Forward(listOf(ErrorDialog))
+        }
+    }
 
     fun requireCurrentArgs() = args as ErrorArgs
 

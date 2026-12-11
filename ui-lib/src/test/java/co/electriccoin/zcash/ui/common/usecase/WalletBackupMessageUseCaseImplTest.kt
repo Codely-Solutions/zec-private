@@ -5,8 +5,8 @@ import co.electriccoin.zcash.ui.common.model.ViewOnlyAccount
 import co.electriccoin.zcash.ui.common.model.WalletAccount
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.WalletBackupFlagStorageProvider
-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeCountStorageProvider
-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeTimestampStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletBackupReminder
+import co.electriccoin.zcash.ui.common.provider.WalletBackupReminderStore
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.SendTransaction
 import co.electriccoin.zcash.ui.common.repository.Transaction
@@ -131,14 +131,9 @@ class WalletBackupMessageUseCaseImplTest {
     ) = WalletBackupMessageUseCaseImpl(
         walletBackupFlagStorageProvider =
             mockk<WalletBackupFlagStorageProvider> { every { observe() } returns MutableStateFlow(isBackedUp) },
-        walletBackupRemindMeCountStorageProvider =
-            mockk<WalletBackupRemindMeCountStorageProvider> {
-                every { observe() } returns MutableStateFlow(remindMeCount)
-            },
-        walletBackupRemindMeTimestampStorageProvider =
-            mockk<WalletBackupRemindMeTimestampStorageProvider> {
-                every { observe() } returns MutableStateFlow(remindMeTimestamp)
-            },
+        reminders = mockk<WalletBackupReminderStore> {
+            every { observe() } returns MutableStateFlow(WalletBackupReminder(remindMeCount, remindMeTimestamp))
+        },
         accountDataSource =
             mockk<AccountDataSource> { every { selectedAccount } returns MutableStateFlow(account) },
         transactionRepository =

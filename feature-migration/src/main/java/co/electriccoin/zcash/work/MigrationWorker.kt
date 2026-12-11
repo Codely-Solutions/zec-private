@@ -72,8 +72,8 @@ class MigrationWorker(
             }
 
             MigrationSdkLookup.Gone -> {
-                // A deleted wallet or disconnected account ends its own worker chain.
-                migrationLog("Worker: account/wallet gone — cancelling the migration work chain.")
+                // A verified missing account ends its own worker chain.
+                migrationLog("Worker: account gone — cancelling the migration work chain.")
                 MigrationScheduler.whileWalletWorkAvailable(applicationContext, owner) {
                     MigrationScheduler(applicationContext).cancel(accountKeyId)
                     migrationNotifier.cancelStepDue(accountKeyId)

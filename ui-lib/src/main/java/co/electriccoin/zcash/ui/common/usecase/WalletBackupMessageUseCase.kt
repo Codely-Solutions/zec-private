@@ -5,8 +5,7 @@ import co.electriccoin.zcash.ui.R
 import co.electriccoin.zcash.ui.common.datasource.AccountDataSource
 import co.electriccoin.zcash.ui.common.model.ZodlAccount
 import co.electriccoin.zcash.ui.common.provider.WalletBackupFlagStorageProvider
-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeCountStorageProvider
-import co.electriccoin.zcash.ui.common.provider.WalletBackupRemindMeTimestampStorageProvider
+import co.electriccoin.zcash.ui.common.provider.WalletBackupReminderStore
 import co.electriccoin.zcash.ui.common.repository.ReceiveTransaction
 import co.electriccoin.zcash.ui.common.repository.TransactionRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -27,8 +26,7 @@ interface WalletBackupMessageUseCase {
 
 class WalletBackupMessageUseCaseImpl(
     private val walletBackupFlagStorageProvider: WalletBackupFlagStorageProvider,
-    private val walletBackupRemindMeCountStorageProvider: WalletBackupRemindMeCountStorageProvider,
-    private val walletBackupRemindMeTimestampStorageProvider: WalletBackupRemindMeTimestampStorageProvider,
+    private val reminders: WalletBackupReminderStore,
     private val accountDataSource: AccountDataSource,
     private val transactionRepository: TransactionRepository,
 ) : WalletBackupMessageUseCase {
@@ -36,10 +34,9 @@ class WalletBackupMessageUseCaseImpl(
     override fun observe(): Flow<WalletBackupData> =
         combine(
             walletBackupFlagStorageProvider.observe(),
-            walletBackupRemindMeCountStorageProvider.observe(),
-            walletBackupRemindMeTimestampStorageProvider.observe(),
-        ) { isBackedUp, count, timestamp ->
-            Triple(isBackedUp, count, timestamp)
+            reminders.observe(),
+        ) { isBackedUp, reminder ->
+            Triple(isBackedUp, reminder.count, reminder.timestamp)
         }.flatMapLatest { (isBackedUp, count, timestamp) ->
             when {
                 isBackedUp -> {
