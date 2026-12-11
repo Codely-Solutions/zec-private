@@ -14,12 +14,13 @@ class ContactMutationAccess(
 ) {
     internal fun capture(sourceEntryId: String?, displayedPermit: () -> Boolean): ContactMutation? {
         if (!displayedPermit()) return null
-        val visit = navigation.captureWalletScreenAction(sourceEntryId, appAccess) ?: return null
-        val wallet = walletWriteAccess.token()
-        val permits = { displayedPermit() && visit() && walletWriteAccess.permits(wallet) }
-        return ContactMutation(permits) {
-            navigation.stageResultFrom(sourceEntryId, permits) { NavigationCommand.Back }
-        }.takeIf { permits() }
+        return navigation.captureWalletScreenAction(sourceEntryId, appAccess)?.let { visit ->
+            val wallet = walletWriteAccess.token()
+            val permits = { displayedPermit() && visit() && walletWriteAccess.permits(wallet) }
+            ContactMutation(permits) {
+                navigation.stageResultFrom(sourceEntryId, permits) { NavigationCommand.Back }
+            }.takeIf { permits() }
+        }
     }
 }
 

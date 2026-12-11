@@ -230,7 +230,9 @@ class ContactGiftCardLinkRefusalTest {
         coEvery { validateZashiAddress(existing.address, null) } returns ContactAddressValidationResult.NotUnique
         val lookup = mockk<GetABContactByIdUseCase> { coEvery { this@mockk(any()) } returns existing }
         val update = mockk<UpdateABContactUseCase> {
-            coEvery { this@mockk(any(), any(), any(), any(), displayedPermit = any()) } returns ABContactSaveResult.Saved
+            coEvery {
+                this@mockk(any(), any(), any(), any(), displayedPermit = any())
+            } returns ABContactSaveResult.Saved
         }
         val vm = editor(UpdateABContactByIdentityArgs(existing.contact.navigationIdentity), lookup, update)
         val state = observe(vm.state)

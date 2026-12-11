@@ -324,10 +324,9 @@ class UpdateGenericABContactVM(
 
     internal fun onUpdateButtonClick(displayedPermit: () -> Boolean = { true }) =
         viewModelScope.launch {
+            if (!displayedPermit()) return@launch
             val selectedBlockchain = selectedBlockchain.value
-            if (!displayedPermit() || !canEditDraft() || selectedBlockchain == null ||
-                pendingAddressClassification.value != null
-            ) {
+            if (!canEditDraft() || selectedBlockchain == null || pendingAddressClassification.value != null) {
                 return@launch
             }
             originalContact.value?.let { original ->
@@ -381,9 +380,8 @@ class UpdateGenericABContactVM(
     private fun onDeleteConfirmed(contact: EnhancedABContact, displayedPermit: () -> Boolean) =
         viewModelScope.launch {
             _dialogState.value = null
-            if (!displayedPermit() || originalContact.value !== contact ||
-                isDeletingContact.value || isUpdatingContact.value
-            ) return@launch
+            if (!displayedPermit() || originalContact.value !== contact) return@launch
+            if (isDeletingContact.value || isUpdatingContact.value) return@launch
             isDeletingContact.update { true }
             val result = deleteContact(contact, sourceEntryId, displayedPermit)
             if (result == ABContactSaveResult.Saved) finishMutation(stringRes(R.string.contact_deleted))
