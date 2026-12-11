@@ -592,7 +592,7 @@ class LedgerSignVMTest {
             primary.onClick()
             runCurrent()
 
-            coVerify(exactly = 1) { navigateToLedgerRepair.invoke() }
+            coVerify(exactly = 1) { navigateToLedgerRepair.invoke(null, any()) }
             verify(exactly = 0) { retryLedgerSigning.invoke() }
         }
 

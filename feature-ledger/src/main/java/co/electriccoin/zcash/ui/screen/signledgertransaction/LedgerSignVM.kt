@@ -376,6 +376,7 @@ class LedgerSignVM(
             closing = true
             // Cancellation stays final for this sheet if the navigation host refuses Back.
             canceled.value = true
+            repairJob?.cancel()
             viewModelScope.launch {
                 val committed =
                     navigationRouter.commitFrom(
@@ -407,7 +408,13 @@ class LedgerSignVM(
      */
     private fun onPairLedgerClick() {
         if (!acceptsDeviceCallback() || repairJob?.isActive == true) return
-        repairJob = viewModelScope.launch { navigateToLedgerRepair(sourceEntryId) }
+        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
+        repairJob = viewModelScope.launch {
+            navigateToLedgerRepair(sourceEntryId) {
+                acceptsDeviceCallback() && (sourceEntryId == null ||
+                    navigationRouter.isAtActivation(origin, continuousForeground = true))
+            }
+        }
     }
 }
 

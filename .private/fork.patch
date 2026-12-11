@@ -2884,7 +2884,7 @@ index 291d24903..395c0a3c2 100644
 +        return null
 +    }
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCase.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCase.kt
-index 9b3861f62..7a0f92098 100644
+index 9b3861f62..e24ee501b 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCase.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCase.kt
 @@ -2,0 +3 @@ package co.electriccoin.zcash.ui.common.usecase
@@ -2900,18 +2900,19 @@ index 9b3861f62..7a0f92098 100644
 + * deliver its repair route.
 @@ -22,0 +26 @@ class NavigateToLedgerRepairUseCase(
 +    private val walletEnrollment: WalletEnrollmentAccess,
-@@ -24 +28,2 @@ class NavigateToLedgerRepairUseCase(
+@@ -24 +28,3 @@ class NavigateToLedgerRepairUseCase(
 -    suspend operator fun invoke() {
-+    suspend operator fun invoke(sourceEntryId: String? = null) {
++    suspend operator fun invoke(sourceEntryId: String? = null, permitsSource: () -> Boolean = { true }) {
 +        val owner = walletEnrollment.capture() ?: return
-@@ -26,6 +31,9 @@ class NavigateToLedgerRepairUseCase(
++        if (!permitsSource()) return
+@@ -26,6 +32,9 @@ class NavigateToLedgerRepairUseCase(
 -        cancelLedgerSigning()
 -        ledgerRepairTargetRepository.set(
 -            accountUuid = account.sdkAccount.accountUuid,
 -            zip32AccountIndex = (account as? LedgerAccount)?.zip32AccountIndex,
 -        )
 -        navigationRouter.forward(LedgerConnectArgs)
-+        navigationRouter.stageResultFrom(sourceEntryId, { walletEnrollment.permits(owner) }) {
++        navigationRouter.stageResultFrom(sourceEntryId, { permitsSource() && walletEnrollment.permits(owner) }) {
 +            if (!cancelLedgerSigning(navigateBack = false)) return@stageResultFrom null
 +            ledgerRepairTargetRepository.set(
 +                accountUuid = account.sdkAccount.accountUuid,
@@ -4344,7 +4345,7 @@ index 628b27841..bc544aa36 100644
 +                permissionRequest = null,
 +                enableBluetoothRequest = null,
 diff --git a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
-index af6a0fa1d..fcbd9159f 100644
+index af6a0fa1d..c989bd705 100644
 --- a/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 +++ b/feature-ledger/src/main/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVM.kt
 @@ -8,0 +9 @@ import co.electriccoin.zcash.ledger.R
@@ -4464,7 +4465,7 @@ index af6a0fa1d..fcbd9159f 100644
 +        if (acceptsDeviceCallback()) enableBluetoothRequest.update { it.nextAt(navigationRouter, sourceEntryId) }
 @@ -332,0 +363 @@ class LedgerSignVM(
 +        if (!acceptsDeviceCallback()) return
-@@ -338 +369,20 @@ class LedgerSignVM(
+@@ -338 +369,21 @@ class LedgerSignVM(
 -    private fun onCancelClick() = cancelLedgerSigning()
 +    private fun onCancelClick() {
 +        if (closing || !navigationRouter.isForegroundAtEntry(sourceEntryId)) return
@@ -4476,6 +4477,7 @@ index af6a0fa1d..fcbd9159f 100644
 +            closing = true
 +            // Cancellation stays final for this sheet if the navigation host refuses Back.
 +            canceled.value = true
++            repairJob?.cancel()
 +            viewModelScope.launch {
 +                val committed =
 +                    navigationRouter.commitFrom(
@@ -4486,19 +4488,25 @@ index af6a0fa1d..fcbd9159f 100644
 +            }
 +        }
 +    }
-@@ -341 +391 @@ class LedgerSignVM(
+@@ -341 +392 @@ class LedgerSignVM(
 -     * Back acts as Cancel Transaction once the session has failed or the permissions were denied.
 +     * Back closes a canceled session or cancels one with an issue.
-@@ -344 +394 @@ class LedgerSignVM(
+@@ -344 +395 @@ class LedgerSignVM(
 -        if (content is LedgerSignContent.Issue) onCancelClick()
 +        if (canceled.value || content is LedgerSignContent.Issue) onCancelClick()
-@@ -348,0 +399 @@ class LedgerSignVM(
+@@ -348,0 +400 @@ class LedgerSignVM(
 +        navigationRouter.discardResultFrom(sourceEntryId, contentEntryId)
-@@ -358,2 +409,2 @@ class LedgerSignVM(
+@@ -358,2 +410,8 @@ class LedgerSignVM(
 -        if (repairJob?.isActive == true) return
 -        repairJob = viewModelScope.launch { navigateToLedgerRepair() }
 +        if (!acceptsDeviceCallback() || repairJob?.isActive == true) return
-+        repairJob = viewModelScope.launch { navigateToLedgerRepair(sourceEntryId) }
++        val origin = sourceEntryId?.let { navigationRouter.activeEntry.value }
++        repairJob = viewModelScope.launch {
++            navigateToLedgerRepair(sourceEntryId) {
++                acceptsDeviceCallback() && (sourceEntryId == null ||
++                    navigationRouter.isAtActivation(origin, continuousForeground = true))
++            }
++        }
 diff --git a/feature-ledger/src/main/res/values-es/strings.xml b/feature-ledger/src/main/res/values-es/strings.xml
 index 2657577a0..6f05701dc 100644
 --- a/feature-ledger/src/main/res/values-es/strings.xml
@@ -5721,31 +5729,67 @@ index 000000000..571cbb4e9
 +    }
 +}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt
-index cc5f1a0db..6c3111184 100644
+index cc5f1a0db..e845f8375 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/NavigateToLedgerRepairUseCaseTest.kt
-@@ -25,0 +26,2 @@ class NavigateToLedgerRepairUseCaseTest {
+@@ -14,0 +15 @@ import io.mockk.mockk
++import io.mockk.verify
+@@ -15,0 +17,2 @@ import io.mockk.verifyOrder
++import kotlinx.coroutines.CompletableDeferred
++import kotlinx.coroutines.launch
+@@ -25,0 +29,33 @@ class NavigateToLedgerRepairUseCaseTest {
 +    private val enrollment = LedgerEnrollmentFixture()
 +
-@@ -36 +38,3 @@ class NavigateToLedgerRepairUseCaseTest {
++    @Test
++    fun aRepairFinishingAfterItsSigningVisitIsRevokedDoesNotStageNavigation() = runTest {
++        val started = CompletableDeferred<Unit>()
++        val account = CompletableDeferred<WalletAccount>()
++        val target = LedgerRepairTargetRepositoryImpl()
++        val cancel = mockk<CancelLedgerSigningUseCase>(relaxed = true)
++        val router = mockk<NavigationRouter>(relaxed = true)
++        val repair = NavigateToLedgerRepairUseCase(
++            accountDataSource = mockk {
++                coEvery { getSelectedAccount() } coAnswers {
++                    started.complete(Unit)
++                    account.await()
++                }
++            },
++            ledgerRepairTargetRepository = target,
++            cancelLedgerSigning = cancel,
++            navigationRouter = router,
++            walletEnrollment = enrollment.access,
++        )
++        var current = true
++        val pending = launch { repair("sign") { current } }
++        started.await()
++        current = false
++        account.complete(mockk<LedgerAccount>())
++        pending.join()
++
++        assertNull(target.get())
++        verify(exactly = 0) { cancel(navigateBack = false) }
++        verify(exactly = 0) { router.custom(any()) }
++    }
++
+@@ -36 +72,3 @@ class NavigateToLedgerRepairUseCaseTest {
 -            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase>(relaxed = true)
 +            val cancelLedgerSigning = mockk<CancelLedgerSigningUseCase> {
 +                every { invoke(navigateBack = false) } returns true
 +            }
-@@ -46,0 +51 @@ class NavigateToLedgerRepairUseCaseTest {
+@@ -46,0 +85 @@ class NavigateToLedgerRepairUseCaseTest {
 +                walletEnrollment = enrollment.access,
-@@ -52,2 +57,2 @@ class NavigateToLedgerRepairUseCaseTest {
+@@ -52,2 +91,2 @@ class NavigateToLedgerRepairUseCaseTest {
 -                cancelLedgerSigning.invoke()
 -                navigationRouter.forward(LedgerConnectArgs)
 +                cancelLedgerSigning.invoke(navigateBack = false)
 +                navigationRouter.replace(LedgerConnectArgs)
-@@ -76 +81 @@ class NavigateToLedgerRepairUseCaseTest {
+@@ -76 +115 @@ class NavigateToLedgerRepairUseCaseTest {
 -                repairTarget.set(AccountUuid.new(ByteArray(16)), Zip32AccountIndex.new(9))
 +                repairTarget.set(AccountUuid.new(ByteArray(16)), Zip32AccountIndex.new(9), enrollment.owner)
-@@ -84 +89 @@ class NavigateToLedgerRepairUseCaseTest {
+@@ -84 +123 @@ class NavigateToLedgerRepairUseCaseTest {
 -                    cancelLedgerSigning = mockk(relaxed = true),
 +                    cancelLedgerSigning = mockk { every { invoke(navigateBack = false) } returns true },
-@@ -85,0 +91 @@ class NavigateToLedgerRepairUseCaseTest {
+@@ -85,0 +125 @@ class NavigateToLedgerRepairUseCaseTest {
 +                    walletEnrollment = enrollment.access,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/PairLedgerDeviceUseCaseTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/common/usecase/PairLedgerDeviceUseCaseTest.kt
 index 0e6af0f6c..00f33e9d4 100644
@@ -7568,10 +7612,10 @@ index 8f0427611..8aab4b479 100644
 +        sourceEntryId = sourceEntryId,
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignCancellationVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignCancellationVMTest.kt
 new file mode 100644
-index 000000000..3686ec667
+index 000000000..e181e1b6c
 --- /dev/null
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignCancellationVMTest.kt
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,132 @@
 +package co.electriccoin.zcash.ui.screen.signledgertransaction
 +
 +import androidx.navigation.NavBackStackEntry
@@ -7580,10 +7624,14 @@ index 000000000..3686ec667
 +import co.electriccoin.zcash.ui.NavigationCommand
 +import co.electriccoin.zcash.ui.NavigationRouter
 +import co.electriccoin.zcash.ui.common.model.LedgerSigningState
++import co.electriccoin.zcash.ui.common.model.LedgerIssue
 +import co.electriccoin.zcash.ui.common.usecase.CancelLedgerSigningUseCase
++import co.electriccoin.zcash.ui.common.usecase.NavigateToLedgerRepairUseCase
 +import co.electriccoin.zcash.ui.common.usecase.StartLedgerSigningUseCase
++import io.mockk.coEvery
 +import io.mockk.every
 +import io.mockk.mockk
++import io.mockk.slot
 +import io.mockk.verify
 +import kotlinx.coroutines.Dispatchers
 +import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -7642,11 +7690,15 @@ index 000000000..3686ec667
 +                    true
 +                }
 +            }
++            val repair = mockk<NavigateToLedgerRepairUseCase>()
++            val repairPermit = slot<() -> Boolean>()
++            coEvery { repair(entryId, capture(repairPermit)) } returns Unit
 +            val vm =
 +                vm(
 +                    signingState = signingState,
 +                    startLedgerSigning = startLedgerSigning,
 +                    cancelLedgerSigning = cancelLedgerSigning,
++                    navigateToLedgerRepair = repair,
 +                    navigationRouter = router,
 +                    sourceEntryId = entryId,
 +                )
@@ -7655,6 +7707,13 @@ index 000000000..3686ec667
 +            vm.onPermissionsGranted()
 +            runCurrent()
 +            assertEquals(LedgerSigningState.Scanning, signingState.value)
++
++            signingState.value = LedgerSigningState.Failed(LedgerIssue.unbound)
++            runCurrent()
++            val repairIssue = assertIs<LedgerSignContent.Issue>(assertNotNull(vm.state.value).content)
++            assertNotNull(repairIssue.primary).onClick()
++            runCurrent()
++            assertTrue(repairPermit.captured())
 +
 +            assertNotNull(vm.state.value).cancelButton.onClick()
 +            runCurrent()
@@ -7667,6 +7726,7 @@ index 000000000..3686ec667
 +            active.value = origin.copy(foregroundActivation = 3)
 +            vm.onPermissionsGranted()
 +            runCurrent()
++            assertFalse(repairPermit.captured())
 +            verify(exactly = 1) { startLedgerSigning(entryId) }
 +            assertNull(signingState.value)
 +            assertFalse(vm.acceptsDeviceCallback())
@@ -7689,7 +7749,7 @@ index 000000000..3686ec667
 +        }
 +}
 diff --git a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
-index c8b49c833..c224d1ba3 100644
+index c8b49c833..a498df8a6 100644
 --- a/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 +++ b/feature-ledger/src/test/java/co/electriccoin/zcash/ui/screen/signledgertransaction/LedgerSignVMTest.kt
 @@ -6,0 +7 @@ import co.electriccoin.zcash.ledger.R
@@ -7749,6 +7809,9 @@ index c8b49c833..c224d1ba3 100644
 @@ -504 +490 @@ class LedgerSignVMTest {
 -            assertEquals(nonceBefore + 1, vm.state.value?.enableBluetoothRequestNonce)
 +            assertEquals(nonceBefore + 1, vm.state.value?.enableBluetoothRequest?.sequence)
+@@ -609 +595 @@ class LedgerSignVMTest {
+-            coVerify(exactly = 1) { navigateToLedgerRepair.invoke() }
++            coVerify(exactly = 1) { navigateToLedgerRepair.invoke(null, any()) }
 @@ -625 +611,2 @@ class LedgerSignVMTest {
 -                    cancelLedgerSigning = mockk(relaxed = true),
 +                    walletEnrollment = LedgerEnrollmentFixture().access,

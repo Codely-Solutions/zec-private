@@ -25,10 +25,11 @@ class NavigateToLedgerRepairUseCase(
     private val navigationRouter: NavigationRouter,
     private val walletEnrollment: WalletEnrollmentAccess,
 ) {
-    suspend operator fun invoke(sourceEntryId: String? = null) {
+    suspend operator fun invoke(sourceEntryId: String? = null, permitsSource: () -> Boolean = { true }) {
         val owner = walletEnrollment.capture() ?: return
+        if (!permitsSource()) return
         val account = accountDataSource.getSelectedAccount()
-        navigationRouter.stageResultFrom(sourceEntryId, { walletEnrollment.permits(owner) }) {
+        navigationRouter.stageResultFrom(sourceEntryId, { permitsSource() && walletEnrollment.permits(owner) }) {
             if (!cancelLedgerSigning(navigateBack = false)) return@stageResultFrom null
             ledgerRepairTargetRepository.set(
                 accountUuid = account.sdkAccount.accountUuid,

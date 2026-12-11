@@ -12,7 +12,10 @@ import co.electriccoin.zcash.ui.screen.connectledger.connect.LedgerConnectArgs
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import io.mockk.verifyOrder
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,6 +27,37 @@ import kotlin.test.assertNull
  */
 class NavigateToLedgerRepairUseCaseTest {
     private val enrollment = LedgerEnrollmentFixture()
+
+    @Test
+    fun aRepairFinishingAfterItsSigningVisitIsRevokedDoesNotStageNavigation() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val account = CompletableDeferred<WalletAccount>()
+        val target = LedgerRepairTargetRepositoryImpl()
+        val cancel = mockk<CancelLedgerSigningUseCase>(relaxed = true)
+        val router = mockk<NavigationRouter>(relaxed = true)
+        val repair = NavigateToLedgerRepairUseCase(
+            accountDataSource = mockk {
+                coEvery { getSelectedAccount() } coAnswers {
+                    started.complete(Unit)
+                    account.await()
+                }
+            },
+            ledgerRepairTargetRepository = target,
+            cancelLedgerSigning = cancel,
+            navigationRouter = router,
+            walletEnrollment = enrollment.access,
+        )
+        var current = true
+        val pending = launch { repair("sign") { current } }
+        started.await()
+        current = false
+        account.complete(mockk<LedgerAccount>())
+        pending.join()
+
+        assertNull(target.get())
+        verify(exactly = 0) { cancel(navigateBack = false) }
+        verify(exactly = 0) { router.custom(any()) }
+    }
 
     @Test
     fun theSelectedAccountBecomesTheTargetBeforeTheConnectFlowOpens() =

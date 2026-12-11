@@ -6,10 +6,14 @@ import co.electriccoin.zcash.ui.ActiveNavigationEntry
 import co.electriccoin.zcash.ui.NavigationCommand
 import co.electriccoin.zcash.ui.NavigationRouter
 import co.electriccoin.zcash.ui.common.model.LedgerSigningState
+import co.electriccoin.zcash.ui.common.model.LedgerIssue
 import co.electriccoin.zcash.ui.common.usecase.CancelLedgerSigningUseCase
+import co.electriccoin.zcash.ui.common.usecase.NavigateToLedgerRepairUseCase
 import co.electriccoin.zcash.ui.common.usecase.StartLedgerSigningUseCase
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,11 +72,15 @@ class LedgerSignCancellationVMTest {
                     true
                 }
             }
+            val repair = mockk<NavigateToLedgerRepairUseCase>()
+            val repairPermit = slot<() -> Boolean>()
+            coEvery { repair(entryId, capture(repairPermit)) } returns Unit
             val vm =
                 vm(
                     signingState = signingState,
                     startLedgerSigning = startLedgerSigning,
                     cancelLedgerSigning = cancelLedgerSigning,
+                    navigateToLedgerRepair = repair,
                     navigationRouter = router,
                     sourceEntryId = entryId,
                 )
@@ -81,6 +89,13 @@ class LedgerSignCancellationVMTest {
             vm.onPermissionsGranted()
             runCurrent()
             assertEquals(LedgerSigningState.Scanning, signingState.value)
+
+            signingState.value = LedgerSigningState.Failed(LedgerIssue.unbound)
+            runCurrent()
+            val repairIssue = assertIs<LedgerSignContent.Issue>(assertNotNull(vm.state.value).content)
+            assertNotNull(repairIssue.primary).onClick()
+            runCurrent()
+            assertTrue(repairPermit.captured())
 
             assertNotNull(vm.state.value).cancelButton.onClick()
             runCurrent()
@@ -93,6 +108,7 @@ class LedgerSignCancellationVMTest {
             active.value = origin.copy(foregroundActivation = 3)
             vm.onPermissionsGranted()
             runCurrent()
+            assertFalse(repairPermit.captured())
             verify(exactly = 1) { startLedgerSigning(entryId) }
             assertNull(signingState.value)
             assertFalse(vm.acceptsDeviceCallback())
