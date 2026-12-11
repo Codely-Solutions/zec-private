@@ -77,8 +77,7 @@ class MigrationWorker(
 
     private fun waitForSdk(accountKeyId: String): Result {
         MigrationAccountRetirement.admit(accountKeyId) {
-            migrationNotifier.cancelStepDue(accountKeyId)
-            // A pending retry is still a worker wake for the fallback alarm.
+            // Keep a displayed reminder until the worker can drive the migration.
             migrationLog("Worker: SDK not ready — retrying via WorkManager backoff.")
         } ?: return retryWhileRemoving(accountKeyId)
         return Result.retry()

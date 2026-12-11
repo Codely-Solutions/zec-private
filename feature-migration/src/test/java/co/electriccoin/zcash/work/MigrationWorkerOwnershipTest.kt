@@ -521,11 +521,13 @@ class MigrationWorkerOwnershipTest {
             coVerify(exactly = 0) { drive.run(any(), any()) }
             verify(exactly = 0) { manager.cancelUniqueWork(MigrationScheduler.workId(owner)) }
             verify(exactly = 0) { notifier.cancel(owner) }
+            verify(exactly = 0) { notifier.cancelStepDue(owner) }
             verify(exactly = 1) { editor.putString("next_wake_request_$owner", "$requestId:1") }
             readable = true
             assertEquals(Result.retry(), worker(1).doWork())
             verify(exactly = 1) { editor.putString("next_wake_request_$owner", "$requestId:2") }
             assertEquals(Result.success(), worker(2).doWork())
+            verify(exactly = 2) { notifier.cancelStepDue(owner) }
             verify(exactly = 0) { editor.putString("next_wake_request_$owner", "$requestId:3") }
             coVerify(exactly = 3) { wallet.getPersistableWallet(requireSdkAdmission = true) }
             coVerify(exactly = 0) { wallet.getPersistableWallet() }
